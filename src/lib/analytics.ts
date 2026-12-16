@@ -248,7 +248,7 @@ export function buildReportState(dataset: ReplayDataset, tierB?: TierBEnrichment
   const { tracks: songs, cues } = portrait;
   const slides = Object.keys(cues) as SlideId[];
   const bySongRank = new Map(songs.map(song => [song.rank, song]));
-  const dated = portrait.age.dated.map(rank => bySongRank.get(rank)!);
+  const dated = songs.filter(song => song.releaseYear > 1900 && song.releaseYear <= year);
   const topSongs = songs.slice(0, 10).map(song => ({ ...song, palette: buildSlidePalette(song.artwork) }));
   const first = topSongs[0];
   const report: ReplayReport = {

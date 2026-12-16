@@ -53,7 +53,7 @@ export function computePosterLayout(report: ReplayReport, variant: PosterVariant
   const [front, back] = canFlip && b && variant === 'b-front' ? [b, a] : [a, b];
   const palette = buildSlidePalette(front.artwork);
   const { textPrimary, textSecondary } = palette;
-  const { age, isClassical, sides, verdict } = report.portrait;
+  const { age, verdict } = report.portrait;
   const demo = report.source === 'demo';
   const left = 72;
   const width = 856;
@@ -100,14 +100,12 @@ export function computePosterLayout(report: ReplayReport, variant: PosterVariant
   if (b) track(b, 'B', 1380);
 
   const metrics: string[] = [];
-  if (age.listeningAge !== null) {
-    const label = isClassical && age.birthYear !== null ? `发行年 ${age.birthYear} ·` : '音乐年龄';
-    metrics.push(`${label} ${age.listeningAge} 岁`);
-  }
-  if (b && a.releaseYear && b.releaseYear && sides.sideYearGap !== null) {
-    const gap = Math.abs(sides.sideYearGap);
-    metrics.push(gap ? `两面相隔 ${gap} 年` : '同年，两面');
-  }
+  if (age.listeningAge !== null) metrics.push(`音乐年龄 ${age.listeningAge} 岁`);
+  const yearOf = (song: RankedSong) => age.effectiveYears[song.rank]?.year
+    ?? (song.releaseYear > 1900 && song.releaseYear <= report.year ? song.releaseYear : null);
+  const yearA = yearOf(a);
+  const yearB = b ? yearOf(b) : null;
+  if (yearA !== null && yearB !== null) metrics.push(yearA === yearB ? `同年 ${yearA}` : `${yearA} × ${yearB}`);
   if (metrics.length) {
     rule(1600);
     text(metrics[0], left, 1644, metrics.length === 1 ? width : 480, 40);

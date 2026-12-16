@@ -3,6 +3,7 @@ import { buildReportState } from '../analytics';
 import { createPreviewPlayer } from '../audio/preview-player';
 import { sanitizeDisplayText } from '../copy/zh';
 import { loadDemoScenario } from '../demo/datasets';
+import { resolveEffectiveYear } from '../composition-era';
 import { buildPortrait } from '../portrait';
 import type { DemoScenarioId, PreviewPlayerSnapshot, ReplayDataset, TierBEnrichment } from '../types';
 
@@ -20,20 +21,22 @@ function reportFor(data: ReplayDataset, tierB?: TierBEnrichment) {
 
 const cases = [
   ['curator-2026', 2013.79, 2014, 30, 91, 'Blurred', '唱片架的两面', 38, 22, 32],
-  ['classical-archivist', 2007.42, 2007, 37, 76, 'Gnossienne No. 3', '旧唱片的长期租客', 49, 8, 42],
+  ['classical-archivist', 1939.36, 1939, 105, 63, 'Piano Sonata No. 8 in B-Flat Major, Op. 84: II. Andante sognando', '旧唱片的长期租客', 49, 8, 42],
   ['singles-chaser', 2024.48, 2024, 20, 20, 'Lego Ring', '冲浪耳朵', 1, 52, 15],
   ['edge-sparse', 2020 + 1 / 3, 2020, 24, 3, '采石', '《泥河》的选曲人', 5, 0, 6],
   ['edge-outdated-year', 2011.5, 2012, 30, 13, 'Blurred', '旧唱片的长期租客', 30, 0, 20],
 ] as const;
 
-const pictographs = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200d\u20e3\ufe0f\u{e0020}-\u{e007f}]/u;
+const pictographs = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}‍⃣️\u{e0020}-\u{e007f}]/u;
 const methodology = /占比|按.*计算|覆盖率|阈值|平均明度|每首歌计一次|公式|得分|维度|画像|数据显示|这说明/;
+const slop = /关灯|开灯|头名|装得下|谱子另算|按发行年算|落款|台前演绎|幕后署名|这回没来|碰个面|→/;
 const hanCount = (text: string) => text.match(/\p{Script=Han}/gu)?.length ?? 0;
 
 it.each(cases)('verifies both sides, the verdict and every caption in %s',
   (id, meanYear, birthYear, listeningAge, rank, name, title, albums, current, focus) => {
     const { slides, portrait, identity, year } = reportFor(dataset(id));
-    expect(portrait.age).toMatchObject({ birthYear, listeningAge, recordingAge: year - birthYear });
+    const basis = id === 'classical-archivist' ? 'composition' : 'release';
+    expect(portrait.age).toMatchObject({ birthYear, listeningAge, recordingAge: year - birthYear, basis });
     expect(portrait.age.meanYear).toBeCloseTo(meanYear, 6);
     expect(portrait.sides).toMatchObject({ a: 1, b: rank });
     expect(portrait.tracks.find(song => song.rank === rank)?.name).toBe(name);
@@ -41,14 +44,18 @@ it.each(cases)('verifies both sides, the verdict and every caption in %s',
     expect(identity).toMatchObject({ label: title, subtitle: portrait.verdict.aside });
     expect(Object.keys(portrait.cues)).toEqual(slides);
     expect(JSON.stringify(portrait.cues['release-era'])).toContain(`${listeningAge} 岁`);
-    expect(portrait.cues['release-era']?.reveal).toContain(`#${rank} ${name}`);
-    expect(JSON.stringify(portrait.facts)).toContain(`平均发行年 ${birthYear}，距 ${year} 年 ${year - birthYear} 年，加 18 得 ${listeningAge} 岁`);
+    expect(portrait.cues['release-era']?.reveal).toContain(`年度单曲第 ${rank} 名 · ${name}`);
+    const formula = basis === 'composition'
+      ? `经典作品创作年代与其余录音年份均值 ${birthYear} 年计算，距 ${year} 年 ${year - birthYear} 年，加 18 得 ${listeningAge} 岁`
+      : `平均发行年 ${birthYear}，距 ${year} 年 ${year - birthYear} 年，加 18 得 ${listeningAge} 岁`;
+    expect(JSON.stringify(portrait.facts)).toContain(formula);
     expect(JSON.stringify([portrait.cues, portrait.facts, title, identity.subtitle])).not.toMatch(pictographs);
+    expect(JSON.stringify([portrait.cues, portrait.facts, identity.subtitle])).not.toMatch(slop);
     for (const id of slides) {
       const chapter = portrait.cues[id]!;
       expect(chapter.line).toBeTruthy();
-      expect(hanCount(chapter.line)).toBeLessThanOrEqual(18);
-      expect(hanCount(chapter.proof ?? '')).toBeLessThanOrEqual(14);
+      expect(hanCount(chapter.line)).toBeLessThanOrEqual(26);
+      expect(hanCount(chapter.proof ?? '')).toBeLessThanOrEqual(id === 'identity' ? 30 : 16);
       expect(JSON.stringify(chapter)).not.toMatch(methodology);
     }
   });
@@ -60,27 +67,169 @@ it('keeps the three personas distinct in every shared chapter', () => {
     expect(new Set(lines).size, slide).toBe(lines.length);
   }
   const [curator, classical, singles] = reports;
-  expect(curator.portrait.verdict.aside).toBe('最暗的那格，原来是《Blurred》。');
-  expect(classical.portrait.verdict.aside).toBe('隔了 27 年，今天碰个面。');
-  expect(singles.portrait.verdict.aside).toBe('第 20 名，接通了 2024。');
+  expect(curator.portrait.verdict.aside).toBe('你习惯整张听专辑，新歌旧作都有，常听的艺人分布很广。');
+  expect(classical.portrait.verdict.aside).toBe('你习惯整张听专辑，偏爱经典旧作，前五位艺人占了榜单的 42%。');
+  expect(singles.portrait.verdict.aside).toBe('你按单曲挑歌，2026 年新歌占了 52%，一路听过 70 组艺人。');
   expect(singles.portrait.age.peers).toHaveLength(15);
   expect(singles.slides).not.toContain('composers');
-  expect(classical.portrait.cues.composers?.proof).toBe('8 + 6 + 3 = 17 首');
+  expect(classical.portrait.cues.composers).toMatchObject({
+    line: '不管谁在演奏或演唱，有 17 首歌的作曲人都是 Johann Sebastian Bach。',
+    proof: '3 组演奏/演唱者 · 共 17 首',
+  });
+  expect(classical.portrait.credits[0].albums.map(album => album.albumName)).toEqual([
+    'Bach: The Goldberg Variations, BWV 988 (1981 Recording)',
+    'Hilary Hahn Plays Bach: Violin Sonatas Nos. 1 & 2, Partita No. 1',
+    'Six Evolutions - Bach: Cello Suites',
+  ]);
+  expect(classical.portrait.age.effectiveYears[1]).toEqual({ year: 1741, source: 'composition', workLabel: 'BWV 988' });
+  expect(classical.portrait.age.effectiveYears[2]).toEqual({ year: 2004, source: 'release' });
+  expect(classical.portrait.cues['release-era']).toMatchObject({
+    line: '按作品写成年代算，你的音乐年龄已经有 105 岁。', proof: '作品平均年代约 1939 年',
+  });
+  expect(curator.portrait.cues['color-ribbon']).toMatchObject({
+    line: '今年 100 张封面冷暖明暗都有，深色的最多，有 52 张。', proof: '深色 52 张 · 浅色 29 张',
+  });
   expect(curator.genreMap.genres[0]).toMatchObject({ name: '氛围音乐', count: 16 });
   expect(curator.genreMap.genres.at(-1)).toMatchObject({ name: '其他', count: 31 });
   expect(curator.genreMap.headline).toContain('氛围音乐');
-  expect(curator.portrait.cues['genre-map']?.line).toContain('各 6 首');
-  expect(singles.portrait.cues['genre-map']?.line).toContain('20 比 20');
-  expect(classical.portrait.cues['genre-map']?.line).toContain('原声全坐了');
+  expect(curator.portrait.cues['genre-map']).toMatchObject({
+    line: '「氛围音乐」和「摇滚」是你今年听得最多的两种流派。', proof: '氛围音乐 16 首 · 摇滚 14 首',
+  });
+  expect(curator.portrait.cues['artists-albums']?.line).toBe('年度前 50 首单曲里，这两张专辑各占了 6 首。');
+  expect(curator.portrait.cues['top-songs']).toMatchObject({
+    line: '放完一遍《20210310》的时间，够循环听 3 遍《Feather》。', proof: '#3 7:31 对比 #1 2:22',
+  });
+  expect(curator.portrait.cues['new-vs-old']).toMatchObject({
+    line: '今年榜单里 2026 年新歌占 22%（22 首）。', proof: '第 2 名起出现 2026 年新歌',
+  });
+  expect(classical.portrait.cues['genre-map']?.line).toBe('今年听得最多的是「古典音乐」，占了全部单曲的 83%。');
+  expect(classical.portrait.cues['top-song']?.line).toBe('年度单曲、专辑、艺人三个榜的第一名，全都是 Glenn Gould。');
+  expect(singles.portrait.cues['top-songs']).toMatchObject({ line: '前十首都是干脆的短曲，没有一首超过 5 分钟。', proof: '十首连播 35:52' });
+  expect(singles.portrait.cues['artists-albums']).toMatchObject({
+    line: '年度前 50 首单曲里，只有 1 首来自你的年度前十专辑。', proof: '单曲 #46《Afterimage》',
+  });
 });
 
 it('uses the real chart length and the reported year', () => {
   const { portrait } = reportFor(dataset('edge-outdated-year'));
-  expect(portrait.cues['top-song']?.line).toBe('40 首里，最短的排第一。');
-  expect(JSON.stringify(portrait.cues)).not.toContain('100 首里');
-  expect(portrait.cues['genre-map']?.line).toBe('唯一一首电子音乐，是第 13 名的《Blurred》。');
+  expect(portrait.cues['top-song']).toMatchObject({ line: '今年前 40 首单曲里，时长最短的一首反而听得最多。', proof: '单曲时长 2:22' });
+  expect(JSON.stringify(portrait.cues)).not.toContain('100 首');
+  expect(portrait.cues['genre-map']?.line).toBe('今年听得最多的是「摇滚」，共有 11 首上榜。');
+  expect(portrait.cues['color-ribbon']).toMatchObject({ line: '十张里有 6 张封面偏暗。', proof: '深色 23 张 · 浅色 12 张' });
+  expect(portrait.cues['new-vs-old']).toMatchObject({
+    line: '你今年听的最新一首歌发行于 2023 年，离最老那首隔了 41 年。', proof: '最新 #3（2023） · 最老 #20（1982）',
+  });
+  expect(portrait.split).toMatchObject({ current: [], newestRank: 3, oldestRank: 20, yearSpan: 41 });
   expect(portrait.sides.match).toBe('nearest');
   expect(portrait.age.bMinusBirth).toBe(2);
+});
+
+it('gives a Glenn Gould Goldberg listener a composition-era age well past a hundred', () => {
+  const data = dataset();
+  const template = data.songs[0];
+  const goldberg = 'Bach: Goldberg Variations, BWV 988 (1955 & 1981 Recordings)';
+  const goldbergRanks = [...Array.from({ length: 24 }, (_, i) => i + 1), 26, 27, 28, 29];
+  data.songs = Array.from({ length: 100 }, (_, index) => {
+    const rank = index + 1;
+    const base = { ...template, rank, id: `gould-${rank}`, isrc: `ISRC${rank}`, durationInMillis: 120000 + rank * 1000 };
+    if (goldbergRanks.includes(rank)) {
+      return {
+        ...base, name: `Goldberg Variations, BWV 988: Variation ${rank}`, artistName: 'Glenn Gould', albumName: goldberg,
+        composerName: 'Johann Sebastian Bach', releaseYear: 1982, genreNames: ['古典音乐'],
+      };
+    }
+    if (rank === 25) {
+      return {
+        ...base, name: 'God Bless Me', artistName: 'Beijing Wall', albumName: 'Chinese Rock',
+        composerName: 'Beijing Wall', releaseYear: 1994, genreNames: ['Chinese Rock'],
+      };
+    }
+    if (rank < 50) {
+      return {
+        ...base, name: `Cello Suite No. 1 in G Major, BWV 1007: Movement ${rank}`, artistName: 'Yo-Yo Ma',
+        albumName: 'Bach: Cello Suites', composerName: 'Johann Sebastian Bach', releaseYear: 2018, genreNames: ['古典音乐'],
+      };
+    }
+    if (rank < 70) {
+      return {
+        ...base, name: `Nocturne No. ${rank}`, artistName: 'Maurizio Pollini', albumName: 'Chopin: Nocturnes',
+        composerName: 'Frédéric Chopin', releaseYear: 2005, genreNames: ['古典音乐'],
+      };
+    }
+    return {
+      ...base, name: `Modern Piece ${rank}`, artistName: `Modern Artist ${rank % 7}`, albumName: `Modern Album ${rank % 5}`,
+      composerName: `Modern Artist ${rank % 7}`, releaseYear: 2000 + (rank % 26), genreNames: ['流行'],
+    };
+  });
+  const [topAlbum] = [...data.albums].sort((a, b) => a.rank - b.rank);
+  topAlbum.name = goldberg;
+  topAlbum.artistName = 'Glenn Gould';
+  const [topArtist] = [...data.artists].sort((a, b) => a.rank - b.rank);
+  topArtist.name = 'Glenn Gould';
+  const { portrait, slides } = reportFor(data);
+  const newest = Math.max(...data.songs.map(song => song.releaseYear));
+  expect(portrait.split.current).toHaveLength(0);
+  expect(portrait.age.basis).toBe('composition');
+  expect(portrait.age.compositionMatchedCount).toBe(68);
+  expect(portrait.age.effectiveYears[1]).toEqual({ year: 1741, source: 'composition', workLabel: 'BWV 988' });
+  expect(portrait.age.effectiveYears[30]).toMatchObject({ year: 1720, source: 'composition' });
+  expect(portrait.age.effectiveYears[25]).toEqual({ year: 1994, source: 'release' });
+  expect(portrait.age.listeningAge).toBeGreaterThanOrEqual(150);
+  expect(slides).toContain('new-vs-old');
+  const { cues, verdict } = portrait;
+  expect(cues['release-era']?.line).not.toMatch(/谱子另算|按发行年算/);
+  expect(cues['release-era']?.line).toContain(`${portrait.age.listeningAge} 岁`);
+  expect(cues['top-song']?.line).toContain('单曲、专辑、艺人');
+  expect(cues['top-song']?.line).not.toContain('头名');
+  expect(cues['artists-albums']?.line).toContain('前 50 首单曲');
+  expect(cues['new-vs-old']?.line).not.toContain('没来');
+  expect(cues['new-vs-old']?.line).toContain(`${newest} 年`);
+  expect(cues.composers?.line).not.toMatch(/落款|台前/);
+  expect(cues['color-ribbon']?.line).not.toMatch(/关灯|开灯/);
+  expect(cues['top-songs']?.line).not.toContain('装得下');
+  expect(verdict.aside).not.toContain('碰个面');
+  expect(JSON.stringify([cues, portrait.facts, verdict.aside])).not.toMatch(slop);
+});
+
+it('reads composition years from catalog numbers and titles, recording years from titles, and leaves modern composers alone', () => {
+  const data = dataset('edge-sparse');
+  const year = data.year;
+  const song = (overrides: Partial<ReplayDataset['songs'][number]>) => ({ ...data.songs[0], composerName: undefined, ...overrides });
+  const cases: Array<[Partial<ReplayDataset['songs'][number]>, ReturnType<typeof resolveEffectiveYear>]> = [
+    [{ name: 'Prelude in C Major, BWV 846', releaseYear: 2015 }, { year: 1722, source: 'composition', workLabel: 'BWV 846' }],
+    [{ name: 'Brandenburg Concerto No. 3', composerName: 'J. S. Bach', releaseYear: 2015 }, { year: 1721, source: 'composition', workLabel: 'BWV 1046–1051' }],
+    [{ name: 'Gymnopédie No. 1', releaseYear: 2009 }, { year: 1890, source: 'composition', workLabel: 'Erik Satie' }],
+    [{ name: 'Clair de lune', composerName: 'Claude Debussy', releaseYear: 2017 }, { year: 1890, source: 'composition', workLabel: 'Suite bergamasque' }],
+    [{ name: 'Für Elise', composerName: 'Ludwig van Beethoven', releaseYear: 2019 }, { year: 1808, source: 'composition', workLabel: 'Ludwig van Beethoven' }],
+    [{ name: 'Rameau: Les Cyclopes', albumName: 'Debussy · Rameau', composerName: 'Jean-Philippe Rameau', releaseYear: 2020 }, { year: 2020, source: 'release' }],
+    [{ name: 'Bachata', composerName: '坂本龍一', releaseYear: 1998 }, { year: 1998, source: 'release' }],
+    [{ name: 'Merry Christmas Mr. Lawrence', composerName: 'Ryuichi Sakamoto', releaseYear: 1983 }, { year: 1983, source: 'release' }],
+    [{ name: 'On the Nature of Daylight', composerName: 'Max Richter', releaseYear: 2004 }, { year: 2004, source: 'release' }],
+    [{ name: 'Kind of Blue (1959 Recording)', releaseYear: 1997 }, { year: 1959, source: 'recording-title' }],
+    [{ name: 'Song [1969 Remaster]', releaseYear: 2009 }, { year: 1969, source: 'recording-title' }],
+    [{ name: 'Song (1955 & 1981)', releaseYear: 1982 }, { year: 1982, source: 'release' }],
+    [{ name: 'Untitled', releaseYear: 0 }, null],
+  ];
+  for (const [overrides, expected] of cases) expect(resolveEffectiveYear(song(overrides), year), overrides.name).toEqual(expected);
+});
+
+it('summarizes the whole-year cover palette instead of a neighbor contrast', () => {
+  const data = dataset('edge-sparse');
+  const paint = (colors: string[]) => data.songs.forEach((song, i) => song.artwork = { ...song.artwork, hasSourceBg: true, bgColor: colors[i] });
+  paint(['#808080', '#777777', '#999999', '#202020', '#f0f0f0', '#c03030']);
+  expect(reportFor(data).portrait.light).toMatchObject({ mutedCount: 5, paletteMood: 'muted' });
+  expect(reportFor(data).portrait.cues['color-ribbon']).toMatchObject({
+    line: '今年 6 张封面很克制，超过一半都是黑白和低饱和灰调。', proof: '低饱和 5 张 · 共 6 张',
+  });
+  paint(['#102030', '#301010', '#103010', '#202060', '#e0c0a0', '#601020']);
+  expect(reportFor(data).portrait.light).toMatchObject({ darkCount: 5, lightCount: 1, paletteMood: 'dark' });
+  paint(['#f0e0d0', '#d0f0e0', '#e0e0f8', '#f8f0c0', '#ffd0d0', '#303030']);
+  expect(reportFor(data).portrait.light).toMatchObject({ lightCount: 5, paletteMood: 'light' });
+  paint(['#c04020', '#d06030', '#b02040', '#c08020', '#2040c0', '#808080']);
+  expect(reportFor(data).portrait.light).toMatchObject({ warmCount: 4, coolCount: 1, paletteMood: 'warm' });
+  expect(reportFor(data).portrait.cues['color-ribbon']?.line).toBe('今年最常听的封面里，暖色调占了上风。');
+  paint(['#2040c0', '#3060d0', '#2080b0', '#4050c0', '#c04020', '#808080']);
+  expect(reportFor(data).portrait.light).toMatchObject({ coolCount: 4, warmCount: 1, paletteMood: 'cool' });
 });
 
 it('removes whole emoji sequences while preserving ordinary text, digits and proper names', () => {
@@ -131,9 +280,16 @@ it('distinguishes the playback position from rank and crosses the hour strictly 
   expect(portrait.sides.a).toBe(2);
   expect(portrait.mix).toEqual({
     ranks: [2, 4, 8], endMs: [1800000, 3600000, 3600499], totalSeconds: 3600,
-    hourCrossIndex: 3, hourCrossRank: 8, shortest: 8, longest: 2,
+    hourCrossIndex: 3, hourCrossRank: 8, shortest: 8, longest: 2, shortestFitsInLongest: 3607,
   });
-  expect(portrait.cues['top-songs']).toMatchObject({ line: '放到第 3 首，跨过一小时。', proof: '原榜第 8 名 · 60:00' });
+  const [long, , short] = data.songs;
+  expect(portrait.cues['top-songs']).toMatchObject({
+    line: `放完一遍《${long.name}》的时间，够循环听 3607 遍《${short.name}》。`, proof: '#2 30:00 对比 #8 0:00',
+  });
+  data.songs[2].durationInMillis = 1000000;
+  expect(reportFor(data).portrait.cues['top-songs']).toMatchObject({
+    line: '前 3 首连着听超过一小时，第 3 首刚好跨过 60 分钟。', proof: '3 首连播 76:40',
+  });
   data.songs[2].durationInMillis = 0;
   expect(reportFor(data).portrait.mix).toMatchObject({ endMs: null, totalSeconds: null, hourCrossRank: null });
 });
@@ -170,7 +326,8 @@ it('excludes the same recording, clamps age, and respects minimum year and artis
   data.songs[1].isrc = data.songs[0].isrc;
   const { portrait } = reportFor(data);
   expect(portrait.sides).toMatchObject({ b: 3, match: 'same' });
-  expect(portrait.age).toMatchObject({ listeningAge: 88, recordingAge: 125 });
+  expect(portrait.age).toMatchObject({ listeningAge: 95, recordingAge: 125, basis: 'release', compositionMatchedCount: 0 });
+  expect(JSON.stringify(portrait.facts)).toContain('加 18 得 143 岁，记为 95 岁');
   expect(portrait.age.peers).toHaveLength(10);
   expect(portrait.verdict.archetypeKey).not.toBeNull();
   data.songs[15].artistName = 'Unknown Artist';

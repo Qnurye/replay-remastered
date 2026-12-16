@@ -1,7 +1,9 @@
-import { hexToRgb } from './color';
+import { hexToRgb, rgbToHsl } from './color';
+import { resolveEffectiveYear } from './composition-era';
 import { buildPortraitCopy } from './copy/zh';
 import type {
-  Portrait, PortraitAxisValue, RankedAlbum, RankedSong, ReplayDataset, SlideId, TierBEnrichment,
+  Portrait, PortraitAxisValue, PortraitComposerAlbum, PortraitEffectiveYear, RankedAlbum, RankedSong, ReplayDataset,
+  SlideId, TierBEnrichment,
 } from './types';
 
 const byRank = (a: { rank: number }, b: { rank: number }) => a.rank - b.rank;
@@ -32,8 +34,32 @@ function rankedTracks(dataset: ReplayDataset) {
   }).map(song => ({ ...song, source: dataset.source }));
 }
 
+function paletteStats(hexes: string[]) {
+  const total = hexes.length;
+  const tally = { darkCount: 0, lightCount: 0, warmCount: 0, coolCount: 0, mutedCount: 0 };
+  for (const hex of hexes) {
+    const { h, s, l } = rgbToHsl(hexToRgb(hex));
+    if (l < 0.42) tally.darkCount++;
+    if (l >= 0.58) tally.lightCount++;
+    if (s < 0.22) tally.mutedCount++;
+    else if (h <= 60 || h >= 315) tally.warmCount++;
+    else if (h >= 165 && h <= 275) tally.coolCount++;
+  }
+  const share = (count: number) => total ? count / total : 0;
+  const { darkCount, lightCount, warmCount, coolCount, mutedCount } = tally;
+  const paletteMood: Portrait['light']['paletteMood'] = !total ? 'balanced'
+    : share(mutedCount) >= 0.5 ? 'muted'
+    : share(darkCount) >= 0.55 ? 'dark'
+    : share(lightCount) >= 0.55 ? 'light'
+    : share(warmCount) >= 0.45 && warmCount > coolCount ? 'warm'
+    : share(coolCount) >= 0.45 && coolCount > warmCount ? 'cool'
+    : 'balanced';
+  return { ...tally, paletteMood };
+}
+
 function lightProfile(tracks: RankedSong[]): Portrait['light'] {
-  const colors = tracks.filter(song => song.artwork.hasSourceBg !== false).map(({ rank, artwork }) => {
+  const sourced = tracks.filter(song => song.artwork.hasSourceBg !== false);
+  const colors = sourced.map(({ rank, artwork }) => {
     const { r, g, b } = hexToRgb(artwork.bgColor);
     return { rank, brightness: Math.max(r, g, b) + Math.min(r, g, b) };
   });
@@ -57,7 +83,7 @@ function lightProfile(tracks: RankedSong[]): Portrait['light'] {
   return {
     validRanks: colors.map(color => color.rank), cut, signedDelta: delta === null ? null : delta / 510,
     uniqueDarkest: uniqueRank(Math.min(...values)), uniqueLightest: uniqueRank(Math.max(...values)),
-    darkCount: 0, lightCount: 0, warmCount: 0, coolCount: 0, mutedCount: 0, paletteMood: 'balanced',
+    ...paletteStats(sourced.map(song => song.artwork.bgColor)),
   };
 }
 
@@ -115,51 +141,76 @@ function albumOverlap(front: RankedSong[], albums: RankedAlbum[]): Portrait['ove
   return { eligible, hits, misses, byAlbum };
 }
 
+function listeningAgeFor(recordingAge: number | null, basis: Portrait['age']['basis'], compositionMatchedCount: number) {
+  if (recordingAge === null) return null;
+  const raw = recordingAge + 18;
+  const uncapped = basis === 'composition' || (raw > 95 && compositionMatchedCount > 0);
+  return uncapped ? Math.max(16, raw) : Math.min(95, Math.max(16, raw));
+}
+
 function timeline(tracks: RankedSong[], year: number): Pick<Portrait, 'age' | 'sides' | 'split'> {
   const [a, ...rest] = tracks;
-  const hasYear = (song: RankedSong) => song.releaseYear > 1900 && song.releaseYear <= year;
-  const dated = tracks.filter(hasYear);
+  const effectiveYears: Record<number, PortraitEffectiveYear> = {};
+  for (const song of tracks) {
+    const resolved = resolveEffectiveYear(song, year);
+    if (resolved) effectiveYears[song.rank] = resolved;
+  }
+  const effective = (song: RankedSong) => effectiveYears[song.rank]?.year ?? null;
+  const hasEffective = (song: RankedSong) => effective(song) !== null;
+  const hasRelease = (song: RankedSong) => song.releaseYear > 1900 && song.releaseYear <= year;
+  const dated = tracks.filter(hasEffective);
+  const compositionMatchedCount = dated.filter(song => effectiveYears[song.rank].source === 'composition').length;
+  const basis: Portrait['age']['basis'] = compositionMatchedCount >= Math.max(3, Math.ceil(dated.length * 0.25))
+    ? 'composition' : 'release';
   const meanYear = dated.length >= 5 && dated.length >= 0.6 * tracks.length
-    ? dated.reduce((sum, song) => sum + song.releaseYear, 0) / dated.length : null;
+    ? dated.reduce((sum, song) => sum + effective(song)!, 0) / dated.length : null;
   const birthYear = meanYear === null ? null : Math.floor(meanYear + 0.5);
   const recordingAge = birthYear === null ? null : year - birthYear;
-  const listeningAge = recordingAge === null ? null : Math.min(88, Math.max(16, recordingAge + 18));
+  const listeningAge = listeningAgeFor(recordingAge, basis, compositionMatchedCount);
   const isrc = canonical(a?.isrc);
   const alternatives = rest.filter(song => !isrc || canonical(song.isrc) !== isrc);
-  const candidates = alternatives.filter(hasYear);
+  const candidates = alternatives.filter(hasEffective);
   if (birthYear !== null) {
-    const distance = (song: RankedSong) => Math.abs(song.releaseYear - birthYear);
+    const distance = (song: RankedSong) => Math.abs(effective(song)! - birthYear);
     candidates.sort((left, right) => distance(left) - distance(right) || byRank(left, right));
   }
   const b = birthYear === null ? alternatives[0] : candidates[0] ?? alternatives[0];
-  const bMinusBirth = b && hasYear(b) && birthYear !== null ? b.releaseYear - birthYear : null;
-  const current = dated.filter(song => song.releaseYear === year).map(rankOf);
-  const earlier = dated.filter(song => song.releaseYear !== year).map(rankOf);
-  const ratio = current.length / (dated.length || 1);
+  const bYear = b ? effective(b) : null;
+  const aYear = a ? effective(a) : null;
+  const bMinusBirth = bYear !== null && birthYear !== null ? bYear - birthYear : null;
+  const released = tracks.filter(hasRelease);
+  const current = released.filter(song => song.releaseYear === year).map(rankOf);
+  const earlier = released.filter(song => song.releaseYear !== year).map(rankOf);
+  const ratio = current.length / (released.length || 1);
   let boundary: Portrait['split']['boundary'] = null;
   for (let index = 0; index < tracks.length; index++) {
     const song = tracks[index];
-    if (song.rank !== index + 1 || !hasYear(song)) break;
+    if (song.rank !== index + 1 || !hasRelease(song)) break;
     if ((song.releaseYear === year) !== (a.releaseYear === year)) {
       boundary = [index, song.rank];
       break;
     }
   }
+  const pick = (better: (left: RankedSong, right: RankedSong) => boolean) =>
+    released.reduce<RankedSong | null>((best, song) => !best || better(song, best) ? song : best, null);
+  const newest = pick((left, right) => left.releaseYear > right.releaseYear);
+  const oldest = pick((left, right) => left.releaseYear < right.releaseYear);
   return {
     age: {
       dated: dated.map(rankOf), meanYear, birthYear, recordingAge, listeningAge, bMinusBirth,
-      peers: candidates.filter(song => song.releaseYear === birthYear).map(rankOf),
-      basis: 'release', compositionMatchedCount: 0, effectiveYears: {},
+      peers: candidates.filter(song => effective(song) === birthYear).map(rankOf),
+      basis, compositionMatchedCount, effectiveYears,
     },
     sides: {
       a: a?.rank ?? 1, b: b?.rank ?? null,
       match: !b ? 'solo' : bMinusBirth === null ? 'rank' : bMinusBirth === 0 ? 'same' : 'nearest',
-      sideYearGap: b && hasYear(b) && hasYear(a) ? b.releaseYear - a.releaseYear : null,
+      sideYearGap: bYear !== null && aYear !== null ? bYear - aYear : null,
     },
     split: {
       current, earlier, boundary,
-      stance: !dated.length ? null : ratio <= 0.15 ? 'archival' : ratio >= 0.35 ? 'fresh' : 'balanced',
-      newestRank: null, oldestRank: null, yearSpan: null,
+      stance: !released.length ? null : ratio <= 0.15 ? 'archival' : ratio >= 0.35 ? 'fresh' : 'balanced',
+      newestRank: newest?.rank ?? null, oldestRank: oldest?.rank ?? null,
+      yearSpan: newest && oldest ? newest.releaseYear - oldest.releaseYear : null,
     },
   };
 }
@@ -176,8 +227,10 @@ function byCount(a: Group, b: Group) {
   return b.ranks.length - a.ranks.length || a.ranks[0] - b.ranks[0];
 }
 
+type CreditEntry = Group & { artists: Map<string, Group>; albums: Map<string, PortraitComposerAlbum> };
+
 function composerCredits(tracks: RankedSong[]): Portrait['credits'] {
-  const entries = new Map<string, Group & { artists: Map<string, Group> }>();
+  const entries = new Map<string, CreditEntry>();
   for (const song of tracks) {
     const seen = new Set<string>();
     for (const token of song.composerName?.split(/[、;；]/) ?? []) {
@@ -185,15 +238,22 @@ function composerCredits(tracks: RankedSong[]): Portrait['credits'] {
       const key = nameKey(name);
       if (!key || seen.has(key)) continue;
       seen.add(key);
-      const entry = entries.get(key) ?? { name, ranks: [], artists: new Map<string, Group>() };
+      const entry: CreditEntry = entries.get(key) ?? { name, ranks: [], artists: new Map(), albums: new Map() };
       entry.ranks.push(song.rank);
       const artist = nameKey(song.artistName);
       if (artist) addRank(entry.artists, artist, song.artistName, song.rank);
+      const record = albumKey(song.albumName, song.artistName);
+      if (record && entry.albums.size < 5 && !entry.albums.has(record)) {
+        entry.albums.set(record, {
+          albumName: song.albumName, artistName: song.artistName,
+          artworkUrl: song.artwork.url, bgColor: song.artwork.bgColor,
+        });
+      }
       entries.set(key, entry);
     }
   }
-  return [...entries.values()].map(({ name, ranks, artists }) => ({
-    name, ranks, artists: [...artists.values()].sort(byCount), albums: [],
+  return [...entries.values()].map(({ name, ranks, artists, albums }) => ({
+    name, ranks, artists: [...artists.values()].sort(byCount), albums: [...albums.values()],
   })).sort((a, b) => b.ranks.length - a.ranks.length || b.artists.length - a.artists.length
     || a.ranks[0] - b.ranks[0] || canonical(a.name).localeCompare(canonical(b.name), 'en'));
 }
@@ -265,12 +325,14 @@ export function composerCoverage(credits: Portrait['credits']) {
 }
 
 function visibleSlides(portrait: Portrait, hasAlbums: boolean): SlideId[] {
-  const { tracks, credits, territories, age } = portrait;
+  const { tracks, credits, territories, age, split } = portrait;
   if (tracks.length === 1) return ['top-song', 'share-poster'];
   const slides: SlideId[] = ['color-ribbon', 'top-song', 'top-songs'];
   if (hasAlbums) slides.push('artists-albums');
   if (age.birthYear !== null || portrait.sides.b !== null) slides.push('release-era');
-  if (age.dated.length > 1) slides.push('new-vs-old');
+  if (age.dated.length > 1 && (split.current.length > 0 || (split.yearSpan !== null && split.yearSpan > 0))) {
+    slides.push('new-vs-old');
+  }
   if (credits.length >= 3 && composerCoverage(credits) >= 0.3 * tracks.length) slides.push('composers');
   if (territories.groups.length >= 2) slides.push('genre-map');
   slides.push('identity', 'share-poster');

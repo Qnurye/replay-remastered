@@ -77,7 +77,7 @@ describe.each(['a-front', 'b-front'] as const)('%s poster', variant => {
     const text = blocks.filter(block => block.kind === 'text').map(block => block.text);
     expect(text.filter(label => label.startsWith('#'))).toEqual(['#01', '#91']);
     expect(text).toEqual(expect.arrayContaining([
-      '唱片架的两面', '示例', 'Feather', 'Blurred', '音乐年龄 30 岁', '两面相隔 9 年',
+      '唱片架的两面', '示例', 'Feather', 'Blurred', '音乐年龄 30 岁', '2005 × 2014',
       'Replay, Rewritten · 与 Apple 无关 · 示例',
     ]));
     for (const block of blocks) {
@@ -123,7 +123,7 @@ describe.each(['a-front', 'b-front'] as const)('%s poster', variant => {
     expect(ctx.drawImage).toHaveBeenCalledOnce();
     const printed = ctx.fillText.mock.calls.map(([value]) => value);
     expect(printed.includes('#03')).toBe(mode !== 'solo');
-    expect(printed.includes('同年，两面')).toBe(mode !== 'solo');
+    expect(printed.includes('同年 2020')).toBe(mode !== 'solo');
     expect(printed.join('')).not.toMatch(/null|NaN/);
   });
 });
@@ -134,14 +134,27 @@ it('keeps private data out and omits missing metrics', () => {
   report.portrait.verdict.title = '';
   report.tierB = { totalMinutes: 12345, sourceFileName: 'private.csv' } as ReplayReport['tierB'];
   report.portrait.age.listeningAge = null;
-  report.portrait.sides.sideYearGap = null;
+  report.portrait.age.effectiveYears = {};
+  report.portrait.tracks.forEach(track => track.releaseYear = 0);
   expect(labels(report)).toContain(report.identity.label);
-  expect(labels(report).join('')).not.toMatch(/示例|12345|分钟|private|音乐年龄|相隔|同年/);
+  expect(labels(report).join('')).not.toMatch(/示例|12345|分钟|private|音乐年龄|×|同年/);
+});
+
+it('prints the composition-based age and both side years without a release-year prefix', () => {
+  const report = fixture();
   report.portrait.isClassical = true;
-  report.portrait.age.listeningAge = 37;
-  report.portrait.age.birthYear = 2007;
-  report.portrait.sides.sideYearGap = -9;
-  expect(labels(report)).toEqual(expect.arrayContaining(['发行年 2007 · 37 岁', '两面相隔 9 年']));
+  report.portrait.age.basis = 'composition';
+  report.portrait.age.listeningAge = 303;
+  report.portrait.age.birthYear = 1741;
+  report.portrait.age.effectiveYears = {
+    1: { year: 1741, source: 'composition', workLabel: 'BWV 988' },
+    91: { year: 1935, source: 'composition' },
+  };
+  const printed = labels(report);
+  expect(printed).toEqual(expect.arrayContaining(['音乐年龄 303 岁', '1741 × 1935']));
+  expect(printed.join('')).not.toMatch(/发行年|相隔/);
+  report.portrait.age.effectiveYears[91] = { year: 1741, source: 'composition' };
+  expect(labels(report)).toContain('同年 1741');
 });
 
 it('fits long CJK and Latin titles in two measured lines without splitting graphemes', async () => {
