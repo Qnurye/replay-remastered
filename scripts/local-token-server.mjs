@@ -7,6 +7,8 @@ const PORT = Number(process.env.TOKEN_SERVER_PORT || 8787);
 const TEAM_ID = process.env.APPLE_TEAM_ID || 'H85ZAMH38N';
 const KEY_ID = process.env.MUSICKIT_KEY_ID || 'H4YTKRV6SU';
 const EXPIRES_IN = 12 * 60 * 60;
+const INCLUDE_JWT_ORIGIN = process.env.LOCAL_INCLUDE_JWT_ORIGIN === 'true';
+const ALLOW_PREVIEW_ORIGIN = process.env.LOCAL_ALLOW_PREVIEW_ORIGIN === 'true';
 const ALLOWED_ORIGINS = (
   process.env.ALLOWED_ORIGINS ||
   'http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:4173,http://localhost:4173'
@@ -55,7 +57,7 @@ async function signToken(privateKeyPem, origin) {
     iss: TEAM_ID,
     iat,
     exp: iat + EXPIRES_IN,
-    ...(origin ? { origin: [origin] } : {}),
+    ...(INCLUDE_JWT_ORIGIN && origin ? { origin: [origin] } : {}),
   });
   const message = `${header}.${payload}`;
   const signature = await subtle.sign(
@@ -65,8 +67,6 @@ async function signToken(privateKeyPem, origin) {
   );
   return `${message}.${base64Url(new Uint8Array(signature))}`;
 }
-
-const ALLOW_PREVIEW_ORIGIN = process.env.LOCAL_ALLOW_PREVIEW_ORIGIN === 'true';
 
 function isAllowedOrigin(candidate) {
   if (ALLOWED_ORIGINS.includes(candidate)) {
@@ -91,6 +91,10 @@ function resolveOrigin(req) {
       return refererOrigin;
     }
   }
+  const host = req.headers.host;
+  if (typeof host === 'string' && /^(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(host)) {
+    return `http://${host}`;
+  }
   return null;
 }
 
@@ -114,6 +118,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (!origin) {
+    console.log(`[token-server] ${req.method} ${requestUrl.pathname} origin=${req.headers.origin || 'none'} -> 403`);
     res.writeHead(403);
     res.end('Forbidden');
     return;
@@ -171,9 +176,11 @@ const server = http.createServer(async (req, res) => {
 
   try {
     const token = await signToken(privateKeyPem, origin);
+    console.log(`[token-server] GET /token origin=${origin} jwtOriginClaim=${INCLUDE_JWT_ORIGIN} -> 200`);
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ token, expiresIn: EXPIRES_IN }));
-  } catch {
+  } catch (err) {
+    console.error('[token-server] GET /token -> 502', err instanceof Error ? err.message : 'signing failed');
     res.writeHead(502);
     res.end('Token signing failed');
   }
@@ -181,5 +188,5 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`Local MusicKit token server listening on http://127.0.0.1:${PORT}/token`);
-  console.log(`Team ID: ${TEAM_ID}, Key ID: ${KEY_ID}`);
+  console.log(`Team ID: ${TEAM_ID}, Key ID: ${KEY_ID}, jwtOriginClaim: ${INCLUDE_JWT_ORIGIN}`);
 });

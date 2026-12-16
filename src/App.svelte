@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import type {
     DemoScenarioId,
     ReplayDataset,
@@ -10,7 +10,9 @@
   import {
     authorizeAppleMusic,
     clearInMemoryMusicTokens,
+    describeMusicKitError,
     getMusicKitAvailability,
+    prepareMusicKit,
   } from './lib/api/musickit';
   import { fetchMusicSummaries } from './lib/api/apple-music';
   import { createPreviewPlayer } from './lib/audio/preview-player';
@@ -42,6 +44,12 @@
   let tierBOpen = $state(false);
   let isParsingTierB = $state(false);
   let tierBError = $state<string | null>(null);
+
+  onMount(() => {
+    if (availability.configured) {
+      void prepareMusicKit(availability.tokenEndpoint).catch(() => {});
+    }
+  });
 
   const reportState = $derived.by<ReportState | null>(() => {
     if (forcedErrorState) {
@@ -102,14 +110,24 @@
     } catch (error) {
       clearInMemoryMusicTokens();
       activeDataset = null;
-      const rawMessage = error instanceof Error ? error.message : '连接 Apple Music 失败';
-      const isCancelled = /cancel|abort|denied|拒绝|取消/i.test(rawMessage);
-      const isUnavailable = /token|musickit|unavailable|不可用/i.test(rawMessage);
+      const rawMessage = describeMusicKitError(error);
+      const isNoToken = /no-developer-token/i.test(rawMessage);
+      const isCancelled = /auth-cancelled|cancel|abort|denied|closed|拒绝|取消/i.test(rawMessage);
+      const isUnavailable = /auth-unavailable|musickit|popup|configure|unavailable|授权失败|不可用/i.test(
+        rawMessage,
+      );
       forcedErrorState = {
         kind: 'error',
-        code: isCancelled ? 'auth-cancelled' : isUnavailable ? 'auth-unavailable' : 'network',
+        code: isNoToken
+          ? 'no-developer-token'
+          : isCancelled
+            ? 'auth-cancelled'
+            : isUnavailable
+              ? 'auth-unavailable'
+              : 'network',
         message: rawMessage,
-        detail: '你的 Music User Token 仅保存在页面内存中，不会写入本地存储或上传至服务器。',
+        detail:
+          '如果浏览器拦截了 Apple 登录弹窗，请在本机浏览器直接打开 http://127.0.0.1:5173 并允许弹出窗口。你的 Music User Token 仅保存在页面内存中。',
       };
       view = 'report';
     } finally {

@@ -1,7 +1,14 @@
 import { normalizeHex } from '../color';
 import type {
-  AppleMusicArtwork, AppleMusicSongResource, MusicSummaryPeriodItem, MusicSummaryResponse,
-  MusicSummaryView, ReplayDataset, ResolvedArtwork,
+  AppleMusicAlbumResource,
+  AppleMusicArtistResource,
+  AppleMusicArtwork,
+  AppleMusicSongResource,
+  MusicSummaryPeriodItem,
+  MusicSummaryResponse,
+  MusicSummaryView,
+  ReplayDataset,
+  ResolvedArtwork,
 } from '../types';
 import type { MusicKitSession } from './musickit';
 
@@ -12,21 +19,54 @@ type ViewKey = keyof NonNullable<MusicSummaryResponse['data'][number]['views']>;
 type ViewPage = MusicSummaryView & { included?: Resource[] };
 
 const appleOrigin = 'https://api.music.apple.com';
-const summaries = '/v1/me/music-summaries?filter[year]=latest&views=top-artists,top-albums,top-songs&include=songs,albums,artists';
+const summariesBasePath = '/v1/me/music-summaries?filter[year]=latest&views=top-artists,top-albums,top-songs';
+const summariesWithIncludePath = `${summariesBasePath}&include=songs,albums,artists`;
+const catalogChunkSize = 50;
 
-function annualSummary(response: MusicSummaryResponse) {
-  return response.data.find(summary => summary.attributes.period === 'year') ?? response.data[0];
+class AppleMusicHttpError extends Error {
+  status: number;
+  constructor(status: number, detail: string) {
+    super(`Apple Music HTTP ${status}${detail ? `: ${detail}` : ''}`);
+    this.status = status;
+  }
 }
 
-function related(item: MusicSummaryPeriodItem, type: ResourceType) {
+function annualSummary(response: MusicSummaryResponse) {
+  return response.data?.find((summary) => summary.attributes?.period === 'year') ?? response.data?.[0];
+}
+
+function directResource(item: MusicSummaryPeriodItem, type: ResourceType): Resource | undefined {
+  const candidate = item as unknown as Resource;
+  if (candidate.type === type && candidate.attributes && 'name' in candidate.attributes) {
+    return candidate;
+  }
+  return undefined;
+}
+
+function related(item: MusicSummaryPeriodItem, type: ResourceType): Resource | undefined {
+  const direct = directResource(item, type);
+  if (direct) return direct;
   const relationships = item.relationships as Record<string, { data?: Resource[] }> | undefined;
-  return (relationships?.[type.slice(0, -1)] ?? relationships?.[type])?.data?.[0];
+  if (!relationships) return undefined;
+  const singular = type.slice(0, -1);
+  return (relationships[singular] ?? relationships[type])?.data?.[0];
 }
 
 function ranked(view: MusicSummaryView | undefined) {
-  return (view?.data ?? []).map((item, index) => ({
-    item, rank: item.attributes?.rank ?? index + 1,
-  })).sort((a, b) => a.rank - b.rank);
+  return (view?.data ?? [])
+    .map((item, index) => ({
+      item,
+      rank: item.attributes?.rank ?? index + 1,
+    }))
+    .sort((a, b) => a.rank - b.rank);
+}
+
+function chunkIds(ids: string[], size: number): string[][] {
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += size) {
+    chunks.push(ids.slice(i, i + size));
+  }
+  return chunks;
 }
 
 export async function fetchMusicSummaries(
@@ -35,22 +75,44 @@ export async function fetchMusicSummaries(
 ): Promise<ReplayDataset> {
   async function request<T>(path: string): Promise<T> {
     const url = new URL(path, appleOrigin);
-    if (url.origin !== appleOrigin || !url.pathname.startsWith('/v1/')) throw new Error('Invalid Apple Music cursor');
+    if (url.origin !== appleOrigin || !url.pathname.startsWith('/v1/')) {
+      throw new Error('Invalid Apple Music cursor');
+    }
     const response = await fetch(url.href, {
       headers: {
         Authorization: `Bearer ${session.developerToken}`,
         'Music-User-Token': session.musicUserToken,
       },
-      credentials: 'omit', cache: 'no-store', redirect: 'error',
+      credentials: 'omit',
+      cache: 'no-store',
+      redirect: 'error',
     });
-    if (!response.ok) throw new Error(`Apple Music HTTP ${response.status}`);
+    if (!response.ok) {
+      const errorBody = (await response.json().catch(() => null)) as {
+        errors?: Array<{ title?: string; detail?: string }>;
+      } | null;
+      const firstError = errorBody?.errors?.[0];
+      const detail = firstError?.detail || firstError?.title || '';
+      throw new AppleMusicHttpError(response.status, detail);
+    }
     return response.json();
   }
 
-  const response = await request<MusicSummaryResponse>(summaries);
+  let response: MusicSummaryResponse;
+  try {
+    response = await request<MusicSummaryResponse>(summariesWithIncludePath);
+  } catch (error) {
+    if (error instanceof AppleMusicHttpError && error.status === 400) {
+      response = await request<MusicSummaryResponse>(summariesBasePath);
+    } else {
+      throw error;
+    }
+  }
+
   const views = annualSummary(response)?.views;
   const included = response.included ?? [];
   response.included = included;
+
   async function paginate(key: ViewKey) {
     const view = views?.[key];
     if (!view) return;
@@ -59,27 +121,55 @@ export async function fetchMusicSummaries(
       visited.add(view.next);
       const page = await request<ViewPage>(view.next);
       if (page.included) included.push(...page.included);
-      if (!page.data.length) break;
+      if (!page.data?.length) break;
       view.data.push(...page.data);
       view.next = page.next;
     }
   }
+
   await Promise.all([paginate('top-songs'), paginate('top-albums'), paginate('top-artists')]);
 
-  const known = new Set(included.filter(item => item.type === 'songs' && item.attributes).map(item => item.id));
-  const missing = new Set<string>();
-  for (const { item } of ranked(views?.['top-songs']).slice(0, 100)) {
-    const song = related(item, 'songs');
-    const id = song?.id ?? item.id;
-    if (!song?.attributes && !known.has(id)) missing.add(id);
+  async function hydrateMissing<T extends AppleMusicSongResource | AppleMusicAlbumResource | AppleMusicArtistResource>(
+    type: T['type'],
+    viewKey: ViewKey,
+  ) {
+    const known = new Set(
+      included.filter((item) => item.type === type && item.attributes).map((item) => item.id),
+    );
+    const missing = new Set<string>();
+    for (const { item } of ranked(views?.[viewKey]).slice(0, 100)) {
+      const link = related(item, type);
+      const id = link?.id ?? item.id;
+      if (!link?.attributes && !known.has(id)) {
+        missing.add(id);
+      }
+    }
+    if (!missing.size) return;
+    const storefront = encodeURIComponent(session.storefront || 'us');
+    for (const batch of chunkIds([...missing], catalogChunkSize)) {
+      const ids = batch.map(encodeURIComponent).join(',');
+      try {
+        const catalog = await request<{ data?: T[] }>(`/v1/catalog/${storefront}/${type}?ids=${ids}`);
+        if (catalog.data?.length) {
+          included.push(...catalog.data);
+        }
+      } catch {
+        continue;
+      }
+    }
   }
-  if (missing.size) {
-    const storefront = encodeURIComponent(session.storefront);
-    const ids = [...missing].map(encodeURIComponent).join(',');
-    const catalog = await request<{ data: AppleMusicSongResource[] }>(`/v1/catalog/${storefront}/songs?ids=${ids}`);
-    included.push(...catalog.data);
-  }
-  return normalizeMusicSummaryResponse(response, { storefront: session.storefront, expectedYear, source: 'apple-music' });
+
+  await Promise.all([
+    hydrateMissing<AppleMusicSongResource>('songs', 'top-songs'),
+    hydrateMissing<AppleMusicAlbumResource>('albums', 'top-albums'),
+    hydrateMissing<AppleMusicArtistResource>('artists', 'top-artists'),
+  ]);
+
+  return normalizeMusicSummaryResponse(response, {
+    storefront: session.storefront || 'us',
+    expectedYear,
+    source: 'apple-music',
+  });
 }
 
 function resolveArtwork(art?: AppleMusicArtwork): ResolvedArtwork {
@@ -112,34 +202,50 @@ export function normalizeMusicSummaryResponse(response: MusicSummaryResponse, op
   }
 
   function entries<T extends ResourceType>(type: T) {
-    return ranked(views?.[`top-${type}`]).slice(0, 100).flatMap(({ item, rank }) => {
-      const link = related(item, type);
-      const id = link?.id ?? item.id;
-      const resource = resources.get(`${type}:${id}`) ?? link;
-      const attrs = resource?.attributes as Extract<Resource, { type: T }>['attributes'];
-      if (!attrs) return [];
-      const base = {
-        id, rank, name: attrs.name, genreNames: attrs.genreNames ?? [],
-        artwork: resolveArtwork(attrs.artwork), appleMusicUrl: attrs.url ?? '',
-      };
-      return [{ base, attrs, resource, item }];
-    });
+    return ranked(views?.[`top-${type}`])
+      .slice(0, 100)
+      .flatMap(({ item, rank }) => {
+        const link = related(item, type);
+        const id = link?.id ?? item.id;
+        const resource = resources.get(`${type}:${id}`) ?? link;
+        const attrs = resource?.attributes as Extract<Resource, { type: T }>['attributes'] | undefined;
+        if (!attrs) return [];
+        const base = {
+          id,
+          rank,
+          name: attrs.name,
+          genreNames: attrs.genreNames ?? [],
+          artwork: resolveArtwork(attrs.artwork),
+          appleMusicUrl: attrs.url ?? '',
+        };
+        return [{ base, attrs, resource, item }];
+      });
   }
 
   return {
     ...options,
-    year: Number(summary?.attributes.year ?? options.expectedYear),
-    period: summary?.attributes.period ?? 'year',
+    year: Number(summary?.attributes?.year ?? options.expectedYear),
+    period: summary?.attributes?.period ?? 'year',
     songs: entries('songs').map(({ base, attrs, resource, item }) => ({
-      ...base, ...release(attrs.releaseDate),
-      artistName: attrs.artistName, albumName: attrs.albumName,
-      albumId: resource?.relationships?.albums?.data?.[0]?.id ??
-        resource?.relationships?.album?.data?.[0]?.id ?? related(item, 'albums')?.id,
-      composerName: attrs.composerName, durationInMillis: attrs.durationInMillis ?? 0,
-      isrc: attrs.isrc, previewUrl: attrs.previews?.[0]?.url, audioSeed: seed(base.id),
+      ...base,
+      ...release(attrs.releaseDate),
+      artistName: attrs.artistName,
+      albumName: attrs.albumName,
+      albumId:
+        resource?.relationships?.albums?.data?.[0]?.id ??
+        resource?.relationships?.album?.data?.[0]?.id ??
+        related(item, 'albums')?.id,
+      composerName: attrs.composerName,
+      durationInMillis: attrs.durationInMillis ?? 0,
+      isrc: attrs.isrc,
+      previewUrl: attrs.previews?.[0]?.url,
+      audioSeed: seed(base.id),
     })),
     albums: entries('albums').map(({ base, attrs }) => ({
-      ...base, ...release(attrs.releaseDate), artistName: attrs.artistName, trackCount: attrs.trackCount,
+      ...base,
+      ...release(attrs.releaseDate),
+      artistName: attrs.artistName,
+      trackCount: attrs.trackCount,
     })),
     artists: entries('artists').map(({ base }) => base),
   };
