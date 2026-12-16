@@ -5,11 +5,13 @@ import type {
   AppleMusicSongResource,
   DemoScenarioId,
   DemoScenarioMeta,
+  ExtendedAppleData,
   MusicSummaryPeriodItem,
   MusicSummaryResponse,
   RankedAlbum,
   RankedArtist,
   RankedSong,
+  RecentRotationItem,
   ReplayDataset,
   ResolvedArtwork,
 } from '../types';
@@ -28,6 +30,16 @@ interface AlbumSpec {
   trackCount: number;
 }
 
+interface PulseSpec {
+  monthly: [songRank: number, artistRank: number][];
+  returningArtists: number[];
+  returningSongs: number[];
+  loved: number;
+  lovesFirst: boolean;
+  inLibrary: number;
+  recent: (number | AlbumSpec)[];
+}
+
 interface PersonaSpec {
   id: DemoScenarioId;
   label: string;
@@ -41,6 +53,7 @@ interface PersonaSpec {
   topWeight: number;
   otherWeight: number;
   freshBoost: number;
+  pulse?: PulseSpec;
 }
 
 type ScenarioError = {
@@ -53,6 +66,7 @@ type ScenarioError = {
 type ScenarioDataset = { kind: 'dataset'; dataset: ReplayDataset; rawResponse: MusicSummaryResponse };
 
 const STOREFRONT = 'cn';
+const MUSIC_ROOT = ['https:', '', 'music.apple.com', STOREFRONT].join('/');
 const CURRENT_YEAR = 2026;
 
 const GENRE = {
@@ -675,6 +689,15 @@ const PERSONA_SPECS: Record<'curator-2026' | 'classical-archivist' | 'singles-ch
     topWeight: 1,
     otherWeight: 0.62,
     freshBoost: 1.1,
+    pulse: {
+      monthly: [[3, 1], [1, 4], [2, 2], [6, 2], [4, 3], [7, 5], [9, 6], [27, 8], [12, 3], [10, 6], [1, 4], [3, 1]],
+      returningArtists: [4, 1, 6, 7],
+      returningSongs: [13, 1, 3, 9, 10, 19, 26, 28, 36, 41, 42, 44, 53, 55, 59, 63, 67, 75],
+      loved: 38,
+      lovesFirst: true,
+      inLibrary: 76,
+      recent: [3, 1, single('潮间带', '冬日潮汐', '2026-12-11', [GENRE.ambient], '#39586a'), 94],
+    },
   },
   'classical-archivist': {
     id: 'classical-archivist',
@@ -689,6 +712,18 @@ const PERSONA_SPECS: Record<'curator-2026' | 'classical-archivist' | 'singles-ch
     topWeight: 1,
     otherWeight: 0.5,
     freshBoost: 1,
+    pulse: {
+      monthly: [[4, 1], [34, 1], [3, 5], [1, 1], [9, 5], [26, 5], [14, 6], [23, 6], [16, 1], [29, 5], [37, 1], [1, 1]],
+      returningArtists: [1, 5, 2, 6, 4, 8],
+      returningSongs: [
+        4, 1, 2, 3, 5, 8, 9, 12, 13, 14, 16, 17, 19, 22, 23, 25, 26,
+        27, 28, 29, 32, 33, 34, 37, 38, 39, 42, 51, 54, 59, 68, 75, 81, 91,
+      ],
+      loved: 11,
+      lovesFirst: false,
+      inLibrary: 88,
+      recent: [1, 59, 34, 9],
+    },
   },
   'singles-chaser': {
     id: 'singles-chaser',
@@ -703,6 +738,20 @@ const PERSONA_SPECS: Record<'curator-2026' | 'classical-archivist' | 'singles-ch
     topWeight: 0.85,
     otherWeight: 1,
     freshBoost: 1.45,
+    pulse: {
+      monthly: [[3, 1], [14, 10], [28, 7], [17, 3], [1, 2], [16, 9], [12, 1], [5, 5], [10, 6], [6, 3], [2, 12], [18, 8]],
+      returningArtists: [1],
+      returningSongs: [24, 23, 26, 34],
+      loved: 42,
+      lovesFirst: true,
+      inLibrary: 34,
+      recent: [
+        single('Juno Park', 'Last Call', '2026-12-11', [GENRE.pop], '#81395c'),
+        18,
+        single('夜行动物园', '凌晨来电', '2026-12-04', [GENRE.mandopop], '#304066'),
+        2,
+      ],
+    },
   },
 };
 
@@ -938,11 +987,71 @@ function albumEntry(spec: AlbumSpec): AlbumEntry {
 }
 
 function albumUrl(entry: AlbumEntry): string {
-  return `https://music.apple.com/${STOREFRONT}/album/${slug(entry.spec.name)}/${entry.id}`;
+  return `${MUSIC_ROOT}/album/${slug(entry.spec.name)}/${entry.id}`;
 }
 
 function artistUrl(name: string, id: string): string {
-  return `https://music.apple.com/${STOREFRONT}/artist/${slug(name)}/${id}`;
+  return `${MUSIC_ROOT}/artist/${slug(name)}/${id}`;
+}
+
+function rotationItem(item: RankedSong | AlbumSpec): RecentRotationItem {
+  if ('rank' in item) {
+    const { id, name, artistName, albumName, artwork, appleMusicUrl, rank } = item;
+    return { id, name, artistName, albumName, artwork, appleMusicUrl, inAnnualRank: rank };
+  }
+  const entry = albumEntry(item);
+  const name = trackTitle(item.tracks[0]);
+  const id = catalogId('song', `${item.artist}/${item.name}/${name}`);
+  return {
+    id, name, artistName: item.artist, albumName: item.name, artwork: entry.artwork,
+    appleMusicUrl: `${albumUrl(entry)}?i=${id}`, inAnnualRank: null,
+  };
+}
+
+function demoPulse({ songs, artists, year, personaId }: ReplayDataset, spec: PulseSpec): ExtendedAppleData {
+  const songAt = (rank: number) => songs[rank - 1];
+  const artistAt = (rank: number) => artists[rank - 1];
+  const returning = spec.returningSongs.map(songAt);
+  const topArtistNames = spec.returningArtists.map(rank => artistAt(rank).name);
+  const key = (title: string, artist: string) => `${title}::${artist}`.normalize('NFKC').toLowerCase();
+  const sample = (signal: string, count: number, includeFirst: boolean) => {
+    const rand = createRng(hashString(`${personaId}:${signal}`));
+    const choices = songs.slice(1).map(song => ({ id: song.id, score: rand() + song.rank / songs.length * 0.5 }));
+    const ids = choices.sort((a, b) => a.score - b.score).map(song => song.id);
+    if (includeFirst) ids.unshift(songs[0].id);
+    return new Set(ids.slice(0, count));
+  };
+  const loved = sample('rating', spec.loved, spec.lovesFirst);
+  const library = sample('library', spec.inLibrary, true);
+  const songSignals: ExtendedAppleData['songSignals'] = {};
+  for (const { id } of songs) {
+    songSignals[id] = { inLibrary: library.has(id) };
+    if (loved.has(id)) songSignals[id].rating = 1;
+  }
+  return {
+    monthly: spec.monthly.map(([songRank, artistRank], index) => {
+      const { id, name, artistName, albumName, artwork, appleMusicUrl } = songAt(songRank);
+      const artist = artistAt(artistRank);
+      return {
+        month: index + 1,
+        topSong: { id, name, artistName, albumName, artwork, appleMusicUrl },
+        topArtist: { id: artist.id, name: artist.name },
+      };
+    }),
+    previousYear: {
+      year: year - 1,
+      topSongIds: returning.map(song => song.id),
+      topSongKeys: returning.map(song => key(song.name, song.artistName)),
+      topArtistNames,
+      topAlbumKeys: [...new Set(returning.map(song => key(song.albumName, song.artistName)))].slice(0, 15),
+      topSongName: returning[0].name,
+      topArtistName: topArtistNames[0],
+    },
+    ratingsAvailable: true,
+    libraryAvailable: true,
+    songSignals,
+    recentRotation: spec.recent.map(item => rotationItem(typeof item === 'number' ? songAt(item) : item)),
+  };
 }
 
 function buildScenario(spec: PersonaSpec): ScenarioDataset {
@@ -1031,6 +1140,7 @@ function buildScenario(spec: PersonaSpec): ScenarioDataset {
     artists,
   };
 
+  if (spec.pulse) dataset.extended = demoPulse(dataset, spec.pulse);
   return { kind: 'dataset', dataset, rawResponse: buildRawResponse(dataset, entries) };
 }
 
