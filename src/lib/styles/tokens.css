@@ -1,0 +1,87 @@
+:root {
+  --font-display: 'Ogg', 'Instrument Serif', 'YanSong', 'Noto Serif SC', Georgia, serif;
+  --font-body: 'Inter', 'YouHei', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'IBM Plex Mono', 'IBM Plex Sans', ui-monospace, monospace;
+  --font-ui: 'IBM Plex Sans', 'Inter', 'Noto Sans SC', sans-serif;
+
+  --stage-max-width: 430px;
+  --stage-min-height: 100dvh;
+
+  --bg: #11100f;
+  --bg-elevated: #1c1a18;
+  --bg-subtle: rgba(255, 255, 255, 0.06);
+  --text-primary: #f4efe8;
+  --text-secondary: #c9c0b5;
+  --text-muted: #8f867c;
+  --accent: #d9a066;
+  --border: rgba(244, 239, 232, 0.16);
+
+  --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-slide: 420ms;
+  --duration-color: 560ms;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  overflow-x: hidden;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-ui {
+  font-family: var(--font-ui);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-slide: 1ms;
+    --duration-color: 1ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
