@@ -195,7 +195,7 @@ function factsFor({ tracks, verdict, age, credits, sides, light }: Portrait, yea
   const percent = (ratio: number) => `${Number((ratio * 100).toFixed(1))}%`;
   const fraction = ({ hits, base, ratio }: typeof format) => base ? `${hits}/${base} · ${percent(ratio)}` : '暂无数据';
   const formula = recordingAge === null ? '有效年份不足，不推算年龄'
-    : `平均发行年 ${birthYear} → 距 ${year} 年 ${recordingAge} 年 + 18 = ${recordingAge + 18} 岁${recordingAge + 18 > 88 ? ' → 取上限 88 岁' : ''}`;
+    : `平均发行年 ${birthYear}，距 ${year} 年 ${recordingAge} 年，加 18 得 ${recordingAge + 18} 岁${recordingAge + 18 > 88 ? '，取上限 88 岁' : ''}`;
   const sections: FactsSheetSection[] = [
     {
       title: '听众称号',

@@ -42,7 +42,7 @@ it.each(cases)('verifies both sides, the verdict and every caption in %s',
     expect(Object.keys(portrait.cues)).toEqual(slides);
     expect(JSON.stringify(portrait.cues['release-era'])).toContain(`${listeningAge} 岁`);
     expect(portrait.cues['release-era']?.reveal).toContain(`#${rank} ${name}`);
-    expect(JSON.stringify(portrait.facts)).toContain(`平均发行年 ${birthYear} → 距 ${year} 年 ${year - birthYear} 年 + 18 = ${listeningAge} 岁`);
+    expect(JSON.stringify(portrait.facts)).toContain(`平均发行年 ${birthYear}，距 ${year} 年 ${year - birthYear} 年，加 18 得 ${listeningAge} 岁`);
     expect(JSON.stringify([portrait.cues, portrait.facts, title, identity.subtitle])).not.toMatch(pictographs);
     for (const id of slides) {
       const chapter = portrait.cues[id]!;

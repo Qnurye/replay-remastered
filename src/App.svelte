@@ -113,7 +113,7 @@
         code: 'no-developer-token',
         message: '本地演示尚未启用 Apple Developer Token 端点。',
         detail:
-          '部署 Cloudflare Worker /token 并配置 VITE_ENABLE_LIVE_MUSICKIT=true 后即可使用真实 Apple Music 授权；你现在可以直接体验完整示例报告。',
+          '启用 /token 端点并开启 VITE_ENABLE_LIVE_MUSICKIT=true 后即可连接 Apple Music，当前可直接浏览示例报告。',
       };
       view = 'report';
       return;
@@ -146,7 +146,7 @@
               : 'network',
         message: rawMessage,
         detail:
-          '如果浏览器拦截了 Apple 登录弹窗，请在本机浏览器直接打开 http://127.0.0.1:5173 并允许弹出窗口。你的 Music User Token 仅保存在页面内存中。',
+          '如果浏览器拦截了 Apple 登录弹窗，请允许弹出窗口后重试。Music User Token 仅存于页面内存。',
       };
       view = 'report';
     } finally {

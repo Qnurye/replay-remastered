@@ -416,7 +416,7 @@
       <ul class="options">
         <li>
           <button type="button" class="option" onclick={openTierB}>
-            <span class="option-title">本机记录 · Tier B</span>
+            <span class="option-title">本机播放记录</span>
             <span class="option-kind">{report.tierB ? '已载入' : '导入'}</span>
           </button>
         </li>

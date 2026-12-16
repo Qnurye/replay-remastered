@@ -78,7 +78,7 @@
 
 {#if open}
   <div class="overlay" transition:fade={fadeMotion}>
-    <button type="button" class="scrim" aria-label="关闭深度模式" tabindex="-1" onclick={onClose}></button>
+    <button type="button" class="scrim" aria-label="关闭本机播放记录" tabindex="-1" onclick={onClose}></button>
 
     <div
       class="sheet"
@@ -88,31 +88,30 @@
       transition:fly={sheetMotion}
     >
       <header class="head">
-        <p class="eyebrow">深度模式 · Tier B</p>
+        <p class="eyebrow">本机播放记录</p>
         <button type="button" class="close" bind:this={closeButton} onclick={onClose}>关闭</button>
       </header>
 
-      <h2 class="title" id="tier-b-title">用你自己的隐私导出，补上分钟数</h2>
+      <h2 class="title" id="tier-b-title">导入隐私导出，补上播放时长</h2>
       <p class="lede">
-        官方 Replay 接口不提供播放次数和收听时长。你可以在 privacy.apple.com 申请 Apple Media Services
-        数据，约一周后收到 ZIP。拖进这里，我们只读取其中的
+        官方 Replay 接口不含播放次数与分钟数。这里只读取 Apple Media Services 导出包里的
         <span class="file-name">Apple Music - Play History Daily Tracks.csv</span>。
       </p>
 
       <ol class="steps">
-        <li><span class="tabular">01</span>在 privacy.apple.com 申请数据副本</li>
-        <li><span class="tabular">02</span>下载 ZIP，或解压出其中的 CSV</li>
-        <li><span class="tabular">03</span>拖入下方，文件在 Web Worker 中本地解析，不上传</li>
+        <li><span class="tabular">01</span>在 privacy.apple.com 申请数据副本，通常约一周送达</li>
+        <li><span class="tabular">02</span>直接拖入下载的 ZIP，或解压出上述 CSV</li>
+        <li><span class="tabular">03</span>全部解析都在本机完成，文件不上传</li>
       </ol>
 
       <label class="drop" class:is-dragging={isDragging} class:is-busy={isParsing} {@attach dropTarget}>
         <input type="file" accept={ACCEPT} disabled={isParsing} onchange={handleInput} />
-        <span class="drop-title">{isParsing ? '正在本地解析' : '拖入 ZIP 或 CSV，或点击选择文件'}</span>
+        <span class="drop-title">{isParsing ? '正在本机解析' : '拖入 ZIP 或 CSV，或点击选择文件'}</span>
         <span class="drop-hint">.zip · .csv</span>
       </label>
 
       <button type="button" class="sample" disabled={isParsing} onclick={onLoadSampleCsv}>
-        载入示例 CSV 体验深度模式
+        载入示例播放记录
       </button>
 
       {#if errorMessage}
@@ -120,7 +119,7 @@
       {/if}
 
       {#if existing}
-        <section class="existing" aria-label="已载入的深度数据">
+        <section class="existing" aria-label="已载入的播放记录">
           <div class="existing-head">
             <span class="existing-file">{existing.sourceFileName}</span>
             <button type="button" class="clear" onclick={onClearTierB}>移除</button>
@@ -146,7 +145,7 @@
         </section>
       {/if}
 
-      <p class="privacy">文件不会离开你的浏览器 · 与 Apple 无关</p>
+      <p class="privacy">文件不离开本机 · 与 Apple 无关</p>
     </div>
   </div>
 {/if}

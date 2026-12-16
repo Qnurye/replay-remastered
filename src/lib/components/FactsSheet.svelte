@@ -21,6 +21,7 @@
   const numberFormat = new Intl.NumberFormat('zh-CN');
   const percentFormat = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 1 });
 
+  const hasTierBSection = $derived(sections.some((section) => section.title === '本机播放记录'));
   const tierBRows = $derived.by(() => {
     if (!tierB) return [];
     const busiest = tierB.busiestDay;
@@ -105,12 +106,24 @@
             {#if section.footnote}
               <p class="footnote">{section.footnote}</p>
             {/if}
+            {#if section.title === '本机播放记录' && tierB && tierB.monthlyTop.length > 0}
+              <h4 class="sub-title">每月第一</h4>
+              <ol class="months">
+                {#each tierB.monthlyTop as month (month.month)}
+                  <li>
+                    <span class="tabular month">{month.month}</span>
+                    <span class="month-track">{month.topTrack}</span>
+                    <span class="month-artist">{month.topArtist}</span>
+                  </li>
+                {/each}
+              </ol>
+            {/if}
           </section>
         {/each}
 
-        {#if tierB}
+        {#if tierB && !hasTierBSection}
           <section class="block">
-            <h3 class="block-title">本机记录 · Tier B</h3>
+            <h3 class="block-title">本机播放记录</h3>
             <dl class="rows">
               {#each tierBRows as row (row.label)}
                 <div class="row">

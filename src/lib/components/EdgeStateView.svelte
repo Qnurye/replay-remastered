@@ -22,20 +22,20 @@
       accent: '#a4492f',
     },
     'auth-unavailable': {
-      title: 'Apple Music 这会儿没应声。',
+      title: '暂时连不上 Apple Music。',
       line: '允许弹出窗口后再试一次。',
       retry: true,
       accent: '#7e8f99',
     },
     network: {
-      title: '网断了一下，歌单没取回来。',
-      line: '换个网络再试，或先翻一张示例。',
+      title: '网络中断，没有取回歌单。',
+      line: '换个网络再试，或先看示例。',
       retry: true,
       accent: '#5b6b7f',
     },
     'no-developer-token': {
       title: '当前版本仅开放示例。',
-      line: '三位示例听众，已经在唱片架上等你。',
+      line: '可以直接翻看三位示例听众的年度榜。',
       retry: false,
       accent: '#b8862f',
     },
@@ -43,7 +43,7 @@
 
   const copy = $derived(
     state.kind === 'empty'
-      ? { title: `${state.year} 的歌单还空着。`, line: '多听几首再回来，先翻一张示例也行。', retry: false, accent: '#8a8178' }
+      ? { title: `${state.year} 的歌单还空着。`, line: '积累更多播放记录后再试，也可以先看示例。', retry: false, accent: '#8a8178' }
       : ERROR_COPY[state.code],
   );
   const showRetry = $derived(copy.retry && Boolean(onRetry));
