@@ -1,11 +1,18 @@
 <script lang="ts">
+  import { expoOut } from 'svelte/easing';
+  import type { TransitionConfig } from 'svelte/transition';
   import type { DemoScenarioId, DemoScenarioMeta } from '../types';
+  import { dialogFocus, observeReducedMotion, tiltCard } from '../motion/transition';
+  import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
 
   interface Props {
     scenarios: DemoScenarioMeta[];
     selectedScenarioId: DemoScenarioId;
     liveAuthConfigured: boolean;
     isLoading: boolean;
+    previewCoverUrl?: string;
+    previewTitle?: string;
+    previewRibbon?: string[];
     onStartDemo: (id: DemoScenarioId) => void;
     onConnectAppleMusic: () => void;
     onOpenTierB: () => void;
@@ -16,15 +23,27 @@
     selectedScenarioId,
     liveAuthConfigured,
     isLoading,
+    previewCoverUrl,
+    previewTitle,
+    previewRibbon,
     onStartDemo,
     onConnectAppleMusic,
     onOpenTierB,
   }: Props = $props();
 
-  const REPORT_YEAR = 2026;
-  const FALLBACK_SPECTRUM = ['#3b2f4a', '#7a4b3a', '#c98a4b', '#d9c38c', '#5f7f78', '#2c4a5e'];
+  const SHORT_TITLE_LIMIT = 14;
+  const RIBBON_BANDS = 40;
+  const SHORT_LABELS: Partial<Record<DemoScenarioId, string>> = {
+    'curator-2026': '唱片漫游者',
+    'classical-archivist': '古典收藏家',
+    'singles-chaser': '追新单曲派',
+  };
 
   let pickedPersonaId = $state<DemoScenarioId | null>(null);
+  let menuOpen = $state(false);
+  let reducedMotion = $state(false);
+
+  $effect(() => observeReducedMotion((value) => (reducedMotion = value)));
 
   const personas = $derived(scenarios.filter((scenario) => scenario.category === 'persona'));
   const edges = $derived(scenarios.filter((scenario) => scenario.category === 'edge'));
@@ -34,301 +53,461 @@
       selectedScenarioId,
   );
   const activePersona = $derived(personas.find((persona) => persona.id === activePersonaId));
-  const spectrum = $derived.by(() => {
-    const lead = activePersona?.accentHex;
-    const pool = [...new Set([...personas.map((persona) => persona.accentHex), ...FALLBACK_SPECTRUM])];
-    return lead ? [lead, ...pool.filter((hex) => hex !== lead)] : pool;
+  const accent = $derived(activePersona?.accentHex ?? '#d9a066');
+  const meshPalette = $derived(stagePalette(accent));
+  const previewMatches = $derived(activePersonaId === selectedScenarioId);
+  const coverUrl = $derived(previewMatches ? previewCoverUrl : undefined);
+
+  const question = $derived.by(() => {
+    const title = previewMatches ? previewTitle?.trim() : undefined;
+    return title && [...title].length <= SHORT_TITLE_LIMIT ? `《${title}》的背面，放哪首？` : '第一名的背面，放哪首？';
   });
-  const ribbon = $derived(
-    Array.from({ length: 48 }, (_, index) => {
-      const position = (index / 47) * (spectrum.length - 1);
+
+  const ribbon = $derived.by(() => {
+    if (previewMatches && previewRibbon && previewRibbon.length > 0) return previewRibbon;
+    const neighbours = personas.map((persona) => persona.accentHex).filter((hex) => hex !== accent);
+    const spectrum = [accent, ...neighbours, accent];
+    return Array.from({ length: RIBBON_BANDS }, (_, index) => {
+      const position = (index / (RIBBON_BANDS - 1)) * (spectrum.length - 1);
       const from = spectrum[Math.floor(position)];
       const to = spectrum[Math.min(spectrum.length - 1, Math.ceil(position))];
       const blend = Math.round((position % 1) * 100);
-      const shade = Math.round(12 + 14 * Math.abs(Math.sin(index * 0.9)));
-      return {
-        color: `color-mix(in oklab, color-mix(in oklab, ${to} ${blend}%, ${from}), #11100f ${shade}%)`,
-        weight: 0.6 + 0.4 * Math.abs(Math.sin((index + 1) * 1.3)),
-      };
-    }),
+      const shade = Math.round(10 + 34 * Math.abs(Math.sin(index * 1.7)));
+      return `color-mix(in oklch, color-mix(in oklch, ${to} ${blend}%, ${from}), #11100f ${shade}%)`;
+    });
+  });
+
+  const ribbonGradient = $derived(
+    `linear-gradient(to bottom, ${ribbon
+      .map((color, index) => `${color} ${((index / ribbon.length) * 100).toFixed(2)}% ${(((index + 1) / ribbon.length) * 100).toFixed(2)}%`)
+      .join(', ')})`,
   );
+
+  const primary = $derived(
+    liveAuthConfigured
+      ? { label: '连接 Apple Music', run: onConnectAppleMusic }
+      : { label: '翻开示例', run: () => onStartDemo(activePersonaId) },
+  );
+  const secondary = $derived(
+    liveAuthConfigured
+      ? { label: '先翻一张示例', run: () => onStartDemo(activePersonaId) }
+      : { label: '连接 Apple Music', run: onConnectAppleMusic },
+  );
+
+  function personaLabel(persona: DemoScenarioMeta) {
+    return SHORT_LABELS[persona.id] ?? persona.title;
+  }
+
+  function pickFromMenu(id: DemoScenarioId) {
+    menuOpen = false;
+    onStartDemo(id);
+  }
+
+  function openTierB() {
+    menuOpen = false;
+    onOpenTierB();
+  }
+
+  function handleKeydown(event: KeyboardEvent) {
+    if (!menuOpen || event.key !== 'Escape') return;
+    event.preventDefault();
+    menuOpen = false;
+  }
+
+  function drawerUp(_node: Element): TransitionConfig {
+    return {
+      duration: reducedMotion ? 0 : 220,
+      easing: expoOut,
+      css: (_t, u) => `transform: translate3d(0, ${(u * 100).toFixed(2)}%, 0)`,
+    };
+  }
+
+  function fade(_node: Element): TransitionConfig {
+    return { duration: reducedMotion ? 0 : 220, css: (t) => `opacity: ${t}` };
+  }
 </script>
 
-<section class="landing">
+<svelte:window onkeydown={handleKeydown} />
+
+<AmbientMesh palette={meshPalette} {reducedMotion} />
+
+<section class="landing" aria-busy={isLoading}>
   <header class="masthead">
-    <span class="imprint">Replay, Rewritten</span>
-    <span class="tabular edition">{REPORT_YEAR}</span>
-  </header>
-
-  <div class="title-block">
-    <h1 class="title">
-      <span>Replay,</span>
-      <span class="title-italic">Rewritten</span>
-    </h1>
-    <p class="lede">用同一份官方数据，以封面和颜色重新讲一遍你的一年。</p>
-  </div>
-
-  <div class="spectrum" aria-hidden="true">
-    {#each ribbon as band, index (index)}
-      <span style={`background: ${band.color}; flex-grow: ${band.weight}`}></span>
-    {/each}
-  </div>
-
-  {#if personas.length > 0}
-    <fieldset class="personas">
-      <legend>示例听众</legend>
-      <div class="segmented">
-        {#each personas as persona (persona.id)}
-          <label class="segment" class:is-active={persona.id === activePersonaId}>
-            <input
-              type="radio"
-              name="persona"
-              value={persona.id}
-              checked={persona.id === activePersonaId}
-              onchange={() => (pickedPersonaId = persona.id)}
-            />
-            <span class="segment-dot" style={`background: ${persona.accentHex}`}></span>
-            <span class="segment-title">{persona.title}</span>
-          </label>
-        {/each}
-      </div>
-      {#if activePersona}
-        <p class="persona-subtitle">{activePersona.subtitle}</p>
-      {/if}
-    </fieldset>
-  {/if}
-
-  <div class="actions">
+    <p class="imprint">
+      <span class="wordmark">Replay, Rewritten</span>
+      <span class="tag">示例</span>
+    </p>
     <button
       type="button"
-      class="primary"
-      disabled={isLoading}
-      onclick={() => onStartDemo(activePersonaId)}
+      class="chip"
+      aria-haspopup="dialog"
+      aria-expanded={menuOpen}
+      onclick={() => (menuOpen = true)}
     >
-      {isLoading ? '正在载入' : `体验 ${REPORT_YEAR} 示例报告`}
+      菜单
     </button>
+  </header>
 
-    <button type="button" class="secondary" disabled={isLoading} onclick={onConnectAppleMusic}>
-      连接 Apple Music
-      {#if !liveAuthConfigured}
-        <span class="mode-tag">本地演示模式</span>
+  <div class="sleeve-wrap">
+    <div class="sleeve-ribbon" class:is-still={reducedMotion} style={`background: ${ribbonGradient}`} aria-hidden="true"></div>
+    <figure class="sleeve" style={`--sleeve-accent: ${accent}`} use:tiltCard={{ maxDeg: 4, disabled: reducedMotion }}>
+      {#if coverUrl}
+        <img class="cover" src={coverUrl} alt={previewTitle ? `《${previewTitle}》封面` : '年度第一名封面'} />
+      {:else}
+        <div class="vinyl" aria-hidden="true">
+          <span class="vinyl-label"></span>
+        </div>
       {/if}
-    </button>
-    {#if !liveAuthConfigured}
-      <p class="mode-note">当前未配置 MusicKit developer token，连接后会显示授权说明页，可随时返回体验示例报告。</p>
-    {/if}
-
-    <button type="button" class="link" onclick={onOpenTierB}>
-      导入隐私导出 ZIP / CSV（深度模式，仅本地解析）
-    </button>
+      <span class="gloss" aria-hidden="true"></span>
+    </figure>
   </div>
 
-  {#if edges.length > 0}
-    <nav class="edges" aria-label="边界状态示例">
-      <h2 class="edges-title">边界状态</h2>
-      <ul>
-        {#each edges as edge (edge.id)}
-          <li>
-            <button type="button" class="edge" disabled={isLoading} onclick={() => onStartDemo(edge.id)}>
-              <span class="edge-title">{edge.title}</span>
-              <span class="edge-subtitle">{edge.subtitle}</span>
-            </button>
-          </li>
-        {/each}
-      </ul>
-    </nav>
-  {/if}
+  <h1 class="question">{question}</h1>
 
-  <footer class="colophon">
-    <p>数据只在你的浏览器里计算，服务器仅签发临时 developer token · 独立开源项目，与 Apple 无关 · MIT</p>
-  </footer>
+  <div class="controls">
+    {#if personas.length > 0}
+      <div class="pills" role="group" aria-label="示例听众">
+        {#each personas as persona (persona.id)}
+          <button
+            type="button"
+            class="pill"
+            aria-pressed={persona.id === activePersonaId}
+            onclick={() => (pickedPersonaId = persona.id)}
+          >
+            <span class="pill-dot" style={`background: ${persona.accentHex}`} aria-hidden="true"></span>
+            {personaLabel(persona)}
+          </button>
+        {/each}
+      </div>
+    {/if}
+
+    <div class="actions">
+      <button type="button" class="primary" disabled={isLoading} onclick={primary.run}>
+        {isLoading ? '正在连接' : primary.label}
+      </button>
+      <button type="button" class="secondary" disabled={isLoading} onclick={secondary.run}>
+        {secondary.label}
+      </button>
+    </div>
+  </div>
+
+  <footer class="colophon">仅在本机计算 · 与 Apple 无关</footer>
 </section>
+
+{#if menuOpen}
+  <div class="drawer-layer">
+    <button type="button" class="backdrop" tabindex="-1" aria-label="关闭菜单" onclick={() => (menuOpen = false)} transition:fade></button>
+    <div class="drawer" role="dialog" aria-modal="true" aria-label="菜单" tabindex="-1" {@attach dialogFocus} transition:drawerUp>
+      <div class="drawer-head">
+        <h2 class="drawer-title">菜单</h2>
+        <button type="button" class="close" onclick={() => (menuOpen = false)}>关闭</button>
+      </div>
+
+      {#if personas.length > 0}
+        <h3 class="group-title">示例听众</h3>
+        <ul class="options">
+          {#each personas as persona (persona.id)}
+            <li>
+              <button type="button" class="option" disabled={isLoading} onclick={() => pickFromMenu(persona.id)}>
+                <span class="pill-dot" style={`background: ${persona.accentHex}`} aria-hidden="true"></span>
+                <span class="option-text">
+                  <span class="option-title">{persona.title}</span>
+                  <span class="option-subtitle">{persona.subtitle}</span>
+                </span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+
+      {#if edges.length > 0}
+        <h3 class="group-title">边界状态</h3>
+        <ul class="options">
+          {#each edges as edge (edge.id)}
+            <li>
+              <button type="button" class="option" disabled={isLoading} onclick={() => pickFromMenu(edge.id)}>
+                <span class="pill-dot" style={`background: ${edge.accentHex}`} aria-hidden="true"></span>
+                <span class="option-text">
+                  <span class="option-title">{edge.title}</span>
+                  <span class="option-subtitle">{edge.subtitle}</span>
+                </span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+
+      <h3 class="group-title">本机记录</h3>
+      <button type="button" class="option option-plain" onclick={openTierB}>
+        <span class="option-text">
+          <span class="option-title">导入 ZIP / CSV</span>
+          <span class="option-subtitle">隐私导出的播放历史，只在本机解析</span>
+        </span>
+      </button>
+    </div>
+  </div>
+{/if}
 
 <style>
   .landing {
     --bg: #11100f;
+    --bg-elevated: #1c1a18;
+    --bg-subtle: rgba(241, 235, 226, 0.06);
     --text-primary: #f1ebe2;
     --text-secondary: #c4baad;
-    --text-muted: #857c72;
+    --text-muted: #968c80;
     --border: rgba(241, 235, 226, 0.14);
-    --accent: #d9a066;
 
+    position: relative;
+    z-index: 1;
     max-width: var(--stage-max-width);
     min-height: 100dvh;
     margin: 0 auto;
-    padding: calc(env(safe-area-inset-top) + 20px) 24px calc(env(safe-area-inset-bottom) + 24px);
+    padding: calc(env(safe-area-inset-top) + 8px) 24px calc(env(safe-area-inset-bottom) + 16px);
     display: flex;
     flex-direction: column;
-    gap: 28px;
-    background: var(--bg);
+    align-items: center;
+    gap: 24px;
     color: var(--text-primary);
   }
 
   .masthead {
+    align-self: stretch;
     display: flex;
+    align-items: center;
     justify-content: space-between;
+    min-height: 48px;
+  }
+
+  .imprint {
+    margin: 0;
+    display: flex;
     align-items: baseline;
-    padding-bottom: 10px;
-    border-bottom: 1px solid var(--border);
-    font-family: var(--font-ui);
-    font-size: 11px;
-    letter-spacing: 0.14em;
-    color: var(--text-muted);
+    gap: 10px;
   }
 
-  .edition {
-    letter-spacing: 0.24em;
-  }
-
-  .title {
-    margin: 0;
-    display: flex;
-    flex-direction: column;
+  .wordmark {
     font-family: var(--font-display);
-    font-weight: 400;
-    font-size: clamp(56px, 17vw, 76px);
-    line-height: 0.94;
-    letter-spacing: -0.02em;
-  }
-
-  .title-italic {
     font-style: italic;
-    color: var(--text-secondary);
+    font-size: 21px;
+    letter-spacing: -0.01em;
   }
 
-  .lede {
-    margin: 18px 0 0;
-    max-width: 22em;
-    font-size: 16px;
-    line-height: 1.7;
-    color: var(--text-secondary);
-  }
-
-  .spectrum {
-    display: flex;
-    height: 56px;
-  }
-
-  .spectrum span {
-    flex-basis: 0;
-    transition:
-      background-color var(--duration-color) var(--ease-editorial),
-      flex-grow var(--duration-color) var(--ease-editorial);
-  }
-
-  .personas {
-    margin: 0;
-    padding: 0;
-    border: 0;
-    min-width: 0;
-  }
-
-  legend {
-    padding: 0;
-    margin-bottom: 10px;
-    font-family: var(--font-ui);
-    font-size: 10px;
-    letter-spacing: 0.16em;
-    color: var(--text-muted);
-  }
-
-  .segmented {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  .tag {
+    padding: 1px 7px;
     border: 1px solid var(--border);
     border-radius: 999px;
-    padding: 3px;
+    font-family: var(--font-ui);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    color: var(--text-muted);
   }
 
-  .segment {
+  .chip {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+
+  .chip:hover,
+  .chip:focus-visible {
+    color: var(--text-primary);
+    background: var(--bg-subtle);
+    outline: none;
+  }
+
+  .sleeve-wrap {
+    --sleeve-size: min(312px, calc(100vw - 80px));
+
     position: relative;
+    width: calc(var(--sleeve-size) + 16px);
+    height: var(--sleeve-size);
+    margin-top: 4vh;
+  }
+
+  .sleeve-ribbon {
+    position: absolute;
+    top: 6px;
+    bottom: 6px;
+    right: 0;
+    width: 32px;
+    border-radius: 0 3px 3px 0;
+    animation: peek 7s var(--ease-tactile) infinite;
+    transition: background 680ms var(--ease-color);
+  }
+
+  .sleeve-ribbon.is-still {
+    animation: none;
+  }
+
+  @keyframes peek {
+    0%,
+    78%,
+    100% {
+      transform: translate3d(0, 0, 0);
+    }
+    86% {
+      transform: translate3d(3px, 0, 0);
+    }
+  }
+
+  .sleeve {
+    --tilt-gx: 50%;
+    --tilt-gy: 50%;
+
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: var(--sleeve-size);
+    height: var(--sleeve-size);
+    margin: 0;
+    overflow: hidden;
+    border-radius: 3px;
+    background: #191715;
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.06) inset,
+      0 30px 70px -30px rgba(0, 0, 0, 0.8);
+    transition: transform 320ms var(--ease-tactile);
+  }
+
+  .cover {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .vinyl {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background:
+      radial-gradient(circle at 30% 25%, color-mix(in oklch, var(--sleeve-accent) 55%, transparent), transparent 60%),
+      linear-gradient(135deg, color-mix(in oklch, var(--sleeve-accent) 70%, #11100f), #11100f 85%);
+    transition: background 680ms var(--ease-color);
+  }
+
+  .vinyl::before {
+    content: '';
+    width: 82%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background:
+      conic-gradient(from 210deg, rgba(255, 255, 255, 0.08), transparent 18%, rgba(255, 255, 255, 0.05) 42%, transparent 60%, rgba(255, 255, 255, 0.07) 84%, transparent),
+      repeating-radial-gradient(circle, #121110 0 2px, #1a1917 2px 3px);
+    box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.9);
+    grid-area: 1 / 1;
+  }
+
+  .vinyl-label {
+    grid-area: 1 / 1;
+    width: 30%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: radial-gradient(circle, #11100f 0 6%, var(--sleeve-accent) 7% 100%);
+    transition: background 680ms var(--ease-color);
+  }
+
+  .gloss {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(circle at var(--tilt-gx) var(--tilt-gy), rgba(255, 255, 255, 0.1), transparent 55%);
+  }
+
+  .question {
+    margin: 4px 0 0;
+    max-width: 100%;
+    font-family: var(--font-display);
+    font-weight: 400;
+    font-size: clamp(24px, 6.6vw, 28px);
+    line-height: 1.3;
+    text-align: center;
+    text-wrap: balance;
+  }
+
+  .controls {
+    align-self: stretch;
+    margin-top: auto;
     display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .pills {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .pill {
+    display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
-    min-width: 0;
-    padding: 8px 6px;
+    min-height: 44px;
+    padding: 0 8px;
+    border: 1px solid var(--border);
     border-radius: 999px;
+    background: transparent;
     font-family: var(--font-ui);
     font-size: 12px;
-    color: var(--text-muted);
+    white-space: nowrap;
+    color: var(--text-secondary);
     cursor: pointer;
     transition:
-      background-color 240ms var(--ease-editorial),
-      color 240ms var(--ease-editorial);
+      color 180ms ease,
+      border-color 180ms ease,
+      background-color 180ms ease;
   }
 
-  .segment input {
-    position: absolute;
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  .segment:has(input:focus-visible) {
-    outline: 1px solid var(--accent);
-    outline-offset: 1px;
-  }
-
-  .segment.is-active {
-    background: rgba(241, 235, 226, 0.09);
+  .pill[aria-pressed='true'] {
     color: var(--text-primary);
+    border-color: color-mix(in srgb, var(--text-primary) 40%, transparent);
+    background: var(--bg-subtle);
   }
 
-  .segment-dot {
+  .pill:focus-visible {
+    outline: 1px solid var(--text-primary);
+    outline-offset: 2px;
+  }
+
+  .pill-dot {
     flex-shrink: 0;
-    width: 6px;
-    height: 6px;
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
-  }
-
-  .segment-title {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .persona-subtitle {
-    margin: 10px 0 0;
-    font-size: 13px;
-    line-height: 1.6;
-    color: var(--text-muted);
   }
 
   .actions {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
   }
 
   .primary,
   .secondary {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    width: 100%;
-    padding: 14px 18px;
-    border-radius: 2px;
+    min-height: 48px;
+    border-radius: 999px;
     font-family: var(--font-ui);
-    font-size: 14px;
+    font-size: 15px;
     letter-spacing: 0.04em;
     cursor: pointer;
-    transition:
-      background-color 200ms ease,
-      border-color 200ms ease,
-      opacity 200ms ease;
   }
 
   .primary {
-    border: 1px solid var(--text-primary);
+    border: 0;
     background: var(--text-primary);
-    color: var(--bg);
-  }
-
-  .primary:hover:not(:disabled),
-  .primary:focus-visible {
-    background: #ffffff;
-    outline: none;
+    color: #11100f;
   }
 
   .secondary {
@@ -337,124 +516,158 @@
     color: var(--text-primary);
   }
 
-  .secondary:hover:not(:disabled),
+  .primary:focus-visible,
   .secondary:focus-visible {
-    border-color: var(--text-secondary);
-    outline: none;
+    outline: 2px solid var(--text-primary);
+    outline-offset: 3px;
   }
 
   .primary:disabled,
   .secondary:disabled {
-    opacity: 0.5;
+    opacity: 0.55;
     cursor: progress;
   }
 
-  .mode-tag {
-    padding: 2px 6px;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    font-size: 10px;
-    letter-spacing: 0.08em;
-    color: var(--text-muted);
-  }
-
-  .mode-note {
-    margin: 0;
-    font-size: 12px;
-    line-height: 1.6;
-    color: var(--text-muted);
-  }
-
-  .link {
-    align-self: flex-start;
-    margin-top: 4px;
-    padding: 0 0 2px;
-    border: 0;
-    border-bottom: 1px solid var(--border);
-    background: none;
+  .colophon {
     font-family: var(--font-ui);
-    font-size: 12px;
-    color: var(--text-secondary);
-    cursor: pointer;
-    text-align: left;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
   }
 
-  .link:hover,
-  .link:focus-visible {
+  .drawer-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: flex;
+    justify-content: center;
+    align-items: flex-end;
+  }
+
+  .backdrop {
+    position: absolute;
+    inset: 0;
+    padding: 0;
+    border: 0;
+    background: rgba(5, 5, 5, 0.56);
+    cursor: default;
+  }
+
+  .drawer {
+    --bg-subtle: rgba(241, 235, 226, 0.06);
+    --text-primary: #f1ebe2;
+    --text-secondary: #c4baad;
+    --text-muted: #968c80;
+    --border: rgba(241, 235, 226, 0.14);
+
+    position: relative;
+    width: 100%;
+    max-width: var(--stage-max-width);
+    max-height: 84dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px 20px calc(env(safe-area-inset-bottom) + 20px);
+    border-radius: 18px 18px 0 0;
+    background: #1c1a18;
     color: var(--text-primary);
-    border-color: var(--text-primary);
+    font-family: var(--font-ui);
     outline: none;
   }
 
-  .edges-title {
-    margin: 0 0 6px;
-    font-family: var(--font-ui);
+  .drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .drawer-title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-style: italic;
     font-weight: 400;
-    font-size: 10px;
-    letter-spacing: 0.16em;
+    font-size: 22px;
+  }
+
+  .close {
+    min-width: 44px;
+    min-height: 44px;
+    border: 0;
+    background: none;
+    font-size: 12px;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+
+  .close:hover,
+  .close:focus-visible {
+    color: var(--text-primary);
+    outline: none;
+  }
+
+  .group-title {
+    margin: 16px 0 4px;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.12em;
     color: var(--text-muted);
   }
 
-  .edges ul {
+  .options {
     list-style: none;
     margin: 0;
     padding: 0;
-    border-top: 1px solid var(--border);
   }
 
-  .edges li {
-    border-bottom: 1px solid var(--border);
-  }
-
-  .edge {
+  .option {
     display: flex;
-    justify-content: space-between;
-    align-items: baseline;
+    align-items: center;
     gap: 12px;
     width: 100%;
-    padding: 10px 0;
+    min-height: 52px;
+    padding: 8px 4px;
     border: 0;
+    border-bottom: 1px solid var(--border);
     background: none;
     text-align: left;
     cursor: pointer;
   }
 
-  .edge-title {
-    flex-shrink: 0;
-    font-size: 13px;
-    color: var(--text-secondary);
-  }
-
-  .edge-subtitle {
-    font-size: 11px;
-    color: var(--text-muted);
-    text-align: right;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .edge:hover:not(:disabled) .edge-title,
-  .edge:focus-visible .edge-title {
-    color: var(--text-primary);
-  }
-
-  .edge:focus-visible {
+  .option:hover,
+  .option:focus-visible {
+    background: var(--bg-subtle);
     outline: none;
   }
 
-  .colophon {
-    margin-top: auto;
-    padding-top: 14px;
-    border-top: 1px solid var(--border);
-    font-family: var(--font-ui);
-    font-size: 10px;
-    line-height: 1.7;
-    letter-spacing: 0.04em;
+  .option:disabled {
+    opacity: 0.55;
+    cursor: progress;
+  }
+
+  .option-plain {
+    border-bottom: 0;
+  }
+
+  .option-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .option-title {
+    font-size: 14px;
+    color: var(--text-primary);
+  }
+
+  .option-subtitle {
+    font-size: 11px;
+    line-height: 1.5;
     color: var(--text-muted);
   }
 
-  .colophon p {
-    margin: 0;
+  @media (prefers-reduced-motion: reduce) {
+    .sleeve-ribbon {
+      animation: none;
+    }
   }
 </style>
