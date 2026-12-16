@@ -365,9 +365,10 @@
         aria-label={`目录，第 ${currentIndex + 1} 章，共 ${slides.length} 章，${CHAPTER_LABELS[activeSlide]}`}
         onclick={() => (chaptersOpen = true)}
       >
-        <svg class="index-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-          <path d="M2.5 4h1M6 4h7.5M2.5 8h1M6 8h7.5M2.5 12h1M6 12h7.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+        <svg class="index-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+          <path d="M2.5 4h1M6 4h7.5M2.5 8h1M6 8h7.5M2.5 12h1M6 12h7.5" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
         </svg>
+        <span class="index-label">目录</span>
         <span class="index-count">
           <span class="index-current">{pad(currentIndex + 1)}</span>
           <span class="index-rule" aria-hidden="true"></span>
@@ -383,8 +384,8 @@
         use:liquidGlass={{ variant: 'pill' }}
         onclick={() => (menuOpen = true)}
       >
-        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-          <path d="M4.5 9h15M4.5 15h15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+          <path d="M5 9h14M5 15h14" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
         </svg>
       </button>
     </div>
@@ -426,6 +427,25 @@
 
 </div>
 
+{#snippet sheetHead(title: string, close: () => void)}
+  <div class="sheet-glass" aria-hidden="true" use:liquidGlass={{ variant: 'sheet', radius: 30, tint: 62, blur: 14 }}></div>
+  <span class="grabber" aria-hidden="true"></span>
+  <div class="drawer-head">
+    <h2 class="drawer-title">{title}</h2>
+    <button type="button" class="sheet-close" aria-label="关闭" use:liquidGlass={{ variant: 'pill' }} onclick={close}>
+      <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+        <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+      </svg>
+    </button>
+  </div>
+{/snippet}
+
+{#snippet checkmark()}
+  <svg class="check" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+    <path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+{/snippet}
+
 {#if chaptersOpen}
   <div class="drawer-layer" style={cssVars}>
     <button type="button" class="backdrop" tabindex="-1" aria-label="关闭目录" onclick={() => (chaptersOpen = false)} transition:fade></button>
@@ -435,16 +455,12 @@
       aria-modal="true"
       aria-label="目录"
       tabindex="-1"
-      use:liquidGlass={{ variant: 'sheet', tint: 62, blur: 14 }}
       {@attach dialogFocus}
       transition:drawerUp
     >
+      {@render sheetHead('目录', () => (chaptersOpen = false))}
       <div class="drawer-body">
-        <div class="drawer-head">
-          <h2 class="drawer-title">目录</h2>
-          <button type="button" class="close" onclick={() => (chaptersOpen = false)}>关闭</button>
-        </div>
-        <ol class="options">
+        <ol class="group">
           {#each slides as slide, index (slide)}
             <li>
               <button
@@ -455,6 +471,9 @@
               >
                 <span class="option-index tabular">{pad(index + 1)}</span>
                 <span class="option-title">{CHAPTER_LABELS[slide]}</span>
+                {#if index === currentIndex}
+                  {@render checkmark()}
+                {/if}
               </button>
             </li>
           {/each}
@@ -473,19 +492,14 @@
       aria-modal="true"
       aria-label="菜单"
       tabindex="-1"
-      use:liquidGlass={{ variant: 'sheet', tint: 62, blur: 14 }}
       {@attach dialogFocus}
       transition:drawerUp
     >
+      {@render sheetHead('菜单', () => (menuOpen = false))}
       <div class="drawer-body">
-        <div class="drawer-head">
-          <h2 class="drawer-title">菜单</h2>
-          <button type="button" class="close" onclick={() => (menuOpen = false)}>关闭</button>
-        </div>
-
         {#if scenarios.length > 0}
           <h3 class="group-title">换一位听众</h3>
-          <ul class="options">
+          <ul class="group">
             {#each scenarios as scenario (scenario.id)}
               <li>
                 <button
@@ -497,6 +511,9 @@
                   <span class="swatch" style={`background: ${scenario.accentHex}`} aria-hidden="true"></span>
                   <span class="option-title">{scenario.title}</span>
                   <span class="option-kind">{scenario.category === 'persona' ? '听众' : '边界'}</span>
+                  {#if scenario.id === currentScenarioId}
+                    {@render checkmark()}
+                  {/if}
                 </button>
               </li>
             {/each}
@@ -504,17 +521,19 @@
         {/if}
 
         <h3 class="group-title">更多</h3>
-        <ul class="options">
+        <ul class="group">
           <li>
             <button type="button" class="option" aria-haspopup="dialog" onclick={openFactsFromMenu}>
               <span class="option-title">怎么算的</span>
               <span class="option-kind">数据说明</span>
+              {@render chevron()}
             </button>
           </li>
           <li>
             <button type="button" class="option" onclick={openTierB}>
               <span class="option-title">本机播放记录</span>
               <span class="option-kind">{report.tierB ? '已载入' : '导入'}</span>
+              {@render chevron()}
             </button>
           </li>
           {#if appleConnected && onDisconnectAppleMusic}
@@ -528,6 +547,7 @@
           <li>
             <button type="button" class="option" onclick={backHome}>
               <span class="option-title">回到首页</span>
+              {@render chevron()}
             </button>
           </li>
         </ul>
@@ -535,6 +555,12 @@
     </div>
   </div>
 {/if}
+
+{#snippet chevron()}
+  <svg class="chevron" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+    <path d="M9 5.5l6.5 6.5L9 18.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+{/snippet}
 
 <FactsSheet
   open={factsOpen}
@@ -656,9 +682,9 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    min-height: 52px;
-    padding: env(safe-area-inset-top) clamp(6px, 2vw, 12px) 0 clamp(16px, 5vw, 24px);
-    background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 42%, transparent), transparent);
+    min-height: 56px;
+    padding: env(safe-area-inset-top) clamp(12px, 3.6vw, 16px) 0 clamp(16px, 5vw, 24px);
+    background: transparent;
     font-family: var(--font-ui);
     pointer-events: none;
   }
@@ -676,22 +702,27 @@
   }
 
   .chrome-right {
-    gap: 8px;
+    gap: 10px;
   }
 
   .year {
-    font-size: 12px;
-    letter-spacing: 0.08em;
-    color: var(--text-secondary);
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
   }
 
   .badge {
-    padding: 1px 7px;
-    border: 1px solid var(--border);
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 8px;
     border-radius: 999px;
-    font-size: 10px;
-    letter-spacing: 0.12em;
-    color: var(--text-muted);
+    background: color-mix(in srgb, var(--text-primary) 12%, transparent);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    color: var(--text-secondary);
   }
 
   .index-pill,
@@ -705,35 +736,44 @@
     background: none;
     color: var(--text-primary);
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
     transition:
       color var(--dur-micro) ease,
-      transform var(--dur-micro) var(--ease-tactile);
+      transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
   }
 
   .index-pill {
     gap: 7px;
     height: 40px;
-    padding: 0 14px 0 12px;
+    padding: 0 15px 0 13px;
     border-radius: 999px;
-    font-size: 12px;
+    font-family: var(--font-ui);
+    font-size: 14px;
+    font-weight: 500;
   }
 
   .index-icon {
     flex-shrink: 0;
-    color: var(--text-secondary);
+  }
+
+  .index-label {
+    letter-spacing: 0.02em;
   }
 
   .index-count {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    letter-spacing: 0.04em;
+    gap: 4px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
   }
 
   .index-rule {
     width: 1px;
     height: 10px;
-    background: var(--border);
+    background: color-mix(in srgb, var(--text-primary) 30%, transparent);
     transform: rotate(18deg);
   }
 
@@ -742,15 +782,15 @@
   }
 
   .icon-button {
-    width: 44px;
-    height: 44px;
-    margin-right: 4px;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
   }
 
   .index-pill:active,
   .icon-button:active {
-    transform: scale(0.96);
+    transform: scale(0.94);
+    transition-duration: 90ms;
   }
 
   .index-pill:focus-visible,
@@ -802,7 +842,7 @@
     inset: 0;
     padding: 0;
     border: 0;
-    background: rgba(5, 5, 5, 0.34);
+    background: rgba(0, 0, 0, 0.44);
     cursor: default;
   }
 
@@ -810,64 +850,138 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    width: min(calc(100% - 24px), calc(var(--stage-max-width) - 24px));
-    margin: 0 12px calc(env(safe-area-inset-bottom) + 12px);
+    width: min(calc(100% - 20px), calc(var(--stage-max-width) - 20px));
+    max-height: min(80dvh, 720px);
+    margin: 0 10px calc(env(safe-area-inset-bottom) + 10px);
     overflow: hidden;
-    border-radius: 26px;
+    border-radius: 30px;
     color: var(--text-primary);
     font-family: var(--font-ui);
     outline: none;
   }
 
-  .drawer-body {
-    max-height: 78dvh;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: 8px 20px 20px;
+  .drawer {
+    isolation: isolate;
+  }
+
+  .sheet-glass {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
+  .drawer > :not(.sheet-glass) {
+    position: relative;
+    z-index: 1;
+  }
+
+  .grabber {
+    display: block;
+    flex-shrink: 0;
+    width: 36px;
+    height: 4.5px;
+    margin: 6px auto 0;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--text-primary) 26%, transparent);
   }
 
   .drawer-head {
     display: flex;
+    flex-shrink: 0;
     align-items: center;
     justify-content: space-between;
+    gap: 12px;
+    padding: 6px 14px 8px 20px;
   }
 
   .drawer-title {
     margin: 0;
-    font-family: var(--font-display);
-    font-style: italic;
-    font-weight: 400;
-    font-size: 22px;
+    font-family: var(--font-ui);
+    font-weight: 600;
+    font-size: 20px;
+    letter-spacing: -0.01em;
   }
 
-  .close {
-    min-width: 44px;
-    min-height: 44px;
+  .sheet-close {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
     border: 0;
+    border-radius: 50%;
     background: none;
-    font-size: 12px;
     color: var(--text-secondary);
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      color var(--dur-micro) ease,
+      transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
   }
 
-  .close:hover,
-  .close:focus-visible {
+  .sheet-close:hover {
     color: var(--text-primary);
-    outline: none;
+  }
+
+  .sheet-close:active {
+    transform: scale(0.9);
+    transition-duration: 90ms;
+  }
+
+  .sheet-close:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
+    outline-offset: 2px;
+  }
+
+  .drawer-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 2px 16px 18px;
   }
 
   .group-title {
-    margin: 16px 0 4px;
-    font-size: 11px;
+    margin: 18px 16px 7px;
+    font-size: 12px;
     font-weight: 500;
-    letter-spacing: 0.12em;
+    letter-spacing: 0.04em;
     color: var(--text-muted);
   }
 
-  .options {
+  .group-title:first-child {
+    margin-top: 6px;
+  }
+
+  .group {
     list-style: none;
     margin: 0;
     padding: 0;
+    overflow: hidden;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  }
+
+  .group li {
+    position: relative;
+  }
+
+  .group li + li::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 16px;
+    right: 0;
+    z-index: 1;
+    height: 1px;
+    background: color-mix(in srgb, var(--text-primary) 14%, transparent);
+    transform: scaleY(0.5);
+    transform-origin: top;
+    pointer-events: none;
   }
 
   .option {
@@ -876,42 +990,64 @@
     gap: 12px;
     width: 100%;
     min-height: 48px;
-    padding: 8px 4px;
+    padding: 10px 16px;
     border: 0;
-    border-bottom: 1px solid var(--border);
-    background: none;
+    background: transparent;
     text-align: left;
-    font-size: 14px;
-    color: var(--text-secondary);
+    font-family: var(--font-ui);
+    font-size: 15px;
+    color: var(--text-primary);
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 120ms ease;
   }
 
   .option:hover,
   .option:focus-visible {
-    color: var(--text-primary);
-    background: var(--bg-subtle);
+    background-color: color-mix(in srgb, var(--text-primary) 6%, transparent);
     outline: none;
   }
 
+  .option:active {
+    background-color: color-mix(in srgb, var(--text-primary) 12%, transparent);
+    transition-duration: 0ms;
+  }
+
   .option[aria-current] {
-    color: var(--text-primary);
+    font-weight: 600;
   }
 
   .option-index {
     width: 22px;
-    font-size: 11px;
+    font-size: 12px;
+    font-weight: 400;
     color: var(--text-muted);
   }
 
   .option-title {
     flex: 1;
     min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .option-kind {
-    font-size: 10px;
-    letter-spacing: 0.08em;
+    flex-shrink: 0;
+    font-size: 13px;
+    font-weight: 400;
     color: var(--text-muted);
+  }
+
+  .check {
+    flex-shrink: 0;
+    color: var(--text-primary);
+  }
+
+  .chevron {
+    flex-shrink: 0;
+    margin-left: -4px;
+    color: color-mix(in srgb, var(--text-primary) 36%, transparent);
   }
 
   .swatch {
