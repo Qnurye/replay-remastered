@@ -59,7 +59,9 @@
   import { normalizeHex, relativeLuminance } from '../../color';
   import { observeReducedMotion } from '../../motion/transition';
   import { heroCover, triggerRibbonDrop } from '../../motion/ribbon-drop';
+  import { acquireProMotionBoost } from '../../motion/promotion';
   import { liquidGlass } from '../../ui/liquid-glass';
+  import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
 
   type Face = 'a' | 'b';
   type Side = -1 | 1;
@@ -126,6 +128,8 @@
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
   $effect(() => player?.subscribe((next) => (snapshot = next)));
   $effect(() => () => timers.forEach(clearTimeout));
+  $effect(() => (swapping ? acquireProMotionBoost() : undefined));
+  $effect(() => (dragging ? acquireProMotionBoost() : undefined));
 
   const sides = $derived(resolveSides(report));
   const sideA = $derived(sides.a);
@@ -135,6 +139,14 @@
   const activeFace = $derived<Face>(frontFace === 'b' && sideB ? 'b' : 'a');
   const front = $derived(activeFace === 'b' && sideB ? sideB : sideA);
   const basisLabel = $derived(report.portrait.age.basis === 'composition' ? '平均作品年代' : '平均发行年代');
+  const faceOptions = $derived(
+    sideB
+      ? [
+          { value: 'a', label: `年度 #${sideA.rank}` },
+          { value: 'b', label: `代表曲 #${sideB.rank}` },
+        ]
+      : [],
+  );
 
   function effectiveYear(song: RankedSong) {
     return report.portrait.age.effectiveYears[song.rank]?.year ?? song.releaseYear;
@@ -547,15 +559,12 @@
 
   <div class="controls" role="group" aria-label="封面切换与试听" data-interactive onpointerdown={stop}>
     {#if sideB}
-      <div class="switch" role="group" aria-label="切换前面的封面" use:liquidGlass={{ variant: 'control' }}>
-        <span class="seg-thumb" aria-hidden="true" style={`transform: translate3d(${frontFace === 'b' ? '100%' : '0%'}, 0, 0)`}></span>
-        <button type="button" class="pill" aria-pressed={activeFace === 'a'} onclick={() => show('a')}>
-          年度 #{sideA.rank}
-        </button>
-        <button type="button" class="pill" aria-pressed={activeFace === 'b'} onclick={() => show('b')}>
-          代表曲 #{sideB.rank}
-        </button>
-      </div>
+      <LiquidLensSegmented
+        options={faceOptions}
+        value={activeFace}
+        ariaLabel="切换年度第一与音乐年龄代表曲"
+        onChange={(value) => show(value as Face)}
+      />
     {/if}
     {#if player}
       <button
@@ -953,43 +962,6 @@
     font-family: var(--font-ui);
   }
 
-  .switch {
-    position: relative;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    padding: 3px;
-    border-radius: 999px;
-    background: transparent;
-  }
-
-  .switch > .seg-thumb {
-    grid-row: 1;
-    grid-column: 1;
-    align-self: stretch;
-    border-radius: 999px;
-    background: var(--text-primary);
-    box-shadow:
-      0 3px 10px -3px rgba(0, 0, 0, 0.4),
-      inset 0 1px 0 rgba(255, 255, 255, 0.38),
-      inset 0 0 0 0.5px rgba(255, 255, 255, 0.24);
-    pointer-events: none;
-    will-change: transform;
-    transition: transform 340ms cubic-bezier(0.32, 1.15, 0.48, 1);
-  }
-
-  .switch > .pill {
-    grid-row: 1;
-    justify-content: center;
-  }
-
-  .switch > .pill:first-of-type {
-    grid-column: 1;
-  }
-
-  .switch > .pill:last-of-type {
-    grid-column: 2;
-  }
-
   .pill-listen {
     display: inline-flex;
     align-items: center;
@@ -1027,15 +999,6 @@
       color 200ms ease;
   }
 
-  .switch > .pill {
-    transition: color 260ms ease;
-  }
-
-  .switch > .pill:active {
-    opacity: 0.72;
-  }
-
-  .switch > .pill[aria-pressed='true'],
   .pill-listen[aria-pressed='true'] .pill {
     color: var(--bg);
   }
@@ -1177,8 +1140,6 @@
     .face,
     .dim,
     .pill,
-    .switch > .pill,
-    .switch > .seg-thumb,
     .pill-listen,
     .year-cell,
     .digit-window,

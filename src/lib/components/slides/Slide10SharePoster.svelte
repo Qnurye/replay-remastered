@@ -4,6 +4,7 @@
   import { POSTER_HEIGHT, POSTER_WIDTH, posterSides, posterText, renderSharePoster } from '../../poster/render-poster';
   import { downloadPosterPng, sharePosterPng } from '../../poster/share';
   import { liquidGlass } from '../../ui/liquid-glass';
+  import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
 
   interface Props {
     report: ReplayReport;
@@ -12,10 +13,10 @@
   }
 
   let { report, onRestart, onBackToLanding }: Props = $props();
-  const editions = [
+  const editions: Array<{ value: PosterVariant; label: string }> = [
     { value: 'a-front', label: 'A 在前' },
     { value: 'b-front', label: 'B 在前' },
-  ] as const;
+  ];
 
   let variant = $state<PosterVariant>('a-front');
   const sides = $derived(posterSides(report));
@@ -42,6 +43,11 @@
     return () => { active = false; };
   }
 
+  function chooseEdition(value: string) {
+    const next = editions.find((edition) => edition.value === value);
+    if (next && !exporting) variant = next.value;
+  }
+
   async function exportPoster(action: 'download' | 'share') {
     if (!readyCanvas || exporting) return;
     const canvas = readyCanvas;
@@ -66,18 +72,7 @@
 
 <section class="poster" aria-label="年度分享海报">
   {#if sides.canFlip}
-    <div class="editions" role="group" aria-label="正面封面" data-interactive use:liquidGlass={{ variant: 'control' }}>
-      <span class="seg-thumb" aria-hidden="true" style={`transform: translate3d(${variant === 'b-front' ? '100%' : '0%'}, 0, 0)`}></span>
-      {#each editions as edition}
-        <button
-          type="button"
-          data-interactive
-          aria-pressed={variant === edition.value}
-          disabled={exporting}
-          onclick={() => variant = edition.value}
-        >{edition.label}</button>
-      {/each}
-    </div>
+    <LiquidLensSegmented options={editions} value={variant} ariaLabel="切换海报双面顺序" onChange={chooseEdition} />
   {/if}
 
   <div class="preview">
@@ -154,70 +149,6 @@
   button:disabled {
     opacity: 0.6;
     cursor: default;
-  }
-
-  .editions {
-    position: relative;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    padding: 3px;
-    border-radius: 999px;
-    background: transparent;
-  }
-
-  .editions > .seg-thumb {
-    grid-row: 1;
-    grid-column: 1;
-    align-self: stretch;
-    border-radius: 999px;
-    background: var(--text-primary);
-    box-shadow:
-      0 3px 10px -3px rgba(0, 0, 0, 0.4),
-      inset 0 1px 0 rgba(255, 255, 255, 0.38),
-      inset 0 0 0 0.5px rgba(255, 255, 255, 0.24);
-    pointer-events: none;
-    will-change: transform;
-    transition: transform 340ms cubic-bezier(0.32, 1.15, 0.48, 1);
-  }
-
-  .editions button {
-    grid-row: 1;
-    min-width: 96px;
-    min-height: 38px;
-    border-radius: 999px;
-    font-weight: 500;
-    letter-spacing: 0.08em;
-    color: var(--text-primary);
-    transition:
-      color 260ms ease,
-      opacity 160ms ease;
-  }
-
-  .editions button:first-of-type {
-    grid-column: 1;
-  }
-
-  .editions button:last-of-type {
-    grid-column: 2;
-  }
-
-  .editions button:active {
-    opacity: 0.72;
-  }
-
-  .editions [aria-pressed='true'] {
-    color: var(--bg);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .editions > .seg-thumb,
-    .editions button {
-      transition: none;
-    }
-  }
-
-  .editions button:focus-visible {
-    outline-offset: -3px;
   }
 
   .preview {

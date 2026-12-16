@@ -1,8 +1,15 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { buildSlidePalette, hexToRgb, normalizeHex, rgbToHsl } from '../../color';
   import { observeReducedMotion } from '../../motion/transition';
   import { heroCover } from '../../motion/ribbon-drop';
+  import {
+    acquireProMotionBoost,
+    attachScrollController,
+    type ScrollControllerHandle,
+    type ScrollControllerSample,
+  } from '../../motion/promotion';
   import { liquidGlass } from '../../ui/liquid-glass';
 
   interface Props {
@@ -42,7 +49,7 @@
     samples: Array<{ t: number; pos: number }>;
   }
 
-  let stage = $state<HTMLElement>();
+  let crateCtrlEl = $state<HTMLElement>();
   let rail = $state<HTMLElement>();
   let stageWidth = $state(390);
   let displayPos = $state(0);
@@ -50,12 +57,15 @@
   let reducedMotion = $state(false);
   let dragging = $state(false);
   let restIndex = $state(0);
+  let controller: ScrollControllerHandle | null = null;
   let drag: Drag | null = null;
   let railPointer: number | null = null;
+  let goal = 0;
   let frame = 0;
   let velocity = 0;
   let targetPos = 0;
   let lastTime = 0;
+  let releaseBoost: (() => void) | null = null;
   let tintedRank: number | null = null;
 
   const sleeve = $derived(Math.min(SLEEVE_MAX, Math.round(stageWidth * SLEEVE_SHARE)));
@@ -126,8 +136,36 @@
     onTintOverride?.(resting ? buildSlidePalette(resting.song.artwork) : null);
   });
 
+  $effect(() => {
+    const surface = crateCtrlEl;
+    if (!surface) return;
+    const handle = attachScrollController(surface, {
+      mode: 'dial',
+      axis: 'x',
+      itemCount: untrack(() => stripes.length),
+      itemExtent: PX_PER_RECORD,
+      initialIndex: 0,
+      rubberBand: true,
+      snap: true,
+      dprScale: true,
+      onSample: followSample,
+      onSettle: settleSample,
+      onTap: tapAt,
+    });
+    controller = handle;
+    return () => {
+      handle.destroy();
+      if (controller === handle) controller = null;
+    };
+  });
+
+  $effect(() => {
+    const itemCount = stripes.length;
+    untrack(() => controller?.update({ itemCount }));
+  });
+
   $effect(() => () => {
-    cancelAnimationFrame(frame);
+    stop();
     onTintOverride?.(null);
   });
 
@@ -141,9 +179,26 @@
     return value;
   }
 
+  function boost() {
+    releaseBoost ??= acquireProMotionBoost();
+  }
+
+  function unboost() {
+    releaseBoost?.();
+    releaseBoost = null;
+  }
+
   function stop() {
     cancelAnimationFrame(frame);
     frame = 0;
+    unboost();
+  }
+
+  function jump(value: number) {
+    stop();
+    velocity = 0;
+    targetPos = value;
+    displayPos = value;
   }
 
   function tick(now: number) {
@@ -160,6 +215,7 @@
       displayPos = targetPos;
       velocity = 0;
       frame = 0;
+      unboost();
       return;
     }
     displayPos = next;
@@ -169,26 +225,64 @@
   function aim(value: number) {
     targetPos = value;
     if (reducedMotion) {
-      stop();
-      velocity = 0;
-      displayPos = value;
+      jump(value);
       return;
     }
     if (frame) return;
+    boost();
     lastTime = performance.now();
     frame = requestAnimationFrame(tick);
   }
 
-  function settle(value: number) {
-    const index = clamp(Math.round(value));
-    dragging = false;
-    restIndex = index;
-    aim(index);
-  }
-
   function browse(index: number) {
     interacted = true;
-    settle(index);
+    goal = clamp(Math.round(index));
+    if (controller) controller.scrollToIndex(goal, !reducedMotion);
+    else settleAt(goal);
+  }
+
+  function settleAt(index: number) {
+    restIndex = clamp(Math.round(index));
+    goal = restIndex;
+    dragging = false;
+    aim(restIndex);
+  }
+
+  function ownsLocalGesture() {
+    return railPointer !== null || drag?.claimed === true;
+  }
+
+  function followSample(sample: ScrollControllerSample) {
+    if (ownsLocalGesture()) return;
+    const live = sample.pressed || sample.coasting;
+    if (live) {
+      interacted = true;
+      jump(sample.index);
+    } else {
+      aim(sample.index);
+    }
+    dragging = live;
+  }
+
+  function settleSample(sample: ScrollControllerSample) {
+    if (ownsLocalGesture()) return;
+    settleAt(sample.index);
+  }
+
+  function tapAt(clientX: number) {
+    const bounds = crateCtrlEl?.getBoundingClientRect();
+    if (!bounds) return;
+    const offset = clientX - (bounds.left + bounds.width / 2);
+    if (Math.abs(offset) <= sleeve / 2) return;
+    browse(goal + Math.sign(offset));
+  }
+
+  function controllerOwnsGesture() {
+    return controller?.getSample().pressed === true;
+  }
+
+  function syncController(pos: number) {
+    controller?.scrollToOffset(pos * PX_PER_RECORD, 0, false);
   }
 
   function releaseVelocity(samples: Drag['samples']) {
@@ -198,9 +292,15 @@
     return elapsed > 0 ? (latest.pos - first.pos) / elapsed : 0;
   }
 
-  function stageDown(event: PointerEvent) {
+  function abandonDrag(pointerId: number) {
+    drag = null;
+    if (crateCtrlEl?.hasPointerCapture(pointerId)) crateCtrlEl.releasePointerCapture(pointerId);
+  }
+
+  function surfaceDown(event: PointerEvent) {
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if (controllerOwnsGesture()) return;
     drag = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -211,68 +311,61 @@
     };
   }
 
-  function stageMove(event: PointerEvent) {
+  function surfaceMove(event: PointerEvent) {
     if (!drag || event.pointerId !== drag.pointerId) return;
+    if (controllerOwnsGesture()) {
+      abandonDrag(event.pointerId);
+      return;
+    }
     const dx = event.clientX - drag.startX;
     const dy = event.clientY - drag.startY;
     if (!drag.claimed) {
       if (Math.abs(dx) <= CLAIM_PX) return;
       if (Math.abs(dx) < Math.abs(dy)) {
         drag = null;
-        settle(targetPos);
         return;
       }
       drag.claimed = true;
       drag.startX = event.clientX;
       interacted = true;
       dragging = true;
-      stage?.setPointerCapture(event.pointerId);
+      crateCtrlEl?.setPointerCapture(event.pointerId);
     }
     event.preventDefault();
     const next = resist(drag.startTarget - (event.clientX - drag.startX) / PX_PER_RECORD);
     drag.samples.push({ t: event.timeStamp, pos: next });
     if (drag.samples.length > 16) drag.samples.shift();
+    syncController(next);
     aim(next);
   }
 
-  function stageUp(event: PointerEvent) {
+  function surfaceUp(event: PointerEvent) {
     if (!drag || event.pointerId !== drag.pointerId) return;
     const finished = drag;
-    drag = null;
-    if (stage?.hasPointerCapture(event.pointerId)) stage.releasePointerCapture(event.pointerId);
+    abandonDrag(event.pointerId);
+    if (controllerOwnsGesture()) return;
     if (finished.claimed) {
       finished.samples.push({ t: event.timeStamp, pos: targetPos });
-      const speed = releaseVelocity(finished.samples);
-      const fling = Math.max(-MAX_FLING, Math.min(MAX_FLING, speed * FRICTION_MS));
-      settle(targetPos + fling);
+      const fling = Math.max(-MAX_FLING, Math.min(MAX_FLING, releaseVelocity(finished.samples) * FRICTION_MS));
+      browse(targetPos + fling);
       return;
     }
-    browse(tappedIndex(event));
+    tapAt(event.clientX);
   }
 
-  function tappedIndex(event: PointerEvent) {
-    const bounds = stage?.getBoundingClientRect();
-    if (!bounds) return center;
-    const offset = event.clientX - (bounds.left + bounds.width / 2);
-    if (Math.abs(offset) <= sleeve / 2) return center;
-    const side = Math.sign(offset);
-    const hit = document
-      .elementsFromPoint(event.clientX, event.clientY)
-      .map((element) => element.closest<HTMLElement>('[data-index]'))
-      .find((element) => element && Number(element.dataset.index) !== center);
-    const index = hit ? Number(hit.dataset.index) : NaN;
-    return Number.isFinite(index) && Math.sign(index - center) === side ? index : center + side;
-  }
-
-  function stageCancel() {
-    drag = null;
-    settle(targetPos);
+  function surfaceCancel(event: PointerEvent) {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    const claimed = drag.claimed;
+    abandonDrag(event.pointerId);
+    if (claimed && !controllerOwnsGesture()) browse(targetPos);
   }
 
   function railAt(event: PointerEvent) {
     if (!rail || !stripes.length) return;
     const bounds = rail.getBoundingClientRect();
-    aim(clamp(((event.clientX - bounds.left) / bounds.width) * stripes.length - 0.5));
+    const pos = clamp(((event.clientX - bounds.left) / bounds.width) * stripes.length - 0.5);
+    syncController(pos);
+    aim(pos);
   }
 
   function railDown(event: PointerEvent) {
@@ -291,17 +384,27 @@
 
   function railUp(event: PointerEvent) {
     if (railPointer !== event.pointerId) return;
+    const landing = targetPos;
+    syncController(displayPos);
     railPointer = null;
-    settle(targetPos);
+    browse(landing);
   }
 
   function key(event: KeyboardEvent) {
-    const jump = event.key === 'Home' ? -last : event.key === 'End' ? last : 0;
-    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : jump;
-    if (!step) return;
+    const index =
+      event.key === 'Home'
+        ? 0
+        : event.key === 'End'
+          ? last
+          : event.key === 'ArrowRight'
+            ? goal + 1
+            : event.key === 'ArrowLeft'
+              ? goal - 1
+              : null;
+    if (index === null) return;
     event.preventDefault();
     event.stopPropagation();
-    browse(Math.round(targetPos) + step);
+    browse(index);
   }
 
   function placement(index: number) {
@@ -336,8 +439,8 @@
   </header>
 
   <div
-    bind:this={stage}
     class="crate"
+    class:is-dragging={dragging}
     role="slider"
     tabindex="0"
     aria-label="唱片架，左右拨动翻找唱片"
@@ -348,10 +451,6 @@
     data-interactive
     bind:clientWidth={stageWidth}
     style={`--sleeve: ${sleeve}px`}
-    onpointerdown={stageDown}
-    onpointermove={stageMove}
-    onpointerup={stageUp}
-    onpointercancel={stageCancel}
     onkeydown={key}
   >
     <div class="bin" aria-hidden="true"></div>
@@ -390,6 +489,17 @@
         </div>
       {/each}
     </div>
+    <div
+      bind:this={crateCtrlEl}
+      class="crate-ctrl"
+      role="presentation"
+      aria-hidden="true"
+      data-interactive
+      onpointerdown={surfaceDown}
+      onpointermove={surfaceMove}
+      onpointerup={surfaceUp}
+      onpointercancel={surfaceCancel}
+    ></div>
   </div>
 
   {#if active}
@@ -494,7 +604,8 @@
     -webkit-touch-callout: none;
   }
 
-  .crate:active {
+  .crate:active,
+  .crate.is-dragging {
     cursor: grabbing;
   }
 
@@ -517,6 +628,14 @@
     position: absolute;
     inset: 0;
     transform-style: preserve-3d;
+  }
+
+  .crate-ctrl {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    touch-action: pan-y;
+    -webkit-tap-highlight-color: transparent;
   }
 
   .record {

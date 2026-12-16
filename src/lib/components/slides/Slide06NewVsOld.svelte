@@ -3,7 +3,14 @@
   import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { normalizeHex } from '../../color';
   import { heroCover, triggerRibbonCloneDrop } from '../../motion/ribbon-drop';
+  import {
+    acquireProMotionBoost,
+    attachScrollController,
+    type ScrollControllerHandle,
+    type ScrollControllerSample,
+  } from '../../motion/promotion';
   import { liquidGlass } from '../../ui/liquid-glass';
+  import LiquidLensHandle from '../../ui/LiquidLensHandle.svelte';
   import { stagePalette } from '../AmbientMesh.svelte';
   import { trackAt } from './Slide05ReleaseEra.svelte';
 
@@ -30,11 +37,26 @@
     sub: string[] | null;
   }
 
+  interface SeamGesture {
+    origin: number;
+    travel: number;
+  }
+
+  interface FallbackPress {
+    pointerId: number;
+    lastX: number;
+    samples: Array<{ t: number; x: number }>;
+  }
+
   let { report, onTintOverride }: Props = $props();
 
   const LEFT_FOCUS = 88;
   const RIGHT_FOCUS = 12;
   const TAP_SLOP = 4;
+  const SEAM_MIN = 4;
+  const SEAM_MAX = 96;
+  const SNAP_MS = 520;
+  const VELOCITY_WINDOW_MS = 90;
   const AFTER_DROP_DELAY = 260;
   const AFTER_DROP_DURATION = 980;
 
@@ -42,6 +64,12 @@
   let afterDropEl = $state<HTMLElement>();
   let seam = $state(50);
   let dragging = $state(false);
+  let seamVelocity = $state(0);
+  let controller: ScrollControllerHandle | null = null;
+  let gesture: SeamGesture | null = null;
+  let fallback: FallbackPress | null = null;
+  let releaseBoost: (() => void) | null = null;
+  let boostTimer: ReturnType<typeof setTimeout> | undefined;
 
   const split = $derived(report.portrait.split);
   const tracks = $derived(report.portrait.tracks.length ? report.portrait.tracks : report.topSongs);
@@ -140,6 +168,26 @@
 
   $effect(() => () => untrack(() => onTintOverride?.(null)));
 
+  $effect(() => () => dropBoost());
+
+  $effect(() => {
+    const surface = windowEl;
+    if (!surface) return;
+    const handle = attachScrollController(surface, {
+      mode: 'trackpad',
+      axis: 'x',
+      onSample: trackSample,
+      onTap: tapAt,
+    });
+    controller = handle;
+    return () => {
+      handle.destroy();
+      if (controller === handle) controller = null;
+      gesture = null;
+      fallback = null;
+    };
+  });
+
   $effect(() => {
     const target = afterDropEl;
     const song = comparison?.right.song;
@@ -169,51 +217,130 @@
     };
   });
 
-  let pressX: number | null = null;
-
   const paneLabel = (pane: Pane) => `${pane.tag}，${pane.song.releaseYear} 年《${pane.song.name}》`;
 
-  function percentAt(event: PointerEvent) {
-    if (!windowEl) return seam;
+  function clampSeam(value: number) {
+    return Math.min(SEAM_MAX, Math.max(SEAM_MIN, value));
+  }
+
+  function boostFor(ms: number | null) {
+    releaseBoost ??= acquireProMotionBoost();
+    clearTimeout(boostTimer);
+    if (ms !== null) boostTimer = setTimeout(dropBoost, ms);
+  }
+
+  function dropBoost() {
+    clearTimeout(boostTimer);
+    releaseBoost?.();
+    releaseBoost = null;
+  }
+
+  function focusSeam(value: number) {
+    seam = clampSeam(value);
+    boostFor(SNAP_MS);
+  }
+
+  function tapAt(clientX: number) {
+    if (!windowEl) return;
     const bounds = windowEl.getBoundingClientRect();
-    return Math.min(96, Math.max(4, ((event.clientX - bounds.left) / bounds.width) * 100));
+    const tapped = ((clientX - bounds.left) / bounds.width) * 100;
+    focusSeam(tapped < seam ? LEFT_FOCUS : RIGHT_FOCUS);
+  }
+
+  function beginGesture() {
+    gesture ??= { origin: seam, travel: 0 };
+  }
+
+  function advanceGesture(dx: number, vx: number) {
+    if (!gesture || !windowEl) return;
+    gesture.travel += dx;
+    if (!dragging && Math.abs(gesture.travel) < TAP_SLOP) return;
+    if (!dragging) {
+      dragging = true;
+      boostFor(null);
+    }
+    seamVelocity = vx;
+    seam = clampSeam(gesture.origin + (gesture.travel / windowEl.clientWidth) * 100);
+  }
+
+  function endGesture() {
+    const dragged = dragging;
+    gesture = null;
+    dragging = false;
+    seamVelocity = 0;
+    if (dragged) dropBoost();
+    return dragged;
+  }
+
+  function trackSample(sample: ScrollControllerSample) {
+    if (!sample.pressed) {
+      endGesture();
+      return;
+    }
+    beginGesture();
+    advanceGesture(sample.dx, sample.vx);
+  }
+
+  function controllerOwnsGesture() {
+    return controller?.getSample().pressed === true;
+  }
+
+  function pointerVelocity(samples: FallbackPress['samples']) {
+    const latest = samples[samples.length - 1];
+    const first = samples.find((sample) => latest.t - sample.t <= VELOCITY_WINDOW_MS) ?? latest;
+    const elapsed = latest.t - first.t;
+    return elapsed > 0 ? (latest.x - first.x) / elapsed : 0;
+  }
+
+  function abandonFallback(pointerId: number) {
+    fallback = null;
+    if (windowEl?.hasPointerCapture(pointerId)) windowEl.releasePointerCapture(pointerId);
   }
 
   function down(event: PointerEvent) {
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if (controllerOwnsGesture()) return;
     windowEl?.setPointerCapture(event.pointerId);
-    pressX = event.clientX;
+    fallback = { pointerId: event.pointerId, lastX: event.clientX, samples: [{ t: event.timeStamp, x: event.clientX }] };
+    beginGesture();
   }
 
   function move(event: PointerEvent) {
-    if (pressX === null || !windowEl?.hasPointerCapture(event.pointerId)) return;
-    if (!dragging && Math.abs(event.clientX - pressX) < TAP_SLOP) return;
-    dragging = true;
-    seam = percentAt(event);
+    if (!fallback || event.pointerId !== fallback.pointerId) return;
+    if (controllerOwnsGesture()) {
+      abandonFallback(event.pointerId);
+      return;
+    }
+    fallback.samples.push({ t: event.timeStamp, x: event.clientX });
+    if (fallback.samples.length > 12) fallback.samples.shift();
+    const dx = event.clientX - fallback.lastX;
+    fallback.lastX = event.clientX;
+    advanceGesture(dx, pointerVelocity(fallback.samples));
   }
 
   function up(event: PointerEvent) {
     event.stopPropagation();
-    if (pressX !== null && !dragging) seam = percentAt(event) < seam ? LEFT_FOCUS : RIGHT_FOCUS;
-    if (windowEl?.hasPointerCapture(event.pointerId)) windowEl.releasePointerCapture(event.pointerId);
-    pressX = null;
-    dragging = false;
+    if (!fallback || event.pointerId !== fallback.pointerId) return;
+    abandonFallback(event.pointerId);
+    if (controllerOwnsGesture()) return;
+    if (!endGesture()) tapAt(event.clientX);
   }
 
-  function cancel() {
-    pressX = null;
-    dragging = false;
+  function cancel(event: PointerEvent) {
+    if (!fallback || event.pointerId !== fallback.pointerId) return;
+    abandonFallback(event.pointerId);
+    if (!controllerOwnsGesture()) endGesture();
   }
 
   function key(event: KeyboardEvent) {
+    if (event.key === 'Home') focusSeam(LEFT_FOCUS);
+    if (event.key === 'End') focusSeam(RIGHT_FOCUS);
     const step = event.key === 'ArrowRight' ? 8 : event.key === 'ArrowLeft' ? -8 : 0;
-    if (event.key === 'Home') seam = LEFT_FOCUS;
-    if (event.key === 'End') seam = RIGHT_FOCUS;
     if (!step) return;
     event.preventDefault();
     event.stopPropagation();
-    seam = Math.min(96, Math.max(4, seam + step));
+    focusSeam(seam + step);
   }
 
   const stop = (event: Event) => event.stopPropagation();
@@ -288,11 +415,13 @@
         <span class="sheen" aria-hidden="true"></span>
         <span class="seam-rail" aria-hidden="true">
           <span class="seam">
-            <span class="handle" use:liquidGlass={{ variant: 'pill', optical: true, radius: 999, blur: 6, tint: 24, strength: 16 }}>
-              <svg viewBox="0 0 24 24" width="18" height="18">
-                <path d="M9.5 7.5L5 12l4.5 4.5M14.5 7.5L19 12l-4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </span>
+            <LiquidLensHandle
+              leftColor={beforeColor}
+              rightColor={afterColor}
+              {dragging}
+              velocity={seamVelocity}
+              seamPercent={seam}
+            />
           </span>
         </span>
       </div>
@@ -311,7 +440,7 @@
         aria-pressed={leftActive}
         aria-label={paneLabel(left)}
         data-interactive
-        onclick={() => (seam = LEFT_FOCUS)}
+        onclick={() => focusSeam(LEFT_FOCUS)}
         use:liquidGlass={{ variant: 'card', radius: 16, tint: 22, blur: 8 }}
       >
         <span class="card-tag tabular">{left.tag}</span>
@@ -325,7 +454,7 @@
         aria-pressed={!leftActive}
         aria-label={paneLabel(right)}
         data-interactive
-        onclick={() => (seam = RIGHT_FOCUS)}
+        onclick={() => focusSeam(RIGHT_FOCUS)}
         use:liquidGlass={{ variant: 'card', radius: 16, tint: 22, blur: 8 }}
       >
         <span class="card-tag tabular">{right.tag}</span>
@@ -578,31 +707,6 @@
       0 0 12px rgba(255, 255, 255, 0.35);
   }
 
-  .handle {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    display: grid;
-    place-items: center;
-    --glass-paper: #121110;
-    --glass-ink: #ffffff;
-    width: 34px;
-    height: 48px;
-    border-radius: 999px;
-    border: 1px solid rgba(255, 255, 255, 0.62);
-    background: transparent;
-    box-shadow:
-      0 0 0 1px rgba(0, 0, 0, 0.4),
-      0 8px 20px rgba(0, 0, 0, 0.45);
-    color: #fff;
-    transform: translate3d(-50%, -50%, 0);
-    transition: transform 160ms var(--ease-tactile);
-  }
-
-  .window.is-dragging .handle {
-    transform: translate3d(-50%, -50%, 0) scale(1.1);
-  }
-
   .window.is-dragging .reveal,
   .window.is-dragging .reveal .side,
   .window.is-dragging .seam-rail,
@@ -738,7 +842,6 @@
     .reveal,
     .reveal .side,
     .seam-rail,
-    .handle,
     .card {
       transition: none;
     }
