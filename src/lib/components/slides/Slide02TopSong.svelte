@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { PreviewPlayerSnapshot, ReplayReport } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
-  import { dropFromRibbon } from '../../motion/ribbon-drop';
-  import { cueFor, resolveSides } from './Slide05ReleaseEra.svelte';
+  import { heroCover } from '../../motion/ribbon-drop';
+  import { clock, resolveSides } from './Slide05ReleaseEra.svelte';
 
   interface Props {
     report: ReplayReport;
@@ -31,11 +31,7 @@
   const halo = $derived(isPlaying ? 1 + Math.min(1, Math.max(0, snapshot.amplitude)) * 5 : 0);
 
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
-  const meta = $derived(
-    [song.artistName, song.albumName, song.releaseYear > 1900 ? `${song.releaseYear} 年发行` : '']
-      .filter(Boolean)
-      .join(' · '),
-  );
+  const credit = $derived(`《${song.name}》${song.releaseYear > 1900 ? ` · ${song.releaseYear}` : ''}`);
 
   const tripleFirst = $derived.by(() => {
     if (report.portrait.lead.tripleFirst) return true;
@@ -51,28 +47,25 @@
     );
   });
 
-  const cue = $derived(cueFor(report, 'top-song'));
-  const fallbackLine = $derived.by(() => {
-    if (tripleFirst) return `年度单曲、专辑、艺人三个榜的第一名，全都是 ${song.artistName}。`;
+  const tag = $derived.by(() => {
+    if (tripleFirst) return null;
     const others = tracks.filter((track) => track.id !== song.id);
     const isShortest =
       report.portrait.lead.shortest ||
       (others.length > 0 && others.every((track) => track.durationInMillis > song.durationInMillis));
-    if (isShortest) return `年度前 ${tracks.length} 首单曲里，最短的一首排在第一。`;
+    if (isShortest) return `最短单曲 · ${clock(song.durationInMillis / 1000)}`;
     const nextRank =
       report.portrait.lead.nextArtistRank ??
       tracks.slice(1, 10).find((track) => track.artistName === song.artistName)?.rank ??
       null;
-    if (nextRank !== null) return `年度单曲第 ${nextRank} 名，还是 ${song.artistName}。`;
-    if (song.releaseYear > 1900 && song.releaseYear < report.year) return `${song.releaseYear} 年发行的歌，成了你 ${report.year} 年听得最多的一首。`;
-    return `${report.year} 年发行的新歌，也是你今年听得最多的一首。`;
+    if (nextRank !== null) return `前十再现 · #${nextRank}`;
+    if (song.releaseYear > 1900) return `${song.releaseYear} 年发行`;
+    return null;
   });
-  const line = $derived(cue && !/头名|三张榜|A 面/.test(cue.line) ? cue.line : fallbackLine);
 </script>
 
 <article class="slide">
   <p class="masthead">
-    <span class="kicker">年度单曲第 {song.rank} 名</span>
     <a class="corner-link" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">Apple Music</a>
   </p>
 
@@ -81,7 +74,13 @@
       class="sleeve"
       class:is-playing={isPlaying}
       style={`--halo: ${halo}px`}
-      use:dropFromRibbon={{ rank: song.rank, total: ribbonTotal, hex: song.artwork.bgColor }}
+      use:heroCover={{
+        key: song.artwork.url,
+        artworkUrl: song.artwork.url,
+        rank: song.rank,
+        total: ribbonTotal,
+        hex: song.artwork.bgColor,
+      }}
     >
       {#if canPreview}
         <button
@@ -104,12 +103,28 @@
     </figure>
   </div>
 
-  <header class="title-block">
-    <h1 class="title">{song.name}</h1>
-    <p class="byline">{meta}</p>
-  </header>
-
-  <p class="line">{line}</p>
+  {#if tripleFirst}
+    <header class="title-block">
+      <h1 class="title is-artist">{song.artistName}</h1>
+      <ul class="pills" aria-label="三个榜的第一名">
+        <li class="pill">单曲 <span class="tabular">#1</span></li>
+        <li class="pill">专辑 <span class="tabular">#1</span></li>
+        <li class="pill">艺人 <span class="tabular">#1</span></li>
+      </ul>
+      <p class="credit">{credit}</p>
+    </header>
+  {:else}
+    <header class="title-block">
+      <h1 class="title is-song">{song.name}</h1>
+      <ul class="pills">
+        <li class="pill is-solid">年度单曲 <span class="tabular">#{song.rank}</span></li>
+        <li class="artist">{song.artistName}</li>
+        {#if tag}
+          <li class="pill tabular">{tag}</li>
+        {/if}
+      </ul>
+    </header>
+  {/if}
 
   <div class="status" aria-live="polite">
     {#if !canPreview}
@@ -130,15 +145,11 @@
   .masthead {
     display: flex;
     align-items: baseline;
-    justify-content: space-between;
+    justify-content: flex-end;
     margin: 0;
     font-family: var(--font-ui);
     font-size: 11px;
     letter-spacing: 0.14em;
-  }
-
-  .kicker {
-    color: var(--text-muted);
   }
 
   .corner-link {
@@ -167,7 +178,6 @@
     aspect-ratio: 1;
     margin: 0;
   }
-
 
   .cover {
     position: relative;
@@ -246,30 +256,74 @@
   .title-block {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 12px;
+    min-width: 0;
   }
 
   .title {
     margin: 0;
     font-family: var(--font-display);
     font-weight: 400;
-    font-size: clamp(32px, 9vw, 42px);
-    line-height: 1.08;
-    letter-spacing: -0.01em;
+    line-height: 0.98;
+    letter-spacing: -0.015em;
+    overflow-wrap: anywhere;
   }
 
-  .byline {
+  .title.is-artist {
+    font-size: clamp(40px, 12vw, 56px);
+  }
+
+  .title.is-song {
+    font-size: clamp(34px, 10vw, 48px);
+  }
+
+  .pills {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
     margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px;
+    border: 1px solid color-mix(in srgb, var(--text-primary) 34%, transparent);
+    border-radius: 999px;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    line-height: 18px;
+    color: var(--text-primary);
+  }
+
+  .pill.is-solid {
+    border-color: var(--text-primary);
+    background: var(--text-primary);
+    color: var(--bg);
+  }
+
+  .artist {
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: 14px;
-    line-height: 1.45;
     color: var(--text-secondary);
   }
 
-  .line {
+  .credit {
     margin: 0;
-    font-size: 17px;
-    line-height: 1.5;
-    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    color: var(--text-muted);
   }
 
   .status {

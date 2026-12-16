@@ -1,9 +1,9 @@
 <script lang="ts">
   import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { buildSlidePalette, normalizeHex } from '../../color';
-  import { dropFromRibbon } from '../../motion/ribbon-drop';
-  import { observeReducedMotion } from '../../motion/transition';
-  import { clock, cueFor } from './Slide05ReleaseEra.svelte';
+  import { heroCover } from '../../motion/ribbon-drop';
+  import { prefersReducedMotion } from '../../motion/transition';
+  import { clock } from './Slide05ReleaseEra.svelte';
 
   interface Props {
     report: ReplayReport;
@@ -12,19 +12,30 @@
 
   let { report, onTintOverride }: Props = $props();
 
-  const GROW_MS = 420;
-  const SETTLE_MS = 260;
+  const LONG_LAUNCH_MS = 450;
+  const SHORT_LAUNCH_MS = 1100;
+  const FLIGHT_MS = 600;
+  const LAUNCH_GLOW_MS = 520;
+  const THUD_MS = 320;
 
-  type Phase = 'idle' | 'grow' | 'pack' | 'done';
+  type Slot = 'long' | 'short';
 
   let strip = $state<HTMLElement>();
   let activeIndex = $state(0);
   let touched = $state(false);
-  let reducedMotion = $state(false);
-  let phase = $state<Phase>('idle');
+  let brokenCoverIds = $state<Record<string, boolean>>({});
+  let rowNodes = $state<Record<string, HTMLElement>>({});
+  let longestSlotNode = $state<HTMLElement>();
+  let shortestSlotNode = $state<HTMLElement>();
+  let longLanded = $state(false);
+  let shortLanded = $state(false);
+  let thud = $state<Slot | null>(null);
+  let launched = $state<Record<string, boolean>>({});
   let packed = $state(0);
   let runId = $state(0);
-  let frame = 0;
+
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  const clones = new Set<HTMLElement>();
 
   const songs = $derived((report.portrait.tracks.length ? report.portrait.tracks : report.topSongs).slice(0, 10));
   const totalMs = $derived(songs.reduce((sum, song) => sum + song.durationInMillis, 0));
@@ -46,29 +57,20 @@
   });
 
   const packing = $derived(extremes && extremes.fits >= 2 ? extremes : null);
-  const longestIndex = $derived(extremes ? songs.findIndex((song) => song.id === extremes.longest.id) : -1);
-  const shortestIndex = $derived(extremes ? songs.findIndex((song) => song.id === extremes.shortest.id) : -1);
   const blockShare = $derived(packing ? packing.shortest.durationInMillis / packing.longest.durationInMillis : 0);
   const spareSeconds = $derived(
     packing ? Math.max(0, Math.round((packing.longest.durationInMillis - packing.fits * packing.shortest.durationInMillis) / 1000)) : 0,
   );
-  const stepMs = $derived(packing ? Math.max(28, Math.min(85, Math.round(1300 / packing.fits))) : 0);
+  const stepMs = $derived(packing ? Math.max(40, Math.min(110, Math.round(1100 / packing.fits))) : 0);
 
-  const cue = $derived(cueFor(report, 'top-songs'));
-  const fallbackLine = $derived.by(() => {
-    if (songs.length < 2) return '年度单曲只有一首，循环的也是它。';
-    if (packing) return `放完一遍《${packing.longest.name}》的时间，够循环听 ${packing.fits} 遍《${packing.shortest.name}》。`;
-    const longest = extremes?.longest ?? songs[0];
-    if (longest.durationInMillis < 300000) return `年度前 ${songs.length} 首单曲，没有一首超过五分钟。`;
-    if (totalSeconds < 3600 && totalSeconds > 2400) {
-      const left = 3600 - Math.round(totalSeconds);
-      return `连着放完，离一小时还差 ${Math.floor(left / 60)} 分 ${left % 60} 秒。`;
-    }
-    return `最长的是年度单曲第 ${longest.rank} 名，${seconds(longest)}。`;
-  });
-  const line = $derived(cue && !/装得下/.test(cue.line) ? cue.line : fallbackLine);
+  const hasArt = (song: RankedSong) => Boolean(song.artwork.url) && !brokenCoverIds[song.id];
+  const monogram = (song: RankedSong) => (Array.from(song.name.trim())[0] ?? '#').toUpperCase();
+  const tone = (song: RankedSong) => normalizeHex(song.artwork.bgColor);
+  const pad = (rank: number) => String(rank).padStart(2, '0');
 
-  $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
+  function markBroken(id: string) {
+    if (!brokenCoverIds[id]) brokenCoverIds = { ...brokenCoverIds, [id]: true };
+  }
 
   $effect(() => {
     if (!touched || !active) return;
@@ -76,45 +78,181 @@
   });
 
   $effect(() => () => {
-    cancelAnimationFrame(frame);
+    clearRun();
     onTintOverride?.(null);
   });
 
   $effect(() => {
     const plan = packing;
-    const token = runId;
+    void runId;
     if (!plan) return;
-    cancelAnimationFrame(frame);
-    if (reducedMotion) {
-      phase = 'done';
+    choreograph(plan);
+    return clearRun;
+  });
+
+  function later(ms: number, task: () => void) {
+    const id = setTimeout(() => {
+      timers.delete(id);
+      task();
+    }, ms);
+    timers.add(id);
+  }
+
+  function clearRun() {
+    for (const id of timers) clearTimeout(id);
+    timers.clear();
+    for (const clone of clones) {
+      for (const animation of clone.getAnimations()) animation.cancel();
+      clone.remove();
+    }
+    clones.clear();
+  }
+
+  function choreograph(plan: NonNullable<typeof packing>) {
+    clearRun();
+    thud = null;
+    launched = {};
+    if (prefersReducedMotion() || typeof document === 'undefined') {
+      longLanded = true;
+      shortLanded = true;
       packed = plan.fits;
       return;
     }
-    const step = stepMs;
-    const started = performance.now();
-    phase = 'grow';
+    longLanded = false;
+    shortLanded = false;
     packed = 0;
-    const loop = (now: number) => {
-      if (token !== runId) return;
-      const elapsed = now - started;
-      if (elapsed < GROW_MS) {
-        phase = 'grow';
-      } else {
-        const count = Math.min(plan.fits, Math.floor((elapsed - GROW_MS) / step) + 1);
-        packed = count;
-        phase = count >= plan.fits && elapsed > GROW_MS + plan.fits * step + SETTLE_MS ? 'done' : 'pack';
-        if (phase === 'done') return;
-      }
-      frame = requestAnimationFrame(loop);
+
+    later(LONG_LAUNCH_MS, () =>
+      launch(plan.longest, longestSlotNode, () => {
+        longLanded = true;
+        stamp('long');
+      }),
+    );
+
+    later(SHORT_LAUNCH_MS, () =>
+      launch(plan.shortest, shortestSlotNode, () => {
+        shortLanded = true;
+        stamp('short');
+        pack(plan.fits, 1);
+      }),
+    );
+  }
+
+  function stamp(slot: Slot) {
+    thud = slot;
+    later(THUD_MS, () => {
+      if (thud === slot) thud = null;
+    });
+  }
+
+  function pack(fits: number, count: number) {
+    packed = count;
+    if (count < fits) later(stepMs, () => pack(fits, count + 1));
+  }
+
+  function release(id: string) {
+    launched = Object.fromEntries(Object.entries(launched).filter(([key]) => key !== id));
+  }
+
+  function launch(song: RankedSong, target: HTMLElement | undefined, land: () => void) {
+    const source = rowNodes[song.id];
+    const from = source?.getBoundingClientRect();
+    const to = target?.getBoundingClientRect();
+    if (!source || !from || !to || !from.width || !to.width || typeof document.body.animate !== 'function') {
+      land();
+      return;
+    }
+
+    launched = { ...launched, [song.id]: true };
+    const card = flightCard(song, source);
+    const lift = to.top - Math.min(28, Math.max(10, Math.abs(from.top - to.top) * 0.08));
+    const box = (rect: DOMRect, top = rect.top) => ({
+      left: `${rect.left.toFixed(1)}px`,
+      top: `${top.toFixed(1)}px`,
+      width: `${rect.width.toFixed(1)}px`,
+      height: `${rect.height.toFixed(1)}px`,
+    });
+
+    const flight = card.animate(
+      [
+        { ...box(from), transform: 'scale(1)', boxShadow: '0 0 0 rgba(0, 0, 0, 0)', easing: 'cubic-bezier(0.3, 0, 0.2, 1)' },
+        {
+          ...box(from, from.top - 8),
+          transform: 'scale(1.05)',
+          boxShadow: '0 22px 40px -14px rgba(0, 0, 0, 0.7)',
+          offset: 0.14,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        },
+        {
+          ...box(to, lift),
+          transform: 'scale(1.03)',
+          boxShadow: '0 26px 44px -16px rgba(0, 0, 0, 0.7)',
+          offset: 0.8,
+          easing: 'cubic-bezier(0.55, 0, 0.9, 0.4)',
+        },
+        { ...box(to), transform: 'scale(1)', boxShadow: '0 4px 10px -6px rgba(0, 0, 0, 0.5)' },
+      ],
+      { duration: FLIGHT_MS, fill: 'forwards' },
+    );
+
+    flight.onfinish = () => {
+      land();
+      card.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: 'forwards' }).onfinish = () => {
+        card.remove();
+        clones.delete(card);
+      };
+      later(LAUNCH_GLOW_MS, () => release(song.id));
     };
-    frame = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(frame);
-  });
+  }
+
+  function flightCard(song: RankedSong, source: HTMLElement) {
+    const styles = getComputedStyle(source);
+    const card = document.createElement('div');
+    card.className = 's03-flight';
+    card.setAttribute('aria-hidden', 'true');
+    card.style.setProperty('--flight-fg', styles.getPropertyValue('--text-primary').trim() || styles.color);
+    card.style.setProperty('--flight-muted', styles.getPropertyValue('--text-muted').trim() || styles.color);
+    card.style.setProperty('--flight-bg', styles.getPropertyValue('--bg-elevated').trim() || '#1a1a1a');
+    card.style.setProperty('--flight-tone', tone(song));
+    card.style.fontFamily = styles.fontFamily;
+
+    if (hasArt(song)) {
+      const art = document.createElement('img');
+      art.className = 's03-flight-art';
+      art.src = song.artwork.url;
+      art.alt = '';
+      card.append(art);
+    } else {
+      const art = document.createElement('span');
+      art.className = 's03-flight-art is-disc';
+      art.textContent = monogram(song);
+      card.append(art);
+    }
+
+    const rank = document.createElement('span');
+    rank.className = 's03-flight-rank';
+    rank.textContent = `#${pad(song.rank)}`;
+    const name = document.createElement('span');
+    name.className = 's03-flight-name';
+    name.textContent = song.name;
+    const time = document.createElement('span');
+    time.className = 's03-flight-time';
+    time.textContent = seconds(song);
+    card.append(rank, name, time);
+
+    document.body.append(card);
+    clones.add(card);
+    return card;
+  }
 
   function focus(index: number) {
     if (index < 0) return;
     touched = true;
     activeIndex = index;
+  }
+
+  function focusSong(song: RankedSong) {
+    focus(songs.findIndex((entry) => entry.id === song.id));
   }
 
   function replay() {
@@ -154,86 +292,113 @@
   }
 </script>
 
+{#snippet art(song: RankedSong, size: number, variant: string)}
+  {#if hasArt(song)}
+    <img
+      class={`art ${variant}`}
+      src={song.artwork.url}
+      alt=""
+      width={size}
+      height={size}
+      decoding="async"
+      draggable="false"
+      onerror={() => markBroken(song.id)}
+    />
+  {:else}
+    <span class={`art is-disc ${variant}`} style={`--tone: ${tone(song)}`} aria-hidden="true">
+      <span class="mono">{monogram(song)}</span>
+    </span>
+  {/if}
+{/snippet}
+
 <article class="slide">
   <div class="hero">
     {#if active}
-      {#key active.id}
-        <img
-          class="cover"
-          src={active.artwork.url}
-          alt={`${active.name} 封面`}
-          width="112"
-          height="112"
-          decoding="async"
-          use:dropFromRibbon={{ rank: active.rank, total: ribbonTotal, hex: active.artwork.bgColor, disabled: touched }}
-        />
-      {/key}
+      <span
+        class="hero-cover"
+        use:heroCover={{
+          key: active.artwork.url,
+          artworkUrl: active.artwork.url,
+          rank: active.rank,
+          total: ribbonTotal,
+          hex: active.artwork.bgColor,
+        }}
+      >
+        {@render art(active, 112, 'is-hero')}
+      </span>
     {/if}
     <div class="total">
-      <p class="micro">年度前 {songs.length} 单曲连播总时长</p>
+      <p class="micro">前十连播总时长</p>
       <p class="duration tabular">{clock(totalSeconds)}</p>
-      {#if active}
-        <p class="now">
-          <span class="tabular">#{String(active.rank).padStart(2, '0')}</span>
-          <span class="now-name">{active.name}</span>
-          <span class="tabular">{seconds(active)}</span>
+      {#if packing}
+        <p class="multiplier">
+          <span class="times tabular">×{packing.fits}</span>
+          <span class="times-note">循环 {packing.fits} 遍</span>
         </p>
       {/if}
     </div>
   </div>
 
-  <h1 class="line">{line}</h1>
-
   {#if packing}
-    {@const long = normalizeHex(packing.longest.artwork.bgColor)}
-    {@const short = normalizeHex(packing.shortest.artwork.bgColor)}
-    <section class="pack" data-interactive aria-label="时长对比">
-      <div class="pills">
-        <button type="button" class="pill" class:is-lit={phase === 'grow'} onclick={() => focus(longestIndex)}>
-          <img src={packing.longest.artwork.url} alt="" width="22" height="22" decoding="async" />
-          <span class="pill-text">
-            <span class="pill-tag">最长</span>
-            单曲 #{packing.longest.rank} 《{packing.longest.name}》
-          </span>
-          <span class="pill-time tabular">{seconds(packing.longest)}</span>
-        </button>
-        <button type="button" class="pill" class:is-lit={phase === 'pack'} onclick={() => focus(shortestIndex)}>
-          <img src={packing.shortest.artwork.url} alt="" width="22" height="22" decoding="async" />
-          <span class="pill-text">
-            <span class="pill-tag">最短</span>
-            单曲 #{packing.shortest.rank} 《{packing.shortest.name}》
-          </span>
-          <span class="pill-time tabular">{seconds(packing.shortest)}</span>
-        </button>
+    {@const longest = packing.longest}
+    {@const shortest = packing.shortest}
+    {@const fits = packing.fits}
+    {@const shortArt = hasArt(shortest) ? `url(${JSON.stringify(shortest.artwork.url)})` : 'none'}
+    <section
+      class="pack"
+      data-interactive
+      aria-label="最长与最短单曲时长对比"
+      style={`--long: ${tone(longest)}; --short: ${tone(shortest)}; --short-art: ${shortArt}`}
+    >
+      <button type="button" class="replay" aria-label="重播最长与最短的飞入动画" onclick={replay}>
+        <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+          <path d="M2.2 6a3.8 3.8 0 1 0 1.1-2.7M2.2 1.6v2h2" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        重播
+      </button>
+
+      <div bind:this={longestSlotNode} class="slot is-long" class:is-filled={longLanded} class:is-thud={thud === 'long'}>
+        {#if longLanded}
+          <button type="button" class="slot-face" onclick={() => focusSong(longest)}>
+            {@render art(longest, 40, 'is-slot')}
+            <span class="lane">
+              <span class="trough" aria-hidden="true">
+                {#each { length: packed } as _, index (index)}
+                  <span
+                    class="block"
+                    class:is-last={index === fits - 1}
+                    style={`left: ${(index * blockShare * 100).toFixed(3)}%; width: ${(blockShare * 100).toFixed(3)}%`}
+                  ></span>
+                {/each}
+              </span>
+              <span class="lane-label">
+                <span class="slot-tag">最长</span>
+                <span class="tabular">#{pad(longest.rank)}</span>
+                <span class="slot-name">{longest.name}</span>
+                <span class="slot-time tabular">{seconds(longest)}</span>
+              </span>
+            </span>
+          </button>
+        {:else}
+          <span class="empty">等待挑出最长与最短</span>
+        {/if}
       </div>
 
-      {#key runId}
-        <div class="bar" class:is-still={reducedMotion} style={`--long: ${long}; --short: ${short}; --grow: ${GROW_MS}ms`}>
-          <img class="bar-thumb" src={packing.longest.artwork.url} alt="" width="34" height="34" decoding="async" />
-          <div class="trough" aria-hidden="true">
-            {#each { length: packing.fits } as _, index (index)}
-              <span
-                class="block"
-                style={`left: ${(index * blockShare * 100).toFixed(3)}%; width: ${(blockShare * 100).toFixed(3)}%; animation-delay: ${GROW_MS + index * stepMs}ms`}
-              ></span>
-            {/each}
-          </div>
+      <div class="foot">
+        <div bind:this={shortestSlotNode} class="slot is-short" class:is-filled={shortLanded} class:is-thud={thud === 'short'}>
+          {#if shortLanded}
+            <button type="button" class="slot-face is-pill" onclick={() => focusSong(shortest)}>
+              {@render art(shortest, 28, 'is-pill-art')}
+              <span class="slot-tag">最短</span>
+              <span class="tabular">#{pad(shortest.rank)}</span>
+              <span class="slot-name">{shortest.name}</span>
+              <span class="slot-time tabular">{seconds(shortest)}</span>
+            </button>
+          {/if}
         </div>
-      {/key}
-
-      <div class="pack-foot">
-        <span class="counter tabular" aria-live="polite">
-          {phase === 'done' ? packing.fits : packed} / {packing.fits} 遍
+        <span class="counter tabular" class:is-idle={packed === 0} aria-live="polite">
+          ×{packed}{#if packed === fits && spareSeconds > 0}<span class="spare">+{spareSeconds}s</span>{/if}
         </span>
-        {#if spareSeconds > 0}
-          <span class="spare tabular">还剩 {spareSeconds} 秒</span>
-        {/if}
-        <button type="button" class="replay" onclick={replay}>
-          <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
-            <path d="M2.2 6a3.8 3.8 0 1 0 1.1-2.7M2.2 1.6v2h2" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-          重播
-        </button>
       </div>
     </section>
   {:else}
@@ -253,33 +418,18 @@
       onkeydown={key}
     >
       {#each songs as song, index (song.id)}
-        <span
-          class="segment"
-          class:is-active={index === activeIndex}
-          style={`flex-grow: ${song.durationInMillis}; background: ${normalizeHex(song.artwork.bgColor)}`}
-        ></span>
+        <span class="segment" class:is-active={index === activeIndex} style={`flex-grow: ${song.durationInMillis}; background: ${tone(song)}`}></span>
       {/each}
     </div>
   {/if}
 
   <ol class="tracks">
     {#each songs as song, index (song.id)}
-      <li
-        class:is-active={index === activeIndex}
-        class:is-glow-long={index === longestIndex && phase === 'grow'}
-        class:is-glow-short={index === shortestIndex && phase === 'pack'}
-      >
+      <li bind:this={rowNodes[song.id]} class:is-active={index === activeIndex} class:is-launched={launched[song.id]}>
         <button type="button" class="row" aria-current={index === activeIndex ? 'true' : undefined} onclick={() => focus(index)}>
-          <span class="rank tabular">{String(song.rank).padStart(2, '0')}</span>
+          <span class="rank tabular">{pad(song.rank)}</span>
           <span class="name">{song.name}</span>
           <span class="artist">{song.artistName}</span>
-          <span class="tag-slot">
-            {#if extremes && index === longestIndex}
-              <span class="tag">最长</span>
-            {:else if extremes && index === shortestIndex}
-              <span class="tag">最短</span>
-            {/if}
-          </span>
           <span class="length tabular">{seconds(song)}</span>
         </button>
         <a class="external" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`在 Apple Music 打开 ${song.name}`}>
@@ -296,7 +446,7 @@
   .slide {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 16px;
   }
 
   .hero {
@@ -306,12 +456,51 @@
     align-items: end;
   }
 
-  .cover {
+  .hero-cover {
     display: block;
     width: 112px;
     height: 112px;
-    object-fit: cover;
     box-shadow: 0 18px 36px -18px rgba(0, 0, 0, 0.6);
+  }
+
+  .art {
+    display: block;
+    flex: none;
+    object-fit: cover;
+  }
+
+  .art.is-hero {
+    width: 112px;
+    height: 112px;
+  }
+
+  .art.is-disc {
+    position: relative;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    background:
+      radial-gradient(circle at 50% 50%, var(--tone) 0 17%, rgba(0, 0, 0, 0.55) 17.5% 19%, transparent 19.5%),
+      repeating-radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 3px),
+      radial-gradient(circle at 50% 50%, #151515 0 64%, transparent 64.5%),
+      linear-gradient(135deg, color-mix(in srgb, var(--tone) 80%, #fff), color-mix(in srgb, var(--tone) 70%, #000));
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  }
+
+  .mono {
+    font-family: var(--font-display);
+    line-height: 1;
+    color: #fff;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  }
+
+  .art.is-hero .mono {
+    font-size: 20px;
+  }
+
+  .art.is-slot .mono,
+  .art.is-pill-art .mono {
+    font-size: 10px;
   }
 
   .total {
@@ -331,140 +520,171 @@
 
   .duration {
     margin: 0;
-    font-size: 44px;
+    font-size: 36px;
     line-height: 1;
-    letter-spacing: -0.03em;
+    letter-spacing: -0.02em;
     color: var(--text-primary);
   }
 
-  .now {
+  .multiplier {
     display: flex;
+    align-items: baseline;
     gap: 8px;
-    margin: 6px 0 0;
-    min-width: 0;
-    font-size: 11px;
-    color: var(--text-secondary);
+    margin: 2px 0 0;
   }
 
-  .now-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .line {
-    margin: 0;
+  .times {
     font-family: var(--font-display);
-    font-weight: 400;
-    font-size: 23px;
-    line-height: 1.3;
-  }
-
-  .pack {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 12px;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--bg-elevated) 70%, transparent);
-    box-shadow: inset 0 0 0 1px var(--border);
-  }
-
-  .pills {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .pill {
-    display: grid;
-    grid-template-columns: 22px minmax(0, 1fr) auto;
-    gap: 8px;
-    align-items: center;
-    width: 100%;
-    padding: 0;
-    border: 0;
-    background: none;
-    text-align: left;
-    font-size: 12px;
-    color: var(--text-secondary);
-    cursor: pointer;
-    transition: color 200ms ease;
-  }
-
-  .pill.is-lit {
+    font-size: clamp(42px, 12vw, 56px);
+    line-height: 0.95;
+    letter-spacing: -0.02em;
     color: var(--text-primary);
   }
 
-  .pill img {
-    display: block;
-    width: 22px;
-    height: 22px;
-    object-fit: cover;
-    border-radius: 2px;
-  }
-
-  .pill-text {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .pill-tag,
-  .tag {
-    display: inline-block;
-    margin-right: 4px;
-    padding: 0 5px;
-    border-radius: 3px;
+  .times-note {
     font-family: var(--font-ui);
-    font-size: 10px;
-    line-height: 16px;
-    letter-spacing: 0.08em;
-    color: var(--bg);
-    background: var(--text-primary);
-  }
-
-  .pill-time {
     font-size: 11px;
+    letter-spacing: 0.1em;
+    white-space: nowrap;
     color: var(--text-muted);
   }
 
-  .pill:focus-visible,
-  .replay:focus-visible {
+  .pack {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 12px 12px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--bg-elevated) 70%, transparent);
+    box-shadow:
+      inset 0 2px 8px rgba(0, 0, 0, 0.35),
+      inset 0 0 0 1px var(--border);
+  }
+
+  .replay {
+    position: absolute;
+    top: -11px;
+    right: 10px;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 9px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--bg-elevated);
+    font-family: var(--font-ui);
+    font-size: 11px;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+
+  .replay:hover {
+    color: var(--text-primary);
+  }
+
+  .replay:focus-visible,
+  .slot-face:focus-visible {
     outline: 1px solid var(--accent);
     outline-offset: 2px;
   }
 
-  .bar {
+  .slot {
     position: relative;
-    display: grid;
-    grid-template-columns: 34px minmax(0, 1fr);
-    align-items: center;
-    height: 34px;
+    border-radius: 5px;
   }
 
-  .bar-thumb {
+  .slot.is-long {
+    height: 40px;
+  }
+
+  .slot:not(.is-filled) {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 16%, transparent);
+    background: repeating-linear-gradient(
+      -45deg,
+      transparent 0 6px,
+      color-mix(in srgb, var(--text-primary) 5%, transparent) 6px 7px
+    );
+  }
+
+  .slot.is-thud {
+    animation: thud 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  @keyframes thud {
+    0% {
+      transform: translateY(3px) scale(1.015, 0.9);
+    }
+    55% {
+      transform: translateY(-1px) scale(0.995, 1.03);
+    }
+    100% {
+      transform: none;
+    }
+  }
+
+  .empty {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-family: var(--font-ui);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    color: var(--text-muted);
+  }
+
+  .slot-face {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr);
+    align-items: center;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: left;
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+
+  .art.is-slot {
     position: relative;
     z-index: 1;
-    display: block;
-    width: 34px;
-    height: 34px;
-    object-fit: cover;
-    border-radius: 3px 0 0 3px;
+    width: 40px;
+    height: 40px;
+    border-radius: 4px 0 0 4px;
     box-shadow: 4px 0 10px -4px rgba(0, 0, 0, 0.5);
   }
 
-  .trough {
+  .lane {
     position: relative;
-    height: 26px;
-    border-radius: 0 3px 3px 0;
+    display: flex;
+    align-items: center;
+    height: 32px;
+    min-width: 0;
+  }
+
+  .trough {
+    position: absolute;
+    inset: 0;
+    border-radius: 0 4px 4px 0;
     background: color-mix(in srgb, var(--long) 72%, #000);
     box-shadow:
       inset 0 2px 5px rgba(0, 0, 0, 0.55),
       inset 0 -1px 0 rgba(255, 255, 255, 0.08);
     transform-origin: left center;
-    animation: grow var(--grow) cubic-bezier(0.2, 0.9, 0.25, 1) both;
+    animation: grow 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  @keyframes grow {
+    from {
+      transform: scaleX(0.04);
+    }
+    to {
+      transform: scaleX(1);
+    }
   }
 
   .block {
@@ -473,67 +693,144 @@
     bottom: 3px;
     border-radius: 2px;
     background:
-      linear-gradient(180deg, rgba(255, 255, 255, 0.32), transparent 45%),
+      linear-gradient(180deg, rgba(255, 255, 255, 0.3), transparent 50%),
+      linear-gradient(0deg, color-mix(in srgb, var(--short) 55%, transparent), color-mix(in srgb, var(--short) 55%, transparent)),
+      var(--short-art) center / cover,
       var(--short);
     box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.16),
-      inset -1px 0 0 rgba(0, 0, 0, 0.35);
-    animation: drop 360ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+      inset 0 0 0 1px rgba(255, 255, 255, 0.18),
+      inset -1px 0 0 rgba(0, 0, 0, 0.4);
+    animation: pop 380ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
   }
 
-  .bar.is-still .trough,
-  .bar.is-still .block {
-    animation: none;
+  .block.is-last {
+    animation-name: pop-last;
   }
 
-  @keyframes grow {
-    from {
-      transform: scaleX(0);
-    }
-    to {
-      transform: scaleX(1);
-    }
-  }
-
-  @keyframes drop {
+  @keyframes pop {
     from {
       opacity: 0;
-      transform: translateY(-14px) scale(0.75);
+      transform: translateY(-16px) scale(0.6);
     }
     to {
       opacity: 1;
-      transform: translateY(0) scale(1);
+      transform: none;
     }
   }
 
-  .pack-foot {
+  @keyframes pop-last {
+    0% {
+      opacity: 0;
+      transform: translateY(-16px) scale(0.6);
+    }
+    70% {
+      opacity: 1;
+      transform: scale(1.12);
+    }
+    100% {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  .lane-label {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+    padding: 0 8px;
     font-size: 11px;
-    color: var(--text-muted);
+    color: #fff;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+    animation: label-in 360ms 220ms ease both;
+  }
+
+  @keyframes label-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  .slot-tag {
+    flex: none;
+    padding: 0 5px;
+    border-radius: 3px;
+    font-family: var(--font-ui);
+    font-size: 10px;
+    line-height: 16px;
+    letter-spacing: 0.08em;
+    text-shadow: none;
+    color: var(--bg);
+    background: var(--text-primary);
+  }
+
+  .slot-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .slot-time {
+    flex: none;
+    margin-left: auto;
+    opacity: 0.85;
+  }
+
+  .foot {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .slot.is-short {
+    flex: 1;
+    min-width: 0;
+    height: 28px;
+  }
+
+  .slot-face.is-pill {
+    display: flex;
+    gap: 6px;
+    padding-right: 8px;
+    font-size: 11px;
+    color: var(--text-secondary);
+  }
+
+  .art.is-pill-art {
+    width: 28px;
+    height: 28px;
+    border-radius: 4px 0 0 4px;
   }
 
   .counter {
-    color: var(--text-primary);
-  }
-
-  .replay {
     display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    margin-left: auto;
-    padding: 3px 9px;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    background: none;
-    font-size: 11px;
-    color: var(--text-secondary);
-    cursor: pointer;
+    flex: none;
+    align-items: baseline;
+    gap: 3px;
+    min-width: 44px;
+    justify-content: flex-end;
+    font-family: var(--font-display);
+    font-size: 26px;
+    line-height: 1;
+    color: var(--text-primary);
+    transition: opacity 200ms ease;
   }
 
-  .replay:hover {
-    color: var(--text-primary);
+  .counter.is-idle {
+    opacity: 0.25;
+  }
+
+  .spare {
+    font-family: var(--font-ui);
+    font-size: 10px;
+    color: var(--text-muted);
   }
 
   .strip {
@@ -577,35 +874,35 @@
     grid-template-columns: 1fr 28px;
     align-items: center;
     border-bottom: 1px solid var(--border);
-    transition: background-color 240ms ease;
+    transition:
+      background-color 240ms ease,
+      box-shadow 240ms ease;
   }
 
-  .tracks li.is-glow-long,
-  .tracks li.is-glow-short {
-    animation: pulse 700ms ease-in-out infinite alternate;
+  .tracks li.is-launched {
+    background-color: color-mix(in srgb, var(--text-primary) 6%, transparent);
+    box-shadow:
+      inset 0 2px 6px rgba(0, 0, 0, 0.35),
+      inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 30%, transparent);
   }
 
-  @keyframes pulse {
-    from {
-      background-color: transparent;
-    }
-    to {
-      background-color: color-mix(in srgb, var(--text-primary) 12%, transparent);
-    }
+  .tracks li.is-launched .row {
+    opacity: 0.35;
   }
 
   .row {
     display: grid;
-    grid-template-columns: 22px minmax(0, 1.3fr) minmax(0, 1fr) auto auto;
+    grid-template-columns: 22px minmax(0, 1.3fr) minmax(0, 1fr) auto;
     gap: 8px;
     align-items: baseline;
     width: 100%;
-    padding: 7px 0;
+    padding: 7px 0 7px 4px;
     border: 0;
     background: none;
     text-align: left;
     color: var(--text-secondary);
     cursor: pointer;
+    transition: opacity 200ms ease;
   }
 
   .row:focus-visible {
@@ -639,14 +936,6 @@
     color: var(--text-muted);
   }
 
-  .tag-slot {
-    display: flex;
-  }
-
-  .tag {
-    margin-right: 0;
-  }
-
   .external {
     display: grid;
     place-items: center;
@@ -661,16 +950,74 @@
     outline: none;
   }
 
+  :global(.s03-flight) {
+    position: fixed;
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    padding-right: 10px;
+    overflow: hidden;
+    border-radius: 5px;
+    background: var(--flight-bg);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--flight-fg) 22%, transparent);
+    color: var(--flight-fg);
+    font-size: 12px;
+    pointer-events: none;
+    will-change: left, top, width, height, transform;
+  }
+
+  :global(.s03-flight-art) {
+    display: grid;
+    place-items: center;
+    flex: none;
+    height: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+  }
+
+  :global(.s03-flight-art.is-disc) {
+    font-size: 11px;
+    color: #fff;
+    background:
+      radial-gradient(circle, var(--flight-tone) 0 17%, rgba(0, 0, 0, 0.55) 17.5% 19%, transparent 19.5%),
+      radial-gradient(circle, #151515 0 64%, transparent 64.5%),
+      var(--flight-tone);
+  }
+
+  :global(.s03-flight-rank),
+  :global(.s03-flight-time) {
+    flex: none;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--flight-muted);
+  }
+
+  :global(.s03-flight-time) {
+    margin-left: auto;
+  }
+
+  :global(.s03-flight-name) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .segment,
-    .tracks li {
+    .tracks li,
+    .row,
+    .counter {
       transition: none;
     }
 
     .trough,
     .block,
-    .tracks li.is-glow-long,
-    .tracks li.is-glow-short {
+    .block.is-last,
+    .lane-label,
+    .slot.is-thud {
       animation: none;
     }
   }
