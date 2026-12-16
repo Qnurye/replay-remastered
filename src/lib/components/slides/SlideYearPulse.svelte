@@ -412,7 +412,7 @@
               {/each}
             </span>
             <span class="label-name">{label.name}</span>
-            <span class="label-count tabular">{label.count} 张</span>
+            <span class="label-count tabular">{label.count} 项</span>
           </li>
         {/each}
       </ol>

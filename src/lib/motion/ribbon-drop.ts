@@ -359,6 +359,7 @@ export function triggerRibbonCloneDrop(node: HTMLElement, options: RibbonCloneDr
       return;
     }
     freshOrigin.pulse();
+    node.style.visibility = visibility;
     const clone = floatingCover(freshTarget, options);
     if (options.clipPath) clone.style.clipPath = options.clipPath;
     animateCover(
