@@ -30,13 +30,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe.each(['ribbon', 'index'] as const)('%s poster', (variant) => {
+describe.each(['a-front', 'b-front'] as const)('%s poster', (variant) => {
   it.each([1, 3, 4, 100])('fits %i songs inside disjoint print regions', (count) => {
     const { width, height, blocks } = computePosterLayout(fixture(count), variant);
     expect([width, height]).toEqual([1080, 1920]);
     expect(blocks.find((block) => block.kind === 'spectrum')?.colors).toHaveLength(count);
-    expect(blocks.filter((block) => block.kind === 'cover')).toHaveLength(variant === 'index' ? 1 : Math.min(count, 5));
-    if (variant === 'index') {
+    expect(blocks.filter((block) => block.kind === 'cover')).toHaveLength(variant === 'b-front' ? 1 : Math.min(count, 5));
+    if (variant === 'b-front') {
       const ranks = blocks.filter((block) => block.kind === 'text').map((block) => block.text);
       expect(ranks.filter((value) => /^0\d$/.test(value))).toEqual(['01', '02', '03', '04', '05'].slice(0, count));
     }
@@ -86,12 +86,12 @@ describe.each(['ribbon', 'index'] as const)('%s poster', (variant) => {
     });
     await renderSharePoster(canvas, report, variant);
     expect([canvas.width, canvas.height]).toEqual([1080, 1920]);
-    expect(ctx.drawImage).toHaveBeenCalledTimes(variant === 'ribbon' ? 4 : 1);
+    expect(ctx.drawImage).toHaveBeenCalledTimes(variant === 'a-front' ? 4 : 1);
     const fills = ctx.fillRect.mock.results.map((result) => result.value);
     expect(fills[0]).toBe(report.sharePalette.bg);
     const colors = report.colorRibbon.map((stop) => stop.hex);
     expect(fills.filter((fill) => colors.includes(fill))).toEqual(colors);
-    if (variant === 'ribbon') expect(fills).toContain('#436879');
+    if (variant === 'a-front') expect(fills).toContain('#436879');
     const labels = ctx.fillText.mock.calls.map(([value]) => value);
     expect(labels).toContain('2026');
     expect(labels).toContain('Replay, Rewritten · 数据仅在本地生成 · 与 Apple 无关');

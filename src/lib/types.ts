@@ -112,6 +112,8 @@ export interface MusicSummaryResponse {
 
 export interface ResolvedArtwork {
   url: string;
+  urlTemplate?: string;
+  hasSourceBg?: boolean;
   bgColor: string;
   textColor1: string;
   textColor2: string;
@@ -196,6 +198,8 @@ export interface ColorRibbonStop {
   hex: string;
   hue: number;
   lightness: number;
+  hasSourceBg?: boolean;
+  artworkUrl?: string;
 }
 
 export interface ReleaseYearBucket {
@@ -211,6 +215,7 @@ export interface ComposerEntry {
   songCount: number;
   albumCount: number;
   topSongs: RankedSong[];
+  artists: Array<{ name: string; songCount: number; topSong: RankedSong }>;
   artwork: ResolvedArtwork;
   score: number;
 }
@@ -263,6 +268,115 @@ export interface TierBEnrichment {
   hourlyDistribution: number[];
   rowCount: number;
   sourceFileName: string;
+}
+
+export type PortraitRank = number;
+export type PortraitPair = [PortraitRank, PortraitRank];
+export type PortraitFormatPole = 'album' | 'single';
+export type PortraitStance = 'fresh' | 'balanced' | 'archival';
+export type PortraitFocusPole = 'loyal' | 'open';
+export type PortraitArchetypeKey = `${PortraitFormatPole}-${PortraitStance}-${PortraitFocusPole}`;
+
+export interface PortraitAxisValue {
+  hits: number;
+  base: number;
+  ratio: number;
+  reason: 'missing' | 'partial' | 'small' | null;
+}
+
+export interface PortraitCue {
+  line: string;
+  proof: string | null;
+  ranks: PortraitRank[];
+  reveal: string | null;
+}
+
+export interface FactsSheetRow {
+  label: string;
+  value: string;
+  detail?: string;
+}
+
+export interface FactsSheetSection {
+  title: string;
+  rows: FactsSheetRow[];
+  footnote?: string;
+}
+
+export interface Portrait {
+  tracks: RankedSong[];
+  isClassical: boolean;
+  sides: {
+    a: PortraitRank;
+    b: PortraitRank | null;
+    match: 'same' | 'nearest' | 'rank' | 'solo';
+    sideYearGap: number | null;
+  };
+  light: {
+    validRanks: PortraitRank[];
+    cut: PortraitPair | null;
+    signedDelta: number | null;
+    uniqueDarkest: PortraitRank | null;
+    uniqueLightest: PortraitRank | null;
+  };
+  lead: {
+    shortest: boolean;
+    tripleFirst: boolean;
+    nextArtistRank: PortraitRank | null;
+  };
+  mix: {
+    ranks: PortraitRank[];
+    endMs: number[] | null;
+    totalSeconds: number | null;
+    shortest: PortraitRank | null;
+    longest: PortraitRank | null;
+    hourCrossIndex: number | null;
+    hourCrossRank: PortraitRank | null;
+  };
+  overlap: {
+    eligible: PortraitRank[];
+    hits: PortraitRank[];
+    misses: PortraitRank[];
+    byAlbum: Array<{ albumRank: PortraitRank; songRanks: PortraitRank[] }>;
+  };
+  age: {
+    dated: PortraitRank[];
+    meanYear: number | null;
+    birthYear: number | null;
+    listeningAge: number | null;
+    recordingAge: number | null;
+    peers: PortraitRank[];
+    bMinusBirth: number | null;
+  };
+  split: {
+    current: PortraitRank[];
+    earlier: PortraitRank[];
+    boundary: PortraitPair | null;
+    stance: PortraitStance | null;
+  };
+  credits: Array<{
+    name: string;
+    ranks: PortraitRank[];
+    artists: Array<{ name: string; ranks: PortraitRank[] }>;
+  }>;
+  territories: {
+    groups: Array<{ name: string; ranks: PortraitRank[] }>;
+    unknown: PortraitRank[];
+    aGenre: string | null;
+    bGenre: string | null;
+    island: { name: string; rank: PortraitRank } | null;
+  };
+  verdict: {
+    format: PortraitAxisValue;
+    recency: PortraitAxisValue;
+    focus: PortraitAxisValue;
+    focusNames: string[];
+    archetypeKey: PortraitArchetypeKey | null;
+    title: string;
+    aside: string;
+  };
+  cues: Partial<Record<SlideId, PortraitCue>>;
+  facts: FactsSheetSection[];
 }
 
 export interface ReplayReport {
@@ -321,7 +435,7 @@ export interface ReplayReport {
     recentFiveYearsShare: number;
     catalogCount: number;
     catalogShare: number;
-    stance: 'fresh' | 'balanced' | 'archival';
+    stance: PortraitStance;
     stanceLabel: '追新' | '新旧并置' | '守旧';
     headline: string;
     judgment: string;
@@ -354,6 +468,7 @@ export interface ReplayReport {
   };
   sharePalette: SlidePalette;
   slides: SlideId[];
+  portrait: Portrait;
   tierB?: TierBEnrichment;
 }
 
@@ -404,7 +519,7 @@ export interface DemoScenarioMeta {
   accentHex: string;
 }
 
-export type PosterVariant = 'ribbon' | 'index';
+export type PosterVariant = 'a-front' | 'b-front';
 
 export interface PreviewPlayerSnapshot {
   activeSongId: string | null;
@@ -412,4 +527,5 @@ export interface PreviewPlayerSnapshot {
   currentTime: number;
   duration: number;
   mode: 'audio' | 'synth' | 'idle';
+  amplitude: number;
 }

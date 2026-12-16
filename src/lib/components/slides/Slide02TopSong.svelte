@@ -15,6 +15,7 @@
     currentTime: 0,
     duration: 30,
     mode: 'idle',
+    amplitude: 0,
   });
 
   $effect(() => player.subscribe((next) => (snapshot = { ...next })));

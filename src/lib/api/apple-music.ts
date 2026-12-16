@@ -173,8 +173,11 @@ export async function fetchMusicSummaries(
 }
 
 function resolveArtwork(art?: AppleMusicArtwork): ResolvedArtwork {
+  const hasSourceBg = Boolean(art?.bgColor && /^[0-9a-fA-F]{6}$/.test(art.bgColor.trim().replace(/^#/, '')));
   return {
     url: (art?.url ?? '').replaceAll('{w}', '1200').replaceAll('{h}', '1200').replaceAll('{f}', 'jpg'),
+    urlTemplate: art?.url,
+    hasSourceBg,
     bgColor: normalizeHex(art?.bgColor, '#161412'),
     textColor1: normalizeHex(art?.textColor1, '#f4efe8'),
     textColor2: normalizeHex(art?.textColor2, '#cfc6ba'),

@@ -915,6 +915,7 @@ function toAppleArtwork(artwork: ResolvedArtwork): AppleMusicArtwork {
 function resolveArtwork(seed: number, title: string, artist: string, palette: ArtworkPalette): ResolvedArtwork {
   return {
     url: generateArtwork(seed, title, artist, palette),
+    hasSourceBg: true,
     bgColor: `#${palette.bgColor}`,
     textColor1: `#${palette.textColor1}`,
     textColor2: `#${palette.textColor2}`,

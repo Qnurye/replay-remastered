@@ -26,8 +26,8 @@ describe('end-to-end demo and report integration', () => {
         expect(state.report.masterPalette.contrastPrimary).toBeGreaterThanOrEqual(4.5);
         expect(state.report.topSong.palette.contrastPrimary).toBeGreaterThanOrEqual(4.5);
 
-        const ribbonLayout = computePosterLayout(state.report, 'ribbon');
-        const indexLayout = computePosterLayout(state.report, 'index');
+        const ribbonLayout = computePosterLayout(state.report, 'a-front');
+        const indexLayout = computePosterLayout(state.report, 'b-front');
         expect(ribbonLayout.width).toBe(1080);
         expect(ribbonLayout.height).toBe(1920);
         expect(indexLayout.width).toBe(1080);

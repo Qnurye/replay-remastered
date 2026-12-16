@@ -11,11 +11,11 @@
 
   let { report, onRestart, onBackToLanding }: Props = $props();
   const editions = [
-    { value: 'ribbon', label: '色带典藏' },
-    { value: 'index', label: '索引目录' },
+    { value: 'a-front', label: 'A 在前' },
+    { value: 'b-front', label: 'B 在前' },
   ] as const;
 
-  let variant = $state<PosterVariant>('ribbon');
+  let variant = $state<PosterVariant>('a-front');
   let preview = $derived({ report, variant });
   let readyCanvas = $state<HTMLCanvasElement>();
   let exporting = $state(false);

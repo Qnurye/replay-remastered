@@ -1,4 +1,5 @@
 import { buildSlidePalette, hexToRgb, normalizeHex, rgbToHsl } from './color';
+import { buildPortrait } from './portrait';
 import type {
   GenreCell, IdentityAxis, RankedAlbum, RankedSong, ReplayDataset, ReplayReport,
   ReportState, SlideId, TierBEnrichment, TreemapRect,
@@ -140,7 +141,7 @@ function composerRanking(songs: RankedSong[]): ReplayReport['composers'] {
     const albums = new Set(tracks.map(song => song.albumId || canonical(song.albumName)).filter(Boolean));
     return {
       name: credit.name, songCount: tracks.length, albumCount: albums.size,
-      topSongs: tracks.slice(0, 3), artwork: tracks[0].artwork,
+      topSongs: tracks.slice(0, 3), artists: [], artwork: tracks[0].artwork,
       score: tracks.reduce((score, song) => score + 1 / Math.max(1, song.rank), 0),
     };
   }).sort((a, b) => b.score - a.score || b.songCount - a.songCount || b.albumCount - a.albumCount)
@@ -305,7 +306,7 @@ export function buildReportState(dataset: ReplayDataset, tierB?: TierBEnrichment
       : `前 ${topSongs.length} 首来自 ${artistCount} 位歌手，有些名字反复出现。`,
     artistsAndAlbums, releaseEra: releaseEra(dated, first), newVsOld, composers,
     genreMap: genreMap(songs), identity: identity(songs, artistsAndAlbums.overlapRatio, newVsOld.currentYearShare),
-    slides, tierB,
+    slides, portrait: buildPortrait(dataset, slides, tierB), tierB,
   };
   if (songs.length < 10) {
     return {

@@ -1,3 +1,15 @@
+@property --bg {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #11100f;
+}
+
+@property --accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #d9a066;
+}
+
 :root {
   --font-display: 'Ogg', 'Instrument Serif', 'YanSong', 'Noto Serif SC', Georgia, serif;
   --font-body: 'Inter', 'YouHei', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -17,8 +29,16 @@
   --border: rgba(244, 239, 232, 0.16);
 
   --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-stage: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-tactile: cubic-bezier(0.2, 0.8, 0.3, 1);
+  --ease-color: cubic-bezier(0.4, 0, 0.2, 1);
+
   --duration-slide: 420ms;
-  --duration-color: 560ms;
+  --duration-color: 680ms;
+  --dur-chapter: 440ms;
+  --dur-color-bleed: 680ms;
+  --dur-stagger: 65ms;
+  --dur-micro: 180ms;
 }
 
 *,
@@ -74,6 +94,10 @@ a {
   :root {
     --duration-slide: 1ms;
     --duration-color: 1ms;
+    --dur-chapter: 1ms;
+    --dur-color-bleed: 1ms;
+    --dur-stagger: 0ms;
+    --dur-micro: 1ms;
   }
 
   *,

@@ -157,6 +157,7 @@ export function derivePalette(bgHex: string, accentHex?: string): ArtworkPalette
   const textColor1 = ensureContrast(neutral, bg, 7);
   const textColor2 = ensureContrast(toHex(accentSeed), bg, 3.2);
   return {
+    hasSourceBg: true,
     bgColor: bg.slice(1),
     textColor1: textColor1.slice(1),
     textColor2: textColor2.slice(1),

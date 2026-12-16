@@ -34,7 +34,7 @@ export function computePosterLayout(report: ReplayReport, variant: PosterVariant
   const averageYear = report.releaseEra.averageYear ? String(Math.round(report.releaseEra.averageYear)) : '暂无';
   const minutes = tierB?.totalMinutes.toLocaleString('zh-CN');
   const left = 72;
-  const width = variant === 'ribbon' ? 936 : 858;
+  const width = variant === 'a-front' ? 936 : 858;
   const right = left + width;
 
   function text(value: string, x: number, y: number, width: number, size: number,
@@ -54,10 +54,10 @@ export function computePosterLayout(report: ReplayReport, variant: PosterVariant
   }
 
   text('REPLAY, REWRITTEN', left, 68, 560, 36, mono);
-  text(variant === 'ribbon' ? '色带典藏' : '索引目录', right - 232, 74, 232, 28, body, 'right');
+  text(variant === 'a-front' ? 'A 在前' : 'B 在前', right - 232, 74, 232, 28, body, 'right');
   rule(142);
 
-  if (variant === 'ribbon') {
+  if (variant === 'a-front') {
     text(String(report.year), left, 152, 360, 142, display);
     text(identity.label, 450, 222, 558, 50, display, 'right');
     blocks.push({ kind: 'spectrum', colors, x: left, y: 348, width: 186, height: 714 });
@@ -164,7 +164,7 @@ async function loadFonts(blocks: PosterBlock[]) {
 export async function renderSharePoster(
   canvas: HTMLCanvasElement,
   report: ReplayReport,
-  variant: PosterVariant = 'ribbon',
+  variant: PosterVariant = 'a-front',
 ): Promise<void> {
   const layout = computePosterLayout(report, variant);
   const covers = layout.blocks.filter((block) => block.kind === 'cover');

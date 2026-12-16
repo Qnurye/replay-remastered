@@ -221,6 +221,7 @@ export function createPreviewPlayer(): PreviewPlayerController {
     currentTime: 0,
     duration: PREVIEW_SECONDS,
     mode: 'idle',
+    amplitude: 0,
   };
   let session: Session | null = null;
   let activeSong: RankedSong | null = null;
