@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { RankedAlbum, RankedSong, ReplayReport } from '../../types';
   import { normalizeHex } from '../../color';
-  import { dropFromRibbon } from '../../motion/ribbon-drop';
-  import { cueFor, trackAt } from './Slide05ReleaseEra.svelte';
+  import { heroCover } from '../../motion/ribbon-drop';
+  import { trackAt } from './Slide05ReleaseEra.svelte';
 
   interface Props {
     report: ReplayReport;
@@ -55,18 +55,8 @@
   const spineWidth = $derived(spines.length ? Math.max(2, Math.min(6, SPINE_SPAN / spines.length)) : 0);
 
   const eligibleCount = $derived(report.portrait.overlap.eligible.length || Math.min(50, tracks.length));
-  const share = $derived(Math.round((spines.length / Math.max(1, eligibleCount)) * 100));
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
-
-  const cue = $derived(cueFor(report, 'artists-albums'));
-  const cueUsable = $derived(!!cue && (cue.line.includes('单曲') || cue.line.includes('前 ')));
-  const fallbackLine = $derived.by(() => {
-    if (!heroAlbum) return '这一年没有专辑榜数据，没法和单曲榜对照。';
-    if (!spines.length) return `年度前 ${eligibleCount} 首单曲里，没有一首来自专辑榜第一的《${heroAlbum.name}》。`;
-    return `年度前 ${eligibleCount} 首单曲里，有 ${spines.length} 首来自《${heroAlbum.name}》。`;
-  });
-  const line = $derived(cueUsable && cue ? cue.line : fallbackLine);
-  const proof = $derived(cueUsable && cue ? cue.proof : null);
+  const nearlyAll = $derived(!!outlier && spines.length === eligibleCount - 1);
 
   const toggle = (panel: 'artists' | 'albums') => (expanded = expanded === panel ? null : panel);
 </script>
@@ -79,10 +69,22 @@
 
 <article class="slide">
   <section class="copy">
-    <p class="kicker">年度单曲榜与专辑榜重合度</p>
-    <h1 class="line">{line}</h1>
-    {#if proof}
-      <p class="proof tabular">{proof}</p>
+    <p class="kicker tabular">前 {eligibleCount} 单曲 · 同一张专辑</p>
+    {#if heroAlbum}
+      <h1 class="ratio tabular" aria-label={`前 ${eligibleCount} 首单曲里有 ${spines.length} 首来自同一张专辑`}>
+        {#if nearlyAll}
+          <span class="ratio-big">{spines.length} / {eligibleCount}</span>
+          <span class="ratio-note">仅 1 首例外</span>
+        {:else}
+          <span class="ratio-big">{spines.length}</span>
+          <span class="ratio-note">/ {eligibleCount} 首</span>
+        {/if}
+      </h1>
+    {:else}
+      <h1 class="ratio">
+        <span class="ratio-big">0</span>
+        <span class="ratio-note">没有专辑榜数据</span>
+      </h1>
     {/if}
   </section>
 
@@ -96,7 +98,13 @@
           width="264"
           height="264"
           decoding="async"
-          use:dropFromRibbon={{ rank: spines[0]?.rank ?? 1, total: ribbonTotal, hex: heroAlbum.artwork.bgColor }}
+          use:heroCover={{
+            key: heroAlbum.artwork.url,
+            artworkUrl: heroAlbum.artwork.url,
+            rank: spines[0]?.rank ?? 1,
+            total: ribbonTotal,
+            hex: heroAlbum.artwork.bgColor,
+          }}
         />
         {#if spines.length}
           <span class="spines" aria-hidden="true">
@@ -114,7 +122,6 @@
       </div>
       <figcaption class="caption">
         <span class="caption-title">《{heroAlbum.name}》 · {heroAlbum.artistName}</span>
-        <span class="caption-stat tabular">年度前 {eligibleCount} 单曲中占 {spines.length} 首（{share}%）</span>
       </figcaption>
     </figure>
   {/if}
@@ -178,21 +185,33 @@
   .copy {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
+    min-width: 0;
   }
 
-  .line {
+  .ratio {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 10px;
     margin: 0;
-    font-family: var(--font-display);
     font-weight: 400;
-    font-size: 28px;
-    line-height: 1.2;
   }
 
-  .proof {
-    margin: 0;
-    font-size: 12px;
-    color: var(--text-secondary);
+  .ratio-big {
+    font-family: var(--font-display);
+    font-size: clamp(42px, 12vw, 56px);
+    line-height: 1;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+    color: var(--text-primary);
+  }
+
+  .ratio-note {
+    font-family: var(--font-ui);
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
   }
 
   .stage {
@@ -278,11 +297,6 @@
     white-space: nowrap;
     font-size: 13px;
     color: var(--text-primary);
-  }
-
-  .caption-stat {
-    font-size: 12px;
-    color: var(--text-secondary);
   }
 
   .leaders {

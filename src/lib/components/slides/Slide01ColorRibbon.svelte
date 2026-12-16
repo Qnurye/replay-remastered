@@ -2,7 +2,7 @@
   import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { buildSlidePalette, hexToRgb, normalizeHex, rgbToHsl } from '../../color';
   import { observeReducedMotion } from '../../motion/transition';
-  import { cueFor } from './Slide05ReleaseEra.svelte';
+  import { heroCover } from '../../motion/ribbon-drop';
 
   interface Props {
     report: ReplayReport;
@@ -81,12 +81,10 @@
   );
   const thumbShare = $derived(stripes.length ? (Math.min(last, Math.max(0, pos)) + 0.5) / stripes.length : 0);
 
-  const counts = $derived.by(() => {
+  const mood = $derived.by<Mood>(() => {
     const light = portrait.light;
     const fromPortrait = light.darkCount + light.lightCount + light.warmCount + light.coolCount + light.mutedCount;
-    if (fromPortrait > 0) {
-      return { dark: light.darkCount, light: light.lightCount, mood: light.paletteMood as Mood };
-    }
+    if (fromPortrait > 0 && light.paletteMood !== 'balanced') return light.paletteMood;
     const tally = { dark: 0, light: 0, warm: 0, cool: 0, muted: 0 };
     const valid = stripes.filter((stripe) => stripe.valid);
     for (const stripe of valid) {
@@ -98,25 +96,19 @@
       else if (h >= 170 && h < 280) tally.cool += 1;
     }
     const ranked = (Object.entries(tally) as Array<[Exclude<Mood, 'balanced'>, number]>).sort((a, b) => b[1] - a[1]);
-    const mood: Mood = valid.length && ranked[0][1] / valid.length >= 0.4 ? ranked[0][0] : 'balanced';
-    return { dark: tally.dark, light: tally.light, mood };
+    return valid.length && ranked[0][1] / valid.length >= 0.4 ? ranked[0][0] : 'balanced';
   });
 
-  const MOOD_LINES: Record<Mood, string> = {
-    dark: '这一年常听的唱片，封面大多是深色。',
-    light: '这一年常听的唱片，封面大多是浅色。',
-    muted: '这一年常听的唱片，封面大多是低饱和的灰调。',
-    warm: '这一年常听的唱片，封面暖色占了上风。',
-    cool: '这一年常听的唱片，封面冷色占了上风。',
-    balanced: '这一年常听的唱片，封面深浅冷暖各占一些。',
+  const MOOD_WORDS: Record<Mood, [string, string]> = {
+    muted: ['黑白', '低饱和 · 灰调'],
+    dark: ['深色', '暗调'],
+    light: ['明亮', '浅调'],
+    warm: ['暖色', '琥珀'],
+    cool: ['冷调', '蔚蓝'],
+    balanced: ['冷暖', '交错'],
   };
 
-  const cue = $derived(cueFor(report, 'color-ribbon'));
-  const cueUsable = $derived(!!cue && !/灯/.test(cue.line));
-  const line = $derived(cueUsable && cue ? cue.line : MOOD_LINES[counts.mood]);
-  const proof = $derived(
-    cueUsable && cue?.proof ? cue.proof : `深色封面 ${counts.dark} 张 · 浅色封面 ${counts.light} 张`,
-  );
+  const words = $derived(MOOD_WORDS[mood]);
 
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
 
@@ -314,10 +306,12 @@
 </script>
 
 <article class="slide">
-  <header class="copy" aria-live="polite">
-    <p class="kicker tabular">{report.year} 年 · {stripes.length} 张专辑封面底色</p>
-    <h1 class="line">{line}</h1>
-    <p class="proof tabular">{proof}</p>
+  <header class="copy">
+    <h1 class="mood" aria-label={`${words[0]} · ${words[1]}，今年的主色调`}>
+      <span class="mood-word">{words[0]}</span>
+      <span class="mood-word is-second">{words[1]}</span>
+    </h1>
+    <p class="sub">今年的主色调</p>
   </header>
 
   <div
@@ -344,10 +338,27 @@
         {@const stripe = stripes[index]}
         <div class="record" class:is-center={index === center} data-index={index} style={placement(index)}>
           <span class="disc" style={`--label: ${stripe.hex}`}></span>
-          <span class="sleeve" style={`background: ${stripe.hex}`}>
-            <img src={stripe.song.artwork.url} alt="" width={SLEEVE} height={SLEEVE} decoding="async" draggable="false" />
-            <span class="shade"></span>
-          </span>
+          {#if index === center}
+            <span
+              class="sleeve"
+              style={`background: ${stripe.hex}`}
+              use:heroCover={{
+                key: stripe.song.artwork.url,
+                artworkUrl: stripe.song.artwork.url,
+                rank: stripe.song.rank,
+                total: stripes.length,
+                hex: stripe.hex,
+              }}
+            >
+              <img src={stripe.song.artwork.url} alt="" width={SLEEVE} height={SLEEVE} decoding="async" draggable="false" />
+              <span class="shade"></span>
+            </span>
+          {:else}
+            <span class="sleeve" style={`background: ${stripe.hex}`}>
+              <img src={stripe.song.artwork.url} alt="" width={SLEEVE} height={SLEEVE} decoding="async" draggable="false" />
+              <span class="shade"></span>
+            </span>
+          {/if}
         </div>
       {/each}
     </div>
@@ -355,9 +366,11 @@
 
   {#if active}
     <div class="readout">
-      <p class="readout-rank tabular">年度单曲 #{pad(active.song.rank)}</p>
-      <p class="readout-title">《{active.song.name}》</p>
-      <p class="readout-meta">{active.song.artistName} · {active.song.albumName}</p>
+      <p class="readout-line">
+        <span class="readout-rank tabular">#{pad(active.song.rank)}</span>
+        <span class="readout-title">{active.song.name}</span>
+        <span class="readout-meta">{active.song.artistName}</span>
+      </p>
       <p class="hint" class:is-hidden={interacted} aria-hidden="true">
         <svg viewBox="0 0 16 10" width="16" height="10">
           <path d="M5 1L1 5l4 4M1 5h14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
@@ -402,29 +415,35 @@
   .copy {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
   }
 
-  .kicker {
-    margin: 0;
-    font-family: var(--font-ui);
-    font-size: 11px;
-    letter-spacing: 0.14em;
-    color: var(--text-muted);
-  }
-
-  .line {
+  .mood {
+    display: flex;
+    flex-direction: column;
     margin: 0;
     font-family: var(--font-display);
     font-weight: 400;
-    font-size: 26px;
-    line-height: 1.25;
+    font-size: clamp(42px, 12vw, 54px);
+    line-height: 1.02;
+    letter-spacing: 0.02em;
+    color: var(--text-primary);
   }
 
-  .proof {
+  .mood-word {
+    white-space: nowrap;
+  }
+
+  .mood-word.is-second {
+    color: color-mix(in srgb, var(--text-primary) 72%, transparent);
+  }
+
+  .sub {
     margin: 0;
+    font-family: var(--font-ui);
     font-size: 12px;
-    color: var(--text-secondary);
+    letter-spacing: 0.16em;
+    color: var(--text-muted);
   }
 
   .crate {
@@ -555,7 +574,16 @@
     white-space: nowrap;
   }
 
+  .readout-line {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+  }
+
   .readout-rank {
+    flex: none;
     font-family: var(--font-ui);
     font-size: 11px;
     letter-spacing: 0.12em;
@@ -563,13 +591,22 @@
   }
 
   .readout-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-family: var(--font-display);
-    font-size: 20px;
+    font-size: 18px;
     line-height: 1.25;
     color: var(--text-primary);
   }
 
   .readout-meta {
+    flex: none;
+    max-width: 38%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: 12px;
     color: var(--text-secondary);
   }
