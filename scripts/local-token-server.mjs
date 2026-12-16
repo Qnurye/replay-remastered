@@ -68,6 +68,17 @@ async function signToken(privateKeyPem, origin) {
   return `${message}.${base64Url(new Uint8Array(signature))}`;
 }
 
+function isPrivateLanHost(hostname) {
+  return (
+    hostname === '127.0.0.1' ||
+    hostname === 'localhost' ||
+    hostname.endsWith('.local') ||
+    /^192\.168\.\d{1,3}\.\d{1,3}$/.test(hostname) ||
+    /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname) ||
+    /^172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/.test(hostname)
+  );
+}
+
 function isAllowedOrigin(candidate) {
   if (ALLOWED_ORIGINS.includes(candidate)) {
     return true;
@@ -76,7 +87,7 @@ function isAllowedOrigin(candidate) {
     return false;
   }
   const parsed = new URL(candidate);
-  return parsed.protocol === 'https:' || parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
+  return parsed.protocol === 'https:' || isPrivateLanHost(parsed.hostname);
 }
 
 function resolveOrigin(req) {
