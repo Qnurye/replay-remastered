@@ -1,9 +1,21 @@
+import { readHistoryFile } from './tier-b.worker';
 import type { TierBEnrichment } from './types';
 
-export async function parseTierBFile(_file: File): Promise<TierBEnrichment> {
-  throw new Error('Tier B parser not yet implemented');
-}
+export { parseTierBCsvText } from './tier-b.worker';
 
-export function parseTierBCsvText(_csvText: string, _fileName: string): TierBEnrichment {
-  throw new Error('Tier B CSV parser not yet implemented');
+export async function parseTierBFile(file: File): Promise<TierBEnrichment> {
+  if (typeof Worker === 'undefined') return readHistoryFile(file);
+  const worker = new Worker(new URL('./tier-b.worker.ts', import.meta.url), { type: 'module' });
+  try {
+    return await new Promise<TierBEnrichment>((resolve, reject) => {
+      worker.onmessage = ({ data }: MessageEvent<TierBEnrichment | { error: string }>) => {
+        if ('error' in data) reject(new Error(data.error));
+        else resolve(data);
+      };
+      worker.onerror = event => reject(new Error(event.message));
+      worker.postMessage(file);
+    });
+  } finally {
+    worker.terminate();
+  }
 }
