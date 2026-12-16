@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
+  import { connectLens } from './liquid-lens.worker';
+
   interface Props {
     leftColor: string;
     rightColor: string;
@@ -8,14 +11,32 @@
   }
 
   let { leftColor, rightColor, dragging = false, velocity = 0, seamPercent = 50 }: Props = $props();
+
+  let canvas: HTMLCanvasElement;
+  let active = $state(false);
+  let lens = $state.raw<ReturnType<typeof connectLens>>();
+
+  onMount(() => {
+    lens = connectLens(canvas,
+      () => new Worker(new URL('./liquid-lens.worker.ts', import.meta.url), { type: 'module' }),
+      () => ({ mode: 'handle', leftColor, rightColor, dragging, velocity, seamPercent }),
+      (ready) => active = ready,
+    );
+    return lens.destroy;
+  });
+
+  $effect(() => lens?.update());
 </script>
 
 <span
-  class="lens-handle lg-surface lg-pill"
+  class="lens-handle"
+  class:lg-surface={!active}
+  class:lg-pill={!active}
+  class:active
   class:is-dragging={dragging}
-  style={`--lens-left: ${leftColor}; --lens-right: ${rightColor}; --lens-v: ${velocity.toFixed(3)}; --lens-seam: ${seamPercent.toFixed(2)}%`}
   aria-hidden="true"
 >
+  <canvas bind:this={canvas} class="lens-canvas" aria-hidden="true"></canvas>
   <svg viewBox="0 0 24 24" width="18" height="18">
     <path
       d="M9.5 7.5L5 12l4.5 4.5M14.5 7.5L19 12l-4.5 4.5"
@@ -44,7 +65,33 @@
     pointer-events: none;
   }
 
-  .lens-handle.is-dragging {
+  .lens-handle .lens-canvas {
+    position: absolute;
+    inset: -5px;
+    width: 44px;
+    height: 58px;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .active .lens-canvas {
+    opacity: 1;
+  }
+
+  .lens-handle svg {
+    position: relative;
+    z-index: 2;
+    pointer-events: none;
+    filter: drop-shadow(0 1px 2px #0009);
+  }
+
+  .lens-handle.is-dragging:not(.active) {
     transform: translate3d(-50%, -50%, 0) scale(1.1);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .lens-handle.is-dragging:not(.active) {
+      transform: translate3d(-50%, -50%, 0);
+    }
   }
 </style>
