@@ -3,6 +3,7 @@
   import type { TransitionConfig } from 'svelte/transition';
   import type { FactsSheetSection, TierBEnrichment } from '../types';
   import { dialogFocus, observeReducedMotion } from '../motion/transition';
+  import { liquidGlass, type LiquidGlassActionOptions } from '../ui/liquid-glass';
 
   interface Props {
     open: boolean;
@@ -15,6 +16,7 @@
   let { open, sections, tierB, onClose, onOpenTierB }: Props = $props();
 
   let reducedMotion = $state(false);
+  let sheetGlassReady = $state(false);
 
   $effect(() => observeReducedMotion((value) => (reducedMotion = value)));
 
@@ -35,16 +37,27 @@
         value: busiest.date,
         detail: [`${numberFormat.format(Math.round(busiest.minutes))} 分钟`, `${numberFormat.format(busiest.plays)} 次`, busiest.topTrack]
           .filter(Boolean)
-          .join(' · '),
+          .join('，'),
       },
     ];
   });
+
+  function sheetGlass(node: HTMLElement, options: LiquidGlassActionOptions) {
+    const glass = liquidGlass(node, options);
+    sheetGlassReady = true;
+    return {
+      destroy() {
+        sheetGlassReady = false;
+        glass.destroy();
+      },
+    };
+  }
 
   function slideUp(_node: Element): TransitionConfig {
     return {
       duration: reducedMotion ? 0 : 220,
       easing: expoOut,
-      css: (t, u) => `transform: translate3d(0, ${(u * 100).toFixed(2)}%, 0); opacity: ${0.4 + 0.6 * t}`,
+      css: (t, u) => `transform: translate3d(0, calc(${(u * 100).toFixed(2)}% + ${(u * 24).toFixed(2)}px), 0); opacity: ${0.4 + 0.6 * t}`,
     };
   }
 
@@ -74,17 +87,17 @@
       aria-modal="true"
       aria-label="怎么算的"
       tabindex="-1"
+      use:sheetGlass={{ variant: 'sheet', tint: 72, blur: 16 }}
       {@attach dialogFocus}
       transition:slideUp
     >
       <header class="sheet-head">
         <span class="grip" aria-hidden="true"></span>
         <h2 class="sheet-title">怎么算的</h2>
-        <button type="button" class="close" onclick={onClose}>
+        <button type="button" class="close" aria-label="关闭" use:liquidGlass={{ variant: 'pill', disabled: !sheetGlassReady }} onclick={onClose}>
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
             <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
           </svg>
-          <span class="visually-hidden">关闭</span>
         </button>
       </header>
 
@@ -147,13 +160,13 @@
                 {/each}
               </ol>
             {/if}
-            <p class="footnote">来自 {tierB.sourceFileName} · {numberFormat.format(tierB.rowCount)} 行，仅在本机解析。</p>
+            <p class="footnote">来自 {tierB.sourceFileName}，共 {numberFormat.format(tierB.rowCount)} 行，仅在本机解析。</p>
           </section>
         {/if}
 
         {#if onOpenTierB}
-          <button type="button" class="tier-b" onclick={onOpenTierB}>
-            {tierB ? '管理本机记录' : '导入本机记录'}
+          <button type="button" class="tier-b" use:liquidGlass={{ variant: 'pill', disabled: !sheetGlassReady }} onclick={onOpenTierB}>
+            <span class="tier-b-label">{tierB ? '管理本机记录' : '导入本机记录'}</span>
           </button>
         {/if}
       </div>
@@ -176,21 +189,20 @@
     inset: 0;
     border: 0;
     padding: 0;
-    background: rgba(5, 5, 5, 0.56);
+    background: rgba(5, 5, 5, 0.4);
     cursor: default;
   }
 
   .sheet {
     position: relative;
-    width: 100%;
-    max-width: var(--stage-max-width);
+    width: min(calc(100% - 24px), calc(var(--stage-max-width) - 24px));
     max-height: min(82dvh, 720px);
+    margin: 0 12px calc(env(safe-area-inset-bottom) + 12px);
     display: flex;
     flex-direction: column;
-    border-radius: 18px 18px 0 0;
-    background: var(--bg-elevated, #1c1a18);
+    overflow: hidden;
+    border-radius: 26px;
     color: var(--text-primary);
-    box-shadow: 0 -24px 60px -24px rgba(0, 0, 0, 0.6);
     font-family: var(--font-ui);
     outline: none;
   }
@@ -200,7 +212,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 14px 8px 4px 24px;
+    flex-shrink: 0;
+    padding: 16px 12px 6px 24px;
   }
 
   .grip {
@@ -227,24 +240,32 @@
     place-items: center;
     width: 44px;
     height: 44px;
+    padding: 0;
     border: 0;
     border-radius: 50%;
     background: none;
-    color: var(--text-secondary);
+    color: var(--text-primary);
     cursor: pointer;
+    transition: transform 180ms var(--ease-tactile);
   }
 
-  .close:hover,
-  .close:focus-visible {
-    color: var(--text-primary);
-    background: var(--bg-subtle);
-    outline: none;
+  .close:active,
+  .tier-b:active {
+    transform: scale(0.96);
+  }
+
+  .close:focus-visible,
+  .tier-b:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
+    outline-offset: 2px;
   }
 
   .sheet-body {
+    flex: 1;
+    min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 4px 24px calc(env(safe-area-inset-bottom) + 24px);
+    padding: 4px 24px 24px;
   }
 
   .block {
@@ -340,31 +361,20 @@
   }
 
   .tier-b {
+    display: flex;
+    align-items: center;
+    justify-content: center;
     width: 100%;
-    min-height: 44px;
+    min-height: 48px;
     margin-top: 8px;
-    border: 1px solid var(--border);
+    padding: 0 16px;
+    border: 0;
     border-radius: 999px;
     background: transparent;
-    font-size: 13px;
+    font-size: 14px;
     letter-spacing: 0.04em;
-    color: var(--text-secondary);
-    cursor: pointer;
-  }
-
-  .tier-b:hover,
-  .tier-b:focus-visible {
     color: var(--text-primary);
-    border-color: var(--text-muted);
-    outline: none;
-  }
-
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
+    cursor: pointer;
+    transition: transform 180ms var(--ease-tactile);
   }
 </style>

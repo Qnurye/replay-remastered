@@ -15,6 +15,7 @@
   } from '../motion/ribbon-drop';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
   import FactsSheet from './FactsSheet.svelte';
+  import { liquidGlass } from '../ui/liquid-glass';
   import Slide01ColorRibbon from './slides/Slide01ColorRibbon.svelte';
   import Slide02TopSong from './slides/Slide02TopSong.svelte';
   import Slide03TopSongs from './slides/Slide03TopSongs.svelte';
@@ -304,7 +305,7 @@
     return {
       duration: reducedMotion ? 0 : 220,
       easing: expoOut,
-      css: (_t, u) => `transform: translate3d(0, ${(u * 100).toFixed(2)}%, 0)`,
+      css: (_t, u) => `transform: translate3d(0, calc(${(u * 100).toFixed(2)}% + ${(u * 24).toFixed(2)}px), 0)`,
     };
   }
 
@@ -358,6 +359,7 @@
       <button
         type="button"
         class="index-pill tabular"
+        use:liquidGlass={{ variant: 'pill' }}
         aria-haspopup="dialog"
         aria-expanded={chaptersOpen}
         aria-label={`目录，第 ${currentIndex + 1} 章，共 ${slides.length} 章，${CHAPTER_LABELS[activeSlide]}`}
@@ -372,7 +374,15 @@
           <span class="index-total">{pad(slides.length)}</span>
         </span>
       </button>
-      <button type="button" class="icon-button" aria-label="菜单" aria-haspopup="dialog" aria-expanded={menuOpen} onclick={() => (menuOpen = true)}>
+      <button
+        type="button"
+        class="icon-button"
+        aria-label="菜单"
+        aria-haspopup="dialog"
+        aria-expanded={menuOpen}
+        use:liquidGlass={{ variant: 'pill' }}
+        onclick={() => (menuOpen = true)}
+      >
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
           <path d="M4.5 9h15M4.5 15h15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
         </svg>
@@ -419,26 +429,37 @@
 {#if chaptersOpen}
   <div class="drawer-layer" style={cssVars}>
     <button type="button" class="backdrop" tabindex="-1" aria-label="关闭目录" onclick={() => (chaptersOpen = false)} transition:fade></button>
-    <div class="drawer" role="dialog" aria-modal="true" aria-label="目录" tabindex="-1" {@attach dialogFocus} transition:drawerUp>
-      <div class="drawer-head">
-        <h2 class="drawer-title">目录</h2>
-        <button type="button" class="close" onclick={() => (chaptersOpen = false)}>关闭</button>
+    <div
+      class="drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-label="目录"
+      tabindex="-1"
+      use:liquidGlass={{ variant: 'sheet', tint: 62, blur: 14 }}
+      {@attach dialogFocus}
+      transition:drawerUp
+    >
+      <div class="drawer-body">
+        <div class="drawer-head">
+          <h2 class="drawer-title">目录</h2>
+          <button type="button" class="close" onclick={() => (chaptersOpen = false)}>关闭</button>
+        </div>
+        <ol class="options">
+          {#each slides as slide, index (slide)}
+            <li>
+              <button
+                type="button"
+                class="option"
+                aria-current={index === currentIndex ? 'step' : undefined}
+                onclick={() => goTo(index)}
+              >
+                <span class="option-index tabular">{pad(index + 1)}</span>
+                <span class="option-title">{CHAPTER_LABELS[slide]}</span>
+              </button>
+            </li>
+          {/each}
+        </ol>
       </div>
-      <ol class="options">
-        {#each slides as slide, index (slide)}
-          <li>
-            <button
-              type="button"
-              class="option"
-              aria-current={index === currentIndex ? 'step' : undefined}
-              onclick={() => goTo(index)}
-            >
-              <span class="option-index tabular">{pad(index + 1)}</span>
-              <span class="option-title">{CHAPTER_LABELS[slide]}</span>
-            </button>
-          </li>
-        {/each}
-      </ol>
     </div>
   </div>
 {/if}
@@ -446,60 +467,71 @@
 {#if menuOpen}
   <div class="drawer-layer" style={cssVars}>
     <button type="button" class="backdrop" tabindex="-1" aria-label="关闭菜单" onclick={() => (menuOpen = false)} transition:fade></button>
-    <div class="drawer" role="dialog" aria-modal="true" aria-label="菜单" tabindex="-1" {@attach dialogFocus} transition:drawerUp>
-      <div class="drawer-head">
-        <h2 class="drawer-title">菜单</h2>
-        <button type="button" class="close" onclick={() => (menuOpen = false)}>关闭</button>
-      </div>
+    <div
+      class="drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-label="菜单"
+      tabindex="-1"
+      use:liquidGlass={{ variant: 'sheet', tint: 62, blur: 14 }}
+      {@attach dialogFocus}
+      transition:drawerUp
+    >
+      <div class="drawer-body">
+        <div class="drawer-head">
+          <h2 class="drawer-title">菜单</h2>
+          <button type="button" class="close" onclick={() => (menuOpen = false)}>关闭</button>
+        </div>
 
-      {#if scenarios.length > 0}
-        <h3 class="group-title">换一位听众</h3>
+        {#if scenarios.length > 0}
+          <h3 class="group-title">换一位听众</h3>
+          <ul class="options">
+            {#each scenarios as scenario (scenario.id)}
+              <li>
+                <button
+                  type="button"
+                  class="option"
+                  aria-current={scenario.id === currentScenarioId ? 'true' : undefined}
+                  onclick={() => selectScenario(scenario.id)}
+                >
+                  <span class="swatch" style={`background: ${scenario.accentHex}`} aria-hidden="true"></span>
+                  <span class="option-title">{scenario.title}</span>
+                  <span class="option-kind">{scenario.category === 'persona' ? '听众' : '边界'}</span>
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+
+        <h3 class="group-title">更多</h3>
         <ul class="options">
-          {#each scenarios as scenario (scenario.id)}
-            <li>
-              <button
-                type="button"
-                class="option"
-                aria-current={scenario.id === currentScenarioId ? 'true' : undefined}
-                onclick={() => selectScenario(scenario.id)}
-              >
-                <span class="swatch" style={`background: ${scenario.accentHex}`} aria-hidden="true"></span>
-                <span class="option-title">{scenario.title}</span>
-                <span class="option-kind">{scenario.category === 'persona' ? '听众' : '边界'}</span>
-              </button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-
-      <h3 class="group-title">更多</h3>
-      <ul class="options">
-        <li>
-          <button type="button" class="option" aria-haspopup="dialog" onclick={openFactsFromMenu}>
-            <span class="option-title">怎么算的</span>
-            <span class="option-kind">数据说明</span>
-          </button>
-        </li>
-        <li>
-          <button type="button" class="option" onclick={openTierB}>
-            <span class="option-title">本机播放记录</span>
-            <span class="option-kind">{report.tierB ? '已载入' : '导入'}</span>
-          </button>
-        </li>
-        {#if appleConnected && onDisconnectAppleMusic}
           <li>
-            <button type="button" class="option" onclick={disconnectApple}>
-              <span class="option-title">退出 Apple Music 登录</span>
-              <span class="option-kind">已记住</span>
+            <button type="button" class="option" aria-haspopup="dialog" onclick={openFactsFromMenu}>
+              <span class="option-title">怎么算的</span>
+              <span class="option-kind">数据说明</span>
             </button>
           </li>
-        {/if}
-        <li>
-          <button type="button" class="option" onclick={backHome}>
-            <span class="option-title">回到首页</span>
-          </button>
-        </li>
-      </ul>
+          <li>
+            <button type="button" class="option" onclick={openTierB}>
+              <span class="option-title">本机播放记录</span>
+              <span class="option-kind">{report.tierB ? '已载入' : '导入'}</span>
+            </button>
+          </li>
+          {#if appleConnected && onDisconnectAppleMusic}
+            <li>
+              <button type="button" class="option" onclick={disconnectApple}>
+                <span class="option-title">退出 Apple Music 登录</span>
+                <span class="option-kind">已记住</span>
+              </button>
+            </li>
+          {/if}
+          <li>
+            <button type="button" class="option" onclick={backHome}>
+              <span class="option-title">回到首页</span>
+            </button>
+          </li>
+        </ul>
+      </div>
     </div>
   </div>
 {/if}
@@ -626,8 +658,9 @@
     gap: 8px;
     min-height: 52px;
     padding: env(safe-area-inset-top) clamp(6px, 2vw, 12px) 0 clamp(16px, 5vw, 24px);
-    background: linear-gradient(to bottom, var(--bg) 60%, color-mix(in srgb, var(--bg) 0%, transparent));
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 42%, transparent), transparent);
     font-family: var(--font-ui);
+    pointer-events: none;
   }
 
   .chrome-left,
@@ -635,6 +668,7 @@
     display: flex;
     align-items: center;
     min-width: 0;
+    pointer-events: auto;
   }
 
   .chrome-left {
@@ -642,7 +676,7 @@
   }
 
   .chrome-right {
-    gap: 2px;
+    gap: 8px;
   }
 
   .year {
@@ -666,31 +700,22 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    padding: 0;
     border: 0;
     background: none;
-    color: var(--text-secondary);
+    color: var(--text-primary);
     cursor: pointer;
     transition:
       color var(--dur-micro) ease,
-      background-color var(--dur-micro) ease,
-      box-shadow var(--dur-micro) ease;
+      transform var(--dur-micro) var(--ease-tactile);
   }
 
   .index-pill {
     gap: 7px;
-    height: 32px;
-    margin: 6px 4px;
-    padding: 0 11px 0 9px;
+    height: 40px;
+    padding: 0 14px 0 12px;
     border-radius: 999px;
-    box-shadow: inset 0 0 0 1px var(--border);
-    font-size: 11px;
-    color: var(--text-primary);
-  }
-
-  .index-pill::after {
-    content: '';
-    position: absolute;
-    inset: -6px -4px;
+    font-size: 12px;
   }
 
   .index-icon {
@@ -719,21 +744,19 @@
   .icon-button {
     width: 44px;
     height: 44px;
+    margin-right: 4px;
     border-radius: 50%;
   }
 
-  .index-pill:hover,
-  .index-pill:focus-visible,
-  .icon-button:hover,
-  .icon-button:focus-visible {
-    color: var(--text-primary);
-    background: var(--bg-subtle);
-    outline: none;
+  .index-pill:active,
+  .icon-button:active {
+    transform: scale(0.96);
   }
 
   .index-pill:focus-visible,
   .icon-button:focus-visible {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 50%, transparent);
+    outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
+    outline-offset: 2px;
   }
 
   .notice {
@@ -779,23 +802,28 @@
     inset: 0;
     padding: 0;
     border: 0;
-    background: rgba(5, 5, 5, 0.56);
+    background: rgba(5, 5, 5, 0.34);
     cursor: default;
   }
 
   .drawer {
     position: relative;
-    width: 100%;
-    max-width: var(--stage-max-width);
-    max-height: 84dvh;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: 8px 20px calc(env(safe-area-inset-bottom) + 20px);
-    border-radius: 18px 18px 0 0;
-    background: var(--bg-elevated);
+    display: flex;
+    flex-direction: column;
+    width: min(calc(100% - 24px), calc(var(--stage-max-width) - 24px));
+    margin: 0 12px calc(env(safe-area-inset-bottom) + 12px);
+    overflow: hidden;
+    border-radius: 26px;
     color: var(--text-primary);
     font-family: var(--font-ui);
     outline: none;
+  }
+
+  .drawer-body {
+    max-height: 78dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px 20px 20px;
   }
 
   .drawer-head {

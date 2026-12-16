@@ -4,6 +4,7 @@
   import type { DemoScenarioId, DemoScenarioMeta } from '../types';
   import { dialogFocus, observeReducedMotion, tiltCard } from '../motion/transition';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
+  import { liquidGlass } from '../ui/liquid-glass';
 
   interface Props {
     scenarios: DemoScenarioMeta[];
@@ -130,7 +131,7 @@
     return {
       duration: reducedMotion ? 0 : 220,
       easing: expoOut,
-      css: (_t, u) => `transform: translate3d(0, ${(u * 100).toFixed(2)}%, 0)`,
+      css: (_t, u) => `transform: translate3d(0, calc(${(u * 100).toFixed(2)}% + ${(u * 24).toFixed(2)}px), 0)`,
     };
   }
 
@@ -155,6 +156,7 @@
       aria-label="菜单"
       aria-haspopup="dialog"
       aria-expanded={menuOpen}
+      use:liquidGlass={{ variant: 'pill' }}
       onclick={() => (menuOpen = true)}
     >
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
@@ -187,13 +189,14 @@
             type="button"
             class="pill"
             aria-pressed={persona.id === activePersonaId}
+            use:liquidGlass={{ variant: 'pill' }}
             onclick={() => {
               pickedPersonaId = persona.id;
               onSelectPreviewPersona?.(persona.id);
             }}
           >
             <span class="pill-dot" style={`background: ${persona.accentHex}`} aria-hidden="true"></span>
-            {personaLabel(persona)}
+            <span class="pill-label">{personaLabel(persona)}</span>
           </button>
         {/each}
       </div>
@@ -203,8 +206,14 @@
       <button type="button" class="primary" disabled={isLoading} onclick={primary.run}>
         {isLoading ? (rememberedLogin ? '正在读取' : '正在连接') : primary.label}
       </button>
-      <button type="button" class="secondary" disabled={isLoading} onclick={secondary.run}>
-        {secondary.label}
+      <button
+        type="button"
+        class="secondary"
+        disabled={isLoading}
+        use:liquidGlass={{ variant: 'control' }}
+        onclick={secondary.run}
+      >
+        <span class="secondary-label">{secondary.label}</span>
       </button>
     </div>
 
@@ -223,67 +232,78 @@
 {#if menuOpen}
   <div class="drawer-layer">
     <button type="button" class="backdrop" tabindex="-1" aria-label="关闭菜单" onclick={() => (menuOpen = false)} transition:fade></button>
-    <div class="drawer" role="dialog" aria-modal="true" aria-label="菜单" tabindex="-1" {@attach dialogFocus} transition:drawerUp>
-      <div class="drawer-head">
-        <h2 class="drawer-title">菜单</h2>
-        <button type="button" class="close" onclick={() => (menuOpen = false)}>关闭</button>
+    <div
+      class="drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-label="菜单"
+      tabindex="-1"
+      use:liquidGlass={{ variant: 'sheet', tint: 68, blur: 14 }}
+      {@attach dialogFocus}
+      transition:drawerUp
+    >
+      <div class="drawer-body">
+        <div class="drawer-head">
+          <h2 class="drawer-title">菜单</h2>
+          <button type="button" class="close" onclick={() => (menuOpen = false)}>关闭</button>
+        </div>
+
+        {#if personas.length > 0}
+          <h3 class="group-title">示例听众</h3>
+          <ul class="options">
+            {#each personas as persona (persona.id)}
+              <li>
+                <button type="button" class="option" disabled={isLoading} onclick={() => pickFromMenu(persona.id)}>
+                  <span class="pill-dot" style={`background: ${persona.accentHex}`} aria-hidden="true"></span>
+                  <span class="option-text">
+                    <span class="option-title">{persona.title}</span>
+                    <span class="option-subtitle">{persona.subtitle}</span>
+                  </span>
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+
+        {#if edges.length > 0}
+          <h3 class="group-title">边界状态</h3>
+          <ul class="options">
+            {#each edges as edge (edge.id)}
+              <li>
+                <button type="button" class="option" disabled={isLoading} onclick={() => pickFromMenu(edge.id)}>
+                  <span class="pill-dot" style={`background: ${edge.accentHex}`} aria-hidden="true"></span>
+                  <span class="option-text">
+                    <span class="option-title">{edge.title}</span>
+                    <span class="option-subtitle">{edge.subtitle}</span>
+                  </span>
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+
+        {#if appleConnected && onDisconnectAppleMusic}
+          <h3 class="group-title">Apple Music</h3>
+          <ul class="options">
+            <li>
+              <button type="button" class="option" disabled={isLoading} onclick={disconnectApple}>
+                <span class="option-text">
+                  <span class="option-title">退出 Apple Music 登录</span>
+                  <span class="option-subtitle">清除本机记住的登录状态，下次连接时重新授权</span>
+                </span>
+              </button>
+            </li>
+          </ul>
+        {/if}
+
+        <h3 class="group-title">本机记录</h3>
+        <button type="button" class="option option-plain" onclick={openTierB}>
+          <span class="option-text">
+            <span class="option-title">导入 ZIP / CSV</span>
+            <span class="option-subtitle">隐私导出的播放历史，只在本机解析</span>
+          </span>
+        </button>
       </div>
-
-      {#if personas.length > 0}
-        <h3 class="group-title">示例听众</h3>
-        <ul class="options">
-          {#each personas as persona (persona.id)}
-            <li>
-              <button type="button" class="option" disabled={isLoading} onclick={() => pickFromMenu(persona.id)}>
-                <span class="pill-dot" style={`background: ${persona.accentHex}`} aria-hidden="true"></span>
-                <span class="option-text">
-                  <span class="option-title">{persona.title}</span>
-                  <span class="option-subtitle">{persona.subtitle}</span>
-                </span>
-              </button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-
-      {#if edges.length > 0}
-        <h3 class="group-title">边界状态</h3>
-        <ul class="options">
-          {#each edges as edge (edge.id)}
-            <li>
-              <button type="button" class="option" disabled={isLoading} onclick={() => pickFromMenu(edge.id)}>
-                <span class="pill-dot" style={`background: ${edge.accentHex}`} aria-hidden="true"></span>
-                <span class="option-text">
-                  <span class="option-title">{edge.title}</span>
-                  <span class="option-subtitle">{edge.subtitle}</span>
-                </span>
-              </button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-
-      {#if appleConnected && onDisconnectAppleMusic}
-        <h3 class="group-title">Apple Music</h3>
-        <ul class="options">
-          <li>
-            <button type="button" class="option" disabled={isLoading} onclick={disconnectApple}>
-              <span class="option-text">
-                <span class="option-title">退出 Apple Music 登录</span>
-                <span class="option-subtitle">清除本机记住的登录状态，下次连接时重新授权</span>
-              </span>
-            </button>
-          </li>
-        </ul>
-      {/if}
-
-      <h3 class="group-title">本机记录</h3>
-      <button type="button" class="option option-plain" onclick={openTierB}>
-        <span class="option-text">
-          <span class="option-title">导入 ZIP / CSV</span>
-          <span class="option-subtitle">隐私导出的播放历史，只在本机解析</span>
-        </span>
-      </button>
     </div>
   </div>
 {/if}
@@ -349,22 +369,23 @@
     justify-content: center;
     width: 44px;
     height: 44px;
-    margin-right: -10px;
+    margin-right: -4px;
+    padding: 0;
     border: 0;
     border-radius: 50%;
     background: none;
-    color: var(--text-secondary);
+    color: var(--text-primary);
     cursor: pointer;
-    transition:
-      color 180ms ease,
-      background-color 180ms ease;
+    transition: transform 180ms var(--ease-tactile);
   }
 
-  .icon-button:hover,
+  .icon-button:active {
+    transform: scale(0.96);
+  }
+
   .icon-button:focus-visible {
-    color: var(--text-primary);
-    background: var(--bg-subtle);
-    outline: none;
+    outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
+    outline-offset: 2px;
   }
 
   .sleeve-wrap {
@@ -500,7 +521,7 @@
     gap: 6px;
     min-height: 44px;
     padding: 0 8px;
-    border: 1px solid var(--border);
+    border: 0;
     border-radius: 999px;
     background: transparent;
     font-family: var(--font-ui);
@@ -510,19 +531,32 @@
     cursor: pointer;
     transition:
       color 180ms ease,
-      border-color 180ms ease,
-      background-color 180ms ease;
+      box-shadow 180ms ease,
+      transform 180ms var(--ease-tactile);
   }
 
   .pill[aria-pressed='true'] {
+    --glass-paper: #f1ebe2;
     color: var(--text-primary);
-    border-color: color-mix(in srgb, var(--text-primary) 40%, transparent);
-    background: var(--bg-subtle);
+    font-weight: 500;
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--text-primary) 46%, transparent),
+      0 0 22px -6px color-mix(in srgb, var(--text-primary) 55%, transparent);
+  }
+
+  .pill:active {
+    transform: scale(0.97);
   }
 
   .pill:focus-visible {
-    outline: 1px solid var(--text-primary);
-    outline-offset: 2px;
+    outline: 2px solid var(--text-primary);
+    outline-offset: 3px;
+  }
+
+  .pill-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .pill-dot {
@@ -555,7 +589,7 @@
   }
 
   .secondary {
-    border: 1px solid var(--border);
+    border: 0;
     background: transparent;
     color: var(--text-primary);
   }
@@ -634,11 +668,12 @@
     inset: 0;
     padding: 0;
     border: 0;
-    background: rgba(5, 5, 5, 0.56);
+    background: rgba(5, 5, 5, 0.34);
     cursor: default;
   }
 
   .drawer {
+    --bg: #11100f;
     --bg-subtle: rgba(241, 235, 226, 0.06);
     --text-primary: #f1ebe2;
     --text-secondary: #c4baad;
@@ -646,17 +681,22 @@
     --border: rgba(241, 235, 226, 0.14);
 
     position: relative;
-    width: 100%;
-    max-width: var(--stage-max-width);
-    max-height: 84dvh;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: 8px 20px calc(env(safe-area-inset-bottom) + 20px);
-    border-radius: 18px 18px 0 0;
-    background: #1c1a18;
+    display: flex;
+    flex-direction: column;
+    width: min(calc(100% - 24px), calc(var(--stage-max-width) - 24px));
+    margin: 0 12px calc(env(safe-area-inset-bottom) + 12px);
+    overflow: hidden;
+    border-radius: 26px;
     color: var(--text-primary);
     font-family: var(--font-ui);
     outline: none;
+  }
+
+  .drawer-body {
+    max-height: 78dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px 20px 20px;
   }
 
   .drawer-head {

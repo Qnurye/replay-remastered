@@ -2,6 +2,7 @@
   import { fade, fly } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
   import type { TierBEnrichment } from '../types';
+  import { liquidGlass, type LiquidGlassActionOptions } from '../ui/liquid-glass';
 
   interface Props {
     open: boolean;
@@ -22,6 +23,7 @@
   let isDragging = $state(false);
   let reducedMotion = $state(false);
   let closeButton = $state<HTMLButtonElement | null>(null);
+  let sheetGlassReady = $state(false);
 
   $effect(() => {
     reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -30,6 +32,17 @@
   $effect(() => {
     if (open) closeButton?.focus();
   });
+
+  function sheetGlass(node: HTMLElement, options: LiquidGlassActionOptions) {
+    const glass = liquidGlass(node, options);
+    sheetGlassReady = true;
+    return {
+      destroy() {
+        sheetGlassReady = false;
+        glass.destroy();
+      },
+    };
+  }
 
   function accept(file: File | undefined) {
     if (!file || isParsing) return;
@@ -85,67 +98,78 @@
       role="dialog"
       aria-modal="true"
       aria-labelledby="tier-b-title"
+      use:sheetGlass={{ variant: 'sheet', tint: 74, blur: 16 }}
       transition:fly={sheetMotion}
     >
-      <header class="head">
-        <p class="eyebrow">本机播放记录</p>
-        <button type="button" class="close" bind:this={closeButton} onclick={onClose}>关闭</button>
-      </header>
+      <div class="sheet-scroll">
+        <header class="head">
+          <p class="eyebrow">本机播放记录</p>
+          <button
+            type="button"
+            class="close"
+            bind:this={closeButton}
+            use:liquidGlass={{ variant: 'pill', disabled: !sheetGlassReady }}
+            onclick={onClose}
+          >
+            <span class="close-label">关闭</span>
+          </button>
+        </header>
 
-      <h2 class="title" id="tier-b-title">导入隐私导出，补上播放时长</h2>
-      <p class="lede">
-        官方 Replay 接口不含播放次数与分钟数。这里只读取 Apple Media Services 导出包里的
-        <span class="file-name">Apple Music - Play History Daily Tracks.csv</span>。
-      </p>
+        <h2 class="title" id="tier-b-title">导入隐私导出，补上播放时长</h2>
+        <p class="lede">
+          官方 Replay 接口不含播放次数与分钟数。这里只读取 Apple Media Services 导出包里的
+          <span class="file-name">Apple Music - Play History Daily Tracks.csv</span>。
+        </p>
 
-      <ol class="steps">
-        <li><span class="tabular">01</span>在 privacy.apple.com 申请数据副本，通常约一周送达</li>
-        <li><span class="tabular">02</span>直接拖入下载的 ZIP，或解压出上述 CSV</li>
-        <li><span class="tabular">03</span>全部解析都在本机完成，文件不上传</li>
-      </ol>
+        <ol class="steps">
+          <li><span class="tabular">01</span>在 privacy.apple.com 申请数据副本，通常约一周送达</li>
+          <li><span class="tabular">02</span>直接拖入下载的 ZIP，或解压出上述 CSV</li>
+          <li><span class="tabular">03</span>全部解析都在本机完成，文件不上传</li>
+        </ol>
 
-      <label class="drop" class:is-dragging={isDragging} class:is-busy={isParsing} {@attach dropTarget}>
-        <input type="file" accept={ACCEPT} disabled={isParsing} onchange={handleInput} />
-        <span class="drop-title">{isParsing ? '正在本机解析' : '拖入 ZIP 或 CSV，或点击选择文件'}</span>
-        <span class="drop-hint">.zip · .csv</span>
-      </label>
+        <label class="drop" class:is-dragging={isDragging} class:is-busy={isParsing} {@attach dropTarget}>
+          <input type="file" accept={ACCEPT} disabled={isParsing} onchange={handleInput} />
+          <span class="drop-title">{isParsing ? '正在本机解析' : '拖入 ZIP 或 CSV，或点击选择文件'}</span>
+          <span class="drop-hint">.zip / .csv</span>
+        </label>
 
-      <button type="button" class="sample" disabled={isParsing} onclick={onLoadSampleCsv}>
-        载入示例播放记录
-      </button>
+        <button type="button" class="sample" disabled={isParsing} onclick={onLoadSampleCsv}>
+          载入示例播放记录
+        </button>
 
-      {#if errorMessage}
-        <p class="error" role="alert">{errorMessage}</p>
-      {/if}
+        {#if errorMessage}
+          <p class="error" role="alert">{errorMessage}</p>
+        {/if}
 
-      {#if existing}
-        <section class="existing" aria-label="已载入的播放记录">
-          <div class="existing-head">
-            <span class="existing-file">{existing.sourceFileName}</span>
-            <button type="button" class="clear" onclick={onClearTierB}>移除</button>
-          </div>
-          <dl class="stats">
-            <div>
-              <dt>总分钟数</dt>
-              <dd class="tabular">{existing.totalMinutes.toLocaleString('zh-CN')}</dd>
+        {#if existing}
+          <section class="existing" aria-label="已载入的播放记录">
+            <div class="existing-head">
+              <span class="existing-file">{existing.sourceFileName}</span>
+              <button type="button" class="clear" onclick={onClearTierB}>移除</button>
             </div>
-            <div>
-              <dt>最长连续</dt>
-              <dd class="tabular">{existing.longestStreakDays} 天</dd>
-            </div>
-            <div>
-              <dt>跳过率</dt>
-              <dd class="tabular">{Math.round(existing.skipRate * 100)}%</dd>
-            </div>
-            <div>
-              <dt>记录行数</dt>
-              <dd class="tabular">{existing.rowCount.toLocaleString('zh-CN')}</dd>
-            </div>
-          </dl>
-        </section>
-      {/if}
+            <dl class="stats">
+              <div>
+                <dt>总分钟数</dt>
+                <dd class="tabular">{existing.totalMinutes.toLocaleString('zh-CN')}</dd>
+              </div>
+              <div>
+                <dt>最长连续</dt>
+                <dd class="tabular">{existing.longestStreakDays} 天</dd>
+              </div>
+              <div>
+                <dt>跳过率</dt>
+                <dd class="tabular">{Math.round(existing.skipRate * 100)}%</dd>
+              </div>
+              <div>
+                <dt>记录行数</dt>
+                <dd class="tabular">{existing.rowCount.toLocaleString('zh-CN')}</dd>
+              </div>
+            </dl>
+          </section>
+        {/if}
 
-      <p class="privacy">文件不离开本机 · 与 Apple 无关</p>
+        <p class="privacy">文件不离开本机，与 Apple 无关</p>
+      </div>
     </div>
   </div>
 {/if}
@@ -179,27 +203,30 @@
     --accent: #d9a066;
 
     position: relative;
-    width: 100%;
-    max-width: var(--stage-max-width);
-    max-height: 92dvh;
+    display: flex;
+    flex-direction: column;
+    width: min(calc(100% - 24px), calc(var(--stage-max-width) - 24px));
+    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 36px);
+    margin: 0 12px calc(env(safe-area-inset-bottom) + 12px);
+    overflow: hidden;
+    border-radius: 26px;
+    color: var(--text-primary);
+  }
+
+  .sheet-scroll {
+    flex: 1;
+    min-height: 0;
     overflow-y: auto;
-    padding: 18px 24px calc(env(safe-area-inset-bottom) + 20px);
+    overscroll-behavior: contain;
+    padding: 18px 24px 20px;
     display: flex;
     flex-direction: column;
     gap: 16px;
-    border-top: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--text-primary);
   }
 
   @media (min-width: 560px) {
     .overlay {
       align-items: center;
-    }
-
-    .sheet {
-      border: 1px solid var(--border);
-      box-shadow: 0 40px 120px -30px rgba(0, 0, 0, 0.7);
     }
   }
 
@@ -218,21 +245,29 @@
   }
 
   .close {
-    padding: 4px 10px;
-    border: 1px solid var(--border);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 64px;
+    min-height: 36px;
+    padding: 0 14px;
+    border: 0;
     border-radius: 999px;
     background: none;
     font-family: var(--font-ui);
-    font-size: 11px;
-    color: var(--text-secondary);
+    font-size: 12px;
+    color: var(--text-primary);
     cursor: pointer;
+    transition: transform 180ms var(--ease-tactile);
   }
 
-  .close:hover,
+  .close:active {
+    transform: scale(0.96);
+  }
+
   .close:focus-visible {
-    color: var(--text-primary);
-    border-color: var(--text-muted);
-    outline: none;
+    outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
+    outline-offset: 2px;
   }
 
   .title {

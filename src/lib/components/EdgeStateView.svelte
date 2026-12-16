@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ReportState } from '../types';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
+  import { liquidGlass } from '../ui/liquid-glass';
 
   type EdgeState = Extract<ReportState, { kind: 'empty' | 'error' }>;
   type ErrorCode = Extract<EdgeState, { kind: 'error' }>['code'];
@@ -66,7 +67,9 @@
   <div class="actions">
     <button type="button" class="primary" onclick={onTryDemo}>翻开示例</button>
     {#if showRetry}
-      <button type="button" class="secondary" onclick={onRetry}>再试一次</button>
+      <button type="button" class="secondary" use:liquidGlass={{ variant: 'control' }} onclick={onRetry}>
+        <span class="secondary-label">再试一次</span>
+      </button>
     {/if}
     <button type="button" class="link" onclick={onBackToLanding}>回到首页</button>
   </div>
@@ -156,7 +159,7 @@
   }
 
   .secondary {
-    border: 1px solid var(--border);
+    border: 0;
     background: transparent;
     color: var(--text-primary);
   }
