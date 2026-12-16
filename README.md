@@ -34,6 +34,22 @@ op run --env-file=.env.local -- pnpm run token-server
 VITE_ENABLE_LIVE_MUSICKIT=true pnpm run dev
 ```
 
+首次连接会弹出 Apple 授权窗口。授权成功后登录状态会记在浏览器里，再次打开页面时首页按钮会变成“打开我的年度报告”，直接读取数据，不再弹窗。若保存的登录已过期，Apple Music 返回 401 或 403 时页面会自动清除旧状态并重新授权一次。
+
+## 读取的 Apple Music 接口
+
+全部来自官方 Apple Music API，只读，不修改你的资料库。
+
+| 接口 | 用途 |
+| --- | --- |
+| `/v1/me/music-summaries` | 年度单曲、专辑、艺人榜，以及逐月第一和与上一年的对比 |
+| `/v1/me/ratings/songs` | 年度单曲里哪些点过喜欢 |
+| `/v1/catalog/{storefront}/songs?ids=…&relate=library` | 年度单曲里哪些已收进资料库 |
+| `/v1/me/recent/played/tracks` | 最近播放的单曲 |
+| `/v1/me/history/heavy-rotation` | 最近反复在听的内容 |
+
+后四项用于“年度轨迹”一章。任何一项没有返回数据时，对应的区块会直接隐藏，不影响其他章节。
+
 ## Day 0 接口验证
 
 ```bash
@@ -57,7 +73,9 @@ pnpm run build
 ## 隐私与架构
 
 - 统计计算与 9:16 海报合成都在浏览器本机完成。
-- `Music-User-Token` 只留在页面内存，不写入 `localStorage`、`sessionStorage` 或 Cookie，刷新即清空。
+- Apple Music 登录状态保存在当前浏览器的 `localStorage` 中，重复访问无需再次登录。它不会上传到任何服务器，也不会写入 Cookie。
+- 首页的“退出登录”和菜单里的“退出 Apple Music 登录”会立即清除这份登录状态。
+- 关闭或离开页面时只清理内存中的令牌副本，记住的登录状态保留到你主动退出为止。
 - 隐私导出包中的 `Apple Music - Play History Daily Tracks.csv` 或 ZIP 在浏览器后台线程中本机解析，文件不离开设备。
 - `worker/` 目录提供 Cloudflare Worker `/token` 短期 ES256 JWT 签发端点与可选 `/artwork-proxy`，私钥仅通过 `wrangler secret put MUSICKIT_PRIVATE_KEY` 注入。
 

@@ -17,6 +17,8 @@
     onStartDemo: (id: DemoScenarioId) => void;
     onConnectAppleMusic: () => void;
     onOpenTierB: () => void;
+    appleConnected?: boolean;
+    onDisconnectAppleMusic?: () => void;
   }
 
   let {
@@ -31,6 +33,8 @@
     onStartDemo,
     onConnectAppleMusic,
     onOpenTierB,
+    appleConnected = false,
+    onDisconnectAppleMusic,
   }: Props = $props();
 
   const SHORT_TITLE_LIMIT = 14;
@@ -85,9 +89,10 @@
       .join(', ')})`,
   );
 
+  const rememberedLogin = $derived(liveAuthConfigured && appleConnected);
   const primary = $derived(
     liveAuthConfigured
-      ? { label: '连接 Apple Music', run: onConnectAppleMusic }
+      ? { label: rememberedLogin ? '打开我的年度报告' : '连接 Apple Music', run: onConnectAppleMusic }
       : { label: '翻开示例', run: () => onStartDemo(activePersonaId) },
   );
   const secondary = $derived(
@@ -108,6 +113,11 @@
   function openTierB() {
     menuOpen = false;
     onOpenTierB();
+  }
+
+  function disconnectApple() {
+    menuOpen = false;
+    onDisconnectAppleMusic?.();
   }
 
   function handleKeydown(event: KeyboardEvent) {
@@ -188,12 +198,22 @@
 
     <div class="actions">
       <button type="button" class="primary" disabled={isLoading} onclick={primary.run}>
-        {isLoading ? '正在连接' : primary.label}
+        {isLoading ? (rememberedLogin ? '正在读取' : '正在连接') : primary.label}
       </button>
       <button type="button" class="secondary" disabled={isLoading} onclick={secondary.run}>
         {secondary.label}
       </button>
     </div>
+
+    {#if rememberedLogin}
+      <p class="session" role="status">
+        <span class="session-dot" aria-hidden="true"></span>
+        <span class="session-text">已记住 Apple Music 登录状态</span>
+        {#if onDisconnectAppleMusic}
+          <button type="button" class="session-exit" disabled={isLoading} onclick={disconnectApple}>退出登录</button>
+        {/if}
+      </p>
+    {/if}
   </div>
 
   <footer class="colophon">仅在本机计算 · 与 Apple 无关</footer>
@@ -239,6 +259,20 @@
               </button>
             </li>
           {/each}
+        </ul>
+      {/if}
+
+      {#if appleConnected && onDisconnectAppleMusic}
+        <h3 class="group-title">Apple Music</h3>
+        <ul class="options">
+          <li>
+            <button type="button" class="option" disabled={isLoading} onclick={disconnectApple}>
+              <span class="option-text">
+                <span class="option-title">退出 Apple Music 登录</span>
+                <span class="option-subtitle">清除本机记住的登录状态，下次连接时重新授权</span>
+              </span>
+            </button>
+          </li>
         </ul>
       {/if}
 
@@ -529,6 +563,54 @@
 
   .primary:disabled,
   .secondary:disabled {
+    opacity: 0.55;
+    cursor: progress;
+  }
+
+  .session {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin: -4px 0 0;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .session-dot {
+    flex-shrink: 0;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #7fc79a;
+  }
+
+  .session-text {
+    min-width: 0;
+  }
+
+  .session-exit {
+    min-height: 44px;
+    padding: 0 6px;
+    border: 0;
+    background: none;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    color: var(--text-primary);
+    text-decoration: underline;
+    text-decoration-color: var(--border);
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+
+  .session-exit:hover,
+  .session-exit:focus-visible {
+    text-decoration-color: currentColor;
+    outline: none;
+  }
+
+  .session-exit:disabled {
     opacity: 0.55;
     cursor: progress;
   }
