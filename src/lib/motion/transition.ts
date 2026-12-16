@@ -57,7 +57,14 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
 
+function isControlInside(candidate: Element | null, root: HTMLElement) {
+  return Boolean(candidate && candidate !== root && root.contains(candidate));
+}
+
 function startsInsideControl(event: PointerEvent, root: HTMLElement) {
+  if (event.defaultPrevented) return true;
+  const origin = event.target instanceof Element ? event.target : null;
+  if (isControlInside(origin?.closest(INTERACTIVE_SELECTOR) ?? null, root)) return true;
   for (const target of event.composedPath()) {
     if (target === root) return false;
     if (target instanceof Element && target.matches(INTERACTIVE_SELECTOR)) return true;
@@ -104,6 +111,10 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
   };
 
   const onPointerDown = (event: PointerEvent) => {
+    if (startsInsideControl(event, node)) {
+      abandon();
+      return;
+    }
     if (event.isPrimary) activePointers.clear();
     activePointers.add(event.pointerId);
     if (activePointers.size > 1) {
@@ -112,7 +123,6 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
     }
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     if (current.isBlocked?.()) return;
-    if (startsInsideControl(event, node)) return;
     if (event.clientX < SYSTEM_EDGE || event.clientX > window.innerWidth - SYSTEM_EDGE) return;
     track = {
       pointerId: event.pointerId,
@@ -166,6 +176,7 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
     }
 
     if (Math.abs(dx) >= TAP_TOLERANCE || Math.abs(dy) >= TAP_TOLERANCE) return;
+    if (startsInsideControl(event, node)) return;
     if (window.getSelection()?.toString()) return;
     const bounds = node.getBoundingClientRect();
     const share = (event.clientX - bounds.left) / bounds.width;
@@ -223,6 +234,8 @@ export function tiltCard(node: HTMLElement, options: TiltOptions = {}) {
     node.style.removeProperty('transform');
     node.style.setProperty('--tilt-gx', '50%');
     node.style.setProperty('--tilt-gy', '50%');
+    node.style.setProperty('--tilt-sx', '0px');
+    node.style.setProperty('--tilt-sy', '0px');
   };
 
   const onMove = (event: PointerEvent) => {
@@ -236,6 +249,8 @@ export function tiltCard(node: HTMLElement, options: TiltOptions = {}) {
       node.style.transform = `perspective(900px) rotateX(${((0.5 - y) * 2 * maxDeg).toFixed(2)}deg) rotateY(${((x - 0.5) * 2 * maxDeg).toFixed(2)}deg)`;
       node.style.setProperty('--tilt-gx', `${(x * 100).toFixed(1)}%`);
       node.style.setProperty('--tilt-gy', `${(y * 100).toFixed(1)}%`);
+      node.style.setProperty('--tilt-sx', `${((0.5 - x) * 2 * maxDeg * 1.5).toFixed(1)}px`);
+      node.style.setProperty('--tilt-sy', `${((0.5 - y) * 2 * maxDeg * 1.5).toFixed(1)}px`);
     });
   };
 
