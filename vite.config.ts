@@ -8,6 +8,10 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     allowedHosts: true,
+    proxy: {
+      '/token': 'http://127.0.0.1:8787',
+      '/artwork-proxy': 'http://127.0.0.1:8787',
+    },
   },
   preview: {
     host: '127.0.0.1',
