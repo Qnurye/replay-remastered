@@ -151,12 +151,15 @@
     </p>
     <button
       type="button"
-      class="chip"
+      class="icon-button"
+      aria-label="菜单"
       aria-haspopup="dialog"
       aria-expanded={menuOpen}
       onclick={() => (menuOpen = true)}
     >
-      菜单
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+        <path d="M4.5 9h15M4.5 15h15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+      </svg>
     </button>
   </header>
 
@@ -215,8 +218,6 @@
       </p>
     {/if}
   </div>
-
-  <footer class="colophon">仅在本机计算 · 与 Apple 无关</footer>
 </section>
 
 {#if menuOpen}
@@ -302,11 +303,11 @@
     max-width: var(--stage-max-width);
     min-height: 100dvh;
     margin: 0 auto;
-    padding: calc(env(safe-area-inset-top) + 8px) 24px calc(env(safe-area-inset-bottom) + 16px);
+    padding: calc(env(safe-area-inset-top) + 4px) clamp(16px, 5vw, 24px) calc(env(safe-area-inset-bottom) + clamp(14px, 3dvh, 24px));
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 24px;
+    gap: clamp(14px, 3dvh, 24px);
     color: var(--text-primary);
   }
 
@@ -342,34 +343,38 @@
     color: var(--text-muted);
   }
 
-  .chip {
-    min-width: 44px;
-    min-height: 44px;
-    padding: 0 14px;
+  .icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    margin-right: -10px;
     border: 0;
-    border-radius: 999px;
+    border-radius: 50%;
     background: none;
-    font-family: var(--font-ui);
-    font-size: 12px;
-    letter-spacing: 0.08em;
     color: var(--text-secondary);
     cursor: pointer;
+    transition:
+      color 180ms ease,
+      background-color 180ms ease;
   }
 
-  .chip:hover,
-  .chip:focus-visible {
+  .icon-button:hover,
+  .icon-button:focus-visible {
     color: var(--text-primary);
     background: var(--bg-subtle);
     outline: none;
   }
 
   .sleeve-wrap {
-    --sleeve-size: min(312px, calc(100vw - 80px));
+    --sleeve-size: min(280px, 68vw, 36dvh);
 
     position: relative;
+    flex-shrink: 0;
     width: calc(var(--sleeve-size) + 16px);
     height: var(--sleeve-size);
-    margin-top: 4vh;
+    margin-top: clamp(0px, 2dvh, 24px);
   }
 
   .sleeve-ribbon {
@@ -464,11 +469,11 @@
   }
 
   .question {
-    margin: 4px 0 0;
+    margin: 0;
     max-width: 100%;
     font-family: var(--font-display);
     font-weight: 400;
-    font-size: clamp(24px, 6.6vw, 28px);
+    font-size: clamp(22px, min(6.4vw, 3.6dvh), 28px);
     line-height: 1.3;
     text-align: center;
     text-wrap: balance;
@@ -479,7 +484,7 @@
     margin-top: auto;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: clamp(10px, 2dvh, 16px);
   }
 
   .pills {
@@ -613,13 +618,6 @@
   .session-exit:disabled {
     opacity: 0.55;
     cursor: progress;
-  }
-
-  .colophon {
-    font-family: var(--font-ui);
-    font-size: 11px;
-    letter-spacing: 0.06em;
-    color: var(--text-muted);
   }
 
   .drawer-layer {
