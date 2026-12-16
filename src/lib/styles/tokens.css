@@ -90,6 +90,38 @@ a {
   font-family: var(--font-ui);
 }
 
+.lg-surface {
+  --glass-paper: var(--bg);
+  --glass-ink: var(--text-primary);
+}
+
+.lg-surface > .ps-glass__surface,
+.lg-surface > .ps-glass__tint,
+.lg-surface > .ps-glass__rim {
+  z-index: 0;
+}
+
+.lg-surface > :not(.ps-glass__surface):not(.ps-glass__tint):not(.ps-glass__rim):not([data-glass-svg]) {
+  position: relative;
+  z-index: 1;
+}
+
+.lg-pill > .ps-glass__rim,
+.lg-control > .ps-glass__rim {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 16%, transparent),
+    inset 0 1px 1px rgba(255, 255, 255, 0.42),
+    inset 0 -1px 1px color-mix(in srgb, var(--text-primary) 10%, transparent),
+    0 8px 24px -10px rgba(0, 0, 0, 0.28);
+}
+
+.lg-sheet > .ps-glass__rim {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 18%, transparent),
+    inset 0 1px 1px rgba(255, 255, 255, 0.34),
+    0 24px 64px -20px rgba(0, 0, 0, 0.52);
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --duration-slide: 1ms;
