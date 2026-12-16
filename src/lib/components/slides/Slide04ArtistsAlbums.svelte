@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { RankedAlbum, RankedSong, ReplayReport } from '../../types';
   import { normalizeHex } from '../../color';
+  import { dropFromRibbon } from '../../motion/ribbon-drop';
   import { cueFor, trackAt } from './Slide05ReleaseEra.svelte';
 
   interface Props {
@@ -53,25 +54,19 @@
   const outlier = $derived(overlap.misses.length === 1 && overlap.hits.length > 1 ? overlap.misses[0] : null);
   const spineWidth = $derived(spines.length ? Math.max(2, Math.min(6, SPINE_SPAN / spines.length)) : 0);
 
+  const eligibleCount = $derived(report.portrait.overlap.eligible.length || Math.min(50, tracks.length));
+  const share = $derived(Math.round((spines.length / Math.max(1, eligibleCount)) * 100));
+  const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
+
   const cue = $derived(cueFor(report, 'artists-albums'));
-  const fallback = $derived.by(() => {
-    if (!heroAlbum) return { line: '这期没有专辑榜。', proof: null };
-    if (outlier) return { line: '就它一首，溜出了专辑前十。', proof: `#${outlier.rank} ${outlier.name}` };
-    if (overlap.hits.length === 1) {
-      const only = overlap.hits[0];
-      return { line: '两张榜，只碰了一次头。', proof: `#${only.rank} ${only.name} · ${only.albumName}` };
-    }
-    const ranked = [...overlap.counts].sort((a, b) => b.songs.length - a.songs.length);
-    const [first, second] = ranked;
-    if (first && second && first.songs.length > 1 && first.songs.length === second.songs.length) {
-      const names = [first, second].map((entry) => albums.find((album) => album.rank === entry.albumRank)?.name ?? '');
-      return { line: `这两张，打了个 ${first.songs.length} 比 ${first.songs.length}。`, proof: names.join(' · ') };
-    }
-    if (!spines.length) return { line: '最爱的专辑，没进歌曲前五十。', proof: heroAlbum.name };
-    return { line: `头号专辑，带走了 ${spines.length} 首。`, proof: `${heroAlbum.name} · ${spines.length}` };
+  const cueUsable = $derived(!!cue && (cue.line.includes('单曲') || cue.line.includes('前 ')));
+  const fallbackLine = $derived.by(() => {
+    if (!heroAlbum) return '这一年没有专辑榜数据，没法和单曲榜对照。';
+    if (!spines.length) return `年度前 ${eligibleCount} 首单曲里，没有一首来自专辑榜第一的《${heroAlbum.name}》。`;
+    return `年度前 ${eligibleCount} 首单曲里，有 ${spines.length} 首来自《${heroAlbum.name}》。`;
   });
-  const line = $derived(cue?.line ?? fallback.line);
-  const proof = $derived(cue ? cue.proof : fallback.proof);
+  const line = $derived(cueUsable && cue ? cue.line : fallbackLine);
+  const proof = $derived(cueUsable && cue ? cue.proof : null);
 
   const toggle = (panel: 'artists' | 'albums') => (expanded = expanded === panel ? null : panel);
 </script>
@@ -84,6 +79,7 @@
 
 <article class="slide">
   <section class="copy">
+    <p class="kicker">年度单曲榜与专辑榜重合度</p>
     <h1 class="line">{line}</h1>
     {#if proof}
       <p class="proof tabular">{proof}</p>
@@ -100,6 +96,7 @@
           width="264"
           height="264"
           decoding="async"
+          use:dropFromRibbon={{ rank: spines[0]?.rank ?? 1, total: ribbonTotal, hex: heroAlbum.artwork.bgColor }}
         />
         {#if spines.length}
           <span class="spines" aria-hidden="true">
@@ -116,10 +113,8 @@
         {/if}
       </div>
       <figcaption class="caption">
-        <span>{heroAlbum.name}</span>
-        {#if spines.length}
-          <span class="tabular">{spines.length} 首在前 50</span>
-        {/if}
+        <span class="caption-title">《{heroAlbum.name}》 · {heroAlbum.artistName}</span>
+        <span class="caption-stat tabular">年度前 {eligibleCount} 单曲中占 {spines.length} 首（{share}%）</span>
       </figcaption>
     </figure>
   {/if}
@@ -259,18 +254,35 @@
     color: var(--text-muted);
   }
 
-  .caption {
-    display: flex;
-    gap: 10px;
-    max-width: 100%;
-    font-size: 12px;
+  .kicker {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-size: 11px;
+    letter-spacing: 0.14em;
     color: var(--text-muted);
   }
 
-  .caption span:first-child {
+  .caption {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+    text-align: center;
+  }
+
+  .caption-title {
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    font-size: 13px;
+    color: var(--text-primary);
+  }
+
+  .caption-stat {
+    font-size: 12px;
+    color: var(--text-secondary);
   }
 
   .leaders {

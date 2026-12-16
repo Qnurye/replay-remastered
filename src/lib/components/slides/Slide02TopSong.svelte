@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { PreviewPlayerSnapshot, ReplayReport } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
+  import { dropFromRibbon } from '../../motion/ribbon-drop';
   import { cueFor, resolveSides } from './Slide05ReleaseEra.svelte';
 
   interface Props {
@@ -29,34 +30,59 @@
   const progress = $derived(isActive && snapshot.duration > 0 ? Math.min(1, snapshot.currentTime / snapshot.duration) : 0);
   const halo = $derived(isPlaying ? 1 + Math.min(1, Math.max(0, snapshot.amplitude)) * 5 : 0);
 
+  const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
+  const meta = $derived(
+    [song.artistName, song.albumName, song.releaseYear > 1900 ? `${song.releaseYear} 年发行` : '']
+      .filter(Boolean)
+      .join(' · '),
+  );
+
+  const tripleFirst = $derived.by(() => {
+    if (report.portrait.lead.tripleFirst) return true;
+    const key = (value: string | undefined) => value?.normalize('NFKC').trim().toLowerCase() ?? '';
+    const artist = report.artistsAndAlbums.artists[0];
+    const album = report.artistsAndAlbums.albums[0];
+    return (
+      !!artist &&
+      !!album &&
+      key(artist.name) === key(song.artistName) &&
+      key(album.name) === key(song.albumName) &&
+      key(album.artistName) === key(song.artistName)
+    );
+  });
+
   const cue = $derived(cueFor(report, 'top-song'));
   const fallbackLine = $derived.by(() => {
-    const { lead } = report.portrait;
+    if (tripleFirst) return `年度单曲、专辑、艺人三个榜的第一名，全都是 ${song.artistName}。`;
     const others = tracks.filter((track) => track.id !== song.id);
     const isShortest =
-      lead.shortest ||
+      report.portrait.lead.shortest ||
       (others.length > 0 && others.every((track) => track.durationInMillis > song.durationInMillis));
-    if (isShortest) return `${tracks.length} 首里，最短的排第一。`;
+    if (isShortest) return `年度前 ${tracks.length} 首单曲里，最短的一首排在第一。`;
     const nextRank =
-      lead.nextArtistRank ??
+      report.portrait.lead.nextArtistRank ??
       tracks.slice(1, 10).find((track) => track.artistName === song.artistName)?.rank ??
       null;
-    if (nextRank !== null) return `第 ${nextRank} 名，还会遇见 ${song.artistName}。`;
-    if (song.releaseYear > 0 && song.releaseYear < report.year) return `${song.releaseYear} 年的歌，今年排第一。`;
-    return '今年的新歌，今年的第一。';
+    if (nextRank !== null) return `年度单曲第 ${nextRank} 名，还是 ${song.artistName}。`;
+    if (song.releaseYear > 1900 && song.releaseYear < report.year) return `${song.releaseYear} 年发行的歌，成了你 ${report.year} 年听得最多的一首。`;
+    return `${report.year} 年发行的新歌，也是你今年听得最多的一首。`;
   });
-  const line = $derived(cue?.line ?? fallbackLine);
+  const line = $derived(cue && !/头名|三张榜|A 面/.test(cue.line) ? cue.line : fallbackLine);
 </script>
 
 <article class="slide">
   <p class="masthead">
-    <span class="kicker">A 面 · 第 {song.rank} 名</span>
+    <span class="kicker">年度单曲第 {song.rank} 名</span>
     <a class="corner-link" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">Apple Music</a>
   </p>
 
   <div class="sleeve-row">
-    <figure class="sleeve" class:is-playing={isPlaying} style={`--halo: ${halo}px`}>
-      <span class="foil" aria-hidden="true">A</span>
+    <figure
+      class="sleeve"
+      class:is-playing={isPlaying}
+      style={`--halo: ${halo}px`}
+      use:dropFromRibbon={{ rank: song.rank, total: ribbonTotal, hex: song.artwork.bgColor }}
+    >
       {#if canPreview}
         <button
           type="button"
@@ -80,7 +106,7 @@
 
   <header class="title-block">
     <h1 class="title">{song.name}</h1>
-    <p class="byline">{song.artistName} · {song.albumName}</p>
+    <p class="byline">{meta}</p>
   </header>
 
   <p class="line">{line}</p>
@@ -142,20 +168,6 @@
     margin: 0;
   }
 
-  .foil {
-    position: absolute;
-    top: 26px;
-    left: -12px;
-    z-index: 2;
-    display: grid;
-    place-items: center;
-    width: 12px;
-    height: 46px;
-    background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 70%, #fff), var(--accent) 55%, color-mix(in srgb, var(--accent) 70%, #000));
-    font-family: var(--font-display);
-    font-size: 13px;
-    color: var(--bg);
-  }
 
   .cover {
     position: relative;
@@ -249,10 +261,8 @@
   .byline {
     margin: 0;
     font-size: 14px;
+    line-height: 1.45;
     color: var(--text-secondary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .line {

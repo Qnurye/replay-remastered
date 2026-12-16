@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
-  import { buildSlidePalette, normalizeHex, relativeLuminance } from '../../color';
-  import { cueFor, resolveSides } from './Slide05ReleaseEra.svelte';
+  import { buildSlidePalette, hexToRgb, normalizeHex, rgbToHsl } from '../../color';
+  import { observeReducedMotion } from '../../motion/transition';
+  import { cueFor } from './Slide05ReleaseEra.svelte';
 
   interface Props {
     report: ReplayReport;
@@ -10,320 +11,392 @@
 
   let { report, onTintOverride }: Props = $props();
 
-  const WINDOW_WEIGHT = 22;
-  const LENS_GAIN = 58;
-  const LENS_SIGMA = 0.85;
+  const PX_PER_RECORD = 34;
+  const CLAIM_PX = 5;
+  const VISIBLE_RADIUS = 6;
+  const SLEEVE = 220;
+  const SIDE_OFFSET = 126;
+  const STACK_OFFSET = 30;
+  const ANGLE = 48;
+  const DEPTH = 150;
+  const VELOCITY_WINDOW_MS = 80;
+  const FRICTION_MS = 240;
+  const SPRING = 0.016;
+  const EDGE_RESISTANCE = 0.35;
+
+  type Mood = 'dark' | 'light' | 'muted' | 'warm' | 'cool' | 'balanced';
 
   interface Stripe {
     song: RankedSong;
     hex: string;
-    luminance: number;
     valid: boolean;
   }
 
-  let ribbon = $state<HTMLElement>();
-  let lens = $state<number | null>(null);
+  interface Drag {
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startPos: number;
+    claimed: boolean;
+    samples: Array<{ t: number; pos: number }>;
+  }
+
+  let stage = $state<HTMLElement>();
+  let rail = $state<HTMLElement>();
+  let pos = $state(0);
+  let interacted = $state(false);
+  let reducedMotion = $state(false);
+  let drag: Drag | null = null;
+  let railPointer: number | null = null;
+  let frame = 0;
+  let velocity = 0;
+  let target = 0;
+  let lastTime = 0;
   let tintedRank: number | null = null;
 
   const portrait = $derived(report.portrait);
   const stripes = $derived<Stripe[]>(
-    portrait.tracks.slice(0, 100).map((song) => {
-      const hex = normalizeHex(song.artwork.bgColor);
-      return { song, hex, luminance: relativeLuminance(hex), valid: song.artwork.hasSourceBg !== false };
-    }),
+    portrait.tracks.slice(0, 100).map((song) => ({
+      song,
+      hex: normalizeHex(song.artwork.bgColor),
+      valid: song.artwork.hasSourceBg !== false,
+    })),
   );
-  const indexOfRank = (rank: number | null) => (rank === null ? -1 : stripes.findIndex((s) => s.song.rank === rank));
-
-  const cut = $derived.by<[number, number] | null>(() => {
-    if (portrait.light.cut) return portrait.light.cut;
-    let best: [number, number] | null = null;
-    let bestDelta = 0;
-    for (let index = 1; index < stripes.length; index += 1) {
-      const previous = stripes[index - 1];
-      const current = stripes[index];
-      if (!previous.valid || !current.valid) continue;
-      const delta = Math.abs(current.luminance - previous.luminance);
-      if (delta > bestDelta) {
-        bestDelta = delta;
-        best = [previous.song.rank, current.song.rank];
-      }
+  const last = $derived(Math.max(0, stripes.length - 1));
+  const center = $derived(Math.min(last, Math.max(0, Math.round(pos))));
+  const active = $derived<Stripe | undefined>(stripes[center]);
+  const visible = $derived.by(() => {
+    const list: number[] = [];
+    for (let index = Math.max(0, center - VISIBLE_RADIUS); index <= Math.min(last, center + VISIBLE_RADIUS); index += 1) {
+      list.push(index);
     }
-    return best;
+    return list;
   });
+  const railGradient = $derived(
+    stripes.length
+      ? `linear-gradient(90deg, ${stripes
+          .map((stripe, index) => `${stripe.hex} ${((index / stripes.length) * 100).toFixed(2)}% ${(((index + 1) / stripes.length) * 100).toFixed(2)}%`)
+          .join(', ')})`
+      : 'none',
+  );
+  const thumbShare = $derived(stripes.length ? (Math.min(last, Math.max(0, pos)) + 0.5) / stripes.length : 0);
 
-  const extremes = $derived.by(() => {
-    if (portrait.light.validRanks.length) {
-      return { darkest: portrait.light.uniqueDarkest, lightest: portrait.light.uniqueLightest };
+  const counts = $derived.by(() => {
+    const light = portrait.light;
+    const fromPortrait = light.darkCount + light.lightCount + light.warmCount + light.coolCount + light.mutedCount;
+    if (fromPortrait > 0) {
+      return { dark: light.darkCount, light: light.lightCount, mood: light.paletteMood as Mood };
     }
+    const tally = { dark: 0, light: 0, warm: 0, cool: 0, muted: 0 };
     const valid = stripes.filter((stripe) => stripe.valid);
-    const unique = (pick: (a: number, b: number) => number) => {
-      if (!valid.length) return null;
-      const target = valid.reduce((acc, stripe) => pick(acc, stripe.luminance), valid[0].luminance);
-      const matches = valid.filter((stripe) => stripe.luminance === target);
-      return matches.length === 1 ? matches[0].song.rank : null;
-    };
-    return { darkest: unique(Math.min), lightest: unique(Math.max) };
+    for (const stripe of valid) {
+      const { h, s, l } = rgbToHsl(hexToRgb(stripe.hex));
+      if (l < 0.35) tally.dark += 1;
+      else if (l > 0.65) tally.light += 1;
+      if (s < 0.18) tally.muted += 1;
+      else if (h < 70 || h >= 300) tally.warm += 1;
+      else if (h >= 170 && h < 280) tally.cool += 1;
+    }
+    const ranked = (Object.entries(tally) as Array<[Exclude<Mood, 'balanced'>, number]>).sort((a, b) => b[1] - a[1]);
+    const mood: Mood = valid.length && ranked[0][1] / valid.length >= 0.4 ? ranked[0][0] : 'balanced';
+    return { dark: tally.dark, light: tally.light, mood };
   });
 
-  const sideB = $derived(resolveSides(report).b);
-  const notchRank = $derived(
-    sideB && (sideB.rank === extremes.darkest || sideB.rank === extremes.lightest) ? sideB.rank : null,
-  );
-
-  const cutIndices = $derived(cut ? [indexOfRank(cut[0]), indexOfRank(cut[1])] : []);
-  const activeIndex = $derived(lens === null ? null : Math.round(lens));
-  const active = $derived(activeIndex === null ? null : stripes[activeIndex]);
-
-  const weights = $derived(
-    stripes.map((_, index) => {
-      if (lens === null) return cutIndices.includes(index) ? WINDOW_WEIGHT : 1;
-      return 1 + LENS_GAIN * Math.exp(-((index - lens) ** 2) / (2 * LENS_SIGMA ** 2));
-    }),
-  );
+  const MOOD_LINES: Record<Mood, string> = {
+    dark: '这一年常听的唱片，封面大多是深色。',
+    light: '这一年常听的唱片，封面大多是浅色。',
+    muted: '这一年常听的唱片，封面大多是低饱和的灰调。',
+    warm: '这一年常听的唱片，封面暖色占了上风。',
+    cool: '这一年常听的唱片，封面冷色占了上风。',
+    balanced: '这一年常听的唱片，封面深浅冷暖各占一些。',
+  };
 
   const cue = $derived(cueFor(report, 'color-ribbon'));
-  const fallback = $derived.by(() => {
-    if (!cut) return { line: `${stripes.length} 张封面，排成一条。`, proof: null };
-    const before = stripes[indexOfRank(cut[0])]?.song;
-    const after = stripes[indexOfRank(cut[1])]?.song;
-    if (!before || !after) return { line: `${stripes.length} 张封面，排成一条。`, proof: null };
-    const darker = stripes[indexOfRank(cut[1])].luminance < stripes[indexOfRank(cut[0])].luminance;
-    const named = after.name.length <= 8;
-    const line = darker
-      ? named
-        ? `《${after.name}》把灯关了。`
-        : `第 ${after.rank} 名，突然关灯。`
-      : named
-        ? `《${after.name}》把灯打开了。`
-        : `第 ${after.rank} 名把灯打开了。`;
-    return { line, proof: `${before.rank} ${before.name} · ${after.rank} ${after.name}` };
-  });
-  const line = $derived(cue?.line ?? fallback.line);
-  const proof = $derived(cue ? cue.proof : fallback.proof);
+  const cueUsable = $derived(!!cue && !/灯/.test(cue.line));
+  const line = $derived(cueUsable && cue ? cue.line : MOOD_LINES[counts.mood]);
+  const proof = $derived(
+    cueUsable && cue?.proof ? cue.proof : `深色封面 ${counts.dark} 张 · 浅色封面 ${counts.light} 张`,
+  );
+
+  $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
 
   $effect(() => {
+    if (!interacted) return;
     const rank = active?.song.rank ?? null;
     if (rank === tintedRank) return;
     tintedRank = rank;
     onTintOverride?.(active ? buildSlidePalette(active.song.artwork) : null);
   });
 
-  $effect(() => () => onTintOverride?.(null));
+  $effect(() => () => {
+    cancelAnimationFrame(frame);
+    onTintOverride?.(null);
+  });
 
-  function lensAt(event: PointerEvent) {
-    if (!ribbon || !stripes.length) return;
-    const bounds = ribbon.getBoundingClientRect();
-    const position = ((event.clientX - bounds.left) / bounds.width) * stripes.length - 0.5;
-    lens = Math.min(stripes.length - 1, Math.max(0, position));
+  function clamp(value: number) {
+    return Math.min(last, Math.max(0, value));
   }
 
-  function down(event: PointerEvent) {
+  function resist(value: number) {
+    if (value < 0) return value * EDGE_RESISTANCE;
+    if (value > last) return last + (value - last) * EDGE_RESISTANCE;
+    return value;
+  }
+
+  function stop() {
+    cancelAnimationFrame(frame);
+    frame = 0;
+  }
+
+  function tick(now: number) {
+    const elapsed = Math.min(48, now - lastTime);
+    lastTime = now;
+    let next = pos;
+    for (let step = 0; step < elapsed; step += 4) {
+      const dt = Math.min(4, elapsed - step);
+      velocity += (-SPRING * SPRING * (next - target) - 2 * SPRING * velocity) * dt;
+      next += velocity * dt;
+    }
+    if (Math.abs(next - target) < 0.002 && Math.abs(velocity) < 0.0004) {
+      pos = target;
+      stop();
+      return;
+    }
+    pos = next;
+    frame = requestAnimationFrame(tick);
+  }
+
+  function glideTo(index: number, initialVelocity = 0) {
+    stop();
+    target = clamp(index);
+    if (reducedMotion) {
+      pos = target;
+      return;
+    }
+    velocity = initialVelocity;
+    lastTime = performance.now();
+    frame = requestAnimationFrame(tick);
+  }
+
+  function browse(index: number) {
+    interacted = true;
+    glideTo(Math.round(index));
+  }
+
+  function releaseVelocity(samples: Drag['samples']) {
+    const latest = samples[samples.length - 1];
+    const first = samples.find((sample) => latest.t - sample.t <= VELOCITY_WINDOW_MS) ?? latest;
+    const elapsed = latest.t - first.t;
+    return elapsed > 0 ? (latest.pos - first.pos) / elapsed : 0;
+  }
+
+  function stageDown(event: PointerEvent) {
     event.stopPropagation();
-    ribbon?.setPointerCapture(event.pointerId);
-    lensAt(event);
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    stop();
+    drag = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startPos: pos,
+      claimed: false,
+      samples: [{ t: event.timeStamp, pos }],
+    };
   }
 
-  function move(event: PointerEvent) {
-    if (event.pointerType === 'mouse' || ribbon?.hasPointerCapture(event.pointerId)) lensAt(event);
+  function stageMove(event: PointerEvent) {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    if (!drag.claimed) {
+      if (Math.abs(dx) <= CLAIM_PX) return;
+      if (Math.abs(dx) < Math.abs(dy)) {
+        drag = null;
+        glideTo(Math.round(pos));
+        return;
+      }
+      drag.claimed = true;
+      drag.startX = event.clientX;
+      interacted = true;
+      stage?.setPointerCapture(event.pointerId);
+    }
+    event.preventDefault();
+    pos = resist(drag.startPos - (event.clientX - drag.startX) / PX_PER_RECORD);
+    drag.samples.push({ t: event.timeStamp, pos });
+    if (drag.samples.length > 16) drag.samples.shift();
   }
 
-  function release(event: PointerEvent) {
-    if (event.pointerType !== 'mouse') lens = null;
+  function stageUp(event: PointerEvent) {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    const finished = drag;
+    drag = null;
+    if (stage?.hasPointerCapture(event.pointerId)) stage.releasePointerCapture(event.pointerId);
+    if (finished.claimed) {
+      finished.samples.push({ t: event.timeStamp, pos });
+      const speed = releaseVelocity(finished.samples);
+      glideTo(Math.round(pos + speed * FRICTION_MS), speed);
+      return;
+    }
+    browse(tappedIndex(event));
+  }
+
+  function tappedIndex(event: PointerEvent) {
+    const bounds = stage?.getBoundingClientRect();
+    if (!bounds) return center;
+    const offset = event.clientX - (bounds.left + bounds.width / 2);
+    if (Math.abs(offset) <= SLEEVE / 2) return center;
+    const side = Math.sign(offset);
+    const hit = document
+      .elementsFromPoint(event.clientX, event.clientY)
+      .map((element) => element.closest<HTMLElement>('[data-index]'))
+      .find((element) => element && Number(element.dataset.index) !== center);
+    const index = hit ? Number(hit.dataset.index) : NaN;
+    return Number.isFinite(index) && Math.sign(index - center) === side ? index : center + side;
+  }
+
+  function stageCancel() {
+    drag = null;
+    glideTo(Math.round(pos));
+  }
+
+  function railAt(event: PointerEvent) {
+    if (!rail || !stripes.length) return;
+    const bounds = rail.getBoundingClientRect();
+    pos = clamp(((event.clientX - bounds.left) / bounds.width) * stripes.length - 0.5);
+  }
+
+  function railDown(event: PointerEvent) {
+    event.stopPropagation();
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    stop();
+    interacted = true;
+    railPointer = event.pointerId;
+    rail?.setPointerCapture(event.pointerId);
+    railAt(event);
+  }
+
+  function railMove(event: PointerEvent) {
+    if (railPointer === event.pointerId) railAt(event);
+  }
+
+  function railUp(event: PointerEvent) {
+    if (railPointer !== event.pointerId) return;
+    railPointer = null;
+    glideTo(Math.round(pos));
   }
 
   function key(event: KeyboardEvent) {
-    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-    if (event.key === 'Escape') lens = null;
+    const jump = event.key === 'Home' ? -last : event.key === 'End' ? last : 0;
+    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : jump;
     if (!step) return;
     event.preventDefault();
     event.stopPropagation();
-    const from = activeIndex ?? (step > 0 ? -1 : stripes.length);
-    lens = Math.min(stripes.length - 1, Math.max(0, from + step));
+    browse(center + step);
   }
+
+  function placement(index: number) {
+    const offset = index - pos;
+    const distance = Math.abs(offset);
+    const near = Math.min(1, distance);
+    const far = Math.max(0, distance - 1);
+    const side = Math.sign(offset);
+    const x = side * (near * SIDE_OFFSET + far * STACK_OFFSET);
+    const z = -(near * DEPTH + far * 14);
+    const rotate = -side * near * ANGLE;
+    const shade = Math.min(0.68, near * 0.36 + far * 0.06);
+    const fade = Math.max(0, Math.min(1, VISIBLE_RADIUS + 0.5 - distance));
+    const peek = Math.max(0, 1 - distance * 1.6);
+    const layer = 200 - Math.round(distance * 10);
+    return `transform: translate3d(${x.toFixed(2)}px, 0, ${z.toFixed(2)}px) rotateY(${rotate.toFixed(2)}deg); z-index: ${layer}; opacity: ${fade.toFixed(3)}; --shade: ${shade.toFixed(3)}; --peek: ${peek.toFixed(3)}`;
+  }
+
+  const pad = (rank: number) => String(rank).padStart(2, '0');
 </script>
 
 <article class="slide">
-  <p class="masthead">
-    <span class="kicker">Replay, Rewritten</span>
-    <span class="year tabular">{report.year}</span>
-  </p>
+  <header class="copy" aria-live="polite">
+    <p class="kicker tabular">{report.year} 年 · {stripes.length} 张专辑封面底色</p>
+    <h1 class="line">{line}</h1>
+    <p class="proof tabular">{proof}</p>
+  </header>
 
   <div
-    bind:this={ribbon}
-    class="ribbon"
-    class:is-scrubbing={lens !== null}
+    bind:this={stage}
+    class="crate"
     role="slider"
     tabindex="0"
-    aria-label={`${stripes.length} 张封面的颜色`}
+    aria-label="唱片架，左右拨动翻找唱片"
     aria-valuemin={1}
     aria-valuemax={stripes.length}
     aria-valuenow={active?.song.rank ?? 1}
-    aria-valuetext={active ? `第 ${active.song.rank} 名，${active.song.name}，${active.song.artistName}` : line}
+    aria-valuetext={active ? `年度单曲第 ${active.song.rank} 名，${active.song.name}，${active.song.artistName}` : ''}
     data-interactive
-    onpointerdown={down}
-    onpointermove={move}
-    onpointerup={release}
-    onpointercancel={() => (lens = null)}
-    onpointerleave={() => (lens = null)}
+    style={`--sleeve: ${SLEEVE}px`}
+    onpointerdown={stageDown}
+    onpointermove={stageMove}
+    onpointerup={stageUp}
+    onpointercancel={stageCancel}
     onkeydown={key}
-    onblur={() => (lens = null)}
   >
-    {#each stripes as stripe, index (stripe.song.id)}
-      {@const isWindow = lens === null && cutIndices.includes(index)}
-      {@const isActive = index === activeIndex}
-      <span
-        class="stripe"
-        class:is-window={isWindow}
-        class:is-active={isActive}
-        style={`flex-grow: ${weights[index]}; background: ${stripe.hex}`}
-      >
-        {#if isWindow}
-          <img src={stripe.song.artwork.url} alt="" decoding="async" />
-        {/if}
-        {#if stripe.song.rank === notchRank}
-          <span class="notch" aria-hidden="true"></span>
-        {/if}
-        {#if isActive}
-          {@const palette = buildSlidePalette(stripe.song.artwork)}
-          <span class="lens" style={`color: ${palette.textPrimary}; --lens-muted: ${palette.textSecondary}`}>
-            <img src={stripe.song.artwork.url} alt="" decoding="async" />
-            <span class="lens-rank tabular">{String(stripe.song.rank).padStart(2, '0')}</span>
-            <span class="lens-title">{stripe.song.name}</span>
-            <span class="lens-artist">{stripe.song.artistName}</span>
+    <div class="bin" aria-hidden="true"></div>
+    <div class="row">
+      {#each visible as index (stripes[index].song.id)}
+        {@const stripe = stripes[index]}
+        <div class="record" class:is-center={index === center} data-index={index} style={placement(index)}>
+          <span class="disc" style={`--label: ${stripe.hex}`}></span>
+          <span class="sleeve" style={`background: ${stripe.hex}`}>
+            <img src={stripe.song.artwork.url} alt="" width={SLEEVE} height={SLEEVE} decoding="async" draggable="false" />
+            <span class="shade"></span>
           </span>
-        {/if}
-      </span>
-    {/each}
+        </div>
+      {/each}
+    </div>
   </div>
 
-  <section class="copy" aria-live="polite">
-    <h1 class="line">{line}</h1>
-    {#if proof}
-      <p class="proof tabular">{proof}</p>
-    {/if}
-  </section>
+  {#if active}
+    <div class="readout">
+      <p class="readout-rank tabular">年度单曲 #{pad(active.song.rank)}</p>
+      <p class="readout-title">《{active.song.name}》</p>
+      <p class="readout-meta">{active.song.artistName} · {active.song.albumName}</p>
+      <p class="hint" class:is-hidden={interacted} aria-hidden="true">
+        <svg viewBox="0 0 16 10" width="16" height="10">
+          <path d="M5 1L1 5l4 4M1 5h14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span>左右拨动翻找唱片</span>
+        <svg viewBox="0 0 16 10" width="16" height="10">
+          <path d="M11 1l4 4-4 4M15 5H1" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </p>
+    </div>
+  {/if}
+
+  <div class="rail-block">
+    <div
+      bind:this={rail}
+      class="rail"
+      role="presentation"
+      data-interactive
+      style={`background: ${railGradient}`}
+      onpointerdown={railDown}
+      onpointermove={railMove}
+      onpointerup={railUp}
+      onpointercancel={railUp}
+    >
+      <span class="thumb" style={`left: ${(thumbShare * 100).toFixed(3)}%; --thumb: ${active?.hex ?? 'transparent'}`}></span>
+    </div>
+    <p class="rail-scale tabular" aria-hidden="true">
+      <span>#1</span>
+      <span>拖动色带快速跳转</span>
+      <span>#{stripes.length}</span>
+    </p>
+  </div>
 </article>
 
 <style>
   .slide {
     display: flex;
     flex-direction: column;
-    gap: 22px;
-  }
-
-  .masthead {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    margin: 0;
-  }
-
-  .kicker {
-    font-family: var(--font-display);
-    font-style: italic;
-    font-size: 17px;
-    color: var(--text-secondary);
-  }
-
-  .year {
-    font-size: 12px;
-    letter-spacing: 0.24em;
-    color: var(--text-muted);
-  }
-
-  .ribbon {
-    display: flex;
-    height: 360px;
-    margin: 0 -24px;
-    overflow: hidden;
-    cursor: ew-resize;
-    touch-action: pan-y;
-    user-select: none;
-    -webkit-user-select: none;
-  }
-
-  .ribbon:focus-visible {
-    outline: 1px solid var(--accent);
-    outline-offset: 4px;
-  }
-
-  .stripe {
-    position: relative;
-    flex-basis: 0;
-    min-width: 0;
-    overflow: hidden;
-    transition: flex-grow 260ms var(--ease-tactile);
-  }
-
-  .ribbon.is-scrubbing .stripe {
-    transition-duration: 120ms;
-  }
-
-  .stripe.is-window {
-    box-shadow:
-      inset 1px 0 0 var(--bg),
-      inset -1px 0 0 var(--bg);
-  }
-
-  .stripe.is-window > img {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-
-  .notch {
-    position: absolute;
-    top: 0;
-    left: 50%;
-    width: 1px;
-    height: 18px;
-    background: var(--bg);
-  }
-
-  .lens {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 14px 10px;
-    min-width: 100px;
-  }
-
-  .lens img {
-    width: 76px;
-    height: 76px;
-    object-fit: cover;
-    margin-bottom: 8px;
-    box-shadow: 0 8px 18px -8px rgba(0, 0, 0, 0.5);
-  }
-
-  .lens-rank {
-    font-size: 11px;
-    color: var(--lens-muted);
-  }
-
-  .lens-title,
-  .lens-artist {
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-    max-width: 92px;
-  }
-
-  .lens-title {
-    font-family: var(--font-display);
-    font-size: 16px;
-    line-height: 1.2;
-  }
-
-  .lens-artist {
-    font-size: 11px;
-    color: var(--lens-muted);
+    gap: 16px;
   }
 
   .copy {
@@ -332,12 +405,20 @@
     gap: 8px;
   }
 
+  .kicker {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    color: var(--text-muted);
+  }
+
   .line {
     margin: 0;
     font-family: var(--font-display);
     font-weight: 400;
-    font-size: 30px;
-    line-height: 1.2;
+    font-size: 26px;
+    line-height: 1.25;
   }
 
   .proof {
@@ -346,9 +427,210 @@
     color: var(--text-secondary);
   }
 
+  .crate {
+    position: relative;
+    height: calc(var(--sleeve) + 40px);
+    margin: 0 -24px;
+    overflow: hidden;
+    perspective: 760px;
+    perspective-origin: 50% 40%;
+    cursor: grab;
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  .crate:active {
+    cursor: grabbing;
+  }
+
+  .crate:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  .bin {
+    position: absolute;
+    left: 10%;
+    right: 10%;
+    bottom: 6px;
+    height: 24px;
+    border-radius: 50%;
+    background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.42), transparent 70%);
+    filter: blur(6px);
+  }
+
+  .row {
+    position: absolute;
+    inset: 0;
+    transform-style: preserve-3d;
+  }
+
+  .record {
+    position: absolute;
+    top: 12px;
+    left: calc(50% - var(--sleeve) / 2);
+    width: var(--sleeve);
+    height: var(--sleeve);
+    transform-style: preserve-3d;
+    will-change: transform;
+    cursor: pointer;
+  }
+
+  .record.is-center {
+    cursor: inherit;
+  }
+
+  .sleeve {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: 2px;
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+      0 0 0 1px rgba(0, 0, 0, 0.35),
+      0 26px 34px -18px rgba(0, 0, 0, 0.75),
+      0 8px 14px -6px rgba(0, 0, 0, 0.4);
+  }
+
+  .sleeve img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+  }
+
+  .sleeve::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(135deg, rgba(255, 255, 255, 0.16), transparent 38%),
+      linear-gradient(90deg, rgba(0, 0, 0, 0.18), transparent 6%, transparent 94%, rgba(0, 0, 0, 0.18));
+    pointer-events: none;
+  }
+
+  .shade {
+    position: absolute;
+    inset: 0;
+    background: #000;
+    opacity: var(--shade);
+    pointer-events: none;
+  }
+
+  .disc {
+    position: absolute;
+    pointer-events: none;
+    top: 4%;
+    left: 4%;
+    width: 92%;
+    height: 92%;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle, var(--label) 0 15%, #111 15.5% 17%, transparent 17.5%),
+      repeating-radial-gradient(circle, #161616 0 1.5px, #0b0b0b 1.5px 3px);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+      0 10px 22px -10px rgba(0, 0, 0, 0.7);
+    transform: translateX(calc(var(--peek) * 30%)) rotate(calc(var(--peek) * 40deg));
+  }
+
+  .readout {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    margin-top: -8px;
+    min-width: 0;
+    text-align: center;
+  }
+
+  .readout p {
+    margin: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .readout-rank {
+    font-family: var(--font-ui);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    color: var(--accent);
+  }
+
+  .readout-title {
+    font-family: var(--font-display);
+    font-size: 20px;
+    line-height: 1.25;
+    color: var(--text-primary);
+  }
+
+  .readout-meta {
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .readout .hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+    font-family: var(--font-ui);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    color: var(--text-muted);
+    transition: opacity 260ms ease;
+  }
+
+  .readout .hint.is-hidden {
+    opacity: 0;
+  }
+
+  .rail-block {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .rail {
+    position: relative;
+    height: 22px;
+    border-radius: 3px;
+    cursor: ew-resize;
+    touch-action: none;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+
+  .thumb {
+    position: absolute;
+    top: -5px;
+    bottom: -5px;
+    width: 10px;
+    margin-left: -5px;
+    border-radius: 3px;
+    background: var(--thumb);
+    box-shadow:
+      0 0 0 2px var(--text-primary),
+      0 0 14px 2px color-mix(in srgb, var(--text-primary) 45%, transparent);
+    pointer-events: none;
+  }
+
+  .rail-scale {
+    display: flex;
+    justify-content: space-between;
+    margin: 0;
+    font-family: var(--font-ui);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
+  }
+
   @media (prefers-reduced-motion: reduce) {
-    .stripe,
-    .ribbon.is-scrubbing .stripe {
+    .readout .hint {
       transition: none;
     }
   }
