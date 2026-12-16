@@ -303,6 +303,19 @@ export interface FactsSheetSection {
   footnote?: string;
 }
 
+export interface PortraitEffectiveYear {
+  year: number;
+  source: 'composition' | 'recording-title' | 'release';
+  workLabel?: string;
+}
+
+export interface PortraitComposerAlbum {
+  albumName: string;
+  artistName: string;
+  artworkUrl: string;
+  bgColor: string;
+}
+
 export interface Portrait {
   tracks: RankedSong[];
   isClassical: boolean;
@@ -318,6 +331,12 @@ export interface Portrait {
     signedDelta: number | null;
     uniqueDarkest: PortraitRank | null;
     uniqueLightest: PortraitRank | null;
+    darkCount: number;
+    lightCount: number;
+    warmCount: number;
+    coolCount: number;
+    mutedCount: number;
+    paletteMood: 'dark' | 'light' | 'muted' | 'warm' | 'cool' | 'balanced';
   };
   lead: {
     shortest: boolean;
@@ -330,6 +349,7 @@ export interface Portrait {
     totalSeconds: number | null;
     shortest: PortraitRank | null;
     longest: PortraitRank | null;
+    shortestFitsInLongest: number;
     hourCrossIndex: number | null;
     hourCrossRank: PortraitRank | null;
   };
@@ -347,17 +367,24 @@ export interface Portrait {
     recordingAge: number | null;
     peers: PortraitRank[];
     bMinusBirth: number | null;
+    basis: 'composition' | 'release';
+    compositionMatchedCount: number;
+    effectiveYears: Record<number, PortraitEffectiveYear>;
   };
   split: {
     current: PortraitRank[];
     earlier: PortraitRank[];
     boundary: PortraitPair | null;
     stance: PortraitStance | null;
+    newestRank: PortraitRank | null;
+    oldestRank: PortraitRank | null;
+    yearSpan: number | null;
   };
   credits: Array<{
     name: string;
     ranks: PortraitRank[];
     artists: Array<{ name: string; ranks: PortraitRank[] }>;
+    albums: PortraitComposerAlbum[];
   }>;
   territories: {
     groups: Array<{ name: string; ranks: PortraitRank[] }>;

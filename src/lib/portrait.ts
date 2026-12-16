@@ -57,6 +57,7 @@ function lightProfile(tracks: RankedSong[]): Portrait['light'] {
   return {
     validRanks: colors.map(color => color.rank), cut, signedDelta: delta === null ? null : delta / 510,
     uniqueDarkest: uniqueRank(Math.min(...values)), uniqueLightest: uniqueRank(Math.max(...values)),
+    darkCount: 0, lightCount: 0, warmCount: 0, coolCount: 0, mutedCount: 0, paletteMood: 'balanced',
   };
 }
 
@@ -76,7 +77,7 @@ function mixProfile(tracks: RankedSong[]): Portrait['mix'] {
   const songs = tracks.slice(0, 10);
   const ranks = songs.map(rankOf);
   if (!songs.length || !songs.every(validDuration)) {
-    return { ranks, endMs: null, totalSeconds: null, shortest: null, longest: null, hourCrossIndex: null, hourCrossRank: null };
+    return { ranks, endMs: null, totalSeconds: null, shortest: null, longest: null, shortestFitsInLongest: 0, hourCrossIndex: null, hourCrossRank: null };
   }
   let total = 0;
   const endMs = songs.map(song => total += song.durationInMillis);
@@ -85,6 +86,7 @@ function mixProfile(tracks: RankedSong[]): Portrait['mix'] {
   const longest = songs.reduce((a, b) => b.durationInMillis > a.durationInMillis ? b : a);
   return {
     ranks, endMs, totalSeconds: Math.round(total / 1000), shortest: shortest.rank, longest: longest.rank,
+    shortestFitsInLongest: Math.floor(longest.durationInMillis / Math.max(1, shortest.durationInMillis)),
     hourCrossIndex: cross < 0 ? null : cross + 1, hourCrossRank: ranks[cross] ?? null,
   };
 }
@@ -147,6 +149,7 @@ function timeline(tracks: RankedSong[], year: number): Pick<Portrait, 'age' | 's
     age: {
       dated: dated.map(rankOf), meanYear, birthYear, recordingAge, listeningAge, bMinusBirth,
       peers: candidates.filter(song => song.releaseYear === birthYear).map(rankOf),
+      basis: 'release', compositionMatchedCount: 0, effectiveYears: {},
     },
     sides: {
       a: a?.rank ?? 1, b: b?.rank ?? null,
@@ -156,6 +159,7 @@ function timeline(tracks: RankedSong[], year: number): Pick<Portrait, 'age' | 's
     split: {
       current, earlier, boundary,
       stance: !dated.length ? null : ratio <= 0.15 ? 'archival' : ratio >= 0.35 ? 'fresh' : 'balanced',
+      newestRank: null, oldestRank: null, yearSpan: null,
     },
   };
 }
@@ -189,7 +193,7 @@ function composerCredits(tracks: RankedSong[]): Portrait['credits'] {
     }
   }
   return [...entries.values()].map(({ name, ranks, artists }) => ({
-    name, ranks, artists: [...artists.values()].sort(byCount),
+    name, ranks, artists: [...artists.values()].sort(byCount), albums: [],
   })).sort((a, b) => b.ranks.length - a.ranks.length || b.artists.length - a.artists.length
     || a.ranks[0] - b.ranks[0] || canonical(a.name).localeCompare(canonical(b.name), 'en'));
 }
