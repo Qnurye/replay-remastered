@@ -548,6 +548,7 @@
   <div class="controls" role="group" aria-label="封面切换与试听" data-interactive onpointerdown={stop}>
     {#if sideB}
       <div class="switch" role="group" aria-label="切换前面的封面" use:liquidGlass={{ variant: 'control' }}>
+        <span class="seg-thumb" aria-hidden="true" style={`transform: translate3d(${frontFace === 'b' ? '100%' : '0%'}, 0, 0)`}></span>
         <button type="button" class="pill" aria-pressed={activeFace === 'a'} onclick={() => show('a')}>
           年度 #{sideA.rank}
         </button>
@@ -562,7 +563,7 @@
         class="pill-listen"
         aria-pressed={frontPlaying}
         onclick={() => listen(front)}
-        use:liquidGlass={{ variant: 'control' }}
+        use:liquidGlass={{ variant: 'pill' }}
       >
         <span class="pill">{frontPlaying ? '暂停' : '试听'}</span>
       </button>
@@ -952,11 +953,46 @@
     font-family: var(--font-ui);
   }
 
-  .switch,
+  .switch {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    padding: 3px;
+    border-radius: 999px;
+    background: transparent;
+  }
+
+  .switch > .seg-thumb {
+    grid-row: 1;
+    grid-column: 1;
+    align-self: stretch;
+    border-radius: 999px;
+    background: var(--text-primary);
+    box-shadow:
+      0 3px 10px -3px rgba(0, 0, 0, 0.4),
+      inset 0 1px 0 rgba(255, 255, 255, 0.38),
+      inset 0 0 0 0.5px rgba(255, 255, 255, 0.24);
+    pointer-events: none;
+    will-change: transform;
+    transition: transform 340ms cubic-bezier(0.32, 1.15, 0.48, 1);
+  }
+
+  .switch > .pill {
+    grid-row: 1;
+    justify-content: center;
+  }
+
+  .switch > .pill:first-of-type {
+    grid-column: 1;
+  }
+
+  .switch > .pill:last-of-type {
+    grid-column: 2;
+  }
+
   .pill-listen {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
     padding: 3px;
     border: 0;
     border-radius: 999px;
@@ -987,16 +1023,25 @@
     color: var(--text-primary);
     cursor: pointer;
     transition:
-      background 200ms ease,
-      color 200ms ease,
-      box-shadow 200ms ease;
+      background-color 200ms ease,
+      color 200ms ease;
   }
 
-  .pill[aria-pressed='true'],
+  .switch > .pill {
+    transition: color 260ms ease;
+  }
+
+  .switch > .pill:active {
+    opacity: 0.72;
+  }
+
+  .switch > .pill[aria-pressed='true'],
   .pill-listen[aria-pressed='true'] .pill {
-    background: var(--text-primary);
     color: var(--bg);
-    box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.35);
+  }
+
+  .pill-listen[aria-pressed='true'] .pill {
+    background-color: var(--text-primary);
   }
 
   .pill:focus-visible {
@@ -1062,12 +1107,12 @@
   .year-cell {
     flex-basis: 0;
     min-width: 2px;
-    height: 16px;
+    height: 22px;
     border-radius: 4px;
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
-    transition:
-      height 180ms var(--ease-tactile),
-      box-shadow 180ms var(--ease-tactile);
+    transform: scaleY(0.7273);
+    transform-origin: 50% 100%;
+    transition: transform 180ms var(--ease-tactile);
   }
 
   .is-dark-page .year-cell {
@@ -1075,11 +1120,11 @@
   }
 
   .year-cell.is-home {
-    height: 18px;
+    transform: scaleY(0.8182);
   }
 
   .year-cell.is-active {
-    height: 22px;
+    transform: scaleY(1);
     box-shadow:
       inset 0 0 0 1px rgba(0, 0, 0, 0.18),
       0 0 0 1.5px var(--text-primary),
@@ -1132,6 +1177,8 @@
     .face,
     .dim,
     .pill,
+    .switch > .pill,
+    .switch > .seg-thumb,
     .pill-listen,
     .year-cell,
     .digit-window,

@@ -156,6 +156,7 @@
     {/key}
 
     <div class="switch" role="group" aria-label="切换视角" data-interactive use:liquidGlass={{ variant: 'control' }}>
+      <span class="seg-thumb" aria-hidden="true" style={`transform: translate3d(${view === 'credit' ? '100%' : '0%'}, 0, 0)`}></span>
       <button type="button" aria-pressed={view === 'performers'} onclick={() => show('performers')}>按演奏/演唱者看</button>
       <button type="button" aria-pressed={view === 'credit'} onclick={() => show('credit')}>按作曲人看</button>
     </div>
@@ -402,9 +403,10 @@
   }
 
   .switch {
-    display: inline-flex;
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
     align-self: center;
-    gap: 2px;
     padding: 3px;
     border: 0;
     border-radius: 999px;
@@ -412,7 +414,31 @@
     font-family: var(--font-ui);
   }
 
+  .switch > .seg-thumb {
+    grid-row: 1;
+    grid-column: 1;
+    align-self: stretch;
+    border-radius: 999px;
+    background: var(--text-primary);
+    box-shadow:
+      0 3px 10px -3px rgba(0, 0, 0, 0.4),
+      inset 0 1px 0 rgba(255, 255, 255, 0.38),
+      inset 0 0 0 0.5px rgba(255, 255, 255, 0.24);
+    pointer-events: none;
+    will-change: transform;
+    transition: transform 340ms cubic-bezier(0.32, 1.15, 0.48, 1);
+  }
+
+  .switch > button:first-of-type {
+    grid-column: 1;
+  }
+
+  .switch > button:last-of-type {
+    grid-column: 2;
+  }
+
   .switch button {
+    grid-row: 1;
     min-height: 32px;
     padding: 5px 14px;
     border: 0;
@@ -422,17 +448,19 @@
     font-weight: 500;
     letter-spacing: 0.04em;
     color: var(--text-primary);
+    white-space: nowrap;
     cursor: pointer;
     transition:
-      background 200ms ease,
-      color 200ms ease,
-      box-shadow 200ms ease;
+      color 260ms ease,
+      opacity 160ms ease;
+  }
+
+  .switch button:active {
+    opacity: 0.72;
   }
 
   .switch button[aria-pressed='true'] {
-    background: var(--text-primary);
     color: var(--bg);
-    box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.35);
   }
 
   .switch button:focus-visible {
@@ -589,6 +617,11 @@
     .liner.is-credit .credit-name,
     .sleeve {
       animation: none;
+      transition: none;
+    }
+
+    .switch > .seg-thumb,
+    .switch button {
       transition: none;
     }
   }

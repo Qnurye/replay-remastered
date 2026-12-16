@@ -288,7 +288,7 @@
         <span class="sheen" aria-hidden="true"></span>
         <span class="seam-rail" aria-hidden="true">
           <span class="seam">
-            <span class="handle" use:liquidGlass={{ variant: 'pill', radius: 999, blur: 6, tint: 24, strength: 16 }}>
+            <span class="handle" use:liquidGlass={{ variant: 'pill', optical: true, radius: 999, blur: 6, tint: 24, strength: 16 }}>
               <svg viewBox="0 0 24 24" width="18" height="18">
                 <path d="M9.5 7.5L5 12l4.5 4.5M14.5 7.5L19 12l-4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
@@ -468,7 +468,6 @@
     border-radius: 50%;
     pointer-events: none;
     opacity: 0;
-    filter: blur(26px);
     transition:
       opacity 650ms var(--ease-color),
       background 650ms var(--ease-color);
@@ -619,9 +618,9 @@
     margin-top: 6px;
     overflow: hidden;
     pointer-events: none;
-    opacity: 0.4;
-    -webkit-mask-image: linear-gradient(to bottom, #000, transparent);
-    mask-image: linear-gradient(to bottom, #000, transparent);
+    opacity: 0.45;
+    -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.28), transparent 72%);
+    mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.28), transparent 72%);
   }
 
   .mirror-inner {
@@ -664,7 +663,6 @@
     transition:
       border-color 240ms ease,
       background-color 240ms ease,
-      box-shadow 650ms var(--ease-color),
       transform 240ms var(--ease-tactile);
   }
 

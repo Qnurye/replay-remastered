@@ -165,33 +165,31 @@
     }
 
     launched = { ...launched, [song.id]: true };
-    const card = flightCard(song, source);
-    const lift = to.top - Math.min(28, Math.max(10, Math.abs(from.top - to.top) * 0.08));
-    const box = (rect: DOMRect, top = rect.top) => ({
-      left: `${rect.left.toFixed(1)}px`,
-      top: `${top.toFixed(1)}px`,
-      width: `${rect.width.toFixed(1)}px`,
-      height: `${rect.height.toFixed(1)}px`,
-    });
+    const card = flightCard(song, source, to);
+    const shadow = card.querySelector<HTMLElement>('.s03-flight-shadow');
+    const dx = from.left - to.left;
+    const dy = from.top - to.top;
+    const sx = from.width / to.width;
+    const sy = from.height / to.height;
+    const lift = -Math.min(28, Math.max(10, Math.abs(dy) * 0.08));
+    const pose = (x: number, y: number, scaleX: number, scaleY: number) =>
+      `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${scaleX.toFixed(4)}, ${scaleY.toFixed(4)})`;
 
     const flight = card.animate(
       [
-        { ...box(from), transform: 'scale(1)', boxShadow: '0 0 0 rgba(0, 0, 0, 0)', easing: 'cubic-bezier(0.3, 0, 0.2, 1)' },
-        {
-          ...box(from, from.top - 8),
-          transform: 'scale(1.05)',
-          boxShadow: '0 22px 40px -14px rgba(0, 0, 0, 0.7)',
-          offset: 0.14,
-          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-        },
-        {
-          ...box(to, lift),
-          transform: 'scale(1.03)',
-          boxShadow: '0 26px 44px -16px rgba(0, 0, 0, 0.7)',
-          offset: 0.8,
-          easing: 'cubic-bezier(0.55, 0, 0.9, 0.4)',
-        },
-        { ...box(to), transform: 'scale(1)', boxShadow: '0 4px 10px -6px rgba(0, 0, 0, 0.5)' },
+        { transform: pose(dx, dy, sx, sy), easing: 'cubic-bezier(0.3, 0, 0.2, 1)' },
+        { transform: pose(dx, dy - 8, sx * 1.05, sy * 1.05), offset: 0.14, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+        { transform: pose(0, lift, 1.03, 1.03), offset: 0.8, easing: 'cubic-bezier(0.55, 0, 0.9, 0.4)' },
+        { transform: pose(0, 0, 1, 1) },
+      ],
+      { duration: FLIGHT_MS, fill: 'forwards' },
+    );
+    shadow?.animate(
+      [
+        { opacity: 0 },
+        { opacity: 1, offset: 0.14 },
+        { opacity: 1, offset: 0.8 },
+        { opacity: 0.2 },
       ],
       { duration: FLIGHT_MS, fill: 'forwards' },
     );
@@ -206,11 +204,21 @@
     };
   }
 
-  function flightCard(song: RankedSong, source: HTMLElement) {
+  function flightCard(song: RankedSong, source: HTMLElement, rect: DOMRect) {
     const styles = getComputedStyle(source);
     const card = document.createElement('div');
     card.className = 's03-flight';
     card.setAttribute('aria-hidden', 'true');
+    card.style.left = `${rect.left.toFixed(1)}px`;
+    card.style.top = `${rect.top.toFixed(1)}px`;
+    card.style.width = `${rect.width.toFixed(1)}px`;
+    card.style.height = `${rect.height.toFixed(1)}px`;
+    card.style.transformOrigin = 'top left';
+    const shadow = document.createElement('span');
+    shadow.className = 's03-flight-shadow';
+    const face = document.createElement('div');
+    face.className = 's03-flight-face';
+    card.append(shadow, face);
     card.style.setProperty('--flight-fg', styles.getPropertyValue('--text-primary').trim() || styles.color);
     card.style.setProperty('--flight-muted', styles.getPropertyValue('--text-muted').trim() || styles.color);
     card.style.setProperty('--flight-bg', styles.getPropertyValue('--bg-elevated').trim() || '#1a1a1a');
@@ -222,12 +230,12 @@
       art.className = 's03-flight-art';
       art.src = song.artwork.url;
       art.alt = '';
-      card.append(art);
+      face.append(art);
     } else {
       const art = document.createElement('span');
       art.className = 's03-flight-art is-disc';
       art.textContent = monogram(song);
-      card.append(art);
+      face.append(art);
     }
 
     const rank = document.createElement('span');
@@ -239,7 +247,7 @@
     const time = document.createElement('span');
     time.className = 's03-flight-time';
     time.textContent = seconds(song);
-    card.append(rank, name, time);
+    face.append(rank, name, time);
 
     document.body.append(card);
     clones.add(card);
@@ -871,16 +879,17 @@
   .segment {
     flex-basis: 0;
     min-width: 2px;
-    height: 20px;
+    height: 34px;
     opacity: 0.72;
+    transform: scaleY(0.5882);
     transition:
-      height 160ms var(--ease-tactile),
+      transform 160ms var(--ease-tactile),
       opacity 160ms ease;
   }
 
   .segment.is-active {
-    height: 34px;
     opacity: 1;
+    transform: scaleY(1);
   }
 
   .tracks-head {
@@ -913,9 +922,9 @@
     grid-template-columns: 1fr 28px;
     align-items: center;
     border-bottom: 1px solid var(--border);
-    transition:
-      background-color 240ms ease,
-      box-shadow 240ms ease;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 34px;
+    transition: background-color 240ms ease;
   }
 
   .tracks li.is-launched {
@@ -992,6 +1001,26 @@
   :global(.s03-flight) {
     position: fixed;
     z-index: 9999;
+    box-sizing: border-box;
+    color: var(--flight-fg);
+    font-size: 12px;
+    pointer-events: none;
+    will-change: transform, opacity;
+    backface-visibility: hidden;
+  }
+
+  :global(.s03-flight-shadow) {
+    position: absolute;
+    inset: 0;
+    border-radius: 5px;
+    box-shadow: 0 24px 42px -15px rgba(0, 0, 0, 0.7);
+    opacity: 0;
+    will-change: opacity;
+  }
+
+  :global(.s03-flight-face) {
+    position: absolute;
+    inset: 0;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -1001,10 +1030,6 @@
     border-radius: 5px;
     background: var(--flight-bg);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--flight-fg) 22%, transparent);
-    color: var(--flight-fg);
-    font-size: 12px;
-    pointer-events: none;
-    will-change: left, top, width, height, transform;
   }
 
   :global(.s03-flight-art) {

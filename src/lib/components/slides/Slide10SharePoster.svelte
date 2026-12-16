@@ -67,6 +67,7 @@
 <section class="poster" aria-label="年度分享海报">
   {#if sides.canFlip}
     <div class="editions" role="group" aria-label="正面封面" data-interactive use:liquidGlass={{ variant: 'control' }}>
+      <span class="seg-thumb" aria-hidden="true" style={`transform: translate3d(${variant === 'b-front' ? '100%' : '0%'}, 0, 0)`}></span>
       {#each editions as edition}
         <button
           type="button"
@@ -130,7 +131,7 @@
     color: var(--text-primary);
   }
 
-  .editions, .navigation, .actions {
+  .navigation, .actions {
     display: flex;
     justify-content: center;
   }
@@ -156,13 +157,31 @@
   }
 
   .editions {
-    gap: 2px;
-    padding: 4px;
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    padding: 3px;
     border-radius: 999px;
     background: transparent;
   }
 
+  .editions > .seg-thumb {
+    grid-row: 1;
+    grid-column: 1;
+    align-self: stretch;
+    border-radius: 999px;
+    background: var(--text-primary);
+    box-shadow:
+      0 3px 10px -3px rgba(0, 0, 0, 0.4),
+      inset 0 1px 0 rgba(255, 255, 255, 0.38),
+      inset 0 0 0 0.5px rgba(255, 255, 255, 0.24);
+    pointer-events: none;
+    will-change: transform;
+    transition: transform 340ms cubic-bezier(0.32, 1.15, 0.48, 1);
+  }
+
   .editions button {
+    grid-row: 1;
     min-width: 96px;
     min-height: 38px;
     border-radius: 999px;
@@ -170,15 +189,31 @@
     letter-spacing: 0.08em;
     color: var(--text-primary);
     transition:
-      background 200ms ease,
-      color 200ms ease,
-      box-shadow 200ms ease;
+      color 260ms ease,
+      opacity 160ms ease;
+  }
+
+  .editions button:first-of-type {
+    grid-column: 1;
+  }
+
+  .editions button:last-of-type {
+    grid-column: 2;
+  }
+
+  .editions button:active {
+    opacity: 0.72;
   }
 
   .editions [aria-pressed='true'] {
     color: var(--bg);
-    background: var(--text-primary);
-    box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.35);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .editions > .seg-thumb,
+    .editions button {
+      transition: none;
+    }
   }
 
   .editions button:focus-visible {
@@ -249,6 +284,11 @@
   .actions .share {
     border: 0;
     background: transparent;
+    transition: transform 200ms var(--ease-tactile);
+  }
+
+  .actions .share:active {
+    transform: scale(0.96);
   }
 
   p {
