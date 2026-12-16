@@ -35,8 +35,8 @@
           <span class="axis-chosen">{axis.chosenLabel}</span>
         </div>
         <div class="poles">
-          <span class:is-chosen={axis.chosenLabel === axis.leftLabel}>{axis.leftLabel}</span>
           <span class:is-chosen={axis.chosenLabel === axis.rightLabel}>{axis.rightLabel}</span>
+          <span class:is-chosen={axis.chosenLabel === axis.leftLabel}>{axis.leftLabel}</span>
         </div>
         <div class="scale">
           <span class="threshold" style={`left: ${position(axis.threshold)}`}></span>
