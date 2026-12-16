@@ -327,16 +327,21 @@
         {@render art(active, 112, 'is-hero')}
       </span>
     {/if}
-    <div class="total">
-      <p class="micro">前十连播总时长</p>
-      <p class="duration tabular">{clock(totalSeconds)}</p>
-      {#if packing}
+    {#if packing}
+      <div class="total" aria-label={`最长单曲 ${seconds(packing.longest)}，等于最短单曲循环 ${packing.fits} 遍`}>
+        <p class="micro">最长单曲</p>
+        <p class="duration tabular">{seconds(packing.longest)}</p>
         <p class="multiplier">
           <span class="times tabular">×{packing.fits}</span>
-          <span class="times-note">循环 {packing.fits} 遍</span>
+          <span class="times-note">遍最短单曲</span>
         </p>
-      {/if}
-    </div>
+      </div>
+    {:else}
+      <div class="total">
+        <p class="micro tabular">前 {songs.length} 连播总时长</p>
+        <p class="duration tabular">{clock(totalSeconds)}</p>
+      </div>
+    {/if}
   </div>
 
   {#if packing}
@@ -379,8 +384,6 @@
               </span>
             </span>
           </button>
-        {:else}
-          <span class="empty">等待挑出最长与最短</span>
         {/if}
       </div>
 
@@ -421,6 +424,13 @@
         <span class="segment" class:is-active={index === activeIndex} style={`flex-grow: ${song.durationInMillis}; background: ${tone(song)}`}></span>
       {/each}
     </div>
+  {/if}
+
+  {#if packing}
+    <p class="tracks-head">
+      <span>前 {songs.length} 连播总时长</span>
+      <span class="tracks-total tabular">{clock(totalSeconds)}</span>
+    </p>
   {/if}
 
   <ol class="tracks">
@@ -520,22 +530,26 @@
 
   .duration {
     margin: 0;
-    font-size: 36px;
-    line-height: 1;
+    font-family: var(--font-display);
+    font-size: clamp(40px, 11.5vw, 54px);
+    line-height: 0.95;
     letter-spacing: -0.02em;
     color: var(--text-primary);
   }
 
   .multiplier {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 8px;
-    margin: 2px 0 0;
+    column-gap: 8px;
+    margin: 4px 0 0;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
   }
 
   .times {
     font-family: var(--font-display);
-    font-size: clamp(42px, 12vw, 56px);
+    font-size: clamp(40px, 11.5vw, 54px);
     line-height: 0.95;
     letter-spacing: -0.02em;
     color: var(--text-primary);
@@ -622,17 +636,6 @@
     100% {
       transform: none;
     }
-  }
-
-  .empty {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    font-family: var(--font-ui);
-    font-size: 11px;
-    letter-spacing: 0.14em;
-    color: var(--text-muted);
   }
 
   .slot-face {
@@ -860,6 +863,24 @@
   .segment.is-active {
     height: 34px;
     opacity: 1;
+  }
+
+  .tracks-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 4px 0 -10px;
+    font-family: var(--font-ui);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    color: var(--text-muted);
+  }
+
+  .tracks-total {
+    font-size: 12px;
+    letter-spacing: 0.04em;
+    color: var(--text-secondary);
   }
 
   .tracks {
