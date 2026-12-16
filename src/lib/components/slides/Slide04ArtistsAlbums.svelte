@@ -10,8 +10,6 @@
 
   let { report }: Props = $props();
 
-  const SPINE_SPAN = 44;
-
   let expanded = $state<'artists' | 'albums' | null>(null);
 
   const canonical = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -52,76 +50,86 @@
 
   const spines = $derived(overlap.counts.find((entry) => entry.albumRank === heroAlbum?.rank)?.songs ?? []);
   const outlier = $derived(overlap.misses.length === 1 && overlap.hits.length > 1 ? overlap.misses[0] : null);
-  const spineWidth = $derived(spines.length ? Math.max(2, Math.min(6, SPINE_SPAN / spines.length)) : 0);
-
   const eligibleCount = $derived(report.portrait.overlap.eligible.length || Math.min(50, tracks.length));
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
-  const nearlyAll = $derived(!!outlier && spines.length === eligibleCount - 1);
+  const fanStep = $derived(spines.length > 1 ? 1 / (spines.length - 1) : 0);
 
   const toggle = (panel: 'artists' | 'albums') => (expanded = expanded === panel ? null : panel);
 </script>
 
 {#snippet arrow()}
-  <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
-    <path d="M3.5 2.5h6v6M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.1" />
+  <svg class="arrow" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+    <path d="M3.5 2.5h6v6M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
   </svg>
 {/snippet}
 
 <article class="slide">
   <section class="copy">
-    <p class="kicker tabular">前 {eligibleCount} 单曲 · 同一张专辑</p>
+    <p class="kicker">年度最常听的专辑</p>
     {#if heroAlbum}
-      <h1 class="ratio tabular" aria-label={`前 ${eligibleCount} 首单曲里有 ${spines.length} 首来自同一张专辑`}>
-        {#if nearlyAll}
-          <span class="ratio-big">{spines.length} / {eligibleCount}</span>
-          <span class="ratio-note">仅 1 首例外</span>
-        {:else}
-          <span class="ratio-big">{spines.length}</span>
-          <span class="ratio-note">/ {eligibleCount} 首</span>
-        {/if}
+      <h1 class="stat tabular" aria-label={`前 ${eligibleCount} 首热门单曲里，有 ${spines.length} 首来自这张专辑`}>
+        <span class="stat-big">{spines.length}</span>
+        <span class="stat-unit">首</span>
       </h1>
+      <p class="lede tabular">前 {eligibleCount} 首热门单曲里，有 {spines.length} 首来自这张专辑</p>
+      {#if outlier}
+        <p class="lede is-quiet tabular">前 {eligibleCount} 首热门单曲几乎全在前十专辑里，仅 1 首例外</p>
+      {/if}
     {:else}
-      <h1 class="ratio">
-        <span class="ratio-big">0</span>
-        <span class="ratio-note">没有专辑榜数据</span>
+      <h1 class="stat tabular">
+        <span class="stat-big">0</span>
+        <span class="stat-unit">首</span>
       </h1>
+      <p class="lede">没有专辑榜数据</p>
     {/if}
   </section>
 
   {#if heroAlbum}
     <figure class="stage">
-      <div class="shelf">
-        <img
-          class="sleeve"
-          src={heroAlbum.artwork.url}
-          alt={`${heroAlbum.name} 封面`}
-          width="264"
-          height="264"
-          decoding="async"
-          use:heroCover={{
-            key: heroAlbum.artwork.url,
-            artworkUrl: heroAlbum.artwork.url,
-            rank: spines[0]?.rank ?? 1,
-            total: ribbonTotal,
-            hex: heroAlbum.artwork.bgColor,
-          }}
-        />
+      <div class="shelf" class:has-fan={spines.length > 0} class:has-loose={!!outlier}>
         {#if spines.length}
-          <span class="spines" aria-hidden="true">
-            {#each spines as song (song.id)}
-              <span class="spine" style={`width: ${spineWidth}px; background: ${normalizeHex(song.artwork.bgColor)}`}></span>
+          <span class="fan" aria-hidden="true">
+            {#each spines as song, index (song.id)}
+              <span
+                class="spine"
+                style={`--at: ${(index * fanStep).toFixed(4)}; --layer: ${spines.length - index}; --tone: ${normalizeHex(song.artwork.bgColor)}`}
+              ></span>
             {/each}
+            <span class="count-chip tabular">{spines.length}</span>
           </span>
         {/if}
+        <span class="jacket">
+          <img
+            class="sleeve"
+            src={heroAlbum.artwork.url}
+            alt={`${heroAlbum.name} 封面`}
+            width="288"
+            height="288"
+            decoding="async"
+            use:heroCover={{
+              key: heroAlbum.artwork.url,
+              artworkUrl: heroAlbum.artwork.url,
+              rank: spines[0]?.rank ?? 1,
+              total: ribbonTotal,
+              hex: heroAlbum.artwork.bgColor,
+            }}
+          />
+        </span>
         {#if outlier}
           <span class="loose" aria-hidden="true">
-            <span class="spine is-loose" style={`background: ${normalizeHex(outlier.artwork.bgColor)}`}></span>
-            <span class="loose-rank tabular">{outlier.rank}</span>
+            <span class="spine is-loose" style={`--tone: ${normalizeHex(outlier.artwork.bgColor)}`}></span>
+            <span class="loose-rank tabular">#{outlier.rank}</span>
           </span>
         {/if}
       </div>
       <figcaption class="caption">
-        <span class="caption-title">《{heroAlbum.name}》 · {heroAlbum.artistName}</span>
+        <span class="caption-title">《{heroAlbum.name}》</span>
+        <span class="caption-meta">
+          <span class="caption-artist">{heroAlbum.artistName}</span>
+          {#if heroAlbum.recordLabel}
+            <span class="label-pill">{heroAlbum.recordLabel}</span>
+          {/if}
+        </span>
       </figcaption>
     </figure>
   {/if}
@@ -138,10 +146,10 @@
           <ol class="list">
             {#each artists.slice(0, 5) as artist (artist.id)}
               <li>
-                <a href={artist.appleMusicUrl} target="_blank" rel="noopener noreferrer">
+                <a href={artist.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`在 Apple Music 打开 ${artist.name}`}>
+                  {@render arrow()}
                   <span class="rank tabular">{artist.rank}</span>
                   <span class="item-name">{artist.name}</span>
-                  {@render arrow()}
                 </a>
               </li>
             {/each}
@@ -160,11 +168,11 @@
           <ol class="list">
             {#each albums.slice(0, 5) as album (album.id)}
               <li>
-                <a href={album.appleMusicUrl} target="_blank" rel="noopener noreferrer">
+                <a href={album.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`在 Apple Music 打开 ${album.name}`}>
+                  {@render arrow()}
                   <span class="rank tabular">{album.rank}</span>
                   <span class="item-name">{album.name}</span>
                   <span class="item-meta">{album.artistName}</span>
-                  {@render arrow()}
                 </a>
               </li>
             {/each}
@@ -179,7 +187,7 @@
   .slide {
     display: flex;
     flex-direction: column;
-    gap: 24px;
+    gap: 22px;
   }
 
   .copy {
@@ -189,28 +197,46 @@
     min-width: 0;
   }
 
-  .ratio {
+  .kicker {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    letter-spacing: 0.14em;
+    color: var(--text-muted);
+  }
+
+  .stat {
     display: flex;
-    flex-wrap: wrap;
     align-items: baseline;
-    column-gap: 10px;
+    gap: 8px;
     margin: 0;
     font-weight: 400;
   }
 
-  .ratio-big {
+  .stat-big {
     font-family: var(--font-display);
-    font-size: clamp(42px, 12vw, 56px);
-    line-height: 1;
-    letter-spacing: -0.02em;
-    white-space: nowrap;
+    font-size: clamp(72px, 22vw, 104px);
+    line-height: 0.9;
+    letter-spacing: -0.03em;
     color: var(--text-primary);
   }
 
-  .ratio-note {
-    font-family: var(--font-ui);
-    font-size: 13px;
-    letter-spacing: 0.08em;
+  .stat-unit {
+    font-family: var(--font-display);
+    font-size: clamp(26px, 7vw, 32px);
+    color: var(--text-secondary);
+  }
+
+  .lede {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.5;
+    text-wrap: balance;
+    color: var(--text-primary);
+  }
+
+  .lede.is-quiet {
+    font-size: 12px;
     color: var(--text-muted);
   }
 
@@ -218,66 +244,135 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 12px;
+    gap: 14px;
     margin: 0;
   }
 
   .shelf {
+    --peek: 0px;
+    --loose: 0px;
+    --cover: min(288px, 72vw, calc(100vw - 48px - var(--peek) - var(--loose)));
+    position: relative;
     display: flex;
     align-items: center;
-    height: 264px;
+    width: calc(var(--cover) + var(--peek) + var(--loose));
+    height: var(--cover);
+  }
+
+  .shelf.has-fan {
+    --peek: min(56px, 14vw);
+  }
+
+  .shelf.has-loose {
+    --loose: 20px;
+  }
+
+  .jacket {
+    position: relative;
+    z-index: 2;
+    flex: none;
+    width: var(--cover);
+    height: var(--cover);
+    border-radius: 2px;
+    box-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.4),
+      2px 0 0 rgba(255, 255, 255, 0.05),
+      10px 0 18px -8px rgba(0, 0, 0, 0.65),
+      0 36px 60px -26px rgba(0, 0, 0, 0.75),
+      0 14px 22px -12px rgba(0, 0, 0, 0.45);
+  }
+
+  .jacket::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background:
+      linear-gradient(135deg, rgba(255, 255, 255, 0.18), transparent 32%),
+      linear-gradient(90deg, rgba(0, 0, 0, 0.22), transparent 4%, transparent 96%, rgba(0, 0, 0, 0.18));
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.28),
+      inset 1px 0 0 rgba(255, 255, 255, 0.16),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+    pointer-events: none;
   }
 
   .sleeve {
-    position: relative;
-    z-index: 1;
     display: block;
-    width: 264px;
-    height: 264px;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
     object-fit: cover;
-    box-shadow:
-      6px 0 14px -6px rgba(0, 0, 0, 0.55),
-      0 28px 56px -28px rgba(0, 0, 0, 0.6);
   }
 
-  .spines {
-    display: flex;
-    height: 94%;
+  .fan {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--cover) - 14px);
+    width: calc(var(--peek) + 14px);
+    z-index: 1;
   }
 
   .spine {
-    display: block;
-    height: 100%;
+    position: absolute;
+    top: 3%;
+    bottom: 3%;
+    left: calc(var(--at) * (var(--peek) - 8px));
+    z-index: var(--layer);
+    width: 22px;
+    border-radius: 0 2px 2px 0;
+    background:
+      repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 4px),
+      linear-gradient(90deg, rgba(0, 0, 0, 0.35), transparent 30%, rgba(255, 255, 255, 0.22) 78%, rgba(0, 0, 0, 0.3)),
+      var(--tone);
     box-shadow:
-      inset 1px 0 0 rgba(255, 255, 255, 0.16),
-      inset -1px 0 0 rgba(0, 0, 0, 0.28);
+      1px 0 0 rgba(0, 0, 0, 0.45),
+      inset -1px 0 0 rgba(255, 255, 255, 0.28),
+      3px 0 6px -2px rgba(0, 0, 0, 0.4);
+    transform: rotate(calc(var(--at) * 2.5deg));
+    transform-origin: 0 100%;
+  }
+
+  .count-chip {
+    position: absolute;
+    top: 10px;
+    right: -6px;
+    z-index: 200;
+    min-width: 26px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--text-primary);
+    box-shadow: 0 4px 10px -4px rgba(0, 0, 0, 0.6);
+    font-family: var(--font-ui);
+    font-size: 11px;
+    line-height: 16px;
+    text-align: center;
+    color: var(--bg);
   }
 
   .loose {
-    position: relative;
-    display: flex;
-    height: 94%;
-    margin-left: 12px;
+    position: absolute;
+    top: 3%;
+    bottom: 3%;
+    right: 0;
+    width: 8px;
   }
 
   .spine.is-loose {
-    width: 6px;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 8px;
+    transform: rotate(-3deg);
   }
 
   .loose-rank {
     position: absolute;
-    top: calc(100% + 6px);
+    top: calc(100% + 8px);
     left: 50%;
     transform: translateX(-50%);
     font-size: 10px;
-    color: var(--text-muted);
-  }
-
-  .kicker {
-    margin: 0;
-    font-family: var(--font-ui);
-    font-size: 11px;
-    letter-spacing: 0.14em;
     color: var(--text-muted);
   }
 
@@ -285,18 +380,47 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
+    gap: 8px;
     max-width: 100%;
     text-align: center;
   }
 
   .caption-title {
     max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 13px;
+    font-family: var(--font-display);
+    font-size: clamp(18px, 5.2vw, 22px);
+    line-height: 1.2;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
     color: var(--text-primary);
+  }
+
+  .caption-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    max-width: 100%;
+  }
+
+  .caption-artist {
+    font-size: 14px;
+    overflow-wrap: anywhere;
+    color: var(--text-secondary);
+  }
+
+  .label-pill {
+    max-width: 100%;
+    padding: 1px 9px;
+    border: 1px solid color-mix(in srgb, var(--text-primary) 26%, transparent);
+    border-radius: 999px;
+    font-family: var(--font-ui);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+    color: var(--text-muted);
   }
 
   .leaders {
@@ -309,7 +433,7 @@
 
   .leader-row {
     display: grid;
-    grid-template-columns: 64px 1fr 12px;
+    grid-template-columns: 64px minmax(0, 1fr) 12px;
     align-items: baseline;
     gap: 12px;
     width: 100%;
@@ -334,10 +458,9 @@
 
   .leader-name {
     font-size: 16px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
     color: var(--text-primary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .chevron {
@@ -361,8 +484,8 @@
 
   .list a {
     display: grid;
-    grid-template-columns: 16px minmax(0, 1fr) auto 12px;
-    gap: 10px;
+    grid-template-columns: 11px 16px minmax(0, 1fr) auto;
+    gap: 8px;
     align-items: baseline;
     padding: 5px 0;
     font-size: 13px;
@@ -375,20 +498,30 @@
     outline: none;
   }
 
+  .arrow {
+    align-self: center;
+    color: var(--text-muted);
+  }
+
+  .list a:hover .arrow,
+  .list a:focus-visible .arrow {
+    color: var(--text-primary);
+  }
+
   .rank {
     font-size: 10px;
     color: var(--text-muted);
   }
 
-  .item-name,
-  .item-meta {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .item-name {
+    overflow-wrap: anywhere;
   }
 
   .item-meta {
     max-width: 96px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: 11px;
     color: var(--text-muted);
   }

@@ -11,18 +11,18 @@
 
   let { report, onTintOverride }: Props = $props();
 
-  const PX_PER_RECORD = 34;
+  const PX_PER_RECORD = 38;
   const CLAIM_PX = 5;
   const VISIBLE_RADIUS = 6;
-  const SLEEVE = 220;
-  const SIDE_OFFSET = 126;
-  const STACK_OFFSET = 30;
-  const ANGLE = 48;
-  const DEPTH = 150;
-  const VELOCITY_WINDOW_MS = 80;
-  const FRICTION_MS = 240;
-  const SPRING = 0.016;
-  const EDGE_RESISTANCE = 0.35;
+  const SLEEVE_MAX = 212;
+  const SLEEVE_SHARE = 0.55;
+  const VELOCITY_WINDOW_MS = 90;
+  const FRICTION_MS = 220;
+  const MAX_FLING = 8;
+  const OMEGA = 0.02;
+  const DAMPING_RATIO = 0.82;
+  const SUBSTEP_MS = 4;
+  const EDGE_RESISTANCE = 0.3;
 
   type Mood = 'dark' | 'light' | 'muted' | 'warm' | 'cool' | 'balanced';
 
@@ -36,24 +36,26 @@
     pointerId: number;
     startX: number;
     startY: number;
-    startPos: number;
+    startTarget: number;
     claimed: boolean;
     samples: Array<{ t: number; pos: number }>;
   }
 
   let stage = $state<HTMLElement>();
   let rail = $state<HTMLElement>();
-  let pos = $state(0);
+  let stageWidth = $state(390);
+  let displayPos = $state(0);
   let interacted = $state(false);
   let reducedMotion = $state(false);
   let drag: Drag | null = null;
   let railPointer: number | null = null;
   let frame = 0;
   let velocity = 0;
-  let target = 0;
+  let targetPos = 0;
   let lastTime = 0;
   let tintedRank: number | null = null;
 
+  const sleeve = $derived(Math.min(SLEEVE_MAX, Math.round(stageWidth * SLEEVE_SHARE)));
   const portrait = $derived(report.portrait);
   const stripes = $derived<Stripe[]>(
     portrait.tracks.slice(0, 100).map((song) => ({
@@ -63,7 +65,7 @@
     })),
   );
   const last = $derived(Math.max(0, stripes.length - 1));
-  const center = $derived(Math.min(last, Math.max(0, Math.round(pos))));
+  const center = $derived(Math.min(last, Math.max(0, Math.round(displayPos))));
   const active = $derived<Stripe | undefined>(stripes[center]);
   const visible = $derived.by(() => {
     const list: number[] = [];
@@ -79,7 +81,7 @@
           .join(', ')})`
       : 'none',
   );
-  const thumbShare = $derived(stripes.length ? (Math.min(last, Math.max(0, pos)) + 0.5) / stripes.length : 0);
+  const thumbShare = $derived(stripes.length ? (Math.min(last, Math.max(0, displayPos)) + 0.5) / stripes.length : 0);
 
   const mood = $derived.by<Mood>(() => {
     const light = portrait.light;
@@ -100,7 +102,7 @@
   });
 
   const MOOD_WORDS: Record<Mood, [string, string]> = {
-    muted: ['黑白', '低饱和 · 灰调'],
+    muted: ['黑白', '低饱和 灰调'],
     dark: ['深色', '暗调'],
     light: ['明亮', '浅调'],
     warm: ['暖色', '琥珀'],
@@ -143,36 +145,43 @@
   function tick(now: number) {
     const elapsed = Math.min(48, now - lastTime);
     lastTime = now;
-    let next = pos;
-    for (let step = 0; step < elapsed; step += 4) {
-      const dt = Math.min(4, elapsed - step);
-      velocity += (-SPRING * SPRING * (next - target) - 2 * SPRING * velocity) * dt;
+    let next = displayPos;
+    for (let step = 0; step < elapsed; step += SUBSTEP_MS) {
+      const dt = Math.min(SUBSTEP_MS, elapsed - step);
+      const pull = OMEGA * OMEGA * (targetPos - next) - 2 * DAMPING_RATIO * OMEGA * velocity;
+      velocity += pull * dt;
       next += velocity * dt;
     }
-    if (Math.abs(next - target) < 0.002 && Math.abs(velocity) < 0.0004) {
-      pos = target;
-      stop();
+    if (!drag?.claimed && railPointer === null && Math.abs(next - targetPos) < 0.001 && Math.abs(velocity) < 0.0002) {
+      displayPos = targetPos;
+      velocity = 0;
+      frame = 0;
       return;
     }
-    pos = next;
+    displayPos = next;
     frame = requestAnimationFrame(tick);
   }
 
-  function glideTo(index: number, initialVelocity = 0) {
-    stop();
-    target = clamp(index);
+  function aim(value: number) {
+    targetPos = value;
     if (reducedMotion) {
-      pos = target;
+      stop();
+      velocity = 0;
+      displayPos = value;
       return;
     }
-    velocity = initialVelocity;
+    if (frame) return;
     lastTime = performance.now();
     frame = requestAnimationFrame(tick);
   }
 
+  function settle(value: number) {
+    aim(clamp(Math.round(value)));
+  }
+
   function browse(index: number) {
     interacted = true;
-    glideTo(Math.round(index));
+    settle(index);
   }
 
   function releaseVelocity(samples: Drag['samples']) {
@@ -185,14 +194,13 @@
   function stageDown(event: PointerEvent) {
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
-    stop();
     drag = {
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
-      startPos: pos,
+      startTarget: targetPos,
       claimed: false,
-      samples: [{ t: event.timeStamp, pos }],
+      samples: [{ t: event.timeStamp, pos: targetPos }],
     };
   }
 
@@ -204,7 +212,7 @@
       if (Math.abs(dx) <= CLAIM_PX) return;
       if (Math.abs(dx) < Math.abs(dy)) {
         drag = null;
-        glideTo(Math.round(pos));
+        settle(targetPos);
         return;
       }
       drag.claimed = true;
@@ -213,9 +221,10 @@
       stage?.setPointerCapture(event.pointerId);
     }
     event.preventDefault();
-    pos = resist(drag.startPos - (event.clientX - drag.startX) / PX_PER_RECORD);
-    drag.samples.push({ t: event.timeStamp, pos });
+    const next = resist(drag.startTarget - (event.clientX - drag.startX) / PX_PER_RECORD);
+    drag.samples.push({ t: event.timeStamp, pos: next });
     if (drag.samples.length > 16) drag.samples.shift();
+    aim(next);
   }
 
   function stageUp(event: PointerEvent) {
@@ -224,9 +233,10 @@
     drag = null;
     if (stage?.hasPointerCapture(event.pointerId)) stage.releasePointerCapture(event.pointerId);
     if (finished.claimed) {
-      finished.samples.push({ t: event.timeStamp, pos });
+      finished.samples.push({ t: event.timeStamp, pos: targetPos });
       const speed = releaseVelocity(finished.samples);
-      glideTo(Math.round(pos + speed * FRICTION_MS), speed);
+      const fling = Math.max(-MAX_FLING, Math.min(MAX_FLING, speed * FRICTION_MS));
+      settle(targetPos + fling);
       return;
     }
     browse(tappedIndex(event));
@@ -236,7 +246,7 @@
     const bounds = stage?.getBoundingClientRect();
     if (!bounds) return center;
     const offset = event.clientX - (bounds.left + bounds.width / 2);
-    if (Math.abs(offset) <= SLEEVE / 2) return center;
+    if (Math.abs(offset) <= sleeve / 2) return center;
     const side = Math.sign(offset);
     const hit = document
       .elementsFromPoint(event.clientX, event.clientY)
@@ -248,19 +258,18 @@
 
   function stageCancel() {
     drag = null;
-    glideTo(Math.round(pos));
+    settle(targetPos);
   }
 
   function railAt(event: PointerEvent) {
     if (!rail || !stripes.length) return;
     const bounds = rail.getBoundingClientRect();
-    pos = clamp(((event.clientX - bounds.left) / bounds.width) * stripes.length - 0.5);
+    aim(clamp(((event.clientX - bounds.left) / bounds.width) * stripes.length - 0.5));
   }
 
   function railDown(event: PointerEvent) {
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
-    stop();
     interacted = true;
     railPointer = event.pointerId;
     rail?.setPointerCapture(event.pointerId);
@@ -274,7 +283,7 @@
   function railUp(event: PointerEvent) {
     if (railPointer !== event.pointerId) return;
     railPointer = null;
-    glideTo(Math.round(pos));
+    settle(targetPos);
   }
 
   function key(event: KeyboardEvent) {
@@ -283,23 +292,26 @@
     if (!step) return;
     event.preventDefault();
     event.stopPropagation();
-    browse(center + step);
+    browse(Math.round(targetPos) + step);
   }
 
   function placement(index: number) {
-    const offset = index - pos;
-    const distance = Math.abs(offset);
-    const near = Math.min(1, distance);
-    const far = Math.max(0, distance - 1);
+    const offset = index - displayPos;
+    const abs = Math.abs(offset);
     const side = Math.sign(offset);
-    const x = side * (near * SIDE_OFFSET + far * STACK_OFFSET);
-    const z = -(near * DEPTH + far * 14);
-    const rotate = -side * near * ANGLE;
+    const near = Math.min(1, abs);
+    const far = Math.max(0, abs - 1);
+    const baseSpread = near * 148 + far * 46;
+    const partPush = Math.sin(near * Math.PI) * 18;
+    const translateX = side * (baseSpread + partPush);
+    const translateZ = abs < 1 ? (1 - abs) * 34 - abs * 64 : -64 - far * 18;
+    const rotateY = -side * near * 52;
+    const scale = abs < 1 ? 1 - abs * 0.14 : Math.max(0.72, 0.86 - far * 0.04);
+    const zIndex = 100 - Math.round(abs * 12);
     const shade = Math.min(0.68, near * 0.36 + far * 0.06);
-    const fade = Math.max(0, Math.min(1, VISIBLE_RADIUS + 0.5 - distance));
-    const peek = Math.max(0, 1 - distance * 1.6);
-    const layer = 200 - Math.round(distance * 10);
-    return `transform: translate3d(${x.toFixed(2)}px, 0, ${z.toFixed(2)}px) rotateY(${rotate.toFixed(2)}deg); z-index: ${layer}; opacity: ${fade.toFixed(3)}; --shade: ${shade.toFixed(3)}; --peek: ${peek.toFixed(3)}`;
+    const fade = Math.max(0, Math.min(1, VISIBLE_RADIUS + 0.5 - abs));
+    const peek = Math.max(0, 1 - abs * 1.6);
+    return `transform: translate3d(${translateX.toFixed(2)}px, 0, ${translateZ.toFixed(2)}px) rotateY(${rotateY.toFixed(2)}deg) scale(${scale.toFixed(4)}); z-index: ${zIndex}; opacity: ${fade.toFixed(3)}; --shade: ${shade.toFixed(3)}; --peek: ${peek.toFixed(3)}`;
   }
 
   const pad = (rank: number) => String(rank).padStart(2, '0');
@@ -307,7 +319,7 @@
 
 <article class="slide">
   <header class="copy">
-    <h1 class="mood" aria-label={`${words[0]} · ${words[1]}，今年的主色调`}>
+    <h1 class="mood" aria-label={`${words[0]}，${words[1]}，今年的主色调`}>
       <span class="mood-word">{words[0]}</span>
       <span class="mood-word is-second">{words[1]}</span>
     </h1>
@@ -325,7 +337,8 @@
     aria-valuenow={active?.song.rank ?? 1}
     aria-valuetext={active ? `年度单曲第 ${active.song.rank} 名，${active.song.name}，${active.song.artistName}` : ''}
     data-interactive
-    style={`--sleeve: ${SLEEVE}px`}
+    bind:clientWidth={stageWidth}
+    style={`--sleeve: ${sleeve}px`}
     onpointerdown={stageDown}
     onpointermove={stageMove}
     onpointerup={stageUp}
@@ -350,12 +363,12 @@
                 hex: stripe.hex,
               }}
             >
-              <img src={stripe.song.artwork.url} alt="" width={SLEEVE} height={SLEEVE} decoding="async" draggable="false" />
+              <img src={stripe.song.artwork.url} alt="" width={sleeve} height={sleeve} decoding="async" draggable="false" />
               <span class="shade"></span>
             </span>
           {:else}
             <span class="sleeve" style={`background: ${stripe.hex}`}>
-              <img src={stripe.song.artwork.url} alt="" width={SLEEVE} height={SLEEVE} decoding="async" draggable="false" />
+              <img src={stripe.song.artwork.url} alt="" width={sleeve} height={sleeve} decoding="async" draggable="false" />
               <span class="shade"></span>
             </span>
           {/if}
@@ -409,13 +422,13 @@
   .slide {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: clamp(10px, 2svh, 16px);
   }
 
   .copy {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: clamp(6px, 1.2svh, 10px);
   }
 
   .mood {
@@ -424,8 +437,8 @@
     margin: 0;
     font-family: var(--font-display);
     font-weight: 400;
-    font-size: clamp(42px, 12vw, 54px);
-    line-height: 1.02;
+    font-size: clamp(38px, 11vw, 52px);
+    line-height: 1.04;
     letter-spacing: 0.02em;
     color: var(--text-primary);
   }
@@ -435,6 +448,7 @@
   }
 
   .mood-word.is-second {
+    word-spacing: 0.22em;
     color: color-mix(in srgb, var(--text-primary) 72%, transparent);
   }
 
@@ -448,11 +462,11 @@
 
   .crate {
     position: relative;
-    height: calc(var(--sleeve) + 40px);
+    height: calc(var(--sleeve) + 36px);
     margin: 0 -24px;
     overflow: hidden;
-    perspective: 760px;
-    perspective-origin: 50% 40%;
+    perspective: 820px;
+    perspective-origin: 50% 42%;
     cursor: grab;
     touch-action: pan-y;
     user-select: none;
@@ -488,7 +502,7 @@
 
   .record {
     position: absolute;
-    top: 12px;
+    top: 10px;
     left: calc(50% - var(--sleeve) / 2);
     width: var(--sleeve);
     height: var(--sleeve);
@@ -664,6 +678,16 @@
     font-size: 10px;
     letter-spacing: 0.08em;
     color: var(--text-muted);
+  }
+
+  @media (max-height: 700px) {
+    .mood {
+      font-size: clamp(34px, 10vw, 44px);
+    }
+
+    .readout .hint {
+      display: none;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

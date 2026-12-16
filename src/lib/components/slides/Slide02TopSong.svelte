@@ -31,7 +31,16 @@
   const halo = $derived(isPlaying ? 1 + Math.min(1, Math.max(0, snapshot.amplitude)) * 5 : 0);
 
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
-  const credit = $derived(`《${song.name}》${song.releaseYear > 1900 ? ` · ${song.releaseYear}` : ''}`);
+  const releaseYear = $derived(song.releaseYear > 1900 ? song.releaseYear : null);
+  const fold = (value: string | undefined) => value?.normalize('NFKC').trim().toLowerCase() ?? '';
+  const workLine = $derived.by(() => {
+    const work = song.workName?.trim();
+    return work && !fold(song.name).includes(fold(work)) ? work : null;
+  });
+  const movementLine = $derived.by(() => {
+    const movement = song.movementName?.trim();
+    return movement && !fold(song.name).includes(fold(movement)) ? movement : null;
+  });
 
   const tripleFirst = $derived.by(() => {
     if (report.portrait.lead.tripleFirst) return true;
@@ -47,26 +56,35 @@
     );
   });
 
-  const tag = $derived.by(() => {
+  const tag = $derived.by<{ label: string; value: string | null } | null>(() => {
     if (tripleFirst) return null;
     const others = tracks.filter((track) => track.id !== song.id);
     const isShortest =
       report.portrait.lead.shortest ||
       (others.length > 0 && others.every((track) => track.durationInMillis > song.durationInMillis));
-    if (isShortest) return `最短单曲 · ${clock(song.durationInMillis / 1000)}`;
+    if (isShortest) return { label: '最短单曲', value: clock(song.durationInMillis / 1000) };
     const nextRank =
       report.portrait.lead.nextArtistRank ??
       tracks.slice(1, 10).find((track) => track.artistName === song.artistName)?.rank ??
       null;
-    if (nextRank !== null) return `前十再现 · #${nextRank}`;
-    if (song.releaseYear > 1900) return `${song.releaseYear} 年发行`;
+    if (nextRank !== null) return { label: '前十再现', value: `#${nextRank}` };
+    if (releaseYear !== null) return { label: `${releaseYear} 年发行`, value: null };
     return null;
   });
 </script>
 
+{#snippet external()}
+  <svg class="external-arrow" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+    <path d="M3.5 2.5h6v6M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+{/snippet}
+
 <article class="slide">
   <p class="masthead">
-    <a class="corner-link" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">Apple Music</a>
+    <a class="corner-link" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`在 Apple Music 打开 ${song.name}`}>
+      {@render external()}
+      <span>Apple Music</span>
+    </a>
   </p>
 
   <div class="sleeve-row">
@@ -111,7 +129,18 @@
         <li class="pill">专辑 <span class="tabular">#1</span></li>
         <li class="pill">艺人 <span class="tabular">#1</span></li>
       </ul>
-      <p class="credit">{credit}</p>
+      <div class="credit">
+        <p class="credit-title">《{song.name}》</p>
+        {#if workLine}
+          <p class="credit-line">{workLine}</p>
+        {/if}
+        {#if movementLine}
+          <p class="credit-line">{movementLine}</p>
+        {/if}
+        {#if releaseYear !== null}
+          <span class="credit-year tabular">{releaseYear}</span>
+        {/if}
+      </div>
     </header>
   {:else}
     <header class="title-block">
@@ -120,7 +149,12 @@
         <li class="pill is-solid">年度单曲 <span class="tabular">#{song.rank}</span></li>
         <li class="artist">{song.artistName}</li>
         {#if tag}
-          <li class="pill tabular">{tag}</li>
+          <li class="pill tabular">
+            <span>{tag.label}</span>
+            {#if tag.value}
+              <span class="pill-value">{tag.value}</span>
+            {/if}
+          </li>
         {/if}
       </ul>
     </header>
@@ -128,7 +162,10 @@
 
   <div class="status" aria-live="polite">
     {#if !canPreview}
-      <a class="listen-link" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">去 Apple Music 听</a>
+      <a class="listen-link" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
+        {@render external()}
+        <span>去 Apple Music 听</span>
+      </a>
     {:else if isActive && snapshot.mode === 'synth'}
       <span class="synth-tag">合成示范</span>
     {/if}
@@ -152,19 +189,34 @@
     letter-spacing: 0.14em;
   }
 
-  .corner-link {
-    color: var(--text-muted);
-    border-bottom: 1px solid transparent;
+  .corner-link,
+  .listen-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 30px;
+    padding: 0 12px 0 10px;
+    border: 1px solid color-mix(in srgb, var(--text-primary) 30%, transparent);
+    border-radius: 999px;
+    color: var(--text-secondary);
     transition:
       color 200ms ease,
-      border-color 200ms ease;
+      border-color 200ms ease,
+      background-color 200ms ease;
   }
 
   .corner-link:hover,
-  .corner-link:focus-visible {
+  .corner-link:focus-visible,
+  .listen-link:hover,
+  .listen-link:focus-visible {
     color: var(--text-primary);
     border-color: var(--text-primary);
+    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
     outline: none;
+  }
+
+  .external-arrow {
+    flex: none;
   }
 
   .sleeve-row {
@@ -307,22 +359,57 @@
     color: var(--bg);
   }
 
+  .pill-value {
+    padding-left: 6px;
+    border-left: 1px solid color-mix(in srgb, var(--text-primary) 28%, transparent);
+  }
+
   .artist {
     min-width: 0;
     max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     font-size: 14px;
     color: var(--text-secondary);
   }
 
   .credit {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .credit p {
     margin: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    max-width: 100%;
+    white-space: normal;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+
+  .credit-title {
+    font-family: var(--font-display);
+    font-size: clamp(18px, 5.4vw, 22px);
+    line-height: 1.25;
+    color: var(--text-primary);
+  }
+
+  .credit-line {
     font-size: 13px;
+    line-height: 1.45;
+    color: var(--text-secondary);
+  }
+
+  .credit-year {
+    padding: 1px 8px;
+    border: 1px solid color-mix(in srgb, var(--text-primary) 24%, transparent);
+    border-radius: 999px;
+    font-family: var(--font-ui);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    line-height: 18px;
     color: var(--text-muted);
   }
 
@@ -340,15 +427,6 @@
   .listen-link {
     font-size: 12px;
     letter-spacing: 0.06em;
-    color: var(--text-secondary);
-    border-bottom: 1px solid var(--border);
-  }
-
-  .listen-link:hover,
-  .listen-link:focus-visible {
-    color: var(--text-primary);
-    border-color: var(--text-primary);
-    outline: none;
   }
 
   @media (prefers-reduced-motion: reduce) {
