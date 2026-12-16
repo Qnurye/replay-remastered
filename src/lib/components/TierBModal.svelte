@@ -1,8 +1,6 @@
 <script lang="ts">
-  import { fade, fly } from 'svelte/transition';
-  import { cubicOut } from 'svelte/easing';
   import type { TierBEnrichment } from '../types';
-  import { liquidGlass } from '../ui/liquid-glass';
+  import NativeSheet from './NativeSheet.svelte';
 
   interface Props {
     open: boolean;
@@ -21,16 +19,6 @@
   const ACCEPT = '.zip,.csv,application/zip,text/csv';
 
   let isDragging = $state(false);
-  let reducedMotion = $state(false);
-  let closeButton = $state<HTMLButtonElement | null>(null);
-
-  $effect(() => {
-    reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  });
-
-  $effect(() => {
-    if (open) closeButton?.focus();
-  });
 
   function accept(file: File | undefined) {
     if (!file || isParsing) return;
@@ -63,130 +51,71 @@
       node.removeEventListener('drop', drop);
     };
   }
-
-  function handleKeydown(event: KeyboardEvent) {
-    if (open && event.key === 'Escape') {
-      event.preventDefault();
-      onClose();
-    }
-  }
-
-  const sheetMotion = $derived({ y: reducedMotion ? 0 : 40, opacity: 1, duration: reducedMotion ? 0 : 360, easing: cubicOut });
-  const fadeMotion = $derived({ duration: reducedMotion ? 0 : 240 });
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
+<div class="tier-b-palette">
+  <NativeSheet {open} title="本机播放记录" tint={74} blur={16} {onClose}>
+    <div class="tier-b-flow">
+      <h3 class="title">导入隐私导出，补上播放时长</h3>
+      <p class="lede">
+        官方 Replay 接口不含播放次数与分钟数。这里只读取 Apple Media Services 导出包里的
+        <span class="file-name">Apple Music - Play History Daily Tracks.csv</span>。
+      </p>
 
-{#if open}
-  <div class="overlay">
-    <button type="button" class="scrim" aria-label="关闭本机播放记录" tabindex="-1" onclick={onClose} transition:fade={fadeMotion}></button>
+      <ol class="steps">
+        <li><span class="tabular">01</span>在 privacy.apple.com 申请数据副本，通常约一周送达</li>
+        <li><span class="tabular">02</span>直接拖入下载的 ZIP，或解压出上述 CSV</li>
+        <li><span class="tabular">03</span>全部解析都在本机完成，文件不上传</li>
+      </ol>
 
-    <div
-      class="sheet"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="tier-b-title"
-      transition:fly={sheetMotion}
-    >
-      <div class="sheet-glass" aria-hidden="true" use:liquidGlass={{ variant: 'sheet', radius: 30, tint: 74, blur: 16 }}></div>
-      <span class="grabber" aria-hidden="true"></span>
-      <header class="head">
-        <p class="eyebrow">本机播放记录</p>
-        <button
-          type="button"
-          class="close"
-          aria-label="关闭"
-          bind:this={closeButton}
-          use:liquidGlass={{ variant: 'pill' }}
-          onclick={onClose}
-        >
-          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-            <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
-          </svg>
-        </button>
-      </header>
+      <label class="drop" class:is-dragging={isDragging} class:is-busy={isParsing} {@attach dropTarget}>
+        <input type="file" accept={ACCEPT} disabled={isParsing} onchange={handleInput} />
+        <span class="drop-title">{isParsing ? '正在本机解析' : '拖入 ZIP 或 CSV，或点击选择文件'}</span>
+        <span class="drop-hint">.zip / .csv</span>
+      </label>
 
-      <div class="sheet-scroll">
+      <button type="button" class="sample" disabled={isParsing} onclick={onLoadSampleCsv}>
+        载入示例播放记录
+      </button>
 
-        <h2 class="title" id="tier-b-title">导入隐私导出，补上播放时长</h2>
-        <p class="lede">
-          官方 Replay 接口不含播放次数与分钟数。这里只读取 Apple Media Services 导出包里的
-          <span class="file-name">Apple Music - Play History Daily Tracks.csv</span>。
-        </p>
+      {#if errorMessage}
+        <p class="error" role="alert">{errorMessage}</p>
+      {/if}
 
-        <ol class="steps">
-          <li><span class="tabular">01</span>在 privacy.apple.com 申请数据副本，通常约一周送达</li>
-          <li><span class="tabular">02</span>直接拖入下载的 ZIP，或解压出上述 CSV</li>
-          <li><span class="tabular">03</span>全部解析都在本机完成，文件不上传</li>
-        </ol>
-
-        <label class="drop" class:is-dragging={isDragging} class:is-busy={isParsing} {@attach dropTarget}>
-          <input type="file" accept={ACCEPT} disabled={isParsing} onchange={handleInput} />
-          <span class="drop-title">{isParsing ? '正在本机解析' : '拖入 ZIP 或 CSV，或点击选择文件'}</span>
-          <span class="drop-hint">.zip / .csv</span>
-        </label>
-
-        <button type="button" class="sample" disabled={isParsing} onclick={onLoadSampleCsv}>
-          载入示例播放记录
-        </button>
-
-        {#if errorMessage}
-          <p class="error" role="alert">{errorMessage}</p>
-        {/if}
-
-        {#if existing}
-          <section class="existing" aria-label="已载入的播放记录">
-            <div class="existing-head">
-              <span class="existing-file">{existing.sourceFileName}</span>
-              <button type="button" class="clear" onclick={onClearTierB}>移除</button>
+      {#if existing}
+        <section class="existing" aria-label="已载入的播放记录">
+          <div class="existing-head">
+            <span class="existing-file">{existing.sourceFileName}</span>
+            <button type="button" class="clear" onclick={onClearTierB}>移除</button>
+          </div>
+          <dl class="stats">
+            <div>
+              <dt>总分钟数</dt>
+              <dd class="tabular">{existing.totalMinutes.toLocaleString('zh-CN')}</dd>
             </div>
-            <dl class="stats">
-              <div>
-                <dt>总分钟数</dt>
-                <dd class="tabular">{existing.totalMinutes.toLocaleString('zh-CN')}</dd>
-              </div>
-              <div>
-                <dt>最长连续</dt>
-                <dd class="tabular">{existing.longestStreakDays} 天</dd>
-              </div>
-              <div>
-                <dt>跳过率</dt>
-                <dd class="tabular">{Math.round(existing.skipRate * 100)}%</dd>
-              </div>
-              <div>
-                <dt>记录行数</dt>
-                <dd class="tabular">{existing.rowCount.toLocaleString('zh-CN')}</dd>
-              </div>
-            </dl>
-          </section>
-        {/if}
+            <div>
+              <dt>最长连续</dt>
+              <dd class="tabular">{existing.longestStreakDays} 天</dd>
+            </div>
+            <div>
+              <dt>跳过率</dt>
+              <dd class="tabular">{Math.round(existing.skipRate * 100)}%</dd>
+            </div>
+            <div>
+              <dt>记录行数</dt>
+              <dd class="tabular">{existing.rowCount.toLocaleString('zh-CN')}</dd>
+            </div>
+          </dl>
+        </section>
+      {/if}
 
-        <p class="privacy">文件不离开本机，与 Apple 无关</p>
-      </div>
+      <p class="privacy">文件不离开本机，与 Apple 无关</p>
     </div>
-  </div>
-{/if}
+  </NativeSheet>
+</div>
 
 <style>
-  .overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 50;
-    display: flex;
-    align-items: flex-end;
-    justify-content: center;
-  }
-
-  .scrim {
-    position: absolute;
-    inset: 0;
-    padding: 0;
-    border: 0;
-    background: rgba(6, 5, 5, 0.48);
-    cursor: default;
-  }
-
-  .sheet {
+  .tier-b-palette {
     --bg: #161412;
     --text-primary: #f1ebe2;
     --text-secondary: #c4baad;
@@ -194,110 +123,14 @@
     --border: rgba(241, 235, 226, 0.14);
     --accent: #d9a066;
 
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    width: min(calc(100% - 20px), calc(var(--stage-max-width) - 20px));
-    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 32px);
-    margin: 0 10px calc(env(safe-area-inset-bottom) + 10px);
-    overflow: hidden;
-    border-radius: 30px;
-    color: var(--text-primary);
-    font-family: var(--font-ui);
+    display: contents;
   }
 
-  @media (min-width: 560px) {
-    .overlay {
-      align-items: center;
-    }
-  }
-
-  .sheet {
-    isolation: isolate;
-  }
-
-  .sheet-glass {
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    border-radius: inherit;
-    pointer-events: none;
-  }
-
-  .sheet > :not(.sheet-glass) {
-    position: relative;
-    z-index: 1;
-  }
-
-  .grabber {
-    display: block;
-    flex-shrink: 0;
-    width: 36px;
-    height: 4.5px;
-    margin: 6px auto 0;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 26%, transparent);
-  }
-
-  .head {
-    display: flex;
-    flex-shrink: 0;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    padding: 6px 14px 4px 20px;
-  }
-
-  .eyebrow {
-    margin: 0;
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    color: var(--accent);
-  }
-
-  .close {
-    display: inline-flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: none;
-    color: var(--text-secondary);
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-    transition:
-      color 180ms ease,
-      transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
-  }
-
-  .close:hover {
-    color: var(--text-primary);
-  }
-
-  .close:active {
-    transform: scale(0.9);
-    transition-duration: 90ms;
-  }
-
-  .close:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
-    outline-offset: 2px;
-  }
-
-  .sheet-scroll {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: 4px 16px 20px;
+  .tier-b-flow {
     display: flex;
     flex-direction: column;
     gap: 14px;
+    padding-top: 2px;
   }
 
   .title {
