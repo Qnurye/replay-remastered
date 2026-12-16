@@ -18,7 +18,8 @@ describe('end-to-end demo and v0.2 portrait integration', () => {
       const state = buildReportState(curator.dataset, tierB);
       expect(state.kind).toBe('ready');
       if (state.kind === 'ready') {
-        expect(state.report.slides).toHaveLength(10);
+        expect(state.report.slides).toHaveLength(11);
+        expect(state.report.portrait.pulse.available).toBe(true);
         expect(state.report.composers.enabled).toBe(true);
         expect(state.report.portrait.age.listeningAge).toBe(30);
         expect(state.report.portrait.sides.b).toBe(91);
@@ -41,6 +42,7 @@ describe('end-to-end demo and v0.2 portrait integration', () => {
       const state = buildReportState(classical.dataset);
       expect(state.kind).toBe('ready');
       if (state.kind === 'ready') {
+        expect(state.report.portrait.pulse.available).toBe(true);
         expect(state.report.portrait.age.listeningAge).toBe(105);
         expect(state.report.portrait.sides.b).toBe(63);
         expect(state.report.portrait.verdict.title).toBe('旧唱片的长期租客');
@@ -53,7 +55,8 @@ describe('end-to-end demo and v0.2 portrait integration', () => {
       expect(state.kind).toBe('ready');
       if (state.kind === 'ready') {
         expect(state.report.composers.enabled).toBe(false);
-        expect(state.report.slides).toHaveLength(9);
+        expect(state.report.slides).toHaveLength(10);
+        expect(state.report.portrait.pulse.available).toBe(true);
         expect(state.report.portrait.age.listeningAge).toBe(20);
         expect(state.report.portrait.sides.b).toBe(20);
         expect(state.report.portrait.verdict.title).toBe('冲浪耳朵');

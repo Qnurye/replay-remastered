@@ -2,8 +2,8 @@ import { hexToRgb, rgbToHsl } from './color';
 import { resolveEffectiveYear } from './composition-era';
 import { buildPortraitCopy } from './copy/zh';
 import type {
-  Portrait, PortraitAxisValue, PortraitComposerAlbum, PortraitEffectiveYear, RankedAlbum, RankedSong, ReplayDataset,
-  SlideId, TierBEnrichment,
+  ExtendedAppleData, Portrait, PortraitAxisValue, PortraitComposerAlbum, PortraitEffectiveYear, PortraitPulse,
+  RankedAlbum, RankedArtist, RankedSong, ReplayDataset, SlideId, TierBEnrichment,
 } from './types';
 
 const byRank = (a: { rank: number }, b: { rank: number }) => a.rank - b.rank;
@@ -284,6 +284,54 @@ function genreProfile(tracks: RankedSong[], sides: Portrait['sides']): Pick<Port
   };
 }
 
+function pulseProfile(tracks: RankedSong[], artists: RankedArtist[], extended?: ExtendedAppleData): PortraitPulse {
+  const signals: PortraitPulse['signals'] = {
+    ratingsAvailable: extended?.ratingsAvailable ?? false,
+    libraryAvailable: extended?.libraryAvailable ?? false,
+    lovedRanks: [],
+    dislikedRanks: [],
+    inLibraryRanks: [],
+    highestUnlovedRank: null,
+    highestOutsideLibraryRank: null,
+  };
+  if (!extended) return { available: false, monthly: [], previousYear: null, signals, recentRotation: [] };
+
+  const monthly = extended.monthly
+    .filter(({ month, topSong, topArtist }) => Number.isInteger(month) && month >= 1 && month <= 12 && (topSong || topArtist))
+    .sort((a, b) => a.month - b.month);
+  const recentRotation = extended.recentRotation.slice(0, 6);
+  const prev = extended.previousYear;
+  let previousYear: PortraitPulse['previousYear'] = null;
+  if (prev) {
+    const ids = new Set(prev.topSongIds);
+    const keys = new Set(prev.topSongKeys.map(canonical));
+    const names = new Set(prev.topArtistNames.map(canonical));
+    const returning = new Set(tracks.filter(song =>
+      ids.has(song.id) || keys.has(`${canonical(song.name)}::${canonical(song.artistName)}`),
+    ).map(rankOf));
+    const isReturning = (artist: RankedArtist) => names.has(canonical(artist.name));
+    previousYear = {
+      year: prev.year,
+      returningSongRanks: [...returning],
+      returningArtists: artists.filter(artist => artist.rank <= 10 && isReturning(artist)).map(artist => artist.name),
+      highestNewArtist: artists.find(artist => !isReturning(artist))?.name ?? null,
+      highestNewSongRank: tracks.find(song => !returning.has(song.rank))?.rank ?? null,
+    };
+  }
+
+  for (const { id, rank } of tracks) {
+    const { rating, inLibrary } = extended.songSignals[id] ?? {};
+    if (rating === 1) signals.lovedRanks.push(rank);
+    else if (signals.ratingsAvailable) signals.highestUnlovedRank ??= rank;
+    if (rating === -1) signals.dislikedRanks.push(rank);
+    if (inLibrary === true) signals.inLibraryRanks.push(rank);
+    else if (signals.libraryAvailable) signals.highestOutsideLibraryRank ??= rank;
+  }
+  const available = monthly.length >= 2 || previousYear !== null
+    || signals.ratingsAvailable || signals.libraryAvailable || recentRotation.length > 0;
+  return { available, monthly, previousYear, signals, recentRotation };
+}
+
 function axis(hits: number, base: number, complete: boolean, small: boolean): PortraitAxisValue {
   return {
     hits, base, ratio: base ? hits / base : 0,
@@ -326,7 +374,7 @@ export function composerCoverage(credits: Portrait['credits']) {
 
 function visibleSlides(portrait: Portrait, hasAlbums: boolean): SlideId[] {
   const { tracks, credits, territories, age, split } = portrait;
-  if (tracks.length === 1) return ['top-song', 'share-poster'];
+  if (tracks.length === 1) return portrait.pulse.available ? ['top-song', 'year-pulse', 'share-poster'] : ['top-song', 'share-poster'];
   const slides: SlideId[] = ['color-ribbon', 'top-song', 'top-songs'];
   if (hasAlbums) slides.push('artists-albums');
   if (age.birthYear !== null || portrait.sides.b !== null) slides.push('release-era');
@@ -335,6 +383,7 @@ function visibleSlides(portrait: Portrait, hasAlbums: boolean): SlideId[] {
   }
   if (credits.length >= 3 && composerCoverage(credits) >= 0.3 * tracks.length) slides.push('composers');
   if (territories.groups.length >= 2) slides.push('genre-map');
+  if (portrait.pulse.available) slides.push('year-pulse');
   slides.push('identity', 'share-poster');
   return slides;
 }
@@ -346,7 +395,7 @@ export function buildPortrait(
 ): Portrait {
   const tracks = rankedTracks(dataset);
   const albums = [...dataset.albums].sort(byRank).slice(0, 10);
-  const artist = [...dataset.artists].sort(byRank)[0];
+  const artists = [...dataset.artists].sort(byRank);
   const front = tracks.filter(song => song.rank <= 50);
   const overlap = albumOverlap(front, albums);
   const { sides, age, split } = timeline(tracks, dataset.year);
@@ -354,24 +403,10 @@ export function buildPortrait(
     tracks, sides, age, split, overlap,
     ...genreProfile(tracks, sides),
     light: lightProfile(tracks),
-    lead: leadProfile(tracks, artist?.name, albums[0]),
+    lead: leadProfile(tracks, artists[0]?.name, albums[0]),
     mix: mixProfile(tracks),
     credits: composerCredits(tracks),
-    pulse: {
-      available: false,
-      monthly: [],
-      previousYear: null,
-      signals: {
-        ratingsAvailable: false,
-        libraryAvailable: false,
-        lovedRanks: [],
-        dislikedRanks: [],
-        inLibraryRanks: [],
-        highestUnlovedRank: null,
-        highestOutsideLibraryRank: null,
-      },
-      recentRotation: [],
-    },
+    pulse: pulseProfile(tracks, artists, dataset.extended),
     verdict: verdictFor(tracks, overlap, split, front.length, albums.length),
     facts: [], cues: {},
   };

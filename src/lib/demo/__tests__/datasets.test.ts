@@ -6,7 +6,7 @@ import { DEMO_SCENARIOS, generateSampleTierBCsv, loadDemoScenario } from '../dat
 
 const SVG_PREFIX = 'data:image/svg+xml;charset=utf-8,';
 const HEX = /^#[0-9a-f]{6}$/;
-const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}|️/u;
+const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}|\p{Emoji_Modifier}|[\u200D\u20E3\uFE0E\uFE0F\u{E0020}-\u{E007F}]/u;
 const PERSONAS: DemoScenarioId[] = ['curator-2026', 'classical-archivist', 'singles-chaser'];
 
 function datasetOf(id: DemoScenarioId): ReplayDataset {
@@ -77,6 +77,7 @@ describe('demo scenarios', () => {
     expect(dataset.source).toBe('demo');
     expect(dataset.period).toBe('year');
     expect(dataset.personaId).toBe(id);
+    if (id.startsWith('edge-')) expect(dataset).not.toHaveProperty('extended');
     expect(dataset.songs.map((song) => song.rank)).toEqual(dataset.songs.map((_, index) => index + 1));
     expect(dataset.albums.map((item) => item.rank)).toEqual(dataset.albums.map((_, index) => index + 1));
     expect(dataset.artists.map((artist) => artist.rank)).toEqual(dataset.artists.map((_, index) => index + 1));
@@ -116,7 +117,10 @@ describe.each(PERSONAS)('persona %s', (id) => {
     expect(new Set(dataset.songs.map((song) => `${song.artistName}/${song.name}`)).size).toBe(100);
     expect(new Set(dataset.songs.map((song) => song.audioSeed)).size).toBe(100);
     dataset.songs.forEach((song) => {
-      expect(song.appleMusicUrl).toMatch(/^https:\/\/music\.apple\.com\//);
+      const url = new URL(song.appleMusicUrl);
+      expect(url.protocol).toBe('https:');
+      expect(url.host).toBe('music.apple.com');
+      expect(url.searchParams.get('i')).toBe(song.id);
       expect(song.releaseDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(Number(song.releaseDate.slice(0, 4))).toBe(song.releaseYear);
       expect(song.releaseYear).toBeGreaterThanOrEqual(1950);
@@ -152,6 +156,39 @@ describe.each(PERSONAS)('persona %s', (id) => {
 });
 
 describe('persona listening profiles', () => {
+  it.each([
+    ['curator-2026', 7, 4, 18, 38, true, 76, 3],
+    ['classical-archivist', 3, 6, 34, 11, false, 88, 4],
+    ['singles-chaser', 10, 1, 4, 42, true, 34, 2],
+  ] as const)('keeps the extended profile consistent with the %s catalog',
+    (id, leaders, artists, songs, loved, lovesFirst, inLibrary, recentHits) => {
+      const data = datasetOf(id);
+      const { monthly, previousYear, songSignals, recentRotation, ratingsAvailable, libraryAvailable } = data.extended!;
+      expect(monthly.map(item => item.month)).toEqual(Array.from({ length: 12 }, (_, index) => index + 1));
+      expect(new Set(monthly.map(item => item.topArtist!.id)).size).toBe(leaders);
+      for (const { month, topSong, topArtist } of monthly) {
+        const song = data.songs.find(item => item.id === topSong!.id)!;
+        expect(song).toMatchObject(topSong!);
+        expect(song.releaseDate.slice(0, 7) <= `${data.year}-${String(month).padStart(2, '0')}`).toBe(true);
+        expect(data.artists).toContainEqual(expect.objectContaining(topArtist!));
+      }
+      expect(previousYear!.year).toBe(2025);
+      const returning = data.songs.filter(song => previousYear!.topSongIds.includes(song.id));
+      expect(returning).toHaveLength(songs);
+      expect(returning.every(song => song.releaseYear <= previousYear!.year)).toBe(true);
+      expect(data.artists.slice(0, 10).filter(artist => previousYear!.topArtistNames.includes(artist.name))).toHaveLength(artists);
+      expect(ratingsAvailable).toBe(true);
+      expect(libraryAvailable).toBe(true);
+      expect(data.songs.filter(song => songSignals[song.id].rating === 1)).toHaveLength(loved);
+      expect(songSignals[data.songs[0].id].rating === 1).toBe(lovesFirst);
+      expect(data.songs.filter(song => songSignals[song.id].inLibrary)).toHaveLength(inLibrary);
+      expect(recentRotation).toHaveLength(4);
+      expect(recentRotation.filter(item => item.inAnnualRank !== null)).toHaveLength(recentHits);
+      for (const item of recentRotation) {
+        expect(data.songs.find(song => song.id === item.id)?.rank ?? null).toBe(item.inAnnualRank);
+      }
+    });
+
   it('meets composer coverage targets', () => {
     expect(composerShare(datasetOf('curator-2026').songs)).toBeGreaterThanOrEqual(0.55);
     expect(composerShare(datasetOf('classical-archivist').songs)).toBeGreaterThanOrEqual(0.9);
@@ -220,7 +257,7 @@ describe('edge scenarios', () => {
 });
 
 describe('copy hygiene', () => {
-  it('contains no emoji in scenario labels or catalog names', () => {
+  it('contains no emoji in scenario labels, catalog names or extended data', () => {
     const texts = DEMO_SCENARIOS.flatMap((scenario) => [scenario.title, scenario.subtitle]);
     DEMO_SCENARIOS.forEach(({ id }) => {
       const result = loadDemoScenario(id);
@@ -230,6 +267,7 @@ describe('copy hygiene', () => {
       }
       const { dataset } = result;
       texts.push(dataset.personaLabel ?? '');
+      if (dataset.extended) texts.push(JSON.stringify(dataset.extended));
       dataset.songs.forEach((song) => texts.push(song.name, song.artistName, song.albumName, song.composerName ?? ''));
       dataset.albums.forEach((item) => texts.push(item.name, item.artistName));
       dataset.artists.forEach((artist) => texts.push(artist.name));

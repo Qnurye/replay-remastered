@@ -27,7 +27,7 @@ const cases = [
   ['edge-outdated-year', 2011.5, 2012, 30, 13, 'Blurred', '旧唱片的长期租客', 30, 0, 20],
 ] as const;
 
-const pictographs = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}‍⃣️\u{e0020}-\u{e007f}]/u;
+const pictographs = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200D\u20E3\uFE0E\uFE0F\u{e0020}-\u{e007f}]/u;
 const methodology = /占比|按.*计算|覆盖率|阈值|平均明度|每首歌计一次|公式|得分|维度|画像|数据显示|这说明/;
 const slop = /关灯|开灯|头名|装得下|谱子另算|按发行年算|落款|台前演绎|幕后署名|这回没来|碰个面|→/;
 const hanCount = (text: string) => text.match(/\p{Script=Han}/gu)?.length ?? 0;
@@ -66,7 +66,27 @@ it('keeps the three personas distinct in every shared chapter', () => {
     const lines = reports.flatMap(report => report.portrait.cues[slide]?.line ?? []);
     expect(new Set(lines).size, slide).toBe(lines.length);
   }
+  for (const { slides, portrait } of reports) {
+    expect(slides.slice(-4)).toEqual(['genre-map', 'year-pulse', 'identity', 'share-poster']);
+    expect(portrait.cues['year-pulse']).toBeDefined();
+  }
   const [curator, classical, singles] = reports;
+  expect(curator.portrait.cues['year-pulse']).toMatchObject({
+    line: '对比 2025 年，前十艺人里有 4 位今年还在榜上。', proof: '另有 18 首单曲连续两年上榜',
+  });
+  expect(classical.portrait.cues['year-pulse']).toMatchObject({
+    line: '年度单曲第一听了一整年，你却还没给它点过喜欢。', proof: '前 100 首里共 11 首点了喜欢',
+  });
+  expect(singles.portrait.cues['year-pulse']).toMatchObject({
+    line: '有数据的 12 个月里，一共换了 10 位月度第一。', proof: '涵盖 1 月到 12 月',
+  });
+  expect(curator.portrait.facts.find(section => section.title === '延伸官方接口')?.rows).toEqual([
+    { label: '月度汇总', value: '12 个月' },
+    { label: '上年榜单对比', value: '4 位艺人、18 首单曲连续两年上榜' },
+    { label: '单曲喜欢标记', value: '喜欢 38 首 · 不喜欢 0 首' },
+    { label: '资料库收录状态', value: '前 100 首中已收录 76 首' },
+    { label: '近期常听', value: '4 首' },
+  ]);
   expect(curator.portrait.verdict.aside).toBe('你习惯整张听专辑，新歌旧作都有，常听的艺人分布很广。');
   expect(classical.portrait.verdict.aside).toBe('你习惯整张听专辑，偏爱经典旧作，前五位艺人占了榜单的 42%。');
   expect(singles.portrait.verdict.aside).toBe('你按单曲挑歌，2026 年新歌占了 52%，一路听过 70 组艺人。');
@@ -107,6 +127,115 @@ it('keeps the three personas distinct in every shared chapter', () => {
   expect(singles.portrait.cues['top-songs']).toMatchObject({ line: '前十首都是干脆的短曲，没有一首超过 5 分钟。', proof: '十首连播 35:52' });
   expect(singles.portrait.cues['artists-albums']).toMatchObject({
     line: '年度前 50 首单曲里，只有 1 首来自你的年度前十专辑。', proof: '单曲 #46《Afterimage》',
+  });
+});
+
+describe('year pulse', () => {
+  it.each(['edge-empty', 'edge-sparse', 'edge-outdated-year'] as const)('omits unsupported data in %s', id => {
+    const data = dataset(id);
+    const portrait = buildPortrait(data);
+    expect(portrait.pulse).toEqual({
+      available: false, monthly: [], previousYear: null, recentRotation: [],
+      signals: {
+        ratingsAvailable: false, libraryAvailable: false, lovedRanks: [], dislikedRanks: [], inLibraryRanks: [],
+        highestUnlovedRank: null, highestOutsideLibraryRank: null,
+      },
+    });
+    expect(portrait.cues['year-pulse']).toBeUndefined();
+    expect(portrait.facts.some(section => section.title === '延伸官方接口')).toBe(false);
+    if (data.songs.length) expect(reportFor(data).slides).not.toContain('year-pulse');
+  });
+
+  it('matches prior songs by id or canonical title and artist, preserving current rank and spelling', () => {
+    const data = dataset();
+    const [first, second, third] = data.songs;
+    third.name = ' Ｎight  Train ';
+    third.artistName = 'Ａ   Band';
+    data.artists[0].name = 'Ａ   Band';
+    data.extended = {
+      monthly: [], songSignals: {}, ratingsAvailable: false, libraryAvailable: false, recentRotation: [],
+      previousYear: {
+        year: 2025, topSongIds: [first.id], topSongKeys: ['night train::a band'], topAlbumKeys: [],
+        topArtistNames: ['a band', data.artists[2].name, data.artists[10].name],
+      },
+    };
+    const [, newArtist, returning] = data.artists;
+    data.artists.reverse();
+    data.songs.reverse();
+    const { pulse } = buildPortrait(data);
+    expect(pulse.available).toBe(true);
+    expect(pulse.previousYear).toEqual({
+      year: 2025, returningSongRanks: [first.rank, third.rank], highestNewSongRank: second.rank,
+      returningArtists: ['Ａ   Band', returning.name], highestNewArtist: newArtist.name,
+    });
+    data.extended.previousYear!.topArtistNames = data.artists.map(artist => artist.name);
+    data.extended.previousYear!.topSongIds = data.songs.map(song => song.id);
+    expect(buildPortrait(data).pulse.previousYear).toMatchObject({ highestNewArtist: null, highestNewSongRank: null });
+  });
+
+  it('sorts usable months without mutating the source and needs two for a standalone slide', () => {
+    const data = dataset('classical-archivist');
+    const { monthly } = data.extended!;
+    data.extended = {
+      monthly: [{ month: 13, topSong: monthly[0].topSong }, { month: 2 }, { month: 8, topArtist: monthly[7].topArtist }],
+      songSignals: {}, ratingsAvailable: false, libraryAvailable: false, recentRotation: [],
+    };
+    expect(buildPortrait(data).cues['year-pulse']).toBeUndefined();
+    data.extended.monthly.push({ month: 1, topSong: monthly[0].topSong });
+    const { pulse, cues, facts } = buildPortrait(data);
+    expect(pulse.monthly.map(item => item.month)).toEqual([1, 8]);
+    expect(data.extended.monthly.map(item => item.month)).toEqual([13, 2, 8, 1]);
+    expect(cues['year-pulse']?.line).toBe('从月度榜单到最近常听，这是你这一年的延伸记录。');
+    expect(facts.at(-1)?.rows).toEqual([{ label: '月度汇总', value: '2 个月' }]);
+    data.extended.monthly = monthly;
+    expect(buildPortrait(data).cues['year-pulse']?.line).toBe('一年 12 个月里，月度第一几乎都在少数几张唱片之间打转。');
+  });
+
+  it('distinguishes missing and negative ratings, the 30 percent cutoff and full library coverage', () => {
+    const data = dataset();
+    data.songs = data.songs.slice(0, 10);
+    const [first, second, third, fourth] = data.songs;
+    const extended = data.extended!;
+    extended.songSignals = {
+      [first.id]: { rating: -1, inLibrary: true },
+      [second.id]: { rating: 1, inLibrary: true },
+      [third.id]: { rating: 1 },
+    };
+    extended.monthly = [];
+    delete extended.previousYear;
+    const { pulse, cues } = buildPortrait(data);
+    expect(pulse.signals).toEqual({
+      ratingsAvailable: true, libraryAvailable: true, lovedRanks: [2, 3], dislikedRanks: [1], inLibraryRanks: [1, 2],
+      highestUnlovedRank: 1, highestOutsideLibraryRank: 3,
+    });
+    expect(cues['year-pulse']?.line).toBe('单曲第一《Feather》听了一整年，却还没点过喜欢。');
+    extended.songSignals[fourth.id] = { rating: 1 };
+    expect(buildPortrait(data).cues['year-pulse']).toMatchObject({
+      line: '前 10 首单曲里，有 2 首收进了资料库（20%）。', proof: '第 3 名还没加入资料库',
+    });
+    extended.ratingsAvailable = false;
+    extended.songSignals = Object.fromEntries(data.songs.map(song => [song.id, { inLibrary: true }]));
+    const full = buildPortrait(data);
+    expect(full.pulse.signals).toMatchObject({ highestUnlovedRank: null, highestOutsideLibraryRank: null });
+    expect(full.cues['year-pulse']?.proof).toBe('全部已加入资料库');
+  });
+
+  it('caps recent rotation at six and distinguishes chart entries from new singles', () => {
+    const data = dataset('singles-chaser');
+    const recent = data.extended!.recentRotation;
+    data.extended = {
+      monthly: [], songSignals: {}, ratingsAvailable: false, libraryAvailable: false,
+      recentRotation: [...recent, ...dataset().extended!.recentRotation],
+    };
+    const { pulse, cues } = buildPortrait(data);
+    expect(pulse.recentRotation).toEqual(data.extended.recentRotation.slice(0, 6));
+    expect(cues['year-pulse']).toMatchObject({
+      line: '最近常听的《Last Call》，还没来得及挤进今年前 100。', proof: '近期常听 6 首',
+    });
+    data.extended.recentRotation = recent.slice(1);
+    expect(buildPortrait(data).cues['year-pulse']).toMatchObject({
+      line: '最近还在循环的《Ceiling Stars》，排在全年单曲第 18 名。', proof: '近期常听 3 首', ranks: [18],
+    });
   });
 });
 
