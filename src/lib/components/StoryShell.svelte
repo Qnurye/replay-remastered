@@ -6,6 +6,7 @@
   import type { PreviewPlayerController } from '../audio/preview-player';
   import { paletteToCssVars } from '../color';
   import { attachStageGestures, dialogFocus, observeReducedMotion } from '../motion/transition';
+  import { registerRibbonTrack, subscribeRibbonPulse } from '../motion/ribbon-drop';
   import AmbientMesh from './AmbientMesh.svelte';
   import FactsSheet from './FactsSheet.svelte';
   import Slide01ColorRibbon from './slides/Slide01ColorRibbon.svelte';
@@ -55,15 +56,15 @@
   }: Props = $props();
 
   const CHAPTER_LABELS: Record<SlideId, string> = {
-    'color-ribbon': '封面的颜色',
-    'top-song': 'A 面',
-    'top-songs': '前十首',
-    'artists-albums': '艺人和专辑',
+    'color-ribbon': '唱片架',
+    'top-song': '年度第一',
+    'top-songs': '前十时长',
+    'artists-albums': '专辑重合',
     'release-era': '音乐年龄',
-    'new-vs-old': '新与旧',
-    composers: '作曲署名',
-    'genre-map': '流派领地',
-    identity: '听众身份',
+    'new-vs-old': '新旧跨度',
+    composers: '作曲人',
+    'genre-map': '音乐流派',
+    identity: '听歌画像',
     'share-poster': '分享海报',
   };
   const PLAYER_SLIDES: SlideId[] = ['top-song', 'release-era'];
@@ -71,6 +72,7 @@
   const SCRUB_TRAVEL = 68;
   const EXIT_TRAVEL = 40;
   const ENTER_TRAVEL = 14;
+  const PULSE_MS = 600;
 
   let activeIndex = $state(0);
   let direction = $state<-1 | 1>(1);
@@ -82,8 +84,24 @@
   let menuOpen = $state(false);
   let chaptersOpen = $state(false);
   let reducedMotion = $state(false);
+  let pulse = $state<{ id: number; index: number; total: number; hex?: string } | null>(null);
 
   $effect(() => observeReducedMotion((value) => (reducedMotion = value)));
+
+  $effect(() => {
+    let serial = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = subscribeRibbonPulse((event) => {
+      serial += 1;
+      pulse = { id: serial, ...event };
+      clearTimeout(timer);
+      timer = setTimeout(() => (pulse = null), PULSE_MS);
+    });
+    return () => {
+      unsubscribe();
+      clearTimeout(timer);
+    };
+  });
 
   const slides = $derived(report.slides);
   const lastIndex = $derived(slides.length - 1);
@@ -272,6 +290,7 @@
     aria-valuemin={1}
     aria-valuemax={slides.length}
     aria-valuenow={currentIndex + 1}
+    {@attach registerRibbonTrack}
   >
     {#if showChromaticThread}
       <span class="thread-ribbon" style={`background: ${threadGradient}`}></span>
@@ -279,6 +298,15 @@
       <span class="thread-marker" style={`left: ${(threadProgress * 100).toFixed(2)}%`}></span>
     {:else}
       <span class="thread-line" style={`transform: scaleX(${((currentIndex + 1) / slides.length).toFixed(4)})`}></span>
+    {/if}
+    {#if pulse}
+      {#key pulse.id}
+        <span
+          class="thread-pulse"
+          style={`left: ${(((pulse.index + 0.5) / pulse.total) * 100).toFixed(3)}%; background: ${pulse.hex ?? 'var(--text-primary)'}`}
+          aria-hidden="true"
+        ></span>
+      {/key}
     {/if}
   </div>
 
@@ -467,8 +495,46 @@
     top: 0;
     z-index: 6;
     height: 3px;
-    overflow: hidden;
+    overflow: visible;
     background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  }
+
+  .thread-pulse {
+    position: absolute;
+    top: 50%;
+    z-index: 2;
+    width: 8px;
+    height: 8px;
+    margin: -4px 0 0 -4px;
+    border-radius: 1px;
+    box-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.9),
+      0 0 14px 4px currentColor;
+    color: rgba(255, 255, 255, 0.7);
+    pointer-events: none;
+    animation: thread-pulse 600ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  @keyframes thread-pulse {
+    0% {
+      opacity: 0;
+      transform: scale(0.4);
+    }
+    20% {
+      opacity: 1;
+      transform: scale(1.8);
+    }
+    100% {
+      opacity: 0;
+      transform: scale(1);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .thread-pulse {
+      animation: none;
+      opacity: 0;
+    }
   }
 
   .thread-line {
