@@ -286,3 +286,51 @@ a.lg-surface.lg-pill {
     scroll-behavior: auto !important;
   }
 }
+
+@supports (animation-timeline: scroll()) {
+  @keyframes ios-safari-guard {
+    from { color: rgba(0, 0, 0, 0); }
+    to { color: rgba(1, 1, 1, 0); }
+  }
+
+  :root::after,
+  .ios-scroll-ctrl::after {
+    content: '';
+    position: absolute;
+    inset: 0 auto auto 0;
+    pointer-events: none;
+    animation: ios-safari-guard auto linear both;
+    animation-timeline: scroll(root block);
+  }
+
+  .ios-scroll-ctrl::after {
+    animation-timeline: scroll(nearest block);
+  }
+
+  .ios-scroll-ctrl[data-axis='x']::after {
+    animation-timeline: scroll(nearest inline);
+  }
+}
+
+.ios-scroll-ctrl {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.ios-scroll-ctrl::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes ios-promo-nudge {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, 1px, 0); }
+}
+
+.ios-promotion-booster {
+  width: 1px;
+  height: 66px;
+  background: currentColor;
+  animation: ios-promo-nudge 480ms linear infinite alternate;
+}
