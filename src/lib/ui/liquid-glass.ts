@@ -1,4 +1,5 @@
-import { mountGlass, type GlassInstance, type GlassOptions } from '@liquidglassjs/core';
+import { isChromium, mountGlass, type GlassInstance, type GlassOptions } from '@liquidglassjs/core';
+import { prefersReducedMotion } from '../motion/transition';
 
 export type LiquidGlassVariant = 'pill' | 'control' | 'sheet' | 'card';
 
@@ -67,51 +68,84 @@ const PRESETS: Record<LiquidGlassVariant, GlassOptions> = {
   },
 };
 
-function canMountGlass() {
-  return typeof window !== 'undefined' && typeof ResizeObserver !== 'undefined';
+function supportsBackdropUrl() {
+  return typeof window !== 'undefined'
+    && typeof ResizeObserver !== 'undefined'
+    && typeof CSS !== 'undefined'
+    && CSS.supports('backdrop-filter', 'url("#a")')
+    && isChromium();
 }
 
-function stripInjectedChrome(node: HTMLElement) {
-  for (const selector of [':scope > .ps-glass__surface', ':scope > .ps-glass__tint', ':scope > .ps-glass__rim']) {
-    node.querySelectorAll(selector).forEach((el) => el.remove());
+function allowOptics() {
+  const { deviceMemory } = navigator as Navigator & { deviceMemory?: number };
+  const lowMemoryTouch = deviceMemory !== undefined && deviceMemory <= 4
+    && window.matchMedia('(pointer: coarse) and (max-width: 768px)').matches;
+  return !lowMemoryTouch && !prefersReducedMotion()
+    && !window.matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more)').matches;
+}
+
+function deferOptics(node: HTMLElement, options: GlassOptions) {
+  let cancelled = false;
+  let idle: number | undefined;
+  let layer: HTMLElement | undefined;
+  let instance: GlassInstance | undefined;
+
+  function mount() {
+    if (cancelled || !node.isConnected || node.closest('[inert]') || !allowOptics()) return;
+    layer = document.createElement('span');
+    layer.className = 'lg-optics';
+    layer.setAttribute('aria-hidden', 'true');
+    node.prepend(layer);
+    instance = mountGlass(layer, options);
   }
-  node.classList.remove('ps-glass', 'lg-surface');
-  delete node.dataset.glass;
-  delete node.dataset.render;
+
+  const timer = window.setTimeout(async () => {
+    const slide = node.closest('.slide-frame');
+    const entering = slide?.getAnimations().filter((animation) =>
+      animation.playState === 'running' && Number.isFinite(animation.effect?.getComputedTiming().endTime),
+    );
+    if (entering?.length) await Promise.allSettled(entering.map((animation) => animation.finished));
+    if (cancelled) return;
+    if (typeof window.requestIdleCallback === 'function') idle = window.requestIdleCallback(mount);
+    else mount();
+  }, 320);
+
+  return () => {
+    cancelled = true;
+    window.clearTimeout(timer);
+    if (idle !== undefined) window.cancelIdleCallback(idle);
+    instance?.dispose();
+    layer?.remove();
+  };
 }
 
 export function liquidGlass(node: HTMLElement, options: LiquidGlassActionOptions = {}) {
-  let instance: GlassInstance | null = null;
+  let stopOptics: (() => void) | undefined;
 
-  function setup(next: LiquidGlassActionOptions) {
-    teardown();
-    if (next.disabled || !canMountGlass()) return;
-    const { variant = 'pill', disabled: _disabled, ...overrides } = next;
-    const preset = PRESETS[variant];
+  function setup({ variant = 'pill', disabled, optical, ...overrides }: LiquidGlassActionOptions) {
+    if (disabled) return;
     node.classList.add('lg-surface', `lg-${variant}`);
-    instance = mountGlass(node, { ...preset, ...overrides });
+    if (optical === true && supportsBackdropUrl() && allowOptics()) {
+      stopOptics = deferOptics(node, { ...PRESETS[variant], ...overrides });
+    }
   }
 
   function teardown() {
-    if (instance) {
-      instance.dispose();
-      instance = null;
-    }
-    stripInjectedChrome(node);
-    node.classList.remove('lg-pill', 'lg-control', 'lg-sheet', 'lg-card');
+    stopOptics?.();
+    stopOptics = undefined;
+    if (!options.disabled) node.classList.remove('lg-surface', `lg-${options.variant ?? 'pill'}`);
   }
 
   setup(options);
 
   return {
     update(next: LiquidGlassActionOptions = {}) {
-      if (Boolean(next.disabled) !== Boolean(options.disabled) || next.variant !== options.variant) {
-        options = next;
-        setup(next);
-      }
-    },
-    destroy() {
+      const keys = Object.keys({ ...options, ...next }) as (keyof LiquidGlassActionOptions)[];
+      if (keys.every((key) => next[key] === options[key])) return;
       teardown();
+      options = next;
+      setup(next);
     },
+    destroy: teardown,
   };
 }

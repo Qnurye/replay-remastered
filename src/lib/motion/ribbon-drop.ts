@@ -39,9 +39,8 @@ const heroNodes = new Map<HTMLElement, HeroCoverOptions>();
 let lastMountedNode: HTMLElement | null = null;
 let outgoingNode: HTMLElement | null = null;
 const activeClones = new Set<() => void>();
+const drawDuration = 740;
 const drawEasing = 'cubic-bezier(0.16, 1, 0.3, 1)';
-const softShadow = '0 8px 20px -8px rgba(0,0,0,0.35)';
-const liftedShadow = '0 34px 68px -18px rgba(0,0,0,0.68)';
 const pulseListeners = new Set<PulseListener>();
 
 export function registerRibbonTrack(node: HTMLElement) {
@@ -142,6 +141,7 @@ function floatingCover(rect: DOMRect, { artworkUrl, hex }: Pick<HeroCoverOptions
     overflow: 'hidden',
     borderRadius: '3px',
     willChange: 'transform, opacity',
+    boxShadow: '0 22px 48px -18px rgba(0, 0, 0, 0.55)',
     background: hex ?? '#181614',
   });
   const image = document.createElement('img');
@@ -200,17 +200,14 @@ function glideFrames(from: DOMRect, to: DOMRect): Keyframe[] {
     {
       offset: 0,
       transform: 'translate3d(0, 0, 0) scale(1, 1)',
-      boxShadow: softShadow,
     },
     {
       offset: 0.35,
       transform: `translate3d(${dx * 0.32}px, ${dy * 0.32 - 14}px, 0) scale(${sxMid * 1.07}, ${syMid * 1.07})`,
-      boxShadow: liftedShadow,
     },
     {
       offset: 1,
       transform: `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`,
-      boxShadow: softShadow,
     },
   ];
 }
@@ -220,19 +217,16 @@ function returnFrames(dx: number, dy: number): Keyframe[] {
     {
       offset: 0,
       transform: 'translate3d(0, 0, 0) scale(1)',
-      boxShadow: softShadow,
       opacity: 1,
     },
     {
       offset: 0.2,
       transform: 'translate3d(0, -10px, 0) scale(1.03)',
-      boxShadow: liftedShadow,
       opacity: 1,
     },
     {
       offset: 1,
       transform: `translate3d(${dx}px, ${dy}px, 0) scale(0.04, 0.03)`,
-      boxShadow: '0 0 20px 6px rgba(255,255,255,0.9)',
       opacity: 0,
     },
   ];
@@ -244,29 +238,21 @@ function drawFrames(dx: number, dy: number): Keyframe[] {
       offset: 0,
       transform: `translate3d(${dx}px, ${dy}px, 0) scale(0.04, 0.025) rotate(0deg)`,
       opacity: 0.95,
-      filter: 'brightness(1.45)',
-      boxShadow: '0 0 24px 8px rgba(255,255,255,0.95)',
     },
     {
       offset: 0.26,
       transform: `translate3d(${dx * 0.65}px, ${dy * 0.72}px, 0) scale(0.36, 0.36) rotate(-2.5deg)`,
       opacity: 1,
-      filter: 'brightness(1.12)',
-      boxShadow: '0 0 30px 6px rgba(255,255,255,0.35), ' + liftedShadow,
     },
     {
       offset: 0.72,
       transform: `translate3d(${dx * 0.06}px, ${dy * 0.08}px, 0) scale(1.02, 1.02) rotate(0.4deg)`,
       opacity: 1,
-      filter: 'brightness(1)',
-      boxShadow: liftedShadow,
     },
     {
       offset: 1,
       transform: 'translate3d(0, 0, 0) scale(1, 1) rotate(0deg)',
       opacity: 1,
-      filter: 'brightness(1)',
-      boxShadow: softShadow,
     },
   ];
 }
@@ -282,7 +268,7 @@ export function runCoverTransition(outgoing: OutgoingHeroSnapshot | null): void 
       floatingCover(outgoing.rect, outgoing),
       [outgoingNode, incoming.node],
       glideFrames(outgoing.rect, target),
-      { duration: 780, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      { duration: 620, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
     );
     return;
   }
@@ -294,7 +280,7 @@ export function runCoverTransition(outgoing: OutgoingHeroSnapshot | null): void 
         floatingCover(outgoing.rect, outgoing),
         [outgoingNode],
         returnFrames(origin.dx, origin.dy),
-        { duration: 580, easing: 'cubic-bezier(0.32, 0, 0.2, 1)' },
+        { duration: 460, easing: 'cubic-bezier(0.32, 0, 0.2, 1)' },
         origin.pulse,
       );
     }
@@ -316,9 +302,9 @@ export function runCoverTransition(outgoing: OutgoingHeroSnapshot | null): void 
       floatingCover(target, options),
       [node],
       drawFrames(origin.dx, origin.dy),
-      { duration: 940, easing: drawEasing },
+      { duration: drawDuration, easing: drawEasing },
     );
-  }, outgoing ? 180 : 60);
+  }, outgoing ? 120 : 60);
 
   function cancelDraw() {
     clearTimeout(timer);
@@ -366,7 +352,7 @@ export function triggerRibbonCloneDrop(node: HTMLElement, options: RibbonCloneDr
       clone,
       [node],
       drawFrames(freshOrigin.dx, freshOrigin.dy),
-      { duration: 940, easing: drawEasing },
+      { duration: drawDuration, easing: drawEasing },
     );
     cancelAnimation = () => {
       clone.remove();
@@ -391,7 +377,7 @@ export function triggerRibbonDrop(node: HTMLElement, options: RibbonDropOptions)
   if (!origin) return;
   origin.pulse();
   node.animate(drawFrames(origin.dx, origin.dy), {
-    duration: 920,
+    duration: drawDuration,
     delay: options.delay ?? 0,
     easing: drawEasing,
     fill: 'backwards',

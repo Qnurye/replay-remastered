@@ -25,8 +25,6 @@
 </script>
 
 <script lang="ts">
-  import { observeReducedMotion } from '../motion/transition';
-
   interface Props {
     palette: SlidePalette;
     reducedMotion?: boolean;
@@ -34,19 +32,6 @@
 
   let { palette, reducedMotion }: Props = $props();
 
-  let systemReduced = $state(false);
-  let documentHidden = $state(false);
-
-  $effect(() => observeReducedMotion((value) => (systemReduced = value)));
-
-  $effect(() => {
-    const sync = () => (documentHidden = document.hidden);
-    sync();
-    document.addEventListener('visibilitychange', sync);
-    return () => document.removeEventListener('visibilitychange', sync);
-  });
-
-  const paused = $derived((reducedMotion ?? systemReduced) || documentHidden);
   const meshVars = $derived(
     [
       `--mesh-bg: ${palette.bg}`,
@@ -57,98 +42,47 @@
   );
 </script>
 
-<div class="ambient-mesh" class:is-paused={paused} style={meshVars} aria-hidden="true">
-  <span class="blob blob-accent"></span>
-  <span class="blob blob-bg"></span>
-  <span class="blob blob-text"></span>
-</div>
+<div class="ambient-mesh" class:reduced={reducedMotion} style={meshVars} aria-hidden="true"></div>
 
 <style>
+  @property --mesh-a {
+    syntax: '<color>';
+    inherits: false;
+    initial-value: transparent;
+  }
+
+  @property --mesh-b {
+    syntax: '<color>';
+    inherits: false;
+    initial-value: transparent;
+  }
+
+  @property --mesh-c {
+    syntax: '<color>';
+    inherits: false;
+    initial-value: transparent;
+  }
+
   .ambient-mesh {
     position: fixed;
     inset: 0;
     z-index: 0;
-    overflow: hidden;
+    contain: strict;
     pointer-events: none;
     background-color: var(--mesh-bg);
-    transition: background-color 680ms var(--ease-color);
-    contain: strict;
+    background-image:
+      radial-gradient(circle at 18% 12%, var(--mesh-a) 0%, transparent 56%),
+      radial-gradient(circle at 86% 42%, var(--mesh-b) 0%, transparent 58%),
+      radial-gradient(circle at 28% 88%, var(--mesh-c) 0%, transparent 52%);
   }
 
-  .blob {
-    position: absolute;
-    width: 72vmax;
-    height: 72vmax;
-    border-radius: 50%;
-    filter: blur(72px);
-    opacity: 0.42;
-    will-change: transform;
-    transition: background-color 680ms var(--ease-color);
-    animation-timing-function: ease-in-out;
-    animation-iteration-count: infinite;
-    animation-direction: alternate;
-  }
-
-  .blob-accent {
-    top: -28vmax;
-    left: -18vmax;
-    background-color: var(--mesh-a);
-    animation-name: drift-a;
-    animation-duration: 18s;
-  }
-
-  .blob-bg {
-    top: 22vmax;
-    right: -30vmax;
-    background-color: var(--mesh-b);
-    opacity: 0.5;
-    animation-name: drift-b;
-    animation-duration: 22s;
-  }
-
-  .blob-text {
-    bottom: -36vmax;
-    left: 4vmax;
-    background-color: var(--mesh-c);
-    opacity: 0.3;
-    animation-name: drift-c;
-    animation-duration: 16s;
-  }
-
-  .is-paused .blob {
-    animation-play-state: paused;
-  }
-
-  @keyframes drift-a {
-    from {
-      transform: translate3d(0, 0, 0) scale(1);
-    }
-    to {
-      transform: translate3d(6vmax, 4vmax, 0) scale(1.08);
-    }
-  }
-
-  @keyframes drift-b {
-    from {
-      transform: translate3d(0, 0, 0) scale(1.04);
-    }
-    to {
-      transform: translate3d(-5vmax, -3vmax, 0) scale(0.96);
-    }
-  }
-
-  @keyframes drift-c {
-    from {
-      transform: translate3d(0, 0, 0) scale(0.98);
-    }
-    to {
-      transform: translate3d(4vmax, -5vmax, 0) scale(1.06);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .blob {
-      animation: none;
+  @media (prefers-reduced-motion: no-preference) {
+    .ambient-mesh:not(.reduced) {
+      transition:
+        background-color 520ms var(--ease-color),
+        --mesh-a 520ms var(--ease-color),
+        --mesh-b 520ms var(--ease-color),
+        --mesh-c 520ms var(--ease-color);
     }
   }
 </style>

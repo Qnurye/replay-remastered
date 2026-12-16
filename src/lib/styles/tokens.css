@@ -90,36 +90,181 @@ a {
   font-family: var(--font-ui);
 }
 
-.lg-surface {
+.lg-surface,
+.lg-seg {
   --glass-paper: var(--bg);
   --glass-ink: var(--text-primary);
+  --glass-frost-bg: transparent;
+  --glass-filter: blur(22px) saturate(190%) brightness(1.06);
+  --glass-fill: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.08) 48%,
+    rgba(255, 255, 255, 0.12) 100%
+  ), color-mix(in srgb, var(--bg) 18%, transparent);
+  position: relative;
+  isolation: isolate;
+  -webkit-tap-highlight-color: transparent;
+  border-radius: 999px;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--border) 65%, transparent),
+    0 8px 24px -12px rgba(0, 0, 0, 0.32);
 }
 
-.lg-surface > .ps-glass__surface,
-.lg-surface > .ps-glass__tint,
-.lg-surface > .ps-glass__rim {
+.lg-card {
+  --glass-filter: blur(20px) saturate(175%);
+  --glass-fill: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.18) 0%,
+    color-mix(in srgb, var(--bg) 28%, transparent) 100%
+  );
+  border-radius: 18px;
+}
+
+.lg-sheet {
+  --glass-filter: blur(32px) saturate(195%);
+  --glass-fill: color-mix(in srgb, var(--bg-elevated, #1c1a18) 72%, transparent);
+  border-radius: 26px;
+  box-shadow: 0 24px 64px -20px rgba(0, 0, 0, 0.52);
+}
+
+:root .lg-surface:is(.lg-pill, .lg-control, .lg-card, .lg-sheet),
+:root .lg-seg {
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+}
+
+.lg-surface:has(> .lg-optics) {
+  --glass-filter: none;
+}
+
+.lg-optics {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.lg-optics > .ps-glass__rim {
+  display: none;
+}
+
+.lg-surface:not(.play-glyph)::before,
+.lg-seg::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(255, 255, 255, 0.18) 28%,
+    rgba(255, 255, 255, 0.04) 52%,
+    rgba(255, 255, 255, 0.16) 76%,
+    rgba(255, 255, 255, 0.52) 100%
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.lg-surface:is(.lg-pill, .lg-control, .lg-card)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, transparent 46%);
+  pointer-events: none;
+  border-radius: inherit;
   z-index: 0;
 }
 
-.lg-surface > :not(.ps-glass__surface):not(.ps-glass__tint):not(.ps-glass__rim):not([data-glass-svg]) {
+.lg-surface > :where(:not(.lg-optics, .lg-seg-thumb, .seg-thumb)),
+.lg-seg > button {
   position: relative;
   z-index: 1;
 }
 
-.lg-pill > .ps-glass__rim,
-.lg-control > .ps-glass__rim {
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 16%, transparent),
-    inset 0 1px 1px rgba(255, 255, 255, 0.42),
-    inset 0 -1px 1px color-mix(in srgb, var(--text-primary) 10%, transparent),
-    0 8px 24px -10px rgba(0, 0, 0, 0.28);
+a.lg-surface.lg-pill {
+  display: inline-flex;
 }
 
-.lg-sheet > .ps-glass__rim {
+.lg-surface:is(button.lg-pill, a.lg-pill, button.lg-control, button.lg-card) {
+  transition: transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.lg-surface:is(button.lg-pill, a.lg-pill, button.lg-control, button.lg-card):active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.lg-seg {
+  padding: 3px;
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+
+.lg-seg-thumb {
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: calc((100% - 6px) / var(--seg-count, 2));
+  z-index: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.08)),
+    color-mix(in srgb, var(--bg-elevated, #1c1a18) 52%, transparent);
   box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 18%, transparent),
-    inset 0 1px 1px rgba(255, 255, 255, 0.34),
-    0 24px 64px -20px rgba(0, 0, 0, 0.52);
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.28),
+    0 2px 6px rgba(0, 0, 0, 0.18);
+  transform: translate3d(calc(var(--seg-index, 0) * 100%), 0, 0);
+  transition: transform 340ms cubic-bezier(0.32, 1.15, 0.48, 1);
+}
+
+.lg-seg > button {
+  background: transparent;
+  border: 0;
+  border-radius: inherit;
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .lg-surface,
+  .lg-seg {
+    --glass-fill: var(--bg-elevated, var(--bg));
+    --glass-filter: none;
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+
+  .lg-optics,
+  .lg-surface:not(.play-glyph)::before,
+  .lg-surface:is(.lg-pill, .lg-control, .lg-card)::after,
+  .lg-seg::before {
+    display: none;
+  }
+
+  .lg-seg-thumb {
+    background: color-mix(in srgb, var(--text-primary) 16%, var(--bg));
+    box-shadow: inset 0 0 0 1px var(--text-primary);
+  }
+}
+
+@media (prefers-contrast: more) {
+  .lg-surface,
+  .lg-seg {
+    --glass-fill: var(--bg);
+    color: var(--text-primary);
+    outline: 1px solid currentColor;
+  }
+
+  :is(.lg-surface, .lg-seg button):focus-visible {
+    outline: 3px solid currentColor;
+    outline-offset: 3px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
