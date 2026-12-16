@@ -6,10 +6,12 @@ import type {
   AppleMusicSongResource,
   ExtendedAppleData,
   MonthlyHighlight,
+  MultiYearSnapshot,
   MusicSummaryPeriodItem,
   MusicSummaryResponse,
   MusicSummaryView,
   PreviousYearSummary,
+  RecentlyAddedItem,
   RecentRotationItem,
   ReplayDataset,
   ResolvedArtwork,
@@ -25,6 +27,13 @@ type Summary = MusicSummaryResponse['data'][number];
 type RequestApple = <T>(path: string) => Promise<T>;
 type Rating = { id: string; attributes?: { value?: number } };
 type RotationTrack = AppleMusicResource<'songs' | 'library-songs', AppleMusicSongAttributes & {
+  playParams?: { catalogId?: string };
+}>;
+type LibraryItem = AppleMusicResource<string, {
+  name: string;
+  artistName?: string;
+  dateAdded?: string;
+  artwork?: AppleMusicArtwork;
   playParams?: { catalogId?: string };
 }>;
 
@@ -108,13 +117,23 @@ function monthlySummaries(response: MusicSummaryResponse, year: number) {
   return [...months].sort(([left], [right]) => left - right);
 }
 
-function recentTracks(tracks: RotationTrack[], songs: ReplayDataset['songs']) {
-  const byId = new Map(songs.map(song => [song.id, song.rank]));
+function annualRank(items: ReplayDataset['songs'] | ReplayDataset['albums']) {
+  const byId = new Map(items.map(item => [item.id, item.rank]));
   const byTitle = new Map<string, number>();
-  for (const song of songs) {
-    const key = titleKey(song);
-    if (!byTitle.has(key)) byTitle.set(key, song.rank);
+  for (const item of items) {
+    if (!item.name || !item.artistName) continue;
+    const key = titleKey(item);
+    if (!byTitle.has(key)) byTitle.set(key, item.rank);
   }
+  return (id: string, key: string) => byId.get(id) ?? byTitle.get(key) ?? null;
+}
+
+function catalogId(item: LibraryItem) {
+  return item.attributes?.playParams?.catalogId ?? item.relationships?.catalog?.data?.[0]?.id ?? item.id;
+}
+
+function recentTracks(tracks: RotationTrack[], songs: ReplayDataset['songs']) {
+  const rank = annualRank(songs);
   const distinct = new Map<string, RecentRotationItem>();
   for (const track of tracks) {
     const attrs = track.attributes;
@@ -122,7 +141,7 @@ function recentTracks(tracks: RotationTrack[], songs: ReplayDataset['songs']) {
     if (!attrs?.name || !attrs.artistName) continue;
     const key = titleKey(attrs);
     if (distinct.has(key)) continue;
-    const id = attrs.playParams?.catalogId ?? track.relationships?.catalog?.data?.[0]?.id ?? track.id;
+    const id = catalogId(track);
     distinct.set(key, {
       id,
       name: attrs.name,
@@ -130,7 +149,7 @@ function recentTracks(tracks: RotationTrack[], songs: ReplayDataset['songs']) {
       albumName: attrs.albumName ?? '',
       artwork: resolveArtwork(attrs.artwork),
       appleMusicUrl: attrs.url ?? '',
-      inAnnualRank: byId.get(id) ?? byTitle.get(key) ?? null,
+      inAnnualRank: rank(id, key),
     });
     if (distinct.size === 6) break;
   }
@@ -192,6 +211,17 @@ function encodedIds(ids: string[]) {
   return ids.map(encodeURIComponent).join(',');
 }
 
+export function annualSnapshot({ year, songs, artists }: ReplayDataset): MultiYearSnapshot {
+  const dated = songs.filter(song => song.releaseYear > 1900 && song.releaseYear <= year);
+  return {
+    year,
+    topSongName: songs.find(song => song.rank === 1)?.name,
+    topArtistName: artists.find(artist => artist.rank === 1)?.name,
+    songCount: songs.length,
+    averageYear: dated.length ? dated.reduce((sum, song) => sum + song.releaseYear, 0) / dated.length : null,
+  };
+}
+
 export async function fetchMusicSummaries(
   session: MusicKitSession,
   expectedYear = 2026,
@@ -238,6 +268,7 @@ export async function fetchMusicSummaries(
   async function loadAnnual(summary: Summary, included: Resource[], artistLimit: number, albumLimit: number) {
     const limits = { songs: 100, artists: artistLimit, albums: albumLimit };
     await Promise.all((Object.keys(limits) as ResourceType[]).map(async type => {
+      if (!limits[type]) return;
       await paginate(request, summary.views?.[`top-${type}`], included, limits[type]);
       await hydrate([summary], included, type, limits[type]);
     }));
@@ -280,22 +311,27 @@ export async function fetchMusicSummaries(
     });
   }
 
-  async function previousYearSummary(): Promise<PreviousYearSummary | undefined> {
-    const previous = await summaries(request, year - 1);
+  async function pastYear(targetYear: number) {
+    const compare = targetYear === year - 1;
+    const previous = compare ? await summaries(request, targetYear)
+      : await request<MusicSummaryResponse>(summariesPath(targetYear));
     const summary = previous.data.find(item =>
-      item.attributes?.period === 'year' && Number(item.attributes.year) === year - 1
+      item.attributes?.period === 'year' && Number(item.attributes.year) === targetYear
     );
-    if (!summary) return;
-    const result = await loadAnnual(summary, previous.included ?? [], 20, 15);
-    return {
-      year: year - 1,
+    if (!summary || !Object.values(summary.views ?? {}).some(view => view.data?.length)) return;
+    const result = await loadAnnual(summary, previous.included ?? [], compare ? 20 : 1, compare ? 15 : 0);
+    const snapshot = annualSnapshot(result);
+    if (!compare) return { snapshot };
+    const previousYear: PreviousYearSummary = {
+      year: targetYear,
       topSongIds: catalogEntries(summary, 'songs', 100).map(entry => entry.id),
       topSongKeys: result.songs.map(titleKey),
       topArtistNames: result.artists.slice(0, 20).map(artist => artist.name),
       topAlbumKeys: result.albums.slice(0, 15).map(titleKey),
-      topSongName: result.songs.find(song => song.rank === 1)?.name,
-      topArtistName: result.artists.find(artist => artist.rank === 1)?.name,
+      topSongName: snapshot.topSongName,
+      topArtistName: snapshot.topArtistName,
     };
+    return { snapshot, previousYear };
   }
 
   const songSignals: ExtendedAppleData['songSignals'] = {};
@@ -335,14 +371,40 @@ export async function fetchMusicSummaries(
     return recentTracks(pages.flatMap(page => page?.data ?? []), songs);
   }
 
-  const [monthly, previousYear, ratingsAvailable, libraryAvailable, recentRotation] = await Promise.all([
+  async function libraryAdditions() {
+    const { data } = await request<{ data: LibraryItem[] }>('/v1/me/library/recently-added?limit=12');
+    const songRank = annualRank(songs);
+    const albumRank = annualRank(dataset.albums);
+    const items: RecentlyAddedItem[] = [];
+    for (const item of data) {
+      const attrs = item.attributes;
+      if (!attrs?.name || !attrs.artistName) continue;
+      const { name, artistName, dateAdded, artwork } = attrs;
+      const rank = item.type === 'library-albums' || item.type === 'albums' ? albumRank
+        : item.type === 'library-songs' || item.type === 'songs' ? songRank : undefined;
+      items.push({
+        id: item.id, name, artistName, dateAdded, artwork: resolveArtwork(artwork),
+        inAnnualRank: rank?.(catalogId(item), titleKey({ name, artistName })) ?? null,
+      });
+      if (items.length === 6) break;
+    }
+    return items;
+  }
+
+  const [monthly, history, ratingsAvailable, libraryAvailable, recentRotation, recentlyAdded] = await Promise.all([
     optional(monthlyHighlights, []),
-    optional(previousYearSummary, undefined),
+    Promise.all([year - 3, year - 2, year - 1].map(target => optional(() => pastYear(target), undefined))),
     fetchBatches(ratings),
     fetchBatches(library),
     optional(rotation, []),
+    optional(libraryAdditions, []),
   ]);
-  dataset.extended = { monthly, previousYear, songSignals, ratingsAvailable, libraryAvailable, recentRotation };
+  const multiYear = history.flatMap(item => item ? [item.snapshot] : []);
+  multiYear.push(annualSnapshot(dataset));
+  dataset.extended = {
+    monthly, previousYear: history.at(-1)?.previousYear, multiYear, recentlyAdded,
+    songSignals, ratingsAvailable, libraryAvailable, recentRotation,
+  };
   return dataset;
 }
 
@@ -419,6 +481,13 @@ function normalizeSummary(summary: Summary | undefined, included: Resource[], op
       composerName: attrs.composerName,
       durationInMillis: attrs.durationInMillis ?? 0,
       isrc: attrs.isrc,
+      workName: attrs.workName,
+      movementName: attrs.movementName,
+      movementNumber: attrs.movementNumber,
+      movementCount: attrs.movementCount,
+      audioTraits: attrs.audioTraits,
+      isAppleDigitalMaster: attrs.isAppleDigitalMaster,
+      contentRating: attrs.contentRating,
       previewUrl: attrs.previews?.[0]?.url,
       audioSeed: seed(base.id),
     })),
@@ -427,6 +496,8 @@ function normalizeSummary(summary: Summary | undefined, included: Resource[], op
       ...release(attrs.releaseDate),
       artistName: attrs.artistName,
       trackCount: attrs.trackCount,
+      recordLabel: attrs.recordLabel,
+      editorialNotes: attrs.editorialNotes?.short || attrs.editorialNotes?.standard,
     })),
     artists: entries('artists').map(({ base }) => base),
   };

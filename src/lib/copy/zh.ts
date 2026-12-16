@@ -202,7 +202,7 @@ function genreCue({ territories, tracks }: Portrait) {
   return cue(`今年听得最多的是「${first.name}」，共有 ${first.ranks.length} 首上榜。`, both, pair);
 }
 
-function pulseCue({ tracks, pulse }: Portrait, year: number) {
+function pulseCue({ tracks, pulse, craft }: Portrait, year: number) {
   const { signals, previousYear, monthly, recentRotation } = pulse;
   const { lovedRanks, highestUnlovedRank, inLibraryRanks, highestOutsideLibraryRank } = signals;
   if (signals.ratingsAvailable && highestUnlovedRank === 1 && lovedRanks.length < tracks.length * 0.3) {
@@ -236,6 +236,19 @@ function pulseCue({ tracks, pulse }: Portrait, year: number) {
       : `最近常听的《${first.name}》，还没来得及挤进今年前 ${tracks.length}。`;
     return cue(line, `近期常听 ${recentRotation.length} 首`, first.inAnnualRank ? [first.inAnnualRank] : []);
   }
+  if (!pulse.available) {
+    const { multiYear, labels, origins, audioQuality } = craft;
+    if (multiYear.length >= 2) {
+      return cue(`从 ${multiYear[0].year} 到 ${multiYear.at(-1)!.year} 年，留下了 ${multiYear.length} 份年度榜单。`, null, []);
+    }
+    const origin = origins[0];
+    if (origin) return cue(`有 ${origin.count} 首单曲的录音编码以 ${origin.code} 开头。`, `登记地区 ${origin.name}`, []);
+    const label = labels[0];
+    if (label) return cue(`上榜的专辑和单曲中，有 ${label.count} 项来自 ${label.name}。`, null, []);
+    if (audioQuality.trackedCount) {
+      return cue(`有音质信息的 ${audioQuality.trackedCount} 首里，${audioQuality.losslessCount} 首支持无损音频。`, null, []);
+    }
+  }
   return cue('从月度榜单到最近常听，这是你这一年的延伸记录。', `${year} 年单曲榜 ${tracks.length} 首`, []);
 }
 
@@ -262,12 +275,12 @@ function ageFormula({ birthYear, recordingAge, listeningAge, basis, compositionM
     : `平均发行年 ${birthYear}，距 ${year} 年 ${recordingAge} 年，${tail}`;
 }
 
-function factsFor({ tracks, verdict, age, credits, sides, light, pulse }: Portrait, year: number, tierB?: TierBEnrichment) {
+function factsFor({ tracks, verdict, age, credits, sides, light, pulse, craft }: Portrait, year: number, tierB?: TierBEnrichment) {
   const { format, recency, focus, focusNames } = verdict;
   const { birthYear, meanYear, listeningAge, basis } = age;
   const covered = new Set(credits.flatMap(entry => entry.ranks)).size;
   const percent = (ratio: number) => `${Number((ratio * 100).toFixed(1))}%`;
-  const fraction = ({ hits, base, ratio }: typeof format) => base ? `${hits}/${base} · ${percent(ratio)}` : '暂无数据';
+  const fraction = ({ hits, base, ratio }: typeof format) => base ? `${hits}/${base} ${percent(ratio)}` : '暂无数据';
   const formula = ageFormula(age, year);
   const sections: FactsSheetSection[] = [
     {
@@ -275,7 +288,7 @@ function factsFor({ tracks, verdict, age, credits, sides, light, pulse }: Portra
       rows: [
         { label: '专辑命中', value: fraction(format), detail: '前 50 名中，按专辑名和艺人名对照专辑前十。命中至少 45% 归为专辑型。' },
         { label: '当年新歌', value: fraction(recency), detail: `有发行年的歌里，${year} 年发行的不超过 15% 为守旧，达到 35% 为追新，其余为新旧并置。` },
-        { label: '前五组艺人', value: fraction(focus), detail: `有艺人署名的歌里，曲数前五组合计达到 35% 为集中。${focusNames.join(' · ')}` },
+        { label: '前五组艺人', value: fraction(focus), detail: `有艺人署名的歌里，曲数前五组合计达到 35% 为集中。${focusNames.join('、')}` },
       ],
       footnote: '至少 20 首歌，八成有艺人署名，且音乐年龄有效。专辑榜不足 10 张时，前 50 名中至少 10 首可对照，且达到八成。',
     },
@@ -293,11 +306,31 @@ function factsFor({ tracks, verdict, age, credits, sides, light, pulse }: Portra
     {
       title: '封面与署名',
       rows: [
-        { label: '原始封面底色', value: `${light.validRanks.length}/${tracks.length}`, detail: `明度低于 42% 记为深色，不低于 58% 记为浅色，饱和度低于 22% 记为低饱和。深色 ${light.darkCount} · 浅色 ${light.lightCount} · 暖色 ${light.warmCount} · 冷色 ${light.coolCount} · 低饱和 ${light.mutedCount}。` },
-        { label: '作曲署名覆盖', value: `${covered}/${tracks.length} · ${percent(covered / tracks.length)}`, detail: '署名至少覆盖三成且有三组才展示。每首歌对同一人只计一次，先看曲数，再看合作艺人组数、最佳名次和姓名。' },
+        { label: '原始封面底色', value: `${light.validRanks.length}/${tracks.length}`, detail: `明度低于 42% 记为深色，不低于 58% 记为浅色，饱和度低于 22% 记为低饱和。深色 ${light.darkCount} 浅色 ${light.lightCount} 暖色 ${light.warmCount} 冷色 ${light.coolCount} 低饱和 ${light.mutedCount}。` },
+        { label: '作曲署名覆盖', value: `${covered}/${tracks.length} ${percent(covered / tracks.length)}`, detail: '署名至少覆盖三成且有三组才展示。每首歌对同一人只计一次，先看曲数，再看合作艺人组数、最佳名次和姓名。' },
       ],
     },
   ];
+  const { labels, origins, audioQuality } = craft;
+  const catalog: FactsSheetSection['rows'] = [];
+  const label = labels[0];
+  if (label) catalog.push({
+    label: '上榜最多的厂牌', value: `${label.name} ${label.count} 项`, detail: '上榜专辑和能与之匹配的上榜单曲各计一次。',
+  });
+  const origin = origins[0];
+  if (origin) catalog.push({
+    label: '最常见的录音登记地', value: `${origin.name} ${origin.count} 首 ${percent(origin.share)}`,
+    detail: '按录音编码前两位统计，仅计前缀有效的单曲。',
+  });
+  const { trackedCount, hiResCount, atmosCount } = audioQuality;
+  if (trackedCount) {
+    const share = (count: number) => `${count}/${trackedCount} ${percent(count / trackedCount)}`;
+    catalog.push({ label: '高解析度无损', value: share(hiResCount) }, { label: '空间音频', value: share(atmosCount) });
+  }
+  if (catalog.length) sections.push({
+    title: '唱片与录音', rows: catalog,
+    footnote: trackedCount ? '音质比例只统计有格式标记的单曲，反映曲库提供的版本。' : undefined,
+  });
   if (pulse.available) {
     const { monthly, previousYear, signals, recentRotation } = pulse;
     const rows: FactsSheetSection['rows'] = [];
@@ -307,7 +340,7 @@ function factsFor({ tracks, verdict, age, credits, sides, light, pulse }: Portra
       value: `${previousYear.returningArtists.length} 位艺人、${previousYear.returningSongRanks.length} 首单曲连续两年上榜`,
     });
     if (signals.ratingsAvailable) rows.push({
-      label: '单曲喜欢标记', value: `喜欢 ${signals.lovedRanks.length} 首 · 不喜欢 ${signals.dislikedRanks.length} 首`,
+      label: '单曲喜欢标记', value: `喜欢 ${signals.lovedRanks.length} 首 不喜欢 ${signals.dislikedRanks.length} 首`,
     });
     if (signals.libraryAvailable) rows.push({
       label: '资料库收录状态', value: `前 ${tracks.length} 首中已收录 ${signals.inLibraryRanks.length} 首`,
@@ -319,10 +352,10 @@ function factsFor({ tracks, verdict, age, credits, sides, light, pulse }: Portra
     title: '本机播放记录',
     rows: [
       { label: '导入记录', value: `${tierB.rowCount} 行`, detail: tierB.sourceFileName },
-      { label: '播放', value: `${tierB.totalPlays} 次 · ${tierB.totalMinutes} 分钟` },
+      { label: '播放', value: `${tierB.totalPlays} 次 ${tierB.totalMinutes} 分钟` },
       { label: '跳过', value: percent(tierB.skipRate) },
       { label: '最长连续收听', value: `${tierB.longestStreakDays} 天` },
-      { label: '听得最多的一天', value: tierB.busiestDay.date, detail: `${tierB.busiestDay.minutes} 分钟 · ${tierB.busiestDay.plays} 次` },
+      { label: '听得最多的一天', value: tierB.busiestDay.date, detail: `${tierB.busiestDay.minutes} 分钟 ${tierB.busiestDay.plays} 次` },
     ],
     footnote: '仅来自本机导入的记录，不参与称号和音乐年龄判断。',
   });

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildReportState } from '../analytics';
+import { normalizeMusicSummaryResponse } from '../api/apple-music';
 import { createPreviewPlayer } from '../audio/preview-player';
 import { sanitizeDisplayText } from '../copy/zh';
 import { loadDemoScenario } from '../demo/datasets';
@@ -83,7 +84,7 @@ it('keeps the three personas distinct in every shared chapter', () => {
   expect(curator.portrait.facts.find(section => section.title === '延伸官方接口')?.rows).toEqual([
     { label: '月度汇总', value: '12 个月' },
     { label: '上年榜单对比', value: '4 位艺人、18 首单曲连续两年上榜' },
-    { label: '单曲喜欢标记', value: '喜欢 38 首 · 不喜欢 0 首' },
+    { label: '单曲喜欢标记', value: '喜欢 38 首 不喜欢 0 首' },
     { label: '资料库收录状态', value: '前 100 首中已收录 76 首' },
     { label: '近期常听', value: '4 首' },
   ]);
@@ -130,7 +131,129 @@ it('keeps the three personas distinct in every shared chapter', () => {
   });
 });
 
+describe('recording and catalog portraits', () => {
+  it.each([
+    ['curator-2026', 'commmons', 'JP', '日本', 26],
+    ['classical-archivist', 'Deutsche Grammophon', 'DE', '德国', 35],
+    ['singles-chaser', 'Atlantic Records', 'US', '美国', 49],
+  ] as const)('preserves catalog fields and annual facts for %s', (id, label, code, name, count) => {
+    const scenario = loadDemoScenario(id);
+    if (scenario.kind !== 'dataset') throw new Error(id);
+    const { dataset: data, rawResponse } = scenario;
+    const { craft, facts } = buildPortrait(data);
+    const parsed = normalizeMusicSummaryResponse(rawResponse, data);
+    const normalized = buildPortrait(parsed).craft;
+    expect(normalized.labels).toEqual(craft.labels);
+    expect(normalized.audioQuality).toEqual(craft.audioQuality);
+    expect(normalized.classicalWorks).toEqual(craft.classicalWorks);
+    expect(craft.labels).toHaveLength(5);
+    expect(craft.labels[0].name).toBe(label);
+    expect(craft.origins).toHaveLength(6);
+    expect(craft.origins[0]).toEqual({ code, name, count, share: count / 100 });
+    expect(craft.audioQuality.trackedCount).toBe(data.songs.length);
+    expect(craft.audioQuality.losslessCount).toBeGreaterThanOrEqual(craft.audioQuality.hiResCount);
+    expect(craft.audioQuality.hiResCount).toBeGreaterThan(0);
+    expect(craft.audioQuality.atmosCount).toBeGreaterThan(0);
+    expect(craft.audioQuality.digitalMasterCount).toBeGreaterThan(0);
+    expect(craft.multiYear.map(item => item.year)).toEqual([2024, 2025, 2026]);
+    expect(craft.multiYear[1].topArtistName).toBe(data.extended?.previousYear?.topArtistName);
+    expect(craft.multiYear[2]).toMatchObject({
+      topSongName: data.songs[0].name, topArtistName: data.artists[0].name, songCount: data.songs.length,
+    });
+    const rows = facts.find(section => section.title === '唱片与录音')!.rows;
+    expect(rows[0].value).toContain(label);
+    expect(rows[1].value).toContain(name);
+    expect(rows[2].value).toContain(craft.audioQuality.hiResCount + '%');
+    expect(rows[3].value).toContain(craft.audioQuality.atmosCount + '%');
+    expect(JSON.stringify(rows)).not.toContain('·');
+  });
+
+  it('groups movements across performers and keeps complete work lengths', () => {
+    const data = dataset('classical-archivist');
+    expect(data.songs[0]).toMatchObject({ movementName: 'Variation 1', movementNumber: 2, movementCount: 32 });
+    expect(data.songs[0].isrc).toMatch(/^US/);
+    const { classicalWorks } = buildPortrait(data).craft;
+    expect(classicalWorks).toHaveLength(4);
+    expect(classicalWorks[0]).toEqual({
+      workName: 'Goldberg Variations, BWV 988', composerName: 'Johann Sebastian Bach',
+      ranks: [1, 4, 5, 8, 13, 16, 28, 39], totalMovements: 32,
+    });
+    expect(classicalWorks[2]).toMatchObject({ workName: 'Gaspard de la nuit', totalMovements: 3 });
+    expect(classicalWorks[3]).toMatchObject({ workName: 'Préludes, Book 1', totalMovements: 12 });
+    data.songs[0].movementCount = 2;
+    data.songs[3].workName = '  ＧOLDBERG  variations, BWV 988 ';
+    expect(buildPortrait(data).craft.classicalWorks).toEqual(classicalWorks);
+  });
+
+  it('deduplicates label covers, counts valid prefixes and separates audio traits from master and rating flags', () => {
+    const data = dataset('edge-sparse');
+    data.albums[0].recordLabel = '  Label  ';
+    data.albums[1].recordLabel = '  ';
+    data.songs[0].albumId = undefined;
+    data.songs.forEach((song, i) => {
+      song.isrc = ['NZ123', 'NZ345', 'XY567', 'de123', '1US', ''][i];
+      song.audioTraits = [['hi-res-lossless'], ['spatial', 'atmos'], ['lossless', 'hi-res-lossless'], []][i];
+      song.isAppleDigitalMaster = i === 5;
+      song.contentRating = i === 4 ? 'explicit' : 'clean';
+    });
+    const { craft } = buildPortrait(data);
+    expect(craft.labels).toEqual([{ name: 'Label', count: 4, artworks: [data.albums[0].artwork.url] }]);
+    expect(craft.origins).toEqual([
+      { code: 'NZ', name: '新西兰', count: 2, share: 2 / 3 }, { code: 'XY', name: 'XY', count: 1, share: 1 / 3 },
+    ]);
+    expect(craft.audioQuality).toEqual({
+      trackedCount: 4, losslessCount: 2, hiResCount: 2, atmosCount: 1, digitalMasterCount: 1, explicitCount: 1,
+    });
+  });
+
+  it('sorts years and caps additions without mutating source arrays', () => {
+    const data = dataset();
+    const extended = data.extended!;
+    extended.multiYear!.reverse();
+    extended.recentlyAdded = [...extended.recentRotation, ...extended.recentRotation];
+    const { craft } = buildPortrait(data);
+    expect(craft.multiYear.map(item => item.year)).toEqual([2024, 2025, 2026]);
+    expect(extended.multiYear![0].year).toBe(2026);
+    expect(craft.recentlyAdded).toEqual(extended.recentlyAdded.slice(0, 6));
+    expect(extended.recentlyAdded).toHaveLength(8);
+  });
+});
+
+function removeCatalogSignals(data: ReplayDataset) {
+  for (const album of data.albums) delete album.recordLabel;
+  for (const song of data.songs) {
+    delete song.isrc;
+    delete song.audioTraits;
+  }
+}
+
 describe('year pulse', () => {
+  it('shows a single-track pulse for each independent catalog signal without implying account activity', () => {
+    const data = dataset('edge-sparse');
+    data.songs = data.songs.slice(0, 1);
+    removeCatalogSignals(data);
+    const [track] = data.songs;
+    const pulse = () => reportFor(data).portrait.cues['year-pulse']?.line;
+    expect(pulse()).toBeUndefined();
+    track.audioTraits = ['hi-res-lossless'];
+    expect(pulse()).toContain('1 首支持无损音频');
+    delete track.audioTraits;
+    track.isrc = 'JPABC2600001';
+    expect(pulse()).toContain('JP');
+    delete track.isrc;
+    data.albums[0].recordLabel = '4AD';
+    expect(pulse()).toContain('4AD');
+    delete data.albums[0].recordLabel;
+    data.extended = {
+      monthly: [], recentRotation: [], songSignals: {}, libraryAvailable: false, ratingsAvailable: false,
+      multiYear: [{ year: 2026, songCount: 1, averageYear: null }],
+    };
+    expect(pulse()).toBeUndefined();
+    data.extended.multiYear!.push({ year: 2023, songCount: 5, averageYear: 2010 });
+    expect(pulse()).toContain('从 2023 到 2026 年');
+    expect(reportFor(data).slides).toEqual(['top-song', 'year-pulse', 'share-poster']);
+  });
+
   it.each(['edge-empty', 'edge-sparse', 'edge-outdated-year'] as const)('omits unsupported data in %s', id => {
     const data = dataset(id);
     const portrait = buildPortrait(data);
@@ -141,8 +264,10 @@ describe('year pulse', () => {
         highestUnlovedRank: null, highestOutsideLibraryRank: null,
       },
     });
-    expect(portrait.cues['year-pulse']).toBeUndefined();
     expect(portrait.facts.some(section => section.title === '延伸官方接口')).toBe(false);
+    if (data.songs.length) expect(reportFor(data).slides).toContain('year-pulse');
+    removeCatalogSignals(data);
+    expect(buildPortrait(data).cues['year-pulse']).toBeUndefined();
     if (data.songs.length) expect(reportFor(data).slides).not.toContain('year-pulse');
   });
 
@@ -175,6 +300,7 @@ describe('year pulse', () => {
 
   it('sorts usable months without mutating the source and needs two for a standalone slide', () => {
     const data = dataset('classical-archivist');
+    removeCatalogSignals(data);
     const { monthly } = data.extended!;
     data.extended = {
       monthly: [{ month: 13, topSong: monthly[0].topSong }, { month: 2 }, { month: 8, topArtist: monthly[7].topArtist }],
@@ -372,7 +498,7 @@ it('removes whole emoji sequences while preserving ordinary text, digits and pro
   });
   expect(portrait.tracks[0].name).toEqual(data.songs[0].name);
   expect(JSON.stringify([portrait.cues, portrait.facts, portrait.verdict.title])).not.toMatch(pictographs);
-  expect(JSON.stringify(portrait.facts)).toContain('36 次 · 50 分钟');
+  expect(JSON.stringify(portrait.facts)).toContain('36 次 50 分钟');
 });
 
 it('keeps rank order, skips duplicate ranks and ids, and never bridges missing colors or years', () => {
@@ -489,6 +615,7 @@ it('uses the first concrete genre and counts exactly forty percent as classical'
 
 it('omits unsupported chapters, uses actual ranks and lets callers request individual cues', () => {
   const data = dataset('edge-sparse');
+  removeCatalogSignals(data);
   data.albums = [];
   data.songs.forEach(song => {
     song.composerName = '未知';

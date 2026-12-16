@@ -1,3 +1,4 @@
+import { annualSnapshot } from '../api/apple-music';
 import type {
   AppleMusicAlbumResource,
   AppleMusicArtistResource,
@@ -6,6 +7,7 @@ import type {
   DemoScenarioId,
   DemoScenarioMeta,
   ExtendedAppleData,
+  MultiYearSnapshot,
   MusicSummaryPeriodItem,
   MusicSummaryResponse,
   RankedAlbum,
@@ -31,6 +33,7 @@ interface AlbumSpec {
 }
 
 interface PulseSpec {
+  history: [MultiYearSnapshot, MultiYearSnapshot];
   monthly: [songRank: number, artistRank: number][];
   returningArtists: number[];
   returningSongs: number[];
@@ -690,6 +693,10 @@ const PERSONA_SPECS: Record<'curator-2026' | 'classical-archivist' | 'singles-ch
     otherWeight: 0.62,
     freshBoost: 1.1,
     pulse: {
+      history: [
+        { year: 2024, topSongName: 'Weird Fishes / Arpeggi', topArtistName: 'Radiohead', songCount: 88, averageYear: 2009.5 },
+        { year: 2025, topSongName: 'Reflection Eternal', topArtistName: 'Nujabes', songCount: 100, averageYear: 2011.8 },
+      ],
       monthly: [[3, 1], [1, 4], [2, 2], [6, 2], [4, 3], [7, 5], [9, 6], [27, 8], [12, 3], [10, 6], [1, 4], [3, 1]],
       returningArtists: [4, 1, 6, 7],
       returningSongs: [13, 1, 3, 9, 10, 19, 26, 28, 36, 41, 42, 44, 53, 55, 59, 63, 67, 75],
@@ -713,6 +720,10 @@ const PERSONA_SPECS: Record<'curator-2026' | 'classical-archivist' | 'singles-ch
     otherWeight: 0.5,
     freshBoost: 1,
     pulse: {
+      history: [
+        { year: 2024, topSongName: 'On the Nature of Daylight', topArtistName: 'Max Richter', songCount: 100, averageYear: 2007.2 },
+        { year: 2025, topSongName: 'Goldberg Variations, BWV 988: Aria', topArtistName: 'Glenn Gould', songCount: 100, averageYear: 2004.6 },
+      ],
       monthly: [[4, 1], [34, 1], [3, 5], [1, 1], [9, 5], [26, 5], [14, 6], [23, 6], [16, 1], [29, 5], [37, 1], [1, 1]],
       returningArtists: [1, 5, 2, 6, 4, 8],
       returningSongs: [
@@ -739,6 +750,10 @@ const PERSONA_SPECS: Record<'curator-2026' | 'classical-archivist' | 'singles-ch
     otherWeight: 1,
     freshBoost: 1.45,
     pulse: {
+      history: [
+        { year: 2024, topSongName: 'Espresso', topArtistName: 'Sabrina Carpenter', songCount: 95, averageYear: 2022.8 },
+        { year: 2025, topSongName: 'What Was That', topArtistName: 'Lorde', songCount: 100, averageYear: 2023.9 },
+      ],
       monthly: [[3, 1], [14, 10], [28, 7], [17, 3], [1, 2], [16, 9], [12, 1], [5, 5], [10, 6], [6, 3], [2, 12], [18, 8]],
       returningArtists: [1],
       returningSongs: [24, 23, 26, 34],
@@ -939,13 +954,90 @@ function durationFor(key: string, genres: string[]): number {
   return Math.round((min + (max - min) * rand()) / 1000) * 1000;
 }
 
-const ISRC_COUNTRIES = ['CN', 'JP', 'US', 'GB', 'TW', 'DE', 'IS', 'FR'];
+const recordLabels: Record<string, string> = {
+  万能青年旅店: '万能青年旅店', 坂本龍一: 'commmons', 潮间带: '摩登天空', Nujabes: 'Hydeout Productions',
+  草东没有派对: '石皮有限公司', Radiohead: 'XL Recordings', 'Lumen Atlas': 'ECM Records',
+  'Floating Points, Pharoah Sanders & London Symphony Orchestra': 'Luaka Bop',
+  'Ólafur Arnalds': 'Decca Classics', Khruangbin: 'Dead Oceans', 青葉市子: 'hermine', 窦唯: '魔岩唱片',
+  'Cocteau Twins': '4AD', Bonobo: 'Ninja Tune', Kiasmos: 'Erased Tapes', 'Four Tet': 'Text Records',
+  'Glenn Gould': 'Sony Classical', 'Max Richter': 'Deutsche Grammophon',
+  '久石譲 & London Symphony Orchestra': 'Universal Sigma', 'Víkingur Ólafsson': 'Deutsche Grammophon',
+  'Jean-Yves Thibaudet': 'Decca Classics', 'Nils Frahm': 'Erased Tapes', 'Jóhann Jóhannsson': 'Deutsche Grammophon',
+  'Hilary Hahn': 'Decca Classics', 'Hanna Lindqvist Quartet': 'ECM Records', 'Yo-Yo Ma': 'Sony Classical',
+  'Gidon Kremer': 'ECM Records', 'Krystian Zimerman': 'Deutsche Grammophon', 'Seong-Jin Cho': 'Deutsche Grammophon',
+  'Neon Diary': 'Ninja Tune', 'Magdalena Bay': 'Mom+Pop', 'Caroline Polachek': 'Perpetual Novice',
+  'Fred again..': 'Atlantic Records', 'Kaya Shore': 'RCA Records', 'Charli xcx': 'Atlantic Records',
+  'Jamie xx': 'Young', Clairo: 'Clairo Records', 'Mk.gee': 'R&R Digital', 夜行动物园: '摩登天空',
+  'Kali Uchis': 'Geffen Records', 'Aster Vale': 'Domino', SZA: 'Top Dawg Entertainment',
+};
 
-function isrcFor(key: string, year: number): string {
+const artistsByCountry: Record<string, string[]> = {
+  CN: ['万能青年旅店', '窦唯', '郭顶', '潮间带', '盐湖公路', '青苔信号', '午夜植物园', '雾港', '纸飞机合作社',
+    '蓝调公寓', '夜行动物园', '橘子汽水', '薄荷电台', '白昼梦工厂', '雨季信号'],
+  TW: ['草东没有派对', '落日飞车', '陈绮贞', '告五人'],
+  HK: ['王菲'],
+  JP: ['坂本龍一', 'Nujabes', '青葉市子', 'Yellow Magic Orchestra', '細野晴臣', '吉村弘', 'Fishmans',
+    '久石譲 & London Symphony Orchestra', 'Sora Tanabe', 'Kioi Strings', '宇多田ヒカル', '藤井 風', '星野ユウ', 'Lumi Sato', 'Echo Tamura'],
+  DE: ['Max Richter', 'Víkingur Ólafsson', 'Nils Frahm', 'Jóhann Jóhannsson', 'Gidon Kremer',
+    'Yuja Wang', 'Lang Lang', 'Hildur Guðnadóttir'],
+  GB: ['Radiohead', 'Kiasmos', 'Floating Points, Pharoah Sanders & London Symphony Orchestra', 'Bonobo', 'Four Tet',
+    'Cocteau Twins', 'Talk Talk', 'Penguin Cafe Orchestra', 'Hania Rani', 'The Northern Rooms', 'Hilary Hahn',
+    'Neon Diary', 'Fred again..', 'Charli xcx', 'Jamie xx', 'Aster Vale', 'PinkPantheress', 'beabadoobee', 'Overmono',
+    'Arlo Parks', 'RAYE', 'Jai Paul', 'Jungle', 'FKA twigs', 'Soft Glitch'],
+  FR: ['Jean-Yves Thibaudet', 'Alexandre Tharaud'],
+  IS: ['Ólafur Arnalds'],
+  NO: ['Ines Halvorsen', 'Lumen Atlas'],
+  SE: ['Hanna Lindqvist Quartet'],
+  IT: ['Ennio Morricone'],
+  KR: ['NewJeans', 'Juno Park', 'Peggy Gou'],
+  NZ: ['Lorde'],
+  AU: ['Tame Impala'],
+  CA: ['KAYTRANADA & H.E.R.', 'Men I Trust', 'Daniel Caesar'],
+  ES: ['ROSALÍA', 'Nova Reyes'],
+};
+
+const countryByArtist = new Map(Object.entries(artistsByCountry)
+  .flatMap(([code, artists]) => artists.map(artist => [artist, code] as const)));
+
+function isrcFor({ album, composer }: Candidate, key: string, year: number): string {
+  const country = composer === 'Claude Debussy' || composer === 'Maurice Ravel' ? 'FR' : countryByArtist.get(album.artist) ?? 'US';
   const hash = hashString(`isrc:${key}`);
   const registrant = (hash % 46656).toString(36).toUpperCase().padStart(3, 'A');
   const designation = String(hash % 100000).padStart(5, '0');
-  return `${ISRC_COUNTRIES[hash % ISRC_COUNTRIES.length]}${registrant}${String(year % 100).padStart(2, '0')}${designation}`;
+  return `${country}${registrant}${String(year % 100).padStart(2, '0')}${designation}`;
+}
+
+function audioFormat({ artist, name, genres, date }: AlbumSpec) {
+  const audioTraits = ['lossless'];
+  const classical = genres.includes(GENRE.classical);
+  const modern = date >= '2020';
+  const edition = hashString(`${artist}/${name}`);
+  if (classical || (modern && edition % 3 === 0)) audioTraits.push('hi-res-lossless');
+  if ((modern && edition % 2 === 0) || artist === 'Max Richter') audioTraits.push('atmos');
+  return { audioTraits, isAppleDigitalMaster: classical || (modern && edition % 4 !== 0) };
+}
+
+const movementCounts: Record<string, number> = {
+  'Goldberg Variations, BWV 988': 32,
+  'Violin Sonata No. 1 in G Minor, BWV 1001': 4,
+  'Partita No. 1 in B Minor, BWV 1002': 8,
+  'Violin Sonata No. 2 in A Minor, BWV 1003': 4,
+  'Cello Suite No. 1 in G Major, BWV 1007': 6,
+  'Cello Suite No. 5 in C Minor, BWV 1011': 6,
+  'Préludes, Book 1': 12, 'Children’s Corner': 6, 'Images, Book 2': 3,
+  'Suite bergamasque, L. 75': 4, 'Estampes, L. 100': 3,
+  'Gaspard de la nuit': 3, 'Le tombeau de Couperin': 6, Miroirs: 5,
+};
+
+function classicalMovement({ composer, title }: Candidate) {
+  if (composer !== 'Johann Sebastian Bach' && composer !== 'Claude Debussy' && composer !== 'Maurice Ravel') return;
+  const [workName, movementName = workName] = title.replace(/^Debussy: /, '').split(': ');
+  const movementCount = movementCounts[workName] ?? 1;
+  const variation = movementName.match(/^Variation (\d+)/);
+  const roman = movementName.match(/^([IVX]+)\./)?.[1] ?? '';
+  const movementNumber = variation ? Number(variation[1]) + 1 : movementName === 'Aria da capo' ? 32
+    : Math.max(1, ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'].indexOf(roman));
+  return { workName, movementName, movementNumber, movementCount };
 }
 
 function toAppleArtwork(artwork: ResolvedArtwork): AppleMusicArtwork {
@@ -1008,11 +1100,14 @@ function rotationItem(item: RankedSong | AlbumSpec): RecentRotationItem {
   };
 }
 
-function demoPulse({ songs, artists, year, personaId }: ReplayDataset, spec: PulseSpec): ExtendedAppleData {
+function demoPulse(dataset: ReplayDataset, spec: PulseSpec): ExtendedAppleData {
+  const { songs, artists, year, personaId } = dataset;
   const songAt = (rank: number) => songs[rank - 1];
   const artistAt = (rank: number) => artists[rank - 1];
   const returning = spec.returningSongs.map(songAt);
   const topArtistNames = spec.returningArtists.map(rank => artistAt(rank).name);
+  const previousLeader = spec.history[1].topArtistName;
+  if (previousLeader && !topArtistNames.includes(previousLeader)) topArtistNames.unshift(previousLeader);
   const key = (title: string, artist: string) => `${title}::${artist}`.normalize('NFKC').toLowerCase();
   const sample = (signal: string, count: number, includeFirst: boolean) => {
     const rand = createRng(hashString(`${personaId}:${signal}`));
@@ -1038,14 +1133,15 @@ function demoPulse({ songs, artists, year, personaId }: ReplayDataset, spec: Pul
         topArtist: { id: artist.id, name: artist.name },
       };
     }),
+    multiYear: [...spec.history, annualSnapshot(dataset)],
     previousYear: {
       year: year - 1,
       topSongIds: returning.map(song => song.id),
       topSongKeys: returning.map(song => key(song.name, song.artistName)),
       topArtistNames,
       topAlbumKeys: [...new Set(returning.map(song => key(song.albumName, song.artistName)))].slice(0, 15),
-      topSongName: returning[0].name,
-      topArtistName: topArtistNames[0],
+      topSongName: spec.history[1].topSongName,
+      topArtistName: previousLeader,
     },
     ratingsAvailable: true,
     libraryAvailable: true,
@@ -1080,7 +1176,9 @@ function buildScenario(spec: PersonaSpec): ScenarioDataset {
       releaseYear: entry.releaseYear,
       genreNames: [...candidate.album.genres],
       durationInMillis: durationFor(key, candidate.album.genres),
-      isrc: isrcFor(key, entry.releaseYear),
+      isrc: isrcFor(candidate, key, entry.releaseYear),
+      ...audioFormat(candidate.album),
+      ...classicalMovement(candidate),
       appleMusicUrl: `${albumUrl(entry)}?i=${id}`,
       artwork: entry.artwork,
       audioSeed: hashString(`audio:${key}`),
@@ -1098,6 +1196,7 @@ function buildScenario(spec: PersonaSpec): ScenarioDataset {
       releaseYear: entry.releaseYear,
       genreNames: [...albumSpec.genres],
       trackCount: albumSpec.trackCount,
+      recordLabel: recordLabels[albumSpec.artist],
       appleMusicUrl: albumUrl(entry),
       artwork: entry.artwork,
     };
@@ -1169,6 +1268,13 @@ function buildRawResponse(dataset: ReplayDataset, entries: Map<AlbumSpec, AlbumE
       genreNames: [...song.genreNames, '音乐'],
       durationInMillis: song.durationInMillis,
       isrc: song.isrc,
+      workName: song.workName,
+      movementName: song.movementName,
+      movementNumber: song.movementNumber,
+      movementCount: song.movementCount,
+      audioTraits: song.audioTraits,
+      isAppleDigitalMaster: song.isAppleDigitalMaster,
+      contentRating: song.contentRating,
       url: song.appleMusicUrl,
       previews: [],
       artwork: toAppleArtwork(song.artwork),
@@ -1193,6 +1299,7 @@ function buildRawResponse(dataset: ReplayDataset, entries: Map<AlbumSpec, AlbumE
           releaseDate: entry.spec.date,
           genreNames: [...entry.spec.genres, '音乐'],
           trackCount: entry.spec.trackCount,
+          recordLabel: recordLabels[entry.spec.artist],
           url: albumUrl(entry),
           artwork: toAppleArtwork(entry.artwork),
         },

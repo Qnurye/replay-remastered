@@ -40,6 +40,10 @@ describe('apple music live adapter resilience', () => {
   });
 
   it('normalizes direct resource entries inside views without SongPeriodSummaries wrappers', () => {
+    const recording = {
+      workName: 'Goldberg Variations, BWV 988', movementName: 'Aria', movementNumber: 1, movementCount: 32,
+      audioTraits: ['lossless', 'hi-res-lossless'], isAppleDigitalMaster: false, contentRating: 'clean',
+    };
     const directResponse = {
       data: [
         {
@@ -54,6 +58,7 @@ describe('apple music live adapter resilience', () => {
                   type: 'songs',
                   attributes: {
                     name: 'Direct Track',
+                    ...recording,
                     artistName: 'Direct Artist',
                     albumName: 'Direct Album',
                     releaseDate: '2026-03-01',
@@ -72,6 +77,8 @@ describe('apple music live adapter resilience', () => {
                   type: 'albums',
                   attributes: {
                     name: 'Direct Album',
+                    recordLabel: 'Sony Classical',
+                    editorialNotes: { short: 'Short note', standard: 'Full note' },
                     artistName: 'Direct Artist',
                     releaseDate: '2026-03-01',
                     genreNames: ['Alternative'],
@@ -105,8 +112,9 @@ describe('apple music live adapter resilience', () => {
     });
 
     expect(dataset.songs).toHaveLength(1);
-    expect(dataset.songs[0].name).toBe('Direct Track');
+    expect(dataset.songs[0]).toMatchObject({ name: 'Direct Track', ...recording });
     expect(dataset.albums).toHaveLength(1);
+    expect(dataset.albums[0]).toMatchObject({ recordLabel: 'Sony Classical', editorialNotes: 'Short note' });
     expect(dataset.artists).toHaveLength(1);
   });
 
@@ -385,6 +393,80 @@ function mockApple(handler: (url: URL) => Response) {
 const chart = annual(2025, [song('one', 'First Track'), song('two', 'Second')]);
 
 describe('Apple Music extended summaries', () => {
+  it('combines independent annual charts in year order and reuses the previous chart', async () => {
+    const requests = mockApple(({ searchParams }) => {
+      const year = searchParams.get('filter[year]');
+      if (year === 'latest') return Response.json({ data: [chart] });
+      if (year === '2023') throw new Error('unavailable');
+      if (year === '2024') return Response.json({ data: [annual(2024, [song('prior', 'Returning')])] });
+      if (year === '2022') {
+        const oldest = annual(2022, [{ type: 'songs', id: 'old' }, song('undated', 'Undated'), song('another', 'Another')]);
+        return Response.json({
+          data: [{
+            ...oldest,
+            views: { ...oldest.views, 'top-artists': { data: [{ id: 'artist', type: 'artists', attributes: { name: 'Soloist' } }] } },
+          }],
+          included: [
+            { id: 'old', type: 'songs', attributes: { name: 'Old', releaseDate: '1999-03-01' } },
+            { id: 'another', type: 'songs', attributes: { name: 'Another', releaseDate: '2010' } },
+          ],
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+    const { extended } = await fetchMusicSummaries(session);
+    expect(extended?.multiYear).toMatchObject([
+      { year: 2022, topSongName: 'Old', topArtistName: 'Soloist', songCount: 3, averageYear: 2004.5 },
+      { year: 2024, topSongName: 'Returning', songCount: 1, averageYear: null },
+      { year: 2025, topSongName: 'First Track', songCount: 2, averageYear: null },
+    ]);
+    expect(extended?.previousYear?.topSongIds).toEqual(['prior']);
+    expect(extended?.recentlyAdded).toEqual([]);
+    for (const year of ['2022', '2023', '2024']) {
+      const matches = requests.filter(url => url.searchParams.get('filter[year]') === year);
+      expect(matches).toHaveLength(1);
+      expect(matches[0].searchParams.get('views')).toBe('top-artists,top-albums,top-songs');
+    }
+  });
+
+  it('maps the first six named library additions and matches songs and albums on separate charts', async () => {
+    const dateAdded = '2025-09-01T00:00:00Z';
+    const album = {
+      id: 'lp', type: 'albums', attributes: {
+        name: 'Second', artistName: 'Artist', recordLabel: '4AD', editorialNotes: { short: '', standard: 'Long note' },
+      },
+    };
+    mockApple(({ pathname, searchParams }) => {
+      if (searchParams.get('filter[year]') === 'latest') return Response.json({
+        data: [{ ...chart, views: { ...chart.views, 'top-albums': { data: [album] } } }],
+      });
+      if (pathname === '/v1/me/library/recently-added' && searchParams.get('limit') === '12') {
+        return Response.json({ data: [
+          { id: 'missing', type: 'library-albums' },
+          { id: 'local', type: 'library-songs', attributes: {
+            ...song('two', 'Renamed').attributes, playParams: { catalogId: 'two' }, dateAdded,
+          } },
+          { ...album, type: 'library-albums', id: 'local-lp', attributes: { name: ' Ｓecond ', artistName: 'ARTIST' } },
+          { ...song('different', 'Second'), type: 'library-songs' },
+          { ...album, type: 'library-albums', id: 'other', attributes: { name: 'First Track', artistName: 'Artist' } },
+          ...Array.from({ length: 6 }, (_, i) => song(String(i), 'New ' + i)),
+        ] });
+      }
+      if (searchParams.get('filter[year]') === '2023') return Response.json({ data: [annual(2023, [])] });
+      if (searchParams.has('filter[year]')) return Response.json({ data: [chart] });
+      return Response.json({ data: [] });
+    });
+    const { extended, albums } = await fetchMusicSummaries(session);
+    expect(albums[0]).toMatchObject({ recordLabel: '4AD', editorialNotes: 'Long note' });
+    expect(extended?.multiYear?.map(item => item.year)).toEqual([2025]);
+    expect(extended?.previousYear).toBeUndefined();
+    expect(extended?.recentlyAdded).toMatchObject([
+      { id: 'local', name: 'Renamed', artistName: 'Artist', dateAdded, artwork: { url: 'cover/1200x1200.jpg' }, inAnnualRank: 2 },
+      { id: 'local-lp', inAnnualRank: 1 }, { id: 'different', inAnnualRank: 2 }, { id: 'other', inAnnualRank: null },
+      { id: '0', inAnnualRank: null }, { id: '1', inAnnualRank: null },
+    ]);
+  });
+
   it.each([401, 403])('propagates primary HTTP %i as a recoverable authentication error', async status => {
     const requests = mockApple(url => new Response(null, {
       status: url.searchParams.has('include') && status === 403 ? 400 : status,

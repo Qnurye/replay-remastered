@@ -2,7 +2,7 @@ import { hexToRgb, rgbToHsl } from './color';
 import { resolveEffectiveYear } from './composition-era';
 import { buildPortraitCopy } from './copy/zh';
 import type {
-  ExtendedAppleData, Portrait, PortraitAxisValue, PortraitComposerAlbum, PortraitEffectiveYear, PortraitPulse,
+  ExtendedAppleData, Portrait, PortraitAxisValue, PortraitComposerAlbum, PortraitCraft, PortraitEffectiveYear, PortraitPulse,
   RankedAlbum, RankedArtist, RankedSong, ReplayDataset, SlideId, TierBEnrichment,
 } from './types';
 
@@ -332,6 +332,83 @@ function pulseProfile(tracks: RankedSong[], artists: RankedArtist[], extended?: 
   return { available, monthly, previousYear, signals, recentRotation };
 }
 
+const originNames: Record<string, string> = {
+  US: '美国', GB: '英国', DE: '德国', JP: '日本', CN: '中国', TW: '中国台湾', HK: '中国香港',
+  FR: '法国', KR: '韩国', SE: '瑞典', NL: '荷兰', CA: '加拿大', AU: '澳大利亚', IT: '意大利',
+  AT: '奥地利', NO: '挪威', IS: '冰岛', CH: '瑞士', ES: '西班牙', BR: '巴西', NZ: '新西兰', IE: '爱尔兰',
+};
+
+function recordLabels(tracks: RankedSong[], albums: RankedAlbum[]): PortraitCraft['labels'] {
+  const labels = new Map<string, { count: number; artworks: Set<string> }>();
+  const byId = new Map<string, string>();
+  const byTitle = new Map<string, string>();
+  function add(name: string, url: string) {
+    const label = labels.get(name) ?? { count: 0, artworks: new Set<string>() };
+    label.count++;
+    if (url) label.artworks.add(url);
+    labels.set(name, label);
+  }
+  for (const album of albums) {
+    const label = album.recordLabel?.trim();
+    if (!label) continue;
+    add(label, album.artwork.url);
+    byId.set(album.id, label);
+    const key = albumKey(album.name, album.artistName);
+    if (key && !byTitle.has(key)) byTitle.set(key, label);
+  }
+  for (const song of tracks) {
+    const label = byId.get(song.albumId ?? '') ?? byTitle.get(albumKey(song.albumName, song.artistName));
+    if (label) add(label, song.artwork.url);
+  }
+  return [...labels].sort((a, b) => b[1].count - a[1].count).slice(0, 5)
+    .map(([name, { count, artworks }]) => ({ name, count, artworks: [...artworks] }));
+}
+
+function craftProfile(tracks: RankedSong[], albums: RankedAlbum[], _year: number, extended?: ExtendedAppleData): PortraitCraft {
+  const counts = new Map<string, number>();
+  let totalWithIsrc = 0;
+  const audioQuality = {
+    losslessCount: 0, hiResCount: 0, atmosCount: 0, digitalMasterCount: 0, explicitCount: 0, trackedCount: 0,
+  };
+  const works = new Map<string, PortraitCraft['classicalWorks'][number]>();
+  for (const song of tracks) {
+    const code = song.isrc?.match(/^[A-Z]{2}/)?.[0];
+    if (code) {
+      counts.set(code, (counts.get(code) ?? 0) + 1);
+      totalWithIsrc++;
+    }
+    const traits = song.audioTraits;
+    if (Array.isArray(traits)) {
+      audioQuality.trackedCount++;
+      const hiRes = traits.includes('hi-res-lossless');
+      if (hiRes || traits.includes('lossless')) audioQuality.losslessCount++;
+      if (hiRes) audioQuality.hiResCount++;
+      if (traits.includes('atmos') || traits.includes('spatial')) audioQuality.atmosCount++;
+    }
+    if (song.isAppleDigitalMaster) audioQuality.digitalMasterCount++;
+    if (song.contentRating === 'explicit') audioQuality.explicitCount++;
+    const workName = song.workName?.trim();
+    if (!workName) continue;
+    const key = canonical(workName);
+    const work: PortraitCraft['classicalWorks'][number] = works.get(key) ?? { workName, ranks: [] };
+    work.ranks.push(song.rank);
+    work.composerName ??= song.composerName;
+    if (song.movementCount && song.movementCount > (work.totalMovements ?? 0)) {
+      work.totalMovements = song.movementCount;
+    }
+    works.set(key, work);
+  }
+  return {
+    labels: recordLabels(tracks, albums),
+    origins: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 6)
+      .map(([code, count]) => ({ code, name: originNames[code] ?? code, count, share: count / totalWithIsrc })),
+    audioQuality,
+    classicalWorks: [...works.values()].sort((a, b) => b.ranks.length - a.ranks.length).slice(0, 4),
+    multiYear: [...(extended?.multiYear ?? [])].sort((a, b) => a.year - b.year),
+    recentlyAdded: extended?.recentlyAdded?.slice(0, 6) ?? [],
+  };
+}
+
 function axis(hits: number, base: number, complete: boolean, small: boolean): PortraitAxisValue {
   return {
     hits, base, ratio: base ? hits / base : 0,
@@ -373,8 +450,10 @@ export function composerCoverage(credits: Portrait['credits']) {
 }
 
 function visibleSlides(portrait: Portrait, hasAlbums: boolean): SlideId[] {
-  const { tracks, credits, territories, age, split } = portrait;
-  if (tracks.length === 1) return portrait.pulse.available ? ['top-song', 'year-pulse', 'share-poster'] : ['top-song', 'share-poster'];
+  const { tracks, credits, territories, age, split, craft } = portrait;
+  const showPulse = portrait.pulse.available || craft.labels.length > 0 || craft.origins.length > 0
+    || craft.multiYear.length >= 2 || craft.audioQuality.trackedCount > 0;
+  if (tracks.length === 1) return showPulse ? ['top-song', 'year-pulse', 'share-poster'] : ['top-song', 'share-poster'];
   const slides: SlideId[] = ['color-ribbon', 'top-song', 'top-songs'];
   if (hasAlbums) slides.push('artists-albums');
   if (age.birthYear !== null || portrait.sides.b !== null) slides.push('release-era');
@@ -383,7 +462,7 @@ function visibleSlides(portrait: Portrait, hasAlbums: boolean): SlideId[] {
   }
   if (credits.length >= 3 && composerCoverage(credits) >= 0.3 * tracks.length) slides.push('composers');
   if (territories.groups.length >= 2) slides.push('genre-map');
-  if (portrait.pulse.available) slides.push('year-pulse');
+  if (showPulse) slides.push('year-pulse');
   slides.push('identity', 'share-poster');
   return slides;
 }
@@ -394,7 +473,8 @@ export function buildPortrait(
   tierB?: TierBEnrichment,
 ): Portrait {
   const tracks = rankedTracks(dataset);
-  const albums = [...dataset.albums].sort(byRank).slice(0, 10);
+  const rankedAlbums = [...dataset.albums].sort(byRank);
+  const albums = rankedAlbums.slice(0, 10);
   const artists = [...dataset.artists].sort(byRank);
   const front = tracks.filter(song => song.rank <= 50);
   const overlap = albumOverlap(front, albums);
@@ -407,21 +487,7 @@ export function buildPortrait(
     mix: mixProfile(tracks),
     credits: composerCredits(tracks),
     pulse: pulseProfile(tracks, artists, dataset.extended),
-    craft: {
-      labels: [],
-      origins: [],
-      audioQuality: {
-        losslessCount: 0,
-        hiResCount: 0,
-        atmosCount: 0,
-        digitalMasterCount: 0,
-        explicitCount: 0,
-        trackedCount: 0,
-      },
-      classicalWorks: [],
-      multiYear: [],
-      recentlyAdded: [],
-    },
+    craft: craftProfile(tracks, rankedAlbums, dataset.year, dataset.extended),
     verdict: verdictFor(tracks, overlap, split, front.length, albums.length),
     facts: [], cues: {},
   };
