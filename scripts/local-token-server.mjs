@@ -66,15 +66,28 @@ async function signToken(privateKeyPem, origin) {
   return `${message}.${base64Url(new Uint8Array(signature))}`;
 }
 
+const ALLOW_PREVIEW_ORIGIN = process.env.LOCAL_ALLOW_PREVIEW_ORIGIN === 'true';
+
+function isAllowedOrigin(candidate) {
+  if (ALLOWED_ORIGINS.includes(candidate)) {
+    return true;
+  }
+  if (!ALLOW_PREVIEW_ORIGIN || !URL.canParse(candidate)) {
+    return false;
+  }
+  const parsed = new URL(candidate);
+  return parsed.protocol === 'https:' || parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
+}
+
 function resolveOrigin(req) {
   const originHeader = req.headers.origin;
-  if (typeof originHeader === 'string' && ALLOWED_ORIGINS.includes(originHeader)) {
+  if (typeof originHeader === 'string' && isAllowedOrigin(originHeader)) {
     return originHeader;
   }
   const referer = req.headers.referer;
   if (typeof referer === 'string' && URL.canParse(referer)) {
     const refererOrigin = new URL(referer).origin;
-    if (ALLOWED_ORIGINS.includes(refererOrigin)) {
+    if (isAllowedOrigin(refererOrigin)) {
       return refererOrigin;
     }
   }
