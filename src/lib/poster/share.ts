@@ -1,6 +1,7 @@
 export interface ShareResult {
   method: 'web-share' | 'download';
   fileName: string;
+  cancelled?: true;
 }
 
 export async function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
@@ -15,17 +16,52 @@ export async function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> 
   });
 }
 
+export function canNativeShareFiles(): boolean {
+  return typeof navigator !== 'undefined'
+    && typeof navigator.share === 'function'
+    && typeof navigator.canShare === 'function'
+    && typeof File !== 'undefined';
+}
+
+function downloadBlob(blob: Blob, fileName: string): ShareResult {
+  const link = document.createElement('a');
+  const url = URL.createObjectURL(blob);
+  try {
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    return { method: 'download', fileName };
+  } finally {
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
+
 export async function downloadPosterPng(
-  _canvas: HTMLCanvasElement,
+  canvas: HTMLCanvasElement,
   fileName: string,
 ): Promise<ShareResult> {
-  return { method: 'download', fileName };
+  return downloadBlob(await canvasToPngBlob(canvas), fileName);
 }
 
 export async function sharePosterPng(
-  _canvas: HTMLCanvasElement,
+  canvas: HTMLCanvasElement,
   fileName: string,
-  _title: string,
+  title: string,
 ): Promise<ShareResult> {
-  return { method: 'download', fileName };
+  if (!canNativeShareFiles()) return downloadPosterPng(canvas, fileName);
+
+  const blob = await canvasToPngBlob(canvas);
+  const files = [new File([blob], fileName, { type: 'image/png' })];
+  if (!navigator.canShare({ files })) return downloadBlob(blob, fileName);
+  try {
+    await navigator.share({ files, title });
+    return { method: 'web-share', fileName };
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      return { method: 'web-share', fileName, cancelled: true };
+    }
+    throw error;
+  }
 }
