@@ -2,6 +2,7 @@
   import type { MonthlyHighlight, RankedSong, ReplayReport } from '../../types';
   import { normalizeHex } from '../../color';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
+  import { liquidGlass, type LiquidGlassActionOptions } from '../../ui/liquid-glass';
   import { cueFor, trackAt } from './Slide05ReleaseEra.svelte';
 
   interface Props {
@@ -144,6 +145,17 @@
   }
 
   const stop = (event: Event) => event.stopPropagation();
+
+  function nestedGlass(node: HTMLElement, options: LiquidGlassActionOptions) {
+    let mounted: ReturnType<typeof liquidGlass> | null = null;
+    const frame = requestAnimationFrame(() => (mounted = liquidGlass(node, options)));
+    return {
+      destroy() {
+        cancelAnimationFrame(frame);
+        mounted?.destroy();
+      },
+    };
+  }
 </script>
 
 {#snippet arrow()}
@@ -214,7 +226,7 @@
 
       {#if activeMonth}
         {#key activeMonth.month}
-          <div class="readout" aria-live="polite">
+          <div class="readout" aria-live="polite" use:liquidGlass={{ variant: 'card', radius: 16, tint: 20, blur: 6 }}>
             {#if activeMonth.topSong}
               {@const song = activeMonth.topSong}
               <img
@@ -250,6 +262,7 @@
                 aria-label={`在 Apple Music 打开《${song.name}》`}
                 data-interactive
                 onpointerdown={stop}
+                use:nestedGlass={{ variant: 'pill' }}
               >
                 {@render arrow()}
                 <span>Apple Music</span>
@@ -626,10 +639,10 @@
     grid-template-columns: 56px minmax(0, 1fr) auto;
     align-items: center;
     gap: 12px;
-    padding: 10px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--bg-elevated);
+    padding: 10px 12px 10px 10px;
+    border: 0;
+    border-radius: 16px;
+    background: transparent;
     animation: reveal 260ms var(--ease-editorial);
   }
 
@@ -693,19 +706,26 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    min-height: 44px;
-    padding: 0 2px;
+    min-height: 34px;
+    padding: 0 12px 0 10px;
+    border-radius: 999px;
+    background: transparent;
     font-family: var(--font-ui);
     font-size: 11px;
+    font-weight: 500;
     letter-spacing: 0.04em;
     white-space: nowrap;
-    color: var(--text-secondary);
+    color: var(--text-primary);
+    transition: transform 200ms var(--ease-tactile, ease);
   }
 
-  .readout-link:hover,
+  .readout-link:active {
+    transform: scale(0.95);
+  }
+
   .readout-link:focus-visible {
-    color: var(--text-primary);
-    outline: none;
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
 
   .badge {

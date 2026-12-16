@@ -59,6 +59,7 @@
   import { normalizeHex, relativeLuminance } from '../../color';
   import { observeReducedMotion } from '../../motion/transition';
   import { heroCover, triggerRibbonDrop } from '../../motion/ribbon-drop';
+  import { liquidGlass } from '../../ui/liquid-glass';
 
   type Face = 'a' | 'b';
   type Side = -1 | 1;
@@ -546,7 +547,7 @@
 
   <div class="controls" role="group" aria-label="封面切换与试听" data-interactive onpointerdown={stop}>
     {#if sideB}
-      <div class="switch" role="group" aria-label="切换前面的封面">
+      <div class="switch" role="group" aria-label="切换前面的封面" use:liquidGlass={{ variant: 'control' }}>
         <button type="button" class="pill" aria-pressed={activeFace === 'a'} onclick={() => show('a')}>
           年度 #{sideA.rank}
         </button>
@@ -556,8 +557,14 @@
       </div>
     {/if}
     {#if player}
-      <button type="button" class="pill pill-listen" aria-pressed={frontPlaying} onclick={() => listen(front)}>
-        {frontPlaying ? '暂停' : '试听'}
+      <button
+        type="button"
+        class="pill-listen"
+        aria-pressed={frontPlaying}
+        onclick={() => listen(front)}
+        use:liquidGlass={{ variant: 'control' }}
+      >
+        <span class="pill">{frontPlaying ? '暂停' : '试听'}</span>
       </button>
       {#if activePreview && snapshot.mode === 'synth'}
         <span class="synth-tag">合成示范</span>
@@ -945,39 +952,61 @@
     font-family: var(--font-ui);
   }
 
-  .switch {
+  .switch,
+  .pill-listen {
     display: inline-flex;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    overflow: hidden;
-  }
-
-  .pill {
-    padding: 6px 14px;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
     border: 0;
-    background: none;
-    font-size: 12px;
-    letter-spacing: 0.04em;
-    color: var(--text-secondary);
-    cursor: pointer;
-    transition:
-      background 200ms ease,
-      color 200ms ease;
+    border-radius: 999px;
+    background: transparent;
   }
 
   .pill-listen {
-    border: 1px solid var(--border);
-    border-radius: 999px;
+    cursor: pointer;
+    font: inherit;
+    transition: transform 200ms var(--ease-tactile, ease);
   }
 
-  .pill[aria-pressed='true'] {
+  .pill-listen:active {
+    transform: scale(0.96);
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    min-height: 28px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    color: var(--text-primary);
+    cursor: pointer;
+    transition:
+      background 200ms ease,
+      color 200ms ease,
+      box-shadow 200ms ease;
+  }
+
+  .pill[aria-pressed='true'],
+  .pill-listen[aria-pressed='true'] .pill {
     background: var(--text-primary);
     color: var(--bg);
+    box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.35);
   }
 
   .pill:focus-visible {
-    outline: 1px solid var(--accent);
-    outline-offset: -3px;
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  .pill-listen:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 
   .synth-tag {
@@ -1103,6 +1132,7 @@
     .face,
     .dim,
     .pill,
+    .pill-listen,
     .year-cell,
     .digit-window,
     .digit-reel,

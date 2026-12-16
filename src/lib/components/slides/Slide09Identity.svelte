@@ -2,6 +2,7 @@
   import type { PortraitArchetypeKey, PortraitFocusPole, PortraitFormatPole, PortraitStance, RankedSong, ReplayReport } from '../../types';
   import { ARCHETYPE_TITLES } from '../../copy/zh';
   import { heroCover } from '../../motion/ribbon-drop';
+  import { liquidGlass } from '../../ui/liquid-glass';
   import { resolveSides } from './Slide05ReleaseEra.svelte';
 
   interface Props {
@@ -198,17 +199,22 @@
             data-interactive
             onpointerdown={holdPage}
             onclick={() => (flipped = !flipped)}
+            use:liquidGlass={{ variant: 'pill' }}
           >
             <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
               <path d="M3 6.5A5 5 0 0 1 12.2 4.3M13 9.5A5 5 0 0 1 3.8 11.7M12.6 1.8v2.9H9.7M3.4 14.2v-2.9h2.9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
-            翻面
+            <span>翻面</span>
           </button>
         {/if}
       </p>
     </div>
     {#if span}
-      <p class="span tabular" aria-label={span.gap ? `${span.yearA} 与 ${span.yearB}，相隔 ${span.gap} 年` : `两首同属 ${span.yearA} 年`}>
+      <p
+        class="span tabular"
+        aria-label={span.gap ? `${span.yearA} 与 ${span.yearB}，相隔 ${span.gap} 年` : `两首同属 ${span.yearA} 年`}
+        use:liquidGlass={{ variant: 'pill' }}
+      >
         <span class="span-years">{span.yearA}<span class="span-arrow" aria-hidden="true"><svg viewBox="0 0 18 10" width="16" height="9"><path d="M1 5h16M4 2L1 5l3 3M14 2l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" /></svg></span>{span.yearB}</span>
         {#if span.gap}
           <span class="span-gap">相隔 {span.gap} 年</span>
@@ -461,13 +467,21 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 2px 0 2px 4px;
+    min-height: 26px;
+    padding: 0 10px;
     border: 0;
-    background: none;
+    border-radius: 999px;
+    background: transparent;
     font: inherit;
+    font-weight: 500;
     letter-spacing: 0.06em;
-    color: var(--text-secondary);
+    color: var(--text-primary);
     cursor: pointer;
+    transition: transform 200ms var(--ease-tactile, ease);
+  }
+
+  .flip:active {
+    transform: scale(0.95);
   }
 
   .flip:focus-visible {
@@ -480,13 +494,13 @@
     align-items: center;
     gap: 10px;
     margin: 0;
-    padding: 5px 12px;
-    border: 1px solid var(--border);
+    padding: 6px 14px;
+    border: 0;
     border-radius: 999px;
     font-family: var(--font-ui);
     font-size: 12px;
     white-space: nowrap;
-    background: color-mix(in srgb, var(--bg-elevated) 60%, transparent);
+    background: transparent;
   }
 
   .span-years {
