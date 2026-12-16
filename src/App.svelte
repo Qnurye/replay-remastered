@@ -51,6 +51,25 @@
     }
   });
 
+  const previewScenario = $derived.by(() => {
+    const id =
+      selectedScenarioId === 'curator-2026' ||
+      selectedScenarioId === 'classical-archivist' ||
+      selectedScenarioId === 'singles-chaser'
+        ? selectedScenarioId
+        : DEFAULT_SCENARIO;
+    const loaded = loadDemoScenario(id);
+    if (loaded.kind !== 'dataset' || loaded.dataset.songs.length === 0) {
+      return { coverUrl: undefined, title: undefined, ribbon: undefined };
+    }
+    const sorted = [...loaded.dataset.songs].sort((a, b) => a.rank - b.rank);
+    return {
+      coverUrl: sorted[0].artwork.url,
+      title: sorted[0].name,
+      ribbon: sorted.slice(0, 100).map((song) => song.artwork.bgColor),
+    };
+  });
+
   const reportState = $derived.by<ReportState | null>(() => {
     if (forcedErrorState) {
       return forcedErrorState;
@@ -191,6 +210,10 @@
     {selectedScenarioId}
     liveAuthConfigured={availability.configured}
     {isLoading}
+    previewCoverUrl={previewScenario.coverUrl}
+    previewTitle={previewScenario.title}
+    previewRibbon={previewScenario.ribbon}
+    onSelectPreviewPersona={(id) => (selectedScenarioId = id)}
     onStartDemo={startDemo}
     onConnectAppleMusic={() => void connectAppleMusic()}
     onOpenTierB={() => (tierBOpen = true)}

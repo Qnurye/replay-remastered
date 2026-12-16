@@ -479,11 +479,14 @@
   .side-mark {
     position: absolute;
     left: 10px;
-    bottom: 8px;
+    top: 10px;
+    padding: 2px 8px;
+    border-radius: 2px;
+    background: rgba(17, 16, 15, 0.56);
     font-family: var(--font-display);
-    font-size: 20px;
+    font-size: 16px;
+    line-height: 1.2;
     color: #fff;
-    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
   }
 
   .hairline {

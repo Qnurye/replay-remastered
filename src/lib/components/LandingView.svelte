@@ -13,6 +13,7 @@
     previewCoverUrl?: string;
     previewTitle?: string;
     previewRibbon?: string[];
+    onSelectPreviewPersona?: (id: DemoScenarioId) => void;
     onStartDemo: (id: DemoScenarioId) => void;
     onConnectAppleMusic: () => void;
     onOpenTierB: () => void;
@@ -26,6 +27,7 @@
     previewCoverUrl,
     previewTitle,
     previewRibbon,
+    onSelectPreviewPersona,
     onStartDemo,
     onConnectAppleMusic,
     onOpenTierB,
@@ -172,7 +174,10 @@
             type="button"
             class="pill"
             aria-pressed={persona.id === activePersonaId}
-            onclick={() => (pickedPersonaId = persona.id)}
+            onclick={() => {
+              pickedPersonaId = persona.id;
+              onSelectPreviewPersona?.(persona.id);
+            }}
           >
             <span class="pill-dot" style={`background: ${persona.accentHex}`} aria-hidden="true"></span>
             {personaLabel(persona)}

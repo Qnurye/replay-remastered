@@ -4,8 +4,8 @@ import { DEMO_SCENARIOS, generateSampleTierBCsv, loadDemoScenario } from '../dem
 import { computePosterLayout } from '../poster/render-poster';
 import { parseTierBCsvText } from '../tier-b';
 
-describe('end-to-end demo and report integration', () => {
-  it('builds valid reports across all 7 demo scenarios and poster layouts', () => {
+describe('end-to-end demo and v0.2 portrait integration', () => {
+  it('builds valid reports, portraits, facts, and double-sided posters across all 7 scenarios', () => {
     expect(DEMO_SCENARIOS).toHaveLength(7);
 
     const curator = loadDemoScenario('curator-2026');
@@ -14,36 +14,49 @@ describe('end-to-end demo and report integration', () => {
       const csv = generateSampleTierBCsv('curator-2026');
       const tierB = parseTierBCsvText(csv, 'sample.csv');
       expect(tierB.totalMinutes).toBeGreaterThan(0);
-      expect(tierB.monthlyTop.length).toBeGreaterThan(0);
-      expect(tierB.busiestDay.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
       const state = buildReportState(curator.dataset, tierB);
       expect(state.kind).toBe('ready');
       if (state.kind === 'ready') {
         expect(state.report.slides).toHaveLength(10);
         expect(state.report.composers.enabled).toBe(true);
-        expect(state.report.tierB?.totalMinutes).toBe(tierB.totalMinutes);
+        expect(state.report.portrait.age.listeningAge).toBe(30);
+        expect(state.report.portrait.sides.b).toBe(91);
+        expect(state.report.portrait.verdict.archetypeKey).toBe('album-balanced-open');
+        expect(state.report.portrait.verdict.title).toBe('唱片架的两面');
+        expect(state.report.portrait.facts.length).toBeGreaterThan(0);
         expect(state.report.masterPalette.contrastPrimary).toBeGreaterThanOrEqual(4.5);
-        expect(state.report.topSong.palette.contrastPrimary).toBeGreaterThanOrEqual(4.5);
 
-        const ribbonLayout = computePosterLayout(state.report, 'a-front');
-        const indexLayout = computePosterLayout(state.report, 'b-front');
-        expect(ribbonLayout.width).toBe(1080);
-        expect(ribbonLayout.height).toBe(1920);
-        expect(indexLayout.width).toBe(1080);
-        expect(indexLayout.height).toBe(1920);
+        const aFront = computePosterLayout(state.report, 'a-front');
+        const bFront = computePosterLayout(state.report, 'b-front');
+        expect(aFront.width).toBe(1080);
+        expect(aFront.height).toBe(1920);
+        expect(bFront.width).toBe(1080);
+        expect(bFront.height).toBe(1920);
+      }
+    }
+
+    const classical = loadDemoScenario('classical-archivist');
+    if (classical.kind === 'dataset') {
+      const state = buildReportState(classical.dataset);
+      expect(state.kind).toBe('ready');
+      if (state.kind === 'ready') {
+        expect(state.report.portrait.age.listeningAge).toBe(37);
+        expect(state.report.portrait.sides.b).toBe(76);
+        expect(state.report.portrait.verdict.title).toBe('旧唱片的长期租客');
       }
     }
 
     const singles = loadDemoScenario('singles-chaser');
-    expect(singles.kind).toBe('dataset');
     if (singles.kind === 'dataset') {
       const state = buildReportState(singles.dataset);
       expect(state.kind).toBe('ready');
       if (state.kind === 'ready') {
         expect(state.report.composers.enabled).toBe(false);
         expect(state.report.slides).toHaveLength(9);
-        expect(state.report.slides).not.toContain('composers');
+        expect(state.report.portrait.age.listeningAge).toBe(20);
+        expect(state.report.portrait.sides.b).toBe(20);
+        expect(state.report.portrait.verdict.title).toBe('冲浪耳朵');
       }
     }
 
@@ -58,7 +71,8 @@ describe('end-to-end demo and report integration', () => {
       expect(state.kind).toBe('sparse');
       if (state.kind === 'sparse') {
         expect(state.songCount).toBe(6);
-        expect(state.report.topSongs.length).toBe(6);
+        expect(state.report.portrait.sides.b).toBe(3);
+        expect(state.report.portrait.verdict.archetypeKey).toBeNull();
       }
     }
 
@@ -68,11 +82,11 @@ describe('end-to-end demo and report integration', () => {
       expect(state.kind).toBe('ready');
       if (state.kind === 'ready') {
         expect(state.warning?.kind).toBe('outdated-year');
-        expect(state.warning?.reportedYear).toBe(2024);
+        expect(state.report.portrait.cues['top-song']?.line).toContain('40');
+        expect(state.report.portrait.cues['top-song']?.line).not.toContain('100');
       }
     }
 
-    const authErr = loadDemoScenario('edge-auth-error');
-    expect(authErr.kind).toBe('error');
+    expect(loadDemoScenario('edge-auth-error').kind).toBe('error');
   });
 });

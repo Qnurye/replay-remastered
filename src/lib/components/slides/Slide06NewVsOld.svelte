@@ -223,26 +223,26 @@
 
   .tag {
     position: absolute;
-    bottom: 0;
+    top: 0;
     display: flex;
     flex-direction: column;
     gap: 2px;
     max-width: 48%;
-    padding: 28px 12px 12px;
+    padding: 12px 12px 28px;
     color: #fff;
     transition: opacity 200ms ease;
   }
 
   .tag-before {
     left: 0;
-    background: linear-gradient(to top, rgba(0, 0, 0, 0.62), transparent);
+    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.68), transparent);
   }
 
   .tag-after {
     right: 0;
     align-items: flex-end;
     text-align: right;
-    background: linear-gradient(to top, rgba(0, 0, 0, 0.62), transparent);
+    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.68), transparent);
   }
 
   .tag.is-dim {
