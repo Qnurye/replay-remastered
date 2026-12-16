@@ -205,7 +205,7 @@
     </div>
     {#if span}
       <p class="span tabular" aria-label={span.gap ? `${span.yearA} 与 ${span.yearB}，相隔 ${span.gap} 年` : `两首同属 ${span.yearA} 年`}>
-        <span class="span-years">{span.yearA}<span class="span-arrow" aria-hidden="true">↔</span>{span.yearB}</span>
+        <span class="span-years">{span.yearA}<span class="span-arrow" aria-hidden="true"><svg viewBox="0 0 18 10" width="16" height="9"><path d="M1 5h16M4 2L1 5l3 3M14 2l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" /></svg></span>{span.yearB}</span>
         {#if span.gap}
           <span class="span-gap">相隔 {span.gap} 年</span>
         {/if}
