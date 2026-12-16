@@ -1,88 +1,207 @@
 <script lang="ts">
-  import type { ReplayReport } from '../../types';
+  import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
+  import { buildSlidePalette, normalizeHex, relativeLuminance } from '../../color';
+  import { cueFor, resolveSides } from './Slide05ReleaseEra.svelte';
 
   interface Props {
     report: ReplayReport;
+    onTintOverride?: (palette: SlidePalette | null) => void;
   }
 
-  let { report }: Props = $props();
+  let { report, onTintOverride }: Props = $props();
 
-  let peekIndex = $state<number | null>(null);
+  const WINDOW_WEIGHT = 22;
+  const LENS_GAIN = 58;
+  const LENS_SIGMA = 0.85;
 
-  const stops = $derived(report.colorRibbon);
-  const verdict = $derived(report.ribbonVerdict);
-  const peek = $derived(stops[peekIndex ?? 0]);
-  const gradient = $derived(
-    stops.length > 1
-      ? `linear-gradient(to right, ${stops.map((stop, index) => `${stop.hex} ${((index / (stops.length - 1)) * 100).toFixed(2)}%`).join(', ')})`
-      : (stops[0]?.hex ?? 'var(--bg-elevated)'),
+  interface Stripe {
+    song: RankedSong;
+    hex: string;
+    luminance: number;
+    valid: boolean;
+  }
+
+  let ribbon = $state<HTMLElement>();
+  let lens = $state<number | null>(null);
+  let tintedRank: number | null = null;
+
+  const portrait = $derived(report.portrait);
+  const stripes = $derived<Stripe[]>(
+    portrait.tracks.slice(0, 100).map((song) => {
+      const hex = normalizeHex(song.artwork.bgColor);
+      return { song, hex, luminance: relativeLuminance(hex), valid: song.artwork.hasSourceBg !== false };
+    }),
   );
-  const lightnessPercent = $derived(Math.round(verdict.averageLightness <= 1 ? verdict.averageLightness * 100 : verdict.averageLightness));
+  const indexOfRank = (rank: number | null) => (rank === null ? -1 : stripes.findIndex((s) => s.song.rank === rank));
+
+  const cut = $derived.by<[number, number] | null>(() => {
+    if (portrait.light.cut) return portrait.light.cut;
+    let best: [number, number] | null = null;
+    let bestDelta = 0;
+    for (let index = 1; index < stripes.length; index += 1) {
+      const previous = stripes[index - 1];
+      const current = stripes[index];
+      if (!previous.valid || !current.valid) continue;
+      const delta = Math.abs(current.luminance - previous.luminance);
+      if (delta > bestDelta) {
+        bestDelta = delta;
+        best = [previous.song.rank, current.song.rank];
+      }
+    }
+    return best;
+  });
+
+  const extremes = $derived.by(() => {
+    if (portrait.light.validRanks.length) {
+      return { darkest: portrait.light.uniqueDarkest, lightest: portrait.light.uniqueLightest };
+    }
+    const valid = stripes.filter((stripe) => stripe.valid);
+    const unique = (pick: (a: number, b: number) => number) => {
+      if (!valid.length) return null;
+      const target = valid.reduce((acc, stripe) => pick(acc, stripe.luminance), valid[0].luminance);
+      const matches = valid.filter((stripe) => stripe.luminance === target);
+      return matches.length === 1 ? matches[0].song.rank : null;
+    };
+    return { darkest: unique(Math.min), lightest: unique(Math.max) };
+  });
+
+  const sideB = $derived(resolveSides(report).b);
+  const notchRank = $derived(
+    sideB && (sideB.rank === extremes.darkest || sideB.rank === extremes.lightest) ? sideB.rank : null,
+  );
+
+  const cutIndices = $derived(cut ? [indexOfRank(cut[0]), indexOfRank(cut[1])] : []);
+  const activeIndex = $derived(lens === null ? null : Math.round(lens));
+  const active = $derived(activeIndex === null ? null : stripes[activeIndex]);
+
+  const weights = $derived(
+    stripes.map((_, index) => {
+      if (lens === null) return cutIndices.includes(index) ? WINDOW_WEIGHT : 1;
+      return 1 + LENS_GAIN * Math.exp(-((index - lens) ** 2) / (2 * LENS_SIGMA ** 2));
+    }),
+  );
+
+  const cue = $derived(cueFor(report, 'color-ribbon'));
+  const fallback = $derived.by(() => {
+    if (!cut) return { line: `${stripes.length} 张封面，排成一条。`, proof: null };
+    const before = stripes[indexOfRank(cut[0])]?.song;
+    const after = stripes[indexOfRank(cut[1])]?.song;
+    if (!before || !after) return { line: `${stripes.length} 张封面，排成一条。`, proof: null };
+    const darker = stripes[indexOfRank(cut[1])].luminance < stripes[indexOfRank(cut[0])].luminance;
+    const named = after.name.length <= 8;
+    const line = darker
+      ? named
+        ? `《${after.name}》把灯关了。`
+        : `第 ${after.rank} 名，突然关灯。`
+      : named
+        ? `《${after.name}》把灯打开了。`
+        : `第 ${after.rank} 名把灯打开了。`;
+    return { line, proof: `${before.rank} ${before.name} · ${after.rank} ${after.name}` };
+  });
+  const line = $derived(cue?.line ?? fallback.line);
+  const proof = $derived(cue ? cue.proof : fallback.proof);
+
+  $effect(() => {
+    const rank = active?.song.rank ?? null;
+    if (rank === tintedRank) return;
+    tintedRank = rank;
+    onTintOverride?.(active ? buildSlidePalette(active.song.artwork) : null);
+  });
+
+  $effect(() => () => onTintOverride?.(null));
+
+  function lensAt(event: PointerEvent) {
+    if (!ribbon || !stripes.length) return;
+    const bounds = ribbon.getBoundingClientRect();
+    const position = ((event.clientX - bounds.left) / bounds.width) * stripes.length - 0.5;
+    lens = Math.min(stripes.length - 1, Math.max(0, position));
+  }
+
+  function down(event: PointerEvent) {
+    event.stopPropagation();
+    ribbon?.setPointerCapture(event.pointerId);
+    lensAt(event);
+  }
+
+  function move(event: PointerEvent) {
+    if (event.pointerType === 'mouse' || ribbon?.hasPointerCapture(event.pointerId)) lensAt(event);
+  }
+
+  function release(event: PointerEvent) {
+    if (event.pointerType !== 'mouse') lens = null;
+  }
+
+  function key(event: KeyboardEvent) {
+    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    if (event.key === 'Escape') lens = null;
+    if (!step) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const from = activeIndex ?? (step > 0 ? -1 : stripes.length);
+    lens = Math.min(stripes.length - 1, Math.max(0, from + step));
+  }
 </script>
 
 <article class="slide">
-  <header class="masthead">
-    <p class="kicker">Replay, Rewritten</p>
-    <h1 class="year tabular">{report.year}</h1>
-  </header>
+  <p class="masthead">
+    <span class="kicker">Replay, Rewritten</span>
+    <span class="year tabular">{report.year}</span>
+  </p>
 
-  <div class="ribbon-wrap" data-interactive>
-    <div class="ribbon-blend" style={`background: ${gradient}`} aria-hidden="true"></div>
-    <div class="ribbon" role="group" aria-label="由前 {stops.length} 首歌的封面主色织成的色带">
-      {#each stops as stop, index (stop.songId)}
-        <button
-          type="button"
-          class="stripe"
-          class:is-peek={peekIndex === index}
-          style={`--stripe: ${stop.hex}`}
-          aria-label={`第 ${stop.rank} 名 ${stop.songName}，${stop.artistName}，${stop.hex}`}
-          onpointerenter={() => (peekIndex = index)}
-          onfocus={() => (peekIndex = index)}
-          onclick={() => (peekIndex = index)}
-        ></button>
-      {/each}
-    </div>
+  <div
+    bind:this={ribbon}
+    class="ribbon"
+    class:is-scrubbing={lens !== null}
+    role="slider"
+    tabindex="0"
+    aria-label={`${stripes.length} 张封面的颜色`}
+    aria-valuemin={1}
+    aria-valuemax={stripes.length}
+    aria-valuenow={active?.song.rank ?? 1}
+    aria-valuetext={active ? `第 ${active.song.rank} 名，${active.song.name}，${active.song.artistName}` : line}
+    data-interactive
+    onpointerdown={down}
+    onpointermove={move}
+    onpointerup={release}
+    onpointercancel={() => (lens = null)}
+    onpointerleave={() => (lens = null)}
+    onkeydown={key}
+    onblur={() => (lens = null)}
+  >
+    {#each stripes as stripe, index (stripe.song.id)}
+      {@const isWindow = lens === null && cutIndices.includes(index)}
+      {@const isActive = index === activeIndex}
+      <span
+        class="stripe"
+        class:is-window={isWindow}
+        class:is-active={isActive}
+        style={`flex-grow: ${weights[index]}; background: ${stripe.hex}`}
+      >
+        {#if isWindow}
+          <img src={stripe.song.artwork.url} alt="" decoding="async" />
+        {/if}
+        {#if stripe.song.rank === notchRank}
+          <span class="notch" aria-hidden="true"></span>
+        {/if}
+        {#if isActive}
+          {@const palette = buildSlidePalette(stripe.song.artwork)}
+          <span class="lens" style={`color: ${palette.textPrimary}; --lens-muted: ${palette.textSecondary}`}>
+            <img src={stripe.song.artwork.url} alt="" decoding="async" />
+            <span class="lens-rank tabular">{String(stripe.song.rank).padStart(2, '0')}</span>
+            <span class="lens-title">{stripe.song.name}</span>
+            <span class="lens-artist">{stripe.song.artistName}</span>
+          </span>
+        {/if}
+      </span>
+    {/each}
   </div>
 
-  {#if peek}
-    <p class="peek" aria-live="polite">
-      <span class="peek-swatch" style={`background: ${peek.hex}`}></span>
-      <span class="tabular peek-rank">{String(peek.rank).padStart(3, '0')}</span>
-      <span class="peek-song">{peek.songName}</span>
-      <span class="peek-artist">{peek.artistName}</span>
-      <span class="tabular peek-hex">{peek.hex}</span>
-    </p>
-  {/if}
-
-  <section class="verdict">
-    <h2 class="headline">{verdict.headline}</h2>
-    <p class="detail">{verdict.detail}</p>
+  <section class="copy" aria-live="polite">
+    <h1 class="line">{line}</h1>
+    {#if proof}
+      <p class="proof tabular">{proof}</p>
+    {/if}
   </section>
-
-  <dl class="meta">
-    <div>
-      <dt>主色调</dt>
-      <dd>{verdict.dominantTone}</dd>
-    </div>
-    <div>
-      <dt>冷暖</dt>
-      <dd>{verdict.temperatureLabel}</dd>
-    </div>
-    <div>
-      <dt>平均明度</dt>
-      <dd class="tabular">{lightnessPercent}%</dd>
-    </div>
-    <div>
-      <dt>色带取样</dt>
-      <dd class="tabular">{stops.length} 首</dd>
-    </div>
-  </dl>
-
-  {#if report.tierB}
-    <p class="footnote">
-      深度模式：今年共收听 <span class="tabular">{report.tierB.totalMinutes.toLocaleString('zh-CN')}</span> 分钟
-    </p>
-  {/if}
 </article>
 
 <style>
@@ -96,12 +215,10 @@
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    border-bottom: 1px solid var(--border);
-    padding-bottom: 10px;
+    margin: 0;
   }
 
   .kicker {
-    margin: 0;
     font-family: var(--font-display);
     font-style: italic;
     font-size: 17px;
@@ -109,156 +226,130 @@
   }
 
   .year {
-    margin: 0;
-    font-size: 13px;
-    font-weight: 400;
+    font-size: 12px;
     letter-spacing: 0.24em;
     color: var(--text-muted);
   }
 
-  .ribbon-wrap {
-    position: relative;
-    height: min(46vh, 340px);
-    min-height: 220px;
-    overflow: hidden;
-    border-radius: 2px;
-  }
-
-  .ribbon-blend {
-    position: absolute;
-    inset: 0;
-    filter: saturate(1.05);
-  }
-
   .ribbon {
-    position: absolute;
-    inset: 0;
     display: flex;
+    height: 360px;
+    margin: 0 -24px;
+    overflow: hidden;
+    cursor: ew-resize;
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .ribbon:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: 4px;
   }
 
   .stripe {
-    flex: 1;
+    position: relative;
+    flex-basis: 0;
     min-width: 0;
-    padding: 0;
-    border: 0;
-    background: var(--stripe);
-    opacity: 0;
-    cursor: crosshair;
-    transition:
-      opacity 240ms var(--ease-editorial),
-      transform 240ms var(--ease-editorial);
+    overflow: hidden;
+    transition: flex-grow 260ms var(--ease-tactile);
   }
 
-  .stripe.is-peek,
-  .stripe:focus-visible {
-    opacity: 1;
-    transform: scaleY(1.04);
+  .ribbon.is-scrubbing .stripe {
+    transition-duration: 120ms;
+  }
+
+  .stripe.is-window {
     box-shadow:
-      -1px 0 0 var(--text-primary),
-      1px 0 0 var(--text-primary);
-    outline: none;
-    z-index: 1;
+      inset 1px 0 0 var(--bg),
+      inset -1px 0 0 var(--bg);
   }
 
-  .peek {
-    display: grid;
-    grid-template-columns: 10px auto 1fr auto;
-    grid-template-areas:
-      'swatch rank song hex'
-      'swatch rank artist hex';
-    column-gap: 12px;
-    align-items: center;
-    margin: -8px 0 0;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--border);
-    font-size: 12px;
-    min-height: 44px;
+  .stripe.is-window > img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
 
-  .peek-swatch {
-    grid-area: swatch;
-    width: 10px;
-    height: 28px;
+  .notch {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 1px;
+    height: 18px;
+    background: var(--bg);
   }
 
-  .peek-rank {
-    grid-area: rank;
-    color: var(--text-muted);
+  .lens {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 14px 10px;
+    min-width: 100px;
+  }
+
+  .lens img {
+    width: 76px;
+    height: 76px;
+    object-fit: cover;
+    margin-bottom: 8px;
+    box-shadow: 0 8px 18px -8px rgba(0, 0, 0, 0.5);
+  }
+
+  .lens-rank {
     font-size: 11px;
+    color: var(--lens-muted);
   }
 
-  .peek-song {
-    grid-area: song;
-    color: var(--text-primary);
-    white-space: nowrap;
+  .lens-title,
+  .lens-artist {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
     overflow: hidden;
-    text-overflow: ellipsis;
+    max-width: 92px;
   }
 
-  .peek-artist {
-    grid-area: artist;
-    color: var(--text-muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .lens-title {
+    font-family: var(--font-display);
+    font-size: 16px;
+    line-height: 1.2;
   }
 
-  .peek-hex {
-    grid-area: hex;
+  .lens-artist {
     font-size: 11px;
-    color: var(--text-secondary);
-    text-transform: uppercase;
+    color: var(--lens-muted);
   }
 
-  .headline {
+  .copy {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .line {
     margin: 0;
     font-family: var(--font-display);
     font-weight: 400;
-    font-size: clamp(30px, 8.4vw, 38px);
-    line-height: 1.12;
-    letter-spacing: -0.01em;
+    font-size: 30px;
+    line-height: 1.2;
   }
 
-  .detail {
-    margin: 12px 0 0;
-    font-size: 15px;
-    line-height: 1.65;
+  .proof {
+    margin: 0;
+    font-size: 12px;
     color: var(--text-secondary);
   }
 
-  .meta {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    margin: 0;
-    border-top: 1px solid var(--border);
-  }
-
-  .meta div {
-    padding: 10px 0;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .meta dt {
-    font-family: var(--font-ui);
-    font-size: 10px;
-    letter-spacing: 0.12em;
-    color: var(--text-muted);
-  }
-
-  .meta dd {
-    margin: 4px 0 0;
-    font-size: 14px;
-    color: var(--text-primary);
-  }
-
-  .footnote {
-    margin: 0;
-    font-family: var(--font-ui);
-    font-size: 12px;
-    color: var(--text-muted);
-  }
-
-  .footnote .tabular {
-    color: var(--accent);
+  @media (prefers-reduced-motion: reduce) {
+    .stripe,
+    .ribbon.is-scrubbing .stripe {
+      transition: none;
+    }
   }
 </style>
