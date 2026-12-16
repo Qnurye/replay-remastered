@@ -1,27 +1,45 @@
 <script lang="ts">
   import type { RankedSong, ReplayReport } from '../../types';
   import { normalizeHex } from '../../color';
+  import { dropFromRibbon } from '../../motion/ribbon-drop';
   import { cueFor, trackAt } from './Slide05ReleaseEra.svelte';
 
   interface Props {
     report: ReplayReport;
   }
 
+  interface Pane {
+    song: RankedSong;
+    role: string | null;
+    meta: string;
+  }
+
+  interface Comparison {
+    mode: 'boundary' | 'recency';
+    kicker: string;
+    left: Pane;
+    right: Pane;
+  }
+
   let { report }: Props = $props();
 
   const LEFT_FOCUS = 84;
   const RIGHT_FOCUS = 16;
+  const TAP_SLOP = 4;
 
   let windowEl = $state<HTMLElement>();
   let seam = $state(50);
   let dragging = $state(false);
 
+  const split = $derived(report.portrait.split);
   const tracks = $derived(report.portrait.tracks.length ? report.portrait.tracks : report.topSongs);
   const isCurrent = (song: RankedSong) => song.releaseYear === report.year;
   const dated = $derived(tracks.filter((song) => song.releaseYear > 0 && song.releaseYear <= report.year));
+  const currentCount = $derived(split.current.length || dated.filter(isCurrent).length);
+  const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
 
   const boundary = $derived.by<[RankedSong, RankedSong] | null>(() => {
-    const pair = report.portrait.split.boundary;
+    const pair = split.boundary;
     if (pair) {
       const left = trackAt(report, pair[0]);
       const right = trackAt(report, pair[1]);
@@ -33,8 +51,55 @@
     return null;
   });
 
+  const pick = (better: (song: RankedSong, best: RankedSong) => boolean) =>
+    dated.reduce<RankedSong | null>((best, song) => (!best || better(song, best) ? song : best), null);
+
+  const newest = $derived(
+    trackAt(report, split.newestRank) ??
+      pick((song, best) => song.releaseYear > best.releaseYear || (song.releaseYear === best.releaseYear && song.rank < best.rank)),
+  );
+  const oldest = $derived(
+    trackAt(report, split.oldestRank) ??
+      pick((song, best) => song.releaseYear < best.releaseYear || (song.releaseYear === best.releaseYear && song.rank < best.rank)),
+  );
+
+  const comparison = $derived.by<Comparison | null>(() => {
+    if (currentCount > 0 && boundary) {
+      const [before, after] = boundary;
+      return {
+        mode: 'boundary',
+        kicker: `${report.year} 年新歌与往年旧歌`,
+        left: { song: before, role: null, meta: `单曲 #${before.rank} · ${before.releaseYear} 年` },
+        right: { song: after, role: null, meta: `单曲 #${after.rank} · ${after.releaseYear} 年` },
+      };
+    }
+    if (currentCount === 0 && newest && oldest && newest.id !== oldest.id) {
+      return {
+        mode: 'recency',
+        kicker: '歌单里最新与最老的一首',
+        left: { song: newest, role: '最新', meta: `单曲 #${newest.rank} · ${newest.releaseYear} 年` },
+        right: { song: oldest, role: '最老', meta: `单曲 #${oldest.rank} · ${oldest.releaseYear} 年` },
+      };
+    }
+    return null;
+  });
+
   const cue = $derived(cueFor(report, 'new-vs-old'));
-  const fallback = $derived.by(() => {
+
+  const copy = $derived.by(() => {
+    if (comparison?.mode === 'recency') {
+      const { song: latest } = comparison.left;
+      const { song: earliest } = comparison.right;
+      const line =
+        cue && !cue.line.includes('没来')
+          ? cue.line
+          : `你今年听的最新一首歌发行于 ${latest.releaseYear} 年，离最老那首隔了 ${latest.releaseYear - earliest.releaseYear} 年。`;
+      return {
+        line,
+        proof: `最新：#${latest.rank}《${latest.name}》 · 最老：#${earliest.rank}《${earliest.name}》`,
+      };
+    }
+    if (cue) return { line: cue.line, proof: cue.proof };
     if (!boundary) {
       const allCurrent = dated.length > 0 && dated.every(isCurrent);
       return { line: `${dated.length} 首，全是${allCurrent ? '今年' : '往年'}的歌。`, proof: null };
@@ -47,11 +112,16 @@
         : `只差一名，差了 ${gap} 年。`;
     return { line, proof: `${before.releaseYear} ${before.name} · ${after.releaseYear} ${after.name}` };
   });
-  const line = $derived(cue?.line ?? fallback.line);
-  const proof = $derived(cue ? cue.proof : fallback.proof);
-  const boundaryRank = $derived(boundary?.[1].rank ?? null);
+
+  const markedRanks = $derived(
+    comparison?.mode === 'recency'
+      ? new Set([comparison.left.song.rank, comparison.right.song.rank])
+      : new Set(boundary ? [boundary[1].rank] : []),
+  );
 
   let pressX: number | null = null;
+
+  const paneLabel = (pane: Pane) => `${pane.role ? `${pane.role} · ` : ''}${pane.meta}《${pane.song.name}》`;
 
   function percentAt(event: PointerEvent) {
     if (!windowEl) return seam;
@@ -61,19 +131,22 @@
 
   function down(event: PointerEvent) {
     event.stopPropagation();
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
     windowEl?.setPointerCapture(event.pointerId);
     pressX = event.clientX;
   }
 
   function move(event: PointerEvent) {
     if (pressX === null || !windowEl?.hasPointerCapture(event.pointerId)) return;
-    if (!dragging && Math.abs(event.clientX - pressX) < 4) return;
+    if (!dragging && Math.abs(event.clientX - pressX) < TAP_SLOP) return;
     dragging = true;
     seam = percentAt(event);
   }
 
   function up(event: PointerEvent) {
+    event.stopPropagation();
     if (pressX !== null && !dragging) seam = percentAt(event) < seam ? LEFT_FOCUS : RIGHT_FOCUS;
+    if (windowEl?.hasPointerCapture(event.pointerId)) windowEl.releasePointerCapture(event.pointerId);
     pressX = null;
     dragging = false;
   }
@@ -95,19 +168,20 @@
 </script>
 
 <article class="slide">
-  {#if boundary}
-    {@const [before, after] = boundary}
+  {#if comparison}
+    {@const { left, right } = comparison}
+    <p class="kicker">{comparison.kicker}</p>
     <div
       bind:this={windowEl}
       class="window"
       class:is-dragging={dragging}
       role="slider"
       tabindex="0"
-      aria-label="交界两首歌的分界线"
+      aria-label={`${comparison.kicker}，左右拖动分界线对比两张封面`}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(seam)}
-      aria-valuetext={seam >= 50 ? `第 ${before.rank} 名 ${before.name}，${before.releaseYear}` : `第 ${after.rank} 名 ${after.name}，${after.releaseYear}`}
+      aria-valuetext={seam >= 50 ? paneLabel(left) : paneLabel(right)}
       data-interactive
       onpointerdown={down}
       onpointermove={move}
@@ -115,29 +189,36 @@
       onpointercancel={cancel}
       onkeydown={key}
       style={`--seam: ${seam}%`}
+      use:dropFromRibbon={{ rank: left.song.rank, total: ribbonTotal, hex: left.song.artwork.bgColor }}
     >
-      <img class="side side-before" src={before.artwork.url} alt="" decoding="async" />
-      <img class="side side-after" src={after.artwork.url} alt="" decoding="async" />
+      <img class="side" src={left.song.artwork.url} alt="" decoding="async" draggable="false" />
+      <img class="side side-after" src={right.song.artwork.url} alt="" decoding="async" draggable="false" />
       <span class="seam" aria-hidden="true"></span>
       <span class="tag tag-before" class:is-dim={seam < 30}>
-        <span class="tag-meta tabular">#{before.rank} · {before.releaseYear}</span>
-        <span class="tag-name">{before.name}</span>
+        {#if left.role}
+          <span class="tag-role">{left.role}</span>
+        {/if}
+        <span class="tag-meta tabular">{left.meta}</span>
+        <span class="tag-name">《{left.song.name}》</span>
       </span>
       <span class="tag tag-after" class:is-dim={seam > 70}>
-        <span class="tag-meta tabular">#{after.rank} · {after.releaseYear}</span>
-        <span class="tag-name">{after.name}</span>
+        {#if right.role}
+          <span class="tag-role">{right.role}</span>
+        {/if}
+        <span class="tag-meta tabular">{right.meta}</span>
+        <span class="tag-name">《{right.song.name}》</span>
       </span>
     </div>
   {:else if tracks[0]}
-    <div class="window">
+    <div class="window is-static">
       <img class="side" src={tracks[0].artwork.url} alt={`${tracks[0].name} 封面`} decoding="async" />
     </div>
   {/if}
 
   <section class="copy">
-    <h1 class="line">{line}</h1>
-    {#if proof}
-      <p class="proof tabular">{proof}</p>
+    <h1 class="line">{copy.line}</h1>
+    {#if copy.proof}
+      <p class="proof tabular">{copy.proof}</p>
     {/if}
   </section>
 
@@ -146,7 +227,7 @@
       <span
         class="notch"
         class:is-current={isCurrent(song)}
-        class:is-boundary={song.rank === boundaryRank}
+        class:is-boundary={markedRanks.has(song.rank)}
         style={`background: ${normalizeHex(song.artwork.bgColor)}`}
       ></span>
     {/each}
@@ -158,7 +239,16 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 22px;
+    gap: 18px;
+  }
+
+  .kicker {
+    align-self: stretch;
+    margin: 0 0 -6px;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    letter-spacing: 0.14em;
+    color: var(--text-secondary);
   }
 
   .window {
@@ -170,8 +260,13 @@
     touch-action: pan-y;
     user-select: none;
     -webkit-user-select: none;
+    -webkit-touch-callout: none;
     background: var(--bg-elevated);
     box-shadow: 0 30px 60px -30px rgba(0, 0, 0, 0.6);
+  }
+
+  .window.is-static {
+    cursor: default;
   }
 
   .window:focus-visible {
@@ -186,6 +281,7 @@
     height: 100%;
     object-fit: cover;
     pointer-events: none;
+    -webkit-user-drag: none;
   }
 
   .side-after {
@@ -208,12 +304,18 @@
     content: '';
     position: absolute;
     top: 50%;
-    left: -5px;
-    width: 11px;
-    height: 28px;
-    margin-top: -14px;
-    border-radius: 6px;
-    background: rgba(255, 255, 255, 0.92);
+    left: -7px;
+    width: 15px;
+    height: 36px;
+    margin-top: -18px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.94);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    transition: transform 160ms var(--ease-tactile);
+  }
+
+  .window.is-dragging .seam::after {
+    transform: scale(1.12);
   }
 
   .window.is-dragging .side-after,
@@ -227,7 +329,7 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    max-width: 48%;
+    max-width: 50%;
     padding: 12px 12px 28px;
     color: #fff;
     transition: opacity 200ms ease;
@@ -249,8 +351,16 @@
     opacity: 0;
   }
 
+  .tag-role {
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+  }
+
   .tag-meta {
     font-size: 11px;
+    white-space: nowrap;
     color: rgba(255, 255, 255, 0.82);
   }
 
@@ -308,6 +418,7 @@
   @media (prefers-reduced-motion: reduce) {
     .side-after,
     .seam,
+    .seam::after,
     .tag {
       transition: none;
     }
