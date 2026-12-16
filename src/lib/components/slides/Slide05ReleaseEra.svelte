@@ -56,7 +56,7 @@
   import { tick } from 'svelte';
   import type { PreviewPlayerSnapshot, ReleaseYearBucket } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
-  import { normalizeHex } from '../../color';
+  import { normalizeHex, relativeLuminance } from '../../color';
   import { observeReducedMotion } from '../../motion/transition';
   import { heroCover, triggerRibbonDrop } from '../../motion/ribbon-drop';
 
@@ -147,6 +147,14 @@
   const activeYear = $derived(peekYear ?? homeYear);
   const activeBucket = $derived<ReleaseYearBucket | undefined>(buckets.find((bucket) => bucket.year === activeYear));
   const railTotal = $derived(buckets.reduce((sum, bucket) => sum + bucket.count, 0) || 1);
+  const pageBg = $derived(normalizeHex(report.releaseEra.palette.bg));
+  const pageIsDark = $derived(relativeLuminance(pageBg) < 0.18);
+
+  function ensureBarContrast(cellHex: string, bgHex: string) {
+    if (Math.abs(relativeLuminance(cellHex) - relativeLuminance(bgHex)) >= 0.14) return cellHex;
+    const bgIsDark = relativeLuminance(bgHex) < 0.18;
+    return `color-mix(in oklch, ${cellHex} 62%, ${bgIsDark ? '#ffffff' : '#11100f'})`;
+  }
 
   const activePreview = $derived(
     snapshot.activeSongId === sideA.id ? sideA : sideB && snapshot.activeSongId === sideB.id ? sideB : null,
@@ -431,7 +439,7 @@
       <span class="unit">岁</span>
     </span>
     {#if sides.birthYear !== null}
-      <span class="basis tabular">{basisLabel} · {sides.birthYear}</span>
+      <span class="basis tabular"><span>{basisLabel}</span><span class="basis-year">{sides.birthYear}</span></span>
     {/if}
   </button>
 
@@ -531,7 +539,7 @@
     <p class="readout-meta tabular">
       <span class="readout-artist">{front.artistName}</span>
       {#if frontYear > 0}
-        <span class="readout-year">· {frontYear}</span>
+        <span class="readout-year">{frontYear}</span>
       {/if}
     </p>
   </div>
@@ -558,7 +566,7 @@
   </div>
 
   {#if buckets.length > 1}
-    <section class="years">
+    <section class="years" class:is-dark-page={pageIsDark}>
       <div
         bind:this={rail}
         class="rail"
@@ -579,7 +587,7 @@
             class="year-cell"
             class:is-active={bucket.year === activeYear}
             class:is-home={bucket.year === homeYear}
-            style={`flex-grow: ${bucket.count}; background: ${normalizeHex(bucket.topSong.artwork.bgColor)}`}
+            style={`flex-grow: ${bucket.count}; background: ${ensureBarContrast(normalizeHex(bucket.topSong.artwork.bgColor), pageBg)}`}
           ></span>
         {/each}
       </div>
@@ -587,7 +595,8 @@
         {#if activeBucket}
           <p class="tabular">
             <span class="year-number">{activeBucket.year} 年</span>
-            <span>{activeBucket.count} 首 · {activeBucket.topSong.name}</span>
+            <span class="year-count">{activeBucket.count} 首</span>
+            <span>{activeBucket.topSong.name}</span>
           </p>
         {/if}
         {#if peekYear !== null && peekYear !== homeYear}
@@ -685,10 +694,17 @@
   }
 
   .basis {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 8px;
     font-family: var(--font-ui);
     font-size: 12px;
     letter-spacing: 0.08em;
     color: var(--text-muted);
+  }
+
+  .basis-year {
+    color: var(--text-secondary);
   }
 
   .sleeve-stage {
@@ -916,7 +932,7 @@
 
   .readout-year {
     flex: none;
-    margin-left: -4px;
+    color: var(--text-muted);
   }
 
   .controls {
@@ -999,7 +1015,12 @@
   .rail {
     display: flex;
     align-items: flex-end;
-    height: 22px;
+    gap: 2px;
+    height: 28px;
+    padding: 3px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--text-primary) 10%, var(--bg));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 28%, transparent);
     cursor: ew-resize;
     touch-action: pan-y;
   }
@@ -1011,17 +1032,40 @@
 
   .year-cell {
     flex-basis: 0;
-    min-width: 1px;
-    height: 10px;
-    transition: height 180ms var(--ease-tactile);
+    min-width: 2px;
+    height: 16px;
+    border-radius: 4px;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+    transition:
+      height 180ms var(--ease-tactile),
+      box-shadow 180ms var(--ease-tactile);
+  }
+
+  .is-dark-page .year-cell {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
   }
 
   .year-cell.is-home {
-    height: 14px;
+    height: 18px;
   }
 
   .year-cell.is-active {
     height: 22px;
+    box-shadow:
+      inset 0 0 0 1px rgba(0, 0, 0, 0.18),
+      0 0 0 1.5px var(--text-primary),
+      0 0 10px color-mix(in srgb, var(--text-primary) 45%, transparent);
+  }
+
+  .is-dark-page .year-cell.is-active {
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.22),
+      0 0 0 1.5px var(--text-primary),
+      0 0 10px color-mix(in srgb, var(--text-primary) 45%, transparent);
+  }
+
+  .year-count {
+    flex: none;
   }
 
   .year-readout {

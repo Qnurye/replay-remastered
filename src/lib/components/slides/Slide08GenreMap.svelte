@@ -64,7 +64,7 @@
     if (!first) return '这份榜单没有流派信息。';
     return `今年听得最多的是「${first.name}」，占了全部单曲的 ${percent(first.count)}%。`;
   });
-  const proof = $derived(allGenres.length ? `${allGenres.length} 种流派 · ${total} 首单曲` : null);
+  const proof = $derived(allGenres.length ? [`${allGenres.length} 种流派`, `${total} 首单曲`] : null);
 
   const island = $derived.by(() => {
     const found = report.portrait.territories.island;
@@ -97,13 +97,23 @@
   $effect(() => () => onTintOverride?.(null));
 </script>
 
+{#snippet linkIcon()}
+  <svg class="link-icon" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+    <path d="M6 3.5H3.5v9h9V10M9 3.5h3.5V7M12.5 3.5L7 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+{/snippet}
+
 <article class="slide">
   <p class="kicker">今年最常听的音乐流派</p>
 
   <section class="copy">
     <h1 class="line">{line}</h1>
     {#if proof}
-      <p class="proof tabular">{proof}</p>
+      <p class="proof tabular">
+        {#each proof as part, index (index)}
+          <span>{part}</span>
+        {/each}
+      </p>
     {/if}
   </section>
 
@@ -139,7 +149,10 @@
                 <span class="dot" style={`background: ${genre.color}`} aria-hidden="true"></span>
                 <span class="genre-name">{genre.name}</span>
               </span>
-              <span class="genre-count tabular">{genre.count} 首 · {percent(genre.count)}%</span>
+              <span class="genre-count tabular">
+                <span>{genre.count} 首</span>
+                <span class="genre-percent">{percent(genre.count)}%</span>
+              </span>
               <span class="meter" aria-hidden="true">
                 <span class="meter-fill" style={`width: ${Math.max(2, percent(genre.count))}%; background: ${genre.color}`}></span>
               </span>
@@ -161,9 +174,15 @@
                     <img src={song.artwork.url} alt="" width="40" height="40" loading="lazy" decoding="async" />
                     <span class="track">
                       <span class="track-name">{song.name}</span>
-                      <span class="track-meta"><span class="tabular">#{song.rank}</span> · {song.artistName}</span>
+                      <span class="track-meta track-meta-row">
+                        <span class="tabular">#{song.rank}</span>
+                        <span class="track-artist">{song.artistName}</span>
+                      </span>
                     </span>
-                    <span class="track-link">Apple Music</span>
+                    <span class="track-link">
+                      {@render linkIcon()}
+                      <span>Apple Music</span>
+                    </span>
                   </a>
                 </li>
               {/each}
@@ -192,7 +211,10 @@
           <span class="track-meta">{islandTrack.artistName}</span>
           <span class="track-meta tabular">年度单曲 #{island.rank}</span>
         </span>
-        <span class="track-link">Apple Music</span>
+        <span class="track-link">
+          {@render linkIcon()}
+          <span>Apple Music</span>
+        </span>
       </a>
     </section>
   {/if}
@@ -228,6 +250,9 @@
   }
 
   .proof {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
     margin: 0;
     font-size: 12px;
     color: var(--text-secondary);
@@ -342,9 +367,16 @@
   }
 
   .genre-count {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
     font-size: 12px;
     font-variant-numeric: tabular-nums;
     color: var(--text-secondary);
+  }
+
+  .genre-percent {
+    color: var(--text-muted);
   }
 
   .meter {
@@ -445,9 +477,30 @@
   }
 
   .track-name,
-  .island-name,
   .track-meta {
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .island-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+  }
+
+  .track-meta-row {
+    display: flex;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .track-artist {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -463,11 +516,19 @@
   }
 
   .track-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     font-family: var(--font-ui);
     font-size: 10px;
     letter-spacing: 0.06em;
     color: var(--text-secondary);
     white-space: nowrap;
+  }
+
+  .link-icon {
+    flex: none;
+    display: block;
   }
 
   .island {
