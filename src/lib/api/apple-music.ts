@@ -32,7 +32,7 @@ class AppleMusicHttpError extends Error {
 }
 
 function annualSummary(response: MusicSummaryResponse) {
-  return response.data?.find((summary) => summary.attributes?.period === 'year') ?? response.data?.[0];
+  return response.data?.find((summary) => summary.attributes?.period === 'year');
 }
 
 function directResource(item: MusicSummaryPeriodItem, type: ResourceType): Resource | undefined {
@@ -231,6 +231,7 @@ export function normalizeMusicSummaryResponse(response: MusicSummaryResponse, op
     period: summary?.attributes?.period ?? 'year',
     songs: entries('songs').map(({ base, attrs, resource, item }) => ({
       ...base,
+      source: options.source,
       ...release(attrs.releaseDate),
       artistName: attrs.artistName,
       albumName: attrs.albumName,

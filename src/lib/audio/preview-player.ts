@@ -1,8 +1,10 @@
-import type { PreviewPlayerSnapshot, RankedSong } from '../types';
+import type { PreviewPlayerSnapshot, RankedSong, ReplayDataset } from '../types';
+
+type PreviewSong = RankedSong & { source?: ReplayDataset['source'] };
 
 export interface PreviewPlayerController {
   subscribe: (listener: (snapshot: PreviewPlayerSnapshot) => void) => () => void;
-  toggle: (song: RankedSong) => Promise<void>;
+  toggle: (song: PreviewSong, options?: { allowSynth?: boolean }) => Promise<void>;
   stop: () => void;
   seek: (seconds: number) => void;
   destroy: () => void;
@@ -23,9 +25,10 @@ interface SynthSession {
 interface AudioSession {
   kind: 'audio';
   element: HTMLAudioElement;
+  context?: AudioContext;
 }
 
-type Session = SynthSession | AudioSession;
+type Session = (SynthSession | AudioSession) & { sample?: () => number };
 
 interface Voicing {
   rootMidi: number;
@@ -213,6 +216,20 @@ function scheduleSynth(context: AudioContext, destination: AudioNode, seed: numb
   }
 }
 
+function connectMeter(context: AudioContext, source: AudioNode) {
+  const meter = context.createAnalyser();
+  meter.fftSize = 256;
+  source.connect(meter);
+  meter.connect(context.destination);
+  const samples = new Float32Array(meter.fftSize);
+  return () => {
+    meter.getFloatTimeDomainData(samples);
+    let power = 0;
+    for (const value of samples) power += value * value;
+    return Math.min(1, Math.sqrt(power / samples.length));
+  };
+}
+
 export function createPreviewPlayer(): PreviewPlayerController {
   const listeners = new Set<(snapshot: PreviewPlayerSnapshot) => void>();
   let snapshot: PreviewPlayerSnapshot = {
@@ -226,7 +243,6 @@ export function createPreviewPlayer(): PreviewPlayerController {
   let session: Session | null = null;
   let activeSong: RankedSong | null = null;
   let pausedAt = 0;
-  let frame: number | null = null;
   let interval: ReturnType<typeof setInterval> | null = null;
   let generation = 0;
   let destroyed = false;
@@ -243,9 +259,7 @@ export function createPreviewPlayer(): PreviewPlayerController {
   };
 
   const stopClock = () => {
-    if (frame !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
     if (interval !== null) clearInterval(interval);
-    frame = null;
     interval = null;
   };
 
@@ -257,6 +271,7 @@ export function createPreviewPlayer(): PreviewPlayerController {
       current.element.pause();
       current.element.removeAttribute('src');
       current.element.load();
+      current.context?.close().catch(() => undefined);
       return;
     }
     const { context, master } = current;
@@ -278,7 +293,7 @@ export function createPreviewPlayer(): PreviewPlayerController {
     releaseSession();
     activeSong = null;
     pausedAt = 0;
-    emit({ activeSongId: null, isPlaying: false, currentTime: 0, duration: PREVIEW_SECONDS, mode: 'idle' });
+    emit({ activeSongId: null, isPlaying: false, currentTime: 0, duration: PREVIEW_SECONDS, mode: 'idle', amplitude: 0 });
   };
 
   const tick = () => {
@@ -288,20 +303,13 @@ export function createPreviewPlayer(): PreviewPlayerController {
       stop();
       return;
     }
-    emit({ currentTime: time });
+    const rms = session.sample?.() ?? 0;
+    emit({ currentTime: time, amplitude: snapshot.amplitude * 0.65 + rms * 0.35 });
   };
 
   const startClock = () => {
     stopClock();
-    if (typeof requestAnimationFrame === 'function') {
-      const loop = () => {
-        tick();
-        if (session) frame = requestAnimationFrame(loop);
-      };
-      frame = requestAnimationFrame(loop);
-      return;
-    }
-    interval = setInterval(tick, 100);
+    interval = setInterval(tick, 50);
   };
 
   const pause = () => {
@@ -309,7 +317,7 @@ export function createPreviewPlayer(): PreviewPlayerController {
     generation += 1;
     stopClock();
     releaseSession();
-    emit({ isPlaying: false, currentTime: pausedAt });
+    emit({ isPlaying: false, currentTime: pausedAt, amplitude: 0 });
   };
 
   const startSynth = async (song: RankedSong, offset: number, token: number): Promise<boolean> => {
@@ -318,12 +326,10 @@ export function createPreviewPlayer(): PreviewPlayerController {
     const context = new Context();
     const master = context.createGain();
     master.gain.value = 0;
-    master.connect(context.destination);
-    if (context.state === 'suspended') await context.resume().catch(() => undefined);
-    if (token !== generation) {
-      context.close().catch(() => undefined);
-      return true;
-    }
+    session = { kind: 'synth', context, master, origin: context.currentTime, offset };
+    session.sample = connectMeter(context, master);
+    if (context.state === 'suspended') await context.resume();
+    if (token !== generation) return true;
     const start = context.currentTime;
     master.gain.setValueAtTime(0, start);
     master.gain.linearRampToValueAtTime(0.55, start + (offset > 0 ? 0.25 : 0.9));
@@ -331,54 +337,71 @@ export function createPreviewPlayer(): PreviewPlayerController {
     master.gain.setValueAtTime(0.55, fadeAt);
     master.gain.linearRampToValueAtTime(0, start + (PREVIEW_SECONDS - offset));
     scheduleSynth(context, master, song.audioSeed, offset);
-    session = { kind: 'synth', context, master, origin: start, offset };
+    session.origin = start;
     emit({ activeSongId: song.id, isPlaying: true, currentTime: offset, duration: PREVIEW_SECONDS, mode: 'synth' });
     startClock();
     return true;
   };
 
-  const startAudio = async (song: RankedSong, url: string, offset: number, token: number): Promise<boolean> => {
-    if (!canPlayAudioElement()) return false;
+  const startAudio = async (song: RankedSong, url: string, offset: number, token: number, analyze: boolean): Promise<void> => {
     const element = new window.Audio();
+    const current: AudioSession & { sample?: () => number } = { kind: 'audio', element };
+    session = current;
+    const Context = analyze && audioContextConstructor();
+    if (Context) {
+      element.crossOrigin = 'anonymous';
+      const context = new Context();
+      current.context = context;
+      current.sample = connectMeter(context, context.createMediaElementSource(element));
+    }
     element.preload = 'auto';
-    element.crossOrigin = 'anonymous';
-    element.src = url;
     element.addEventListener('ended', () => {
-      if (session?.kind === 'audio' && session.element === element) stop();
+      if (session === current) stop();
     });
     element.addEventListener('loadedmetadata', () => {
-      if (session?.kind !== 'audio' || session.element !== element) return;
+      if (session !== current) return;
       if (offset > 0) element.currentTime = offset;
       if (Number.isFinite(element.duration)) emit({ duration: Math.min(PREVIEW_SECONDS, element.duration) });
     });
-    session = { kind: 'audio', element };
+    element.src = url;
     emit({ activeSongId: song.id, isPlaying: true, currentTime: offset, duration: PREVIEW_SECONDS, mode: 'audio' });
-    try {
-      await element.play();
-    } catch {
-      if (token !== generation) return true;
-      releaseSession();
-      return false;
-    }
-    if (token !== generation) return true;
+    const resume = current.context?.state === 'suspended' ? current.context.resume() : undefined;
+    await Promise.all([element.play(), resume]);
+    if (token !== generation || session !== current) return;
+    element.addEventListener('pause', () => {
+      if (session === current && !element.ended) pause();
+    });
+    element.addEventListener('error', () => {
+      if (session === current) stop();
+    });
     startClock();
-    return true;
   };
 
-  const start = async (song: RankedSong, offset: number) => {
-    generation += 1;
-    const token = generation;
+  const start = async (song: RankedSong, offset: number, allowSynth: boolean) => {
+    const token = ++generation;
     stopClock();
     releaseSession();
     activeSong = song;
     pausedAt = offset;
-    const played =
-      (song.previewUrl ? await startAudio(song, song.previewUrl, offset, token) : false) ||
-      (token === generation && (await startSynth(song, offset, token)));
-    if (!played && token === generation) {
-      activeSong = null;
-      pausedAt = 0;
-      emit({ activeSongId: null, isPlaying: false, currentTime: 0, mode: 'idle' });
+    emit({ amplitude: 0, isPlaying: false, activeSongId: song.id, currentTime: offset, mode: 'idle' });
+    try {
+      if (song.previewUrl && canPlayAudioElement()) {
+        if (audioContextConstructor()) {
+          try {
+            await startAudio(song, song.previewUrl, offset, token, true);
+            return;
+          } catch {
+            if (token !== generation) return;
+            releaseSession();
+          }
+        }
+        await startAudio(song, song.previewUrl, offset, token, false);
+        return;
+      }
+      if (!song.previewUrl && allowSynth && await startSynth(song, offset, token)) return;
+      if (token === generation) stop();
+    } catch {
+      if (token === generation) stop();
     }
   };
 
@@ -390,14 +413,15 @@ export function createPreviewPlayer(): PreviewPlayerController {
         listeners.delete(listener);
       };
     },
-    async toggle(song) {
+    async toggle(song, options) {
       if (destroyed) return;
       if (activeSong?.id === song.id && snapshot.isPlaying) {
         pause();
         return;
       }
       const resumeFrom = activeSong?.id === song.id ? pausedAt : 0;
-      await start(song, resumeFrom >= PREVIEW_SECONDS - 0.05 ? 0 : resumeFrom);
+      const allowSynth = song.source !== 'apple-music' && (options?.allowSynth ?? song.source === 'demo');
+      await start(song, resumeFrom >= PREVIEW_SECONDS - 0.05 ? 0 : resumeFrom, allowSynth);
     },
     stop,
     seek(seconds) {
@@ -413,7 +437,7 @@ export function createPreviewPlayer(): PreviewPlayerController {
         emit({ currentTime: target });
         return;
       }
-      void start(activeSong, target);
+      void start(activeSong, target, true);
     },
     destroy() {
       if (destroyed) return;

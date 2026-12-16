@@ -1,7 +1,8 @@
 import { buildSlidePalette, hexToRgb, normalizeHex, rgbToHsl } from './color';
-import { buildPortrait } from './portrait';
+import { sanitizeDisplayText } from './copy/zh';
+import { buildPortrait, composerCoverage } from './portrait';
 import type {
-  GenreCell, IdentityAxis, RankedAlbum, RankedSong, ReplayDataset, ReplayReport,
+  GenreCell, IdentityAxis, Portrait, RankedSong, ReplayDataset, ReplayReport,
   ReportState, SlideId, TierBEnrichment, TreemapRect,
 } from './types';
 
@@ -21,54 +22,49 @@ function groupSongs<Key>(songs: RankedSong[], keyFor: (song: RankedSong) => Key)
 }
 
 function ribbon(songs: RankedSong[]) {
+  let count = 0;
   let warmth = 0;
   let lightnessSum = 0;
   const colorRibbon = songs.slice(0, 100).map(song => {
     const hex = normalizeHex(song.artwork.bgColor);
     const { h: hue, s, l: lightness } = rgbToHsl(hexToRgb(hex));
-    warmth += s * Math.cos((hue - 30) * Math.PI / 180);
-    lightnessSum += lightness;
+    const hasSourceBg = song.artwork.hasSourceBg !== false;
+    if (hasSourceBg) {
+      count++;
+      warmth += s * Math.cos((hue - 30) * Math.PI / 180);
+      lightnessSum += lightness;
+    }
     return {
       rank: song.rank, songId: song.id, songName: song.name, artistName: song.artistName,
-      hex, hue, lightness,
+      hex, hue, lightness, hasSourceBg, artworkUrl: song.artwork.url,
     };
   });
-  const count = colorRibbon.length;
-  const averageLightness = lightnessSum / count;
-  const temperatureLabel = warmth / count > 0.1 ? '暖调' : warmth / count < -0.1 ? '冷调' : '中性';
-  const dominantTone = averageLightness < 0.35 ? '低明度' : averageLightness > 0.65 ? '明亮' : '均衡';
+  const averageLightness = lightnessSum / (count || 1);
+  const temperatureLabel = !count ? '暂无' : warmth / count > 0.1 ? '暖调' : warmth / count < -0.1 ? '冷调' : '中性';
+  const dominantTone = !count ? '暂无' : averageLightness < 0.35 ? '低明度' : averageLightness > 0.65 ? '明亮' : '均衡';
   return {
     colorRibbon,
     ribbonVerdict: {
       temperatureLabel, dominantTone, averageLightness,
-      headline: `${temperatureLabel}，${dominantTone}`,
-      detail: `按歌曲排名排开 ${count} 张封面，底色的平均明度为 ${percent(averageLightness)}。`,
+      headline: count ? `${temperatureLabel}，${dominantTone}` : '暂无封面底色',
+      detail: `${count} 张封面带有原始底色。`,
     },
   };
 }
 
-function albumComparison(songs: RankedSong[], albums: RankedAlbum[], artists: ReplayDataset['artists']) {
-  function countMatches(limit: number, albumLimit: number) {
-    const selected = albums.slice(0, albumLimit);
-    return songs.slice(0, limit).filter(song => selected.some(album =>
-      song.albumId ? album.id === song.albumId :
-        song.albumName && canonical(album.name) === canonical(song.albumName) &&
-        canonical(album.artistName) === canonical(song.artistName),
-    )).length;
-  }
-  const top10InTop5Albums = countMatches(10, 5);
-  const top50InTop10Albums = countMatches(50, 10);
-  const count = Math.min(50, songs.length);
-  const overlapRatio = top50InTop10Albums / count;
-  const isAlbumListener = overlapRatio >= 0.45;
+function albumComparison({ tracks, overlap, verdict, cues }: Portrait, dataset: ReplayDataset) {
+  const albums = [...dataset.albums].sort(byRank);
+  const artists = [...dataset.artists].sort(byRank);
+  const topFive = new Set(albums.slice(0, 5).map(album => album.rank));
+  const top10InTop5Albums = overlap.byAlbum.filter(album => topFive.has(album.albumRank))
+    .flatMap(album => album.songRanks).filter(rank => rank <= 10).length;
+  const chapter = cues['artists-albums'];
   return {
-    albums, artists, top10InTop5Albums, top50InTop10Albums, overlapRatio, isAlbumListener,
-    headline: !albums.length ? '本期缺少专辑榜'
-      : isAlbumListener ? '常听的歌，也在常听的专辑里' : '歌曲榜与专辑榜交集较少',
-    judgment: albums.length
-      ? `前 ${count} 首歌里，${top50InTop10Albums} 首来自专辑榜前十，占 ${percent(overlapRatio)}。`
-      : '本期没有专辑榜，暂时无法对照歌曲的出处。',
-    palette: buildSlidePalette(albums[0]?.artwork ?? songs[0].artwork),
+    albums, artists, top10InTop5Albums, top50InTop10Albums: overlap.hits.length,
+    overlapRatio: verdict.format.ratio, isAlbumListener: verdict.format.ratio >= 0.45,
+    headline: chapter?.line ?? '本期缺少专辑榜',
+    judgment: chapter?.proof ?? chapter?.line ?? '本期没有专辑榜，暂时无法对照歌曲的出处。',
+    palette: buildSlidePalette(albums[0]?.artwork ?? tracks[0].artwork),
   };
 }
 
@@ -98,13 +94,13 @@ function releaseEra(dated: RankedSong[], fallback: RankedSong): ReplayReport['re
   };
 }
 
-function recency(dated: RankedSong[], year: number, fallback: RankedSong): ReplayReport['newVsOld'] {
+function recency(dated: RankedSong[], year: number, portrait: Portrait): ReplayReport['newVsOld'] {
   const current = dated.filter(song => song.releaseYear === year);
   const recent = dated.filter(song => song.releaseYear >= year - 4 && song.releaseYear < year);
   const catalog = dated.filter(song => song.releaseYear < year - 4);
   const count = dated.length || 1;
   const currentYearShare = current.length / count;
-  const stance = currentYearShare >= 0.35 ? 'fresh' : currentYearShare <= 0.15 ? 'archival' : 'balanced';
+  const stance = portrait.split.stance ?? 'balanced';
   const stanceLabel = { fresh: '追新', archival: '守旧', balanced: '新旧并置' } as const;
   const representativeNew = current[0] ?? recent[0];
   const representativeOld = catalog[0];
@@ -117,45 +113,28 @@ function recency(dated: RankedSong[], year: number, fallback: RankedSong): Repla
     judgment: dated.length
       ? `另有 ${recent.length} 首来自此前四年，${catalog.length} 首发行得更早。`
       : '这些歌曲都缺少可用的发行年份。',
-    palette: buildSlidePalette((representativeNew ?? representativeOld ?? fallback).artwork),
+    palette: buildSlidePalette((representativeNew ?? representativeOld ?? portrait.tracks[0]).artwork),
   };
 }
 
-function composerRanking(songs: RankedSong[]): ReplayReport['composers'] {
-  const credits = new Map<string, { name: string; songs: Map<string, RankedSong> }>();
-  let coveredCount = 0;
-  for (const song of songs) {
-    const names = (song.composerName ?? '').normalize('NFKC').split(/[&,、;]/)
-      .map(name => name.trim().replace(/\s+/g, ' '))
-      .filter(name => name && !/^(?:unknown(?: composer| artist)?|n\/a|none|null|-|未知(?:作曲者)?|佚名)$/i.test(name));
-    if (names.length) coveredCount++;
-    for (const name of names) {
-      const key = canonical(name);
-      const credit = credits.get(key) ?? { name, songs: new Map<string, RankedSong>() };
-      if (!credit.songs.has(song.id)) credit.songs.set(song.id, song);
-      credits.set(key, credit);
-    }
-  }
-  const items = [...credits.values()].map(credit => {
-    const tracks = [...credit.songs.values()];
-    const albums = new Set(tracks.map(song => song.albumId || canonical(song.albumName)).filter(Boolean));
+function composerRanking({ tracks, credits, cues }: Portrait, bySongRank: Map<number, RankedSong>): ReplayReport['composers'] {
+  const coveredCount = composerCoverage(credits);
+  const items = credits.map(({ name, ranks, artists }, index) => {
+    const songs = ranks.map(rank => bySongRank.get(rank)!);
+    const albums = new Set(songs.map(song => song.albumId || canonical(song.albumName)).filter(Boolean));
     return {
-      name: credit.name, songCount: tracks.length, albumCount: albums.size,
-      topSongs: tracks.slice(0, 3), artists: [], artwork: tracks[0].artwork,
-      score: tracks.reduce((score, song) => score + 1 / Math.max(1, song.rank), 0),
+      name, rank: index + 1, songCount: ranks.length, score: ranks.length, albumCount: albums.size,
+      topSongs: songs.slice(0, 3), artwork: songs[0].artwork,
+      artists: artists.map(artist => ({
+        name: artist.name, songCount: artist.ranks.length, topSong: bySongRank.get(artist.ranks[0])!,
+      })),
     };
-  }).sort((a, b) => b.score - a.score || b.songCount - a.songCount || b.albumCount - a.albumCount)
-    .map((item, index) => ({ ...item, rank: index + 1 }));
-  const coverageRatio = coveredCount / songs.length;
-  const first = items[0];
+  });
   return {
-    enabled: coverageRatio >= 0.3 && items.length >= 3,
-    coveredCount, coverageRatio, totalCount: songs.length, items,
-    headline: first ? `作曲署名里，${first.name} 排在首位` : '暂无作曲署名',
-    judgment: first
-      ? `${coveredCount} 首歌有作曲署名。按歌曲名次的倒数计分，${first.name} 参与了其中 ${first.songCount} 首。`
-      : '曲库未提供作曲者信息。',
-    palette: buildSlidePalette(first?.artwork ?? songs[0].artwork),
+    enabled: !!cues.composers, coveredCount, coverageRatio: coveredCount / tracks.length, totalCount: tracks.length, items,
+    headline: cues.composers?.line ?? '作曲署名不足',
+    judgment: cues.composers?.proof ?? `${coveredCount} 首歌有作曲署名。`,
+    palette: buildSlidePalette(items[0]?.artwork ?? tracks[0].artwork),
   };
 }
 
@@ -204,15 +183,14 @@ function squarify(weights: number[]): TreemapRect[] {
   return rectangles;
 }
 
-function genreMap(songs: RankedSong[]): ReplayReport['genreMap'] {
-  const groups = groupSongs(songs, song => song.genreNames.map(name => name.trim())
-    .find(name => name && !/^(music|音乐|音樂)$/i.test(name)) ?? '其他');
-  const main = groups.filter(([name]) => name !== '其他').slice(0, 6);
-  const tail = groups.filter(group => !main.includes(group)).flatMap(([, tracks]) => tracks);
-  if (tail.length) main.push(['其他', tail.sort(byRank)]);
-  main.sort((a, b) => b[1].length - a[1].length);
-  const rects = squarify(main.map(([, tracks]) => tracks.length));
-  const genres: GenreCell[] = main.map(([name, tracks], index) => {
+function genreMap({ tracks: songs, territories }: Portrait, bySongRank: Map<number, RankedSong>): ReplayReport['genreMap'] {
+  const { groups, unknown } = territories;
+  const main = groups.slice(0, 6);
+  const tail = groups.slice(6).flatMap(group => group.ranks).concat(unknown);
+  if (tail.length) main.push({ name: '其他', ranks: tail.sort((a, b) => a - b) });
+  const rects = squarify(main.map(group => group.ranks.length));
+  const genres: GenreCell[] = main.map(({ name, ranks }, index) => {
+    const tracks = ranks.map(rank => bySongRank.get(rank)!);
     const palette = buildSlidePalette(tracks[0].artwork);
     return {
       name, count: tracks.length, share: tracks.length / songs.length, songs: tracks,
@@ -222,8 +200,8 @@ function genreMap(songs: RankedSong[]): ReplayReport['genreMap'] {
   const first = genres[0];
   return {
     genres,
-    headline: first.name === '其他' ? '曲风分布' : `${first.name} 占了 ${percent(first.share)}`,
-    judgment: `按每首歌标注的首个具体流派归类，归入「${first.name}」的有 ${first.count} 首。`,
+    headline: first.name === '其他' ? '曲风分布' : sanitizeDisplayText(`${first.name} 占了 ${percent(first.share)}`),
+    judgment: groups.length ? sanitizeDisplayText(`「${first.name}」来了 ${first.count} 首。`) : '暂无流派标注。',
     palette: buildSlidePalette(first.songs[0].artwork),
   };
 }
@@ -240,73 +218,50 @@ function axis(
   };
 }
 
-function identity(songs: RankedSong[], overlap: number, current: number): ReplayReport['identity'] {
-  const artistGroups = groupSongs(songs, song => canonical(song.artistName));
-  const focus = artistGroups.slice(0, 5).reduce((sum, [, group]) => sum + group.length, 0) / songs.length;
+function identity({ verdict, tracks, split }: Portrait): ReplayReport['identity'] {
+  const { format, recency, focus, title, aside } = verdict;
   const axes = [
-    axis('format', '专辑型', '单曲型', overlap, 0.45, '前 50 首中来自前 10 张专辑的比例'),
-    axis('recency', '追新', '守旧', current, 0.25, '有发行年份的歌中当年新歌的比例'),
-    axis('focus', '集中', '分散', focus, 0.35, '入榜歌曲最多的五位歌手所占的曲目比例'),
+    axis('format', '专辑型', '单曲型', format.ratio, 0.45, '前 50 名中来自前 10 张专辑的比例'),
+    {
+      ...axis('recency', '追新', '守旧', recency.ratio, 0.35, '有发行年份的歌中当年新歌的比例'),
+      chosenLabel: split.stance === 'fresh' ? '追新' : split.stance === 'archival' ? '守旧' : '新旧并置',
+      formulaText: '当年新歌不超过 15% 为守旧，达到 35% 为追新，其余为新旧并置。',
+    },
+    axis('focus', '集中', '分散', focus.ratio, 0.35, '曲数前五组艺人合计的曲目比例'),
   ];
-  const labels: Record<string, string> = {
-    专辑型追新集中: '熟悉歌手的新专辑听众',
-    专辑型追新分散: '新专辑漫游者',
-    专辑型守旧集中: '旧唱片收藏家',
-    专辑型守旧分散: '唱片档案漫游者',
-    单曲型追新集中: '新作追随者',
-    单曲型追新分散: '新歌采集者',
-    单曲型守旧集中: '旧歌常听客',
-    单曲型守旧分散: '旧曲选编者',
-  };
-  const choices = axes.map(item => item.chosenLabel);
   return {
-    axes, label: labels[choices.join('')], subtitle: choices.join(' · '),
-    ruleSummary: '每首歌计一次。榜单不足指定名次时，按实际曲目数计算。三项判断共同决定听众类型。',
-    palette: buildSlidePalette(artistGroups[0][1][0].artwork),
+    axes, label: title, subtitle: aside,
+    ruleSummary: '对照专辑榜、当年新歌和曲数前五组艺人。榜单资料不足时，只写下榜首的名字。',
+    palette: buildSlidePalette(tracks[0].artwork),
   };
 }
 
 export function buildReportState(dataset: ReplayDataset, tierB?: TierBEnrichment): ReportState {
   const { year, expectedYear, personaLabel, source } = dataset;
-  const songs = [...dataset.songs].sort(byRank);
-  if (!songs.length) {
+  if (!dataset.songs.length) {
     return {
       kind: 'empty', year, message: `${year} 年还没有上榜歌曲`,
       detail: 'Apple Music 尚未提供这段时间的歌曲榜单。积累更多收听记录后，榜单才会出现。',
     };
   }
-  const artistsAndAlbums = albumComparison(songs, [...dataset.albums].sort(byRank), [...dataset.artists].sort(byRank));
-  const dated = songs.filter(song => song.releaseYear > 0 && song.releaseYear <= year);
-  const newVsOld = recency(dated, year, songs[0]);
-  const composers = composerRanking(songs);
-  const slides: SlideId[] = [
-    'color-ribbon', 'top-song', 'top-songs', 'artists-albums', 'release-era', 'new-vs-old',
-  ];
-  if (composers.enabled) slides.push('composers');
-  slides.push('genre-map', 'identity', 'share-poster');
+  const portrait = buildPortrait(dataset, undefined, tierB);
+  const { tracks: songs, cues } = portrait;
+  const slides = Object.keys(cues) as SlideId[];
+  const bySongRank = new Map(songs.map(song => [song.rank, song]));
+  const dated = portrait.age.dated.map(rank => bySongRank.get(rank)!);
   const topSongs = songs.slice(0, 10).map(song => ({ ...song, palette: buildSlidePalette(song.artwork) }));
   const first = topSongs[0];
-  const peers = topSongs.filter(song => song.artistName === first.artistName).length;
-  const artistCount = new Set(topSongs.map(song => song.artistName)).size;
   const report: ReplayReport = {
-    year, expectedYear, isOutdatedYear: year < expectedYear, source, personaLabel,
+    year, expectedYear, isOutdatedYear: year < expectedYear, source, personaLabel: personaLabel && sanitizeDisplayText(personaLabel),
     summaryCounts: { songs: songs.length, artists: dataset.artists.length, albums: dataset.albums.length },
     masterPalette: first.palette, sharePalette: first.palette,
     ...ribbon(songs),
-    topSong: {
-      ...first,
-      judgment: songs.length === 1 ? `这期榜单只收录了 ${first.artistName} 的《${first.name}》。`
-        : peers > 1
-          ? `${first.artistName} 在前 ${topSongs.length} 名占了 ${peers} 席，《${first.name}》排在最前。`
-          : `《${first.name}》是前 ${topSongs.length} 名里唯一一首由 ${first.artistName} 演唱或演奏的作品。`,
-    },
-    topSongs,
-    topSongsVerdict: artistCount === topSongs.length
-      ? `这 ${topSongs.length} 首歌来自 ${artistCount} 位歌手。`
-      : `前 ${topSongs.length} 首来自 ${artistCount} 位歌手，有些名字反复出现。`,
-    artistsAndAlbums, releaseEra: releaseEra(dated, first), newVsOld, composers,
-    genreMap: genreMap(songs), identity: identity(songs, artistsAndAlbums.overlapRatio, newVsOld.currentYearShare),
-    slides, portrait: buildPortrait(dataset, slides, tierB), tierB,
+    topSong: { ...first, judgment: cues['top-song']!.line },
+    topSongs, topSongsVerdict: cues['top-songs']?.line ?? cues['top-song']!.line,
+    artistsAndAlbums: albumComparison(portrait, dataset),
+    releaseEra: releaseEra(dated, first), newVsOld: recency(dated, year, portrait),
+    composers: composerRanking(portrait, bySongRank), genreMap: genreMap(portrait, bySongRank),
+    identity: identity(portrait), slides, portrait, tierB,
   };
   if (songs.length < 10) {
     return {

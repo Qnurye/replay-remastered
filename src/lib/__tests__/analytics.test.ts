@@ -13,7 +13,7 @@ function dataset(count: number): ReplayDataset {
   const songs: RankedSong[] = Array.from({ length: count }, (_, i) => ({
     id: String(i), name: `曲目${i}`, artistName: `歌手${i % 10}`,
     albumId: String(i % 20), albumName: `唱片${i % 20}`,
-    composerName: i % 2 ? '小林 & 王, 李、王' : 'Unknown',
+    composerName: i % 2 ? '小林 & 王;李、王' : 'Unknown',
     releaseYear: [2026, 2022, 2010, 1998, 2010][i % 5],
     releaseDate: '', genreNames: ['Music', '音乐', `流派${i % 9}`],
     rank: i + 1, durationInMillis: 200000, audioSeed: i, appleMusicUrl: '', artwork,
@@ -68,7 +68,7 @@ it('uses chart ranks and real denominators for all ten slides', () => {
   expect(report.composers.items).toHaveLength(3);
   expect(report.composers.items[0]).toMatchObject({ songCount: 50, albumCount: 10 });
   expect(report.genreMap.genres.some(genre => genre.name === '其他')).toBe(true);
-  expect(report.identity.axes.map(axis => axis.chosenLabel)).toEqual(['专辑型', '守旧', '集中']);
+  expect(report.identity.axes.map(axis => axis.chosenLabel)).toEqual(['专辑型', '新旧并置', '集中']);
   expect(report.identity.axes.map(axis => axis.score)).toEqual([0.6, 0.2, 0.5]);
   expect(report.identity.axes.every(axis => axis.metricText && axis.formulaText)).toBe(true);
   expect(report.identity.ruleSummary).toBeTruthy();
@@ -77,39 +77,45 @@ it('uses chart ranks and real denominators for all ten slides', () => {
 it('applies the coverage and name thresholds separately, with one credit per song', () => {
   const data = dataset(10);
   data.songs.forEach(song => song.composerName = '  , Unknown、未知 ');
-  data.songs[0].composerName = ' Alice & alice ';
+  data.songs[0].composerName = ' Alice & Ray； ALICE & Ray ';
   data.songs[1].composerName = 'Bob, Carol';
   expect(reportFor(data).slides).not.toContain('composers');
-  data.songs[2].composerName = ' bob ';
+  data.songs[2].composerName = ' bob, carol ; Carol ';
   const { composers } = reportFor(data);
   expect(composers.enabled).toBe(true);
-  expect(composers.items[0]).toMatchObject({ name: 'Alice', score: 1, songCount: 1 });
-  expect(composers.items[1].score).toBeCloseTo(1 / 2 + 1 / 3);
-  data.songs[1].composerName = 'Bob';
+  expect(composers.coveredCount).toBe(3);
+  expect(composers.items[0]).toMatchObject({
+    name: 'Bob, Carol', score: 2, songCount: 2,
+    artists: [{ name: '歌手1', songCount: 1 }, { name: '歌手2', songCount: 1 }],
+  });
+  expect(composers.items[1]).toMatchObject({ name: 'Alice & Ray', score: 1, songCount: 1 });
+  data.songs[2].composerName = 'Bob, Carol';
   expect(reportFor(data).slides).toHaveLength(9);
 });
 
-it('distinguishes the eight identities and includes exact cutoffs', () => {
+it('distinguishes the twelve identities and includes exact cutoffs', () => {
   const labels = new Set<string>();
   for (const matches of [8, 9]) {
-    for (const recent of [4, 5]) {
+    for (const recent of [3, 4, 7]) {
       for (const repeated of [1, 2]) {
         const data = dataset(20);
-        data.albums.length = matches;
         data.songs.forEach((song, i) => {
           song.releaseYear = i < recent ? 2026 : 2021;
           song.artistName = i <= repeated ? '甲' : String(i);
         });
-        const { identity } = reportFor(data);
+        data.albums.forEach((album, i) => album.artistName = i < matches ? data.songs[i].artistName : '未上榜');
+        const { identity, portrait } = reportFor(data);
+        expect(portrait.verdict.archetypeKey).not.toBeNull();
+        expect(identity).toMatchObject({ label: portrait.verdict.title, subtitle: portrait.verdict.aside });
         expect(identity.axes.map(axis => axis.chosenLabel)).toEqual([
-          matches === 9 ? '专辑型' : '单曲型', recent === 5 ? '追新' : '守旧', repeated === 2 ? '集中' : '分散',
+          matches === 9 ? '专辑型' : '单曲型', recent === 7 ? '追新' : recent === 3 ? '守旧' : '新旧并置', repeated === 2 ? '集中' : '分散',
         ]);
         expect(identity.label).toBeTruthy();
         labels.add(identity.label);
       }
     }
   }
-  expect(labels.size).toBe(8);
+  expect(labels.size).toBe(12);
 });
 
 it.each([[3, 'archival'], [4, 'balanced'], [7, 'fresh']] as const)(

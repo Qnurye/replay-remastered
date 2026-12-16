@@ -4,6 +4,27 @@ import { describeMusicKitError } from '../api/musickit';
 import type { MusicSummaryResponse } from '../types';
 
 describe('apple music live adapter resilience', () => {
+  it('leaves a monthly-only response empty without following its cursors', async () => {
+    const month: MusicSummaryResponse = {
+      data: [{
+        id: 'month', type: 'music-summaries', attributes: { period: 'month', year: 2025, month: 12 },
+        views: { 'top-songs': { data: [{ id: 'one', type: 'songs' }], next: '/v1/me/month' } },
+      }],
+      included: [{
+        id: 'one', type: 'songs',
+        attributes: { name: 'Monthly', albumName: 'Album', artistName: 'Artist', durationInMillis: 1, genreNames: [], url: '' },
+      }],
+    };
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(month));
+    try {
+      const dataset = await fetchMusicSummaries({ developerToken: 'dev', musicUserToken: 'user', storefront: 'cn' });
+      expect(dataset).toMatchObject({ year: 2026, period: 'year', songs: [], albums: [], artists: [] });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
   it('normalizes direct resource entries inside views without SongPeriodSummaries wrappers', () => {
     const directResponse = {
       data: [
