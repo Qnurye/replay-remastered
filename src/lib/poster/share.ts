@@ -1,17 +1,15 @@
+import { posterText } from './render-poster';
+
 export interface ShareResult {
-  method: 'web-share' | 'download';
+  method: 'web-share' | 'download' | 'cancelled';
   fileName: string;
-  cancelled?: true;
 }
 
 export async function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (blob) {
-        resolve(blob);
-      } else {
-        reject(new Error('Canvas PNG export failed'));
-      }
+    canvas.toBlob(blob => {
+      if (blob) resolve(blob);
+      else reject(new Error('Canvas PNG export failed'));
     }, 'image/png');
   });
 }
@@ -33,8 +31,8 @@ function downloadBlob(blob: Blob, fileName: string): ShareResult {
     link.click();
     return { method: 'download', fileName };
   } finally {
-    link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    link.remove();
   }
 }
 
@@ -42,25 +40,26 @@ export async function downloadPosterPng(
   canvas: HTMLCanvasElement,
   fileName: string,
 ): Promise<ShareResult> {
-  return downloadBlob(await canvasToPngBlob(canvas), fileName);
+  return downloadBlob(await canvasToPngBlob(canvas), posterText(fileName));
 }
 
 export async function sharePosterPng(
   canvas: HTMLCanvasElement,
-  fileName: string,
+  name: string,
   title: string,
 ): Promise<ShareResult> {
-  if (!canNativeShareFiles()) return downloadPosterPng(canvas, fileName);
-
+  const fileName = posterText(name);
   const blob = await canvasToPngBlob(canvas);
+  if (!canNativeShareFiles()) return downloadBlob(blob, fileName);
+
   const files = [new File([blob], fileName, { type: 'image/png' })];
   if (!navigator.canShare({ files })) return downloadBlob(blob, fileName);
   try {
-    await navigator.share({ files, title });
+    await navigator.share({ files, title: posterText(title) });
     return { method: 'web-share', fileName };
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') {
-      return { method: 'web-share', fileName, cancelled: true };
+    if (error && typeof error === 'object' && 'name' in error && error.name === 'AbortError') {
+      return { method: 'cancelled', fileName };
     }
     throw error;
   }

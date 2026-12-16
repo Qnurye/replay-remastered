@@ -1,28 +1,56 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buildReportState } from '../../analytics';
+import { buildSlidePalette } from '../../color';
+import { loadDemoScenario } from '../../demo/datasets';
 import type { ReplayReport } from '../../types';
-import { computePosterLayout, renderSharePoster } from '../render-poster';
+import { computePosterLayout, posterSides, renderSharePoster } from '../render-poster';
 import { canvasToPngBlob, sharePosterPng } from '../share';
 
-function fixture(count: number, totalMinutes?: number) {
-  const topSongs = Array.from({ length: Math.min(10, count) }, (_, i) => ({
-    rank: i + 1,
-    name: `夜曲 No. ${i + 1}`,
-    artistName: 'Clara',
-    albumName: 'Moonlight',
-    releaseYear: 2010 + i,
-    artwork: { url: `cover-${i}`, bgColor: '#436879', textColor1: '#ffffff' },
-  }));
-  return {
-    year: 2026,
-    sharePalette: { bg: '#121311', textPrimary: '#ffffff', textSecondary: '#eeeeee', border: '#888888' },
-    topSong: topSongs[0],
-    topSongs,
-    identity: { label: '旧唱片收藏家', subtitle: '专辑型 · 守旧 · 集中' },
-    artistsAndAlbums: { isAlbumListener: true, artists: [{ name: 'Clara' }] },
-    releaseEra: { averageYear: 2011.6 },
-    colorRibbon: Array.from({ length: count }, (_, i) => ({ hex: `#1234${i.toString(16).padStart(2, '0')}` })),
-    tierB: totalMinutes === undefined ? undefined : { totalMinutes },
-  } as ReplayReport;
+function fixture(scenario: 'curator-2026' | 'edge-sparse' = 'curator-2026') {
+  const demo = loadDemoScenario(scenario);
+  if (demo.kind !== 'dataset') throw new Error(scenario);
+  const state = buildReportState(structuredClone(demo.dataset));
+  if (!('report' in state)) throw new Error(scenario);
+  const { report } = state;
+  const sparse = scenario === 'edge-sparse';
+  report.portrait.sides = { a: 1, b: sparse ? 3 : 91, match: 'same', sideYearGap: sparse ? 0 : 9 };
+  report.portrait.age.listeningAge = sparse ? 24 : 30;
+  report.portrait.verdict.title = '唱片架的两面';
+  return report;
+}
+
+function labels(report: ReplayReport) {
+  return computePosterLayout(report).blocks.filter(block => block.kind === 'text').map(block => block.text);
+}
+
+function mockCanvas() {
+  const ctx = {
+    fillStyle: '',
+    fillRect: vi.fn((_x: number, _y: number, _width: number, _height: number) => ctx.fillStyle),
+    drawImage: vi.fn(),
+    strokeRect: vi.fn(),
+    getImageData: vi.fn(),
+    measureText: (value: string) => ({ width: Array.from(value).length * 20 }),
+    fillText: vi.fn(),
+  };
+  const canvas = { getContext: () => ctx } as unknown as HTMLCanvasElement;
+  return { canvas, ctx };
+}
+
+function mockImages(failedUrl?: string) {
+  const requests: string[] = [];
+  vi.stubGlobal('Image', class {
+    crossOrigin = '';
+    onload!: () => void;
+    onerror!: () => void;
+    set src(url: string) {
+      expect(this.crossOrigin).toBe('anonymous');
+      requests.push(url);
+      if (url === failedUrl) this.onerror();
+      else this.onload();
+    }
+  });
+  return requests;
 }
 
 afterEach(() => {
@@ -30,87 +58,148 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe.each(['a-front', 'b-front'] as const)('%s poster', (variant) => {
-  it.each([1, 3, 4, 100])('fits %i songs inside disjoint print regions', (count) => {
-    const { width, height, blocks } = computePosterLayout(fixture(count), variant);
+describe.each(['a-front', 'b-front'] as const)('%s poster', variant => {
+  it('switches covers and ink while keeping the original track index and full ribbon', async () => {
+    const report = fixture();
+    const { width, height, palette, blocks } = computePosterLayout(report, variant);
     expect([width, height]).toEqual([1080, 1920]);
-    expect(blocks.find((block) => block.kind === 'spectrum')?.colors).toHaveLength(count);
-    expect(blocks.filter((block) => block.kind === 'cover')).toHaveLength(variant === 'b-front' ? 1 : Math.min(count, 5));
-    if (variant === 'b-front') {
-      const ranks = blocks.filter((block) => block.kind === 'text').map((block) => block.text);
-      expect(ranks.filter((value) => /^0\d$/.test(value))).toEqual(['01', '02', '03', '04', '05'].slice(0, count));
-    }
-    blocks.forEach((block, i) => {
+    const [front, back] = variant === 'a-front' ? [1, 91] : [91, 1];
+    const covers = blocks.filter(block => block.kind === 'cover');
+    expect(covers).toMatchObject([
+      { rank: front, x: 72, y: 360, width: 760, height: 760 },
+      { rank: back, x: 616, y: 832, width: 324, height: 324 },
+    ]);
+    expect(palette).toEqual(buildSlidePalette(report.portrait.tracks[front - 1].artwork));
+    expect(palette.contrastPrimary).toBeGreaterThanOrEqual(4.5);
+    expect(palette.contrastSecondary).toBeGreaterThanOrEqual(4.5);
+    const colors = report.colorRibbon.map(stop => stop.hex);
+    expect(blocks.find(block => block.kind === 'spectrum')).toMatchObject({ x: 960, y: 72, width: 48, colors });
+    const text = blocks.filter(block => block.kind === 'text').map(block => block.text);
+    expect(text.filter(label => label.startsWith('#'))).toEqual(['#01', '#91']);
+    expect(text).toEqual(expect.arrayContaining([
+      '唱片架的两面', '示例', 'Feather', 'Blurred', '音乐年龄 30 岁', '两面相隔 9 年',
+      'Replay, Rewritten · 与 Apple 无关 · 示例',
+    ]));
+    for (const block of blocks) {
       const { x, y, width: w, height: h } = block;
-      expect(Math.min(x, y)).toBeGreaterThanOrEqual(0);
+      expect([x, y, w, h].every(Number.isFinite)).toBe(true);
+      expect(Math.min(x, y)).toBeGreaterThanOrEqual(72);
       expect(Math.min(w, h)).toBeGreaterThan(0);
-      expect(x + w).toBeLessThanOrEqual(width);
+      expect(x + w).toBeLessThanOrEqual(block.kind === 'text' ? 928 : width - 72);
       expect(y + h).toBeLessThanOrEqual(height);
-      const overlaps = blocks.slice(i + 1).filter((other) =>
-        x < other.x + other.width && x + w > other.x && y < other.y + other.height && y + h > other.y,
-      );
-      expect(overlaps, JSON.stringify(block)).toEqual([]);
-    });
-  });
+    }
 
-  it('prints listening time only with Tier B, including zero minutes', () => {
-    const labels = (minutes?: number) => computePosterLayout(fixture(3, minutes), variant).blocks
-      .filter((block) => block.kind === 'text').map((block) => block.text);
-    expect(labels()).not.toContain('收听分钟');
-    expect(labels()).toContain('2012');
-    expect(labels(0)).toEqual(expect.arrayContaining(['收听分钟', '0']));
-    expect(labels(12345)).toContain('12,345');
-  });
-
-  it('renders every color and cover with finite coordinates and fits long multilingual titles', async () => {
-    const report = fixture(100);
-    report.topSong.name = '\u{1F3B5}' + '长夜 Variation '.repeat(80);
-    const ctx = {
-      fillStyle: '',
-      fillRect: vi.fn((_x: number, _y: number, _width: number, _height: number) => ctx.fillStyle),
-      drawImage: vi.fn(),
-      strokeRect: vi.fn(),
-      measureText: (value: string) => ({ width: Array.from(value).length * 20 }),
-      fillText: vi.fn(),
-    };
-    const canvas = { getContext: () => ctx } as unknown as HTMLCanvasElement;
-    vi.stubGlobal('Image', class {
-      crossOrigin = '';
-      onload!: () => void;
-      onerror!: () => void;
-      set src(url: string) {
-        expect(this.crossOrigin).toBe('anonymous');
-        if (url === 'cover-1') this.onerror();
-        else this.onload();
-      }
-    });
+    const { canvas, ctx } = mockCanvas();
+    const requests = mockImages();
     await renderSharePoster(canvas, report, variant);
     expect([canvas.width, canvas.height]).toEqual([1080, 1920]);
-    expect(ctx.drawImage).toHaveBeenCalledTimes(variant === 'a-front' ? 4 : 1);
-    const fills = ctx.fillRect.mock.results.map((result) => result.value);
-    expect(fills[0]).toBe(report.sharePalette.bg);
-    const colors = report.colorRibbon.map((stop) => stop.hex);
-    expect(fills.filter((fill) => colors.includes(fill))).toEqual(colors);
-    if (variant === 'a-front') expect(fills).toContain('#436879');
-    const labels = ctx.fillText.mock.calls.map(([value]) => value);
-    expect(labels).toContain('2026');
-    expect(labels).toContain('Replay, Rewritten · 数据仅在本地生成 · 与 Apple 无关');
-    expect(labels.join('')).not.toMatch(/\p{Extended_Pictographic}/u);
-    const [title, , , maxWidth] = ctx.fillText.mock.calls.find(([value]) => value.startsWith('长夜'))!;
-    expect(title).toMatch(/…$/);
-    expect(ctx.measureText(title).width).toBeLessThanOrEqual(maxWidth);
+    expect(requests).toEqual(covers.map(cover => cover.artwork.url));
+    expect(ctx.drawImage.mock.calls.map(args => args.slice(1))).toEqual([[72, 360, 760, 760], [616, 832, 324, 324]]);
+    const fills = ctx.fillRect.mock.results.map(result => result.value);
+    expect(fills[0]).toBe(palette.bg);
+    expect(fills.slice(1, colors.length + 1)).toEqual(colors);
+    expect(ctx.fillText.mock.calls.map(([value]) => value).filter(value => value.startsWith('#'))).toEqual(['#01', '#91']);
     const coordinates = [
-      ...ctx.fillRect.mock.calls,
-      ...ctx.strokeRect.mock.calls,
-      ...ctx.drawImage.mock.calls.map((args) => args.slice(1)),
-      ...ctx.fillText.mock.calls.map((args) => args.slice(1)),
+      ...ctx.fillRect.mock.calls, ...ctx.strokeRect.mock.calls,
+      ...ctx.drawImage.mock.calls.map(args => args.slice(1)),
+      ...ctx.fillText.mock.calls.map(args => args.slice(1)),
     ];
     expect(coordinates.flat().every(Number.isFinite)).toBe(true);
   });
+
+  it.each(['solo', 'same artwork'])('prints one cover for %s', async mode => {
+    const report = fixture('edge-sparse');
+    if (mode === 'solo') {
+      report.portrait.tracks = report.portrait.tracks.slice(0, 1);
+      report.portrait.sides = { a: 1, b: null, match: 'solo', sideYearGap: null };
+      report.portrait.age.listeningAge = null;
+    }
+    expect(posterSides(report).canFlip).toBe(false);
+    const { blocks } = computePosterLayout(report, variant);
+    expect(blocks.filter(block => block.kind === 'cover')).toMatchObject([{ rank: 1, width: 760 }]);
+    const { canvas, ctx } = mockCanvas();
+    mockImages();
+    await renderSharePoster(canvas, report, variant);
+    expect(ctx.drawImage).toHaveBeenCalledOnce();
+    const printed = ctx.fillText.mock.calls.map(([value]) => value);
+    expect(printed.includes('#03')).toBe(mode !== 'solo');
+    expect(printed.includes('同年，两面')).toBe(mode !== 'solo');
+    expect(printed.join('')).not.toMatch(/null|NaN/);
+  });
+});
+
+it('keeps private data out and omits missing metrics', () => {
+  const report = fixture();
+  report.source = 'apple-music';
+  report.portrait.verdict.title = '';
+  report.tierB = { totalMinutes: 12345, sourceFileName: 'private.csv' } as ReplayReport['tierB'];
+  report.portrait.age.listeningAge = null;
+  report.portrait.sides.sideYearGap = null;
+  expect(labels(report)).toContain(report.identity.label);
+  expect(labels(report).join('')).not.toMatch(/示例|12345|分钟|private|音乐年龄|相隔|同年/);
+  report.portrait.isClassical = true;
+  report.portrait.age.listeningAge = 37;
+  report.portrait.age.birthYear = 2007;
+  report.portrait.sides.sideYearGap = -9;
+  expect(labels(report)).toEqual(expect.arrayContaining(['发行年 2007 · 37 岁', '两面相隔 9 年']));
+});
+
+it('fits long CJK and Latin titles in two measured lines without splitting graphemes', async () => {
+  const report = fixture();
+  const { a, b } = posterSides(report);
+  const symbols = '\u{1F469}\u200D\u{1F3A4}\u{1F3FD}\uFE0F\u{1F1EF}\u{1F1F5}1\uFE0F\u20E3';
+  report.portrait.verdict.title = symbols + '唱片架的两面';
+  a.artistName = '乐队42' + symbols;
+  a.name = symbols + '夜曲'.repeat(80);
+  b!.name = 'e\u0301'.repeat(90) + symbols;
+  const { canvas, ctx } = mockCanvas();
+  await renderSharePoster(canvas, report);
+  const printed = ctx.fillText.mock.calls.map(([value]) => value);
+  expect(printed).toContain('乐队42');
+  expect(printed).toContain('唱片架的两面');
+  expect(printed.join('')).not.toMatch(/[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u200D\uFE0F\u20E3]/u);
+  const titles = ctx.fillText.mock.calls.filter(([value]) => /^[夜曲e]/u.test(value));
+  expect(titles).toHaveLength(4);
+  expect(titles[1][0]).toMatch(/…$/u);
+  expect(titles[2][0]).toMatch(/^(e\u0301)+$/u);
+  expect(titles[3][0]).toMatch(/^(e\u0301)+…$/u);
+  for (const [line, x, , width] of titles) {
+    expect(ctx.measureText(line).width).toBeLessThanOrEqual(width);
+    expect(x + width).toBeLessThanOrEqual(928);
+  }
+});
+
+it('waits for fonts and replaces a failed image with its rank', async () => {
+  const report = fixture();
+  const { canvas, ctx } = mockCanvas();
+  mockImages(posterSides(report).b!.artwork.url);
+  let resolveFonts!: () => void;
+  const ready = new Promise<void>(resolve => { resolveFonts = resolve; });
+  vi.stubGlobal('document', { fonts: { ready } });
+  const render = renderSharePoster(canvas, report);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(ctx.fillText).not.toHaveBeenCalled();
+  resolveFonts();
+  await render;
+  expect(ctx.drawImage).toHaveBeenCalledOnce();
+  expect(ctx.fillText).toHaveBeenCalledWith('#91', 778, 994, 324);
+});
+
+it('repaints a tainted canvas with exportable solid covers', async () => {
+  const { canvas, ctx } = mockCanvas();
+  mockImages();
+  const fresh = mockCanvas();
+  Object.assign(canvas, { ownerDocument: { createElement: () => fresh.canvas } });
+  ctx.getImageData.mockImplementationOnce(() => { throw new DOMException('', 'SecurityError'); });
+  await renderSharePoster(canvas, fixture());
+  expect(fresh.ctx.drawImage).not.toHaveBeenCalled();
+  expect(fresh.ctx.fillText).toHaveBeenCalledWith('#01', 452, 740, 760);
+  expect(fresh.ctx.fillText).toHaveBeenCalledWith('#91', 778, 994, 324);
+  expect(ctx.drawImage).toHaveBeenLastCalledWith(fresh.canvas, 0, 0);
 });
 
 describe('PNG export', () => {
-  const fileName = 'replay-rewritten-2026-ribbon.png';
+  const fileName = 'replay-rewritten-2026-a-front.png';
   const title = 'Replay, Rewritten';
   const canvas = {
     toBlob(callback: BlobCallback, type: string) {
@@ -144,7 +233,10 @@ describe('PNG export', () => {
     expect(files[0]).toMatchObject({ name: fileName, type: 'image/png' });
     expect(canShare).toHaveBeenCalledWith({ files });
     expect(share).toHaveBeenCalledWith({ files, title });
-    expect(await sharePosterPng(canvas, fileName, title)).toMatchObject({ cancelled: true });
+    const createObjectURL = vi.fn();
+    vi.stubGlobal('URL', { createObjectURL });
+    expect(await sharePosterPng(canvas, fileName, title)).toEqual({ method: 'cancelled', fileName });
+    expect(createObjectURL).not.toHaveBeenCalled();
   });
 
   it('rejects a failed PNG encoding', async () => {
