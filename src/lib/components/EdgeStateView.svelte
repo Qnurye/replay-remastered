@@ -70,8 +70,6 @@
     {/if}
     <button type="button" class="link" onclick={onBackToLanding}>回到首页</button>
   </div>
-
-  <footer class="colophon">仅在本机计算 · 与 Apple 无关</footer>
 </section>
 
 <style>
@@ -86,7 +84,7 @@
     max-width: var(--stage-max-width);
     min-height: 100dvh;
     margin: 0 auto;
-    padding: calc(env(safe-area-inset-top) + 8px) 24px calc(env(safe-area-inset-bottom) + 16px);
+    padding: calc(env(safe-area-inset-top) + 8px) clamp(16px, 5vw, 24px) calc(env(safe-area-inset-bottom) + 24px);
     display: flex;
     flex-direction: column;
     gap: 28px;
@@ -106,7 +104,7 @@
   }
 
   .body {
-    margin-top: 14vh;
+    margin-top: clamp(32px, 12dvh, 120px);
   }
 
   .sleeve {
@@ -184,13 +182,5 @@
 
   .link:hover {
     color: var(--text-primary);
-  }
-
-  .colophon {
-    font-family: var(--font-ui);
-    font-size: 11px;
-    letter-spacing: 0.06em;
-    text-align: center;
-    color: var(--text-muted);
   }
 </style>

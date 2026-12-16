@@ -12,6 +12,9 @@
 
   const RETURNING_ARTIST_LIMIT = 4;
   const ROTATION_LIMIT = 4;
+  const LABEL_LIMIT = 3;
+  const LABEL_STACK = 3;
+  const ORIGIN_LIMIT = 4;
 
   const canonical = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 
@@ -26,7 +29,30 @@
   const showSignals = $derived(signals.ratingsAvailable || signals.libraryAvailable);
   const previous = $derived(pulse.previousYear);
   const rotation = $derived(pulse.recentRotation.slice(0, ROTATION_LIMIT));
-  const isEmpty = $derived(!showMonths && !showSignals && !previous && rotation.length === 0);
+  const craft = $derived(report.portrait.craft);
+  const labels = $derived(craft.labels.slice(0, LABEL_LIMIT));
+  const origins = $derived(craft.origins.slice(0, ORIGIN_LIMIT));
+  const percent = (value: number) => `${Math.round(value * 100)}%`;
+  const qualities = $derived.by(() => {
+    const { trackedCount, hiResCount, losslessCount, atmosCount } = craft.audioQuality;
+    if (trackedCount <= 0) return [];
+    return [
+      { key: 'hires', label: '高解析无损', count: hiResCount },
+      { key: 'lossless', label: '无损', count: losslessCount },
+      { key: 'atmos', label: '空间音频', count: atmosCount },
+    ]
+      .filter((entry) => entry.count > 0)
+      .map((entry) => ({ ...entry, share: percent(entry.count / trackedCount) }));
+  });
+  const chronicle = $derived(
+    craft.multiYear.length >= 2
+      ? [...craft.multiYear]
+          .sort((a, b) => a.year - b.year)
+          .map((entry) => ({ year: entry.year, name: entry.topArtistName ?? entry.topSongName ?? null }))
+      : [],
+  );
+  const showCraft = $derived(labels.length > 0 || origins.length > 0 || qualities.length > 0 || chronicle.length > 0);
+  const isEmpty = $derived(!showMonths && !showSignals && !previous && rotation.length === 0 && !showCraft);
 
   const defaultMonth = $derived(
     [...months].reverse().find((entry) => entry.topSong)?.month ?? months[months.length - 1]?.month ?? null,
@@ -225,8 +251,8 @@
                 data-interactive
                 onpointerdown={stop}
               >
-                Apple Music
                 {@render arrow()}
+                <span>Apple Music</span>
               </a>
             {:else if activeMonth.topArtist}
               <span class="readout-cover month-swatch" aria-hidden="true"></span>
@@ -285,8 +311,12 @@
               style={`background: ${normalizeHex(unloved.artwork.bgColor)}`}
             />
             <span class="row-text">
-              <span class="type">还没点喜欢的最高名次</span>
-              <span class="row-value">年度单曲 #{unloved.rank} 《{unloved.name}》 · {unloved.artistName}</span>
+              <span class="row-head">
+                <span class="type">还没点喜欢的最高名次</span>
+                <span class="badge tabular">年度 #{unloved.rank}</span>
+              </span>
+              <span class="row-title">《{unloved.name}》</span>
+              <span class="row-meta">{unloved.artistName}</span>
             </span>
           </a>
         {/if}
@@ -321,7 +351,7 @@
         {#if previous.highestNewArtist}
           <p class="newcomer">
             <span class="type">今年新上榜最高艺人</span>
-            <span class="newcomer-name"> · {previous.highestNewArtist}</span>
+            <span class="newcomer-name">{previous.highestNewArtist}</span>
           </p>
         {/if}
       </div>
@@ -363,6 +393,97 @@
           </li>
         {/each}
       </ul>
+    </section>
+  {/if}
+
+  {#if labels.length}
+    <section class="block" aria-labelledby="pulse-labels">
+      <h2 class="label" id="pulse-labels">唱片厂牌</h2>
+      <ol class="labels">
+        {#each labels as label, index (label.name)}
+          {@const stack = label.artworks.slice(0, LABEL_STACK)}
+          <li class="label-row">
+            <span class="label-rank tabular">{String(index + 1).padStart(2, '0')}</span>
+            <span class="stack" aria-hidden="true">
+              {#each stack as url, layer}
+                <img class="stack-cover" src={url} alt="" width="36" height="36" loading="lazy" decoding="async" style={`--layer: ${layer}`} />
+              {:else}
+                <span class="stack-cover month-swatch"></span>
+              {/each}
+            </span>
+            <span class="label-name">{label.name}</span>
+            <span class="label-count tabular">{label.count} 张</span>
+          </li>
+        {/each}
+      </ol>
+    </section>
+  {/if}
+
+  {#if origins.length}
+    <section class="block" aria-labelledby="pulse-origins">
+      <h2 class="label label-icon" id="pulse-origins">
+        <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+          <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.1" />
+          <path d="M2 8h12M8 2c1.8 1.7 2.7 3.7 2.7 6S9.8 12.3 8 14M8 2C6.2 3.7 5.3 5.7 5.3 8s.9 4.3 2.7 6" fill="none" stroke="currentColor" stroke-width="1.1" />
+        </svg>
+        录音产地
+      </h2>
+      <div class="origin-bar" aria-hidden="true">
+        {#each origins as origin, index (origin.code)}
+          <span class="origin-segment" style={`flex-grow: ${Math.max(origin.share, 0.02)}; --tone: ${index}`}></span>
+        {/each}
+      </div>
+      <ul class="origins">
+        {#each origins as origin, index (origin.code)}
+          <li class="origin" style={`--tone: ${index}`}>
+            <span class="origin-key" aria-hidden="true"></span>
+            <span class="origin-name">{origin.name}</span>
+            <span class="origin-share tabular">{percent(origin.share)}</span>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
+  {#if qualities.length}
+    <section class="block" aria-labelledby="pulse-quality">
+      <h2 class="label" id="pulse-quality">音质规格</h2>
+      <ul class="qualities" style={`--quality-count: ${qualities.length}`}>
+        {#each qualities as quality (quality.key)}
+          <li class="quality">
+            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+              {#if quality.key === 'atmos'}
+                <circle cx="10" cy="10" r="2" fill="currentColor" />
+                <path d="M6 6.5a5 5 0 0 0 0 7M14 6.5a5 5 0 0 1 0 7M3.5 4a8.5 8.5 0 0 0 0 12M16.5 4a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
+              {:else if quality.key === 'hires'}
+                <path d="M2.5 10h2l1.5-5 2.5 10 2.5-12 2.5 12 1.5-5h2.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+              {:else}
+                <path d="M2.5 10c1.6-4 3.4-4 5 0s3.4 4 5 0 3.4-4 5 0" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
+              {/if}
+            </svg>
+            <span class="quality-share tabular">{quality.share}</span>
+            <span class="type">{quality.label}</span>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
+  {#if chronicle.length}
+    <section class="block" aria-labelledby="pulse-chronicle">
+      <h2 class="label" id="pulse-chronicle">历年编年史</h2>
+      <ol class="chronicle">
+        {#each chronicle as entry (entry.year)}
+          <li class="era" class:is-current={entry.year === report.year}>
+            <span class="era-year tabular">{entry.year}</span>
+            <span class="era-track" aria-hidden="true">
+              <span class="era-node"></span>
+              <span class="era-line"></span>
+            </span>
+            <span class="era-name">{entry.name ?? '暂无记录'}</span>
+          </li>
+        {/each}
+      </ol>
     </section>
   {/if}
 
@@ -541,32 +662,37 @@
   }
 
   .value {
+    display: -webkit-box;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     font-size: 16px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
     color: var(--text-primary);
   }
 
   .meta {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 4px 8px;
     min-width: 0;
   }
 
   .meta-artist {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    min-width: 0;
     font-size: 12px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
     color: var(--text-secondary);
   }
 
   .readout-link {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
     min-height: 44px;
     padding: 0 2px;
     font-family: var(--font-ui);
@@ -663,27 +789,32 @@
     object-fit: cover;
   }
 
-  .row-value {
-    font-size: 13px;
-    line-height: 1.45;
-    color: var(--text-primary);
-    overflow-wrap: anywhere;
+  .row-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
   }
 
   .row-title,
   .row-meta {
+    display: -webkit-box;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow-wrap: anywhere;
   }
 
   .row-title {
     font-size: 14px;
+    line-height: 1.35;
     color: var(--text-primary);
   }
 
   .row-meta {
     font-size: 12px;
+    line-height: 1.4;
     color: var(--text-secondary);
   }
 
@@ -708,9 +839,7 @@
 
   .pill {
     max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     padding: 3px 10px;
     border: 1px solid var(--border);
     border-radius: 999px;
@@ -719,6 +848,10 @@
   }
 
   .newcomer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
     margin: 0;
     padding: 10px 14px;
     border-top: 1px solid var(--border);
@@ -738,6 +871,221 @@
 
   .rotation li + li {
     border-top: 1px solid var(--border);
+  }
+
+  .label-icon {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .labels {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .label-row {
+    display: grid;
+    grid-template-columns: 18px auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    min-height: 52px;
+    padding: 6px 0;
+  }
+
+  .label-row + .label-row {
+    border-top: 1px solid var(--border);
+  }
+
+  .label-rank {
+    font-family: var(--font-ui);
+    font-size: 10px;
+    color: var(--text-muted);
+  }
+
+  .stack {
+    position: relative;
+    width: 60px;
+    height: 36px;
+  }
+
+  .stack-cover {
+    position: absolute;
+    top: 0;
+    left: calc(var(--layer, 0) * 12px);
+    z-index: calc(10 - var(--layer, 0));
+    display: block;
+    width: 36px;
+    height: 36px;
+    border-radius: 2px;
+    object-fit: cover;
+    box-shadow:
+      0 0 0 1px var(--bg),
+      4px 0 10px -4px rgba(0, 0, 0, 0.6);
+  }
+
+  .label-name {
+    min-width: 0;
+    font-size: 14px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    color: var(--text-primary);
+  }
+
+  .label-count {
+    font-family: var(--font-ui);
+    font-size: 11px;
+    white-space: nowrap;
+    color: var(--text-secondary);
+  }
+
+  .origin-bar {
+    display: flex;
+    gap: 2px;
+    height: 8px;
+    overflow: hidden;
+    border-radius: 999px;
+  }
+
+  .origin-segment,
+  .origin-key {
+    background: color-mix(in srgb, var(--text-primary) calc(88% - var(--tone) * 20%), transparent);
+  }
+
+  .origin-segment {
+    flex-basis: 0;
+    min-width: 4px;
+  }
+
+  .origins {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .origin {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .origin-key {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+  }
+
+  .origin-name {
+    color: var(--text-primary);
+  }
+
+  .origin-share {
+    font-family: var(--font-ui);
+    font-size: 11px;
+  }
+
+  .qualities {
+    display: grid;
+    grid-template-columns: repeat(var(--quality-count), minmax(0, 1fr));
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .quality {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-elevated);
+    color: var(--text-secondary);
+  }
+
+  .quality-share {
+    font-family: var(--font-display);
+    font-size: 22px;
+    line-height: 1.1;
+    color: var(--text-primary);
+  }
+
+  .chronicle {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .era {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    padding-right: 8px;
+  }
+
+  .era-year {
+    font-family: var(--font-ui);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+  }
+
+  .era-track {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-right: -8px;
+  }
+
+  .era-node {
+    flex-shrink: 0;
+    width: 9px;
+    height: 9px;
+    border: 1px solid var(--text-secondary);
+    border-radius: 50%;
+    background: var(--bg);
+  }
+
+  .era-line {
+    flex: 1;
+    height: 1px;
+    margin-right: 4px;
+    background: var(--border);
+  }
+
+  .era:last-child .era-line {
+    visibility: hidden;
+  }
+
+  .era.is-current .era-year {
+    color: var(--text-primary);
+  }
+
+  .era.is-current .era-node {
+    border-color: var(--text-primary);
+    background: var(--text-primary);
+  }
+
+  .era-name {
+    font-size: 13px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    color: var(--text-primary);
   }
 
   .empty {

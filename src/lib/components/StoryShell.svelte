@@ -49,6 +49,7 @@
   const ColorRibbonSlide = Slide01ColorRibbon as Component<TintSlideProps>;
   const TopSongsSlide = Slide03TopSongs as Component<TintSlideProps>;
   const GenreMapSlide = Slide08GenreMap as Component<TintSlideProps>;
+  const NewVsOldSlide = Slide06NewVsOld as Component<TintSlideProps>;
   const MusicAgeSlide = Slide05ReleaseEra as Component<PlayerSlideProps>;
   const IdentitySlide = Slide09Identity as Component<FactsSlideProps>;
 
@@ -289,6 +290,11 @@
     onDisconnectAppleMusic?.();
   }
 
+  function openFactsFromMenu() {
+    menuOpen = false;
+    factsOpen = true;
+  }
+
   function backHome() {
     menuOpen = false;
     onBackToLanding();
@@ -344,26 +350,32 @@
   <header class="chrome">
     <div class="chrome-left">
       <span class="year tabular">{report.year}</span>
-      <button
-        type="button"
-        class="chip index-pill tabular"
-        aria-haspopup="dialog"
-        aria-expanded={chaptersOpen}
-        aria-label={`第 ${currentIndex + 1} 章，共 ${slides.length} 章，${CHAPTER_LABELS[activeSlide]}`}
-        onclick={() => (chaptersOpen = true)}
-      >
-        {pad(currentIndex + 1)} / {pad(slides.length)}
-      </button>
       {#if report.source === 'demo'}
         <span class="badge">示例</span>
       {/if}
     </div>
     <div class="chrome-right">
-      <button type="button" class="chip" aria-haspopup="dialog" aria-expanded={factsOpen} onclick={openFacts}>
-        怎么算的
+      <button
+        type="button"
+        class="index-pill tabular"
+        aria-haspopup="dialog"
+        aria-expanded={chaptersOpen}
+        aria-label={`目录，第 ${currentIndex + 1} 章，共 ${slides.length} 章，${CHAPTER_LABELS[activeSlide]}`}
+        onclick={() => (chaptersOpen = true)}
+      >
+        <svg class="index-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path d="M2.5 4h1M6 4h7.5M2.5 8h1M6 8h7.5M2.5 12h1M6 12h7.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+        </svg>
+        <span class="index-count">
+          <span class="index-current">{pad(currentIndex + 1)}</span>
+          <span class="index-rule" aria-hidden="true"></span>
+          <span class="index-total">{pad(slides.length)}</span>
+        </span>
       </button>
-      <button type="button" class="chip" aria-haspopup="dialog" aria-expanded={menuOpen} onclick={() => (menuOpen = true)}>
-        菜单
+      <button type="button" class="icon-button" aria-label="菜单" aria-haspopup="dialog" aria-expanded={menuOpen} onclick={() => (menuOpen = true)}>
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <path d="M4.5 9h15M4.5 15h15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+        </svg>
       </button>
     </div>
   </header>
@@ -386,7 +398,7 @@
         {:else if activeSlide === 'release-era'}
           <MusicAgeSlide {report} {player} onOpenFacts={openFacts} />
         {:else if activeSlide === 'new-vs-old'}
-          <Slide06NewVsOld {report} />
+          <NewVsOldSlide {report} onTintOverride={setTint} />
         {:else if activeSlide === 'composers'}
           <Slide07Composers {report} />
         {:else if activeSlide === 'genre-map'}
@@ -402,19 +414,6 @@
     {/key}
   </main>
 
-  <footer class="micro-bar">
-    <button type="button" class="arrow" aria-label="上一章" disabled={!canStep(-1)} onclick={() => step(-1)}>
-      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-        <path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-      </svg>
-    </button>
-    <span class="colophon">仅在本机计算 · 与 Apple 无关</span>
-    <button type="button" class="arrow" aria-label="下一章" disabled={!canStep(1)} onclick={() => step(1)}>
-      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-        <path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-      </svg>
-    </button>
-  </footer>
 </div>
 
 {#if chaptersOpen}
@@ -475,6 +474,12 @@
 
       <h3 class="group-title">更多</h3>
       <ul class="options">
+        <li>
+          <button type="button" class="option" aria-haspopup="dialog" onclick={openFactsFromMenu}>
+            <span class="option-title">怎么算的</span>
+            <span class="option-kind">数据说明</span>
+          </button>
+        </li>
         <li>
           <button type="button" class="option" onclick={openTierB}>
             <span class="option-title">本机播放记录</span>
@@ -619,8 +624,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    min-height: 48px;
-    padding: env(safe-area-inset-top) 8px 0 20px;
+    min-height: 52px;
+    padding: env(safe-area-inset-top) clamp(6px, 2vw, 12px) 0 clamp(16px, 5vw, 24px);
     background: linear-gradient(to bottom, var(--bg) 60%, color-mix(in srgb, var(--bg) 0%, transparent));
     font-family: var(--font-ui);
   }
@@ -629,58 +634,24 @@
   .chrome-right {
     display: flex;
     align-items: center;
-    gap: 2px;
     min-width: 0;
   }
 
+  .chrome-left {
+    gap: 8px;
+  }
+
+  .chrome-right {
+    gap: 2px;
+  }
+
   .year {
-    margin-right: 6px;
     font-size: 12px;
     letter-spacing: 0.08em;
     color: var(--text-secondary);
   }
 
-  .chip {
-    min-width: 44px;
-    min-height: 44px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: 999px;
-    background: none;
-    font-size: 12px;
-    letter-spacing: 0.04em;
-    white-space: nowrap;
-    color: var(--text-secondary);
-    cursor: pointer;
-    transition:
-      color var(--dur-micro) ease,
-      background-color var(--dur-micro) ease;
-  }
-
-  .chip:hover,
-  .chip:focus-visible {
-    color: var(--text-primary);
-    background: var(--bg-subtle);
-    outline: none;
-  }
-
-  .index-pill {
-    font-size: 11px;
-    color: var(--text-primary);
-    box-shadow: inset 0 0 0 1px var(--border);
-    min-height: 32px;
-    margin: 6px 0;
-    position: relative;
-  }
-
-  .index-pill::after {
-    content: '';
-    position: absolute;
-    inset: -6px 0;
-  }
-
   .badge {
-    margin-left: 6px;
     padding: 1px 7px;
     border: 1px solid var(--border);
     border-radius: 999px;
@@ -689,8 +660,84 @@
     color: var(--text-muted);
   }
 
+  .index-pill,
+  .icon-button {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    background: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition:
+      color var(--dur-micro) ease,
+      background-color var(--dur-micro) ease,
+      box-shadow var(--dur-micro) ease;
+  }
+
+  .index-pill {
+    gap: 7px;
+    height: 32px;
+    margin: 6px 4px;
+    padding: 0 11px 0 9px;
+    border-radius: 999px;
+    box-shadow: inset 0 0 0 1px var(--border);
+    font-size: 11px;
+    color: var(--text-primary);
+  }
+
+  .index-pill::after {
+    content: '';
+    position: absolute;
+    inset: -6px -4px;
+  }
+
+  .index-icon {
+    flex-shrink: 0;
+    color: var(--text-secondary);
+  }
+
+  .index-count {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    letter-spacing: 0.04em;
+  }
+
+  .index-rule {
+    width: 1px;
+    height: 10px;
+    background: var(--border);
+    transform: rotate(18deg);
+  }
+
+  .index-total {
+    color: var(--text-muted);
+  }
+
+  .icon-button {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+  }
+
+  .index-pill:hover,
+  .index-pill:focus-visible,
+  .icon-button:hover,
+  .icon-button:focus-visible {
+    color: var(--text-primary);
+    background: var(--bg-subtle);
+    outline: none;
+  }
+
+  .index-pill:focus-visible,
+  .icon-button:focus-visible {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 50%, transparent);
+  }
+
   .notice {
-    margin: 0 20px;
+    margin: 0 clamp(16px, 5vw, 24px);
     padding: 8px 0;
     border-top: 1px solid var(--border);
     border-bottom: 1px solid var(--border);
@@ -711,57 +758,11 @@
   .slide-frame {
     grid-area: 1 / 1;
     min-width: 0;
-    padding: 8px 24px 24px;
+    padding: 4px clamp(16px, 5vw, 24px) calc(env(safe-area-inset-bottom) + 24px);
     transition:
       transform 160ms var(--ease-tactile),
       opacity 160ms var(--ease-tactile);
     will-change: transform;
-  }
-
-  .micro-bar {
-    position: sticky;
-    bottom: 0;
-    z-index: 4;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 4px env(safe-area-inset-bottom);
-    background: linear-gradient(to top, var(--bg) 55%, color-mix(in srgb, var(--bg) 0%, transparent));
-    font-family: var(--font-ui);
-  }
-
-  .arrow {
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    border: 0;
-    border-radius: 50%;
-    background: none;
-    color: var(--text-secondary);
-    cursor: pointer;
-    transition:
-      color var(--dur-micro) ease,
-      background-color var(--dur-micro) ease,
-      opacity var(--dur-micro) ease;
-  }
-
-  .arrow:hover:not(:disabled),
-  .arrow:focus-visible {
-    color: var(--text-primary);
-    background: var(--bg-subtle);
-    outline: none;
-  }
-
-  .arrow:disabled {
-    opacity: 0.25;
-    cursor: default;
-  }
-
-  .colophon {
-    font-size: 10px;
-    letter-spacing: 0.06em;
-    color: var(--text-muted);
   }
 
   .drawer-layer {
