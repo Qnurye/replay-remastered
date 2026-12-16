@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { PortraitComposerAlbum, RankedSong, ReplayReport } from '../../types';
   import { observeReducedMotion } from '../../motion/transition';
-  import { cueFor, trackAt } from './Slide05ReleaseEra.svelte';
+  import { normalizeHex } from '../../color';
+  import { trackAt } from './Slide05ReleaseEra.svelte';
 
   interface Props {
     report: ReplayReport;
@@ -13,7 +14,6 @@
   const ROW_LIMIT = 6;
   const STACK_LIMIT = 4;
   const STACK_ANGLES = ['-3deg', '2deg', '-1.5deg', '2.5deg'];
-  const SLOP = /落款|台前|演的人不同/;
 
   interface Credit {
     name: string;
@@ -89,14 +89,7 @@
   const focus = $derived<Credit | undefined>(credits.find((credit) => credit.name === focusName) ?? lead);
   const slices = $derived(focus ? focus.artists.slice(0, 3).map((artist) => ({ name: artist.name, song: artist.songs[0] })) : []);
 
-  const cue = $derived(cueFor(report, 'composers'));
-  const line = $derived.by(() => {
-    if (cue && !SLOP.test(cue.line)) return cue.line;
-    if (!lead) return '这份榜单没有作曲人信息。';
-    if (lead.artists.length >= 2) return `不管谁在演奏或演唱，有 ${lead.songs.length} 首歌的作曲人都是 ${lead.name}。`;
-    return `今年有 ${lead.songs.length} 首歌由 ${lead.name} 作曲。`;
-  });
-  const proof = $derived(lead ? `${lead.artists.length} 组演奏/演唱者 · 共 ${lead.songs.length} 首` : null);
+  const bloom = $derived(normalizeHex(focus?.albums[0]?.bgColor ?? focus?.songs[0]?.artwork.bgColor ?? '#8a7f72'));
 
   $effect(() => {
     void focusName;
@@ -139,6 +132,7 @@
         class:is-credit={view === 'credit'}
         aria-label={view === 'credit' ? `按演奏/演唱者看 ${focus.name} 的作品` : `按作曲人看：${focus.name}`}
         data-interactive
+        style={`--bloom: ${bloom}`}
         onclick={() => show(view === 'credit' ? 'performers' : 'credit')}
       >
         {#each slices as slice, index (slice.name)}
@@ -149,9 +143,10 @@
             <span class="slice-artist">{slice.name}</span>
           </span>
         {/each}
+        <span class="meridian" aria-hidden="true"></span>
         <span class="credit-name">
-          <span class="credit-type">作曲人</span>
           <span class="credit-value">{focus.name}</span>
+          <span class="credit-pill tabular">{focus.songs.length} 首 · {focus.artists.length} 组演奏者</span>
         </span>
       </button>
     {/key}
@@ -161,13 +156,6 @@
       <button type="button" aria-pressed={view === 'credit'} onclick={() => show('credit')}>按作曲人看</button>
     </div>
   {/if}
-
-  <section class="copy">
-    <h1 class="line">{line}</h1>
-    {#if proof}
-      <p class="proof tabular">{proof}</p>
-    {/if}
-  </section>
 
   {#if credits.length}
     <ul class="roster" aria-label="作曲人列表">
@@ -231,6 +219,7 @@
 
   .liner {
     position: relative;
+    isolation: isolate;
     display: block;
     width: 100%;
     height: 240px;
@@ -239,6 +228,7 @@
     overflow: hidden;
     background: var(--bg-elevated);
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
   }
 
   .liner:focus-visible {
@@ -253,14 +243,18 @@
     left: calc(100% / var(--n) * var(--i));
     width: calc(100% / var(--n));
     overflow: hidden;
-    animation: slice-in 240ms var(--ease-editorial) both;
+    transform: translate3d(0, 0, 0) scaleX(1);
+    opacity: 1;
+    will-change: transform, opacity;
+    animation: slice-in 240ms var(--ease-editorial) backwards;
     animation-delay: calc(var(--i) * 60ms);
     transition:
-      transform 620ms var(--ease-editorial),
-      opacity 620ms var(--ease-editorial);
+      transform 560ms cubic-bezier(0.16, 1, 0.3, 1) 180ms,
+      opacity 320ms ease 180ms;
   }
 
   .slice img {
+    display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
@@ -279,62 +273,120 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    transition: opacity 240ms ease;
+    transition: opacity 240ms ease 260ms;
   }
 
   .liner.is-credit .slice {
-    transform: translateX(calc((var(--n) - 1) / 2 * 100% - var(--i) * 100% + (var(--i) - (var(--n) - 1) / 2) * 6px)) scaleX(0.03);
+    transform: translate3d(calc(((var(--n) - 1) / 2 - var(--i)) * 100%), 0, 0) scaleX(0);
+    opacity: 0;
+    transition:
+      transform 340ms cubic-bezier(0.4, 0, 0.2, 1),
+      opacity 300ms cubic-bezier(0.4, 0, 0.2, 1) 40ms;
   }
 
   .liner.is-credit .slice-artist {
     opacity: 0;
+    transition: opacity 140ms ease;
+  }
+
+  .meridian {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    z-index: 2;
+    width: 2px;
+    margin-left: -1px;
+    pointer-events: none;
+    background: linear-gradient(to bottom, transparent, rgba(255, 255, 255, 0.96) 18%, rgba(255, 255, 255, 0.96) 82%, transparent);
+    box-shadow: 0 0 14px 2px color-mix(in srgb, var(--bloom) 70%, #fff);
+    transform: scaleY(0);
+    opacity: 0;
+  }
+
+  .liner.is-credit .meridian {
+    animation: meridian-flash 180ms linear 240ms both;
   }
 
   .credit-name {
     position: absolute;
     inset: 0;
+    z-index: 1;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 10px;
-    padding: 0 28px;
+    gap: 14px;
+    padding: 0 22px;
     text-align: center;
     color: var(--text-primary);
     opacity: 0;
-    transform: scale(0.96);
+    transform: scale(0.86);
     transition:
-      opacity 420ms var(--ease-editorial) 160ms,
-      transform 420ms var(--ease-editorial) 160ms;
+      opacity 220ms ease,
+      transform 220ms ease;
     pointer-events: none;
   }
 
-  .credit-type {
-    font-family: var(--font-ui);
-    font-size: 11px;
-    letter-spacing: 0.14em;
-    color: var(--text-muted);
+  .credit-name::before {
+    content: '';
+    position: absolute;
+    inset: -20%;
+    z-index: -1;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--bloom) 42%, transparent), transparent);
   }
 
   .credit-value {
+    max-width: 100%;
     font-family: var(--font-display);
-    font-size: 36px;
-    line-height: 1.1;
+    font-size: clamp(36px, 10.5vw, 50px);
+    line-height: 1.04;
+    letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+
+  .credit-pill {
+    padding: 5px 12px;
+    border: 1px solid color-mix(in srgb, var(--text-primary) 28%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--bg) 46%, transparent);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    color: var(--text-secondary);
+    white-space: nowrap;
   }
 
   .liner.is-credit .credit-name {
     opacity: 1;
-    transform: none;
+    transform: scale(1);
+    transition:
+      opacity 400ms var(--ease-editorial) 280ms,
+      transform 400ms cubic-bezier(0.16, 1, 0.3, 1) 280ms;
   }
 
   @keyframes slice-in {
     from {
-      opacity: 0;
       clip-path: inset(0 0 100% 0);
     }
     to {
-      opacity: 1;
       clip-path: inset(0 0 0 0);
+    }
+  }
+
+  @keyframes meridian-flash {
+    0% {
+      transform: scaleY(0.4);
+      opacity: 0;
+    }
+    45% {
+      transform: scaleY(1);
+      opacity: 0.9;
+    }
+    100% {
+      transform: scaleY(0);
+      opacity: 0;
     }
   }
 
@@ -366,26 +418,6 @@
   .switch button:focus-visible {
     outline: 1px solid var(--accent);
     outline-offset: -3px;
-  }
-
-  .copy {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .line {
-    margin: 0;
-    font-family: var(--font-display);
-    font-weight: 400;
-    font-size: 26px;
-    line-height: 1.25;
-  }
-
-  .proof {
-    margin: 0;
-    font-size: 12px;
-    color: var(--text-secondary);
   }
 
   .roster {
@@ -529,7 +561,12 @@
   @media (prefers-reduced-motion: reduce) {
     .slice,
     .slice-artist,
+    .meridian,
     .credit-name,
+    .liner.is-credit .slice,
+    .liner.is-credit .slice-artist,
+    .liner.is-credit .meridian,
+    .liner.is-credit .credit-name,
     .sleeve {
       animation: none;
       transition: none;
