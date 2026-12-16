@@ -2,6 +2,7 @@
   import type { PreviewPlayerSnapshot, ReplayReport } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { heroCover } from '../../motion/ribbon-drop';
+  import { liquidGlass } from '../../ui/liquid-glass';
   import { clock, resolveSides } from './Slide05ReleaseEra.svelte';
 
   interface Props {
@@ -81,7 +82,14 @@
 
 <article class="slide">
   <p class="masthead">
-    <a class="corner-link" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`在 Apple Music 打开 ${song.name}`}>
+    <a
+      class="corner-link"
+      href={song.appleMusicUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`在 Apple Music 打开 ${song.name}`}
+      use:liquidGlass={{ variant: 'pill' }}
+    >
       {@render external()}
       <span>Apple Music</span>
     </a>
@@ -110,7 +118,12 @@
           onclick={() => player.toggle(song)}
         >
           <img src={song.artwork.url} alt="" width="340" height="340" decoding="async" />
-          <span class="play-glyph" class:is-playing={isPlaying} aria-hidden="true"></span>
+          <span
+            class="play-glyph"
+            class:is-playing={isPlaying}
+            aria-hidden="true"
+            use:liquidGlass={{ variant: 'pill', radius: 999, blur: 6, tint: 18, strength: 14 }}
+          ></span>
         </button>
       {:else}
         <span class="cover">
@@ -162,7 +175,7 @@
 
   <div class="status" aria-live="polite">
     {#if !canPreview}
-      <a class="listen-link" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
+      <a class="listen-link" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer" use:liquidGlass={{ variant: 'pill' }}>
         {@render external()}
         <span>去 Apple Music 听</span>
       </a>
@@ -196,23 +209,23 @@
     gap: 6px;
     min-height: 30px;
     padding: 0 12px 0 10px;
-    border: 1px solid color-mix(in srgb, var(--text-primary) 30%, transparent);
     border-radius: 999px;
-    color: var(--text-secondary);
+    background: transparent;
+    color: var(--text-primary);
     transition:
       color 200ms ease,
-      border-color 200ms ease,
-      background-color 200ms ease;
+      transform 200ms var(--ease-tactile, ease);
   }
 
   .corner-link:hover,
+  .listen-link:hover {
+    transform: translateY(-1px);
+  }
+
   .corner-link:focus-visible,
-  .listen-link:hover,
   .listen-link:focus-visible {
-    color: var(--text-primary);
-    border-color: var(--text-primary);
-    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
-    outline: none;
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 
   .external-arrow {
@@ -267,27 +280,38 @@
     position: absolute;
     right: 14px;
     bottom: 14px;
-    width: 34px;
-    height: 34px;
+    --glass-paper: #0b0b0c;
+    --glass-ink: #ffffff;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
-    background: rgba(0, 0, 0, 0.42);
-    -webkit-backdrop-filter: blur(6px);
-    backdrop-filter: blur(6px);
+    background: transparent;
+    transition: transform 200ms var(--ease-tactile, ease);
+  }
+
+  .cover:hover .play-glyph,
+  .cover:focus-visible .play-glyph {
+    transform: scale(1.06);
+  }
+
+  .cover:active .play-glyph {
+    transform: scale(0.94);
   }
 
   .play-glyph::before {
     content: '';
     position: absolute;
-    top: 11px;
-    left: 13px;
+    z-index: 1;
+    top: 14px;
+    left: 16px;
     border-top: 6px solid transparent;
     border-bottom: 6px solid transparent;
     border-left: 10px solid #fff;
   }
 
   .play-glyph.is-playing::before {
-    top: 11px;
-    left: 12px;
+    top: 14px;
+    left: 15px;
     width: 3px;
     height: 12px;
     border: 0;

@@ -3,6 +3,7 @@
   import { tiltCard } from '../../motion/transition';
   import { POSTER_HEIGHT, POSTER_WIDTH, posterSides, posterText, renderSharePoster } from '../../poster/render-poster';
   import { downloadPosterPng, sharePosterPng } from '../../poster/share';
+  import { liquidGlass } from '../../ui/liquid-glass';
 
   interface Props {
     report: ReplayReport;
@@ -49,7 +50,7 @@
     status = '正在准备图片…';
     try {
       const result = action === 'share'
-        ? await sharePosterPng(canvas, fileName, `Replay, Rewritten · ${report.year}`)
+        ? await sharePosterPng(canvas, fileName, `Replay, Rewritten ${report.year}`)
         : await downloadPosterPng(canvas, fileName);
       if (canvas !== readyCanvas) return;
       if (result.method === 'cancelled') status = '已取消分享';
@@ -65,7 +66,7 @@
 
 <section class="poster" aria-label="年度分享海报">
   {#if sides.canFlip}
-    <div class="editions" role="group" aria-label="正面封面" data-interactive>
+    <div class="editions" role="group" aria-label="正面封面" data-interactive use:liquidGlass={{ variant: 'control' }}>
       {#each editions as edition}
         <button
           type="button"
@@ -95,8 +96,15 @@
     <button type="button" data-interactive disabled={!readyCanvas || exporting} onclick={() => exportPoster('download')}>
       保存图片
     </button>
-    <button type="button" data-interactive disabled={!readyCanvas || exporting} onclick={() => exportPoster('share')}>
-      系统分享
+    <button
+      type="button"
+      class="share"
+      data-interactive
+      disabled={!readyCanvas || exporting}
+      onclick={() => exportPoster('share')}
+      use:liquidGlass={{ variant: 'control' }}
+    >
+      <span>系统分享</span>
     </button>
   </div>
 
@@ -148,20 +156,33 @@
   }
 
   .editions {
-    border-radius: 32px;
-    background: var(--bg-elevated);
-    box-shadow: inset 0 0 0 1px var(--border);
+    gap: 2px;
+    padding: 4px;
+    border-radius: 999px;
+    background: transparent;
   }
 
   .editions button {
     min-width: 96px;
-    border-radius: inherit;
+    min-height: 38px;
+    border-radius: 999px;
+    font-weight: 500;
     letter-spacing: 0.08em;
+    color: var(--text-primary);
+    transition:
+      background 200ms ease,
+      color 200ms ease,
+      box-shadow 200ms ease;
   }
 
   .editions [aria-pressed='true'] {
     color: var(--bg);
     background: var(--text-primary);
+    box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.35);
+  }
+
+  .editions button:focus-visible {
+    outline-offset: -3px;
   }
 
   .preview {
@@ -223,6 +244,11 @@
     color: var(--bg);
     background: var(--text-primary);
     border-color: var(--text-primary);
+  }
+
+  .actions .share {
+    border: 0;
+    background: transparent;
   }
 
   p {

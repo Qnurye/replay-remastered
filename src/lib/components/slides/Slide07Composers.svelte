@@ -2,6 +2,7 @@
   import type { PortraitComposerAlbum, RankedSong, ReplayReport } from '../../types';
   import { observeReducedMotion } from '../../motion/transition';
   import { normalizeHex } from '../../color';
+  import { liquidGlass } from '../../ui/liquid-glass';
   import { trackAt } from './Slide05ReleaseEra.svelte';
 
   interface Props {
@@ -154,7 +155,7 @@
       </button>
     {/key}
 
-    <div class="switch" role="group" aria-label="切换视角" data-interactive>
+    <div class="switch" role="group" aria-label="切换视角" data-interactive use:liquidGlass={{ variant: 'control' }}>
       <button type="button" aria-pressed={view === 'performers'} onclick={() => show('performers')}>按演奏/演唱者看</button>
       <button type="button" aria-pressed={view === 'credit'} onclick={() => show('credit')}>按作曲人看</button>
     </div>
@@ -403,9 +404,11 @@
   .switch {
     display: inline-flex;
     align-self: center;
-    border: 1px solid var(--border);
+    gap: 2px;
+    padding: 3px;
+    border: 0;
     border-radius: 999px;
-    overflow: hidden;
+    background: transparent;
     font-family: var(--font-ui);
   }
 
@@ -413,21 +416,28 @@
     min-height: 32px;
     padding: 5px 14px;
     border: 0;
+    border-radius: 999px;
     background: none;
     font-size: 12px;
+    font-weight: 500;
     letter-spacing: 0.04em;
-    color: var(--text-secondary);
+    color: var(--text-primary);
     cursor: pointer;
+    transition:
+      background 200ms ease,
+      color 200ms ease,
+      box-shadow 200ms ease;
   }
 
   .switch button[aria-pressed='true'] {
     background: var(--text-primary);
     color: var(--bg);
+    box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.35);
   }
 
   .switch button:focus-visible {
-    outline: 1px solid var(--accent);
-    outline-offset: -3px;
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
 
   .roster {

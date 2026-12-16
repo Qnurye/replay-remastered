@@ -3,6 +3,7 @@
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { heroCover } from '../../motion/ribbon-drop';
   import { prefersReducedMotion } from '../../motion/transition';
+  import { liquidGlass } from '../../ui/liquid-glass';
   import { clock } from './Slide05ReleaseEra.svelte';
 
   interface Props {
@@ -349,61 +350,70 @@
     {@const shortest = packing.shortest}
     {@const fits = packing.fits}
     {@const shortArt = hasArt(shortest) ? `url(${JSON.stringify(shortest.artwork.url)})` : 'none'}
-    <section
-      class="pack"
-      data-interactive
-      aria-label="最长与最短单曲时长对比"
-      style={`--long: ${tone(longest)}; --short: ${tone(shortest)}; --short-art: ${shortArt}`}
-    >
-      <button type="button" class="replay" aria-label="重播最长与最短的飞入动画" onclick={replay}>
+    <div class="pack-stage" data-interactive>
+      <button
+        type="button"
+        class="replay"
+        aria-label="重播最长与最短的飞入动画"
+        data-interactive
+        onclick={replay}
+        use:liquidGlass={{ variant: 'pill' }}
+      >
         <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
           <path d="M2.2 6a3.8 3.8 0 1 0 1.1-2.7M2.2 1.6v2h2" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
-        重播
+        <span>重播</span>
       </button>
-
-      <div bind:this={longestSlotNode} class="slot is-long" class:is-filled={longLanded} class:is-thud={thud === 'long'}>
-        {#if longLanded}
-          <button type="button" class="slot-face" onclick={() => focusSong(longest)}>
-            {@render art(longest, 40, 'is-slot')}
-            <span class="lane">
-              <span class="trough" aria-hidden="true">
-                {#each { length: packed } as _, index (index)}
-                  <span
-                    class="block"
-                    class:is-last={index === fits - 1}
-                    style={`left: ${(index * blockShare * 100).toFixed(3)}%; width: ${(blockShare * 100).toFixed(3)}%`}
-                  ></span>
-                {/each}
+      <section
+        class="pack"
+        data-interactive
+        aria-label="最长与最短单曲时长对比"
+        style={`--long: ${tone(longest)}; --short: ${tone(shortest)}; --short-art: ${shortArt}`}
+        use:liquidGlass={{ variant: 'card', radius: 16, tint: 18, blur: 6 }}
+      >
+        <div bind:this={longestSlotNode} class="slot is-long" class:is-filled={longLanded} class:is-thud={thud === 'long'}>
+          {#if longLanded}
+            <button type="button" class="slot-face" onclick={() => focusSong(longest)}>
+              {@render art(longest, 40, 'is-slot')}
+              <span class="lane">
+                <span class="trough" aria-hidden="true">
+                  {#each { length: packed } as _, index (index)}
+                    <span
+                      class="block"
+                      class:is-last={index === fits - 1}
+                      style={`left: ${(index * blockShare * 100).toFixed(3)}%; width: ${(blockShare * 100).toFixed(3)}%`}
+                    ></span>
+                  {/each}
+                </span>
+                <span class="lane-label">
+                  <span class="slot-tag">最长</span>
+                  <span class="tabular">#{pad(longest.rank)}</span>
+                  <span class="slot-name">{longest.name}</span>
+                  <span class="slot-time tabular">{seconds(longest)}</span>
+                </span>
               </span>
-              <span class="lane-label">
-                <span class="slot-tag">最长</span>
-                <span class="tabular">#{pad(longest.rank)}</span>
-                <span class="slot-name">{longest.name}</span>
-                <span class="slot-time tabular">{seconds(longest)}</span>
-              </span>
-            </span>
-          </button>
-        {/if}
-      </div>
-
-      <div class="foot">
-        <div bind:this={shortestSlotNode} class="slot is-short" class:is-filled={shortLanded} class:is-thud={thud === 'short'}>
-          {#if shortLanded}
-            <button type="button" class="slot-face is-pill" onclick={() => focusSong(shortest)}>
-              {@render art(shortest, 28, 'is-pill-art')}
-              <span class="slot-tag">最短</span>
-              <span class="tabular">#{pad(shortest.rank)}</span>
-              <span class="slot-name">{shortest.name}</span>
-              <span class="slot-time tabular">{seconds(shortest)}</span>
             </button>
           {/if}
         </div>
-        <span class="counter tabular" class:is-idle={packed === 0} aria-live="polite">
-          ×{packed}{#if packed === fits && spareSeconds > 0}<span class="spare">+{spareSeconds}s</span>{/if}
-        </span>
-      </div>
-    </section>
+
+        <div class="foot">
+          <div bind:this={shortestSlotNode} class="slot is-short" class:is-filled={shortLanded} class:is-thud={thud === 'short'}>
+            {#if shortLanded}
+              <button type="button" class="slot-face is-pill" onclick={() => focusSong(shortest)}>
+                {@render art(shortest, 28, 'is-pill-art')}
+                <span class="slot-tag">最短</span>
+                <span class="tabular">#{pad(shortest.rank)}</span>
+                <span class="slot-name">{shortest.name}</span>
+                <span class="slot-time tabular">{seconds(shortest)}</span>
+              </button>
+            {/if}
+          </div>
+          <span class="counter tabular" class:is-idle={packed === 0} aria-live="polite">
+            ×{packed}{#if packed === fits && spareSeconds > 0}<span class="spare">+{spareSeconds}s</span>{/if}
+          </span>
+        </div>
+      </section>
+    </div>
   {:else}
     <div
       bind:this={strip}
@@ -563,39 +573,47 @@
     color: var(--text-muted);
   }
 
+  .pack-stage {
+    position: relative;
+  }
+
   .pack {
     position: relative;
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding: 14px 12px 12px;
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--bg-elevated) 70%, transparent);
-    box-shadow:
-      inset 0 2px 8px rgba(0, 0, 0, 0.35),
-      inset 0 0 0 1px var(--border);
+    padding: 18px 12px 12px;
+    border-radius: 16px;
+    background: transparent;
   }
 
   .replay {
     position: absolute;
-    top: -11px;
-    right: 10px;
-    z-index: 2;
+    top: -13px;
+    right: 12px;
+    z-index: 3;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 2px 9px;
-    border: 1px solid var(--border);
+    gap: 5px;
+    min-height: 26px;
+    padding: 0 11px;
+    border: 0;
     border-radius: 999px;
-    background: var(--bg-elevated);
+    background: transparent;
     font-family: var(--font-ui);
     font-size: 11px;
-    color: var(--text-secondary);
+    letter-spacing: 0.04em;
+    color: var(--text-primary);
     cursor: pointer;
+    transition: transform 200ms var(--ease-tactile, ease);
   }
 
   .replay:hover {
-    color: var(--text-primary);
+    transform: translateY(-1px);
+  }
+
+  .replay:active {
+    transform: scale(0.95);
   }
 
   .replay:focus-visible,

@@ -3,6 +3,7 @@
   import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { normalizeHex } from '../../color';
   import { heroCover, triggerRibbonCloneDrop } from '../../motion/ribbon-drop';
+  import { liquidGlass } from '../../ui/liquid-glass';
   import { stagePalette } from '../AmbientMesh.svelte';
   import { trackAt } from './Slide05ReleaseEra.svelte';
 
@@ -287,7 +288,7 @@
         <span class="sheen" aria-hidden="true"></span>
         <span class="seam-rail" aria-hidden="true">
           <span class="seam">
-            <span class="handle">
+            <span class="handle" use:liquidGlass={{ variant: 'pill', radius: 999, blur: 6, tint: 24, strength: 16 }}>
               <svg viewBox="0 0 24 24" width="18" height="18">
                 <path d="M9.5 7.5L5 12l4.5 4.5M14.5 7.5L19 12l-4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
@@ -311,6 +312,7 @@
         aria-label={paneLabel(left)}
         data-interactive
         onclick={() => (seam = LEFT_FOCUS)}
+        use:liquidGlass={{ variant: 'card', radius: 16, tint: 22, blur: 8 }}
       >
         <span class="card-tag tabular">{left.tag}</span>
         <span class="card-year tabular">{left.song.releaseYear}</span>
@@ -324,6 +326,7 @@
         aria-label={paneLabel(right)}
         data-interactive
         onclick={() => (seam = RIGHT_FOCUS)}
+        use:liquidGlass={{ variant: 'card', radius: 16, tint: 22, blur: 8 }}
       >
         <span class="card-tag tabular">{right.tag}</span>
         <span class="card-year tabular">{right.song.releaseYear}</span>
@@ -582,16 +585,15 @@
     left: 50%;
     display: grid;
     place-items: center;
-    width: 32px;
-    height: 46px;
-    border-radius: 16px;
-    border: 1px solid rgba(255, 255, 255, 0.78);
-    background: linear-gradient(180deg, rgba(48, 45, 42, 0.78), rgba(16, 15, 14, 0.82));
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
+    --glass-paper: #121110;
+    --glass-ink: #ffffff;
+    width: 34px;
+    height: 48px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.62);
+    background: transparent;
     box-shadow:
-      0 0 0 1px rgba(0, 0, 0, 0.55),
-      inset 0 1px 0 rgba(255, 255, 255, 0.28),
+      0 0 0 1px rgba(0, 0, 0, 0.4),
       0 8px 20px rgba(0, 0, 0, 0.45);
     color: #fff;
     transform: translate3d(-50%, -50%, 0);
@@ -647,11 +649,13 @@
     align-items: flex-start;
     gap: 2px;
     min-width: 0;
+    --glass-paper: #12100e;
+    --glass-ink: var(--ink);
     padding: 10px 12px 11px;
-    border: 1px solid rgba(244, 239, 230, 0.12);
-    border-radius: 12px;
-    background: linear-gradient(180deg, rgba(244, 239, 230, 0.07), rgba(244, 239, 230, 0.02));
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(244, 239, 230, 0.16);
+    border-radius: 16px;
+    background: transparent;
+    box-shadow: 0 10px 24px -16px rgba(0, 0, 0, 0.6);
     color: var(--ink);
     font-family: var(--font-ui);
     text-align: left;
@@ -669,11 +673,11 @@
   }
 
   .card.is-active {
-    border-color: rgba(244, 239, 230, 0.86);
-    background: linear-gradient(180deg, rgba(244, 239, 230, 0.14), rgba(244, 239, 230, 0.04));
+    --glass-paper: color-mix(in srgb, var(--active-glow) 26%, #2a2622);
+    border-color: rgba(244, 239, 230, 0.9);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.08),
-      0 12px 28px -14px var(--active-glow);
+      0 0 0 1px color-mix(in srgb, var(--active-glow) 55%, transparent),
+      0 12px 28px -12px var(--active-glow);
   }
 
   .card:focus-visible {
