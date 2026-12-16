@@ -1,0 +1,596 @@
+import type { ResolvedArtwork } from '../types';
+
+export type ArtworkPalette = Omit<ResolvedArtwork, 'url'>;
+
+export const ARTWORK_SIZE = 600;
+
+export const ARTWORK_MOTIFS = [
+  'bauhaus',
+  'grooves',
+  'swiss',
+  'contour',
+  'riso',
+  'monolith',
+  'horizon',
+  'quiet',
+  'botanical',
+  'halftone',
+  'kinetic',
+] as const;
+
+export type ArtworkMotif = (typeof ARTWORK_MOTIFS)[number];
+
+interface Ink {
+  bg: string;
+  primary: string;
+  secondary: string;
+  muted: string;
+  tint: string;
+  isDark: boolean;
+}
+
+interface MotifContext {
+  rand: () => number;
+  ink: Ink;
+  title: string;
+  artist: string;
+}
+
+const FONT_STACK =
+  "'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans', 'Noto Sans CJK SC', sans-serif";
+
+const cache = new Map<string, string>();
+
+export function createRng(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function hashString(value: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function toHex(value: string): string {
+  const cleaned = value.trim().replace(/^#/, '').toLowerCase();
+  return /^[0-9a-f]{6}$/.test(cleaned) ? `#${cleaned}` : '#1c1a18';
+}
+
+function hexToRgb(hex: string): [number, number, number] {
+  const value = parseInt(toHex(hex).slice(1), 16);
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+}
+
+function rgbToHex([r, g, b]: [number, number, number]): string {
+  return `#${[r, g, b]
+    .map((channel) => Math.round(Math.min(255, Math.max(0, channel))).toString(16).padStart(2, '0'))
+    .join('')}`;
+}
+
+export function mixHex(from: string, to: string, amount: number): string {
+  const a = hexToRgb(from);
+  const b = hexToRgb(to);
+  return rgbToHex([
+    a[0] + (b[0] - a[0]) * amount,
+    a[1] + (b[1] - a[1]) * amount,
+    a[2] + (b[2] - a[2]) * amount,
+  ]);
+}
+
+export function relativeLuminance(hex: string): number {
+  const channels = hexToRgb(hex).map((channel) => {
+    const unit = channel / 255;
+    return unit <= 0.03928 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function contrast(a: string, b: string): number {
+  const [light, dark] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+function hexToHsl(hex: string): [number, number, number] {
+  const [r, g, b] = hexToRgb(hex).map((channel) => channel / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const lightness = (max + min) / 2;
+  if (max === min) return [0, 0, lightness];
+  const delta = max - min;
+  const saturation = lightness > 0.5 ? delta / (2 - max - min) : delta / (max + min);
+  const hue =
+    max === r ? (g - b) / delta + (g < b ? 6 : 0) : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
+  return [hue * 60, saturation, lightness];
+}
+
+function hslToHex(hue: number, saturation: number, lightness: number): string {
+  const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation;
+  const segment = (((hue % 360) + 360) % 360) / 60;
+  const x = chroma * (1 - Math.abs((segment % 2) - 1));
+  const [r, g, b] =
+    segment < 1
+      ? [chroma, x, 0]
+      : segment < 2
+        ? [x, chroma, 0]
+        : segment < 3
+          ? [0, chroma, x]
+          : segment < 4
+            ? [0, x, chroma]
+            : segment < 5
+              ? [x, 0, chroma]
+              : [chroma, 0, x];
+  const offset = lightness - chroma / 2;
+  return rgbToHex([(r + offset) * 255, (g + offset) * 255, (b + offset) * 255]);
+}
+
+function ensureContrast(color: string, bg: string, minimum: number): string {
+  const target = relativeLuminance(bg) > 0.22 ? '#121110' : '#fbf8f2';
+  let adjusted = color;
+  for (let step = 1; step <= 10 && contrast(adjusted, bg) < minimum; step += 1) {
+    adjusted = mixHex(color, target, step / 10);
+  }
+  return adjusted;
+}
+
+export function derivePalette(bgHex: string, accentHex?: string): ArtworkPalette {
+  const bg = toHex(bgHex);
+  const isDark = relativeLuminance(bg) <= 0.22;
+  const neutral = mixHex(isDark ? '#f6f0e6' : '#191714', bg, 0.08);
+  const [hue, saturation, lightness] = hexToHsl(bg);
+  const accentSeed =
+    accentHex ??
+    hslToHex(
+      hue + 32 + (hashString(bg) % 140),
+      Math.min(0.72, Math.max(0.32, saturation + 0.18)),
+      isDark ? Math.max(0.62, lightness + 0.42) : Math.min(0.34, lightness - 0.36),
+    );
+  const textColor1 = ensureContrast(neutral, bg, 7);
+  const textColor2 = ensureContrast(toHex(accentSeed), bg, 3.2);
+  return {
+    bgColor: bg.slice(1),
+    textColor1: textColor1.slice(1),
+    textColor2: textColor2.slice(1),
+    textColor3: mixHex(textColor1, bg, 0.22).slice(1),
+    textColor4: mixHex(textColor2, bg, 0.22).slice(1),
+  };
+}
+
+function inkFrom(palette: ArtworkPalette): Ink {
+  const bg = toHex(palette.bgColor);
+  return {
+    bg,
+    primary: toHex(palette.textColor1),
+    secondary: toHex(palette.textColor2),
+    muted: toHex(palette.textColor3),
+    tint: toHex(palette.textColor4),
+    isDark: relativeLuminance(bg) <= 0.22,
+  };
+}
+
+function n(value: number): string {
+  return (Math.round(value * 10) / 10).toString();
+}
+
+function pick<T>(rand: () => number, items: readonly T[]): T {
+  return items[Math.floor(rand() * items.length) % items.length];
+}
+
+function between(rand: () => number, min: number, max: number): number {
+  return min + (max - min) * rand();
+}
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function glyphWidth(char: string): number {
+  const code = char.codePointAt(0) ?? 0;
+  if (code >= 0x2e80) return 1;
+  if (char === ' ') return 0.3;
+  if (/[A-Z0-9]/.test(char)) return 0.68;
+  if (/[mwMW]/.test(char)) return 0.86;
+  if (/[il.,:;'!|]/.test(char)) return 0.3;
+  return 0.56;
+}
+
+function measure(text: string, size: number, tracking: number): number {
+  return Array.from(text).reduce((width, char) => width + (glyphWidth(char) + tracking) * size, 0);
+}
+
+function fitText(
+  text: string,
+  maxWidth: number,
+  size: number,
+  minSize: number,
+  tracking = 0,
+): { text: string; size: number } {
+  let current = size;
+  while (current > minSize && measure(text, current, tracking) > maxWidth) current -= 1;
+  if (measure(text, current, tracking) <= maxWidth) return { text, size: current };
+  const chars = Array.from(text);
+  while (chars.length > 1 && measure(`${chars.join('')}…`, current, tracking) > maxWidth) chars.pop();
+  return { text: `${chars.join('').trimEnd()}…`, size: current };
+}
+
+function textLine(
+  value: string,
+  x: number,
+  y: number,
+  maxWidth: number,
+  size: number,
+  fill: string,
+  options: { weight?: number; tracking?: number; anchor?: 'start' | 'end' | 'middle'; upper?: boolean } = {},
+): string {
+  const tracking = options.tracking ?? 0;
+  const source = options.upper ? value.toUpperCase() : value;
+  const fitted = fitText(source, maxWidth, size, Math.max(9, Math.round(size * 0.55)), tracking);
+  return `<text x="${n(x)}" y="${n(y)}" fill="${fill}" font-family="${FONT_STACK}" font-size="${fitted.size}" font-weight="${options.weight ?? 500}" letter-spacing="${n(tracking * fitted.size)}" text-anchor="${options.anchor ?? 'start'}">${escapeXml(fitted.text)}</text>`;
+}
+
+function credit(ctx: MotifContext, x: number, y: number, maxWidth: number, anchor: 'start' | 'end' = 'start'): string {
+  return [
+    textLine(ctx.title, x, y, maxWidth, 30, ctx.ink.primary, { weight: 600, anchor }),
+    textLine(ctx.artist, x, y + 30, maxWidth, 15, ctx.ink.secondary, { weight: 500, tracking: 0.16, anchor, upper: true }),
+  ].join('');
+}
+
+function quarterCircle(x: number, y: number, size: number, corner: number, fill: string): string {
+  const corners: Array<[number, number]> = [
+    [x, y],
+    [x + size, y],
+    [x + size, y + size],
+    [x, y + size],
+  ];
+  const [cx, cy] = corners[corner];
+  const start = corners[(corner + 1) % 4];
+  const end = corners[(corner + 3) % 4];
+  return `<path d="M${n(cx)} ${n(cy)} L${n(start[0])} ${n(start[1])} A${n(size)} ${n(size)} 0 0 1 ${n(end[0])} ${n(end[1])} Z" fill="${fill}"/>`;
+}
+
+function bauhaus(ctx: MotifContext): string {
+  const { rand, ink } = ctx;
+  const grid = pick(rand, [2, 3, 3, 4]);
+  const left = 54;
+  const top = 54;
+  const span = 492;
+  const cell = span / grid;
+  const rows = Math.max(1, grid - (grid > 2 ? 1 : 0));
+  const fills = [ink.primary, ink.secondary, ink.muted, ink.tint];
+  const shapes: string[] = [];
+  for (let row = 0; row < rows; row += 1) {
+    for (let column = 0; column < grid; column += 1) {
+      const x = left + column * cell;
+      const y = top + row * cell;
+      const fill = pick(rand, fills);
+      const kind = Math.floor(rand() * 6);
+      if (kind === 0) shapes.push(quarterCircle(x, y, cell, Math.floor(rand() * 4), fill));
+      if (kind === 1) shapes.push(`<circle cx="${n(x + cell / 2)}" cy="${n(y + cell / 2)}" r="${n(cell / 2)}" fill="${fill}"/>`);
+      if (kind === 2) shapes.push(`<rect x="${n(x)}" y="${n(y)}" width="${n(cell)}" height="${n(cell)}" fill="${fill}"/>`);
+      if (kind === 3)
+        shapes.push(
+          `<path d="M${n(x)} ${n(y + cell)} L${n(x + cell)} ${n(y + cell)} L${n(x + (rand() > 0.5 ? cell : 0))} ${n(y)} Z" fill="${fill}"/>`,
+        );
+      if (kind === 4)
+        shapes.push(
+          `<path d="M${n(x)} ${n(y + cell / 2)} A${n(cell / 2)} ${n(cell / 2)} 0 0 1 ${n(x + cell)} ${n(y + cell / 2)} Z" fill="${fill}"/>`,
+        );
+      if (kind === 5)
+        shapes.push(
+          `<rect x="${n(x + cell * 0.12)}" y="${n(y + cell * 0.12)}" width="${n(cell * 0.76)}" height="${n(cell * 0.76)}" fill="none" stroke="${fill}" stroke-width="${n(cell * 0.08)}"/>`,
+        );
+    }
+  }
+  const baseline = top + rows * cell + 46;
+  return `${shapes.join('')}${credit(ctx, left, Math.min(baseline, 520), span)}`;
+}
+
+function grooves(ctx: MotifContext): string {
+  const { rand, ink } = ctx;
+  const cx = between(rand, 230, 330);
+  const cy = between(rand, 250, 300);
+  const rings: string[] = [];
+  for (let radius = 64; radius <= 236; radius += 5 + Math.floor(rand() * 3)) {
+    rings.push(
+      `<circle cx="${n(cx)}" cy="${n(cy)}" r="${radius}" fill="none" stroke="${ink.muted}" stroke-opacity="${n(between(rand, 0.18, 0.5))}" stroke-width="${n(between(rand, 0.6, 1.6))}"/>`,
+    );
+  }
+  const moonX = between(rand, 420, 500);
+  const moonY = between(rand, 96, 150);
+  const moonR = between(rand, 38, 58);
+  const shift = moonR * between(rand, 0.28, 0.45);
+  return [
+    `<circle cx="${n(cx)}" cy="${n(cy)}" r="244" fill="${ink.muted}" fill-opacity="0.1"/>`,
+    rings.join(''),
+    `<circle cx="${n(cx)}" cy="${n(cy)}" r="58" fill="${ink.secondary}"/>`,
+    `<circle cx="${n(cx)}" cy="${n(cy)}" r="22" fill="none" stroke="${ink.bg}" stroke-opacity="0.5" stroke-width="1"/>`,
+    `<circle cx="${n(cx)}" cy="${n(cy)}" r="5" fill="${ink.bg}"/>`,
+    `<circle cx="${n(moonX)}" cy="${n(moonY)}" r="${n(moonR)}" fill="${ink.primary}"/>`,
+    `<circle cx="${n(moonX + shift)}" cy="${n(moonY - shift * 0.6)}" r="${n(moonR * 0.94)}" fill="${ink.bg}"/>`,
+    credit(ctx, 48, 548, 300),
+  ].join('');
+}
+
+function swiss(ctx: MotifContext): string {
+  const { rand, ink } = ctx;
+  const columns = 12;
+  const gutter = 500 / columns;
+  const lines: string[] = [];
+  for (let column = 0; column <= columns; column += 1) {
+    const x = 50 + column * gutter;
+    lines.push(`<line x1="${n(x)}" y1="40" x2="${n(x)}" y2="560" stroke="${ink.muted}" stroke-opacity="0.22" stroke-width="1"/>`);
+  }
+  const bars: string[] = [];
+  let y = 190;
+  while (y < 470) {
+    const start = Math.floor(rand() * 6);
+    const width = 2 + Math.floor(rand() * (columns - start - 1));
+    const height = pick(rand, [10, 18, 28, 44]);
+    bars.push(
+      `<rect x="${n(50 + start * gutter)}" y="${n(y)}" width="${n(width * gutter)}" height="${height}" fill="${pick(rand, [ink.primary, ink.secondary, ink.tint])}"/>`,
+    );
+    y += height + pick(rand, [8, 14, 22]);
+  }
+  const numeral = String(1 + Math.floor(rand() * 98)).padStart(2, '0');
+  return [
+    lines.join(''),
+    `<line x1="50" y1="150" x2="550" y2="150" stroke="${ink.primary}" stroke-width="2"/>`,
+    textLine(ctx.title, 50, 96, 340, 40, ctx.ink.primary, { weight: 700 }),
+    textLine(ctx.artist, 50, 130, 340, 15, ctx.ink.secondary, { tracking: 0.18, upper: true }),
+    `<text x="550" y="130" fill="${ink.secondary}" font-family="${FONT_STACK}" font-size="92" font-weight="700" text-anchor="end">${numeral}</text>`,
+    bars.join(''),
+    `<line x1="50" y1="520" x2="550" y2="520" stroke="${ink.muted}" stroke-width="1"/>`,
+  ].join('');
+}
+
+function contour(ctx: MotifContext): string {
+  const { rand, ink } = ctx;
+  const cx = between(rand, 220, 380);
+  const cy = between(rand, 220, 330);
+  const waves = Array.from({ length: 3 }, () => ({
+    frequency: 2 + Math.floor(rand() * 4),
+    phase: rand() * Math.PI * 2,
+    amplitude: between(rand, 0.05, 0.14),
+  }));
+  const rings: string[] = [];
+  const count = 12 + Math.floor(rand() * 6);
+  for (let ring = 0; ring < count; ring += 1) {
+    const base = 20 + ring * (250 / count);
+    const points: string[] = [];
+    for (let step = 0; step <= 72; step += 1) {
+      const angle = (step / 72) * Math.PI * 2;
+      const wobble = waves.reduce(
+        (total, wave) => total + wave.amplitude * Math.sin(angle * wave.frequency + wave.phase + ring * 0.18),
+        1,
+      );
+      const radius = base * wobble;
+      points.push(`${n(cx + Math.cos(angle) * radius)} ${n(cy + Math.sin(angle) * radius * 0.86)}`);
+    }
+    rings.push(
+      `<path d="M${points.join(' L')} Z" fill="none" stroke="${ring % 4 === 0 ? ink.secondary : ink.primary}" stroke-opacity="${ring % 4 === 0 ? 0.95 : 0.55}" stroke-width="${ring % 4 === 0 ? 2.2 : 1.1}"/>`,
+    );
+  }
+  return `${rings.join('')}<rect x="0" y="486" width="600" height="114" fill="${ink.bg}"/>${credit(ctx, 48, 530, 504)}`;
+}
+
+function riso(ctx: MotifContext): string {
+  const { rand, ink } = ctx;
+  const blend = ink.isDark ? 'screen' : 'multiply';
+  const colors = [ink.secondary, ink.tint, ink.primary, ink.muted];
+  const discs = Array.from({ length: 3 + Math.floor(rand() * 2) }, (_, index) => {
+    const r = between(rand, 90, 170);
+    const x = between(rand, 150, 450);
+    const y = between(rand, 150, 360);
+    return `<circle cx="${n(x)}" cy="${n(y)}" r="${n(r)}" fill="${colors[index % colors.length]}" fill-opacity="0.78" style="mix-blend-mode:${blend}"/><circle cx="${n(x + 4)}" cy="${n(y - 3)}" r="${n(r)}" fill="none" stroke="${colors[(index + 1) % colors.length]}" stroke-opacity="0.5" stroke-width="1.5"/>`;
+  });
+  return [
+    `<defs><pattern id="riso-dots" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1" fill="${ink.primary}" fill-opacity="0.16"/></pattern></defs>`,
+    discs.join(''),
+    `<rect width="600" height="600" fill="url(#riso-dots)"/>`,
+    credit(ctx, 552, 540, 360, 'end'),
+  ].join('');
+}
+
+function monolith(ctx: MotifContext): string {
+  const { rand, ink } = ctx;
+  const horizon = between(rand, 380, 430);
+  const sunX = between(rand, 120, 480);
+  const blocks: string[] = [];
+  const count = 2 + Math.floor(rand() * 3);
+  for (let index = 0; index < count; index += 1) {
+    const width = between(rand, 36, 88);
+    const height = between(rand, 140, 290);
+    const x = 70 + (index / count) * 420 + between(rand, 0, 40);
+    const top = horizon - height;
+    const shadow = between(rand, 120, 220);
+    blocks.push(
+      `<path d="M${n(x)} ${n(horizon)} L${n(x + width)} ${n(horizon)} L${n(x + width + shadow)} ${n(horizon + 70)} L${n(x + shadow)} ${n(horizon + 70)} Z" fill="${ink.muted}" fill-opacity="0.22"/>`,
+      `<rect x="${n(x)}" y="${n(top)}" width="${n(width)}" height="${n(height)}" fill="${index % 2 === 0 ? ink.primary : ink.tint}"/>`,
+      `<rect x="${n(x + width * 0.62)}" y="${n(top)}" width="${n(width * 0.38)}" height="${n(height)}" fill="${ink.bg}" fill-opacity="0.32"/>`,
+    );
+  }
+  return [
+    `<rect x="0" y="${n(horizon)}" width="600" height="${n(600 - horizon)}" fill="${ink.muted}" fill-opacity="0.18"/>`,
+    `<circle cx="${n(sunX)}" cy="${n(between(rand, 110, 170))}" r="${n(between(rand, 26, 44))}" fill="${ink.secondary}"/>`,
+    blocks.join(''),
+    `<line x1="0" y1="${n(horizon)}" x2="600" y2="${n(horizon)}" stroke="${ink.primary}" stroke-opacity="0.6"/>`,
+    credit(ctx, 48, 538, 504),
+  ].join('');
+}
+
+function horizon(ctx: MotifContext): string {
+  const { rand, ink } = ctx;
+  const line = between(rand, 330, 400);
+  const sunR = between(rand, 70, 120);
+  const sunX = between(rand, 200, 400);
+  const reflections: string[] = [];
+  for (let index = 0; index < 9; index += 1) {
+    const y = line + 14 + index * 12;
+    const width = sunR * 2 * (1 - index * 0.09);
+    reflections.push(
+      `<rect x="${n(sunX - width / 2)}" y="${n(y)}" width="${n(width)}" height="${n(3 + (index % 3))}" fill="${ink.secondary}" fill-opacity="${n(0.7 - index * 0.06)}"/>`,
+    );
+  }
+  return [
+    `<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${ink.tint}" stop-opacity="0.55"/><stop offset="1" stop-color="${ink.bg}" stop-opacity="0"/></linearGradient>`,
+    `<linearGradient id="sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${ink.primary}"/><stop offset="1" stop-color="${ink.secondary}"/></linearGradient>`,
+    `<clipPath id="above"><rect width="600" height="${n(line)}"/></clipPath>`,
+    `<filter id="grain"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="${Math.floor(rand() * 999)}"/><feColorMatrix values="0 0 0 0 ${ink.isDark ? 1 : 0} 0 0 0 0 ${ink.isDark ? 1 : 0} 0 0 0 0 ${ink.isDark ? 1 : 0} 0 0 0 0.09 0"/></filter></defs>`,
+    `<rect width="600" height="${n(line)}" fill="url(#sky)"/>`,
+    `<circle cx="${n(sunX)}" cy="${n(line)}" r="${n(sunR)}" fill="url(#sun)" clip-path="url(#above)"/>`,
+    `<line x1="40" y1="${n(line)}" x2="560" y2="${n(line)}" stroke="${ink.primary}" stroke-opacity="0.7"/>`,
+    reflections.join(''),
+    `<rect width="600" height="600" filter="url(#grain)"/>`,
+    credit(ctx, 48, 74, 504),
+  ].join('');
+}
+
+function quiet(ctx: MotifContext): string {
+  const { rand, ink } = ctx;
+  const golden = 600 * 0.618;
+  const markX = between(rand, 80, 500);
+  const mark = pick(rand, ['dot', 'square', 'bar'] as const);
+  const shape =
+    mark === 'dot'
+      ? `<circle cx="${n(markX)}" cy="${n(golden - 46)}" r="9" fill="${ink.secondary}"/>`
+      : mark === 'square'
+        ? `<rect x="${n(markX - 9)}" y="${n(golden - 56)}" width="18" height="18" fill="${ink.secondary}"/>`
+        : `<rect x="${n(markX - 40)}" y="${n(golden - 50)}" width="80" height="4" fill="${ink.secondary}"/>`;
+  return [
+    `<defs><linearGradient id="haze" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${ink.tint}" stop-opacity="0.12"/><stop offset="1" stop-color="${ink.bg}" stop-opacity="0"/></linearGradient></defs>`,
+    `<rect width="600" height="600" fill="url(#haze)"/>`,
+    `<line x1="0" y1="${n(golden)}" x2="600" y2="${n(golden)}" stroke="${ink.primary}" stroke-opacity="0.75" stroke-width="1.2"/>`,
+    shape,
+    textLine(ctx.artist, 56, 84, 488, 17, ink.primary, { tracking: 0.32, upper: true }),
+    textLine(ctx.title, 56, 112, 488, 17, ink.muted, { tracking: 0.12 }),
+  ].join('');
+}
+
+function botanical(ctx: MotifContext): string {
+  const { rand, ink } = ctx;
+  const stems: string[] = [];
+  const leaves: string[] = [];
+  const rootX = between(rand, 240, 360);
+  const count = 4 + Math.floor(rand() * 3);
+  for (let index = 0; index < count; index += 1) {
+    const angle = -Math.PI / 2 + between(rand, -0.9, 0.9);
+    const length = between(rand, 230, 380);
+    const endX = rootX + Math.cos(angle) * length;
+    const endY = 500 + Math.sin(angle) * length;
+    const ctrlX = rootX + Math.cos(angle) * length * 0.5 + between(rand, -60, 60);
+    const ctrlY = 500 + Math.sin(angle) * length * 0.5;
+    stems.push(
+      `<path d="M${n(rootX)} 500 Q${n(ctrlX)} ${n(ctrlY)} ${n(endX)} ${n(endY)}" fill="none" stroke="${ink.primary}" stroke-opacity="0.7" stroke-width="2"/>`,
+    );
+    for (let leaf = 1; leaf <= 4; leaf += 1) {
+      const t = leaf / 4.6;
+      const x = (1 - t) * (1 - t) * rootX + 2 * (1 - t) * t * ctrlX + t * t * endX;
+      const y = (1 - t) * (1 - t) * 500 + 2 * (1 - t) * t * ctrlY + t * t * endY;
+      const size = between(rand, 22, 46);
+      const rotation = (angle * 180) / Math.PI + (leaf % 2 === 0 ? 50 : -50);
+      leaves.push(
+        `<path d="M0 0 Q${n(size * 0.5)} ${n(-size * 0.42)} ${n(size)} 0 Q${n(size * 0.5)} ${n(size * 0.42)} 0 0 Z" transform="translate(${n(x)} ${n(y)}) rotate(${n(rotation)})" fill="${leaf % 2 === 0 ? ink.secondary : ink.tint}" fill-opacity="0.85"/>`,
+      );
+    }
+  }
+  return [
+    `<circle cx="${n(rootX)}" cy="230" r="${n(between(rand, 150, 200))}" fill="${ink.muted}" fill-opacity="0.1"/>`,
+    stems.join(''),
+    leaves.join(''),
+    `<rect x="0" y="500" width="600" height="100" fill="${ink.bg}"/>`,
+    `<line x1="48" y1="500" x2="552" y2="500" stroke="${ink.primary}" stroke-opacity="0.5"/>`,
+    credit(ctx, 48, 542, 504),
+  ].join('');
+}
+
+function halftone(ctx: MotifContext): string {
+  const { rand, ink } = ctx;
+  const focusX = between(rand, 120, 480);
+  const focusY = between(rand, 120, 380);
+  const spacing = pick(rand, [24, 28, 32]);
+  const frequency = between(rand, 0.012, 0.03);
+  const dots: string[] = [];
+  for (let y = 40; y <= 460; y += spacing) {
+    for (let x = 40; x <= 560; x += spacing) {
+      const distance = Math.hypot(x - focusX, y - focusY);
+      const radius = (spacing / 2.2) * (0.5 + 0.5 * Math.cos(distance * frequency));
+      if (radius > 1.2)
+        dots.push(
+          `<circle cx="${x}" cy="${y}" r="${n(radius)}" fill="${distance < 160 ? ink.secondary : ink.primary}" fill-opacity="${distance < 160 ? 1 : 0.8}"/>`,
+        );
+    }
+  }
+  return `${dots.join('')}${credit(ctx, 40, 530, 520)}`;
+}
+
+function kinetic(ctx: MotifContext): string {
+  const { rand, ink } = ctx;
+  const angle = pick(rand, [-30, -18, 18, 30, 45]);
+  const fills = [ink.primary, ink.secondary, ink.tint, ink.muted];
+  const bands: string[] = [];
+  let offset = -300;
+  let index = 0;
+  while (offset < 900) {
+    const width = pick(rand, [6, 12, 22, 40, 64]);
+    if (index % 2 === 0)
+      bands.push(`<rect x="${n(offset)}" y="-300" width="${width}" height="1200" fill="${fills[(index / 2) % fills.length]}"/>`);
+    offset += width + pick(rand, [6, 10, 18, 30]);
+    index += 1;
+  }
+  const radius = between(rand, 170, 215);
+  const cx = between(rand, 260, 340);
+  return [
+    `<defs><clipPath id="lens"><circle cx="${n(cx)}" cy="250" r="${n(radius)}"/></clipPath></defs>`,
+    `<g clip-path="url(#lens)"><g transform="rotate(${angle} 300 250)">${bands.join('')}</g></g>`,
+    `<circle cx="${n(cx)}" cy="250" r="${n(radius)}" fill="none" stroke="${ink.primary}" stroke-width="2"/>`,
+    credit(ctx, 48, 528, 504),
+  ].join('');
+}
+
+const MOTIF_RENDERERS: Record<ArtworkMotif, (ctx: MotifContext) => string> = {
+  bauhaus,
+  grooves,
+  swiss,
+  contour,
+  riso,
+  monolith,
+  horizon,
+  quiet,
+  botanical,
+  halftone,
+  kinetic,
+};
+
+export function motifForSeed(seed: number): ArtworkMotif {
+  return ARTWORK_MOTIFS[(seed >>> 0) % ARTWORK_MOTIFS.length];
+}
+
+export function renderArtworkSvg(seed: number, title: string, artist: string, palette: ArtworkPalette): string {
+  const ink = inkFrom(palette);
+  const rand = createRng(seed ^ 0x9e3779b9);
+  const body = MOTIF_RENDERERS[motifForSeed(seed)]({ rand, ink, title, artist });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${ARTWORK_SIZE}" height="${ARTWORK_SIZE}" viewBox="0 0 ${ARTWORK_SIZE} ${ARTWORK_SIZE}"><rect width="${ARTWORK_SIZE}" height="${ARTWORK_SIZE}" fill="${ink.bg}"/>${body}</svg>`;
+}
+
+export function generateArtwork(seed: number, title: string, artist: string, palette: ArtworkPalette): string {
+  const key = [seed, title, artist, palette.bgColor, palette.textColor1, palette.textColor2, palette.textColor3, palette.textColor4].join('|');
+  const cached = cache.get(key);
+  if (cached) return cached;
+  const uri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(renderArtworkSvg(seed, title, artist, palette))}`;
+  cache.set(key, uri);
+  return uri;
+}

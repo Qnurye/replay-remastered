@@ -1,0 +1,309 @@
+import { describe, expect, it } from 'vitest';
+import { createPreviewPlayer } from '../../audio/preview-player';
+import type { DemoScenarioId, PreviewPlayerSnapshot, RankedSong, ReplayDataset } from '../../types';
+import { ARTWORK_MOTIFS, derivePalette, generateArtwork, motifForSeed } from '../artwork-generator';
+import { DEMO_SCENARIOS, generateSampleTierBCsv, loadDemoScenario } from '../datasets';
+
+const SVG_PREFIX = 'data:image/svg+xml;charset=utf-8,';
+const HEX = /^#[0-9a-f]{6}$/;
+const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}|️/u;
+const PERSONAS: DemoScenarioId[] = ['curator-2026', 'classical-archivist', 'singles-chaser'];
+
+function datasetOf(id: DemoScenarioId): ReplayDataset {
+  const result = loadDemoScenario(id);
+  if (result.kind !== 'dataset') throw new Error(`${id} did not load a dataset`);
+  return result.dataset;
+}
+
+function decodeSvg(url: string): string {
+  expect(url.startsWith(SVG_PREFIX)).toBe(true);
+  return decodeURIComponent(url.slice(SVG_PREFIX.length));
+}
+
+function composerShare(songs: RankedSong[]): number {
+  return songs.filter((song) => song.composerName?.trim()).length / songs.length;
+}
+
+function share(songs: RankedSong[], predicate: (song: RankedSong) => boolean): number {
+  return songs.filter(predicate).length / songs.length;
+}
+
+function parseCsvLine(line: string): string[] {
+  const cells: string[] = [];
+  let current = '';
+  let quoted = false;
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line[index];
+    if (quoted && char === '"' && line[index + 1] === '"') {
+      current += '"';
+      index += 1;
+    } else if (char === '"') {
+      quoted = !quoted;
+    } else if (char === ',' && !quoted) {
+      cells.push(current);
+      current = '';
+    } else {
+      current += char;
+    }
+  }
+  cells.push(current);
+  return cells;
+}
+
+describe('demo scenarios', () => {
+  it('lists all seven scenarios with unique ids', () => {
+    expect(DEMO_SCENARIOS.map((scenario) => scenario.id)).toEqual([
+      'curator-2026',
+      'classical-archivist',
+      'singles-chaser',
+      'edge-empty',
+      'edge-sparse',
+      'edge-outdated-year',
+      'edge-auth-error',
+    ]);
+    expect(DEMO_SCENARIOS.filter((scenario) => scenario.category === 'persona')).toHaveLength(3);
+    expect(DEMO_SCENARIOS.filter((scenario) => scenario.category === 'edge')).toHaveLength(4);
+    DEMO_SCENARIOS.forEach((scenario) => expect(scenario.accentHex).toMatch(HEX));
+  });
+
+  it.each(DEMO_SCENARIOS.map((scenario) => scenario.id))('%s loads with a consistent schema', (id) => {
+    const result = loadDemoScenario(id);
+    if (id === 'edge-auth-error') {
+      expect(result).toMatchObject({ kind: 'error', code: 'auth-cancelled' });
+      return;
+    }
+    if (result.kind !== 'dataset') throw new Error('expected dataset');
+    const { dataset, rawResponse } = result;
+    expect(dataset.source).toBe('demo');
+    expect(dataset.period).toBe('year');
+    expect(dataset.personaId).toBe(id);
+    expect(dataset.songs.map((song) => song.rank)).toEqual(dataset.songs.map((_, index) => index + 1));
+    expect(dataset.albums.map((item) => item.rank)).toEqual(dataset.albums.map((_, index) => index + 1));
+    expect(dataset.artists.map((artist) => artist.rank)).toEqual(dataset.artists.map((_, index) => index + 1));
+
+    const summary = rawResponse.data[0];
+    expect(summary.type).toBe('music-summaries');
+    expect(summary.attributes.year).toBe(dataset.year);
+    expect(summary.views?.['top-songs']?.data).toHaveLength(dataset.songs.length);
+    expect(summary.views?.['top-albums']?.data).toHaveLength(dataset.albums.length);
+    expect(summary.views?.['top-artists']?.data).toHaveLength(dataset.artists.length);
+    const includedIds = new Set(rawResponse.included?.map((resource) => `${resource.type}:${resource.id}`));
+    summary.views?.['top-songs']?.data.forEach((item) => {
+      const ref = item.relationships?.song?.data?.[0];
+      expect(includedIds.has(`songs:${ref?.id}`)).toBe(true);
+    });
+    summary.views?.['top-albums']?.data.forEach((item) => {
+      const ref = item.relationships?.album?.data?.[0];
+      expect(includedIds.has(`albums:${ref?.id}`)).toBe(true);
+    });
+    summary.views?.['top-artists']?.data.forEach((item) => {
+      const ref = item.relationships?.artist?.data?.[0];
+      expect(includedIds.has(`artists:${ref?.id}`)).toBe(true);
+    });
+  });
+
+  it('returns the same dataset for repeated loads', () => {
+    expect(loadDemoScenario('curator-2026')).toBe(loadDemoScenario('curator-2026'));
+  });
+});
+
+describe.each(PERSONAS)('persona %s', (id) => {
+  const dataset = datasetOf(id);
+
+  it('has 100 unique ranked songs with complete catalog fields', () => {
+    expect(dataset.songs).toHaveLength(100);
+    expect(new Set(dataset.songs.map((song) => song.id)).size).toBe(100);
+    expect(new Set(dataset.songs.map((song) => `${song.artistName}/${song.name}`)).size).toBe(100);
+    expect(new Set(dataset.songs.map((song) => song.audioSeed)).size).toBe(100);
+    dataset.songs.forEach((song) => {
+      expect(song.appleMusicUrl).toMatch(/^https:\/\/music\.apple\.com\//);
+      expect(song.releaseDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(Number(song.releaseDate.slice(0, 4))).toBe(song.releaseYear);
+      expect(song.releaseYear).toBeGreaterThanOrEqual(1950);
+      expect(song.releaseYear).toBeLessThanOrEqual(dataset.year);
+      expect(song.durationInMillis).toBeGreaterThanOrEqual(120_000);
+      expect(song.durationInMillis).toBeLessThanOrEqual(600_000);
+      expect(song.genreNames.length).toBeGreaterThan(0);
+      expect(song.isrc).toMatch(/^[A-Z]{2}[A-Z0-9]{3}\d{7}$/);
+      expect(song.previewUrl).toBeUndefined();
+    });
+  });
+
+  it('has valid hex palettes and self-contained SVG artwork', () => {
+    const artworks = [...dataset.songs, ...dataset.albums, ...dataset.artists].map((item) => item.artwork);
+    artworks.forEach((artwork) => {
+      [artwork.bgColor, artwork.textColor1, artwork.textColor2, artwork.textColor3, artwork.textColor4].forEach((color) =>
+        expect(color).toMatch(HEX),
+      );
+      const svg = decodeSvg(artwork.url);
+      expect(svg.startsWith('<svg')).toBe(true);
+      expect(svg.endsWith('</svg>')).toBe(true);
+      expect(svg).toContain('viewBox="0 0 600 600"');
+      expect(svg).toContain(`fill="${artwork.bgColor}"`);
+      expect(svg).not.toMatch(/<image|href="http|url\(http/);
+    });
+  });
+
+  it('ranks the expected number of albums and artists', () => {
+    const expected = id === 'classical-archivist' ? 10 : 12;
+    expect(dataset.albums).toHaveLength(expected);
+    expect(dataset.artists).toHaveLength(expected);
+  });
+});
+
+describe('persona listening profiles', () => {
+  it('meets composer coverage targets', () => {
+    expect(composerShare(datasetOf('curator-2026').songs)).toBeGreaterThanOrEqual(0.55);
+    expect(composerShare(datasetOf('classical-archivist').songs)).toBeGreaterThanOrEqual(0.9);
+    expect(composerShare(datasetOf('singles-chaser').songs)).toBeLessThan(0.15);
+  });
+
+  it('separates performers from composers for the classical archivist', () => {
+    const songs = datasetOf('classical-archivist').songs;
+    expect(share(songs, (song) => !!song.composerName && song.composerName !== song.artistName)).toBeGreaterThan(0.6);
+  });
+
+  it('matches the release-year profile of each persona', () => {
+    const curator = datasetOf('curator-2026').songs;
+    const years = curator.map((song) => song.releaseYear);
+    expect(Math.min(...years)).toBe(1978);
+    expect(Math.max(...years)).toBe(2026);
+    expect(share(curator, (song) => song.releaseYear === 2026)).toBeCloseTo(0.22, 2);
+
+    const classical = datasetOf('classical-archivist').songs;
+    const classicalAverage = classical.reduce((sum, song) => sum + song.releaseYear, 0) / classical.length;
+    expect(classicalAverage).toBeGreaterThanOrEqual(1996);
+    expect(classicalAverage).toBeLessThanOrEqual(2008);
+    expect(share(classical, (song) => song.releaseYear === 2026)).toBeLessThan(0.12);
+
+    expect(share(datasetOf('singles-chaser').songs, (song) => song.releaseYear === 2026)).toBeGreaterThanOrEqual(0.48);
+  });
+
+  it('contrasts album listeners with singles listeners', () => {
+    const overlap = (id: DemoScenarioId) => {
+      const dataset = datasetOf(id);
+      const topAlbumIds = new Set(dataset.albums.slice(0, 10).map((item) => item.id));
+      return share(dataset.songs.slice(0, 50), (song) => !!song.albumId && topAlbumIds.has(song.albumId));
+    };
+    expect(overlap('curator-2026')).toBeGreaterThanOrEqual(0.6);
+    expect(overlap('classical-archivist')).toBeGreaterThanOrEqual(0.6);
+    expect(overlap('singles-chaser')).toBeLessThan(0.25);
+    expect(new Set(datasetOf('singles-chaser').songs.map((song) => song.artistName)).size).toBeGreaterThanOrEqual(50);
+  });
+});
+
+describe('edge scenarios', () => {
+  it('empty scenario has no rankings', () => {
+    const dataset = datasetOf('edge-empty');
+    expect([dataset.songs.length, dataset.albums.length, dataset.artists.length]).toEqual([0, 0, 0]);
+  });
+
+  it('sparse scenario has 6 songs, 2 albums and 3 artists', () => {
+    const dataset = datasetOf('edge-sparse');
+    expect([dataset.songs.length, dataset.albums.length, dataset.artists.length]).toEqual([6, 2, 3]);
+  });
+
+  it('outdated scenario reports 2024 while 2026 is expected', () => {
+    const dataset = datasetOf('edge-outdated-year');
+    expect(dataset.year).toBe(2024);
+    expect(dataset.expectedYear).toBe(2026);
+    expect(dataset.songs).toHaveLength(40);
+    dataset.songs.forEach((song) => expect(song.releaseYear).toBeLessThanOrEqual(2024));
+  });
+
+  it('auth error scenario explains the failure', () => {
+    const result = loadDemoScenario('edge-auth-error');
+    if (result.kind !== 'error') throw new Error('expected error');
+    expect(result.message.length).toBeGreaterThan(0);
+    expect(result.detail.length).toBeGreaterThan(0);
+  });
+});
+
+describe('copy hygiene', () => {
+  it('contains no emoji in scenario labels or catalog names', () => {
+    const texts = DEMO_SCENARIOS.flatMap((scenario) => [scenario.title, scenario.subtitle]);
+    DEMO_SCENARIOS.forEach(({ id }) => {
+      const result = loadDemoScenario(id);
+      if (result.kind === 'error') {
+        texts.push(result.message, result.detail);
+        return;
+      }
+      const { dataset } = result;
+      texts.push(dataset.personaLabel ?? '');
+      dataset.songs.forEach((song) => texts.push(song.name, song.artistName, song.albumName, song.composerName ?? ''));
+      dataset.albums.forEach((item) => texts.push(item.name, item.artistName));
+      dataset.artists.forEach((artist) => texts.push(artist.name));
+    });
+    expect(texts.filter((text) => EMOJI.test(text))).toEqual([]);
+  });
+});
+
+describe('sample Tier B CSV', () => {
+  const header =
+    'Country,Track Identifier,Media type,Date Played,Hours,Play Duration Milliseconds,Source Type,Play Count,Skip Count,Ignore For Recommendations,Track Reference,Track Description';
+
+  it.each(DEMO_SCENARIOS.map((scenario) => scenario.id))('%s produces a parseable export', (id) => {
+    const lines = generateSampleTierBCsv(id).split('\n');
+    expect(lines[0]).toBe(header);
+    const rows = lines.slice(1).map(parseCsvLine);
+    expect(rows.length).toBeGreaterThanOrEqual(100);
+    rows.forEach((cells) => {
+      expect(cells).toHaveLength(12);
+      expect(cells[3]).toMatch(/^\d{8}$/);
+      expect(Number(cells[5])).toBeGreaterThan(0);
+    });
+    expect(rows.map((cells) => cells[3])).toEqual([...rows.map((cells) => cells[3])].sort());
+  });
+
+  it('references tracks from the scenario dataset', () => {
+    const dataset = datasetOf('singles-chaser');
+    const ids = new Set(dataset.songs.map((song) => song.id));
+    const rows = generateSampleTierBCsv('singles-chaser').split('\n').slice(1).map(parseCsvLine);
+    rows.forEach((cells) => expect(ids.has(cells[1])).toBe(true));
+    expect(rows.every((cells) => cells[3].startsWith('2026'))).toBe(true);
+    const outdated = generateSampleTierBCsv('edge-outdated-year').split('\n').slice(1).map(parseCsvLine);
+    expect(outdated.every((cells) => cells[3].startsWith('2024'))).toBe(true);
+  });
+});
+
+describe('artwork generator', () => {
+  const palette = derivePalette('#262b4f');
+
+  it('is deterministic per seed and varies across motifs', () => {
+    expect(generateArtwork(7, 'Title', 'Artist', palette)).toBe(generateArtwork(7, 'Title', 'Artist', palette));
+    const motifs = new Set(Array.from({ length: ARTWORK_MOTIFS.length }, (_, seed) => motifForSeed(seed)));
+    expect(motifs.size).toBeGreaterThanOrEqual(8);
+    const renders = new Set(Array.from({ length: ARTWORK_MOTIFS.length }, (_, seed) => generateArtwork(seed, 'Title', 'Artist', palette)));
+    expect(renders.size).toBe(ARTWORK_MOTIFS.length);
+  });
+
+  it('draws only with the album palette colors', () => {
+    const allowed = new Set([palette.bgColor, palette.textColor1, palette.textColor2, palette.textColor3, palette.textColor4].map((hex) => `#${hex}`));
+    ARTWORK_MOTIFS.forEach((_, seed) => {
+      const svg = decodeSvg(generateArtwork(seed, '河北墨麒麟', '万能青年旅店', palette));
+      const fills = [...svg.matchAll(/(?:fill|stroke|stop-color)="(#[0-9a-f]{6})"/g)].map((match) => match[1]);
+      expect(fills.length).toBeGreaterThan(0);
+      expect(fills.filter((hex) => !allowed.has(hex))).toEqual([]);
+    });
+  });
+
+  it('escapes and fits long titles', () => {
+    const svg = decodeSvg(generateArtwork(3, 'A & B <Live> "Extended" Version That Keeps Going For A Very Long Time', 'Artist', palette));
+    expect(svg).toContain('&amp;');
+    expect(svg).not.toContain('<Live>');
+  });
+});
+
+describe('preview player outside the browser', () => {
+  it('stays idle without Web Audio support', async () => {
+    const player = createPreviewPlayer();
+    const snapshots: PreviewPlayerSnapshot[] = [];
+    const unsubscribe = player.subscribe((snapshot) => snapshots.push(snapshot));
+    await player.toggle(datasetOf('curator-2026').songs[0]);
+    player.seek(12);
+    player.stop();
+    unsubscribe();
+    player.destroy();
+    expect(snapshots.at(-1)).toMatchObject({ activeSongId: null, isPlaying: false, mode: 'idle', duration: 30 });
+  });
+});
