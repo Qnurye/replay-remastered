@@ -29,7 +29,7 @@
   const isActive = $derived(snapshot.activeSongId === song.id);
   const isPlaying = $derived(isActive && snapshot.isPlaying);
   const progress = $derived(isActive && snapshot.duration > 0 ? Math.min(1, snapshot.currentTime / snapshot.duration) : 0);
-  const halo = $derived(isPlaying ? 1 + Math.min(1, Math.max(0, snapshot.amplitude)) * 5 : 0);
+  const halo = $derived(isPlaying ? Math.min(1, Math.max(0, snapshot.amplitude)) : 0);
 
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
   const releaseYear = $derived(song.releaseYear > 1900 ? song.releaseYear : null);
@@ -99,7 +99,7 @@
     <figure
       class="sleeve"
       class:is-playing={isPlaying}
-      style={`--halo: ${halo}px`}
+      style={`--halo: ${halo.toFixed(3)}`}
       use:heroCover={{
         key: song.artwork.url,
         artworkUrl: song.artwork.url,
@@ -253,11 +253,29 @@
     border: 0;
     background: var(--bg-elevated);
     cursor: pointer;
-    box-shadow:
-      0 0 0 var(--halo) color-mix(in srgb, var(--accent) 28%, transparent),
-      0 0 calc(var(--halo) * 4) color-mix(in srgb, var(--accent) 34%, transparent),
-      0 30px 60px -30px rgba(0, 0, 0, 0.6);
-    transition: box-shadow 90ms linear;
+    isolation: isolate;
+    box-shadow: 0 30px 60px -30px rgba(0, 0, 0, 0.6);
+  }
+
+  .cover::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: color-mix(in srgb, var(--accent) 30%, transparent);
+    box-shadow: 0 0 22px 4px color-mix(in srgb, var(--accent) 36%, transparent);
+    opacity: 0;
+    transform: scale(1);
+    pointer-events: none;
+    will-change: transform, opacity;
+    transition:
+      transform 90ms linear,
+      opacity 220ms ease;
+  }
+
+  .sleeve.is-playing .cover::before {
+    opacity: calc(0.55 + var(--halo, 0) * 0.45);
+    transform: scale(calc(1.008 + var(--halo, 0) * 0.03));
   }
 
   span.cover {
@@ -454,15 +472,13 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .cover {
+    .cover::before {
       transition: none;
-      box-shadow: 0 30px 60px -30px rgba(0, 0, 0, 0.6);
     }
 
-    .sleeve.is-playing .cover {
-      box-shadow:
-        0 0 0 1px var(--accent),
-        0 30px 60px -30px rgba(0, 0, 0, 0.6);
+    .sleeve.is-playing .cover::before {
+      opacity: 1;
+      transform: scale(1.006);
     }
   }
 </style>

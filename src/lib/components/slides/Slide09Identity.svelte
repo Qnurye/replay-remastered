@@ -340,7 +340,14 @@
     inset: 0;
     transform: translateX(8px);
     overflow: hidden;
-    filter: brightness(0.8);
+  }
+
+  .edge::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.2);
+    pointer-events: none;
   }
 
   .edge img {

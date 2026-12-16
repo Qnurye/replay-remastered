@@ -3,6 +3,7 @@
   import { buildSlidePalette, hexToRgb, normalizeHex, rgbToHsl } from '../../color';
   import { observeReducedMotion } from '../../motion/transition';
   import { heroCover } from '../../motion/ribbon-drop';
+  import { liquidGlass } from '../../ui/liquid-glass';
 
   interface Props {
     report: ReplayReport;
@@ -47,6 +48,8 @@
   let displayPos = $state(0);
   let interacted = $state(false);
   let reducedMotion = $state(false);
+  let dragging = $state(false);
+  let restIndex = $state(0);
   let drag: Drag | null = null;
   let railPointer: number | null = null;
   let frame = 0;
@@ -115,11 +118,12 @@
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
 
   $effect(() => {
-    if (!interacted) return;
-    const rank = active?.song.rank ?? null;
+    if (!interacted || dragging) return;
+    const resting = stripes[Math.min(last, Math.max(0, restIndex))];
+    const rank = resting?.song.rank ?? null;
     if (rank === tintedRank) return;
     tintedRank = rank;
-    onTintOverride?.(active ? buildSlidePalette(active.song.artwork) : null);
+    onTintOverride?.(resting ? buildSlidePalette(resting.song.artwork) : null);
   });
 
   $effect(() => () => {
@@ -176,7 +180,10 @@
   }
 
   function settle(value: number) {
-    aim(clamp(Math.round(value)));
+    const index = clamp(Math.round(value));
+    dragging = false;
+    restIndex = index;
+    aim(index);
   }
 
   function browse(index: number) {
@@ -218,6 +225,7 @@
       drag.claimed = true;
       drag.startX = event.clientX;
       interacted = true;
+      dragging = true;
       stage?.setPointerCapture(event.pointerId);
     }
     event.preventDefault();
@@ -271,6 +279,7 @@
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     interacted = true;
+    dragging = true;
     railPointer = event.pointerId;
     rail?.setPointerCapture(event.pointerId);
     railAt(event);
@@ -349,7 +358,13 @@
     <div class="row">
       {#each visible as index (stripes[index].song.id)}
         {@const stripe = stripes[index]}
-        <div class="record" class:is-center={index === center} data-index={index} style={placement(index)}>
+        <div
+          class="record"
+          class:is-center={index === center}
+          class:is-lit={Math.abs(index - displayPos) < 0.35}
+          data-index={index}
+          style={placement(index)}
+        >
           <span class="disc" style={`--label: ${stripe.hex}`}></span>
           {#if index === center}
             <span
@@ -408,7 +423,11 @@
       onpointerup={railUp}
       onpointercancel={railUp}
     >
-      <span class="thumb" style={`left: ${(thumbShare * 100).toFixed(3)}%; --thumb: ${active?.hex ?? 'transparent'}`}></span>
+      <span class="thumb-track" style={`transform: translate3d(${(thumbShare * 100).toFixed(3)}%, 0, 0)`}>
+        <span class="thumb" style={`--thumb: ${active?.hex ?? 'transparent'}`} use:liquidGlass={{ variant: 'pill' }}>
+          <span class="thumb-core"></span>
+        </span>
+      </span>
     </div>
     <p class="rail-scale tabular" aria-hidden="true">
       <span>#1</span>
@@ -467,6 +486,7 @@
     overflow: hidden;
     perspective: 820px;
     perspective-origin: 50% 42%;
+    contain: layout style;
     cursor: grab;
     touch-action: pan-y;
     user-select: none;
@@ -490,8 +510,7 @@
     bottom: 6px;
     height: 24px;
     border-radius: 50%;
-    background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.42), transparent 70%);
-    filter: blur(6px);
+    background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.34) 0%, transparent 72%);
   }
 
   .row {
@@ -520,6 +539,9 @@
     inset: 0;
     overflow: hidden;
     border-radius: 2px;
+  }
+
+  .record.is-lit .sleeve {
     box-shadow:
       inset 0 0 0 1px rgba(255, 255, 255, 0.14),
       0 0 0 1px rgba(0, 0, 0, 0.35),
@@ -564,9 +586,6 @@
     background:
       radial-gradient(circle, var(--label) 0 15%, #111 15.5% 17%, transparent 17.5%),
       repeating-radial-gradient(circle, #161616 0 1.5px, #0b0b0b 1.5px 3px);
-    box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.08),
-      0 10px 22px -10px rgba(0, 0, 0, 0.7);
     transform: translateX(calc(var(--peek) * 30%)) rotate(calc(var(--peek) * 40deg));
   }
 
@@ -656,18 +675,31 @@
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
   }
 
+  .thumb-track {
+    position: absolute;
+    inset: -6px 0;
+    pointer-events: none;
+    will-change: transform;
+  }
+
   .thumb {
     position: absolute;
-    top: -5px;
-    bottom: -5px;
-    width: 10px;
-    margin-left: -5px;
-    border-radius: 3px;
-    background: var(--thumb);
-    box-shadow:
-      0 0 0 2px var(--text-primary),
-      0 0 14px 2px color-mix(in srgb, var(--text-primary) 45%, transparent);
+    top: 0;
+    bottom: 0;
+    left: -9px;
+    display: flex;
+    box-sizing: border-box;
+    width: 18px;
+    padding: 4px 5px;
+    border-radius: 999px;
     pointer-events: none;
+  }
+
+  .thumb-core {
+    flex: 1;
+    border-radius: 999px;
+    background: var(--thumb);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5);
   }
 
   .rail-scale {

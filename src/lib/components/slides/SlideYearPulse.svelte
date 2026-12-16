@@ -2,7 +2,7 @@
   import type { MonthlyHighlight, RankedSong, ReplayReport } from '../../types';
   import { normalizeHex } from '../../color';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
-  import { liquidGlass, type LiquidGlassActionOptions } from '../../ui/liquid-glass';
+  import { liquidGlass } from '../../ui/liquid-glass';
   import { cueFor, trackAt } from './Slide05ReleaseEra.svelte';
 
   interface Props {
@@ -145,17 +145,6 @@
   }
 
   const stop = (event: Event) => event.stopPropagation();
-
-  function nestedGlass(node: HTMLElement, options: LiquidGlassActionOptions) {
-    let mounted: ReturnType<typeof liquidGlass> | null = null;
-    const frame = requestAnimationFrame(() => (mounted = liquidGlass(node, options)));
-    return {
-      destroy() {
-        cancelAnimationFrame(frame);
-        mounted?.destroy();
-      },
-    };
-  }
 </script>
 
 {#snippet arrow()}
@@ -262,7 +251,7 @@
                 aria-label={`在 Apple Music 打开《${song.name}》`}
                 data-interactive
                 onpointerdown={stop}
-                use:nestedGlass={{ variant: 'pill' }}
+                use:liquidGlass={{ variant: 'pill' }}
               >
                 {@render arrow()}
                 <span>Apple Music</span>
@@ -547,6 +536,11 @@
     flex-direction: column;
     gap: 10px;
     min-width: 0;
+  }
+
+  .block ~ .block {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 180px;
   }
 
   .label {
