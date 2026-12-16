@@ -3,7 +3,7 @@
   import type { TransitionConfig } from 'svelte/transition';
   import type { FactsSheetSection, TierBEnrichment } from '../types';
   import { dialogFocus, observeReducedMotion } from '../motion/transition';
-  import { liquidGlass, type LiquidGlassActionOptions } from '../ui/liquid-glass';
+  import { liquidGlass } from '../ui/liquid-glass';
 
   interface Props {
     open: boolean;
@@ -16,7 +16,6 @@
   let { open, sections, tierB, onClose, onOpenTierB }: Props = $props();
 
   let reducedMotion = $state(false);
-  let sheetGlassReady = $state(false);
 
   $effect(() => observeReducedMotion((value) => (reducedMotion = value)));
 
@@ -42,22 +41,11 @@
     ];
   });
 
-  function sheetGlass(node: HTMLElement, options: LiquidGlassActionOptions) {
-    const glass = liquidGlass(node, options);
-    sheetGlassReady = true;
-    return {
-      destroy() {
-        sheetGlassReady = false;
-        glass.destroy();
-      },
-    };
-  }
-
   function slideUp(_node: Element): TransitionConfig {
     return {
       duration: reducedMotion ? 0 : 220,
       easing: expoOut,
-      css: (t, u) => `transform: translate3d(0, calc(${(u * 100).toFixed(2)}% + ${(u * 24).toFixed(2)}px), 0); opacity: ${0.4 + 0.6 * t}`,
+      css: (_t, u) => `transform: translate3d(0, calc(${(u * 100).toFixed(2)}% + ${(u * 24).toFixed(2)}px), 0)`,
     };
   }
 
@@ -78,6 +66,33 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
+{#snippet rowList(rows: { label: string; value: string; detail?: string }[])}
+  <dl class="rows">
+    {#each rows as row, index (`${row.label}-${index}`)}
+      <div class="row">
+        <dt>{row.label}</dt>
+        <dd class="tabular">{row.value}</dd>
+        {#if row.detail}
+          <dd class="row-detail">{row.detail}</dd>
+        {/if}
+      </div>
+    {/each}
+  </dl>
+{/snippet}
+
+{#snippet monthList(months: TierBEnrichment['monthlyTop'])}
+  <h4 class="sub-title">每月第一</h4>
+  <ol class="months">
+    {#each months as month (month.month)}
+      <li>
+        <span class="tabular month">{month.month}</span>
+        <span class="month-track">{month.topTrack}</span>
+        <span class="month-artist">{month.topArtist}</span>
+      </li>
+    {/each}
+  </ol>
+{/snippet}
+
 {#if open}
   <div class="facts-layer">
     <button type="button" class="backdrop" tabindex="-1" aria-label="关闭" onclick={onClose} transition:fade></button>
@@ -87,16 +102,16 @@
       aria-modal="true"
       aria-label="怎么算的"
       tabindex="-1"
-      use:sheetGlass={{ variant: 'sheet', tint: 72, blur: 16 }}
       {@attach dialogFocus}
       transition:slideUp
     >
+      <div class="sheet-glass" aria-hidden="true" use:liquidGlass={{ variant: 'sheet', radius: 30, tint: 72, blur: 16 }}></div>
+      <span class="grabber" aria-hidden="true"></span>
       <header class="sheet-head">
-        <span class="grip" aria-hidden="true"></span>
         <h2 class="sheet-title">怎么算的</h2>
-        <button type="button" class="close" aria-label="关闭" use:liquidGlass={{ variant: 'pill', disabled: !sheetGlassReady }} onclick={onClose}>
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-            <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        <button type="button" class="close" aria-label="关闭" use:liquidGlass={{ variant: 'pill' }} onclick={onClose}>
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+            <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
           </svg>
         </button>
       </header>
@@ -105,31 +120,14 @@
         {#each sections as section (section.title)}
           <section class="block">
             <h3 class="block-title">{section.title}</h3>
-            <dl class="rows">
-              {#each section.rows as row, index (`${row.label}-${index}`)}
-                <div class="row">
-                  <dt>{row.label}</dt>
-                  <dd class="tabular">{row.value}</dd>
-                  {#if row.detail}
-                    <dd class="row-detail">{row.detail}</dd>
-                  {/if}
-                </div>
-              {/each}
-            </dl>
+            <div class="card">
+              {@render rowList(section.rows)}
+              {#if section.title === '本机播放记录' && tierB && tierB.monthlyTop.length > 0}
+                {@render monthList(tierB.monthlyTop)}
+              {/if}
+            </div>
             {#if section.footnote}
               <p class="footnote">{section.footnote}</p>
-            {/if}
-            {#if section.title === '本机播放记录' && tierB && tierB.monthlyTop.length > 0}
-              <h4 class="sub-title">每月第一</h4>
-              <ol class="months">
-                {#each tierB.monthlyTop as month (month.month)}
-                  <li>
-                    <span class="tabular month">{month.month}</span>
-                    <span class="month-track">{month.topTrack}</span>
-                    <span class="month-artist">{month.topArtist}</span>
-                  </li>
-                {/each}
-              </ol>
             {/if}
           </section>
         {/each}
@@ -137,35 +135,18 @@
         {#if tierB && !hasTierBSection}
           <section class="block">
             <h3 class="block-title">本机播放记录</h3>
-            <dl class="rows">
-              {#each tierBRows as row (row.label)}
-                <div class="row">
-                  <dt>{row.label}</dt>
-                  <dd class="tabular">{row.value}</dd>
-                  {#if row.detail}
-                    <dd class="row-detail">{row.detail}</dd>
-                  {/if}
-                </div>
-              {/each}
-            </dl>
-            {#if tierB.monthlyTop.length > 0}
-              <h4 class="sub-title">每月第一</h4>
-              <ol class="months">
-                {#each tierB.monthlyTop as month (month.month)}
-                  <li>
-                    <span class="tabular month">{month.month}</span>
-                    <span class="month-track">{month.topTrack}</span>
-                    <span class="month-artist">{month.topArtist}</span>
-                  </li>
-                {/each}
-              </ol>
-            {/if}
+            <div class="card">
+              {@render rowList(tierBRows)}
+              {#if tierB.monthlyTop.length > 0}
+                {@render monthList(tierB.monthlyTop)}
+              {/if}
+            </div>
             <p class="footnote">来自 {tierB.sourceFileName}，共 {numberFormat.format(tierB.rowCount)} 行，仅在本机解析。</p>
           </section>
         {/if}
 
         {#if onOpenTierB}
-          <button type="button" class="tier-b" use:liquidGlass={{ variant: 'pill', disabled: !sheetGlassReady }} onclick={onOpenTierB}>
+          <button type="button" class="tier-b" use:liquidGlass={{ variant: 'pill' }} onclick={onOpenTierB}>
             <span class="tier-b-label">{tierB ? '管理本机记录' : '导入本机记录'}</span>
           </button>
         {/if}
@@ -189,69 +170,99 @@
     inset: 0;
     border: 0;
     padding: 0;
-    background: rgba(5, 5, 5, 0.4);
+    background: rgba(0, 0, 0, 0.44);
     cursor: default;
   }
 
   .sheet {
     position: relative;
-    width: min(calc(100% - 24px), calc(var(--stage-max-width) - 24px));
-    max-height: min(82dvh, 720px);
-    margin: 0 12px calc(env(safe-area-inset-bottom) + 12px);
+    width: min(calc(100% - 20px), calc(var(--stage-max-width) - 20px));
+    max-height: min(84dvh, 720px);
+    margin: 0 10px calc(env(safe-area-inset-bottom) + 10px);
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    border-radius: 26px;
+    border-radius: 30px;
     color: var(--text-primary);
     font-family: var(--font-ui);
     outline: none;
   }
 
-  .sheet-head {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-shrink: 0;
-    padding: 16px 12px 6px 24px;
+  .sheet {
+    isolation: isolate;
   }
 
-  .grip {
+  .sheet-glass {
     position: absolute;
-    top: 7px;
-    left: 50%;
+    inset: 0;
+    z-index: 0;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
+  .sheet > :not(.sheet-glass) {
+    position: relative;
+    z-index: 1;
+  }
+
+  .grabber {
+    display: block;
+    flex-shrink: 0;
     width: 36px;
-    height: 4px;
-    margin-left: -18px;
-    border-radius: 2px;
-    background: var(--border);
+    height: 4.5px;
+    margin: 6px auto 0;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--text-primary) 26%, transparent);
+  }
+
+  .sheet-head {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 14px 8px 20px;
   }
 
   .sheet-title {
     margin: 0;
-    font-family: var(--font-display);
-    font-style: italic;
-    font-weight: 400;
-    font-size: 22px;
+    font-family: var(--font-ui);
+    font-weight: 600;
+    font-size: 20px;
+    letter-spacing: -0.01em;
   }
 
   .close {
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
     padding: 0;
     border: 0;
     border-radius: 50%;
     background: none;
-    color: var(--text-primary);
+    color: var(--text-secondary);
     cursor: pointer;
-    transition: transform 180ms var(--ease-tactile);
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      color 180ms ease,
+      transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
   }
 
-  .close:active,
+  .close:hover {
+    color: var(--text-primary);
+  }
+
+  .close:active {
+    transform: scale(0.9);
+    transition-duration: 90ms;
+  }
+
   .tier-b:active {
-    transform: scale(0.96);
+    transform: scale(0.97);
+    transition-duration: 90ms;
   }
 
   .close:focus-visible,
@@ -265,24 +276,25 @@
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 4px 24px 24px;
+    padding: 2px 16px calc(env(safe-area-inset-bottom) + 18px);
   }
 
-  .block {
-    padding: 16px 0;
-    border-top: 1px solid var(--border);
-  }
-
-  .block:first-child {
-    border-top: 0;
+  .block + .block {
+    margin-top: 20px;
   }
 
   .block-title {
-    margin: 0 0 10px;
-    font-size: 11px;
+    margin: 6px 16px 7px;
+    font-size: 12px;
     font-weight: 500;
-    letter-spacing: 0.12em;
+    letter-spacing: 0.04em;
     color: var(--text-muted);
+  }
+
+  .card {
+    padding: 2px 16px;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
   }
 
   .rows {
@@ -290,12 +302,25 @@
   }
 
   .row {
+    position: relative;
     display: grid;
     grid-template-columns: 1fr auto;
     column-gap: 16px;
-    padding: 6px 0;
-    font-size: 13px;
-    line-height: 1.5;
+    padding: 11px 0;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+
+  .row + .row::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: -16px;
+    height: 1px;
+    background: color-mix(in srgb, var(--text-primary) 14%, transparent);
+    transform: scaleY(0.5);
+    transform-origin: top;
   }
 
   .row dt {
@@ -310,30 +335,45 @@
 
   .row .row-detail {
     grid-column: 1 / -1;
+    margin-top: 2px;
     text-align: left;
     font-size: 12px;
     color: var(--text-muted);
   }
 
   .footnote {
-    margin: 10px 0 0;
-    font-size: 11px;
-    line-height: 1.6;
+    margin: 7px 16px 0;
+    font-size: 12px;
+    line-height: 1.55;
     color: var(--text-muted);
   }
 
   .sub-title {
-    margin: 14px 0 6px;
-    font-size: 11px;
+    position: relative;
+    margin: 0;
+    padding: 12px 0 6px;
+    font-size: 12px;
     font-weight: 500;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.04em;
     color: var(--text-muted);
+  }
+
+  .sub-title::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: -16px;
+    height: 1px;
+    background: color-mix(in srgb, var(--text-primary) 14%, transparent);
+    transform: scaleY(0.5);
+    transform-origin: top;
   }
 
   .months {
     list-style: none;
     margin: 0;
-    padding: 0;
+    padding: 0 0 8px;
   }
 
   .months li {
@@ -361,20 +401,23 @@
   }
 
   .tier-b {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
     width: 100%;
-    min-height: 48px;
-    margin-top: 8px;
+    min-height: 50px;
+    margin-top: 20px;
     padding: 0 16px;
     border: 0;
     border-radius: 999px;
     background: transparent;
-    font-size: 14px;
-    letter-spacing: 0.04em;
+    font-family: var(--font-ui);
+    font-size: 15px;
+    font-weight: 500;
     color: var(--text-primary);
     cursor: pointer;
-    transition: transform 180ms var(--ease-tactile);
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
   }
 </style>

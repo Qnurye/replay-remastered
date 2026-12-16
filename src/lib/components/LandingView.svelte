@@ -159,8 +159,8 @@
       use:liquidGlass={{ variant: 'pill' }}
       onclick={() => (menuOpen = true)}
     >
-      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-        <path d="M4.5 9h15M4.5 15h15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+        <path d="M5 9h14M5 15h14" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
       </svg>
     </button>
   </header>
@@ -229,6 +229,23 @@
   </div>
 </section>
 
+{#snippet option(dot: string | undefined, title: string, subtitle: string, run: () => void)}
+  <li>
+    <button type="button" class="option" disabled={isLoading} onclick={run}>
+      {#if dot}
+        <span class="pill-dot" style={`background: ${dot}`} aria-hidden="true"></span>
+      {/if}
+      <span class="option-text">
+        <span class="option-title">{title}</span>
+        <span class="option-subtitle">{subtitle}</span>
+      </span>
+      <svg class="chevron" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+        <path d="M9 5.5l6.5 6.5L9 18.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </button>
+  </li>
+{/snippet}
+
 {#if menuOpen}
   <div class="drawer-layer">
     <button type="button" class="backdrop" tabindex="-1" aria-label="关闭菜单" onclick={() => (menuOpen = false)} transition:fade></button>
@@ -238,71 +255,50 @@
       aria-modal="true"
       aria-label="菜单"
       tabindex="-1"
-      use:liquidGlass={{ variant: 'sheet', tint: 68, blur: 14 }}
       {@attach dialogFocus}
       transition:drawerUp
     >
-      <div class="drawer-body">
-        <div class="drawer-head">
-          <h2 class="drawer-title">菜单</h2>
-          <button type="button" class="close" onclick={() => (menuOpen = false)}>关闭</button>
-        </div>
+      <div class="sheet-glass" aria-hidden="true" use:liquidGlass={{ variant: 'sheet', radius: 30, tint: 68, blur: 14 }}></div>
+      <span class="grabber" aria-hidden="true"></span>
+      <div class="drawer-head">
+        <h2 class="drawer-title">菜单</h2>
+        <button type="button" class="sheet-close" aria-label="关闭" use:liquidGlass={{ variant: 'pill' }} onclick={() => (menuOpen = false)}>
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+            <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
 
+      <div class="drawer-body">
         {#if personas.length > 0}
           <h3 class="group-title">示例听众</h3>
-          <ul class="options">
+          <ul class="group">
             {#each personas as persona (persona.id)}
-              <li>
-                <button type="button" class="option" disabled={isLoading} onclick={() => pickFromMenu(persona.id)}>
-                  <span class="pill-dot" style={`background: ${persona.accentHex}`} aria-hidden="true"></span>
-                  <span class="option-text">
-                    <span class="option-title">{persona.title}</span>
-                    <span class="option-subtitle">{persona.subtitle}</span>
-                  </span>
-                </button>
-              </li>
+              {@render option(persona.accentHex, persona.title, persona.subtitle, () => pickFromMenu(persona.id))}
             {/each}
           </ul>
         {/if}
 
         {#if edges.length > 0}
           <h3 class="group-title">边界状态</h3>
-          <ul class="options">
+          <ul class="group">
             {#each edges as edge (edge.id)}
-              <li>
-                <button type="button" class="option" disabled={isLoading} onclick={() => pickFromMenu(edge.id)}>
-                  <span class="pill-dot" style={`background: ${edge.accentHex}`} aria-hidden="true"></span>
-                  <span class="option-text">
-                    <span class="option-title">{edge.title}</span>
-                    <span class="option-subtitle">{edge.subtitle}</span>
-                  </span>
-                </button>
-              </li>
+              {@render option(edge.accentHex, edge.title, edge.subtitle, () => pickFromMenu(edge.id))}
             {/each}
           </ul>
         {/if}
 
         {#if appleConnected && onDisconnectAppleMusic}
           <h3 class="group-title">Apple Music</h3>
-          <ul class="options">
-            <li>
-              <button type="button" class="option" disabled={isLoading} onclick={disconnectApple}>
-                <span class="option-text">
-                  <span class="option-title">退出 Apple Music 登录</span>
-                  <span class="option-subtitle">清除本机记住的登录状态，下次连接时重新授权</span>
-                </span>
-              </button>
-            </li>
+          <ul class="group">
+            {@render option(undefined, '退出 Apple Music 登录', '清除本机记住的登录状态，下次连接时重新授权', disconnectApple)}
           </ul>
         {/if}
 
         <h3 class="group-title">本机记录</h3>
-        <button type="button" class="option option-plain" onclick={openTierB}>
-          <span class="option-text">
-            <span class="option-title">导入 ZIP / CSV</span>
-            <span class="option-subtitle">隐私导出的播放历史，只在本机解析</span>
-          </span>
-        </button>
+        <ul class="group">
+          {@render option(undefined, '导入 ZIP / CSV', '隐私导出的播放历史，只在本机解析', openTierB)}
+        </ul>
       </div>
     </div>
   </div>
@@ -364,23 +360,25 @@
   }
 
   .icon-button {
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 44px;
-    height: 44px;
-    margin-right: -4px;
+    width: 40px;
+    height: 40px;
     padding: 0;
     border: 0;
     border-radius: 50%;
     background: none;
     color: var(--text-primary);
     cursor: pointer;
-    transition: transform 180ms var(--ease-tactile);
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
   }
 
   .icon-button:active {
-    transform: scale(0.96);
+    transform: scale(0.94);
+    transition-duration: 90ms;
   }
 
   .icon-button:focus-visible {
@@ -515,6 +513,7 @@
   }
 
   .pill {
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -523,29 +522,45 @@
     padding: 0 8px;
     border: 0;
     border-radius: 999px;
-    background: transparent;
+    background-color: transparent;
     font-family: var(--font-ui);
-    font-size: 12px;
+    font-size: 13px;
+    font-weight: 500;
     white-space: nowrap;
     color: var(--text-secondary);
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
     transition:
       color 180ms ease,
-      box-shadow 180ms ease,
-      transform 180ms var(--ease-tactile);
+      background-color 180ms ease,
+      transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .pill::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    border-radius: inherit;
+    background: rgba(255, 255, 255, 0.24);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 180ms ease;
   }
 
   .pill[aria-pressed='true'] {
-    --glass-paper: #f1ebe2;
-    color: var(--text-primary);
-    font-weight: 500;
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--text-primary) 46%, transparent),
-      0 0 22px -6px color-mix(in srgb, var(--text-primary) 55%, transparent);
+    background-color: rgba(255, 255, 255, 0.24);
+    color: #ffffff;
+    font-weight: 600;
+  }
+
+  .pill[aria-pressed='true']::after {
+    opacity: 1;
   }
 
   .pill:active {
-    transform: scale(0.97);
+    transform: scale(0.96);
+    transition-duration: 90ms;
   }
 
   .pill:focus-visible {
@@ -574,24 +589,35 @@
 
   .primary,
   .secondary {
-    min-height: 48px;
+    position: relative;
+    min-height: 50px;
+    border: 0;
     border-radius: 999px;
     font-family: var(--font-ui);
-    font-size: 15px;
-    letter-spacing: 0.04em;
+    font-size: 16px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      opacity 180ms ease,
+      transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
   }
 
   .primary {
-    border: 0;
     background: var(--text-primary);
     color: #11100f;
   }
 
   .secondary {
-    border: 0;
     background: transparent;
     color: var(--text-primary);
+  }
+
+  .primary:active:not(:disabled),
+  .secondary:active:not(:disabled) {
+    transform: scale(0.97);
+    transition-duration: 90ms;
   }
 
   .primary:focus-visible,
@@ -668,7 +694,7 @@
     inset: 0;
     padding: 0;
     border: 0;
-    background: rgba(5, 5, 5, 0.34);
+    background: rgba(0, 0, 0, 0.44);
     cursor: default;
   }
 
@@ -683,64 +709,138 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    width: min(calc(100% - 24px), calc(var(--stage-max-width) - 24px));
-    margin: 0 12px calc(env(safe-area-inset-bottom) + 12px);
+    width: min(calc(100% - 20px), calc(var(--stage-max-width) - 20px));
+    max-height: min(80dvh, 720px);
+    margin: 0 10px calc(env(safe-area-inset-bottom) + 10px);
     overflow: hidden;
-    border-radius: 26px;
+    border-radius: 30px;
     color: var(--text-primary);
     font-family: var(--font-ui);
     outline: none;
   }
 
-  .drawer-body {
-    max-height: 78dvh;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: 8px 20px 20px;
+  .drawer {
+    isolation: isolate;
+  }
+
+  .sheet-glass {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
+  .drawer > :not(.sheet-glass) {
+    position: relative;
+    z-index: 1;
+  }
+
+  .grabber {
+    display: block;
+    flex-shrink: 0;
+    width: 36px;
+    height: 4.5px;
+    margin: 6px auto 0;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--text-primary) 26%, transparent);
   }
 
   .drawer-head {
     display: flex;
+    flex-shrink: 0;
     align-items: center;
     justify-content: space-between;
+    gap: 12px;
+    padding: 6px 14px 8px 20px;
   }
 
   .drawer-title {
     margin: 0;
-    font-family: var(--font-display);
-    font-style: italic;
-    font-weight: 400;
-    font-size: 22px;
+    font-family: var(--font-ui);
+    font-weight: 600;
+    font-size: 20px;
+    letter-spacing: -0.01em;
   }
 
-  .close {
-    min-width: 44px;
-    min-height: 44px;
+  .sheet-close {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
     border: 0;
+    border-radius: 50%;
     background: none;
-    font-size: 12px;
     color: var(--text-secondary);
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      color 180ms ease,
+      transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
   }
 
-  .close:hover,
-  .close:focus-visible {
+  .sheet-close:hover {
     color: var(--text-primary);
-    outline: none;
+  }
+
+  .sheet-close:active {
+    transform: scale(0.9);
+    transition-duration: 90ms;
+  }
+
+  .sheet-close:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
+    outline-offset: 2px;
+  }
+
+  .drawer-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 2px 16px 18px;
   }
 
   .group-title {
-    margin: 16px 0 4px;
-    font-size: 11px;
+    margin: 18px 16px 7px;
+    font-size: 12px;
     font-weight: 500;
-    letter-spacing: 0.12em;
+    letter-spacing: 0.04em;
     color: var(--text-muted);
   }
 
-  .options {
+  .group-title:first-child {
+    margin-top: 6px;
+  }
+
+  .group {
     list-style: none;
     margin: 0;
     padding: 0;
+    overflow: hidden;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  }
+
+  .group li {
+    position: relative;
+  }
+
+  .group li + li::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 16px;
+    right: 0;
+    z-index: 1;
+    height: 1px;
+    background: color-mix(in srgb, var(--text-primary) 14%, transparent);
+    transform: scaleY(0.5);
+    transform-origin: top;
+    pointer-events: none;
   }
 
   .option {
@@ -748,19 +848,26 @@
     align-items: center;
     gap: 12px;
     width: 100%;
-    min-height: 52px;
-    padding: 8px 4px;
+    min-height: 56px;
+    padding: 10px 16px;
     border: 0;
-    border-bottom: 1px solid var(--border);
-    background: none;
+    background: transparent;
     text-align: left;
+    font-family: var(--font-ui);
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 120ms ease;
   }
 
   .option:hover,
   .option:focus-visible {
-    background: var(--bg-subtle);
+    background-color: color-mix(in srgb, var(--text-primary) 6%, transparent);
     outline: none;
+  }
+
+  .option:active:not(:disabled) {
+    background-color: color-mix(in srgb, var(--text-primary) 12%, transparent);
+    transition-duration: 0ms;
   }
 
   .option:disabled {
@@ -768,11 +875,8 @@
     cursor: progress;
   }
 
-  .option-plain {
-    border-bottom: 0;
-  }
-
   .option-text {
+    flex: 1;
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -780,14 +884,19 @@
   }
 
   .option-title {
-    font-size: 14px;
+    font-size: 15px;
     color: var(--text-primary);
   }
 
   .option-subtitle {
-    font-size: 11px;
-    line-height: 1.5;
+    font-size: 12px;
+    line-height: 1.45;
     color: var(--text-muted);
+  }
+
+  .chevron {
+    flex-shrink: 0;
+    color: color-mix(in srgb, var(--text-primary) 36%, transparent);
   }
 
   @media (prefers-reduced-motion: reduce) {

@@ -2,7 +2,7 @@
   import { fade, fly } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
   import type { TierBEnrichment } from '../types';
-  import { liquidGlass, type LiquidGlassActionOptions } from '../ui/liquid-glass';
+  import { liquidGlass } from '../ui/liquid-glass';
 
   interface Props {
     open: boolean;
@@ -23,7 +23,6 @@
   let isDragging = $state(false);
   let reducedMotion = $state(false);
   let closeButton = $state<HTMLButtonElement | null>(null);
-  let sheetGlassReady = $state(false);
 
   $effect(() => {
     reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -32,17 +31,6 @@
   $effect(() => {
     if (open) closeButton?.focus();
   });
-
-  function sheetGlass(node: HTMLElement, options: LiquidGlassActionOptions) {
-    const glass = liquidGlass(node, options);
-    sheetGlassReady = true;
-    return {
-      destroy() {
-        sheetGlassReady = false;
-        glass.destroy();
-      },
-    };
-  }
 
   function accept(file: File | undefined) {
     if (!file || isParsing) return;
@@ -83,37 +71,42 @@
     }
   }
 
-  const sheetMotion = $derived({ y: reducedMotion ? 0 : 40, duration: reducedMotion ? 0 : 360, easing: cubicOut });
+  const sheetMotion = $derived({ y: reducedMotion ? 0 : 40, opacity: 1, duration: reducedMotion ? 0 : 360, easing: cubicOut });
   const fadeMotion = $derived({ duration: reducedMotion ? 0 : 240 });
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
 
 {#if open}
-  <div class="overlay" transition:fade={fadeMotion}>
-    <button type="button" class="scrim" aria-label="关闭本机播放记录" tabindex="-1" onclick={onClose}></button>
+  <div class="overlay">
+    <button type="button" class="scrim" aria-label="关闭本机播放记录" tabindex="-1" onclick={onClose} transition:fade={fadeMotion}></button>
 
     <div
       class="sheet"
       role="dialog"
       aria-modal="true"
       aria-labelledby="tier-b-title"
-      use:sheetGlass={{ variant: 'sheet', tint: 74, blur: 16 }}
       transition:fly={sheetMotion}
     >
+      <div class="sheet-glass" aria-hidden="true" use:liquidGlass={{ variant: 'sheet', radius: 30, tint: 74, blur: 16 }}></div>
+      <span class="grabber" aria-hidden="true"></span>
+      <header class="head">
+        <p class="eyebrow">本机播放记录</p>
+        <button
+          type="button"
+          class="close"
+          aria-label="关闭"
+          bind:this={closeButton}
+          use:liquidGlass={{ variant: 'pill' }}
+          onclick={onClose}
+        >
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+            <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+          </svg>
+        </button>
+      </header>
+
       <div class="sheet-scroll">
-        <header class="head">
-          <p class="eyebrow">本机播放记录</p>
-          <button
-            type="button"
-            class="close"
-            bind:this={closeButton}
-            use:liquidGlass={{ variant: 'pill', disabled: !sheetGlassReady }}
-            onclick={onClose}
-          >
-            <span class="close-label">关闭</span>
-          </button>
-        </header>
 
         <h2 class="title" id="tier-b-title">导入隐私导出，补上播放时长</h2>
         <p class="lede">
@@ -189,8 +182,7 @@
     inset: 0;
     padding: 0;
     border: 0;
-    background: rgba(8, 7, 6, 0.62);
-    backdrop-filter: blur(6px);
+    background: rgba(6, 5, 5, 0.48);
     cursor: default;
   }
 
@@ -198,30 +190,20 @@
     --bg: #161412;
     --text-primary: #f1ebe2;
     --text-secondary: #c4baad;
-    --text-muted: #857c72;
+    --text-muted: #8f867b;
     --border: rgba(241, 235, 226, 0.14);
     --accent: #d9a066;
 
     position: relative;
     display: flex;
     flex-direction: column;
-    width: min(calc(100% - 24px), calc(var(--stage-max-width) - 24px));
-    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 36px);
-    margin: 0 12px calc(env(safe-area-inset-bottom) + 12px);
+    width: min(calc(100% - 20px), calc(var(--stage-max-width) - 20px));
+    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 32px);
+    margin: 0 10px calc(env(safe-area-inset-bottom) + 10px);
     overflow: hidden;
-    border-radius: 26px;
+    border-radius: 30px;
     color: var(--text-primary);
-  }
-
-  .sheet-scroll {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: 18px 24px 20px;
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
+    font-family: var(--font-ui);
   }
 
   @media (min-width: 560px) {
@@ -230,39 +212,76 @@
     }
   }
 
+  .sheet {
+    isolation: isolate;
+  }
+
+  .sheet-glass {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
+  .sheet > :not(.sheet-glass) {
+    position: relative;
+    z-index: 1;
+  }
+
+  .grabber {
+    display: block;
+    flex-shrink: 0;
+    width: 36px;
+    height: 4.5px;
+    margin: 6px auto 0;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--text-primary) 26%, transparent);
+  }
+
   .head {
     display: flex;
+    flex-shrink: 0;
     justify-content: space-between;
     align-items: center;
+    gap: 12px;
+    padding: 6px 14px 4px 20px;
   }
 
   .eyebrow {
     margin: 0;
-    font-family: var(--font-ui);
-    font-size: 10px;
-    letter-spacing: 0.16em;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
     color: var(--accent);
   }
 
   .close {
     display: inline-flex;
+    flex-shrink: 0;
     align-items: center;
     justify-content: center;
-    min-width: 64px;
-    min-height: 36px;
-    padding: 0 14px;
+    width: 32px;
+    height: 32px;
+    padding: 0;
     border: 0;
-    border-radius: 999px;
+    border-radius: 50%;
     background: none;
-    font-family: var(--font-ui);
-    font-size: 12px;
-    color: var(--text-primary);
+    color: var(--text-secondary);
     cursor: pointer;
-    transition: transform 180ms var(--ease-tactile);
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      color 180ms ease,
+      transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .close:hover {
+    color: var(--text-primary);
   }
 
   .close:active {
-    transform: scale(0.96);
+    transform: scale(0.9);
+    transition-duration: 90ms;
   }
 
   .close:focus-visible {
@@ -270,18 +289,29 @@
     outline-offset: 2px;
   }
 
+  .sheet-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 4px 16px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
   .title {
-    margin: 0;
+    margin: 0 4px;
     font-family: var(--font-display);
     font-weight: 400;
-    font-size: 28px;
-    line-height: 1.15;
+    font-size: 26px;
+    line-height: 1.18;
   }
 
   .lede {
-    margin: 0;
+    margin: 0 4px;
     font-size: 14px;
-    line-height: 1.7;
+    line-height: 1.65;
     color: var(--text-secondary);
   }
 
@@ -294,22 +324,36 @@
   .steps {
     list-style: none;
     margin: 0;
-    padding: 0;
-    border-top: 1px solid var(--border);
+    padding: 0 16px;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
   }
 
   .steps li {
+    position: relative;
     display: grid;
     grid-template-columns: 28px 1fr;
-    padding: 8px 0;
-    border-bottom: 1px solid var(--border);
+    padding: 11px 0;
     font-size: 13px;
+    line-height: 1.5;
     color: var(--text-secondary);
   }
 
+  .steps li + li::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: -16px;
+    height: 1px;
+    background: color-mix(in srgb, var(--text-primary) 14%, transparent);
+    transform: scaleY(0.5);
+    transform-origin: top;
+  }
+
   .steps .tabular {
-    font-size: 10px;
-    line-height: 1.9;
+    font-size: 11px;
+    line-height: 1.75;
     color: var(--text-muted);
   }
 
@@ -319,8 +363,9 @@
     flex-direction: column;
     align-items: center;
     gap: 6px;
-    padding: 26px 16px;
-    border: 1px dashed var(--text-muted);
+    padding: 24px 16px;
+    border: 1px dashed color-mix(in srgb, var(--text-primary) 32%, transparent);
+    border-radius: 16px;
     text-align: center;
     cursor: pointer;
     transition:
@@ -339,7 +384,7 @@
   .drop.is-dragging,
   .drop:has(input:focus-visible) {
     border-color: var(--accent);
-    background: rgba(217, 160, 102, 0.06);
+    background-color: rgba(217, 160, 102, 0.08);
   }
 
   .drop.is-busy {
@@ -353,26 +398,37 @@
 
   .drop-hint {
     font-family: var(--font-mono);
-    font-size: 10px;
+    font-size: 11px;
     color: var(--text-muted);
   }
 
   .sample {
-    padding: 12px 16px;
-    border: 1px solid var(--text-primary);
-    border-radius: 2px;
+    min-height: 50px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 999px;
     background: var(--text-primary);
     color: var(--bg);
     font-family: var(--font-ui);
-    font-size: 13px;
-    letter-spacing: 0.04em;
+    font-size: 15px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      background-color 180ms ease,
+      transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
   }
 
   .sample:hover:not(:disabled),
   .sample:focus-visible {
-    background: #ffffff;
+    background-color: #ffffff;
     outline: none;
+  }
+
+  .sample:active:not(:disabled) {
+    transform: scale(0.97);
+    transition-duration: 90ms;
   }
 
   .sample:disabled {
@@ -382,17 +438,18 @@
 
   .error {
     margin: 0;
-    padding: 8px 0;
-    border-top: 1px solid #b5574b;
-    border-bottom: 1px solid #b5574b;
+    padding: 10px 14px;
+    border-radius: 14px;
+    background: rgba(181, 87, 75, 0.16);
     font-size: 12px;
     line-height: 1.6;
-    color: #e3a59b;
+    color: #e8aea4;
   }
 
   .existing {
-    padding-top: 10px;
-    border-top: 1px solid var(--border);
+    padding: 12px 16px 14px;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
   }
 
   .existing-head {
@@ -413,19 +470,19 @@
   }
 
   .clear {
-    padding: 0;
+    min-height: 32px;
+    padding: 0 4px;
     border: 0;
-    border-bottom: 1px solid var(--border);
     background: none;
     font-family: var(--font-ui);
-    font-size: 11px;
-    color: var(--text-muted);
+    font-size: 13px;
+    color: #ff8a7a;
     cursor: pointer;
   }
 
   .clear:hover,
   .clear:focus-visible {
-    color: var(--text-primary);
+    color: #ffb1a5;
     outline: none;
   }
 
@@ -433,13 +490,13 @@
     display: grid;
     grid-template-columns: repeat(4, 1fr);
     gap: 8px;
-    margin: 10px 0 0;
+    margin: 8px 0 0;
   }
 
   .stats dt {
     font-family: var(--font-ui);
-    font-size: 9px;
-    letter-spacing: 0.08em;
+    font-size: 10px;
+    letter-spacing: 0.04em;
     color: var(--text-muted);
   }
 
@@ -450,9 +507,8 @@
 
   .privacy {
     margin: 0;
-    font-family: var(--font-ui);
-    font-size: 10px;
-    letter-spacing: 0.04em;
+    font-size: 11px;
+    letter-spacing: 0.02em;
     text-align: center;
     color: var(--text-muted);
   }

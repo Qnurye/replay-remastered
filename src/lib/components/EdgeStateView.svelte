@@ -144,24 +144,33 @@
 
   .primary,
   .secondary {
-    min-height: 48px;
+    position: relative;
+    min-height: 50px;
+    border: 0;
     border-radius: 999px;
     font-family: var(--font-ui);
-    font-size: 15px;
-    letter-spacing: 0.04em;
+    font-size: 16px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
   }
 
   .primary {
-    border: 0;
     background: var(--text-primary);
     color: #11100f;
   }
 
   .secondary {
-    border: 0;
     background: transparent;
     color: var(--text-primary);
+  }
+
+  .primary:active,
+  .secondary:active {
+    transform: scale(0.97);
+    transition-duration: 90ms;
   }
 
   .primary:focus-visible,
