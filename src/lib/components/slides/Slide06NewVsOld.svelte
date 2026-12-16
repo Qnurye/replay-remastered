@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { RankedSong, ReplayReport } from '../../types';
   import { normalizeHex } from '../../color';
-  import { dropFromRibbon } from '../../motion/ribbon-drop';
-  import { cueFor, trackAt } from './Slide05ReleaseEra.svelte';
+  import { heroCover } from '../../motion/ribbon-drop';
+  import { trackAt } from './Slide05ReleaseEra.svelte';
 
   interface Props {
     report: ReplayReport;
@@ -10,21 +10,26 @@
 
   interface Pane {
     song: RankedSong;
-    role: string | null;
-    meta: string;
+    tag: string;
   }
 
   interface Comparison {
     mode: 'boundary' | 'recency';
-    kicker: string;
     left: Pane;
     right: Pane;
   }
 
+  interface Header {
+    kicker: string;
+    hero: string;
+    unit: string;
+    sub: string | null;
+  }
+
   let { report }: Props = $props();
 
-  const LEFT_FOCUS = 84;
-  const RIGHT_FOCUS = 16;
+  const LEFT_FOCUS = 88;
+  const RIGHT_FOCUS = 12;
   const TAP_SLOP = 4;
 
   let windowEl = $state<HTMLElement>();
@@ -68,49 +73,45 @@
       const [before, after] = boundary;
       return {
         mode: 'boundary',
-        kicker: `${report.year} 年新歌与往年旧歌`,
-        left: { song: before, role: null, meta: `单曲 #${before.rank} · ${before.releaseYear} 年` },
-        right: { song: after, role: null, meta: `单曲 #${after.rank} · ${after.releaseYear} 年` },
+        left: { song: before, tag: `单曲 #${before.rank}` },
+        right: { song: after, tag: `单曲 #${after.rank}` },
       };
     }
     if (currentCount === 0 && newest && oldest && newest.id !== oldest.id) {
       return {
         mode: 'recency',
-        kicker: '歌单里最新与最老的一首',
-        left: { song: newest, role: '最新', meta: `单曲 #${newest.rank} · ${newest.releaseYear} 年` },
-        right: { song: oldest, role: '最老', meta: `单曲 #${oldest.rank} · ${oldest.releaseYear} 年` },
+        left: { song: newest, tag: '最新' },
+        right: { song: oldest, tag: '最老' },
       };
     }
     return null;
   });
 
-  const cue = $derived(cueFor(report, 'new-vs-old'));
-
-  const copy = $derived.by(() => {
-    if (comparison?.mode === 'recency') {
-      const { song: latest } = comparison.left;
-      const { song: earliest } = comparison.right;
-      const line =
-        cue && !cue.line.includes('没来')
-          ? cue.line
-          : `你今年听的最新一首歌发行于 ${latest.releaseYear} 年，离最老那首隔了 ${latest.releaseYear - earliest.releaseYear} 年。`;
+  const header = $derived.by<Header>(() => {
+    if (comparison?.mode === 'recency' && newest && oldest) {
       return {
-        line,
-        proof: `最新：#${latest.rank}《${latest.name}》 · 最老：#${earliest.rank}《${earliest.name}》`,
+        kicker: '歌单年代跨度',
+        hero: String(Math.max(0, newest.releaseYear - oldest.releaseYear)),
+        unit: '年',
+        sub: `${oldest.releaseYear} — ${newest.releaseYear}`,
       };
     }
-    if (cue) return { line: cue.line, proof: cue.proof };
-    if (!boundary) {
-      const allCurrent = dated.length > 0 && dated.every(isCurrent);
-      return { line: `${dated.length} 首，全是${allCurrent ? '今年' : '往年'}的歌。`, proof: null };
+    if (comparison?.mode === 'boundary') {
+      const pct = dated.length ? Math.round((currentCount / dated.length) * 100) : 0;
+      return {
+        kicker: `${report.year} 年新歌占比`,
+        hero: String(pct),
+        unit: '%',
+        sub: `${currentCount} 首新歌 · 第 ${comparison.right.song.rank} 名起交界`,
+      };
     }
-    const [before, after] = boundary;
-    const gap = Math.abs(after.releaseYear - before.releaseYear);
-    const line =
-      after.rank > 10
-        ? `翻到第 ${after.rank} 名，才见到${isCurrent(after) ? '今年' : '往年'}的歌。`
-        : `只差一名，差了 ${gap} 年。`;
-    return { line, proof: `${before.releaseYear} ${before.name} · ${after.releaseYear} ${after.name}` };
+    const allCurrent = dated.length > 0 && dated.every(isCurrent);
+    return {
+      kicker: '歌单年代',
+      hero: String(dated.length),
+      unit: '首',
+      sub: dated.length ? `全是${allCurrent ? '今年' : '往年'}的歌` : null,
+    };
   });
 
   const markedRanks = $derived(
@@ -119,9 +120,13 @@
       : new Set(boundary ? [boundary[1].rank] : []),
   );
 
+  const glowA = $derived(normalizeHex((comparison?.left.song ?? tracks[0])?.artwork.bgColor ?? '#3a3631'));
+  const glowB = $derived(normalizeHex((comparison?.right.song ?? tracks[0])?.artwork.bgColor ?? '#3a3631'));
+  const leftActive = $derived(seam >= 50);
+
   let pressX: number | null = null;
 
-  const paneLabel = (pane: Pane) => `${pane.role ? `${pane.role} · ` : ''}${pane.meta}《${pane.song.name}》`;
+  const paneLabel = (pane: Pane) => `${pane.tag} · ${pane.song.releaseYear} 年《${pane.song.name}》`;
 
   function percentAt(event: PointerEvent) {
     if (!windowEl) return seam;
@@ -165,62 +170,124 @@
     event.stopPropagation();
     seam = Math.min(96, Math.max(4, seam + step));
   }
+
+  const stop = (event: Event) => event.stopPropagation();
 </script>
 
-<article class="slide">
+{#snippet panes(left: RankedSong, right: RankedSong)}
+  <img class="side" src={left.artwork.url} alt="" decoding="async" draggable="false" />
+  <span class="reveal">
+    <img class="side" src={right.artwork.url} alt="" decoding="async" draggable="false" />
+  </span>
+{/snippet}
+
+<article class="slide" style={`--glow-a: ${glowA}; --glow-b: ${glowB}`}>
+  <span class="halo" aria-hidden="true"></span>
+
+  <header class="head">
+    <p class="kicker">{header.kicker}</p>
+    <p class="hero tabular">
+      <span class="hero-number">{header.hero}</span>
+      <span class="hero-unit">{header.unit}</span>
+    </p>
+    {#if header.sub}
+      <p class="sub tabular">{header.sub}</p>
+    {/if}
+  </header>
+
   {#if comparison}
     {@const { left, right } = comparison}
-    <p class="kicker">{comparison.kicker}</p>
-    <div
-      bind:this={windowEl}
-      class="window"
-      class:is-dragging={dragging}
-      role="slider"
-      tabindex="0"
-      aria-label={`${comparison.kicker}，左右拖动分界线对比两张封面`}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(seam)}
-      aria-valuetext={seam >= 50 ? paneLabel(left) : paneLabel(right)}
-      data-interactive
-      onpointerdown={down}
-      onpointermove={move}
-      onpointerup={up}
-      onpointercancel={cancel}
-      onkeydown={key}
-      style={`--seam: ${seam}%`}
-      use:dropFromRibbon={{ rank: left.song.rank, total: ribbonTotal, hex: left.song.artwork.bgColor }}
-    >
-      <img class="side" src={left.song.artwork.url} alt="" decoding="async" draggable="false" />
-      <img class="side side-after" src={right.song.artwork.url} alt="" decoding="async" draggable="false" />
-      <span class="seam" aria-hidden="true"></span>
-      <span class="tag tag-before" class:is-dim={seam < 30}>
-        {#if left.role}
-          <span class="tag-role">{left.role}</span>
-        {/if}
-        <span class="tag-meta tabular">{left.meta}</span>
-        <span class="tag-name">《{left.song.name}》</span>
-      </span>
-      <span class="tag tag-after" class:is-dim={seam > 70}>
-        {#if right.role}
-          <span class="tag-role">{right.role}</span>
-        {/if}
-        <span class="tag-meta tabular">{right.meta}</span>
-        <span class="tag-name">《{right.song.name}》</span>
-      </span>
+    <div class="frame">
+      <div
+        bind:this={windowEl}
+        class="window"
+        class:is-dragging={dragging}
+        role="slider"
+        tabindex="0"
+        aria-label={`${header.kicker}，左右拖动分界线对比两张封面`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(seam)}
+        aria-valuetext={leftActive ? paneLabel(left) : paneLabel(right)}
+        data-interactive
+        onpointerdown={down}
+        onpointermove={move}
+        onpointerup={up}
+        onpointercancel={cancel}
+        onkeydown={key}
+        style={`--seam: ${seam.toFixed(2)}%`}
+        use:heroCover={{
+          key: left.song.artwork.url,
+          artworkUrl: left.song.artwork.url,
+          rank: left.song.rank,
+          total: ribbonTotal || tracks.length,
+          hex: left.song.artwork.bgColor,
+        }}
+      >
+        {@render panes(left.song, right.song)}
+        <span class="sheen" aria-hidden="true"></span>
+        <span class="seam-rail" aria-hidden="true">
+          <span class="seam">
+            <span class="handle">
+              <svg viewBox="0 0 24 24" width="18" height="18">
+                <path d="M9.5 7.5L5 12l4.5 4.5M14.5 7.5L19 12l-4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </span>
+          </span>
+        </span>
+      </div>
+      <div class="mirror" class:is-dragging={dragging} style={`--seam: ${seam.toFixed(2)}%`} aria-hidden="true">
+        <div class="mirror-inner">
+          {@render panes(left.song, right.song)}
+        </div>
+      </div>
+    </div>
+
+    <div class="cards" role="group" aria-label="切换对比的两首歌" data-interactive onpointerdown={stop}>
+      <button
+        type="button"
+        class="card"
+        class:is-active={leftActive}
+        aria-pressed={leftActive}
+        aria-label={paneLabel(left)}
+        data-interactive
+        onclick={() => (seam = LEFT_FOCUS)}
+      >
+        <span class="card-tag tabular">{left.tag}</span>
+        <span class="card-year tabular">{left.song.releaseYear}</span>
+        <span class="card-title">{left.song.name}</span>
+      </button>
+      <button
+        type="button"
+        class="card"
+        class:is-active={!leftActive}
+        aria-pressed={!leftActive}
+        aria-label={paneLabel(right)}
+        data-interactive
+        onclick={() => (seam = RIGHT_FOCUS)}
+      >
+        <span class="card-tag tabular">{right.tag}</span>
+        <span class="card-year tabular">{right.song.releaseYear}</span>
+        <span class="card-title">{right.song.name}</span>
+      </button>
     </div>
   {:else if tracks[0]}
-    <div class="window is-static">
-      <img class="side" src={tracks[0].artwork.url} alt={`${tracks[0].name} 封面`} decoding="async" />
+    <div class="frame">
+      <div
+        class="window is-static"
+        use:heroCover={{
+          key: tracks[0].artwork.url,
+          artworkUrl: tracks[0].artwork.url,
+          rank: tracks[0].rank,
+          total: ribbonTotal || tracks.length,
+          hex: tracks[0].artwork.bgColor,
+        }}
+      >
+        <img class="side" src={tracks[0].artwork.url} alt={`${tracks[0].name} 封面`} decoding="async" />
+        <span class="sheen" aria-hidden="true"></span>
+      </div>
     </div>
   {/if}
-
-  <section class="copy">
-    <h1 class="line">{copy.line}</h1>
-    {#if copy.proof}
-      <p class="proof tabular">{copy.proof}</p>
-    {/if}
-  </section>
 
   <div class="ledger" aria-hidden="true">
     {#each tracks as song (song.id)}
@@ -236,33 +303,107 @@
 
 <style>
   .slide {
+    --ink: #f4efe6;
+    --ink-soft: rgba(244, 239, 230, 0.68);
+    --ink-faint: rgba(244, 239, 230, 0.4);
+    --glass-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    position: relative;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 18px;
+    gap: 16px;
+    padding: 20px 16px 18px;
+    border-radius: 22px;
+    overflow: hidden;
+    background: #100f0e;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      0 0 0 1px rgba(244, 239, 230, 0.06);
+    color: var(--ink);
+  }
+
+  .halo {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(70% 46% at 22% 46%, color-mix(in srgb, var(--glow-a) 52%, transparent), transparent 72%),
+      radial-gradient(70% 46% at 78% 54%, color-mix(in srgb, var(--glow-b) 52%, transparent), transparent 72%),
+      linear-gradient(to bottom, rgba(16, 15, 14, 0) 60%, #100f0e 100%);
+    opacity: 0.85;
+  }
+
+  .head {
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    text-align: center;
   }
 
   .kicker {
-    align-self: stretch;
-    margin: 0 0 -6px;
+    margin: 0;
     font-family: var(--font-ui);
     font-size: 12px;
-    letter-spacing: 0.14em;
-    color: var(--text-secondary);
+    letter-spacing: 0.16em;
+    color: var(--ink-soft);
+  }
+
+  .hero {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    margin: 0;
+    line-height: 1;
+  }
+
+  .hero-number {
+    font-family: var(--font-display);
+    font-size: clamp(76px, 24vw, 104px);
+    letter-spacing: -0.04em;
+    color: var(--ink);
+  }
+
+  .hero-unit {
+    font-family: var(--font-display);
+    font-size: 28px;
+    color: var(--ink-soft);
+  }
+
+  .sub {
+    margin: 2px 0 0;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    color: var(--ink-faint);
+  }
+
+  .frame {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: min(300px, 100%);
   }
 
   .window {
     position: relative;
-    width: min(340px, 100%);
+    width: 100%;
     aspect-ratio: 1;
     overflow: hidden;
+    border-radius: 6px;
     cursor: ew-resize;
     touch-action: pan-y;
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
-    background: var(--bg-elevated);
-    box-shadow: 0 30px 60px -30px rgba(0, 0, 0, 0.6);
+    -webkit-tap-highlight-color: transparent;
+    background: #100f0e;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.2),
+      0 32px 72px -24px rgba(0, 0, 0, 0.85);
   }
 
   .window.is-static {
@@ -270,13 +411,14 @@
   }
 
   .window:focus-visible {
-    outline: 1px solid var(--accent);
+    outline: 1px solid var(--ink-soft);
     outline-offset: 4px;
   }
 
   .side {
     position: absolute;
     inset: 0;
+    display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
@@ -284,113 +426,175 @@
     -webkit-user-drag: none;
   }
 
-  .side-after {
-    clip-path: inset(0 0 0 var(--seam));
-    transition: clip-path 360ms var(--ease-tactile);
+  .reveal {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    transform: translate3d(var(--seam), 0, 0);
+    transition: transform 520ms var(--glass-ease);
+    will-change: transform;
+  }
+
+  .reveal .side {
+    transform: translate3d(calc(-1 * var(--seam)), 0, 0);
+    transition: transform 520ms var(--glass-ease);
+    will-change: transform;
+  }
+
+  .sheen {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background:
+      linear-gradient(128deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.06) 26%, rgba(255, 255, 255, 0) 44%),
+      linear-gradient(to top, rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0) 30%);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+
+  .seam-rail {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    transform: translate3d(var(--seam), 0, 0);
+    transition: transform 520ms var(--glass-ease);
+    will-change: transform;
   }
 
   .seam {
     position: absolute;
     top: 0;
     bottom: 0;
-    left: var(--seam);
-    width: 1px;
-    background: rgba(255, 255, 255, 0.9);
-    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.18);
-    transition: left 360ms var(--ease-tactile);
+    left: -1px;
+    width: 2px;
+    background: rgba(255, 255, 255, 0.94);
+    box-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.55),
+      0 0 12px rgba(255, 255, 255, 0.35);
   }
 
-  .seam::after {
-    content: '';
+  .handle {
     position: absolute;
     top: 50%;
-    left: -7px;
-    width: 15px;
-    height: 36px;
-    margin-top: -18px;
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.94);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    left: 50%;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 46px;
+    border-radius: 16px;
+    border: 1px solid rgba(255, 255, 255, 0.78);
+    background: linear-gradient(180deg, rgba(48, 45, 42, 0.78), rgba(16, 15, 14, 0.82));
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    box-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.55),
+      inset 0 1px 0 rgba(255, 255, 255, 0.28),
+      0 8px 20px rgba(0, 0, 0, 0.45);
+    color: #fff;
+    transform: translate3d(-50%, -50%, 0);
     transition: transform 160ms var(--ease-tactile);
   }
 
-  .window.is-dragging .seam::after {
-    transform: scale(1.12);
+  .window.is-dragging .handle {
+    transform: translate3d(-50%, -50%, 0) scale(1.1);
   }
 
-  .window.is-dragging .side-after,
-  .window.is-dragging .seam {
+  .window.is-dragging .reveal,
+  .window.is-dragging .reveal .side,
+  .window.is-dragging .seam-rail,
+  .mirror.is-dragging .reveal,
+  .mirror.is-dragging .reveal .side {
     transition: none;
   }
 
-  .tag {
+  .mirror {
+    position: relative;
+    width: 100%;
+    height: 54px;
+    margin-top: 6px;
+    overflow: hidden;
+    pointer-events: none;
+    opacity: 0.4;
+    -webkit-mask-image: linear-gradient(to bottom, #000, transparent);
+    mask-image: linear-gradient(to bottom, #000, transparent);
+  }
+
+  .mirror-inner {
     position: absolute;
     top: 0;
+    left: 0;
+    width: 100%;
+    aspect-ratio: 1;
+    overflow: hidden;
+    transform: scaleY(-1);
+    border-radius: 6px;
+  }
+
+  .cards {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+    width: min(300px, 100%);
+    margin-top: -36px;
+  }
+
+  .card {
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
     gap: 2px;
-    max-width: 50%;
-    padding: 12px 12px 28px;
-    color: #fff;
-    transition: opacity 200ms ease;
-  }
-
-  .tag-before {
-    left: 0;
-    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.68), transparent);
-  }
-
-  .tag-after {
-    right: 0;
-    align-items: flex-end;
-    text-align: right;
-    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.68), transparent);
-  }
-
-  .tag.is-dim {
-    opacity: 0;
-  }
-
-  .tag-role {
+    min-width: 0;
+    padding: 10px 12px 11px;
+    border: 1px solid rgba(244, 239, 230, 0.12);
+    border-radius: 12px;
+    background: linear-gradient(180deg, rgba(244, 239, 230, 0.07), rgba(244, 239, 230, 0.02));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    color: var(--ink);
     font-family: var(--font-ui);
-    font-size: 12px;
-    font-weight: 600;
-    letter-spacing: 0.12em;
+    text-align: left;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      border-color 240ms ease,
+      background-color 240ms ease,
+      transform 240ms var(--ease-tactile);
   }
 
-  .tag-meta {
+  .card:active {
+    transform: scale(0.98);
+  }
+
+  .card.is-active {
+    border-color: rgba(244, 239, 230, 0.86);
+    background: linear-gradient(180deg, rgba(244, 239, 230, 0.14), rgba(244, 239, 230, 0.04));
+  }
+
+  .card:focus-visible {
+    outline: 1px solid var(--ink);
+    outline-offset: 2px;
+  }
+
+  .card-tag {
     font-size: 11px;
-    white-space: nowrap;
-    color: rgba(255, 255, 255, 0.82);
+    letter-spacing: 0.1em;
+    color: var(--ink-soft);
   }
 
-  .tag-name {
+  .card-year {
+    font-family: var(--font-display);
+    font-size: 30px;
+    line-height: 1.05;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+  }
+
+  .card-title {
     max-width: 100%;
-    font-size: 14px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--ink-soft);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  .copy {
-    align-self: stretch;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .line {
-    margin: 0;
-    font-family: var(--font-display);
-    font-weight: 400;
-    font-size: 28px;
-    line-height: 1.2;
-  }
-
-  .proof {
-    margin: 0;
-    font-size: 12px;
-    color: var(--text-secondary);
   }
 
   .ledger {
@@ -412,14 +616,15 @@
   }
 
   .notch.is-boundary {
-    box-shadow: -2px 0 0 var(--text-primary);
+    box-shadow: -2px 0 0 var(--ink);
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .side-after,
-    .seam,
-    .seam::after,
-    .tag {
+    .reveal,
+    .reveal .side,
+    .seam-rail,
+    .handle,
+    .card {
       transition: none;
     }
   }

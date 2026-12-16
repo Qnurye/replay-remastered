@@ -58,10 +58,11 @@
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { normalizeHex } from '../../color';
   import { observeReducedMotion } from '../../motion/transition';
-  import { dropFromRibbon, triggerRibbonDrop } from '../../motion/ribbon-drop';
+  import { heroCover, triggerRibbonDrop } from '../../motion/ribbon-drop';
 
   type Face = 'a' | 'b';
   type Side = -1 | 1;
+  type Phase = 'split' | 'settle';
 
   interface Props {
     report: ReplayReport;
@@ -74,18 +75,7 @@
     face: Face;
     startX: number;
     startY: number;
-    bounds: DOMRect;
     samples: Array<{ t: number; x: number }>;
-    pulled: boolean;
-  }
-
-  interface Pose {
-    x?: string;
-    y?: number;
-    rz?: number;
-    rx?: number;
-    ry?: number;
-    scale?: number;
   }
 
   let { report, player, onOpenFacts }: Props = $props();
@@ -94,42 +84,31 @@
   const ROLL_MS = 1100;
   const PAUSE_MS = 260;
   const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
-  const PEEK_PX = 36;
-  const BACK_SCALE = 0.94;
+  const SPLIT_MS = 210;
+  const SETTLE_MS = 270;
+  const SPLIT_SHIFT = 50;
   const SWAP_DISTANCE = 52;
-  const TAP_SLOP = 8;
-  const PULL_DISTANCE = 20;
+  const DRAG_SLOP = 6;
   const FLICK_DISTANCE = 18;
   const FLICK_VELOCITY = 0.5;
   const VELOCITY_WINDOW_MS = 90;
-  const DRAG_TILT = 18;
-  const HOVER_TILT = 9;
-  const ARC_MS = 580;
-  const ARC_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
-  const LEGACY_LINE = /谱子另算|按发行年算/;
-  const VAGUE_SENTENCE = /B 面|藏在/;
-  const LEGACY_PROOF = /B 面|藏在|谱子|按发行年算|^\s*\d+\s*岁\s*$/;
+  const MAX_DRAG_TURN = 6;
+  const REST_FRONT = 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)';
+  const REST_BACK = 'translate3d(-32px, 6px, 0) scale(0.9) rotate(-2.5deg)';
 
   let reducedMotion = $state(false);
   let shownAge = $state(START_AGE);
   let settled = $state(false);
   let introDone = $state(false);
-  let activeFace = $state<Face>('a');
-  let backSide = $state<Side>(1);
-  let arcing = $state<Face | null>(null);
-  let lifted = $state(false);
-  let hovering = $state(false);
+  let frontFace = $state<Face>('a');
+  let swapping = $state<null | 'to-a' | 'to-b'>(null);
+  let phase = $state<Phase | null>(null);
+  let swapDirection = $state<Side>(-1);
   let dragX = $state(0);
-  let tiltX = $state(0);
-  let tiltY = $state(0);
-  let glossX = $state(50);
-  let glossY = $state(30);
+  let dragging = $state(false);
   let peekYear = $state<number | null>(null);
   let rail = $state<HTMLElement>();
   let stage = $state<HTMLElement>();
-  let sleeve = $state<HTMLElement>();
-  let faceA = $state<HTMLElement>();
-  let faceB = $state<HTMLElement>();
   let bodyB = $state<HTMLElement>();
   let snapshot = $state<PreviewPlayerSnapshot>({
     activeSongId: null,
@@ -141,46 +120,27 @@
   });
 
   let press: Press | null = null;
+  let timers: ReturnType<typeof setTimeout>[] = [];
 
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
   $effect(() => player?.subscribe((next) => (snapshot = next)));
+  $effect(() => () => timers.forEach(clearTimeout));
 
   const sides = $derived(resolveSides(report));
   const sideA = $derived(sides.a);
   const sideB = $derived(sides.b);
   const age = $derived(sides.listeningAge);
-  const cue = $derived(cueFor(report, 'release-era'));
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
-
+  const activeFace = $derived<Face>(frontFace === 'b' && sideB ? 'b' : 'a');
   const front = $derived(activeFace === 'b' && sideB ? sideB : sideA);
-  const frontFace = $derived<Face>(activeFace === 'b' && sideB ? 'b' : 'a');
+  const basisLabel = $derived(report.portrait.age.basis === 'composition' ? '平均作品年代' : '平均发行年代');
 
   function effectiveYear(song: RankedSong) {
     return report.portrait.age.effectiveYears[song.rank]?.year ?? song.releaseYear;
   }
 
-  const cueLine = $derived.by(() => {
-    if (!cue || LEGACY_LINE.test(cue.line)) return null;
-    const kept = cue.line
-      .split(/(?<=。)/)
-      .filter((sentence) => sentence.trim() && !VAGUE_SENTENCE.test(sentence))
-      .join('');
-    return kept.trim() || null;
-  });
-
-  const line = $derived.by(() => {
-    if (cueLine) return cueLine;
-    if (sides.birthYear === null) return '这份榜单没写发行年份，算不出音乐年龄。';
-    return report.portrait.age.basis === 'composition'
-      ? `你常听的曲子，平均写成于 ${sides.birthYear} 年。`
-      : `你常听的歌，平均发行于 ${sides.birthYear} 年。`;
-  });
-  const proof = $derived(cue?.proof && !LEGACY_PROOF.test(cue.proof) ? cue.proof : null);
-  const caption = $derived(
-    frontFace === 'b' && sideB
-      ? `最贴近音乐年龄 · 年度单曲第 ${sideB.rank} 名 · 《${sideB.name}》 · ${sideB.artistName}（${effectiveYear(sideB)}）`
-      : `年度单曲第 ${sideA.rank} 名 · 《${sideA.name}》 · ${sideA.artistName}（${effectiveYear(sideA)}）`,
-  );
+  const frontYear = $derived(effectiveYear(front));
+  const frontTag = $derived(activeFace === 'b' && sideB ? `代表曲 #${sideB.rank}` : `年度 #${sideA.rank}`);
 
   const buckets = $derived(report.releaseEra.buckets);
   const homeYear = $derived(front.releaseYear);
@@ -207,115 +167,76 @@
     });
   });
 
-  function pose({ x = '0px', y = 0, rz = 0, rx = 0, ry = 0, scale = 1 }: Pose) {
-    return `translate3d(${x}, ${y.toFixed(2)}px, 0) rotate(${rz.toFixed(2)}deg) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) scale(${scale})`;
-  }
-
-  function backPose(side: Side) {
-    return pose({ x: `calc(${side} * (${PEEK_PX}px + ${((1 - BACK_SCALE) * 50).toFixed(1)}%))`, scale: BACK_SCALE });
-  }
-
-  const frontPose = $derived(pose({ x: `${dragX.toFixed(1)}px`, y: lifted ? -4 : 0, rx: tiltX, ry: tiltY }));
-  const frontShadow = $derived.by(() => {
-    const lift = lifted ? 1 : hovering ? 0.6 : 0;
-    const x = -tiltY * 1.4 - dragX * 0.06;
-    const y = 22 + tiltX * 1.2 + lift * 8;
-    return `${x.toFixed(1)}px ${y.toFixed(1)}px ${(44 + lift * 18).toFixed(0)}px -18px rgba(0, 0, 0, ${(0.62 + lift * 0.1).toFixed(2)})`;
-  });
-
-  function faceStyle(face: Face) {
-    if (face === frontFace) {
-      return `transform: ${frontPose}; box-shadow: ${frontShadow}; --gx: ${glossX.toFixed(1)}%; --gy: ${glossY.toFixed(1)}%; --gloss: ${lifted ? 1 : hovering ? 0.8 : 0.32}`;
-    }
-    return `transform: ${backPose(backSide)}; --gloss: 0`;
-  }
-
-  function nodeFor(face: Face) {
-    return face === 'a' ? faceA : faceB;
+  function clamp(value: number, min: number, max: number) {
+    return Math.min(max, Math.max(min, value));
   }
 
   function other(face: Face): Face {
     return face === 'a' ? 'b' : 'a';
   }
 
-  function clamp(value: number, min: number, max: number) {
-    return Math.min(max, Math.max(min, value));
+  function splitPose(outgoing: boolean, direction: Side) {
+    const side = outgoing ? direction : -direction;
+    return outgoing
+      ? `translate3d(${side * SPLIT_SHIFT}%, 4px, 0) scale(0.92) rotate(${side * 3.5}deg)`
+      : `translate3d(${side * SPLIT_SHIFT}%, -4px, 0) scale(0.97) rotate(${side * -2}deg)`;
   }
 
-  function rest() {
-    dragX = 0;
-    tiltX = 0;
-    tiltY = 0;
-    glossX = 50;
-    glossY = 30;
-    lifted = false;
-    hovering = false;
+  function faceTransform(face: Face) {
+    const isFront = face === activeFace;
+    if (phase === 'split') return splitPose(isFront, swapDirection);
+    if (face === 'b' && !introDone) return REST_FRONT;
+    if (!isFront) return REST_BACK;
+    if (!dragX) return REST_FRONT;
+    const turn = clamp(dragX * 0.035, -MAX_DRAG_TURN, MAX_DRAG_TURN);
+    return `translate3d(${dragX.toFixed(1)}px, ${(-Math.min(6, Math.abs(dragX) * 0.04)).toFixed(2)}px, 0) scale(1) rotate(${turn.toFixed(2)}deg)`;
   }
 
-  function runArc(face: Face, frames: Keyframe[]) {
-    const node = nodeFor(face);
-    if (!node || typeof node.animate !== 'function') {
-      arcing = null;
+  function later(ms: number, run: () => void) {
+    const timer = setTimeout(() => {
+      timers = timers.filter((entry) => entry !== timer);
+      run();
+    }, ms);
+    timers.push(timer);
+  }
+
+  function shuffle(direction: Side = -1) {
+    if (!sideB || swapping) return;
+    introDone = true;
+    const target = other(activeFace);
+    dragging = false;
+    if (reducedMotion) {
+      dragX = 0;
+      frontFace = target;
       return;
     }
-    const animation = node.animate(frames, { duration: ARC_MS, easing: ARC_EASING });
-    const clear = () => {
-      if (arcing === face) arcing = null;
-    };
-    animation.onfinish = clear;
-    animation.oncancel = clear;
+    swapDirection = direction;
+    swapping = target === 'a' ? 'to-a' : 'to-b';
+    phase = 'split';
+    dragX = 0;
+    later(SPLIT_MS, () => {
+      frontFace = target;
+      phase = 'settle';
+      later(SETTLE_MS, () => {
+        phase = null;
+        swapping = null;
+      });
+    });
   }
 
-  async function bringForward(face: Face, intro = false) {
-    if (!sideB || face === frontFace) return;
+  async function reveal() {
+    if (!sideB || introDone) return;
     introDone = true;
-    const fromSide = backSide;
-    const from = backPose(fromSide);
-    backSide = (-fromSide) as Side;
-    activeFace = face;
-    rest();
-    if (reducedMotion) return;
-    arcing = face;
+    frontFace = 'b';
     await tick();
-    if (intro && bodyB && sideB) {
+    if (bodyB && sideB) {
       triggerRibbonDrop(bodyB, { rank: sideB.rank, total: ribbonTotal, hex: sideB.artwork.bgColor });
-      if (bodyB.getAnimations().length) {
-        arcing = null;
-        return;
-      }
     }
-    const out = pose({ x: `${fromSide * 64}%`, y: -8, rz: fromSide * 3 });
-    runArc(face, [
-      { transform: from, zIndex: 1, filter: 'brightness(0.72)' },
-      { transform: out, zIndex: 1, filter: 'brightness(0.92)', offset: 0.46 },
-      { transform: out, zIndex: 5, filter: 'brightness(0.96)', offset: 0.5 },
-      { transform: pose({}), zIndex: 5, filter: 'brightness(1)' },
-    ]);
-  }
-
-  async function throwFront(direction: Side) {
-    if (!sideB) return;
-    introDone = true;
-    const outgoing = frontFace;
-    const from = frontPose;
-    backSide = direction;
-    activeFace = other(outgoing);
-    rest();
-    if (reducedMotion) return;
-    arcing = outgoing;
-    await tick();
-    const out = pose({ x: `${direction * 72}%`, y: -10, rz: direction * 4, ry: direction * 10 });
-    runArc(outgoing, [
-      { transform: from, zIndex: 5, filter: 'brightness(1)' },
-      { transform: out, zIndex: 5, filter: 'brightness(0.94)', offset: 0.44 },
-      { transform: out, zIndex: 0, filter: 'brightness(0.86)', offset: 0.5 },
-      { transform: backPose(direction), zIndex: 1, filter: 'brightness(0.72)' },
-    ]);
   }
 
   function show(face: Face) {
-    introDone = true;
-    void bringForward(face);
+    if (face === activeFace) return;
+    shuffle(-1);
   }
 
   function listen(song: RankedSong | null) {
@@ -325,80 +246,54 @@
 
   function activateFront() {
     if (player) listen(front);
-    else if (sideB) void bringForward(other(frontFace));
+    else shuffle(-1);
   }
 
   function faceKey(face: Face, event: MouseEvent) {
     if (event.detail !== 0) return;
-    if (face === frontFace) activateFront();
+    if (face === activeFace) activateFront();
     else show(face);
   }
 
-  function aim(event: PointerEvent, bounds: DOMRect, strength: number, dx = 0) {
-    const x = clamp((event.clientX - bounds.left - dx) / bounds.width, 0, 1);
-    const y = clamp((event.clientY - bounds.top) / bounds.height, 0, 1);
-    tiltX = (0.5 - y) * 2 * strength;
-    tiltY = clamp(dx / 7 + (x - 0.5) * 2 * strength, -DRAG_TILT, DRAG_TILT);
-    glossX = x * 100;
-    glossY = y * 100;
+  function peekDown(event: PointerEvent) {
+    event.stopPropagation();
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    shuffle(-1);
+  }
+
+  function peekKey(event: MouseEvent) {
+    if (event.detail === 0) shuffle(-1);
   }
 
   function stageDown(event: PointerEvent) {
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
-    if (!sleeve || !stage) return;
+    if (!stage || swapping) return;
     const hit = (event.target as Element | null)?.closest<HTMLElement>('[data-face]');
     const face = hit?.dataset.face === 'b' ? 'b' : hit?.dataset.face === 'a' ? 'a' : null;
-    if (!face || (face === 'b' && !sideB)) return;
-    if (face === 'b' && !introDone) return;
+    if (!face || (face === 'b' && (!sideB || !introDone))) return;
+    if (face !== activeFace) {
+      shuffle(-1);
+      return;
+    }
     stage.setPointerCapture(event.pointerId);
     press = {
       pointerId: event.pointerId,
       face,
       startX: event.clientX,
       startY: event.clientY,
-      bounds: sleeve.getBoundingClientRect(),
       samples: [{ t: event.timeStamp, x: event.clientX }],
-      pulled: false,
     };
-    if (face === frontFace && arcing !== face) {
-      lifted = true;
-      aim(event, press.bounds, HOVER_TILT * 0.6);
-    }
   }
 
   function stageMove(event: PointerEvent) {
-    if (press && press.pointerId === event.pointerId) {
-      const dx = event.clientX - press.startX;
-      const dy = event.clientY - press.startY;
-      press.samples.push({ t: event.timeStamp, x: event.clientX });
-      if (press.samples.length > 12) press.samples.shift();
-      if (press.pulled) return;
-      if (press.face !== frontFace) {
-        if (Math.hypot(dx, dy) >= PULL_DISTANCE) {
-          press.pulled = true;
-          void bringForward(press.face);
-        }
-        return;
-      }
-      if (arcing === press.face) return;
-      dragX = dx;
-      aim(event, press.bounds, HOVER_TILT * 0.6, dx);
-      return;
-    }
-    if (event.pointerType !== 'mouse' || !sleeve || arcing) return;
-    const bounds = sleeve.getBoundingClientRect();
-    const inside =
-      event.clientX >= bounds.left &&
-      event.clientX <= bounds.right &&
-      event.clientY >= bounds.top &&
-      event.clientY <= bounds.bottom;
-    if (!inside) {
-      if (hovering) rest();
-      return;
-    }
-    hovering = true;
-    aim(event, bounds, HOVER_TILT);
+    if (!press || press.pointerId !== event.pointerId || swapping) return;
+    const dx = event.clientX - press.startX;
+    press.samples.push({ t: event.timeStamp, x: event.clientX });
+    if (press.samples.length > 12) press.samples.shift();
+    if (!dragging && Math.abs(dx) < DRAG_SLOP) return;
+    dragging = true;
+    dragX = dx;
   }
 
   function releaseVelocity(samples: Press['samples']) {
@@ -414,15 +309,9 @@
     const finished = press;
     press = null;
     if (stage?.hasPointerCapture(event.pointerId)) stage.releasePointerCapture(event.pointerId);
-    if (finished.pulled) return;
     const dx = event.clientX - finished.startX;
     const dy = event.clientY - finished.startY;
-    if (finished.face !== frontFace) {
-      void bringForward(finished.face);
-      return;
-    }
-    if (Math.hypot(dx, dy) < TAP_SLOP) {
-      rest();
+    if (!dragging && Math.hypot(dx, dy) < DRAG_SLOP) {
       activateFront();
       return;
     }
@@ -431,19 +320,18 @@
     const flicked =
       Math.abs(dx) >= FLICK_DISTANCE && Math.abs(velocity) > FLICK_VELOCITY && Math.sign(velocity) === Math.sign(dx);
     if (sideB && (Math.abs(dx) >= SWAP_DISTANCE || flicked)) {
-      void throwFront(dx < 0 ? -1 : 1);
+      shuffle(dx < 0 ? -1 : 1);
       return;
     }
-    rest();
+    dragging = false;
+    dragX = 0;
   }
 
   function stageCancel(event: PointerEvent) {
-    if (press?.pointerId === event.pointerId) press = null;
-    rest();
-  }
-
-  function stageLeave(event: PointerEvent) {
-    if (!press && event.pointerType === 'mouse') rest();
+    if (press?.pointerId !== event.pointerId) return;
+    press = null;
+    dragging = false;
+    dragX = 0;
   }
 
   $effect(() => {
@@ -474,7 +362,7 @@
 
   $effect(() => {
     if (!settled || introDone || !sideB) return;
-    const timer = setTimeout(() => void bringForward('b', true), reducedMotion ? 0 : PAUSE_MS);
+    const timer = setTimeout(() => void reveal(), reducedMotion ? 0 : PAUSE_MS);
     return () => clearTimeout(timer);
   });
 
@@ -531,7 +419,7 @@
         {:else}
           {#each digitColumns as column, index (index)}
             <span class="digit-window" class:is-lead={column.lead}>
-              <span class="digit-reel" style={`transform: translateY(${-column.position}em)`}>
+              <span class="digit-reel" style={`transform: translate3d(0, ${-column.position}em, 0)`}>
                 {#each DIGITS as digit, slot (slot)}
                   <span class="digit">{digit}</span>
                 {/each}
@@ -542,12 +430,17 @@
       </span>
       <span class="unit">岁</span>
     </span>
+    {#if sides.birthYear !== null}
+      <span class="basis tabular">{basisLabel} · {sides.birthYear}</span>
+    {/if}
   </button>
 
   <div
     bind:this={stage}
     class="sleeve-stage"
-    class:is-lifted={lifted}
+    class:is-dragging={dragging}
+    class:is-split={phase === 'split'}
+    class:is-settle={phase === 'settle'}
     data-interactive
     role="group"
     aria-label="两张唱片封套，可拖动或点按切换"
@@ -555,99 +448,114 @@
     onpointermove={stageMove}
     onpointerup={stageUp}
     onpointercancel={stageCancel}
-    onpointerleave={stageLeave}
   >
-    <div bind:this={sleeve} class="sleeve">
+    <div
+      class="sleeve"
+      use:heroCover={{
+        key: front.artwork.url,
+        artworkUrl: front.artwork.url,
+        rank: front.rank,
+        total: ribbonTotal,
+        hex: front.artwork.bgColor,
+      }}
+    >
       <button
-        bind:this={faceA}
         type="button"
         class="face"
-        class:is-front={frontFace === 'a'}
-        class:is-back={frontFace !== 'a'}
-        class:is-arcing={arcing === 'a'}
+        class:is-front={activeFace === 'a'}
+        class:is-back={activeFace !== 'a'}
         class:is-playing={activePreview?.id === sideA.id && snapshot.isPlaying}
         data-face="a"
-        aria-label={frontFace === 'a'
+        aria-label={activeFace === 'a'
           ? `年度单曲第 ${sideA.rank} 名《${sideA.name}》，${player ? '点按试听' : sideA.artistName}`
           : `换到年度单曲第 ${sideA.rank} 名《${sideA.name}》`}
-        aria-current={frontFace === 'a'}
-        style={faceStyle('a')}
+        aria-current={activeFace === 'a'}
+        style={`transform: ${faceTransform('a')}`}
         onclick={(event) => faceKey('a', event)}
       >
-        <span
-          class="body"
-          use:dropFromRibbon={{ rank: sideA.rank, total: ribbonTotal, hex: sideA.artwork.bgColor }}
-        >
+        <span class="body">
           <img src={sideA.artwork.url} alt="" width="260" height="260" decoding="async" draggable="false" />
           <span class="gloss" aria-hidden="true"></span>
-          <span class="badge tabular">年度单曲 #{sideA.rank}</span>
+          <span class="badge tabular">年度 #{sideA.rank}</span>
           {#if activePreview?.id === sideA.id}
             <span class="hairline" style={`transform: scaleX(${previewProgress})`} aria-hidden="true"></span>
           {/if}
+          <span class="dim" aria-hidden="true"></span>
         </span>
       </button>
       {#if sideB}
         <button
-          bind:this={faceB}
           type="button"
           class="face"
-          class:is-front={frontFace === 'b'}
-          class:is-back={frontFace !== 'b'}
+          class:is-front={activeFace === 'b'}
+          class:is-back={activeFace !== 'b'}
           class:is-waiting={!introDone}
-          class:is-arcing={arcing === 'b'}
           class:is-playing={activePreview?.id === sideB.id && snapshot.isPlaying}
           data-face="b"
-          aria-label={frontFace === 'b'
+          aria-label={activeFace === 'b'
             ? `音乐年龄代表曲，单曲第 ${sideB.rank} 名《${sideB.name}》，${player ? '点按试听' : sideB.artistName}`
             : `换到音乐年龄代表曲，单曲第 ${sideB.rank} 名《${sideB.name}》`}
-          aria-current={frontFace === 'b'}
-          style={faceStyle('b')}
+          aria-current={activeFace === 'b'}
+          style={`transform: ${faceTransform('b')}`}
           onclick={(event) => faceKey('b', event)}
         >
           <span bind:this={bodyB} class="body">
             <img src={sideB.artwork.url} alt="" width="260" height="260" decoding="async" draggable="false" />
             <span class="gloss" aria-hidden="true"></span>
-            <span class="badge tabular">
-              单曲 #{sideB.rank}
-              <span class="badge-sub">音乐年龄代表</span>
-            </span>
+            <span class="badge tabular">代表曲 #{sideB.rank}</span>
             {#if activePreview?.id === sideB.id}
               <span class="hairline" style={`transform: scaleX(${previewProgress})`} aria-hidden="true"></span>
             {/if}
+            <span class="dim" aria-hidden="true"></span>
           </span>
         </button>
+        {#if introDone && !swapping}
+          <button
+            type="button"
+            class="peek-hit"
+            data-interactive
+            aria-label={activeFace === 'a' ? `换到代表曲 #${sideB.rank}` : `换到年度 #${sideA.rank}`}
+            onpointerdown={peekDown}
+            onclick={peekKey}
+          ></button>
+        {/if}
       {/if}
     </div>
+  </div>
+
+  <div class="readout" aria-live="polite">
+    <p class="readout-title">
+      <span class="readout-tag tabular">{frontTag}</span>
+      <span class="readout-name">{front.name}</span>
+    </p>
+    <p class="readout-meta tabular">
+      <span class="readout-artist">{front.artistName}</span>
+      {#if frontYear > 0}
+        <span class="readout-year">· {frontYear}</span>
+      {/if}
+    </p>
   </div>
 
   <div class="controls" role="group" aria-label="封面切换与试听" data-interactive onpointerdown={stop}>
     {#if sideB}
       <div class="switch" role="group" aria-label="切换前面的封面">
-        <button type="button" class="pill" aria-pressed={frontFace === 'a'} onclick={() => show('a')}>
-          看第 {sideA.rank} 名
+        <button type="button" class="pill" aria-pressed={activeFace === 'a'} onclick={() => show('a')}>
+          年度 #{sideA.rank}
         </button>
-        <button type="button" class="pill" aria-pressed={frontFace === 'b'} onclick={() => show('b')}>
-          看代表曲 #{sideB.rank}
+        <button type="button" class="pill" aria-pressed={activeFace === 'b'} onclick={() => show('b')}>
+          代表曲 #{sideB.rank}
         </button>
       </div>
     {/if}
     {#if player}
       <button type="button" class="pill pill-listen" aria-pressed={frontPlaying} onclick={() => listen(front)}>
-        {frontPlaying ? '暂停试听' : '试听当前这首'}
+        {frontPlaying ? '暂停' : '试听'}
       </button>
       {#if activePreview && snapshot.mode === 'synth'}
         <span class="synth-tag">合成示范</span>
       {/if}
     {/if}
   </div>
-
-  <section class="copy" aria-live="polite">
-    <p class="caption tabular">{caption}</p>
-    <p class="line">{line}</p>
-    {#if proof}
-      <p class="proof tabular">{proof}</p>
-    {/if}
-  </section>
 
   {#if buckets.length > 1}
     <section class="years">
@@ -690,7 +598,7 @@
             onpointerdown={stop}
             onclick={() => (peekYear = null)}
           >
-            回到当前这首
+            回到当前
           </button>
         {/if}
       </div>
@@ -703,7 +611,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 16px;
+    gap: 14px;
     padding-top: 4px;
   }
 
@@ -776,22 +684,29 @@
     color: var(--text-secondary);
   }
 
+  .basis {
+    font-family: var(--font-ui);
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
+  }
+
   .sleeve-stage {
     display: flex;
     justify-content: center;
     width: 100%;
-    padding: 6px 0 14px;
+    padding: 6px 0 10px;
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
   }
 
   .sleeve {
     position: relative;
     width: min(260px, 66vw);
     aspect-ratio: 1;
-    perspective: 900px;
   }
 
   .face {
@@ -803,11 +718,22 @@
     cursor: pointer;
     transform-origin: 50% 60%;
     will-change: transform;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    -webkit-tap-highlight-color: transparent;
     transition:
-      transform 520ms var(--ease-tactile),
-      filter 420ms var(--ease-editorial),
-      box-shadow 260ms ease,
-      opacity 200ms ease;
+      transform 420ms var(--ease-tactile),
+      opacity 200ms ease,
+      visibility 0s linear 0s;
+  }
+
+  .face::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    box-shadow: 0 22px 44px -18px rgba(0, 0, 0, 0.62);
   }
 
   .face.is-front {
@@ -817,12 +743,10 @@
 
   .face.is-back {
     z-index: 1;
-    filter: brightness(0.72) saturate(0.9);
-    box-shadow: 0 18px 36px -22px rgba(0, 0, 0, 0.7);
   }
 
-  .face.is-back:hover {
-    filter: brightness(0.86) saturate(0.95);
+  .face.is-back::after {
+    box-shadow: 0 14px 28px -18px rgba(0, 0, 0, 0.6);
   }
 
   .face.is-waiting {
@@ -831,16 +755,19 @@
     pointer-events: none;
   }
 
-  .sleeve-stage.is-lifted .face.is-front {
+  .sleeve-stage.is-dragging .face.is-front {
     cursor: grabbing;
     transition:
-      filter 420ms var(--ease-editorial),
-      opacity 200ms ease;
+      opacity 200ms ease,
+      visibility 0s linear 0s;
   }
 
-  .face.is-arcing,
-  .sleeve-stage.is-lifted .face.is-arcing {
-    transition: none;
+  .sleeve-stage.is-split .face {
+    transition: transform 210ms cubic-bezier(0.33, 0, 0.2, 1);
+  }
+
+  .sleeve-stage.is-settle .face {
+    transition: transform 270ms cubic-bezier(0.45, 0, 0.15, 1);
   }
 
   .body {
@@ -863,17 +790,23 @@
     position: absolute;
     inset: 0;
     pointer-events: none;
-    opacity: var(--gloss, 0.3);
+    opacity: 0.3;
     background:
-      radial-gradient(circle at var(--gx, 50%) var(--gy, 30%), rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0) 52%),
-      linear-gradient(
-        calc(100deg + (var(--gx, 50%) - 50%) * 0.4),
-        rgba(255, 255, 255, 0) 30%,
-        rgba(255, 255, 255, 0.12) 48%,
-        rgba(255, 255, 255, 0) 62%
-      );
-    mix-blend-mode: screen;
-    transition: opacity 260ms ease;
+      radial-gradient(circle at 50% 28%, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 52%),
+      linear-gradient(100deg, rgba(255, 255, 255, 0) 30%, rgba(255, 255, 255, 0.12) 48%, rgba(255, 255, 255, 0) 62%);
+  }
+
+  .dim {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: #0b0a09;
+    opacity: 0;
+    transition: opacity 320ms ease;
+  }
+
+  .face.is-back .dim {
+    opacity: 0.32;
   }
 
   .face:focus-visible {
@@ -890,25 +823,14 @@
     position: absolute;
     left: 10px;
     top: 10px;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 1px;
-    padding: 4px 8px;
+    padding: 3px 8px;
     border-radius: 3px;
     background: rgba(17, 16, 15, 0.66);
     font-family: var(--font-ui);
-    font-size: 12px;
+    font-size: 11px;
     line-height: 1.3;
     letter-spacing: 0.04em;
     color: #fff;
-    text-align: left;
-  }
-
-  .badge-sub {
-    font-size: 10px;
-    letter-spacing: 0.08em;
-    color: rgba(255, 255, 255, 0.78);
   }
 
   .hairline {
@@ -919,6 +841,82 @@
     height: 2px;
     background: var(--accent);
     transform-origin: left center;
+  }
+
+  .peek-hit {
+    position: absolute;
+    top: 6px;
+    bottom: 0;
+    left: -42px;
+    z-index: 4;
+    width: 42px;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .peek-hit:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  .readout {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    width: 100%;
+    min-width: 0;
+    text-align: center;
+  }
+
+  .readout p {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 8px;
+    max-width: 100%;
+    min-width: 0;
+    margin: 0;
+    white-space: nowrap;
+  }
+
+  .readout-tag {
+    flex: none;
+    font-family: var(--font-ui);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    color: var(--accent);
+  }
+
+  .readout-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-family: var(--font-display);
+    font-size: 20px;
+    line-height: 1.25;
+    color: var(--text-primary);
+  }
+
+  .readout-meta {
+    font-family: var(--font-ui);
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .readout-artist {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .readout-year {
+    flex: none;
+    margin-left: -4px;
   }
 
   .controls {
@@ -972,43 +970,13 @@
     color: var(--text-muted);
   }
 
-  .copy {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    text-align: center;
-  }
-
-  .caption {
-    margin: 0;
-    font-size: 12px;
-    line-height: 1.5;
-    letter-spacing: 0.02em;
-    color: var(--accent);
-  }
-
-  .line {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: 24px;
-    line-height: 1.3;
-    color: var(--text-primary);
-  }
-
-  .proof {
-    margin: 0;
-    font-size: 12px;
-    color: var(--text-secondary);
-  }
-
   .text-button {
     flex: none;
     padding: 4px 0;
     border: 0;
     border-bottom: 1px solid var(--text-muted);
     background: none;
-    font-size: 13px;
+    font-size: 12px;
     letter-spacing: 0.08em;
     color: var(--text-secondary);
     cursor: pointer;
@@ -1077,16 +1045,25 @@
   }
 
   .year-number {
+    flex: none;
     color: var(--text-primary);
+  }
+
+  .year-readout p span:last-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   @media (prefers-reduced-motion: reduce) {
     .face,
-    .gloss,
+    .dim,
     .pill,
     .year-cell,
     .digit-window,
-    .digit-reel {
+    .digit-reel,
+    .sleeve-stage.is-split .face,
+    .sleeve-stage.is-settle .face {
       transition: none;
     }
   }
