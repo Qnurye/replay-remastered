@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { PortraitComposerAlbum, RankedSong, ReplayReport } from '../../types';
   import { observeReducedMotion } from '../../motion/transition';
+  import { acquireProMotionBoost } from '../../motion/promotion';
   import { normalizeHex } from '../../color';
-  import { liquidGlass } from '../../ui/liquid-glass';
+  import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
   import { trackAt } from './Slide05ReleaseEra.svelte';
 
   interface Props {
@@ -12,6 +13,11 @@
   let { report }: Props = $props();
 
   const FOLD_DELAY = 480;
+  const MORPH_MS = 760;
+  const VIEW_OPTIONS = [
+    { value: 'performers', label: '按演奏/演唱者看' },
+    { value: 'credit', label: '按作曲人看' },
+  ];
   const ROW_LIMIT = 6;
   const STACK_LIMIT = 4;
   const STACK_ANGLES = ['-3deg', '2deg', '-1.5deg', '2.5deg'];
@@ -104,6 +110,17 @@
     return () => clearTimeout(timer);
   });
 
+  $effect(() => {
+    void view;
+    if (reducedMotion) return;
+    const release = acquireProMotionBoost();
+    const timer = setTimeout(release, MORPH_MS);
+    return () => {
+      clearTimeout(timer);
+      release();
+    };
+  });
+
   function show(next: 'performers' | 'credit') {
     userChose = true;
     view = next;
@@ -155,10 +172,13 @@
       </button>
     {/key}
 
-    <div class="switch" role="group" aria-label="切换视角" data-interactive use:liquidGlass={{ variant: 'control' }}>
-      <span class="seg-thumb" aria-hidden="true" style={`transform: translate3d(${view === 'credit' ? '100%' : '0%'}, 0, 0)`}></span>
-      <button type="button" aria-pressed={view === 'performers'} onclick={() => show('performers')}>按演奏/演唱者看</button>
-      <button type="button" aria-pressed={view === 'credit'} onclick={() => show('credit')}>按作曲人看</button>
+    <div class="switch">
+      <LiquidLensSegmented
+        options={VIEW_OPTIONS}
+        value={view}
+        ariaLabel="切换视角"
+        onChange={(value) => show(value as 'performers' | 'credit')}
+      />
     </div>
   {/if}
 
@@ -403,69 +423,9 @@
   }
 
   .switch {
-    position: relative;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    align-self: center;
-    padding: 3px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
+    display: flex;
+    justify-content: center;
     font-family: var(--font-ui);
-  }
-
-  .switch > .seg-thumb {
-    grid-row: 1;
-    grid-column: 1;
-    align-self: stretch;
-    border-radius: 999px;
-    background: var(--text-primary);
-    box-shadow:
-      0 3px 10px -3px rgba(0, 0, 0, 0.4),
-      inset 0 1px 0 rgba(255, 255, 255, 0.38),
-      inset 0 0 0 0.5px rgba(255, 255, 255, 0.24);
-    pointer-events: none;
-    will-change: transform;
-    transition: transform 340ms cubic-bezier(0.32, 1.15, 0.48, 1);
-  }
-
-  .switch > button:first-of-type {
-    grid-column: 1;
-  }
-
-  .switch > button:last-of-type {
-    grid-column: 2;
-  }
-
-  .switch button {
-    grid-row: 1;
-    min-height: 32px;
-    padding: 5px 14px;
-    border: 0;
-    border-radius: 999px;
-    background: none;
-    font-size: 12px;
-    font-weight: 500;
-    letter-spacing: 0.04em;
-    color: var(--text-primary);
-    white-space: nowrap;
-    cursor: pointer;
-    transition:
-      color 260ms ease,
-      opacity 160ms ease;
-  }
-
-  .switch button:active {
-    opacity: 0.72;
-  }
-
-  .switch button[aria-pressed='true'] {
-    color: var(--bg);
-  }
-
-  .switch button:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
   }
 
   .roster {
@@ -617,11 +577,6 @@
     .liner.is-credit .credit-name,
     .sleeve {
       animation: none;
-      transition: none;
-    }
-
-    .switch > .seg-thumb,
-    .switch button {
       transition: none;
     }
   }
