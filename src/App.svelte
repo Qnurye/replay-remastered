@@ -11,10 +11,14 @@
     authorizeAppleMusic,
     clearInMemoryMusicTokens,
     describeMusicKitError,
+    disconnectAppleMusic,
     getMusicKitAvailability,
+    hasSavedAppleSession,
+    invalidateSavedAppleSession,
     prepareMusicKit,
+    tryRestoreAppleSession,
   } from './lib/api/musickit';
-  import { fetchMusicSummaries } from './lib/api/apple-music';
+  import { fetchMusicSummaries, isAppleMusicAuthError } from './lib/api/apple-music';
   import { createPreviewPlayer } from './lib/audio/preview-player';
   import {
     DEMO_SCENARIOS,
@@ -40,6 +44,7 @@
   let forcedErrorState = $state<Extract<ReportState, { kind: 'error' }> | null>(null);
   let tierB = $state<TierBEnrichment | null>(null);
   let isLoading = $state(false);
+  let appleConnected = $state(hasSavedAppleSession());
 
   let tierBOpen = $state(false);
   let isParsingTierB = $state(false);
@@ -48,6 +53,11 @@
   onMount(() => {
     if (availability.configured) {
       void prepareMusicKit(availability.tokenEndpoint).catch(() => {});
+      void tryRestoreAppleSession(availability.tokenEndpoint)
+        .then((session) => {
+          if (session) appleConnected = true;
+        })
+        .catch(() => {});
     }
   });
 
@@ -102,7 +112,20 @@
     view = 'report';
   }
 
-  async function connectAppleMusic() {
+  async function loadLiveDataset(forceReauth: boolean): Promise<ReplayDataset> {
+    const session = await authorizeAppleMusic(availability.tokenEndpoint, { forceReauth });
+    appleConnected = true;
+    try {
+      return await fetchMusicSummaries(session, EXPECTED_YEAR);
+    } catch (error) {
+      if (forceReauth || !isAppleMusicAuthError(error)) throw error;
+      invalidateSavedAppleSession();
+      appleConnected = false;
+      return loadLiveDataset(true);
+    }
+  }
+
+  async function connectAppleMusic(forceReauth = false) {
     player.stop();
     activeScenarioId = null;
 
@@ -122,12 +145,14 @@
     isLoading = true;
     forcedErrorState = null;
     try {
-      const session = await authorizeAppleMusic(availability.tokenEndpoint);
-      const dataset = await fetchMusicSummaries(session, EXPECTED_YEAR);
-      activeDataset = dataset;
+      activeDataset = await loadLiveDataset(forceReauth);
       view = 'report';
     } catch (error) {
       clearInMemoryMusicTokens();
+      if (isAppleMusicAuthError(error)) {
+        invalidateSavedAppleSession();
+        appleConnected = false;
+      }
       activeDataset = null;
       const rawMessage = describeMusicKitError(error);
       const isNoToken = /no-developer-token/i.test(rawMessage);
@@ -146,11 +171,22 @@
               : 'network',
         message: rawMessage,
         detail:
-          '如果浏览器拦截了 Apple 登录弹窗，请允许弹出窗口后重试。Music User Token 仅存于页面内存。',
+          '如果浏览器拦截了 Apple 登录弹窗，请允许弹出窗口后重试。登录状态只保存在这台设备的浏览器里，随时可以在菜单中退出。',
       };
       view = 'report';
     } finally {
       isLoading = false;
+    }
+  }
+
+  async function handleDisconnectAppleMusic() {
+    await disconnectAppleMusic();
+    appleConnected = false;
+    if (view === 'report' && activeDataset?.source === 'apple-music') {
+      player.stop();
+      activeDataset = null;
+      forcedErrorState = null;
+      view = 'landing';
     }
   }
 
@@ -217,6 +253,8 @@
     onStartDemo={startDemo}
     onConnectAppleMusic={() => void connectAppleMusic()}
     onOpenTierB={() => (tierBOpen = true)}
+    {appleConnected}
+    onDisconnectAppleMusic={() => void handleDisconnectAppleMusic()}
   />
 {:else if reportState.kind === 'ready' || reportState.kind === 'sparse'}
   <StoryShell
@@ -229,6 +267,8 @@
     onSelectScenario={startDemo}
     onBackToLanding={backToLanding}
     onOpenTierB={() => (tierBOpen = true)}
+    {appleConnected}
+    onDisconnectAppleMusic={() => void handleDisconnectAppleMusic()}
   />
 {:else}
   <EdgeStateView

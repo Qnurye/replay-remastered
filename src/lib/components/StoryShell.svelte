@@ -4,7 +4,7 @@
   import type { TransitionConfig } from 'svelte/transition';
   import type { DemoScenarioId, DemoScenarioMeta, ReplayReport, SlideId, SlidePalette } from '../types';
   import type { PreviewPlayerController } from '../audio/preview-player';
-  import { paletteToCssVars } from '../color';
+  import { buildSlidePalette, paletteToCssVars } from '../color';
   import { attachStageGestures, dialogFocus, observeReducedMotion } from '../motion/transition';
   import { registerRibbonTrack, subscribeRibbonPulse } from '../motion/ribbon-drop';
   import AmbientMesh from './AmbientMesh.svelte';
@@ -19,6 +19,7 @@
   import Slide08GenreMap from './slides/Slide08GenreMap.svelte';
   import Slide09Identity from './slides/Slide09Identity.svelte';
   import Slide10SharePoster from './slides/Slide10SharePoster.svelte';
+  import SlideYearPulse from './slides/SlideYearPulse.svelte';
 
   interface Props {
     report: ReplayReport;
@@ -30,6 +31,8 @@
     onSelectScenario: (id: DemoScenarioId) => void;
     onBackToLanding: () => void;
     onOpenTierB: () => void;
+    appleConnected?: boolean;
+    onDisconnectAppleMusic?: () => void;
   }
 
   type TintHandler = (palette: SlidePalette | null) => void;
@@ -53,6 +56,8 @@
     onSelectScenario,
     onBackToLanding,
     onOpenTierB,
+    appleConnected = false,
+    onDisconnectAppleMusic,
   }: Props = $props();
 
   const CHAPTER_LABELS: Record<SlideId, string> = {
@@ -129,8 +134,10 @@
         return report.composers.palette;
       case 'genre-map':
         return report.genreMap.palette;
-      case 'year-pulse':
-        return report.masterPalette;
+      case 'year-pulse': {
+        const artwork = report.portrait.pulse.monthly[0]?.topSong?.artwork;
+        return artwork ? buildSlidePalette(artwork) : report.masterPalette;
+      }
       case 'identity':
         return report.identity.palette;
       case 'share-poster':
@@ -259,6 +266,11 @@
     onOpenTierB();
   }
 
+  function disconnectApple() {
+    menuOpen = false;
+    onDisconnectAppleMusic?.();
+  }
+
   function backHome() {
     menuOpen = false;
     onBackToLanding();
@@ -363,6 +375,8 @@
           <Slide07Composers {report} />
         {:else if activeSlide === 'genre-map'}
           <GenreMapSlide {report} onTintOverride={setTint} />
+        {:else if activeSlide === 'year-pulse'}
+          <SlideYearPulse {report} />
         {:else if activeSlide === 'identity'}
           <IdentitySlide {report} onOpenFacts={openFacts} />
         {:else if activeSlide === 'share-poster'}
@@ -451,6 +465,14 @@
             <span class="option-kind">{report.tierB ? '已载入' : '导入'}</span>
           </button>
         </li>
+        {#if appleConnected && onDisconnectAppleMusic}
+          <li>
+            <button type="button" class="option" onclick={disconnectApple}>
+              <span class="option-title">退出 Apple Music 登录</span>
+              <span class="option-kind">已记住</span>
+            </button>
+          </li>
+        {/if}
         <li>
           <button type="button" class="option" onclick={backHome}>
             <span class="option-title">回到首页</span>

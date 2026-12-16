@@ -1,0 +1,759 @@
+<script lang="ts">
+  import type { MonthlyHighlight, RankedSong, ReplayReport } from '../../types';
+  import { normalizeHex } from '../../color';
+  import { dropFromRibbon } from '../../motion/ribbon-drop';
+  import { cueFor, trackAt } from './Slide05ReleaseEra.svelte';
+
+  interface Props {
+    report: ReplayReport;
+  }
+
+  let { report }: Props = $props();
+
+  const RETURNING_ARTIST_LIMIT = 4;
+  const ROTATION_LIMIT = 4;
+
+  const canonical = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+
+  const pulse = $derived(report.portrait.pulse);
+  const tracks = $derived(report.portrait.tracks.length ? report.portrait.tracks : report.topSongs);
+  const totalTracks = $derived(tracks.length || report.summaryCounts.songs);
+  const ribbonTotal = $derived(report.colorRibbon.length || tracks.length);
+
+  const months = $derived([...pulse.monthly].sort((a, b) => a.month - b.month));
+  const showMonths = $derived(months.length >= 2);
+  const signals = $derived(pulse.signals);
+  const showSignals = $derived(signals.ratingsAvailable || signals.libraryAvailable);
+  const previous = $derived(pulse.previousYear);
+  const rotation = $derived(pulse.recentRotation.slice(0, ROTATION_LIMIT));
+  const isEmpty = $derived(!showMonths && !showSignals && !previous && rotation.length === 0);
+
+  const defaultMonth = $derived(
+    [...months].reverse().find((entry) => entry.topSong)?.month ?? months[months.length - 1]?.month ?? null,
+  );
+  let pickedMonth = $state<number | null>(null);
+  let touched = $state(false);
+  let scrubbing = false;
+
+  const activeMonth = $derived<MonthlyHighlight | undefined>(
+    months.find((entry) => entry.month === (pickedMonth ?? defaultMonth)),
+  );
+
+  function annualMatch(song: MonthlyHighlight['topSong']): RankedSong | null {
+    if (!song) return null;
+    return (
+      tracks.find((track) => track.id === song.id) ??
+      tracks.find(
+        (track) =>
+          canonical(track.name) === canonical(song.name) && canonical(track.artistName) === canonical(song.artistName),
+      ) ??
+      null
+    );
+  }
+
+  const activeMatch = $derived(annualMatch(activeMonth?.topSong));
+  const distinctLeaders = $derived(
+    new Set(months.filter((entry) => entry.topSong).map((entry) => canonical(`${entry.topSong!.name}|${entry.topSong!.artistName}`))).size,
+  );
+
+  const unloved = $derived(signals.ratingsAvailable ? trackAt(report, signals.highestUnlovedRank) : null);
+  const returningArtists = $derived(previous ? previous.returningArtists.slice(0, RETURNING_ARTIST_LIMIT) : []);
+
+  const fallbackLine = $derived.by(() => {
+    if (showMonths) {
+      const filled = months.filter((entry) => entry.topSong).length;
+      if (filled > 1 && distinctLeaders === 1) return `${filled} 个月的单曲第一，都是同一首歌。`;
+      if (filled > 0) return `${filled} 个月里，有 ${distinctLeaders} 首歌轮流当过当月单曲第一。`;
+    }
+    if (previous) return `和 ${previous.year} 年相比，有 ${previous.returningArtists.length} 位艺人连续两年上榜。`;
+    if (signals.ratingsAvailable) return `年度前 ${totalTracks} 首里，你点了喜欢的有 ${signals.lovedRanks.length} 首。`;
+    if (signals.libraryAvailable) return `年度前 ${totalTracks} 首里，有 ${signals.inLibraryRanks.length} 首收进了资料库。`;
+    if (rotation.length) {
+      const ranked = rotation.filter((item) => item.inAnnualRank !== null).length;
+      return `最近常听的 ${rotation.length} 首里，有 ${ranked} 首也在年度榜上。`;
+    }
+    return 'Apple Music 这次没有返回月度、喜欢或最近播放的记录。';
+  });
+
+  const cue = $derived(cueFor(report, 'year-pulse'));
+  const line = $derived(cue?.line ?? fallbackLine);
+  const proof = $derived(cue?.proof ?? null);
+
+  function pickMonth(month: number) {
+    touched = true;
+    pickedMonth = month;
+  }
+
+  function monthAt(x: number, y: number): number | null {
+    const target = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-month]');
+    const value = target ? Number(target.dataset.month) : NaN;
+    return Number.isFinite(value) ? value : null;
+  }
+
+  function handlePointerDown(event: PointerEvent) {
+    event.stopPropagation();
+    scrubbing = true;
+  }
+
+  function handlePointerMove(event: PointerEvent) {
+    if (!scrubbing) return;
+    const month = monthAt(event.clientX, event.clientY);
+    if (month !== null && month !== activeMonth?.month) pickMonth(month);
+  }
+
+  function endScrub() {
+    scrubbing = false;
+  }
+
+  function handleKeydown(event: KeyboardEvent) {
+    if (!activeMonth || (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const index = months.findIndex((entry) => entry.month === activeMonth.month);
+    const next = months[Math.max(0, Math.min(months.length - 1, index + (event.key === 'ArrowRight' ? 1 : -1)))];
+    if (!next) return;
+    pickMonth(next.month);
+    const node = (event.currentTarget as HTMLElement).querySelector<HTMLElement>(`[data-month="${next.month}"]`);
+    node?.focus();
+  }
+
+  const stop = (event: Event) => event.stopPropagation();
+</script>
+
+{#snippet arrow()}
+  <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+    <path d="M3.5 2.5h6v6M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.1" />
+  </svg>
+{/snippet}
+
+<article class="slide">
+  <section class="copy">
+    <p class="kicker">{report.year} 年的延伸轨迹</p>
+    <h1 class="line">{line}</h1>
+    {#if proof}
+      <p class="proof tabular">{proof}</p>
+    {/if}
+  </section>
+
+  {#if showMonths}
+    <section class="block" aria-labelledby="pulse-months">
+      <h2 class="label" id="pulse-months">逐月第一</h2>
+      <div
+        class="months"
+        role="radiogroup"
+        aria-label="选择月份"
+        tabindex="-1"
+        data-interactive
+        onpointerdown={handlePointerDown}
+        onpointermove={handlePointerMove}
+        onpointerup={endScrub}
+        onpointercancel={endScrub}
+        onpointerleave={endScrub}
+        onkeydown={handleKeydown}
+      >
+        {#each months as entry (entry.month)}
+          {@const isActive = entry.month === activeMonth?.month}
+          <button
+            type="button"
+            class="month"
+            class:is-active={isActive}
+            class:is-empty={!entry.topSong}
+            role="radio"
+            aria-checked={isActive}
+            aria-label={entry.topSong ? `${entry.month} 月单曲第一，${entry.topSong.name}` : `${entry.month} 月暂无单曲记录`}
+            tabindex={isActive ? 0 : -1}
+            data-month={entry.month}
+            data-interactive
+            onclick={() => pickMonth(entry.month)}
+          >
+            {#if entry.topSong}
+              <img
+                class="month-cover"
+                src={entry.topSong.artwork.url}
+                alt=""
+                width="48"
+                height="48"
+                loading="lazy"
+                decoding="async"
+                draggable="false"
+                style={`background: ${normalizeHex(entry.topSong.artwork.bgColor)}`}
+              />
+            {:else}
+              <span class="month-cover month-swatch" aria-hidden="true"></span>
+            {/if}
+            <span class="month-label tabular">{entry.month}月</span>
+          </button>
+        {/each}
+      </div>
+
+      {#if activeMonth}
+        {#key activeMonth.month}
+          <div class="readout" aria-live="polite">
+            {#if activeMonth.topSong}
+              {@const song = activeMonth.topSong}
+              <img
+                class="readout-cover"
+                src={song.artwork.url}
+                alt={`${song.albumName} 封面`}
+                width="56"
+                height="56"
+                decoding="async"
+                style={`background: ${normalizeHex(song.artwork.bgColor)}`}
+                use:dropFromRibbon={{
+                  rank: activeMatch?.rank ?? 1,
+                  total: ribbonTotal,
+                  hex: song.artwork.bgColor,
+                  disabled: touched || !activeMatch,
+                }}
+              />
+              <div class="readout-text">
+                <span class="type">{activeMonth.month} 月单曲第一</span>
+                <span class="value">《{song.name}》</span>
+                <span class="meta">
+                  <span class="meta-artist">{song.artistName}</span>
+                  {#if activeMatch}
+                    <span class="badge tabular">年度 #{activeMatch.rank}</span>
+                  {/if}
+                </span>
+              </div>
+              <a
+                class="readout-link"
+                href={song.appleMusicUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`在 Apple Music 打开《${song.name}》`}
+                data-interactive
+                onpointerdown={stop}
+              >
+                Apple Music
+                {@render arrow()}
+              </a>
+            {:else if activeMonth.topArtist}
+              <span class="readout-cover month-swatch" aria-hidden="true"></span>
+              <div class="readout-text">
+                <span class="type">{activeMonth.month} 月艺人第一</span>
+                <span class="value">{activeMonth.topArtist.name}</span>
+              </div>
+            {:else}
+              <span class="readout-cover month-swatch" aria-hidden="true"></span>
+              <div class="readout-text">
+                <span class="type">{activeMonth.month} 月</span>
+                <span class="value">这个月没有单曲记录</span>
+              </div>
+            {/if}
+          </div>
+        {/key}
+      {/if}
+    </section>
+  {/if}
+
+  {#if showSignals}
+    <section class="block" aria-labelledby="pulse-signals">
+      <h2 class="label" id="pulse-signals">喜欢与资料库</h2>
+      <div class="card">
+        <dl class="stats">
+          {#if signals.ratingsAvailable}
+            <div class="stat">
+              <dt class="type">点了喜欢</dt>
+              <dd class="stat-value tabular">{signals.lovedRanks.length} / {totalTracks} 首</dd>
+            </div>
+          {/if}
+          {#if signals.libraryAvailable}
+            <div class="stat">
+              <dt class="type">已收进资料库</dt>
+              <dd class="stat-value tabular">{signals.inLibraryRanks.length} / {totalTracks} 首</dd>
+            </div>
+          {/if}
+        </dl>
+        {#if unloved}
+          <a
+            class="row highlight"
+            href={unloved.appleMusicUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-interactive
+            onpointerdown={stop}
+          >
+            <img
+              class="thumb"
+              src={unloved.artwork.url}
+              alt=""
+              width="40"
+              height="40"
+              loading="lazy"
+              decoding="async"
+              style={`background: ${normalizeHex(unloved.artwork.bgColor)}`}
+            />
+            <span class="row-text">
+              <span class="type">还没点喜欢的最高名次</span>
+              <span class="row-value">年度单曲 #{unloved.rank} 《{unloved.name}》 · {unloved.artistName}</span>
+            </span>
+          </a>
+        {/if}
+      </div>
+    </section>
+  {/if}
+
+  {#if previous}
+    <section class="block" aria-labelledby="pulse-previous">
+      <h2 class="label" id="pulse-previous">对比 {previous.year} 年</h2>
+      <div class="card">
+        <dl class="stats">
+          <div class="stat">
+            <dt class="type">连庄单曲</dt>
+            <dd class="stat-value tabular">{previous.returningSongRanks.length} 首</dd>
+          </div>
+          <div class="stat">
+            <dt class="type">连庄艺人</dt>
+            <dd class="stat-value tabular">{previous.returningArtists.length} 位</dd>
+          </div>
+        </dl>
+        {#if returningArtists.length}
+          <div class="familiar">
+            <span class="type">老熟人：</span>
+            <ul class="pills">
+              {#each returningArtists as name (name)}
+                <li class="pill">{name}</li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
+        {#if previous.highestNewArtist}
+          <p class="newcomer">
+            <span class="type">今年新上榜最高艺人</span>
+            <span class="newcomer-name"> · {previous.highestNewArtist}</span>
+          </p>
+        {/if}
+      </div>
+    </section>
+  {/if}
+
+  {#if rotation.length}
+    <section class="block" aria-labelledby="pulse-rotation">
+      <h2 class="label" id="pulse-rotation">最近正在循环</h2>
+      <ul class="rotation">
+        {#each rotation as item (item.id)}
+          <li>
+            <a
+              class="row"
+              href={item.appleMusicUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-interactive
+              onpointerdown={stop}
+            >
+              <img
+                class="thumb"
+                src={item.artwork.url}
+                alt=""
+                width="40"
+                height="40"
+                loading="lazy"
+                decoding="async"
+                style={`background: ${normalizeHex(item.artwork.bgColor)}`}
+              />
+              <span class="row-text">
+                <span class="row-title">{item.name}</span>
+                <span class="row-meta">{item.artistName}</span>
+              </span>
+              <span class="badge tabular" class:is-outside={item.inAnnualRank === null}>
+                {item.inAnnualRank !== null ? `年度 #${item.inAnnualRank}` : `未进今年前 ${totalTracks}`}
+              </span>
+            </a>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
+  {#if isEmpty}
+    <p class="empty">月度榜、喜欢标记和最近播放都需要连接 Apple Music 后才有数据。</p>
+  {/if}
+</article>
+
+<style>
+  .slide {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    min-width: 0;
+  }
+
+  .copy {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .kicker {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    color: var(--text-muted);
+  }
+
+  .line {
+    margin: 0;
+    font-family: var(--font-display);
+    font-weight: 400;
+    font-size: 28px;
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+
+  .proof {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .block {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .label {
+    margin: 0;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+    font-family: var(--font-ui);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    color: var(--text-muted);
+  }
+
+  .type {
+    font-family: var(--font-ui);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
+  }
+
+  .months {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 6px;
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+    outline: none;
+  }
+
+  .month {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    min-height: 44px;
+    padding: 4px 2px 5px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: none;
+    cursor: pointer;
+    transition:
+      border-color var(--dur-micro) ease,
+      background-color var(--dur-micro) ease;
+  }
+
+  .month:hover,
+  .month:focus-visible {
+    background: var(--bg-subtle);
+    outline: none;
+  }
+
+  .month.is-active {
+    border-color: var(--text-primary);
+    background: var(--bg-subtle);
+  }
+
+  .month-cover {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;
+    border-radius: 2px;
+    object-fit: cover;
+    pointer-events: none;
+  }
+
+  .month-swatch {
+    background: var(--bg-elevated);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+
+  .month.is-empty .month-label {
+    color: var(--text-muted);
+  }
+
+  .month-label {
+    font-family: var(--font-ui);
+    font-size: 10px;
+    line-height: 1;
+    color: var(--text-secondary);
+  }
+
+  .month.is-active .month-label {
+    color: var(--text-primary);
+  }
+
+  .readout {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-elevated);
+    animation: reveal 260ms var(--ease-editorial);
+  }
+
+  @keyframes reveal {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 4px, 0);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  .readout-cover {
+    display: block;
+    width: 56px;
+    height: 56px;
+    border-radius: 3px;
+    object-fit: cover;
+    box-shadow: 0 10px 22px -12px rgba(0, 0, 0, 0.6);
+  }
+
+  .readout-text,
+  .row-text {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 16px;
+    color: var(--text-primary);
+  }
+
+  .meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .meta-artist {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .readout-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 44px;
+    padding: 0 2px;
+    font-family: var(--font-ui);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+    color: var(--text-secondary);
+  }
+
+  .readout-link:hover,
+  .readout-link:focus-visible {
+    color: var(--text-primary);
+    outline: none;
+  }
+
+  .badge {
+    flex-shrink: 0;
+    padding: 1px 7px;
+    border: 1px solid color-mix(in srgb, var(--text-primary) 36%, transparent);
+    border-radius: 999px;
+    font-family: var(--font-ui);
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+    color: var(--text-primary);
+  }
+
+  .badge.is-outside {
+    border-color: var(--border);
+    color: var(--text-muted);
+  }
+
+  .card {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-elevated);
+    overflow: hidden;
+  }
+
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    margin: 0;
+  }
+
+  .stat {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px 14px;
+  }
+
+  .stat + .stat {
+    border-left: 1px solid var(--border);
+  }
+
+  .stat-value {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 22px;
+    line-height: 1.1;
+    color: var(--text-primary);
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    min-height: 56px;
+    padding: 8px 0;
+    color: var(--text-primary);
+  }
+
+  .row:hover,
+  .row:focus-visible {
+    background: var(--bg-subtle);
+    outline: none;
+  }
+
+  .highlight {
+    grid-template-columns: 40px minmax(0, 1fr);
+    padding: 10px 14px;
+    border-top: 1px solid var(--border);
+  }
+
+  .thumb {
+    display: block;
+    width: 40px;
+    height: 40px;
+    border-radius: 2px;
+    object-fit: cover;
+  }
+
+  .row-value {
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+  }
+
+  .row-title,
+  .row-meta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .row-title {
+    font-size: 14px;
+    color: var(--text-primary);
+  }
+
+  .row-meta {
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .familiar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 14px;
+    border-top: 1px solid var(--border);
+  }
+
+  .pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .pill {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 3px 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-size: 12px;
+    color: var(--text-primary);
+  }
+
+  .newcomer {
+    margin: 0;
+    padding: 10px 14px;
+    border-top: 1px solid var(--border);
+    overflow-wrap: anywhere;
+  }
+
+  .newcomer-name {
+    font-size: 13px;
+    color: var(--text-primary);
+  }
+
+  .rotation {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .rotation li + li {
+    border-top: 1px solid var(--border);
+  }
+
+  .empty {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--text-secondary);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .readout {
+      animation: none;
+    }
+
+    .month {
+      transition: none;
+    }
+  }
+</style>
