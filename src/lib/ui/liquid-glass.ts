@@ -4,6 +4,7 @@ export type LiquidGlassVariant = 'pill' | 'control' | 'sheet' | 'card';
 
 export interface LiquidGlassActionOptions extends Partial<GlassOptions> {
   variant?: LiquidGlassVariant;
+  optical?: boolean;
   disabled?: boolean;
 }
 
