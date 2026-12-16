@@ -335,7 +335,7 @@
     {#if showChromaticThread}
       <span class="thread-ribbon" style={`background: ${threadGradient}`}></span>
       <span class="thread-veil" style={`left: ${(threadProgress * 100).toFixed(2)}%`}></span>
-      <span class="thread-marker" style={`left: ${(threadProgress * 100).toFixed(2)}%`}></span>
+      <span class="thread-marker" style={`left: clamp(5px, ${(threadProgress * 100).toFixed(2)}%, calc(100% - 5px))`}></span>
     {:else}
       <span class="thread-line" style={`transform: scaleX(${((currentIndex + 1) / slides.length).toFixed(4)})`}></span>
     {/if}
