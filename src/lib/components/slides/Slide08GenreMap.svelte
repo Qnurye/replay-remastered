@@ -239,6 +239,7 @@
     border-radius: 999px;
     overflow: hidden;
     background: rgba(0, 0, 0, 0.6);
+    box-shadow: 0 0 0 1px var(--border);
   }
 
   .segment {
@@ -331,7 +332,7 @@
     width: 10px;
     height: 10px;
     border-radius: 50%;
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
+    box-shadow: 0 0 0 1px var(--border);
   }
 
   .genre-name {

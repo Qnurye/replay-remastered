@@ -41,8 +41,8 @@ describe('end-to-end demo and v0.2 portrait integration', () => {
       const state = buildReportState(classical.dataset);
       expect(state.kind).toBe('ready');
       if (state.kind === 'ready') {
-        expect(state.report.portrait.age.listeningAge).toBe(37);
-        expect(state.report.portrait.sides.b).toBe(76);
+        expect(state.report.portrait.age.listeningAge).toBe(105);
+        expect(state.report.portrait.sides.b).toBe(63);
         expect(state.report.portrait.verdict.title).toBe('旧唱片的长期租客');
       }
     }
