@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { expoOut } from 'svelte/easing';
-  import type { TransitionConfig } from 'svelte/transition';
   import type { DemoScenarioId, DemoScenarioMeta } from '../types';
-  import { dialogFocus, observeReducedMotion, tiltCard } from '../motion/transition';
+  import { observeReducedMotion, tiltCard } from '../motion/transition';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
+  import NativeSheet from './NativeSheet.svelte';
   import { liquidGlass } from '../ui/liquid-glass';
+  import LiquidLensSegmented from '../ui/LiquidLensSegmented.svelte';
 
   interface Props {
     scenarios: DemoScenarioMeta[];
@@ -38,6 +38,7 @@
     onDisconnectAppleMusic,
   }: Props = $props();
 
+  const LANDING_THEME_COLOR = '#0f0e0d';
   const SHORT_TITLE_LIMIT = 14;
   const RIBBON_BANDS = 40;
   const SHORT_LABELS: Partial<Record<DemoScenarioId, string>> = {
@@ -52,6 +53,10 @@
 
   $effect(() => observeReducedMotion((value) => (reducedMotion = value)));
 
+  $effect(() => {
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', LANDING_THEME_COLOR);
+  });
+
   const personas = $derived(scenarios.filter((scenario) => scenario.category === 'persona'));
   const edges = $derived(scenarios.filter((scenario) => scenario.category === 'edge'));
   const activePersonaId = $derived(
@@ -60,6 +65,9 @@
       selectedScenarioId,
   );
   const activePersona = $derived(personas.find((persona) => persona.id === activePersonaId));
+  const personaOptions = $derived(
+    personas.map((persona) => ({ value: persona.id, label: personaLabel(persona), dot: persona.accentHex })),
+  );
   const accent = $derived(activePersona?.accentHex ?? '#d9a066');
   const meshPalette = $derived(stagePalette(accent));
   const previewMatches = $derived(activePersonaId === selectedScenarioId);
@@ -106,6 +114,13 @@
     return SHORT_LABELS[persona.id] ?? persona.title;
   }
 
+  function pickPersona(value: string) {
+    const persona = personas.find((candidate) => candidate.id === value);
+    if (!persona) return;
+    pickedPersonaId = persona.id;
+    onSelectPreviewPersona?.(persona.id);
+  }
+
   function pickFromMenu(id: DemoScenarioId) {
     menuOpen = false;
     onStartDemo(id);
@@ -120,27 +135,7 @@
     menuOpen = false;
     onDisconnectAppleMusic?.();
   }
-
-  function handleKeydown(event: KeyboardEvent) {
-    if (!menuOpen || event.key !== 'Escape') return;
-    event.preventDefault();
-    menuOpen = false;
-  }
-
-  function drawerUp(_node: Element): TransitionConfig {
-    return {
-      duration: reducedMotion ? 0 : 220,
-      easing: expoOut,
-      css: (_t, u) => `transform: translate3d(0, calc(${(u * 100).toFixed(2)}% + ${(u * 24).toFixed(2)}px), 0)`,
-    };
-  }
-
-  function fade(_node: Element): TransitionConfig {
-    return { duration: reducedMotion ? 0 : 220, css: (t) => `opacity: ${t}` };
-  }
 </script>
-
-<svelte:window onkeydown={handleKeydown} />
 
 <AmbientMesh palette={meshPalette} {reducedMotion} />
 
@@ -183,23 +178,13 @@
 
   <div class="controls">
     {#if personas.length > 0}
-      <div class="pills" role="group" aria-label="示例听众">
-        {#each personas as persona (persona.id)}
-          <button
-            type="button"
-            class="pill"
-            aria-pressed={persona.id === activePersonaId}
-            use:liquidGlass={{ variant: 'pill' }}
-            onclick={() => {
-              pickedPersonaId = persona.id;
-              onSelectPreviewPersona?.(persona.id);
-            }}
-          >
-            <span class="pill-dot" style={`background: ${persona.accentHex}`} aria-hidden="true"></span>
-            <span class="pill-label">{personaLabel(persona)}</span>
-          </button>
-        {/each}
-      </div>
+      <LiquidLensSegmented
+        options={personaOptions}
+        value={activePersonaId}
+        ariaLabel="选择示例听众"
+        onChange={pickPersona}
+        compact
+      />
     {/if}
 
     <div class="actions">
@@ -246,66 +231,43 @@
   </li>
 {/snippet}
 
-{#if menuOpen}
-  <div class="drawer-layer">
-    <button type="button" class="backdrop" tabindex="-1" aria-label="关闭菜单" onclick={() => (menuOpen = false)} transition:fade></button>
-    <div
-      class="drawer"
-      role="dialog"
-      aria-modal="true"
-      aria-label="菜单"
-      tabindex="-1"
-      {@attach dialogFocus}
-      transition:drawerUp
-    >
-      <div class="sheet-glass" aria-hidden="true" use:liquidGlass={{ variant: 'sheet', radius: 30, tint: 68, blur: 14 }}></div>
-      <span class="grabber" aria-hidden="true"></span>
-      <div class="drawer-head">
-        <h2 class="drawer-title">菜单</h2>
-        <button type="button" class="sheet-close" aria-label="关闭" use:liquidGlass={{ variant: 'pill' }} onclick={() => (menuOpen = false)}>
-          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-            <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
-          </svg>
-        </button>
-      </div>
+<div class="sheet-palette">
+  <NativeSheet open={menuOpen} title="菜单" tint={68} blur={14} onClose={() => (menuOpen = false)}>
+    {#if personas.length > 0}
+      <h3 class="group-title">示例听众</h3>
+      <ul class="group">
+        {#each personas as persona (persona.id)}
+          {@render option(persona.accentHex, persona.title, persona.subtitle, () => pickFromMenu(persona.id))}
+        {/each}
+      </ul>
+    {/if}
 
-      <div class="drawer-body">
-        {#if personas.length > 0}
-          <h3 class="group-title">示例听众</h3>
-          <ul class="group">
-            {#each personas as persona (persona.id)}
-              {@render option(persona.accentHex, persona.title, persona.subtitle, () => pickFromMenu(persona.id))}
-            {/each}
-          </ul>
-        {/if}
+    {#if edges.length > 0}
+      <h3 class="group-title">边界状态</h3>
+      <ul class="group">
+        {#each edges as edge (edge.id)}
+          {@render option(edge.accentHex, edge.title, edge.subtitle, () => pickFromMenu(edge.id))}
+        {/each}
+      </ul>
+    {/if}
 
-        {#if edges.length > 0}
-          <h3 class="group-title">边界状态</h3>
-          <ul class="group">
-            {#each edges as edge (edge.id)}
-              {@render option(edge.accentHex, edge.title, edge.subtitle, () => pickFromMenu(edge.id))}
-            {/each}
-          </ul>
-        {/if}
+    {#if appleConnected && onDisconnectAppleMusic}
+      <h3 class="group-title">Apple Music</h3>
+      <ul class="group">
+        {@render option(undefined, '退出 Apple Music 登录', '清除本机记住的登录状态，下次连接时重新授权', disconnectApple)}
+      </ul>
+    {/if}
 
-        {#if appleConnected && onDisconnectAppleMusic}
-          <h3 class="group-title">Apple Music</h3>
-          <ul class="group">
-            {@render option(undefined, '退出 Apple Music 登录', '清除本机记住的登录状态，下次连接时重新授权', disconnectApple)}
-          </ul>
-        {/if}
-
-        <h3 class="group-title">本机记录</h3>
-        <ul class="group">
-          {@render option(undefined, '导入 ZIP / CSV', '隐私导出的播放历史，只在本机解析', openTierB)}
-        </ul>
-      </div>
-    </div>
-  </div>
-{/if}
+    <h3 class="group-title">本机记录</h3>
+    <ul class="group">
+      {@render option(undefined, '导入 ZIP / CSV', '隐私导出的播放历史，只在本机解析', openTierB)}
+    </ul>
+  </NativeSheet>
+</div>
 
 <style>
-  .landing {
+  .landing,
+  .sheet-palette {
     --bg: #11100f;
     --bg-elevated: #1c1a18;
     --bg-subtle: rgba(241, 235, 226, 0.06);
@@ -313,7 +275,13 @@
     --text-secondary: #c4baad;
     --text-muted: #968c80;
     --border: rgba(241, 235, 226, 0.14);
+  }
 
+  .sheet-palette {
+    display: contents;
+  }
+
+  .landing {
     position: relative;
     z-index: 1;
     max-width: var(--stage-max-width);
@@ -506,74 +474,6 @@
     gap: clamp(10px, 2dvh, 16px);
   }
 
-  .pills {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 6px;
-  }
-
-  .pill {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: 44px;
-    padding: 0 8px;
-    border: 0;
-    border-radius: 999px;
-    background-color: transparent;
-    font-family: var(--font-ui);
-    font-size: 13px;
-    font-weight: 500;
-    white-space: nowrap;
-    color: var(--text-secondary);
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-    transition:
-      color 180ms ease,
-      background-color 180ms ease,
-      transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
-  }
-
-  .pill::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    border-radius: inherit;
-    background: rgba(255, 255, 255, 0.24);
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 180ms ease;
-  }
-
-  .pill[aria-pressed='true'] {
-    background-color: rgba(255, 255, 255, 0.24);
-    color: #ffffff;
-    font-weight: 600;
-  }
-
-  .pill[aria-pressed='true']::after {
-    opacity: 1;
-  }
-
-  .pill:active {
-    transform: scale(0.96);
-    transition-duration: 90ms;
-  }
-
-  .pill:focus-visible {
-    outline: 2px solid var(--text-primary);
-    outline-offset: 3px;
-  }
-
-  .pill-label {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
   .pill-dot {
     flex-shrink: 0;
     width: 8px;
@@ -678,130 +578,6 @@
   .session-exit:disabled {
     opacity: 0.55;
     cursor: progress;
-  }
-
-  .drawer-layer {
-    position: fixed;
-    inset: 0;
-    z-index: 40;
-    display: flex;
-    justify-content: center;
-    align-items: flex-end;
-  }
-
-  .backdrop {
-    position: absolute;
-    inset: 0;
-    padding: 0;
-    border: 0;
-    background: rgba(0, 0, 0, 0.44);
-    cursor: default;
-  }
-
-  .drawer {
-    --bg: #11100f;
-    --bg-subtle: rgba(241, 235, 226, 0.06);
-    --text-primary: #f1ebe2;
-    --text-secondary: #c4baad;
-    --text-muted: #968c80;
-    --border: rgba(241, 235, 226, 0.14);
-
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    width: min(calc(100% - 20px), calc(var(--stage-max-width) - 20px));
-    max-height: min(80dvh, 720px);
-    margin: 0 10px calc(env(safe-area-inset-bottom) + 10px);
-    overflow: hidden;
-    border-radius: 30px;
-    color: var(--text-primary);
-    font-family: var(--font-ui);
-    outline: none;
-  }
-
-  .drawer {
-    isolation: isolate;
-  }
-
-  .sheet-glass {
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    border-radius: inherit;
-    pointer-events: none;
-  }
-
-  .drawer > :not(.sheet-glass) {
-    position: relative;
-    z-index: 1;
-  }
-
-  .grabber {
-    display: block;
-    flex-shrink: 0;
-    width: 36px;
-    height: 4.5px;
-    margin: 6px auto 0;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 26%, transparent);
-  }
-
-  .drawer-head {
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 6px 14px 8px 20px;
-  }
-
-  .drawer-title {
-    margin: 0;
-    font-family: var(--font-ui);
-    font-weight: 600;
-    font-size: 20px;
-    letter-spacing: -0.01em;
-  }
-
-  .sheet-close {
-    display: inline-flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: none;
-    color: var(--text-secondary);
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-    transition:
-      color 180ms ease,
-      transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
-  }
-
-  .sheet-close:hover {
-    color: var(--text-primary);
-  }
-
-  .sheet-close:active {
-    transform: scale(0.9);
-    transition-duration: 90ms;
-  }
-
-  .sheet-close:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
-    outline-offset: 2px;
-  }
-
-  .drawer-body {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: 2px 16px 18px;
   }
 
   .group-title {

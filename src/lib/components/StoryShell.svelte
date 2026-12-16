@@ -5,7 +5,8 @@
   import type { DemoScenarioId, DemoScenarioMeta, ReplayReport, SlideId, SlidePalette } from '../types';
   import type { PreviewPlayerController } from '../audio/preview-player';
   import { buildSlidePalette, paletteToCssVars } from '../color';
-  import { attachStageGestures, dialogFocus, observeReducedMotion } from '../motion/transition';
+  import { acquireProMotionBoost } from '../motion/promotion';
+  import { attachStageGestures, observeReducedMotion } from '../motion/transition';
   import {
     captureOutgoingHero,
     registerRibbonTrack,
@@ -15,6 +16,7 @@
   } from '../motion/ribbon-drop';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
   import FactsSheet from './FactsSheet.svelte';
+  import NativeSheet from './NativeSheet.svelte';
   import { liquidGlass } from '../ui/liquid-glass';
   import Slide01ColorRibbon from './slides/Slide01ColorRibbon.svelte';
   import Slide02TopSong from './slides/Slide02TopSong.svelte';
@@ -87,6 +89,8 @@
   const EXIT_TRAVEL = 40;
   const ENTER_TRAVEL = 14;
   const PULSE_MS = 900;
+  const BOOST_TAIL_MS = 120;
+  const DEFAULT_THEME_COLOR = '#0f0e0d';
 
   let activeIndex = $state(0);
   let direction = $state<-1 | 1>(1);
@@ -100,6 +104,7 @@
   let reducedMotion = $state(false);
   let pulses = $state<(RibbonPulseEvent & { id: number })[]>([]);
   let navigation = 0;
+  let turnBoost: { release: () => void; timer: ReturnType<typeof setTimeout> } | null = null;
 
   $effect(() => observeReducedMotion((value) => (reducedMotion = value)));
 
@@ -187,12 +192,38 @@
   $effect(() => () => {
     navigation += 1;
     player.stop();
+    releaseTurnBoost();
   });
+
+  $effect(() => setThemeColor(meshPalette.bg));
+
+  $effect(() => () => setThemeColor(DEFAULT_THEME_COLOR));
+
+  $effect(() => {
+    if (dragging) return acquireProMotionBoost();
+  });
+
+  function setThemeColor(color: string) {
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color);
+  }
+
+  function releaseTurnBoost() {
+    if (!turnBoost) return;
+    clearTimeout(turnBoost.timer);
+    turnBoost.release();
+    turnBoost = null;
+  }
+
+  function boostTurn() {
+    releaseTurnBoost();
+    turnBoost = { release: acquireProMotionBoost(), timer: setTimeout(releaseTurnBoost, COMMIT_MS + BOOST_TAIL_MS) };
+  }
 
   function goTo(index: number) {
     const target = Math.max(0, Math.min(lastIndex, index));
     if (target === currentIndex) return;
     if (PLAYER_SLIDES.includes(activeSlide)) player.stop();
+    boostTurn();
     releaseOffset = dragging ? dragProgress * SCRUB_TRAVEL : 0;
     dragging = false;
     dragProgress = 0;
@@ -255,12 +286,6 @@
 
   function handleKeydown(event: KeyboardEvent) {
     if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey) return;
-    if (event.key === 'Escape' && (menuOpen || chaptersOpen)) {
-      event.preventDefault();
-      menuOpen = false;
-      chaptersOpen = false;
-      return;
-    }
     if (overlayOpen || isEditableTarget(event.target)) return;
     if (document.querySelector('[aria-modal="true"], dialog[open]')) return;
     const actions: Record<string, () => void> = {
@@ -301,16 +326,9 @@
     onBackToLanding();
   }
 
-  function drawerUp(_node: Element): TransitionConfig {
-    return {
-      duration: reducedMotion ? 0 : 220,
-      easing: expoOut,
-      css: (_t, u) => `transform: translate3d(0, calc(${(u * 100).toFixed(2)}% + ${(u * 24).toFixed(2)}px), 0)`,
-    };
-  }
-
-  function fade(_node: Element): TransitionConfig {
-    return { duration: reducedMotion ? 0 : 220, css: (t) => `opacity: ${t}` };
+  function selectChapter(index: number) {
+    chaptersOpen = false;
+    goTo(index);
   }
 
   const setTint: TintHandler = (palette) => (tintOverride = palette);
@@ -427,134 +445,91 @@
 
 </div>
 
-{#snippet sheetHead(title: string, close: () => void)}
-  <div class="sheet-glass" aria-hidden="true" use:liquidGlass={{ variant: 'sheet', radius: 30, tint: 62, blur: 14 }}></div>
-  <span class="grabber" aria-hidden="true"></span>
-  <div class="drawer-head">
-    <h2 class="drawer-title">{title}</h2>
-    <button type="button" class="sheet-close" aria-label="关闭" use:liquidGlass={{ variant: 'pill' }} onclick={close}>
-      <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-        <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
-      </svg>
-    </button>
-  </div>
-{/snippet}
-
 {#snippet checkmark()}
   <svg class="check" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
     <path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
   </svg>
 {/snippet}
 
-{#if chaptersOpen}
-  <div class="drawer-layer" style={cssVars}>
-    <button type="button" class="backdrop" tabindex="-1" aria-label="关闭目录" onclick={() => (chaptersOpen = false)} transition:fade></button>
-    <div
-      class="drawer"
-      role="dialog"
-      aria-modal="true"
-      aria-label="目录"
-      tabindex="-1"
-      {@attach dialogFocus}
-      transition:drawerUp
-    >
-      {@render sheetHead('目录', () => (chaptersOpen = false))}
-      <div class="drawer-body">
-        <ol class="group">
-          {#each slides as slide, index (slide)}
-            <li>
-              <button
-                type="button"
-                class="option"
-                aria-current={index === currentIndex ? 'step' : undefined}
-                onclick={() => goTo(index)}
-              >
-                <span class="option-index tabular">{pad(index + 1)}</span>
-                <span class="option-title">{CHAPTER_LABELS[slide]}</span>
-                {#if index === currentIndex}
-                  {@render checkmark()}
-                {/if}
-              </button>
-            </li>
-          {/each}
-        </ol>
-      </div>
-    </div>
-  </div>
-{/if}
+<div class="sheet-palette" style={cssVars}>
+  <NativeSheet open={chaptersOpen} title="目录" tint={62} blur={14} onClose={() => (chaptersOpen = false)}>
+    <ol class="group">
+      {#each slides as slide, index (slide)}
+        <li>
+          <button
+            type="button"
+            class="option"
+            aria-current={index === currentIndex ? 'step' : undefined}
+            onclick={() => selectChapter(index)}
+          >
+            <span class="option-index tabular">{pad(index + 1)}</span>
+            <span class="option-title">{CHAPTER_LABELS[slide]}</span>
+            {#if index === currentIndex}
+              {@render checkmark()}
+            {/if}
+          </button>
+        </li>
+      {/each}
+    </ol>
+  </NativeSheet>
 
-{#if menuOpen}
-  <div class="drawer-layer" style={cssVars}>
-    <button type="button" class="backdrop" tabindex="-1" aria-label="关闭菜单" onclick={() => (menuOpen = false)} transition:fade></button>
-    <div
-      class="drawer"
-      role="dialog"
-      aria-modal="true"
-      aria-label="菜单"
-      tabindex="-1"
-      {@attach dialogFocus}
-      transition:drawerUp
-    >
-      {@render sheetHead('菜单', () => (menuOpen = false))}
-      <div class="drawer-body">
-        {#if scenarios.length > 0}
-          <h3 class="group-title">换一位听众</h3>
-          <ul class="group">
-            {#each scenarios as scenario (scenario.id)}
-              <li>
-                <button
-                  type="button"
-                  class="option"
-                  aria-current={scenario.id === currentScenarioId ? 'true' : undefined}
-                  onclick={() => selectScenario(scenario.id)}
-                >
-                  <span class="swatch" style={`background: ${scenario.accentHex}`} aria-hidden="true"></span>
-                  <span class="option-title">{scenario.title}</span>
-                  <span class="option-kind">{scenario.category === 'persona' ? '听众' : '边界'}</span>
-                  {#if scenario.id === currentScenarioId}
-                    {@render checkmark()}
-                  {/if}
-                </button>
-              </li>
-            {/each}
-          </ul>
-        {/if}
+  <NativeSheet open={menuOpen} title="菜单" tint={62} blur={14} onClose={() => (menuOpen = false)}>
+    {#if scenarios.length > 0}
+      <h3 class="group-title">换一位听众</h3>
+      <ul class="group">
+        {#each scenarios as scenario (scenario.id)}
+          <li>
+            <button
+              type="button"
+              class="option"
+              aria-current={scenario.id === currentScenarioId ? 'true' : undefined}
+              onclick={() => selectScenario(scenario.id)}
+            >
+              <span class="swatch" style={`background: ${scenario.accentHex}`} aria-hidden="true"></span>
+              <span class="option-title">{scenario.title}</span>
+              <span class="option-kind">{scenario.category === 'persona' ? '听众' : '边界'}</span>
+              {#if scenario.id === currentScenarioId}
+                {@render checkmark()}
+              {/if}
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
 
-        <h3 class="group-title">更多</h3>
-        <ul class="group">
-          <li>
-            <button type="button" class="option" aria-haspopup="dialog" onclick={openFactsFromMenu}>
-              <span class="option-title">怎么算的</span>
-              <span class="option-kind">数据说明</span>
-              {@render chevron()}
-            </button>
-          </li>
-          <li>
-            <button type="button" class="option" onclick={openTierB}>
-              <span class="option-title">本机播放记录</span>
-              <span class="option-kind">{report.tierB ? '已载入' : '导入'}</span>
-              {@render chevron()}
-            </button>
-          </li>
-          {#if appleConnected && onDisconnectAppleMusic}
-            <li>
-              <button type="button" class="option" onclick={disconnectApple}>
-                <span class="option-title">退出 Apple Music 登录</span>
-                <span class="option-kind">已记住</span>
-              </button>
-            </li>
-          {/if}
-          <li>
-            <button type="button" class="option" onclick={backHome}>
-              <span class="option-title">回到首页</span>
-              {@render chevron()}
-            </button>
-          </li>
-        </ul>
-      </div>
-    </div>
-  </div>
-{/if}
+    <h3 class="group-title">更多</h3>
+    <ul class="group">
+      <li>
+        <button type="button" class="option" aria-haspopup="dialog" onclick={openFactsFromMenu}>
+          <span class="option-title">怎么算的</span>
+          <span class="option-kind">数据说明</span>
+          {@render chevron()}
+        </button>
+      </li>
+      <li>
+        <button type="button" class="option" onclick={openTierB}>
+          <span class="option-title">本机播放记录</span>
+          <span class="option-kind">{report.tierB ? '已载入' : '导入'}</span>
+          {@render chevron()}
+        </button>
+      </li>
+      {#if appleConnected && onDisconnectAppleMusic}
+        <li>
+          <button type="button" class="option" onclick={disconnectApple}>
+            <span class="option-title">退出 Apple Music 登录</span>
+            <span class="option-kind">已记住</span>
+          </button>
+        </li>
+      {/if}
+      <li>
+        <button type="button" class="option" onclick={backHome}>
+          <span class="option-title">回到首页</span>
+          {@render chevron()}
+        </button>
+      </li>
+    </ul>
+  </NativeSheet>
+</div>
 
 {#snippet chevron()}
   <svg class="chevron" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
@@ -828,121 +803,8 @@
     will-change: transform;
   }
 
-  .drawer-layer {
-    position: fixed;
-    inset: 0;
-    z-index: 40;
-    display: flex;
-    justify-content: center;
-    align-items: flex-end;
-  }
-
-  .backdrop {
-    position: absolute;
-    inset: 0;
-    padding: 0;
-    border: 0;
-    background: rgba(0, 0, 0, 0.44);
-    cursor: default;
-  }
-
-  .drawer {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    width: min(calc(100% - 20px), calc(var(--stage-max-width) - 20px));
-    max-height: min(80dvh, 720px);
-    margin: 0 10px calc(env(safe-area-inset-bottom) + 10px);
-    overflow: hidden;
-    border-radius: 30px;
-    color: var(--text-primary);
-    font-family: var(--font-ui);
-    outline: none;
-  }
-
-  .drawer {
-    isolation: isolate;
-  }
-
-  .sheet-glass {
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    border-radius: inherit;
-    pointer-events: none;
-  }
-
-  .drawer > :not(.sheet-glass) {
-    position: relative;
-    z-index: 1;
-  }
-
-  .grabber {
-    display: block;
-    flex-shrink: 0;
-    width: 36px;
-    height: 4.5px;
-    margin: 6px auto 0;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 26%, transparent);
-  }
-
-  .drawer-head {
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 6px 14px 8px 20px;
-  }
-
-  .drawer-title {
-    margin: 0;
-    font-family: var(--font-ui);
-    font-weight: 600;
-    font-size: 20px;
-    letter-spacing: -0.01em;
-  }
-
-  .sheet-close {
-    display: inline-flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: none;
-    color: var(--text-secondary);
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-    transition:
-      color var(--dur-micro) ease,
-      transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
-  }
-
-  .sheet-close:hover {
-    color: var(--text-primary);
-  }
-
-  .sheet-close:active {
-    transform: scale(0.9);
-    transition-duration: 90ms;
-  }
-
-  .sheet-close:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
-    outline-offset: 2px;
-  }
-
-  .drawer-body {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: 2px 16px 18px;
+  .sheet-palette {
+    display: contents;
   }
 
   .group-title {
