@@ -1,11 +1,14 @@
 <script lang="ts">
-  import type { RankedSong, ReplayReport } from '../../types';
+  import { untrack } from 'svelte';
+  import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { normalizeHex } from '../../color';
-  import { heroCover } from '../../motion/ribbon-drop';
+  import { heroCover, triggerRibbonCloneDrop } from '../../motion/ribbon-drop';
+  import { stagePalette } from '../AmbientMesh.svelte';
   import { trackAt } from './Slide05ReleaseEra.svelte';
 
   interface Props {
     report: ReplayReport;
+    onTintOverride?: (palette: SlidePalette | null) => void;
   }
 
   interface Pane {
@@ -23,16 +26,19 @@
     kicker: string;
     hero: string;
     unit: string;
-    sub: string | null;
+    sub: string[] | null;
   }
 
-  let { report }: Props = $props();
+  let { report, onTintOverride }: Props = $props();
 
   const LEFT_FOCUS = 88;
   const RIGHT_FOCUS = 12;
   const TAP_SLOP = 4;
+  const AFTER_DROP_DELAY = 260;
+  const AFTER_DROP_DURATION = 980;
 
   let windowEl = $state<HTMLElement>();
+  let afterDropEl = $state<HTMLElement>();
   let seam = $state(50);
   let dragging = $state(false);
 
@@ -93,7 +99,7 @@
         kicker: '歌单年代跨度',
         hero: String(Math.max(0, newest.releaseYear - oldest.releaseYear)),
         unit: '年',
-        sub: `${oldest.releaseYear} — ${newest.releaseYear}`,
+        sub: [`${oldest.releaseYear} — ${newest.releaseYear}`],
       };
     }
     if (comparison?.mode === 'boundary') {
@@ -102,7 +108,7 @@
         kicker: `${report.year} 年新歌占比`,
         hero: String(pct),
         unit: '%',
-        sub: `${currentCount} 首新歌 · 第 ${comparison.right.song.rank} 名起交界`,
+        sub: [`${currentCount} 首新歌`, `第 ${comparison.right.song.rank} 名起交界`],
       };
     }
     const allCurrent = dated.length > 0 && dated.every(isCurrent);
@@ -110,7 +116,7 @@
       kicker: '歌单年代',
       hero: String(dated.length),
       unit: '首',
-      sub: dated.length ? `全是${allCurrent ? '今年' : '往年'}的歌` : null,
+      sub: dated.length ? [`全是${allCurrent ? '今年' : '往年'}的歌`] : null,
     };
   });
 
@@ -120,13 +126,51 @@
       : new Set(boundary ? [boundary[1].rank] : []),
   );
 
-  const glowA = $derived(normalizeHex((comparison?.left.song ?? tracks[0])?.artwork.bgColor ?? '#3a3631'));
-  const glowB = $derived(normalizeHex((comparison?.right.song ?? tracks[0])?.artwork.bgColor ?? '#3a3631'));
-  const leftActive = $derived(seam >= 50);
+  const beforeColor = $derived(normalizeHex((comparison?.left.song ?? tracks[0])?.artwork.bgColor ?? '#3a3631'));
+  const afterColor = $derived(normalizeHex((comparison?.right.song ?? tracks[0])?.artwork.bgColor ?? '#3a3631'));
+  const focusedSide = $derived<'before' | 'after'>(seam >= 50 ? 'before' : 'after');
+  const focusedColor = $derived(focusedSide === 'before' ? beforeColor : afterColor);
+  const leftActive = $derived(focusedSide === 'before');
+
+  $effect(() => {
+    const color = focusedColor;
+    untrack(() => onTintOverride?.(stagePalette(color)));
+  });
+
+  $effect(() => () => untrack(() => onTintOverride?.(null)));
+
+  $effect(() => {
+    const target = afterDropEl;
+    const song = comparison?.right.song;
+    if (!target || !song) return;
+    const total = untrack(() => ribbonTotal || tracks.length);
+    const clipPath = untrack(() => `inset(0 0 0 ${seam.toFixed(2)}%)`);
+    let cancelDrop: (() => void) | null = null;
+    let reveal: ReturnType<typeof setTimeout> | undefined;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        cancelDrop = triggerRibbonCloneDrop(target, {
+          artworkUrl: song.artwork.url,
+          rank: song.rank,
+          total,
+          hex: song.artwork.bgColor,
+          delay: AFTER_DROP_DELAY,
+          clipPath,
+        });
+        reveal = setTimeout(() => (target.style.visibility = ''), AFTER_DROP_DELAY + AFTER_DROP_DURATION);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(reveal);
+      cancelDrop?.();
+      target.style.visibility = '';
+    };
+  });
 
   let pressX: number | null = null;
 
-  const paneLabel = (pane: Pane) => `${pane.tag} · ${pane.song.releaseYear} 年《${pane.song.name}》`;
+  const paneLabel = (pane: Pane) => `${pane.tag}，${pane.song.releaseYear} 年《${pane.song.name}》`;
 
   function percentAt(event: PointerEvent) {
     if (!windowEl) return seam;
@@ -181,7 +225,11 @@
   </span>
 {/snippet}
 
-<article class="slide" style={`--glow-a: ${glowA}; --glow-b: ${glowB}`}>
+<article
+  class="slide"
+  class:is-after={focusedSide === 'after'}
+  style={`--glow-a: ${beforeColor}; --glow-b: ${afterColor}; --active-glow: ${focusedColor}; --surface-bg: color-mix(in oklch, ${focusedColor} 22%, #0e0d0c)`}
+>
   <span class="halo" aria-hidden="true"></span>
 
   <header class="head">
@@ -191,13 +239,19 @@
       <span class="hero-unit">{header.unit}</span>
     </p>
     {#if header.sub}
-      <p class="sub tabular">{header.sub}</p>
+      <p class="sub tabular">
+        {#each header.sub as part, index (index)}
+          <span>{part}</span>
+        {/each}
+      </p>
     {/if}
   </header>
 
   {#if comparison}
     {@const { left, right } = comparison}
     <div class="frame">
+      <span class="ambient ambient-before" class:is-on={focusedSide === 'before'} aria-hidden="true"></span>
+      <span class="ambient ambient-after" class:is-on={focusedSide === 'after'} aria-hidden="true"></span>
       <div
         bind:this={windowEl}
         class="window"
@@ -224,7 +278,12 @@
           hex: left.song.artwork.bgColor,
         }}
       >
-        {@render panes(left.song, right.song)}
+        <img class="side" src={left.song.artwork.url} alt="" decoding="async" draggable="false" />
+        <span bind:this={afterDropEl} class="reveal-anchor">
+          <span class="reveal">
+            <img class="side" src={right.song.artwork.url} alt="" decoding="async" draggable="false" />
+          </span>
+        </span>
         <span class="sheen" aria-hidden="true"></span>
         <span class="seam-rail" aria-hidden="true">
           <span class="seam">
@@ -314,13 +373,15 @@
     align-items: center;
     gap: 16px;
     padding: 20px 16px 18px;
+    border: 1px solid color-mix(in srgb, var(--active-glow) 34%, rgba(244, 239, 230, 0.06));
     border-radius: 22px;
     overflow: hidden;
-    background: #100f0e;
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.08),
-      0 0 0 1px rgba(244, 239, 230, 0.06);
+    background-color: var(--surface-bg);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
     color: var(--ink);
+    transition:
+      background-color 650ms var(--ease-color),
+      border-color 650ms var(--ease-color);
   }
 
   .halo {
@@ -331,7 +392,7 @@
     background:
       radial-gradient(70% 46% at 22% 46%, color-mix(in srgb, var(--glow-a) 52%, transparent), transparent 72%),
       radial-gradient(70% 46% at 78% 54%, color-mix(in srgb, var(--glow-b) 52%, transparent), transparent 72%),
-      linear-gradient(to bottom, rgba(16, 15, 14, 0) 60%, #100f0e 100%);
+      linear-gradient(to bottom, transparent 60%, color-mix(in oklch, var(--active-glow) 14%, #0e0d0c) 100%);
     opacity: 0.85;
   }
 
@@ -374,6 +435,10 @@
   }
 
   .sub {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px 12px;
     margin: 2px 0 0;
     font-family: var(--font-ui);
     font-size: 12px;
@@ -382,10 +447,42 @@
   }
 
   .frame {
+    position: relative;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     align-items: center;
     width: min(300px, 100%);
+  }
+
+  .ambient {
+    position: absolute;
+    top: -14%;
+    left: -16%;
+    z-index: -1;
+    width: 132%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    pointer-events: none;
+    opacity: 0;
+    filter: blur(26px);
+    transition:
+      opacity 650ms var(--ease-color),
+      background 650ms var(--ease-color);
+  }
+
+  .ambient-before {
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--glow-a) 70%, transparent), transparent 78%);
+    transform: translate3d(-6%, 0, 0);
+  }
+
+  .ambient-after {
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--glow-b) 70%, transparent), transparent 78%);
+    transform: translate3d(6%, 0, 0);
+  }
+
+  .ambient.is-on {
+    opacity: 0.9;
   }
 
   .window {
@@ -424,6 +521,13 @@
     object-fit: cover;
     pointer-events: none;
     -webkit-user-drag: none;
+  }
+
+  .reveal-anchor {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
   }
 
   .reveal {
@@ -556,6 +660,7 @@
     transition:
       border-color 240ms ease,
       background-color 240ms ease,
+      box-shadow 650ms var(--ease-color),
       transform 240ms var(--ease-tactile);
   }
 
@@ -566,6 +671,9 @@
   .card.is-active {
     border-color: rgba(244, 239, 230, 0.86);
     background: linear-gradient(180deg, rgba(244, 239, 230, 0.14), rgba(244, 239, 230, 0.04));
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      0 12px 28px -14px var(--active-glow);
   }
 
   .card:focus-visible {
@@ -592,9 +700,12 @@
     font-size: 12px;
     line-height: 1.4;
     color: var(--ink-soft);
-    white-space: nowrap;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
   }
 
   .ledger {
@@ -620,6 +731,8 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .slide,
+    .ambient,
     .reveal,
     .reveal .side,
     .seam-rail,

@@ -67,11 +67,11 @@
     return `《${sideA.name}》的选曲人`;
   });
 
-  const aside = $derived.by(() => {
-    if (verdict.aside.trim() && !VAGUE.test(verdict.aside)) return verdict.aside;
+  const aside = $derived.by<string[]>(() => {
+    if (verdict.aside.trim() && !VAGUE.test(verdict.aside)) return [verdict.aside];
     const format = formatRatio >= 0.45 ? '整张听专辑' : '常挑单曲';
     const era = stance === 'archival' ? '偏爱旧作' : stance === 'fresh' ? '偏爱新歌' : '新旧都听';
-    return `${format} · ${era} · 前五组艺人占 ${focusPct}%`;
+    return [format, era, `前五组艺人占 ${focusPct}%`];
   });
 
   const chips = $derived.by(() => {
@@ -93,7 +93,7 @@
     if (yearA <= 0 || yearB <= 0) return null;
     return { yearA, yearB, gap: Math.abs(yearA - yearB) };
   });
-  const activeLabel = $derived(flipped && sideB ? `音乐年龄代表 · 单曲 #${sideB.rank}` : `年度单曲 #${sideA.rank}`);
+  const activeLabel = $derived(flipped && sideB ? `音乐年龄代表单曲 #${sideB.rank}` : `年度单曲 #${sideA.rank}`);
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
 
   const holdPage = (event: PointerEvent) => event.stopPropagation();
@@ -104,7 +104,11 @@
     <p class="kicker">你的 {report.year} 听歌画像</p>
     <h1 class="title">{title}</h1>
     {#if !chips.length}
-      <p class="aside">{aside}</p>
+      <p class="aside">
+        {#each aside as part, index (index)}
+          <span>{part}</span>
+        {/each}
+      </p>
     {/if}
     {#if chips.length}
       <ul class="chips" aria-label="画像依据">
@@ -151,7 +155,7 @@
             </span>
             <span class="face face-b">
               <img src={sideB.artwork.url} alt="" width="220" height="220" decoding="async" />
-              <span class="mark tabular">音乐年龄代表 · #{sideB.rank}</span>
+              <span class="mark tabular">音乐年龄代表 #{sideB.rank}</span>
             </span>
           </span>
         </button>
@@ -184,7 +188,7 @@
       <p class="readout-meta tabular">
         <span class="readout-artist">{shown.artistName}</span>
         {#if shownYear > 0}
-          <span class="readout-year">· {shownYear}</span>
+          <span class="readout-year">{shownYear}</span>
         {/if}
         {#if sideB}
           <button
@@ -246,6 +250,9 @@
   }
 
   .aside {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
     margin: 0;
     font-size: 15px;
     line-height: 1.55;
@@ -403,6 +410,7 @@
 
   .rank-pill {
     flex: none;
+    margin-top: 1px;
     padding: 1px 7px;
     border: 1px solid var(--border);
     border-radius: 999px;
@@ -412,11 +420,20 @@
     color: var(--text-secondary);
   }
 
+  .readout p.readout-title {
+    align-items: flex-start;
+    white-space: normal;
+  }
+
   .readout-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    text-align: center;
     font-size: 15px;
     line-height: 1.4;
     color: var(--text-primary);
@@ -437,7 +454,6 @@
 
   .readout-year {
     flex: none;
-    margin-left: -4px;
   }
 
   .flip {

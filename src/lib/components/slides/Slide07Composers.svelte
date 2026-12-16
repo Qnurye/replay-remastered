@@ -146,7 +146,10 @@
         <span class="meridian" aria-hidden="true"></span>
         <span class="credit-name">
           <span class="credit-value">{focus.name}</span>
-          <span class="credit-pill tabular">{focus.songs.length} 首 · {focus.artists.length} 组演奏者</span>
+          <span class="credit-pills">
+            <span class="credit-pill tabular">{focus.songs.length} 首</span>
+            <span class="credit-pill tabular">{focus.artists.length} 组演奏者</span>
+          </span>
         </span>
       </button>
     {/key}
@@ -191,7 +194,7 @@
             </span>
             {#if active && credit.albums.length}
               <span class="row-albums">
-                <span class="row-albums-type">听过的专辑 · {credit.albums.length} 张</span>
+                <span class="row-albums-type">听过的专辑 <span class="tabular">{credit.albums.length}</span> 张</span>
                 <span class="row-albums-value">{albumLine(credit, credit.albums.length)}</span>
               </span>
             {/if}
@@ -344,6 +347,13 @@
     letter-spacing: -0.01em;
     overflow-wrap: anywhere;
     text-wrap: balance;
+  }
+
+  .credit-pills {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
   }
 
   .credit-pill {
