@@ -1,236 +1,314 @@
 <script lang="ts">
-  import type { ReplayReport } from '../../types';
+  import type { ReplayReport, SlidePalette } from '../../types';
+  import { buildSlidePalette, normalizeHex } from '../../color';
+  import { clock, cueFor } from './Slide05ReleaseEra.svelte';
 
   interface Props {
     report: ReplayReport;
+    onTintOverride?: (palette: SlidePalette | null) => void;
   }
 
-  let { report }: Props = $props();
+  let { report, onTintOverride }: Props = $props();
 
-  let spotlightIndex = $state(0);
+  let strip = $state<HTMLElement>();
+  let activeIndex = $state(0);
+  let touched = $state(false);
 
-  const songs = $derived(report.topSongs.slice(0, 10));
-  const spotlight = $derived(songs[Math.min(spotlightIndex, songs.length - 1)]);
+  const songs = $derived((report.portrait.tracks.length ? report.portrait.tracks : report.topSongs).slice(0, 10));
+  const totalMs = $derived(songs.reduce((sum, song) => sum + song.durationInMillis, 0));
+  const totalSeconds = $derived(report.portrait.mix.totalSeconds ?? totalMs / 1000);
+  const active = $derived(songs[Math.min(activeIndex, songs.length - 1)]);
 
-  const pad = (value: number) => String(value).padStart(2, '0');
-  const duration = (millis: number) => {
-    const seconds = Math.round(millis / 1000);
-    return `${Math.floor(seconds / 60)}:${pad(seconds % 60)}`;
-  };
+  const cue = $derived(cueFor(report, 'top-songs'));
+  const fallbackLine = $derived.by(() => {
+    if (songs.length < 2) return '一首歌，就是整盘带子。';
+    const sorted = [...songs].sort((a, b) => a.durationInMillis - b.durationInMillis);
+    const shortest = sorted[0];
+    const longest = sorted[sorted.length - 1];
+    const fits = Math.floor(longest.durationInMillis / Math.max(1, shortest.durationInMillis));
+    if (fits >= 2 && shortest.name.length <= 10) return `最长那首，装得下 ${fits} 首《${shortest.name}》。`;
+    if (longest.durationInMillis < 300000) return `${songs.length} 首歌，没一首到五分钟。`;
+    if (totalSeconds < 3600 && totalSeconds > 2400) {
+      const left = 3600 - Math.round(totalSeconds);
+      return `一小时，还给你剩下 ${Math.floor(left / 60)} 分 ${left % 60} 秒。`;
+    }
+    return `最长的是第 ${longest.rank} 名，${clock(longest.durationInMillis / 1000)}。`;
+  });
+  const line = $derived(cue?.line ?? fallbackLine);
+
+  $effect(() => {
+    if (!touched || !active) return;
+    onTintOverride?.(buildSlidePalette(active.artwork));
+  });
+
+  $effect(() => () => onTintOverride?.(null));
+
+  function focus(index: number) {
+    touched = true;
+    activeIndex = index;
+  }
+
+  function scrubAt(event: PointerEvent) {
+    if (!strip || !totalMs) return;
+    const bounds = strip.getBoundingClientRect();
+    const target = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width)) * totalMs;
+    let cursor = 0;
+    for (let index = 0; index < songs.length; index += 1) {
+      cursor += songs[index].durationInMillis;
+      if (target <= cursor) {
+        focus(index);
+        return;
+      }
+    }
+  }
+
+  function down(event: PointerEvent) {
+    event.stopPropagation();
+    strip?.setPointerCapture(event.pointerId);
+    scrubAt(event);
+  }
+
+  function move(event: PointerEvent) {
+    if (strip?.hasPointerCapture(event.pointerId)) scrubAt(event);
+  }
+
+  function key(event: KeyboardEvent) {
+    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    event.stopPropagation();
+    focus(Math.min(songs.length - 1, Math.max(0, activeIndex + step)));
+  }
 </script>
 
 <article class="slide">
-  <p class="kicker">Top 歌曲</p>
+  <div class="hero">
+    {#if active}
+      <img class="cover" src={active.artwork.url} alt={`${active.name} 封面`} width="176" height="176" decoding="async" />
+    {/if}
+    <div class="total">
+      <p class="micro">前十首连播曲长</p>
+      <p class="duration tabular">{clock(totalSeconds)}</p>
+      {#if active}
+        <p class="now tabular">
+          <span>{String(active.rank).padStart(2, '0')}</span>
+          <span>{clock(active.durationInMillis / 1000)}</span>
+        </p>
+      {/if}
+    </div>
+  </div>
 
-  {#if spotlight}
-    <figure class="spotlight" style={`--spot: ${spotlight.palette.accent}`}>
-      {#key spotlight.id}
-        <img class="cover" src={spotlight.artwork.url} alt={`${spotlight.albumName} 封面`} decoding="async" />
-      {/key}
-      <figcaption>
-        <span class="tabular spot-rank">{pad(spotlight.rank)}</span>
-        <span class="spot-title">{spotlight.name}</span>
-        <span class="spot-meta">{spotlight.albumName} · <span class="tabular">{spotlight.releaseYear}</span></span>
-      </figcaption>
-    </figure>
-  {/if}
+  <h1 class="line">{line}</h1>
 
-  <ol class="tracklist" data-interactive>
+  <div
+    bind:this={strip}
+    class="strip"
+    role="slider"
+    tabindex="0"
+    aria-label="前十首曲长"
+    aria-valuemin={1}
+    aria-valuemax={songs.length}
+    aria-valuenow={activeIndex + 1}
+    aria-valuetext={active ? `第 ${active.rank} 名，${active.name}，${clock(active.durationInMillis / 1000)}` : ''}
+    data-interactive
+    onpointerdown={down}
+    onpointermove={move}
+    onkeydown={key}
+  >
     {#each songs as song, index (song.id)}
-      <li class:is-spot={index === spotlightIndex}>
-        <button
-          type="button"
-          class="row"
-          aria-pressed={index === spotlightIndex}
-          onpointerenter={() => (spotlightIndex = index)}
-          onfocus={() => (spotlightIndex = index)}
-          onclick={() => (spotlightIndex = index)}
-        >
-          <span class="tabular rank">{pad(song.rank)}</span>
-          <span class="names">
-            <span class="name">{song.name}</span>
-            <span class="artist">{song.artistName}</span>
-          </span>
-          <span class="tabular length">{duration(song.durationInMillis)}</span>
+      <span
+        class="segment"
+        class:is-active={index === activeIndex}
+        style={`flex-grow: ${song.durationInMillis}; background: ${normalizeHex(song.artwork.bgColor)}`}
+      ></span>
+    {/each}
+  </div>
+
+  <ol class="tracks">
+    {#each songs as song, index (song.id)}
+      <li class:is-active={index === activeIndex}>
+        <button type="button" class="row" aria-current={index === activeIndex ? 'true' : undefined} onclick={() => focus(index)}>
+          <span class="rank tabular">{String(song.rank).padStart(2, '0')}</span>
+          <span class="name">{song.name}</span>
+          <span class="artist">{song.artistName}</span>
+          <span class="length tabular">{clock(song.durationInMillis / 1000)}</span>
         </button>
-        <a
-          class="open"
-          href={song.appleMusicUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={`在 Apple Music 中打开 ${song.name}`}
-        >
-          打开
+        <a class="external" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`在 Apple Music 打开 ${song.name}`}>
+          <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+            <path d="M3.5 2.5h6v6M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.1" />
+          </svg>
         </a>
       </li>
     {/each}
   </ol>
-
-  <p class="verdict">{report.topSongsVerdict}</p>
 </article>
 
 <style>
   .slide {
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: 20px;
   }
 
-  .kicker {
-    margin: 0;
-    font-family: var(--font-ui);
-    font-size: 11px;
-    letter-spacing: 0.16em;
-    color: var(--text-muted);
-  }
-
-  .spotlight {
+  .hero {
     display: grid;
-    grid-template-columns: 132px 1fr;
-    gap: 16px;
+    grid-template-columns: 176px 1fr;
+    gap: 18px;
     align-items: end;
-    margin: 0;
   }
 
   .cover {
     display: block;
-    width: 132px;
-    height: 132px;
+    width: 176px;
+    height: 176px;
     object-fit: cover;
-    border: 1px solid var(--border);
-    box-shadow: 0 20px 40px -24px rgba(0, 0, 0, 0.6);
-    animation: reveal 360ms var(--ease-editorial);
+    box-shadow: 0 22px 44px -22px rgba(0, 0, 0, 0.6);
   }
 
-  @keyframes reveal {
-    from {
-      opacity: 0;
-      transform: scale(0.97);
-    }
-  }
-
-  figcaption {
+  .total {
     display: flex;
     flex-direction: column;
     gap: 4px;
     min-width: 0;
-    padding-bottom: 2px;
-    border-bottom: 2px solid var(--spot);
-    transition: border-color 360ms var(--ease-editorial);
   }
 
-  .spot-rank {
+  .micro {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    color: var(--text-muted);
+  }
+
+  .duration {
+    margin: 0;
+    font-size: 46px;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    color: var(--text-primary);
+  }
+
+  .now {
+    display: flex;
+    gap: 10px;
+    margin: 6px 0 0;
     font-size: 11px;
-    color: var(--text-muted);
+    color: var(--text-secondary);
   }
 
-  .spot-title {
+  .line {
+    margin: 0;
     font-family: var(--font-display);
-    font-size: 24px;
-    line-height: 1.12;
+    font-weight: 400;
+    font-size: 26px;
+    line-height: 1.25;
   }
 
-  .spot-meta {
-    padding-bottom: 8px;
-    font-size: 12px;
-    color: var(--text-muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .strip {
+    display: flex;
+    align-items: center;
+    height: 34px;
+    gap: 1px;
+    cursor: ew-resize;
+    touch-action: pan-y;
   }
 
-  .tracklist {
+  .strip:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: 4px;
+  }
+
+  .segment {
+    flex-basis: 0;
+    min-width: 2px;
+    height: 20px;
+    opacity: 0.72;
+    transition:
+      height 160ms var(--ease-tactile),
+      opacity 160ms ease;
+  }
+
+  .segment.is-active {
+    height: 34px;
+    opacity: 1;
+  }
+
+  .tracks {
     list-style: none;
     margin: 0;
     padding: 0;
     border-top: 1px solid var(--border);
   }
 
-  .tracklist li {
+  .tracks li {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: 1fr 28px;
     align-items: center;
     border-bottom: 1px solid var(--border);
   }
 
   .row {
     display: grid;
-    grid-template-columns: 28px 1fr auto;
-    gap: 12px;
-    align-items: center;
+    grid-template-columns: 24px minmax(0, 1.3fr) minmax(0, 1fr) auto;
+    gap: 10px;
+    align-items: baseline;
+    width: 100%;
     padding: 9px 0;
     border: 0;
     background: none;
     text-align: left;
+    color: var(--text-secondary);
     cursor: pointer;
-    min-width: 0;
   }
 
   .row:focus-visible {
-    outline: none;
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
   }
 
-  .rank {
-    font-size: 11px;
-    color: var(--text-muted);
-    transition: color 200ms ease;
+  .tracks li.is-active .row {
+    color: var(--text-primary);
   }
 
-  .names {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-
-  .name {
-    font-size: 14px;
-    color: var(--text-secondary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    transition: color 200ms ease;
-  }
-
-  .artist {
-    font-size: 12px;
-    color: var(--text-muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
+  .rank,
   .length {
     font-size: 11px;
     color: var(--text-muted);
   }
 
-  .is-spot .rank {
-    color: var(--accent);
+  .name,
+  .artist {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
-  .is-spot .name {
-    color: var(--text-primary);
+  .name {
+    font-size: 14px;
   }
 
-  .open {
-    margin-left: 14px;
-    font-family: var(--font-ui);
-    font-size: 11px;
-    letter-spacing: 0.06em;
+  .artist {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .external {
+    display: grid;
+    place-items: center;
+    height: 100%;
     color: var(--text-muted);
     transition: color 200ms ease;
   }
 
-  .open:hover,
-  .open:focus-visible {
+  .external:hover,
+  .external:focus-visible {
     color: var(--text-primary);
     outline: none;
   }
 
-  .verdict {
-    margin: 0;
-    font-size: 15px;
-    line-height: 1.65;
-    color: var(--text-secondary);
+  @media (prefers-reduced-motion: reduce) {
+    .segment {
+      transition: none;
+    }
   }
 </style>

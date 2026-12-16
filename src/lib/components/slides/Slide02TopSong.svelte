@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { PreviewPlayerSnapshot, ReplayReport } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
+  import { cueFor, resolveSides } from './Slide05ReleaseEra.svelte';
 
   interface Props {
     report: ReplayReport;
@@ -18,106 +19,79 @@
     amplitude: 0,
   });
 
-  $effect(() => player.subscribe((next) => (snapshot = { ...next })));
+  $effect(() => player.subscribe((next) => (snapshot = next)));
 
-  const song = $derived(report.topSong);
+  const song = $derived(resolveSides(report).a);
+  const tracks = $derived(report.portrait.tracks.length ? report.portrait.tracks : report.topSongs);
+  const canPreview = $derived(report.source !== 'apple-music' || Boolean(song.previewUrl));
   const isActive = $derived(snapshot.activeSongId === song.id);
   const isPlaying = $derived(isActive && snapshot.isPlaying);
-  const duration = $derived(snapshot.duration > 0 ? snapshot.duration : 30);
-  const currentTime = $derived(isActive ? Math.min(snapshot.currentTime, duration) : 0);
-  const progress = $derived((currentTime / duration) * 100);
-  const sourceLabel = $derived.by(() => {
-    if (isActive && snapshot.mode === 'synth') return '本地合成预览';
-    if (isActive && snapshot.mode === 'audio') return 'Apple Music 试听片段';
-    return song.previewUrl ? 'Apple Music 试听片段' : '本地合成预览';
+  const progress = $derived(isActive && snapshot.duration > 0 ? Math.min(1, snapshot.currentTime / snapshot.duration) : 0);
+  const halo = $derived(isPlaying ? 1 + Math.min(1, Math.max(0, snapshot.amplitude)) * 5 : 0);
+
+  const cue = $derived(cueFor(report, 'top-song'));
+  const fallbackLine = $derived.by(() => {
+    const { lead } = report.portrait;
+    const others = tracks.filter((track) => track.id !== song.id);
+    const isShortest =
+      lead.shortest ||
+      (others.length > 0 && others.every((track) => track.durationInMillis > song.durationInMillis));
+    if (isShortest) return `${tracks.length} 首里，最短的排第一。`;
+    const nextRank =
+      lead.nextArtistRank ??
+      tracks.slice(1, 10).find((track) => track.artistName === song.artistName)?.rank ??
+      null;
+    if (nextRank !== null) return `第 ${nextRank} 名，还会遇见 ${song.artistName}。`;
+    if (song.releaseYear > 0 && song.releaseYear < report.year) return `${song.releaseYear} 年的歌，今年排第一。`;
+    return '今年的新歌，今年的第一。';
   });
-
-  const clock = (seconds: number) => {
-    const whole = Math.max(0, Math.floor(seconds));
-    return `${String(Math.floor(whole / 60)).padStart(2, '0')}:${String(whole % 60).padStart(2, '0')}`;
-  };
-
-  function seek(event: Event) {
-    const value = Number((event.currentTarget as HTMLInputElement).value);
-    player.seek(value);
-  }
+  const line = $derived(cue?.line ?? fallbackLine);
 </script>
 
 <article class="slide">
-  <p class="kicker">年度第一首歌</p>
+  <p class="masthead">
+    <span class="kicker">A 面 · 第 {song.rank} 名</span>
+    <a class="corner-link" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">Apple Music</a>
+  </p>
 
-  <figure class="hero">
-    <img
-      src={song.artwork.url}
-      alt={`${song.albumName} 封面`}
-      width="600"
-      height="600"
-      decoding="async"
-    />
-  </figure>
+  <div class="sleeve-row">
+    <figure class="sleeve" class:is-playing={isPlaying} style={`--halo: ${halo}px`}>
+      <span class="foil" aria-hidden="true">A</span>
+      {#if canPreview}
+        <button
+          type="button"
+          class="cover"
+          aria-pressed={isPlaying}
+          aria-label={isPlaying ? `暂停 ${song.name}` : `试听 ${song.name} 30 秒`}
+          data-interactive
+          onclick={() => player.toggle(song)}
+        >
+          <img src={song.artwork.url} alt="" width="340" height="340" decoding="async" />
+          <span class="play-glyph" class:is-playing={isPlaying} aria-hidden="true"></span>
+        </button>
+      {:else}
+        <span class="cover">
+          <img src={song.artwork.url} alt={`${song.albumName} 封面`} width="340" height="340" decoding="async" />
+        </span>
+      {/if}
+      <span class="hairline" style={`transform: scaleX(${progress})`} aria-hidden="true"></span>
+    </figure>
+  </div>
 
   <header class="title-block">
     <h1 class="title">{song.name}</h1>
-    <p class="artist">{song.artistName}</p>
+    <p class="byline">{song.artistName} · {song.albumName}</p>
   </header>
 
-  <dl class="facts">
-    <div>
-      <dt>专辑</dt>
-      <dd>{song.albumName}</dd>
-    </div>
-    <div>
-      <dt>发行</dt>
-      <dd class="tabular">{song.releaseYear}</dd>
-    </div>
-    {#if song.genreNames.length > 0}
-      <div>
-        <dt>流派</dt>
-        <dd>{song.genreNames.slice(0, 2).join(' / ')}</dd>
-      </div>
+  <p class="line">{line}</p>
+
+  <div class="status" aria-live="polite">
+    {#if !canPreview}
+      <a class="listen-link" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">去 Apple Music 听</a>
+    {:else if isActive && snapshot.mode === 'synth'}
+      <span class="synth-tag">合成示范</span>
     {/if}
-  </dl>
-
-  <p class="judgment">{song.judgment}</p>
-
-  <section class="player" aria-label="30 秒试听">
-    <button
-      type="button"
-      class="play"
-      aria-pressed={isPlaying}
-      aria-label={isPlaying ? '暂停试听' : '播放 30 秒试听'}
-      onclick={() => player.toggle(song)}
-    >
-      {#if isPlaying}
-        <span class="glyph-pause" aria-hidden="true"><span></span><span></span></span>
-      {:else}
-        <span class="glyph-play" aria-hidden="true"></span>
-      {/if}
-    </button>
-
-    <div class="track">
-      <input
-        class="scrubber"
-        type="range"
-        min="0"
-        max={duration}
-        step="0.1"
-        value={currentTime}
-        disabled={!isActive}
-        style={`--progress: ${progress}%`}
-        aria-label="试听进度"
-        oninput={seek}
-      />
-      <div class="readout">
-        <span class="tabular">{clock(currentTime)} / {clock(duration)}</span>
-        <span class="source">{sourceLabel}</span>
-      </div>
-    </div>
-  </section>
-
-  <a class="external" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
-    在 Apple Music 中打开
-  </a>
+  </div>
 </article>
 
 <style>
@@ -127,27 +101,140 @@
     gap: 18px;
   }
 
-  .kicker {
+  .masthead {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
     margin: 0;
     font-family: var(--font-ui);
     font-size: 11px;
-    letter-spacing: 0.16em;
+    letter-spacing: 0.14em;
+  }
+
+  .kicker {
     color: var(--text-muted);
   }
 
-  .hero {
-    margin: 0;
-    aspect-ratio: 1;
-    border: 1px solid var(--border);
-    box-shadow: 0 30px 60px -30px rgba(0, 0, 0, 0.55);
-    background: var(--bg-elevated);
+  .corner-link {
+    color: var(--text-muted);
+    border-bottom: 1px solid transparent;
+    transition:
+      color 200ms ease,
+      border-color 200ms ease;
   }
 
-  .hero img {
+  .corner-link:hover,
+  .corner-link:focus-visible {
+    color: var(--text-primary);
+    border-color: var(--text-primary);
+    outline: none;
+  }
+
+  .sleeve-row {
+    display: flex;
+    justify-content: center;
+  }
+
+  .sleeve {
+    position: relative;
+    width: min(340px, 100%);
+    aspect-ratio: 1;
+    margin: 0;
+  }
+
+  .foil {
+    position: absolute;
+    top: 26px;
+    left: -12px;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 12px;
+    height: 46px;
+    background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 70%, #fff), var(--accent) 55%, color-mix(in srgb, var(--accent) 70%, #000));
+    font-family: var(--font-display);
+    font-size: 13px;
+    color: var(--bg);
+  }
+
+  .cover {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: var(--bg-elevated);
+    cursor: pointer;
+    box-shadow:
+      0 0 0 var(--halo) color-mix(in srgb, var(--accent) 28%, transparent),
+      0 0 calc(var(--halo) * 4) color-mix(in srgb, var(--accent) 34%, transparent),
+      0 30px 60px -30px rgba(0, 0, 0, 0.6);
+    transition: box-shadow 90ms linear;
+  }
+
+  span.cover {
+    cursor: default;
+  }
+
+  .cover:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: 4px;
+  }
+
+  .cover img {
     display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
+  }
+
+  .play-glyph {
+    position: absolute;
+    right: 14px;
+    bottom: 14px;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.42);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+  }
+
+  .play-glyph::before {
+    content: '';
+    position: absolute;
+    top: 11px;
+    left: 13px;
+    border-top: 6px solid transparent;
+    border-bottom: 6px solid transparent;
+    border-left: 10px solid #fff;
+  }
+
+  .play-glyph.is-playing::before {
+    top: 11px;
+    left: 12px;
+    width: 3px;
+    height: 12px;
+    border: 0;
+    background: #fff;
+    box-shadow: 7px 0 0 #fff;
+  }
+
+  .hairline {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    background: var(--accent);
+    transform-origin: left center;
+  }
+
+  .title-block {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
   }
 
   .title {
@@ -159,179 +246,57 @@
     letter-spacing: -0.01em;
   }
 
-  .artist {
-    margin: 6px 0 0;
-    font-size: 16px;
-    color: var(--text-secondary);
-  }
-
-  .facts {
-    display: grid;
-    grid-template-columns: 1fr auto auto;
-    gap: 16px;
+  .byline {
     margin: 0;
-    padding: 10px 0;
-    border-top: 1px solid var(--border);
-    border-bottom: 1px solid var(--border);
+    font-size: 14px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
-  .facts dt {
+  .line {
+    margin: 0;
+    font-size: 17px;
+    line-height: 1.5;
+    color: var(--text-primary);
+  }
+
+  .status {
+    min-height: 18px;
     font-family: var(--font-ui);
+  }
+
+  .synth-tag {
     font-size: 10px;
     letter-spacing: 0.12em;
     color: var(--text-muted);
   }
 
-  .facts dd {
-    margin: 3px 0 0;
-    font-size: 13px;
-    color: var(--text-primary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .facts div:first-child {
-    min-width: 0;
-  }
-
-  .judgment {
-    margin: 0;
-    font-size: 15px;
-    line-height: 1.65;
-    color: var(--text-secondary);
-  }
-
-  .player {
-    display: grid;
-    grid-template-columns: 44px 1fr;
-    gap: 14px;
-    align-items: center;
-  }
-
-  .play {
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    border: 1px solid var(--text-secondary);
-    border-radius: 50%;
-    background: transparent;
-    cursor: pointer;
-    transition:
-      background-color 200ms ease,
-      border-color 200ms ease;
-  }
-
-  .play:hover,
-  .play:focus-visible {
-    border-color: var(--text-primary);
-    background: var(--bg-subtle);
-    outline: none;
-  }
-
-  .glyph-play {
-    width: 0;
-    height: 0;
-    margin-left: 3px;
-    border-top: 7px solid transparent;
-    border-bottom: 7px solid transparent;
-    border-left: 11px solid var(--text-primary);
-  }
-
-  .glyph-pause {
-    display: flex;
-    gap: 4px;
-  }
-
-  .glyph-pause span {
-    width: 3px;
-    height: 13px;
-    background: var(--text-primary);
-  }
-
-  .track {
-    min-width: 0;
-  }
-
-  .scrubber {
-    -webkit-appearance: none;
-    appearance: none;
-    display: block;
-    width: 100%;
-    height: 14px;
-    margin: 0;
-    background: linear-gradient(
-        to right,
-        var(--accent) 0,
-        var(--accent) var(--progress),
-        var(--border) var(--progress),
-        var(--border) 100%
-      )
-      center / 100% 1px no-repeat;
-    cursor: pointer;
-  }
-
-  .scrubber:disabled {
-    cursor: default;
-  }
-
-  .scrubber::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    border: 0;
-    background: var(--text-primary);
-  }
-
-  .scrubber::-moz-range-thumb {
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    border: 0;
-    background: var(--text-primary);
-  }
-
-  .scrubber:disabled::-webkit-slider-thumb {
-    background: var(--text-muted);
-  }
-
-  .scrubber:disabled::-moz-range-thumb {
-    background: var(--text-muted);
-  }
-
-  .readout {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-    margin-top: 6px;
-    font-size: 11px;
-    color: var(--text-muted);
-  }
-
-  .source {
-    font-family: var(--font-ui);
-    letter-spacing: 0.04em;
-  }
-
-  .external {
-    align-self: flex-start;
-    padding-bottom: 2px;
-    border-bottom: 1px solid var(--border);
-    font-family: var(--font-ui);
+  .listen-link {
     font-size: 12px;
     letter-spacing: 0.06em;
     color: var(--text-secondary);
-    transition:
-      color 200ms ease,
-      border-color 200ms ease;
+    border-bottom: 1px solid var(--border);
   }
 
-  .external:hover,
-  .external:focus-visible {
+  .listen-link:hover,
+  .listen-link:focus-visible {
     color: var(--text-primary);
     border-color: var(--text-primary);
     outline: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cover {
+      transition: none;
+      box-shadow: 0 30px 60px -30px rgba(0, 0, 0, 0.6);
+    }
+
+    .sleeve.is-playing .cover {
+      box-shadow:
+        0 0 0 1px var(--accent),
+        0 30px 60px -30px rgba(0, 0, 0, 0.6);
+    }
   }
 </style>
