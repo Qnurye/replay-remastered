@@ -1,13 +1,19 @@
 <script lang="ts">
-  import type { Component } from 'svelte';
+  import { tick, type Component } from 'svelte';
   import { expoOut } from 'svelte/easing';
   import type { TransitionConfig } from 'svelte/transition';
   import type { DemoScenarioId, DemoScenarioMeta, ReplayReport, SlideId, SlidePalette } from '../types';
   import type { PreviewPlayerController } from '../audio/preview-player';
   import { buildSlidePalette, paletteToCssVars } from '../color';
   import { attachStageGestures, dialogFocus, observeReducedMotion } from '../motion/transition';
-  import { registerRibbonTrack, subscribeRibbonPulse } from '../motion/ribbon-drop';
-  import AmbientMesh from './AmbientMesh.svelte';
+  import {
+    captureOutgoingHero,
+    registerRibbonTrack,
+    runCoverTransition,
+    subscribeRibbonPulse,
+    type RibbonPulseEvent,
+  } from '../motion/ribbon-drop';
+  import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
   import FactsSheet from './FactsSheet.svelte';
   import Slide01ColorRibbon from './slides/Slide01ColorRibbon.svelte';
   import Slide02TopSong from './slides/Slide02TopSong.svelte';
@@ -78,7 +84,7 @@
   const SCRUB_TRAVEL = 68;
   const EXIT_TRAVEL = 40;
   const ENTER_TRAVEL = 14;
-  const PULSE_MS = 600;
+  const PULSE_MS = 900;
 
   let activeIndex = $state(0);
   let direction = $state<-1 | 1>(1);
@@ -90,22 +96,26 @@
   let menuOpen = $state(false);
   let chaptersOpen = $state(false);
   let reducedMotion = $state(false);
-  let pulse = $state<{ id: number; index: number; total: number; hex?: string } | null>(null);
+  let pulses = $state<(RibbonPulseEvent & { id: number })[]>([]);
+  let navigation = 0;
 
   $effect(() => observeReducedMotion((value) => (reducedMotion = value)));
 
   $effect(() => {
     let serial = 0;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timers = new Set<ReturnType<typeof setTimeout>>();
     const unsubscribe = subscribeRibbonPulse((event) => {
-      serial += 1;
-      pulse = { id: serial, ...event };
-      clearTimeout(timer);
-      timer = setTimeout(() => (pulse = null), PULSE_MS);
+      const id = ++serial;
+      pulses.push({ id, ...event });
+      const timer = setTimeout(() => {
+        pulses = pulses.filter((pulse) => pulse.id !== id);
+        timers.delete(timer);
+      }, PULSE_MS);
+      timers.add(timer);
     });
     return () => {
       unsubscribe();
-      clearTimeout(timer);
+      for (const timer of timers) clearTimeout(timer);
     };
   });
 
@@ -129,7 +139,7 @@
       case 'release-era':
         return report.releaseEra.palette;
       case 'new-vs-old':
-        return report.newVsOld.palette;
+        return stagePalette(report.newVsOld.palette.accent || report.masterPalette.accent);
       case 'composers':
         return report.composers.palette;
       case 'genre-map':
@@ -172,7 +182,10 @@
     tintOverride = null;
   });
 
-  $effect(() => () => player.stop());
+  $effect(() => () => {
+    navigation += 1;
+    player.stop();
+  });
 
   function goTo(index: number) {
     const target = Math.max(0, Math.min(lastIndex, index));
@@ -184,7 +197,12 @@
     direction = target > currentIndex ? 1 : -1;
     tintOverride = null;
     chaptersOpen = false;
+    const outgoing = captureOutgoingHero();
+    const turn = ++navigation;
     activeIndex = target;
+    void tick().then(() => requestAnimationFrame(() => {
+      if (turn === navigation) runCoverTransition(outgoing);
+    }));
     window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
   }
 
@@ -314,15 +332,13 @@
     {:else}
       <span class="thread-line" style={`transform: scaleX(${((currentIndex + 1) / slides.length).toFixed(4)})`}></span>
     {/if}
-    {#if pulse}
-      {#key pulse.id}
-        <span
-          class="thread-pulse"
-          style={`left: ${(((pulse.index + 0.5) / pulse.total) * 100).toFixed(3)}%; background: ${pulse.hex ?? 'var(--text-primary)'}`}
-          aria-hidden="true"
-        ></span>
-      {/key}
-    {/if}
+    {#each pulses as pulse (pulse.id)}
+      <span
+        class="thread-pulse"
+        style={`left: ${(((pulse.index + 0.5) / pulse.total) * 100).toFixed(3)}%; background: ${pulse.hex ?? 'var(--text-primary)'}`}
+        aria-hidden="true"
+      ></span>
+    {/each}
   </div>
 
   <header class="chrome">
@@ -528,16 +544,16 @@
     position: absolute;
     top: 50%;
     z-index: 2;
-    width: 8px;
-    height: 8px;
-    margin: -4px 0 0 -4px;
+    width: 10px;
+    height: 10px;
+    margin: -5px 0 0 -5px;
     border-radius: 1px;
     box-shadow:
       0 0 0 1px rgba(255, 255, 255, 0.9),
-      0 0 14px 4px currentColor;
+      0 0 18px 5px currentColor;
     color: rgba(255, 255, 255, 0.7);
     pointer-events: none;
-    animation: thread-pulse 600ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    animation: thread-pulse 900ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
   }
 
   @keyframes thread-pulse {
