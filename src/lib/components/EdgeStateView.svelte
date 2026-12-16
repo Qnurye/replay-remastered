@@ -1,7 +1,9 @@
 <script lang="ts">
   import type { ReportState } from '../types';
+  import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
 
   type EdgeState = Extract<ReportState, { kind: 'empty' | 'error' }>;
+  type ErrorCode = Extract<EdgeState, { kind: 'error' }>['code'];
 
   interface Props {
     state: EdgeState;
@@ -12,161 +14,147 @@
 
   let { state, onBackToLanding, onTryDemo, onRetry }: Props = $props();
 
-  const ERROR_COPY = {
-    'auth-cancelled': { eyebrow: '授权未完成', title: '你关闭了 Apple Music 授权窗口' },
-    'auth-unavailable': { eyebrow: '授权不可用', title: '暂时无法连接 Apple Music' },
-    network: { eyebrow: '网络', title: '没能取回你的年度数据' },
-    'no-developer-token': { eyebrow: '本地演示模式', title: '这个环境还没有配置 developer token' },
-  } as const;
+  const ERROR_COPY: Record<ErrorCode, { title: string; line: string; retry: boolean; accent: string }> = {
+    'auth-cancelled': {
+      title: '已取消连接。',
+      line: '想好了随时再连，先翻一张示例也行。',
+      retry: true,
+      accent: '#a4492f',
+    },
+    'auth-unavailable': {
+      title: 'Apple Music 这会儿没应声。',
+      line: '允许弹出窗口后再试一次。',
+      retry: true,
+      accent: '#7e8f99',
+    },
+    network: {
+      title: '网断了一下，歌单没取回来。',
+      line: '换个网络再试，或先翻一张示例。',
+      retry: true,
+      accent: '#5b6b7f',
+    },
+    'no-developer-token': {
+      title: '当前版本仅开放示例。',
+      line: '三位示例听众，已经在唱片架上等你。',
+      retry: false,
+      accent: '#b8862f',
+    },
+  };
 
   const copy = $derived(
     state.kind === 'empty'
-      ? { eyebrow: '空状态', title: `${state.year} 年还没有可以讲述的 Replay` }
+      ? { title: `${state.year} 的歌单还空着。`, line: '多听几首再回来，先翻一张示例也行。', retry: false, accent: '#8a8178' }
       : ERROR_COPY[state.code],
   );
-  const code = $derived(state.kind === 'empty' ? `EMPTY ${state.year}` : state.code.toUpperCase());
+  const showRetry = $derived(copy.retry && Boolean(onRetry));
+  const palette = $derived(stagePalette(copy.accent));
 </script>
+
+<AmbientMesh {palette} />
 
 <section class="edge">
   <header class="masthead">
-    <span class="imprint">Replay, Rewritten</span>
-    <span class="tabular code">{code}</span>
+    <span class="wordmark">Replay, Rewritten</span>
   </header>
 
-  <div class="body">
-    <p class="eyebrow">{copy.eyebrow}</p>
+  <div class="body" role="status">
+    <span class="sleeve" aria-hidden="true"></span>
     <h1 class="title">{copy.title}</h1>
-    <p class="message">{state.message}</p>
-    <p class="detail">{state.detail}</p>
-  </div>
-
-  <div class="rule" aria-hidden="true">
-    <span></span>
+    <p class="line">{copy.line}</p>
   </div>
 
   <div class="actions">
-    <button type="button" class="primary" onclick={onTryDemo}>体验 2026 示例报告</button>
-    {#if onRetry}
-      <button type="button" class="secondary" onclick={onRetry}>重试</button>
+    <button type="button" class="primary" onclick={onTryDemo}>翻开示例</button>
+    {#if showRetry}
+      <button type="button" class="secondary" onclick={onRetry}>再试一次</button>
     {/if}
-    <button type="button" class="link" onclick={onBackToLanding}>返回首页</button>
+    <button type="button" class="link" onclick={onBackToLanding}>回到首页</button>
   </div>
 
-  <footer class="colophon">数据只在你的浏览器里计算 · 与 Apple 无关</footer>
+  <footer class="colophon">仅在本机计算 · 与 Apple 无关</footer>
 </section>
 
 <style>
   .edge {
-    --bg: #11100f;
     --text-primary: #f1ebe2;
     --text-secondary: #c4baad;
-    --text-muted: #857c72;
+    --text-muted: #968c80;
     --border: rgba(241, 235, 226, 0.14);
-    --accent: #d9a066;
 
+    position: relative;
+    z-index: 1;
     max-width: var(--stage-max-width);
     min-height: 100dvh;
     margin: 0 auto;
-    padding: calc(env(safe-area-inset-top) + 20px) 24px calc(env(safe-area-inset-bottom) + 20px);
+    padding: calc(env(safe-area-inset-top) + 8px) 24px calc(env(safe-area-inset-bottom) + 16px);
     display: flex;
     flex-direction: column;
-    gap: 32px;
-    background: var(--bg);
+    gap: 28px;
     color: var(--text-primary);
   }
 
   .masthead {
     display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    padding-bottom: 10px;
-    border-bottom: 1px solid var(--border);
-    font-family: var(--font-ui);
-    font-size: 11px;
-    letter-spacing: 0.14em;
-    color: var(--text-muted);
+    align-items: center;
+    min-height: 48px;
   }
 
-  .code {
-    font-size: 10px;
+  .wordmark {
+    font-family: var(--font-display);
+    font-style: italic;
+    font-size: 21px;
   }
 
   .body {
-    margin-top: 12vh;
+    margin-top: 14vh;
   }
 
-  .eyebrow {
-    margin: 0;
-    font-family: var(--font-ui);
-    font-size: 11px;
-    letter-spacing: 0.16em;
-    color: var(--accent);
+  .sleeve {
+    display: block;
+    width: 72px;
+    height: 72px;
+    margin-bottom: 28px;
+    border: 1px dashed var(--border);
+    border-radius: 3px;
   }
 
   .title {
-    margin: 12px 0 0;
+    margin: 0;
     font-family: var(--font-display);
     font-weight: 400;
-    font-size: clamp(32px, 9vw, 42px);
-    line-height: 1.12;
+    font-size: clamp(30px, 8.4vw, 38px);
+    line-height: 1.18;
+    text-wrap: balance;
   }
 
-  .message {
-    margin: 18px 0 0;
-    font-size: 16px;
+  .line {
+    margin: 14px 0 0;
+    font-size: 15px;
     line-height: 1.65;
     color: var(--text-secondary);
   }
 
-  .detail {
-    margin: 10px 0 0;
-    font-size: 13px;
-    line-height: 1.7;
-    color: var(--text-muted);
-  }
-
-  .rule {
-    height: 1px;
-    background: var(--border);
-  }
-
-  .rule span {
-    display: block;
-    width: 18%;
-    height: 1px;
-    background: var(--accent);
-  }
-
   .actions {
+    margin-top: auto;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
   }
 
   .primary,
   .secondary {
-    width: 100%;
-    padding: 14px 18px;
-    border-radius: 2px;
+    min-height: 48px;
+    border-radius: 999px;
     font-family: var(--font-ui);
-    font-size: 14px;
+    font-size: 15px;
     letter-spacing: 0.04em;
     cursor: pointer;
-    transition:
-      background-color 200ms ease,
-      border-color 200ms ease;
   }
 
   .primary {
-    border: 1px solid var(--text-primary);
+    border: 0;
     background: var(--text-primary);
-    color: var(--bg);
-  }
-
-  .primary:hover,
-  .primary:focus-visible {
-    background: #ffffff;
-    outline: none;
+    color: #11100f;
   }
 
   .secondary {
@@ -175,39 +163,33 @@
     color: var(--text-primary);
   }
 
-  .secondary:hover,
-  .secondary:focus-visible {
-    border-color: var(--text-secondary);
-    outline: none;
+  .primary:focus-visible,
+  .secondary:focus-visible,
+  .link:focus-visible {
+    outline: 2px solid var(--text-primary);
+    outline-offset: 3px;
   }
 
   .link {
     align-self: center;
-    margin-top: 6px;
-    padding: 0 0 2px;
+    min-height: 44px;
+    padding: 0 16px;
     border: 0;
-    border-bottom: 1px solid var(--border);
     background: none;
     font-family: var(--font-ui);
-    font-size: 12px;
+    font-size: 13px;
     color: var(--text-secondary);
     cursor: pointer;
   }
 
-  .link:hover,
-  .link:focus-visible {
+  .link:hover {
     color: var(--text-primary);
-    border-color: var(--text-primary);
-    outline: none;
   }
 
   .colophon {
-    margin-top: auto;
-    padding-top: 14px;
-    border-top: 1px solid var(--border);
     font-family: var(--font-ui);
-    font-size: 10px;
-    letter-spacing: 0.04em;
+    font-size: 11px;
+    letter-spacing: 0.06em;
     text-align: center;
     color: var(--text-muted);
   }

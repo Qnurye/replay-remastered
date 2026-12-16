@@ -1,9 +1,13 @@
 <script lang="ts">
-  import { fly } from 'svelte/transition';
-  import { cubicOut } from 'svelte/easing';
+  import type { Component } from 'svelte';
+  import { expoOut } from 'svelte/easing';
+  import type { TransitionConfig } from 'svelte/transition';
   import type { DemoScenarioId, DemoScenarioMeta, ReplayReport, SlideId, SlidePalette } from '../types';
   import type { PreviewPlayerController } from '../audio/preview-player';
   import { paletteToCssVars } from '../color';
+  import { attachStageGestures, dialogFocus, observeReducedMotion } from '../motion/transition';
+  import AmbientMesh from './AmbientMesh.svelte';
+  import FactsSheet from './FactsSheet.svelte';
   import Slide01ColorRibbon from './slides/Slide01ColorRibbon.svelte';
   import Slide02TopSong from './slides/Slide02TopSong.svelte';
   import Slide03TopSongs from './slides/Slide03TopSongs.svelte';
@@ -27,6 +31,17 @@
     onOpenTierB: () => void;
   }
 
+  type TintHandler = (palette: SlidePalette | null) => void;
+  type TintSlideProps = { report: ReplayReport; onTintOverride?: TintHandler };
+  type PlayerSlideProps = { report: ReplayReport; player: PreviewPlayerController; onOpenFacts?: () => void };
+  type FactsSlideProps = { report: ReplayReport; onOpenFacts?: () => void };
+
+  const ColorRibbonSlide = Slide01ColorRibbon as Component<TintSlideProps>;
+  const TopSongsSlide = Slide03TopSongs as Component<TintSlideProps>;
+  const GenreMapSlide = Slide08GenreMap as Component<TintSlideProps>;
+  const MusicAgeSlide = Slide05ReleaseEra as Component<PlayerSlideProps>;
+  const IdentitySlide = Slide09Identity as Component<FactsSlideProps>;
+
   let {
     report,
     warning,
@@ -40,32 +55,42 @@
   }: Props = $props();
 
   const CHAPTER_LABELS: Record<SlideId, string> = {
-    'color-ribbon': '今年的颜色',
-    'top-song': '年度第一首歌',
-    'top-songs': 'Top 歌曲',
-    'artists-albums': '歌手与专辑',
-    'release-era': '音乐的年份',
-    'new-vs-old': '新歌与老歌',
-    composers: '作曲者',
-    'genre-map': '流派地图',
+    'color-ribbon': '封面的颜色',
+    'top-song': 'A 面',
+    'top-songs': '前十首',
+    'artists-albums': '艺人和专辑',
+    'release-era': '音乐年龄',
+    'new-vs-old': '新与旧',
+    composers: '作曲署名',
+    'genre-map': '流派领地',
     identity: '听众身份',
-    'share-poster': '分享图',
+    'share-poster': '分享海报',
   };
-
-  const INTERACTIVE_SELECTOR = 'a, button, input, select, textarea, label, summary, [data-interactive], [role="dialog"]';
-  const SWIPE_THRESHOLD = 48;
-  const TAP_TOLERANCE = 10;
+  const PLAYER_SLIDES: SlideId[] = ['top-song', 'release-era'];
+  const COMMIT_MS = 440;
+  const SCRUB_TRAVEL = 68;
+  const EXIT_TRAVEL = 40;
+  const ENTER_TRAVEL = 14;
 
   let activeIndex = $state(0);
-  let direction = $state(1);
-  let scenarioMenuOpen = $state(false);
+  let direction = $state<-1 | 1>(1);
+  let dragProgress = $state(0);
+  let dragging = $state(false);
+  let releaseOffset = 0;
+  let tintOverride = $state<SlidePalette | null>(null);
+  let factsOpen = $state(false);
+  let menuOpen = $state(false);
+  let chaptersOpen = $state(false);
   let reducedMotion = $state(false);
+
+  $effect(() => observeReducedMotion((value) => (reducedMotion = value)));
 
   const slides = $derived(report.slides);
   const lastIndex = $derived(slides.length - 1);
   const currentIndex = $derived(Math.min(activeIndex, lastIndex));
   const activeSlide = $derived(slides[currentIndex]);
   const notice = $derived(warning?.message ?? sparseNotice);
+  const overlayOpen = $derived(factsOpen || menuOpen || chaptersOpen);
 
   function paletteFor(slide: SlideId): SlidePalette {
     switch (slide) {
@@ -93,35 +118,88 @@
   }
 
   const activePalette = $derived(paletteFor(activeSlide));
+  const meshPalette = $derived(tintOverride ?? activePalette);
   const cssVars = $derived(paletteToCssVars(activePalette));
+
+  const threadGradient = $derived.by(() => {
+    const stops = report.colorRibbon;
+    if (stops.length === 0) return null;
+    const step = 100 / stops.length;
+    return `linear-gradient(to right, ${stops
+      .map((stop, index) => `${stop.hex} ${(index * step).toFixed(3)}% ${((index + 1) * step).toFixed(3)}%`)
+      .join(', ')})`;
+  });
+  const threadProgress = $derived(lastIndex > 0 ? currentIndex / lastIndex : 1);
+  const showChromaticThread = $derived(activeSlide !== 'color-ribbon' && threadGradient !== null);
+
+  const frameStyle = $derived(
+    dragging
+      ? `transform: translate3d(${(dragProgress * SCRUB_TRAVEL).toFixed(2)}%, 0, 0); opacity: ${(1 - Math.abs(dragProgress) * 0.4).toFixed(3)}; transition: none;`
+      : '',
+  );
 
   $effect(() => {
     void report;
     activeIndex = 0;
+    tintOverride = null;
   });
 
   $effect(() => () => player.stop());
 
-  $effect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    reducedMotion = query.matches;
-    const update = (event: MediaQueryListEvent) => (reducedMotion = event.matches);
-    query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
-  });
-
   function goTo(index: number) {
     const target = Math.max(0, Math.min(lastIndex, index));
     if (target === currentIndex) return;
-    if (activeSlide === 'top-song') player.stop();
+    if (PLAYER_SLIDES.includes(activeSlide)) player.stop();
+    releaseOffset = dragging ? dragProgress * SCRUB_TRAVEL : 0;
+    dragging = false;
+    dragProgress = 0;
     direction = target > currentIndex ? 1 : -1;
+    tintOverride = null;
+    chaptersOpen = false;
     activeIndex = target;
-    scenarioMenuOpen = false;
     window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
   }
 
-  const next = () => goTo(currentIndex + 1);
-  const prev = () => goTo(currentIndex - 1);
+  const step = (delta: -1 | 1) => goTo(currentIndex + delta);
+  const canStep = (delta: -1 | 1) => (delta === 1 ? currentIndex < lastIndex : currentIndex > 0);
+
+  function stageGestures(node: HTMLElement) {
+    const gesture = attachStageGestures(node, {
+      canStep,
+      isBlocked: () => overlayOpen,
+      onProgress: (progress) => {
+        dragging = progress !== 0;
+        dragProgress = progress;
+      },
+      onCommit: step,
+      onCancel: () => {
+        dragging = false;
+        dragProgress = 0;
+      },
+      onTapEdge: step,
+    });
+    return gesture.destroy;
+  }
+
+  function enterSlide(_node: Element): TransitionConfig {
+    return {
+      duration: reducedMotion ? 0 : COMMIT_MS,
+      easing: expoOut,
+      css: (t, u) => `transform: translate3d(${(direction * ENTER_TRAVEL * u).toFixed(2)}%, 0, 0); opacity: ${t}`,
+    };
+  }
+
+  function exitSlide(_node: Element): TransitionConfig {
+    const from = releaseOffset;
+    const to = -direction * EXIT_TRAVEL;
+    const startOpacity = 1 - Math.min(1, Math.abs(from) / SCRUB_TRAVEL) * 0.4;
+    return {
+      duration: reducedMotion ? 0 : COMMIT_MS,
+      easing: expoOut,
+      css: (t, u) =>
+        `transform: translate3d(${(from * t + to * u).toFixed(2)}%, 0, 0); opacity: ${(startOpacity * t).toFixed(3)}`,
+    };
+  }
 
   function isEditableTarget(target: EventTarget | null) {
     return target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
@@ -129,14 +207,19 @@
 
   function handleKeydown(event: KeyboardEvent) {
     if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey) return;
-    if (isEditableTarget(event.target)) return;
-    if (document.querySelector('[aria-modal="true"]')) return;
+    if (event.key === 'Escape' && (menuOpen || chaptersOpen)) {
+      event.preventDefault();
+      menuOpen = false;
+      chaptersOpen = false;
+      return;
+    }
+    if (overlayOpen || isEditableTarget(event.target)) return;
+    if (document.querySelector('[aria-modal="true"], dialog[open]')) return;
     const actions: Record<string, () => void> = {
-      ArrowRight: next,
-      ArrowLeft: prev,
+      ArrowRight: () => step(1),
+      ArrowLeft: () => step(-1),
       Home: () => goTo(0),
       End: () => goTo(lastIndex),
-      Escape: () => (scenarioMenuOpen = false),
     };
     const action = actions[event.key];
     if (!action) return;
@@ -144,222 +227,234 @@
     action();
   }
 
-  function gestures(node: HTMLElement) {
-    let origin: { x: number; y: number; id: number } | null = null;
-
-    const down = (event: PointerEvent) => {
-      if (event.button !== 0) return;
-      origin = { x: event.clientX, y: event.clientY, id: event.pointerId };
-    };
-
-    const up = (event: PointerEvent) => {
-      if (!origin || origin.id !== event.pointerId) return;
-      const dx = event.clientX - origin.x;
-      const dy = event.clientY - origin.y;
-      origin = null;
-
-      if (Math.abs(dx) > SWIPE_THRESHOLD && Math.abs(dx) > Math.abs(dy) * 1.2) {
-        if (dx < 0) next();
-        else prev();
-        return;
-      }
-
-      const isTap = Math.abs(dx) < TAP_TOLERANCE && Math.abs(dy) < TAP_TOLERANCE;
-      const target = event.target instanceof Element ? event.target : null;
-      if (!isTap || target?.closest(INTERACTIVE_SELECTOR)) return;
-      if (window.getSelection()?.toString()) return;
-
-      const bounds = node.getBoundingClientRect();
-      if (event.clientX - bounds.left < bounds.width / 3) prev();
-      else next();
-    };
-
-    const cancel = () => (origin = null);
-
-    node.addEventListener('pointerdown', down);
-    node.addEventListener('pointerup', up);
-    node.addEventListener('pointercancel', cancel);
-    return () => {
-      node.removeEventListener('pointerdown', down);
-      node.removeEventListener('pointerup', up);
-      node.removeEventListener('pointercancel', cancel);
-    };
-  }
-
   function selectScenario(id: DemoScenarioId) {
-    scenarioMenuOpen = false;
+    menuOpen = false;
     if (id !== currentScenarioId) onSelectScenario(id);
   }
 
+  function openTierB() {
+    menuOpen = false;
+    factsOpen = false;
+    onOpenTierB();
+  }
+
+  function backHome() {
+    menuOpen = false;
+    onBackToLanding();
+  }
+
+  function drawerUp(_node: Element): TransitionConfig {
+    return {
+      duration: reducedMotion ? 0 : 220,
+      easing: expoOut,
+      css: (_t, u) => `transform: translate3d(0, ${(u * 100).toFixed(2)}%, 0)`,
+    };
+  }
+
+  function fade(_node: Element): TransitionConfig {
+    return { duration: reducedMotion ? 0 : 220, css: (t) => `opacity: ${t}` };
+  }
+
+  const setTint: TintHandler = (palette) => (tintOverride = palette);
+  const openFacts = () => (factsOpen = true);
   const pad = (value: number) => String(value).padStart(2, '0');
-  const enterDistance = $derived(reducedMotion ? 0 : 28 * direction);
-  const enterDuration = $derived(reducedMotion ? 0 : 420);
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
 
-<div class="ambient" style={cssVars}>
-  <div class="ambient-wash" aria-hidden="true"></div>
+<AmbientMesh palette={meshPalette} {reducedMotion} />
 
-  <div class="stage">
-    <header class="chrome">
-      <nav class="progress" aria-label="章节">
+<div class="stage" style={cssVars}>
+  <div
+    class="thread"
+    role="progressbar"
+    aria-label="章节进度"
+    aria-valuemin={1}
+    aria-valuemax={slides.length}
+    aria-valuenow={currentIndex + 1}
+  >
+    {#if showChromaticThread}
+      <span class="thread-ribbon" style={`background: ${threadGradient}`}></span>
+      <span class="thread-veil" style={`left: ${(threadProgress * 100).toFixed(2)}%`}></span>
+      <span class="thread-marker" style={`left: ${(threadProgress * 100).toFixed(2)}%`}></span>
+    {:else}
+      <span class="thread-line" style={`transform: scaleX(${((currentIndex + 1) / slides.length).toFixed(4)})`}></span>
+    {/if}
+  </div>
+
+  <header class="chrome">
+    <div class="chrome-left">
+      <span class="year tabular">{report.year}</span>
+      <button
+        type="button"
+        class="chip index-pill tabular"
+        aria-haspopup="dialog"
+        aria-expanded={chaptersOpen}
+        aria-label={`第 ${currentIndex + 1} 章，共 ${slides.length} 章，${CHAPTER_LABELS[activeSlide]}`}
+        onclick={() => (chaptersOpen = true)}
+      >
+        {pad(currentIndex + 1)} / {pad(slides.length)}
+      </button>
+      {#if report.source === 'demo'}
+        <span class="badge">示例</span>
+      {/if}
+    </div>
+    <div class="chrome-right">
+      <button type="button" class="chip" aria-haspopup="dialog" aria-expanded={factsOpen} onclick={openFacts}>
+        怎么算的
+      </button>
+      <button type="button" class="chip" aria-haspopup="dialog" aria-expanded={menuOpen} onclick={() => (menuOpen = true)}>
+        菜单
+      </button>
+    </div>
+  </header>
+
+  {#if notice && currentIndex === 0}
+    <p class="notice" role="status">{notice}</p>
+  {/if}
+
+  <main class="canvas" aria-label={CHAPTER_LABELS[activeSlide]} {@attach stageGestures}>
+    {#key activeSlide}
+      <div class="slide-frame" style={frameStyle} in:enterSlide out:exitSlide>
+        {#if activeSlide === 'color-ribbon'}
+          <ColorRibbonSlide {report} onTintOverride={setTint} />
+        {:else if activeSlide === 'top-song'}
+          <Slide02TopSong {report} {player} />
+        {:else if activeSlide === 'top-songs'}
+          <TopSongsSlide {report} onTintOverride={setTint} />
+        {:else if activeSlide === 'artists-albums'}
+          <Slide04ArtistsAlbums {report} />
+        {:else if activeSlide === 'release-era'}
+          <MusicAgeSlide {report} {player} onOpenFacts={openFacts} />
+        {:else if activeSlide === 'new-vs-old'}
+          <Slide06NewVsOld {report} />
+        {:else if activeSlide === 'composers'}
+          <Slide07Composers {report} />
+        {:else if activeSlide === 'genre-map'}
+          <GenreMapSlide {report} onTintOverride={setTint} />
+        {:else if activeSlide === 'identity'}
+          <IdentitySlide {report} onOpenFacts={openFacts} />
+        {:else if activeSlide === 'share-poster'}
+          <Slide10SharePoster {report} onRestart={() => goTo(0)} {onBackToLanding} />
+        {/if}
+      </div>
+    {/key}
+  </main>
+
+  <footer class="micro-bar">
+    <button type="button" class="arrow" aria-label="上一章" disabled={!canStep(-1)} onclick={() => step(-1)}>
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+        <path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </button>
+    <span class="colophon">仅在本机计算 · 与 Apple 无关</span>
+    <button type="button" class="arrow" aria-label="下一章" disabled={!canStep(1)} onclick={() => step(1)}>
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+        <path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </button>
+  </footer>
+</div>
+
+{#if chaptersOpen}
+  <div class="drawer-layer" style={cssVars}>
+    <button type="button" class="backdrop" tabindex="-1" aria-label="关闭目录" onclick={() => (chaptersOpen = false)} transition:fade></button>
+    <div class="drawer" role="dialog" aria-modal="true" aria-label="目录" tabindex="-1" {@attach dialogFocus} transition:drawerUp>
+      <div class="drawer-head">
+        <h2 class="drawer-title">目录</h2>
+        <button type="button" class="close" onclick={() => (chaptersOpen = false)}>关闭</button>
+      </div>
+      <ol class="options">
         {#each slides as slide, index (slide)}
-          <button
-            type="button"
-            class="progress-segment"
-            class:is-done={index < currentIndex}
-            class:is-active={index === currentIndex}
-            aria-label={`${pad(index + 1)} ${CHAPTER_LABELS[slide]}`}
-            aria-current={index === currentIndex ? 'step' : undefined}
-            onclick={() => goTo(index)}
-          >
-            <span class="progress-line"></span>
-          </button>
-        {/each}
-      </nav>
-
-      <div class="header-row">
-        <p class="locator">
-          <span class="tabular index">{pad(currentIndex + 1)} / {pad(slides.length)}</span>
-          <span class="chapter">{CHAPTER_LABELS[activeSlide]}</span>
-        </p>
-
-        <div class="header-actions">
-          {#if scenarios.length > 0}
+          <li>
             <button
               type="button"
-              class="chrome-button"
-              aria-expanded={scenarioMenuOpen}
-              aria-controls="scenario-menu"
-              onclick={() => (scenarioMenuOpen = !scenarioMenuOpen)}
+              class="option"
+              aria-current={index === currentIndex ? 'step' : undefined}
+              onclick={() => goTo(index)}
             >
-              示例
+              <span class="option-index tabular">{pad(index + 1)}</span>
+              <span class="option-title">{CHAPTER_LABELS[slide]}</span>
             </button>
-          {/if}
-          <button type="button" class="chrome-button" onclick={onOpenTierB}>
-            深度
-            {#if report.tierB}
-              <span class="badge" aria-label="已载入">B</span>
-            {/if}
-          </button>
-          <button type="button" class="chrome-button" onclick={onBackToLanding}>首页</button>
-        </div>
+          </li>
+        {/each}
+      </ol>
+    </div>
+  </div>
+{/if}
+
+{#if menuOpen}
+  <div class="drawer-layer" style={cssVars}>
+    <button type="button" class="backdrop" tabindex="-1" aria-label="关闭菜单" onclick={() => (menuOpen = false)} transition:fade></button>
+    <div class="drawer" role="dialog" aria-modal="true" aria-label="菜单" tabindex="-1" {@attach dialogFocus} transition:drawerUp>
+      <div class="drawer-head">
+        <h2 class="drawer-title">菜单</h2>
+        <button type="button" class="close" onclick={() => (menuOpen = false)}>关闭</button>
       </div>
 
-      {#if scenarioMenuOpen}
-        <ul class="scenario-menu" id="scenario-menu" transition:fly={{ y: -6, duration: enterDuration ? 220 : 0 }}>
+      {#if scenarios.length > 0}
+        <h3 class="group-title">换一位听众</h3>
+        <ul class="options">
           {#each scenarios as scenario (scenario.id)}
             <li>
               <button
                 type="button"
-                class="scenario-option"
-                class:is-current={scenario.id === currentScenarioId}
+                class="option"
                 aria-current={scenario.id === currentScenarioId ? 'true' : undefined}
                 onclick={() => selectScenario(scenario.id)}
               >
-                <span class="swatch" style={`background: ${scenario.accentHex}`}></span>
-                <span class="scenario-title">{scenario.title}</span>
-                <span class="scenario-kind">{scenario.category === 'persona' ? '听众' : '边界'}</span>
+                <span class="swatch" style={`background: ${scenario.accentHex}`} aria-hidden="true"></span>
+                <span class="option-title">{scenario.title}</span>
+                <span class="option-kind">{scenario.category === 'persona' ? '听众' : '边界'}</span>
               </button>
             </li>
           {/each}
         </ul>
       {/if}
 
-      {#if notice}
-        <p class="notice" role="status">
-          <span class="notice-mark">注</span>
-          <span>{notice}</span>
-        </p>
-      {/if}
-    </header>
-
-    <main class="canvas" {@attach gestures}>
-      <span class="edge-zone edge-left" aria-hidden="true"></span>
-      <span class="edge-zone edge-right" aria-hidden="true"></span>
-
-      {#key activeSlide}
-        <div
-          class="slide-frame"
-          in:fly={{ x: enterDistance, duration: enterDuration, easing: cubicOut, opacity: 0 }}
-        >
-          {#if activeSlide === 'color-ribbon'}
-            <Slide01ColorRibbon {report} />
-          {:else if activeSlide === 'top-song'}
-            <Slide02TopSong {report} {player} />
-          {:else if activeSlide === 'top-songs'}
-            <Slide03TopSongs {report} />
-          {:else if activeSlide === 'artists-albums'}
-            <Slide04ArtistsAlbums {report} />
-          {:else if activeSlide === 'release-era'}
-            <Slide05ReleaseEra {report} />
-          {:else if activeSlide === 'new-vs-old'}
-            <Slide06NewVsOld {report} />
-          {:else if activeSlide === 'composers'}
-            <Slide07Composers {report} />
-          {:else if activeSlide === 'genre-map'}
-            <Slide08GenreMap {report} />
-          {:else if activeSlide === 'identity'}
-            <Slide09Identity {report} />
-          {:else if activeSlide === 'share-poster'}
-            <Slide10SharePoster {report} onRestart={() => goTo(0)} {onBackToLanding} />
-          {/if}
-        </div>
-      {/key}
-    </main>
-
-    <footer class="pager">
-      <button type="button" class="pager-button" onclick={prev} disabled={currentIndex === 0}>上一页</button>
-      <span class="key-hint tabular" aria-hidden="true">← / →</span>
-      <button type="button" class="pager-button" onclick={next} disabled={currentIndex === lastIndex}>下一页</button>
-    </footer>
-    <p class="colophon">数据只在你的浏览器里计算 · 与 Apple 无关</p>
+      <h3 class="group-title">更多</h3>
+      <ul class="options">
+        <li>
+          <button type="button" class="option" onclick={openTierB}>
+            <span class="option-title">本机记录 · Tier B</span>
+            <span class="option-kind">{report.tierB ? '已载入' : '导入'}</span>
+          </button>
+        </li>
+        <li>
+          <button type="button" class="option" onclick={backHome}>
+            <span class="option-title">回到首页</span>
+          </button>
+        </li>
+      </ul>
+    </div>
   </div>
-</div>
+{/if}
+
+<FactsSheet
+  open={factsOpen}
+  sections={report.portrait.facts}
+  tierB={report.tierB}
+  onClose={() => (factsOpen = false)}
+  onOpenTierB={openTierB}
+/>
 
 <style>
-  .ambient {
-    position: relative;
-    min-height: 100dvh;
-    background-color: var(--bg);
-    color: var(--text-primary);
-    transition:
-      background-color var(--duration-color) var(--ease-editorial),
-      color var(--duration-color) var(--ease-editorial);
-  }
-
-  .ambient-wash {
-    display: none;
-  }
-
   .stage {
     position: relative;
+    z-index: 1;
     max-width: var(--stage-max-width);
     min-height: 100dvh;
     margin: 0 auto;
     display: flex;
     flex-direction: column;
-    background-color: var(--bg);
-    transition: background-color var(--duration-color) var(--ease-editorial);
+    background-color: color-mix(in srgb, var(--bg) 84%, transparent);
+    color: var(--text-primary);
+    transition:
+      background-color var(--dur-color-bleed) var(--ease-color),
+      color var(--dur-color-bleed) var(--ease-color);
   }
 
   @media (min-width: 560px) {
-    .ambient {
-      background-color: color-mix(in srgb, var(--bg) 62%, #050505);
-    }
-
-    .ambient-wash {
-      display: block;
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      background:
-        radial-gradient(60% 50% at 50% 30%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%),
-        radial-gradient(80% 60% at 50% 100%, color-mix(in srgb, var(--bg) 70%, transparent), transparent 80%);
-      transition: background var(--duration-color) var(--ease-editorial);
-    }
-
     .stage {
       box-shadow:
         0 0 0 1px var(--border),
@@ -367,277 +462,326 @@
     }
   }
 
-  .chrome {
+  .thread {
     position: sticky;
     top: 0;
-    z-index: 5;
-    padding: calc(env(safe-area-inset-top) + 12px) 20px 10px;
-    background: linear-gradient(to bottom, var(--bg) 70%, color-mix(in srgb, var(--bg) 0%, transparent));
-    font-family: var(--font-ui);
+    z-index: 6;
+    height: 3px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
   }
 
-  .progress {
-    display: flex;
-    gap: 3px;
-  }
-
-  .progress-segment {
-    flex: 1;
-    padding: 6px 0;
-    border: 0;
-    background: none;
-    cursor: pointer;
-  }
-
-  .progress-line {
-    display: block;
-    height: 1px;
-    background: var(--border);
-    transition: background-color var(--duration-slide) var(--ease-editorial);
-  }
-
-  .progress-segment.is-done .progress-line {
-    background: var(--text-muted);
-  }
-
-  .progress-segment.is-active .progress-line {
-    height: 2px;
+  .thread-line {
+    position: absolute;
+    inset: 0;
     background: var(--text-primary);
+    transform-origin: left center;
+    transition: transform var(--dur-chapter) var(--ease-stage);
   }
 
-  .progress-segment:focus-visible {
-    outline: 1px solid var(--accent);
-    outline-offset: 2px;
+  .thread-ribbon {
+    position: absolute;
+    inset: 0;
   }
 
-  .header-row {
+  .thread-veil {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    background: color-mix(in srgb, var(--bg) 55%, transparent);
+    transition: left var(--dur-chapter) var(--ease-stage);
+  }
+
+  .thread-marker {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 10px;
+    margin-left: -5px;
+    background: var(--text-primary);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--text-primary) 70%, transparent);
+    transition: left var(--dur-chapter) var(--ease-stage);
+  }
+
+  .chrome {
+    position: sticky;
+    top: 3px;
+    z-index: 5;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    margin-top: 8px;
+    gap: 8px;
+    min-height: 48px;
+    padding: env(safe-area-inset-top) 8px 0 20px;
+    background: linear-gradient(to bottom, var(--bg) 60%, color-mix(in srgb, var(--bg) 0%, transparent));
+    font-family: var(--font-ui);
   }
 
-  .locator {
-    margin: 0;
+  .chrome-left,
+  .chrome-right {
     display: flex;
-    align-items: baseline;
-    gap: 10px;
-    min-width: 0;
-    font-size: 12px;
-    letter-spacing: 0.02em;
-  }
-
-  .index {
-    color: var(--text-muted);
-    font-size: 11px;
-  }
-
-  .chapter {
-    color: var(--text-secondary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .header-actions {
-    display: flex;
-    gap: 4px;
-    flex-shrink: 0;
-  }
-
-  .chrome-button {
-    display: inline-flex;
     align-items: center;
-    gap: 5px;
-    padding: 4px 9px;
-    border: 1px solid var(--border);
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .year {
+    margin-right: 6px;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    color: var(--text-secondary);
+  }
+
+  .chip {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 10px;
+    border: 0;
     border-radius: 999px;
-    background: transparent;
-    font-size: 11px;
+    background: none;
+    font-size: 12px;
     letter-spacing: 0.04em;
+    white-space: nowrap;
     color: var(--text-secondary);
     cursor: pointer;
     transition:
-      color 200ms ease,
-      border-color 200ms ease;
+      color var(--dur-micro) ease,
+      background-color var(--dur-micro) ease;
   }
 
-  .chrome-button:hover,
-  .chrome-button:focus-visible {
+  .chip:hover,
+  .chip:focus-visible {
     color: var(--text-primary);
-    border-color: var(--text-muted);
+    background: var(--bg-subtle);
     outline: none;
+  }
+
+  .index-pill {
+    font-size: 11px;
+    color: var(--text-primary);
+    box-shadow: inset 0 0 0 1px var(--border);
+    min-height: 32px;
+    margin: 6px 0;
+    position: relative;
+  }
+
+  .index-pill::after {
+    content: '';
+    position: absolute;
+    inset: -6px 0;
   }
 
   .badge {
-    display: inline-grid;
-    place-items: center;
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: var(--accent);
-    color: var(--bg);
-    font-family: var(--font-mono);
-    font-size: 9px;
-  }
-
-  .scenario-menu {
-    list-style: none;
-    margin: 10px 0 0;
-    padding: 6px 0;
-    border-top: 1px solid var(--border);
-    border-bottom: 1px solid var(--border);
-    background: var(--bg);
-  }
-
-  .scenario-option {
-    display: grid;
-    grid-template-columns: 10px 1fr auto;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-    padding: 7px 2px;
-    border: 0;
-    background: none;
-    text-align: left;
-    font-size: 13px;
-    color: var(--text-secondary);
-    cursor: pointer;
-  }
-
-  .scenario-option:hover,
-  .scenario-option:focus-visible,
-  .scenario-option.is-current {
-    color: var(--text-primary);
-    outline: none;
-  }
-
-  .swatch {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-  }
-
-  .scenario-kind {
+    margin-left: 6px;
+    padding: 1px 7px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
     font-size: 10px;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.12em;
     color: var(--text-muted);
   }
 
   .notice {
-    display: flex;
-    gap: 10px;
-    margin: 10px 0 0;
+    margin: 0 20px;
     padding: 8px 0;
     border-top: 1px solid var(--border);
     border-bottom: 1px solid var(--border);
+    font-family: var(--font-ui);
     font-size: 12px;
     line-height: 1.5;
     color: var(--text-secondary);
   }
 
-  .notice-mark {
-    flex-shrink: 0;
-    font-family: var(--font-display);
-    font-style: italic;
-    color: var(--accent);
-  }
-
   .canvas {
     position: relative;
     flex: 1;
-    touch-action: pan-y;
+    display: grid;
     overflow: hidden;
+    touch-action: pan-y pinch-zoom;
   }
 
   .slide-frame {
-    padding: 8px 24px 32px;
+    grid-area: 1 / 1;
+    min-width: 0;
+    padding: 8px 24px 24px;
+    transition:
+      transform 160ms var(--ease-tactile),
+      opacity 160ms var(--ease-tactile);
+    will-change: transform;
   }
 
-  .edge-zone {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    width: 18%;
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity 260ms ease;
-  }
-
-  .edge-left {
-    left: 0;
-    background: linear-gradient(to right, color-mix(in srgb, var(--text-primary) 5%, transparent), transparent);
-  }
-
-  .edge-right {
-    right: 0;
-    background: linear-gradient(to left, color-mix(in srgb, var(--text-primary) 5%, transparent), transparent);
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    .canvas:hover .edge-zone {
-      opacity: 1;
-    }
-  }
-
-  .pager {
+  .micro-bar {
     position: sticky;
     bottom: 0;
     z-index: 4;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 10px 20px calc(env(safe-area-inset-bottom) + 10px);
-    border-top: 1px solid var(--border);
-    background: var(--bg);
+    padding: 0 4px env(safe-area-inset-bottom);
+    background: linear-gradient(to top, var(--bg) 55%, color-mix(in srgb, var(--bg) 0%, transparent));
     font-family: var(--font-ui);
-    transition: background-color var(--duration-color) var(--ease-editorial);
   }
 
-  .pager-button {
-    padding: 6px 0;
+  .arrow {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition:
+      color var(--dur-micro) ease,
+      background-color var(--dur-micro) ease,
+      opacity var(--dur-micro) ease;
+  }
+
+  .arrow:hover:not(:disabled),
+  .arrow:focus-visible {
+    color: var(--text-primary);
+    background: var(--bg-subtle);
+    outline: none;
+  }
+
+  .arrow:disabled {
+    opacity: 0.25;
+    cursor: default;
+  }
+
+  .colophon {
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+  }
+
+  .drawer-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: flex;
+    justify-content: center;
+    align-items: flex-end;
+  }
+
+  .backdrop {
+    position: absolute;
+    inset: 0;
+    padding: 0;
+    border: 0;
+    background: rgba(5, 5, 5, 0.56);
+    cursor: default;
+  }
+
+  .drawer {
+    position: relative;
+    width: 100%;
+    max-width: var(--stage-max-width);
+    max-height: 84dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px 20px calc(env(safe-area-inset-bottom) + 20px);
+    border-radius: 18px 18px 0 0;
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+    outline: none;
+  }
+
+  .drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .drawer-title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-style: italic;
+    font-weight: 400;
+    font-size: 22px;
+  }
+
+  .close {
+    min-width: 44px;
+    min-height: 44px;
     border: 0;
     background: none;
     font-size: 12px;
-    letter-spacing: 0.06em;
     color: var(--text-secondary);
     cursor: pointer;
   }
 
-  .pager-button:hover:not(:disabled),
-  .pager-button:focus-visible {
+  .close:hover,
+  .close:focus-visible {
     color: var(--text-primary);
     outline: none;
   }
 
-  .pager-button:disabled {
+  .group-title {
+    margin: 16px 0 4px;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.12em;
     color: var(--text-muted);
-    opacity: 0.4;
-    cursor: default;
   }
 
-  .key-hint {
-    font-size: 10px;
-    color: var(--text-muted);
-    opacity: 0;
-    transition: opacity 200ms ease;
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    .stage:hover .key-hint {
-      opacity: 1;
-    }
-  }
-
-  .colophon {
+  .options {
+    list-style: none;
     margin: 0;
-    padding: 0 20px 14px;
-    background: var(--bg);
-    font-family: var(--font-ui);
-    font-size: 10px;
-    letter-spacing: 0.04em;
-    text-align: center;
+    padding: 0;
+  }
+
+  .option {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 48px;
+    padding: 8px 4px;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    background: none;
+    text-align: left;
+    font-size: 14px;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+
+  .option:hover,
+  .option:focus-visible {
+    color: var(--text-primary);
+    background: var(--bg-subtle);
+    outline: none;
+  }
+
+  .option[aria-current] {
+    color: var(--text-primary);
+  }
+
+  .option-index {
+    width: 22px;
+    font-size: 11px;
     color: var(--text-muted);
+  }
+
+  .option-title {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .option-kind {
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
+  }
+
+  .swatch {
+    flex-shrink: 0;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
   }
 </style>
