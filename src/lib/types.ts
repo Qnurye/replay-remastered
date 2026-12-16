@@ -7,6 +7,7 @@ export type SlideId =
   | 'new-vs-old'
   | 'composers'
   | 'genre-map'
+  | 'year-pulse'
   | 'identity'
   | 'share-poster';
 
@@ -162,6 +163,56 @@ export interface RankedArtist {
   artwork: ResolvedArtwork;
 }
 
+export interface MonthlyHighlight {
+  month: number;
+  topSong?: {
+    id: string;
+    name: string;
+    artistName: string;
+    albumName: string;
+    artwork: ResolvedArtwork;
+    appleMusicUrl: string;
+  };
+  topArtist?: {
+    id: string;
+    name: string;
+  };
+}
+
+export interface PreviousYearSummary {
+  year: number;
+  topSongIds: string[];
+  topSongKeys: string[];
+  topArtistNames: string[];
+  topAlbumKeys: string[];
+  topSongName?: string;
+  topArtistName?: string;
+}
+
+export interface RecentRotationItem {
+  id: string;
+  name: string;
+  artistName: string;
+  albumName: string;
+  artwork: ResolvedArtwork;
+  appleMusicUrl: string;
+  inAnnualRank: number | null;
+}
+
+export interface SongSignalFlags {
+  rating?: 1 | -1;
+  inLibrary?: boolean;
+}
+
+export interface ExtendedAppleData {
+  monthly: MonthlyHighlight[];
+  previousYear?: PreviousYearSummary;
+  songSignals: Record<string, SongSignalFlags>;
+  ratingsAvailable: boolean;
+  libraryAvailable: boolean;
+  recentRotation: RecentRotationItem[];
+}
+
 export interface ReplayDataset {
   year: number;
   expectedYear: number;
@@ -173,6 +224,7 @@ export interface ReplayDataset {
   songs: RankedSong[];
   albums: RankedAlbum[];
   artists: RankedArtist[];
+  extended?: ExtendedAppleData;
 }
 
 export interface SlidePalette {
@@ -316,6 +368,28 @@ export interface PortraitComposerAlbum {
   bgColor: string;
 }
 
+export interface PortraitPulse {
+  available: boolean;
+  monthly: MonthlyHighlight[];
+  previousYear: {
+    year: number;
+    returningSongRanks: PortraitRank[];
+    returningArtists: string[];
+    highestNewArtist: string | null;
+    highestNewSongRank: PortraitRank | null;
+  } | null;
+  signals: {
+    ratingsAvailable: boolean;
+    libraryAvailable: boolean;
+    lovedRanks: PortraitRank[];
+    dislikedRanks: PortraitRank[];
+    inLibraryRanks: PortraitRank[];
+    highestUnlovedRank: PortraitRank | null;
+    highestOutsideLibraryRank: PortraitRank | null;
+  };
+  recentRotation: RecentRotationItem[];
+}
+
 export interface Portrait {
   tracks: RankedSong[];
   isClassical: boolean;
@@ -393,6 +467,7 @@ export interface Portrait {
     bGenre: string | null;
     island: { name: string; rank: PortraitRank } | null;
   };
+  pulse: PortraitPulse;
   verdict: {
     format: PortraitAxisValue;
     recency: PortraitAxisValue;

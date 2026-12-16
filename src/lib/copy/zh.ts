@@ -302,6 +302,7 @@ export function buildPortraitCopy(portrait: Portrait, year: number, slides: Slid
     'new-vs-old': () => splitCue(portrait, song, year),
     composers: () => creditCue(portrait),
     'genre-map': () => genreCue(portrait),
+    'year-pulse': () => cue('这一年的听歌轨迹。', null, []),
     identity: () => cue(title, aside, ranks),
     'share-poster': () => cue(posterLine, title, ranks),
   };

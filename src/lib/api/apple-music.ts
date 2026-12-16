@@ -23,12 +23,16 @@ const summariesBasePath = '/v1/me/music-summaries?filter[year]=latest&views=top-
 const summariesWithIncludePath = `${summariesBasePath}&include=songs,albums,artists`;
 const catalogChunkSize = 50;
 
-class AppleMusicHttpError extends Error {
+export class AppleMusicHttpError extends Error {
   status: number;
   constructor(status: number, detail: string) {
     super(`Apple Music HTTP ${status}${detail ? `: ${detail}` : ''}`);
     this.status = status;
   }
+}
+
+export function isAppleMusicAuthError(error: unknown): boolean {
+  return error instanceof AppleMusicHttpError && (error.status === 401 || error.status === 403);
 }
 
 function annualSummary(response: MusicSummaryResponse) {

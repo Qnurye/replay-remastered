@@ -64,6 +64,7 @@
     'new-vs-old': '新旧跨度',
     composers: '作曲人',
     'genre-map': '音乐流派',
+    'year-pulse': '年度轨迹',
     identity: '听歌画像',
     'share-poster': '分享海报',
   };
@@ -128,6 +129,8 @@
         return report.composers.palette;
       case 'genre-map':
         return report.genreMap.palette;
+      case 'year-pulse':
+        return report.masterPalette;
       case 'identity':
         return report.identity.palette;
       case 'share-poster':

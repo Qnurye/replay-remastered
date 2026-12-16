@@ -357,6 +357,21 @@ export function buildPortrait(
     lead: leadProfile(tracks, artist?.name, albums[0]),
     mix: mixProfile(tracks),
     credits: composerCredits(tracks),
+    pulse: {
+      available: false,
+      monthly: [],
+      previousYear: null,
+      signals: {
+        ratingsAvailable: false,
+        libraryAvailable: false,
+        lovedRanks: [],
+        dislikedRanks: [],
+        inLibraryRanks: [],
+        highestUnlovedRank: null,
+        highestOutsideLibraryRank: null,
+      },
+      recentRotation: [],
+    },
     verdict: verdictFor(tracks, overlap, split, front.length, albums.length),
     facts: [], cues: {},
   };

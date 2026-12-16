@@ -157,8 +157,31 @@ export async function prepareMusicKit(
   return preparing;
 }
 
+export interface AuthorizeOptions {
+  forceReauth?: boolean;
+}
+
+export function hasSavedAppleSession(): boolean {
+  return false;
+}
+
+export async function tryRestoreAppleSession(
+  _tokenEndpoint = getMusicKitAvailability().tokenEndpoint,
+): Promise<MusicKitSession | null> {
+  return null;
+}
+
+export async function disconnectAppleMusic(): Promise<void> {
+  clearInMemoryMusicTokens();
+}
+
+export function invalidateSavedAppleSession(): void {
+  clearInMemoryMusicTokens();
+}
+
 export async function authorizeAppleMusic(
   tokenEndpoint = getMusicKitAvailability().tokenEndpoint,
+  _options: AuthorizeOptions = {},
 ): Promise<MusicKitSession> {
   if (cachedSession?.endpoint === tokenEndpoint && cachedSession.expiresAt > Date.now()) {
     return cachedSession.session;
