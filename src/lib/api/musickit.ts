@@ -25,17 +25,22 @@ interface MusicKitStatic {
   getInstance?(): MusicKitInstance | undefined;
 }
 
-interface PreparedMusicKit {
-  endpoint: string;
+interface DeveloperToken {
   developerToken: string;
   expiresAt: number;
+}
+
+interface PreparedMusicKit extends DeveloperToken {
+  endpoint: string;
   instance: MusicKitInstance;
 }
 
 const scriptUrl = 'https://js-cdn.music.apple.com/musickit/v3/musickit.js';
 let loadingScript: Promise<MusicKitStatic> | undefined;
 let prepared: PreparedMusicKit | undefined;
-let preparing: Promise<PreparedMusicKit> | undefined;
+let preparing: { endpoint: string; promise: Promise<PreparedMusicKit> } | undefined;
+let tokenRequest: { endpoint: string; promise: Promise<DeveloperToken> } | undefined;
+let sessionVersion = 0;
 let cachedSession: { session: MusicKitSession; endpoint: string; expiresAt: number } | undefined;
 
 export function getMusicKitAvailability(): MusicKitAvailability {
@@ -100,7 +105,19 @@ function loadMusicKit(): Promise<MusicKitStatic> {
   return loadingScript;
 }
 
-async function fetchDeveloperToken(tokenEndpoint: string): Promise<{ token: string; expiresAt: number }> {
+function fetchDeveloperToken(endpoint: string): Promise<DeveloperToken> {
+  if (prepared?.endpoint === endpoint && prepared.expiresAt > Date.now()) {
+    return Promise.resolve(prepared);
+  }
+  if (tokenRequest?.endpoint === endpoint) return tokenRequest.promise;
+  const promise = requestDeveloperToken(endpoint).finally(() => {
+    if (tokenRequest?.promise === promise) tokenRequest = undefined;
+  });
+  tokenRequest = { endpoint, promise };
+  return promise;
+}
+
+async function requestDeveloperToken(tokenEndpoint: string): Promise<DeveloperToken> {
   const response = await fetch(tokenEndpoint, {
     cache: 'no-store',
     credentials: 'omit',
@@ -115,10 +132,10 @@ async function fetchDeveloperToken(tokenEndpoint: string): Promise<{ token: stri
     throw new Error('no-developer-token: /token 响应缺少 token');
   }
   const expiresInSeconds = Number(body.expiresIn);
-  const ttlMs = Number.isFinite(expiresInSeconds) && expiresInSeconds > 120
-    ? (expiresInSeconds - 60) * 1000
+  const ttlMs = Number.isFinite(expiresInSeconds) && expiresInSeconds > 0
+    ? (expiresInSeconds - Math.min(60, expiresInSeconds / 2)) * 1000
     : 11 * 60 * 60 * 1000;
-  return { token, expiresAt: Date.now() + ttlMs };
+  return { developerToken: token, expiresAt: Date.now() + ttlMs };
 }
 
 export async function prepareMusicKit(
@@ -127,73 +144,156 @@ export async function prepareMusicKit(
   if (prepared && prepared.endpoint === tokenEndpoint && prepared.expiresAt > Date.now()) {
     return prepared;
   }
-  if (preparing) {
-    return preparing;
-  }
-  preparing = (async () => {
-    const [{ token, expiresAt }, kit] = await Promise.all([
-      fetchDeveloperToken(tokenEndpoint),
-      loadMusicKit(),
-    ]);
+  if (preparing?.endpoint === tokenEndpoint) return preparing.promise;
+  const promise = Promise.all([fetchDeveloperToken(tokenEndpoint), loadMusicKit()]).then(async ([developer, kit]) => {
     const configured = await kit.configure({
-      developerToken: token,
+      developerToken: developer.developerToken,
       app: { name: 'Replay, Rewritten', build: '1' },
     });
     const instance = configured ?? kit.getInstance?.();
     if (!instance) {
       throw new Error('auth-unavailable: MusicKit 初始化失败');
     }
-    const next: PreparedMusicKit = {
-      endpoint: tokenEndpoint,
-      developerToken: token,
-      expiresAt,
-      instance,
-    };
-    prepared = next;
+    const next = { endpoint: tokenEndpoint, ...developer, instance };
+    if (preparing?.promise === promise) prepared = next;
     return next;
-  })().finally(() => {
-    preparing = undefined;
+  }).finally(() => {
+    if (preparing?.promise === promise) preparing = undefined;
   });
-  return preparing;
+  preparing = { endpoint: tokenEndpoint, promise };
+  return promise;
 }
 
 export interface AuthorizeOptions {
   forceReauth?: boolean;
 }
 
+const sessionKey = 'replay-rewritten:apple-music-session:v1';
+const sessionLifetime = 30 * 24 * 60 * 60 * 1000;
+
+interface SavedSession {
+  musicUserToken: string;
+  storefront: string;
+  savedAt: number;
+}
+
+function writeSession(session: SavedSession | null) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (session) window.localStorage.setItem(sessionKey, JSON.stringify(session));
+    else window.localStorage.removeItem(sessionKey);
+  } catch {
+    return;
+  }
+}
+
+function readSession(): SavedSession | undefined {
+  if (typeof window === 'undefined') return;
+  try {
+    const raw = window.localStorage.getItem(sessionKey);
+    if (!raw) return;
+    const saved = JSON.parse(raw) as Partial<SavedSession> | null;
+    if (
+      typeof saved?.musicUserToken === 'string' && saved.musicUserToken.trim() &&
+      typeof saved.storefront === 'string' && saved.storefront.trim() &&
+      typeof saved.savedAt === 'number' && saved.savedAt <= Date.now() &&
+      saved.savedAt + sessionLifetime > Date.now()
+    ) {
+      return { musicUserToken: saved.musicUserToken, storefront: saved.storefront, savedAt: saved.savedAt };
+    }
+  } catch {
+    return;
+  }
+  writeSession(null);
+}
+
+function authorizedUser(instance?: MusicKitInstance): SavedSession | undefined {
+  if (!instance?.isAuthorized || !instance.musicUserToken) return;
+  return {
+    musicUserToken: instance.musicUserToken,
+    storefront: instance.storefrontId || 'us',
+    savedAt: Date.now(),
+  };
+}
+
+function freshSession(endpoint: string) {
+  if (cachedSession?.endpoint === endpoint && cachedSession.expiresAt > Date.now()) {
+    return cachedSession.session;
+  }
+}
+
+function cacheSession(endpoint: string, developer: DeveloperToken, user: SavedSession) {
+  const { musicUserToken, storefront, savedAt } = user;
+  const session = { musicUserToken, storefront, developerToken: developer.developerToken };
+  const expiresAt = Math.min(developer.expiresAt, savedAt + sessionLifetime);
+  cachedSession = { session, endpoint, expiresAt };
+  return session;
+}
+
+async function restoreSession(endpoint: string, user: SavedSession) {
+  const version = sessionVersion;
+  const developer = await fetchDeveloperToken(endpoint);
+  if (version !== sessionVersion) throw new Error('auth-cancelled');
+  return cacheSession(endpoint, developer, user);
+}
+
 export function hasSavedAppleSession(): boolean {
-  return false;
+  return Boolean(cachedSession || authorizedUser(prepared?.instance) || readSession());
 }
 
 export async function tryRestoreAppleSession(
-  _tokenEndpoint = getMusicKitAvailability().tokenEndpoint,
+  tokenEndpoint = getMusicKitAvailability().tokenEndpoint,
 ): Promise<MusicKitSession | null> {
-  return null;
+  const cached = freshSession(tokenEndpoint);
+  if (cached) return cached;
+  try {
+    let user = authorizedUser(prepared?.instance) ?? readSession();
+    if (!user && preparing?.endpoint === tokenEndpoint) {
+      const ready = await preparing.promise;
+      if (ready === prepared) user = authorizedUser(ready.instance);
+    }
+    return user ? await restoreSession(tokenEndpoint, user) : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function disconnectAppleMusic(): Promise<void> {
-  clearInMemoryMusicTokens();
+  try {
+    await prepared?.instance.unauthorize?.();
+  } catch {
+    return;
+  } finally {
+    writeSession(null);
+    clearInMemoryMusicTokens();
+  }
 }
 
 export function invalidateSavedAppleSession(): void {
-  clearInMemoryMusicTokens();
+  sessionVersion++;
+  cachedSession = undefined;
+  writeSession(null);
 }
 
 export async function authorizeAppleMusic(
   tokenEndpoint = getMusicKitAvailability().tokenEndpoint,
-  _options: AuthorizeOptions = {},
+  options: AuthorizeOptions = {},
 ): Promise<MusicKitSession> {
-  if (cachedSession?.endpoint === tokenEndpoint && cachedSession.expiresAt > Date.now()) {
-    return cachedSession.session;
+  if (!options.forceReauth) {
+    const cached = freshSession(tokenEndpoint);
+    if (cached) return cached;
+    const saved = readSession();
+    if (saved) return restoreSession(tokenEndpoint, saved);
   }
-  cachedSession = undefined;
 
+  const version = sessionVersion;
   const ready =
     prepared && prepared.endpoint === tokenEndpoint && prepared.expiresAt > Date.now()
       ? prepared
       : await prepareMusicKit(tokenEndpoint);
 
-  let musicUserToken = ready.instance.isAuthorized ? ready.instance.musicUserToken : undefined;
+  if (version !== sessionVersion) throw new Error('auth-cancelled');
+  let musicUserToken = options.forceReauth ? undefined : authorizedUser(ready.instance)?.musicUserToken;
   if (!musicUserToken) {
     try {
       musicUserToken = await ready.instance.authorize();
@@ -213,18 +313,20 @@ export async function authorizeAppleMusic(
     throw new Error('auth-cancelled: 未获取到 Music User Token，授权窗口可能已关闭');
   }
 
-  const session: MusicKitSession = {
-    developerToken: ready.developerToken,
+  if (version !== sessionVersion) throw new Error('auth-cancelled');
+  const user = {
     musicUserToken,
     storefront: ready.instance.storefrontId || 'us',
+    savedAt: Date.now(),
   };
-  if (ready.expiresAt > Date.now()) {
-    cachedSession = { session, endpoint: tokenEndpoint, expiresAt: ready.expiresAt };
-  }
-  return session;
+  writeSession(user);
+  return cacheSession(tokenEndpoint, ready, user);
 }
 
 export function clearInMemoryMusicTokens(): void {
+  sessionVersion++;
   cachedSession = undefined;
   prepared = undefined;
+  preparing = undefined;
+  tokenRequest = undefined;
 }

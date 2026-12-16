@@ -1,6 +1,20 @@
-import { describe, expect, it, vi } from 'vitest';
-import { fetchMusicSummaries, normalizeMusicSummaryResponse } from '../api/apple-music';
-import { describeMusicKitError } from '../api/musickit';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  AppleMusicHttpError,
+  fetchMusicSummaries,
+  isAppleMusicAuthError,
+  normalizeMusicSummaryResponse,
+} from '../api/apple-music';
+import {
+  authorizeAppleMusic,
+  clearInMemoryMusicTokens,
+  describeMusicKitError,
+  disconnectAppleMusic,
+  hasSavedAppleSession,
+  invalidateSavedAppleSession,
+  prepareMusicKit,
+  tryRestoreAppleSession,
+} from '../api/musickit';
 import type { MusicSummaryResponse } from '../types';
 
 describe('apple music live adapter resilience', () => {
@@ -160,5 +174,353 @@ describe('apple music live adapter resilience', () => {
     expect(describeMusicKitError({ errorCode: 'POPUP_BLOCKED', description: 'Window blocked' })).toBe(
       'POPUP_BLOCKED: Window blocked',
     );
+  });
+});
+
+const key = 'replay-rewritten:apple-music-session:v1';
+const session = { developerToken: 'dev', musicUserToken: 'user', storefront: 'cn' };
+
+function musicKitBrowser() {
+  const storage = new Map<string, string>();
+  const localStorage = {
+    getItem: (name: string) => storage.get(name) ?? null,
+    setItem: (name: string, value: string) => storage.set(name, value),
+    removeItem: (name: string) => storage.delete(name),
+  };
+  const instance = {
+    authorize: vi.fn(async () => 'user'),
+    unauthorize: vi.fn(async () => {}),
+    storefrontId: 'cn',
+    musicUserToken: 'kit-user',
+    isAuthorized: false,
+  };
+  const configure = vi.fn(() => instance);
+  vi.stubGlobal('window', { localStorage, MusicKit: { configure } });
+  vi.stubGlobal('document', {});
+  const fetchToken = vi.fn(async () => Response.json({ token: 'dev', expiresIn: 3600 }));
+  vi.stubGlobal('fetch', fetchToken);
+  return { localStorage, instance, configure, fetchToken };
+}
+
+afterEach(() => {
+  clearInMemoryMusicTokens();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('Apple Music session persistence', () => {
+  it('stores only the user session and refreshes developer tokens without MusicKit after reload', async () => {
+    vi.useFakeTimers();
+    const { localStorage, instance, fetchToken } = musicKitBrowser();
+    expect(hasSavedAppleSession()).toBe(false);
+    expect(await authorizeAppleMusic()).toEqual(session);
+    const stored = { musicUserToken: 'user', storefront: 'cn', savedAt: Date.now() };
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(stored);
+    expect(instance.authorize).toHaveBeenCalledTimes(1);
+    instance.authorize.mockClear();
+    expect(await authorizeAppleMusic()).toEqual(session);
+    expect(await tryRestoreAppleSession()).toEqual(session);
+    expect(fetchToken).toHaveBeenCalledTimes(1);
+
+    clearInMemoryMusicTokens();
+    vi.stubGlobal('document', undefined);
+    vi.advanceTimersByTime(3600000);
+    expect(hasSavedAppleSession()).toBe(true);
+    fetchToken.mockResolvedValueOnce(Response.json({ token: 'new' }));
+    expect(await authorizeAppleMusic()).toEqual({ ...session, developerToken: 'new' });
+    clearInMemoryMusicTokens();
+    expect(await tryRestoreAppleSession()).toEqual(session);
+    expect(fetchToken).toHaveBeenCalledTimes(3);
+    expect(instance.authorize).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(stored);
+  });
+
+  it('refreshes short-lived developer tokens and scopes them to the requested endpoint', async () => {
+    vi.useFakeTimers();
+    const { fetchToken, instance } = musicKitBrowser();
+    fetchToken.mockResolvedValueOnce(Response.json({ token: 'short', expiresIn: 60 }));
+    expect(await authorizeAppleMusic('/first')).toMatchObject({ developerToken: 'short' });
+    vi.advanceTimersByTime(60000);
+    expect(await tryRestoreAppleSession('/first')).toEqual(session);
+    fetchToken.mockResolvedValueOnce(Response.json({ token: 'other' }));
+    expect(await authorizeAppleMusic('/second')).toEqual({ ...session, developerToken: 'other' });
+    expect(fetchToken).toHaveBeenCalledTimes(3);
+    expect(instance.authorize).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares the developer token request during startup and honors source precedence', async () => {
+    const { instance, localStorage, fetchToken } = musicKitBrowser();
+    instance.isAuthorized = true;
+    localStorage.setItem(key, JSON.stringify({ musicUserToken: 'user', storefront: 'cn', savedAt: Date.now() }));
+    const [, restored] = await Promise.all([prepareMusicKit(), tryRestoreAppleSession()]);
+    expect(restored).toEqual(session);
+    expect(fetchToken).toHaveBeenCalledTimes(1);
+    expect(await tryRestoreAppleSession()).toEqual(session);
+
+    clearInMemoryMusicTokens();
+    await prepareMusicKit();
+    expect(await authorizeAppleMusic()).toEqual(session);
+    clearInMemoryMusicTokens();
+    await prepareMusicKit();
+    expect(await tryRestoreAppleSession()).toEqual({ ...session, musicUserToken: 'kit-user' });
+    expect(instance.authorize).not.toHaveBeenCalled();
+  });
+
+  it('uses an authorized instance without prompting and forces a new popup on demand', async () => {
+    const { instance, configure, localStorage } = musicKitBrowser();
+    instance.isAuthorized = true;
+    await prepareMusicKit();
+    expect(hasSavedAppleSession()).toBe(true);
+    expect(await authorizeAppleMusic()).toEqual({ ...session, musicUserToken: 'kit-user' });
+    expect(instance.authorize).not.toHaveBeenCalled();
+    const login = authorizeAppleMusic('/token', { forceReauth: true });
+    expect(instance.authorize).toHaveBeenCalledTimes(1);
+    expect(await login).toEqual(session);
+    expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ musicUserToken: 'user' });
+    expect(configure).toHaveBeenCalledTimes(1);
+  });
+
+  it('invalidates the cache and storage but keeps MusicKit ready for immediate authorization', async () => {
+    const { instance, configure, localStorage } = musicKitBrowser();
+    await authorizeAppleMusic();
+    invalidateSavedAppleSession();
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(hasSavedAppleSession()).toBe(false);
+    expect(await tryRestoreAppleSession()).toBeNull();
+    const login = authorizeAppleMusic('/token', { forceReauth: true });
+    expect(instance.authorize).toHaveBeenCalledTimes(2);
+    await login;
+    expect(configure).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])('disconnects and clears credentials even when unauthorize fails (%s)', async fails => {
+    const { instance, localStorage } = musicKitBrowser();
+    instance.isAuthorized = true;
+    if (fails) instance.unauthorize.mockRejectedValueOnce(new Error('offline'));
+    await authorizeAppleMusic();
+    await disconnectAppleMusic();
+    expect(instance.unauthorize).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(hasSavedAppleSession()).toBe(false);
+    expect(await tryRestoreAppleSession()).toBeNull();
+  });
+
+  it('ignores unavailable, invalid or expired storage and never opens a popup during restoration', async () => {
+    expect(await tryRestoreAppleSession()).toBeNull();
+    const { localStorage, instance, fetchToken } = musicKitBrowser();
+    for (const value of [
+      '{',
+      JSON.stringify({ musicUserToken: '', storefront: 'cn', savedAt: Date.now() }),
+      JSON.stringify({ musicUserToken: 'user', storefront: 'cn', savedAt: Date.now() - 30 * 86400000 }),
+    ]) {
+      localStorage.setItem(key, value);
+      expect(hasSavedAppleSession()).toBe(false);
+      expect(await tryRestoreAppleSession()).toBeNull();
+    }
+    Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } });
+    expect(await tryRestoreAppleSession()).toBeNull();
+    expect(instance.authorize).not.toHaveBeenCalled();
+    expect(fetchToken).not.toHaveBeenCalled();
+    expect(await authorizeAppleMusic()).toEqual(session);
+    expect(await authorizeAppleMusic()).toEqual(session);
+    expect(instance.authorize).toHaveBeenCalledTimes(1);
+    await disconnectAppleMusic();
+  });
+
+  it('retains a saved user after token service errors and ignores a pending restoration after logout', async () => {
+    const { fetchToken, instance } = musicKitBrowser();
+    await authorizeAppleMusic();
+    clearInMemoryMusicTokens();
+    fetchToken.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    expect(await tryRestoreAppleSession()).toBeNull();
+    expect(hasSavedAppleSession()).toBe(true);
+    const pending = tryRestoreAppleSession('/other');
+    invalidateSavedAppleSession();
+    expect(await pending).toBeNull();
+    expect(hasSavedAppleSession()).toBe(false);
+    expect(instance.authorize).toHaveBeenCalledTimes(1);
+  });
+});
+
+function song(id: string, name: string, artistName = 'Artist') {
+  return {
+    id, type: 'songs',
+    attributes: {
+      name, artistName, albumName: 'Album', url: 'track/' + id,
+      artwork: { url: 'cover/{w}x{h}.{f}', width: 500, height: 500 },
+    },
+  };
+}
+
+function annual(year: number, songs: unknown[]) {
+  return {
+    id: String(year), type: 'music-summaries', attributes: { year, period: 'year' },
+    views: { 'top-songs': { data: songs } },
+  };
+}
+
+function month(id: string, attributes: Record<string, unknown>) {
+  return {
+    id, type: 'music-summaries', attributes: { period: 'month', ...attributes },
+    views: {
+      'top-songs': { data: [
+        { type: 'songs', id: 'runner-up', attributes: { rank: 2 } },
+        { type: 'songs', id: 'monthly', attributes: { rank: 1 } },
+      ] },
+      'top-artists': { data: [{ type: 'artists', id: 'artist' }] },
+    },
+  };
+}
+
+function mockApple(handler: (url: URL) => Response) {
+  const requests: URL[] = [];
+  vi.stubGlobal('fetch', async (input: string) => {
+    const url = new URL(input);
+    requests.push(url);
+    return handler(url);
+  });
+  return requests;
+}
+
+const chart = annual(2025, [song('one', 'First Track'), song('two', 'Second')]);
+
+describe('Apple Music extended summaries', () => {
+  it.each([401, 403])('propagates primary HTTP %i as a recoverable authentication error', async status => {
+    const requests = mockApple(url => new Response(null, {
+      status: url.searchParams.has('include') && status === 403 ? 400 : status,
+    }));
+    const error = await fetchMusicSummaries(session).catch(error => error);
+    expect(error).toBeInstanceOf(AppleMusicHttpError);
+    expect(error.status).toBe(status);
+    expect(isAppleMusicAuthError(error)).toBe(true);
+    expect(isAppleMusicAuthError(new AppleMusicHttpError(404, ''))).toBe(false);
+    expect(requests).toHaveLength(status === 403 ? 2 : 1);
+  });
+
+  it('hydrates monthly and prior charts, merges signals and matches rotation by catalog ID or title', async () => {
+    const previous = annual(2024, [{
+      type: 'song-period-summaries', id: 'wrapper',
+      relationships: { song: { data: [{ id: 'prior', type: 'songs' }] } },
+    }, { id: 'unavailable', type: 'songs' }]);
+    const requests = mockApple(({ pathname, searchParams }) => {
+      const year = searchParams.get('filter[year]');
+      const ids = searchParams.get('ids');
+      if (year === 'latest') return Response.json({ data: [chart] });
+      if (year === '2025') return Response.json({ data: [
+        month('2025-11', { year: 2025 }),
+        month('jan', { startDate: '2025-01-01' }),
+        month('other', { year: 2024, month: 9 }),
+        month('bad', { year: 2025, month: 13 }),
+      ] });
+      if (year === '2024') {
+        if (searchParams.has('include')) return new Response(null, { status: 400 });
+        return Response.json({ data: [{
+          ...previous,
+          views: {
+            ...previous.views,
+            'top-artists': { data: [{ type: 'artists', id: 'past' }] },
+            'top-albums': { data: [{ type: 'albums', id: 'record' }] },
+          },
+        }] });
+      }
+      if (pathname === '/v1/me/ratings/songs') return Response.json({ data: [
+        { id: 'one', attributes: { value: 1 } }, { id: 'two', attributes: { value: -1 } },
+      ] });
+      if (pathname === '/v1/catalog/cn/songs') {
+        if (searchParams.get('relate') === 'library') return Response.json({ data: [
+          { id: 'one', type: 'songs', relationships: { library: { data: [{ id: 'lib' }] } } },
+          { id: 'two', type: 'songs' },
+        ] });
+        if (ids === 'monthly') return Response.json({ data: [song('monthly', 'Highlight')] });
+        if (ids === 'prior,unavailable') return Response.json({ data: [song('prior', ' Ｆirst  Track ')] });
+      }
+      if (pathname === '/v1/catalog/cn/artists') return Response.json({ data: [
+        { id: ids, type: 'artists', attributes: { name: ids === 'past' ? 'Prior Artist' : 'Soloist' } },
+      ] });
+      if (pathname === '/v1/catalog/cn/albums') return Response.json({ data: [
+        { id: 'record', type: 'albums', attributes: { name: ' LP  One ', artistName: ' Artist' } },
+      ] });
+      if (pathname === '/v1/me/recent/played/tracks' && searchParams.get('limit') === '25') {
+        return Response.json({ data: [
+          { type: 'albums', id: 'album', attributes: { name: 'Album', artistName: 'Artist' } },
+          song('two', 'Updated Title'),
+          { ...song('library', ' FIRST   track ', 'artist'), type: 'library-songs' },
+        ] });
+      }
+      if (pathname === '/v1/me/history/heavy-rotation' && searchParams.get('limit') === '10') {
+        return Response.json({ data: [song('duplicate', 'First Track'), song('new', 'New')] });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    const dataset = await fetchMusicSummaries(session, 2026);
+    expect(dataset.year).toBe(2025);
+    expect(dataset.extended).toMatchObject({
+      monthly: [1, 11].map(month => ({
+        month,
+        topSong: { id: 'monthly', name: 'Highlight', artwork: { url: 'cover/1200x1200.jpg' } },
+        topArtist: { id: 'artist', name: 'Soloist' },
+      })),
+      previousYear: {
+        year: 2024, topSongIds: ['prior', 'unavailable'], topSongKeys: ['first track::artist'],
+        topArtistNames: ['Prior Artist'], topAlbumKeys: ['lp one::artist'],
+        topSongName: ' Ｆirst  Track ', topArtistName: 'Prior Artist',
+      },
+      ratingsAvailable: true,
+      libraryAvailable: true,
+      songSignals: { one: { rating: 1, inLibrary: true }, two: { rating: -1, inLibrary: false } },
+      recentRotation: [
+        { id: 'two', inAnnualRank: 2, artwork: { url: 'cover/1200x1200.jpg' } },
+        { id: 'library', inAnnualRank: 1 },
+        { id: 'new', inAnnualRank: null },
+      ],
+    });
+    expect(requests.filter(url => url.searchParams.get('filter[year]') === '2024')).toHaveLength(2);
+  });
+
+  it('keeps primary months, library and recent plays through independent secondary failures', async () => {
+    const requests = mockApple(({ pathname, searchParams }) => {
+      if (searchParams.get('filter[year]') === 'latest') return Response.json({
+        data: [chart, month('march', { year: 2025, month: 3 })],
+        included: [song('monthly', 'March')],
+      });
+      if (pathname === '/v1/me/ratings/songs') return new Response(null, { status: 403 });
+      if (searchParams.has('relate')) return Response.json({ data: [{ id: 'one', type: 'songs' }] });
+      if (pathname === '/v1/me/history/heavy-rotation') throw new Error('offline');
+      if (pathname === '/v1/me/recent/played/tracks') return Response.json({ data: [song('one', 'First Track')] });
+      return new Response(null, { status: 404 });
+    });
+    const dataset = await fetchMusicSummaries(session);
+    expect(dataset.songs.map(track => track.id)).toEqual(['one', 'two']);
+    expect(dataset.extended).toMatchObject({
+      monthly: [{ month: 3, topSong: { name: 'March' } }],
+      ratingsAvailable: false,
+      libraryAvailable: true,
+      songSignals: { one: { inLibrary: false } },
+      recentRotation: [{ id: 'one', inAnnualRank: 1 }],
+    });
+    expect(dataset.extended?.previousYear).toBeUndefined();
+    expect(requests.some(url => url.searchParams.get('filter[year]') === '2025')).toBe(false);
+  });
+
+  it('limits charts to 100, batches 50 IDs and distinguishes empty ratings from empty library responses', async () => {
+    const songs = Array.from({ length: 101 }, (_, index) => song(String(index), 'Song ' + index));
+    const requests = mockApple(({ pathname, searchParams }) => {
+      if (searchParams.get('filter[year]') === 'latest') return Response.json({ data: [annual(2025, songs)] });
+      if (pathname === '/v1/me/ratings/songs' && searchParams.get('ids')?.startsWith('0,')) {
+        return new Response(null, { status: 403 });
+      }
+      if (pathname === '/v1/me/history/heavy-rotation') return Response.json({ data: songs.slice(0, 10) });
+      return Response.json({ data: [] });
+    });
+    const dataset = await fetchMusicSummaries(session);
+    expect(dataset.songs).toHaveLength(100);
+    expect(dataset.extended).toMatchObject({ ratingsAvailable: true, libraryAvailable: false, songSignals: {} });
+    expect(dataset.extended?.recentRotation).toHaveLength(6);
+    for (const path of ['/v1/me/ratings/songs', '/v1/catalog/cn/songs']) {
+      const batches = requests.filter(url => url.pathname === path).map(url => url.searchParams.get('ids')!.split(','));
+      expect(batches.map(batch => batch.length)).toEqual([50, 50]);
+      expect(batches.flat()).toEqual(songs.slice(0, 100).map(track => track.id));
+    }
   });
 });
