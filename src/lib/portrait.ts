@@ -407,6 +407,21 @@ export function buildPortrait(
     mix: mixProfile(tracks),
     credits: composerCredits(tracks),
     pulse: pulseProfile(tracks, artists, dataset.extended),
+    craft: {
+      labels: [],
+      origins: [],
+      audioQuality: {
+        losslessCount: 0,
+        hiResCount: 0,
+        atmosCount: 0,
+        digitalMasterCount: 0,
+        explicitCount: 0,
+        trackedCount: 0,
+      },
+      classicalWorks: [],
+      multiYear: [],
+      recentlyAdded: [],
+    },
     verdict: verdictFor(tracks, overlap, split, front.length, albums.length),
     facts: [], cues: {},
   };

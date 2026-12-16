@@ -36,6 +36,13 @@ export interface AppleMusicSongAttributes {
   durationInMillis: number;
   isrc?: string;
   url: string;
+  workName?: string;
+  movementName?: string;
+  movementNumber?: number;
+  movementCount?: number;
+  audioTraits?: string[];
+  isAppleDigitalMaster?: boolean;
+  contentRating?: string;
   previews?: AppleMusicPreview[];
   artwork?: AppleMusicArtwork;
 }
@@ -46,6 +53,8 @@ export interface AppleMusicAlbumAttributes {
   releaseDate?: string;
   genreNames: string[];
   trackCount?: number;
+  recordLabel?: string;
+  editorialNotes?: { short?: string; standard?: string };
   url: string;
   artwork?: AppleMusicArtwork;
 }
@@ -135,6 +144,13 @@ export interface RankedSong {
   genreNames: string[];
   durationInMillis: number;
   isrc?: string;
+  workName?: string;
+  movementName?: string;
+  movementNumber?: number;
+  movementCount?: number;
+  audioTraits?: string[];
+  isAppleDigitalMaster?: boolean;
+  contentRating?: string;
   previewUrl?: string;
   appleMusicUrl: string;
   artwork: ResolvedArtwork;
@@ -150,6 +166,8 @@ export interface RankedAlbum {
   releaseYear: number;
   genreNames: string[];
   trackCount?: number;
+  recordLabel?: string;
+  editorialNotes?: string;
   appleMusicUrl: string;
   artwork: ResolvedArtwork;
 }
@@ -204,9 +222,28 @@ export interface SongSignalFlags {
   inLibrary?: boolean;
 }
 
+export interface MultiYearSnapshot {
+  year: number;
+  topSongName?: string;
+  topArtistName?: string;
+  songCount: number;
+  averageYear: number | null;
+}
+
+export interface RecentlyAddedItem {
+  id: string;
+  name: string;
+  artistName: string;
+  dateAdded?: string;
+  artwork: ResolvedArtwork;
+  inAnnualRank: number | null;
+}
+
 export interface ExtendedAppleData {
   monthly: MonthlyHighlight[];
   previousYear?: PreviousYearSummary;
+  multiYear?: MultiYearSnapshot[];
+  recentlyAdded?: RecentlyAddedItem[];
   songSignals: Record<string, SongSignalFlags>;
   ratingsAvailable: boolean;
   libraryAvailable: boolean;
@@ -368,6 +405,27 @@ export interface PortraitComposerAlbum {
   bgColor: string;
 }
 
+export interface PortraitCraft {
+  labels: Array<{ name: string; count: number; artworks: string[] }>;
+  origins: Array<{ code: string; name: string; count: number; share: number }>;
+  audioQuality: {
+    losslessCount: number;
+    hiResCount: number;
+    atmosCount: number;
+    digitalMasterCount: number;
+    explicitCount: number;
+    trackedCount: number;
+  };
+  classicalWorks: Array<{
+    workName: string;
+    composerName?: string;
+    ranks: PortraitRank[];
+    totalMovements?: number;
+  }>;
+  multiYear: MultiYearSnapshot[];
+  recentlyAdded: RecentlyAddedItem[];
+}
+
 export interface PortraitPulse {
   available: boolean;
   monthly: MonthlyHighlight[];
@@ -468,6 +526,7 @@ export interface Portrait {
     island: { name: string; rank: PortraitRank } | null;
   };
   pulse: PortraitPulse;
+  craft: PortraitCraft;
   verdict: {
     format: PortraitAxisValue;
     recency: PortraitAxisValue;

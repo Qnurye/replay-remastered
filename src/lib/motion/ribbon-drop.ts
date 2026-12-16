@@ -329,6 +329,61 @@ export function runCoverTransition(outgoing: OutgoingHeroSnapshot | null): void 
   activeClones.add(cancelDraw);
 }
 
+export interface RibbonCloneDropOptions extends RibbonDropOptions {
+  artworkUrl: string;
+  clipPath?: string;
+}
+
+export function triggerRibbonCloneDrop(node: HTMLElement, options: RibbonCloneDropOptions) {
+  if (options.disabled || typeof document === 'undefined' || prefersReducedMotion() || typeof document.body.animate !== 'function') {
+    return () => {};
+  }
+  const target = landingRect(node);
+  const origin = ribbonOrigin(options, target);
+  if (!origin) return () => {};
+
+  const visibility = node.style.visibility;
+  node.style.visibility = 'hidden';
+  let cancelAnimation: (() => void) | null = null;
+
+  const timer = setTimeout(() => {
+    activeClones.delete(cancelAll);
+    if (!node.isConnected || prefersReducedMotion()) {
+      node.style.visibility = visibility;
+      return;
+    }
+    const freshTarget = landingRect(node);
+    const freshOrigin = ribbonOrigin(options, freshTarget);
+    if (!freshOrigin) {
+      node.style.visibility = visibility;
+      return;
+    }
+    freshOrigin.pulse();
+    const clone = floatingCover(freshTarget, options);
+    if (options.clipPath) clone.style.clipPath = options.clipPath;
+    animateCover(
+      clone,
+      [node],
+      drawFrames(freshOrigin.dx, freshOrigin.dy),
+      { duration: 940, easing: drawEasing },
+    );
+    cancelAnimation = () => {
+      clone.remove();
+      node.style.visibility = visibility;
+    };
+  }, options.delay ?? 0);
+
+  function cancelAll() {
+    clearTimeout(timer);
+    activeClones.delete(cancelAll);
+    if (cancelAnimation) cancelAnimation();
+    else node.style.visibility = visibility;
+  }
+
+  activeClones.add(cancelAll);
+  return cancelAll;
+}
+
 export function triggerRibbonDrop(node: HTMLElement, options: RibbonDropOptions) {
   if (options.disabled || prefersReducedMotion() || typeof node.animate !== 'function') return;
   const origin = ribbonOrigin(options, landingRect(node));
