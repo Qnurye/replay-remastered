@@ -2,7 +2,7 @@
   import type { DemoScenarioId, DemoScenarioMeta } from '../types';
   import { observeReducedMotion, tiltCard } from '../motion/transition';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
-  import NativeSheet from './NativeSheet.svelte';
+  import NativeSheet, { trackPress } from './NativeSheet.svelte';
   import { liquidGlass } from '../ui/liquid-glass';
   import LiquidLensSegmented from '../ui/LiquidLensSegmented.svelte';
 
@@ -139,7 +139,7 @@
 
 <AmbientMesh palette={meshPalette} {reducedMotion} />
 
-<section class="landing" data-surface="dark" aria-busy={isLoading}>
+<section class="landing" data-surface="dark" aria-busy={isLoading} {@attach trackPress}>
   <header class="masthead">
     <p class="imprint">
       <span class="wordmark">Replay, Rewritten</span>
@@ -328,6 +328,7 @@
   }
 
   .icon-button {
+    --glass-press-scale: 1.12;
     position: relative;
     display: inline-flex;
     align-items: center;
@@ -341,12 +342,6 @@
     color: var(--text-primary);
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
-  }
-
-  .icon-button:active {
-    transform: scale(0.94);
-    transition-duration: 90ms;
   }
 
   .icon-button:focus-visible {
@@ -510,12 +505,12 @@
   }
 
   .secondary {
+    --glass-press-scale: 1.047, 1.073;
     background: transparent;
     color: var(--text-primary);
   }
 
-  .primary:active:not(:disabled),
-  .secondary:active:not(:disabled) {
+  .primary:active:not(:disabled) {
     transform: scale(0.97);
     transition-duration: 90ms;
   }
