@@ -1,3 +1,18 @@
+<script lang="ts" module>
+  export function trackPress(node: HTMLElement) {
+    const onPointerDown = (event: PointerEvent) => {
+      const surface = event.target instanceof Element ? event.target.closest<HTMLElement>('.lg-surface') : null;
+      if (!surface || !node.contains(surface)) return;
+      const bounds = surface.getBoundingClientRect();
+      if (bounds.width === 0 || bounds.height === 0) return;
+      surface.style.setProperty('--press-x', `${(((event.clientX - bounds.left) / bounds.width) * 100).toFixed(1)}%`);
+      surface.style.setProperty('--press-y', `${(((event.clientY - bounds.top) / bounds.height) * 100).toFixed(1)}%`);
+    };
+    node.addEventListener('pointerdown', onPointerDown, { passive: true });
+    return () => node.removeEventListener('pointerdown', onPointerDown);
+  }
+</script>
+
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
   import { acquireProMotionBoost, createHighRatePoller } from '../motion/promotion';
@@ -204,6 +219,28 @@
     };
   }
 
+  function sheetFocus(node: HTMLElement) {
+    const release = dialogFocus(node);
+    queueMicrotask(() => {
+      if (node.isConnected && node.contains(document.activeElement)) node.focus({ preventScroll: true });
+    });
+
+    const onKeydown = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab' || !event.shiftKey || document.activeElement !== node) return;
+      const controls = node.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
+      const last = controls[controls.length - 1];
+      if (!last) return;
+      event.preventDefault();
+      last.focus();
+    };
+
+    node.addEventListener('keydown', onKeydown);
+    return () => {
+      node.removeEventListener('keydown', onKeydown);
+      release();
+    };
+  }
+
   function handleKeydown(event: KeyboardEvent) {
     if (!open || event.key !== 'Escape') return;
     event.preventDefault();
@@ -214,7 +251,7 @@
 <svelte:window onkeydown={handleKeydown} />
 
 {#if rendered}
-  <div class="native-sheet" class:is-closing={closing}>
+  <div class="native-sheet" class:is-closing={closing} {@attach trackPress}>
     <div class="sheet-backdrop" aria-hidden="true" {@attach attachBackdrop}></div>
     <div class="sheet-scroller" {@attach attachScroller}>
       <div class="sheet-dismiss" data-sheet-dismiss aria-hidden="true"></div>
@@ -225,7 +262,7 @@
           aria-modal={!closing}
           aria-label={ariaLabel ?? title}
           tabindex="-1"
-          {@attach !closing && dialogFocus}
+          {@attach !closing && sheetFocus}
         >
           <div class="sheet-glass" aria-hidden="true" use:liquidGlass={{ variant: 'sheet', radius: 30, tint, blur }}></div>
           <span class="grabber" aria-hidden="true"></span>
@@ -272,6 +309,10 @@
     will-change: opacity;
   }
 
+  :global([data-surface='light']) .sheet-backdrop {
+    background: rgba(18, 16, 14, 0.24);
+  }
+
   .sheet-scroller {
     position: absolute;
     inset: 0;
@@ -312,6 +353,7 @@
     overflow: hidden;
     isolation: isolate;
     border-radius: 30px;
+    box-shadow: var(--lg-sheet-elevation);
     color: var(--text-primary);
     font-family: var(--font-ui);
     outline: none;
@@ -362,6 +404,7 @@
   }
 
   .sheet-close {
+    --glass-press-scale: 1.12;
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
@@ -375,18 +418,10 @@
     color: var(--text-secondary);
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition:
-      color var(--dur-micro) ease,
-      transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
   }
 
   .sheet-close:hover {
     color: var(--text-primary);
-  }
-
-  .sheet-close:active {
-    transform: scale(0.9);
-    transition-duration: 90ms;
   }
 
   .sheet-close:focus-visible {

@@ -16,7 +16,7 @@
   } from '../motion/ribbon-drop';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
   import FactsSheet from './FactsSheet.svelte';
-  import NativeSheet from './NativeSheet.svelte';
+  import NativeSheet, { trackPress } from './NativeSheet.svelte';
   import { liquidGlass } from '../ui/liquid-glass';
   import Slide01ColorRibbon from './slides/Slide01ColorRibbon.svelte';
   import Slide02TopSong from './slides/Slide02TopSong.svelte';
@@ -340,7 +340,7 @@
 
 <AmbientMesh palette={meshPalette} {reducedMotion} />
 
-<div class="stage" data-surface={activePalette.isDark ? 'dark' : 'light'} style={cssVars}>
+<div class="stage" data-surface={activePalette.isDark ? 'dark' : 'light'} style={cssVars} {@attach trackPress}>
   <div
     class="thread"
     role="progressbar"
@@ -712,9 +712,6 @@
     color: var(--text-primary);
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition:
-      color var(--dur-micro) ease,
-      transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
   }
 
   .index-pill {
@@ -757,15 +754,10 @@
   }
 
   .icon-button {
+    --glass-press-scale: 1.12;
     width: 40px;
     height: 40px;
     border-radius: 50%;
-  }
-
-  .index-pill:active,
-  .icon-button:active {
-    transform: scale(0.94);
-    transition-duration: 90ms;
   }
 
   .index-pill:focus-visible,
