@@ -16,13 +16,30 @@
   let active = $state(false);
   let lens = $state.raw<ReturnType<typeof connectLens>>();
 
+  let pressed = $state(false);
+
   onMount(() => {
+    const slider = canvas.closest<HTMLElement>('[role="slider"]');
+    function press(event: PointerEvent) {
+      if (event.isPrimary && event.button === 0) pressed = true;
+    }
+    function release(event: PointerEvent) {
+      if (event.isPrimary) pressed = false;
+    }
+    slider?.addEventListener('pointerdown', press);
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
     lens = connectLens(canvas,
       () => new Worker(new URL('./liquid-lens.worker.ts', import.meta.url), { type: 'module' }),
-      () => ({ mode: 'handle', leftColor, rightColor, dragging, velocity, seamPercent }),
+      () => ({ mode: 'handle', leftColor, rightColor, dragging: dragging || pressed, velocity, seamPercent }),
       (ready) => active = ready,
     );
-    return lens.destroy;
+    return () => {
+      slider?.removeEventListener('pointerdown', press);
+      window.removeEventListener('pointerup', release, true);
+      window.removeEventListener('pointercancel', release, true);
+      lens?.destroy();
+    };
   });
 
   $effect(() => lens?.update());
@@ -70,11 +87,17 @@
 
   .lens-handle .lens-canvas {
     position: absolute;
-    inset: -5px;
-    width: 44px;
-    height: 58px;
+    inset: -14px;
+    width: 62px;
+    height: 76px;
     opacity: 0;
     pointer-events: none;
+  }
+
+  .lens-handle.active {
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
   .active .lens-canvas {

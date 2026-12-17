@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { attachScrollController, type ScrollControllerHandle } from '../motion/promotion';
-  import { connectLens, createLensMachine, stepLensMachine } from './liquid-lens.worker';
+  import { connectLens } from './liquid-lens.worker';
 
   export interface LiquidLensOption {
     value: string;
@@ -31,14 +31,17 @@
   let origin = 0;
   let extent = 1;
   let dragged = false;
-  let usingWheel = false;
-  let gesture = createLensMachine(1);
+  let touchX = 0;
+  let touchY = 0;
+  let pressedIndex = 0;
+  let fonts = $state(0);
   let preview = $state<number>();
   let suppressClick = false;
 
   function choose(index: number) {
     if (!options[index]) return;
-    lens?.input({ type: 'select', index });
+    lens?.input({ type: 'down', x: 3 + (index + 0.5) * (track.clientWidth - 6) / count, index, time: performance.now() });
+    lens?.input({ type: 'up', index, time: performance.now() });
     onChange(options[index].value);
   }
 
@@ -55,48 +58,81 @@
     choose(next);
   }
 
+  function point(event: PointerEvent) {
+    const rect = track.getBoundingClientRect();
+    return {
+      x: (event.clientX - rect.left) * track.clientWidth / rect.width,
+      y: (event.clientY - rect.top) * track.clientHeight / rect.height,
+      time: event.timeStamp,
+    };
+  }
+
   function down(event: PointerEvent) {
-    event.stopPropagation();
+    event.stopImmediatePropagation();
     if (!event.isPrimary || event.button !== 0 || pointer !== undefined) return;
     pointer = event.pointerId;
-    usingWheel = false;
-    origin = event.clientX;
+    const position = point(event);
+    touchX = origin = position.x;
+    touchY = position.y;
     extent = Math.max(1, (track.clientWidth - 6) / count);
+    pressedIndex = Math.max(0, Math.min(count - 1, Math.floor((origin - 3) / extent)));
     dragged = suppressClick = false;
-    const input = { type: 'down', x: origin / extent, time: event.timeStamp } as const;
-    gesture = stepLensMachine(createLensMachine(count, activeIndex), input);
-    lens?.input(input);
-    const capture = (event.target as Element).closest('button') ?? track;
-    capture.setPointerCapture(pointer);
+    lens?.input({ type: 'down', ...position, index: pressedIndex });
+    track.setPointerCapture(pointer);
+  }
+
+  function nearest(x: number) {
+    return Math.max(0, Math.min(count - 1, Math.round(pressedIndex + (x - origin) / extent)));
   }
 
   function move(event: PointerEvent) {
     if (pointer !== event.pointerId) return;
-    if (!dragged && Math.abs(event.clientX - origin) < 4) return;
-    dragged = true;
-    const input = { type: 'move', x: event.clientX / extent, time: event.timeStamp } as const;
-    gesture = stepLensMachine(gesture, input);
-    preview = Math.max(0, Math.min(count - 1, Math.round(gesture.position)));
-    lens?.input(input);
+    event.stopPropagation();
+    const position = point(event);
+    dragged ||= Math.abs(position.x - origin) >= 4;
+    if (dragged) preview = nearest(position.x);
+    lens?.input({ type: 'move', ...position });
   }
 
   function finish(event: PointerEvent) {
     if (pointer !== event.pointerId) return;
+    event.stopPropagation();
     pointer = undefined;
     preview = undefined;
-    if (event.type !== 'pointerup' || !dragged) {
-      lens?.input({ type: 'up', time: event.timeStamp, index: activeIndex });
-      return;
-    }
     suppressClick = true;
-    const input = { type: 'up', time: event.timeStamp } as const;
-    const index = stepLensMachine(gesture, input).target;
-    lens?.input({ ...input, index });
-    if (options[index]) onChange(options[index].value);
+    const position = point(event);
+    const index = event.type === 'pointerup' ? nearest(position.x) : activeIndex;
+    lens?.input({ type: 'up', ...position, dragged, index });
+    if (event.type === 'pointerup' && options[index]) onChange(options[index].value);
   }
 
-  function wheel() {
-    usingWheel = pointer === undefined;
+  function rasterize(dpr: number) {
+    const width = track.clientWidth;
+    const height = track.clientHeight;
+    const surface = new OffscreenCanvas(Math.round(width * dpr), Math.round(height * dpr));
+    const ctx = surface.getContext('2d')!;
+    ctx.scale(surface.width / width, surface.height / height);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    track.querySelectorAll('button').forEach((button, index) => {
+      const style = getComputedStyle(button);
+      ctx.font = style.font || `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      ctx.letterSpacing = style.letterSpacing === 'normal' ? '0px' : style.letterSpacing;
+      const label = options[index].label;
+      const dot = button.querySelector('.lens-dot');
+      const center = 3 + (index + 0.5) * (width - 6) / count;
+      const shift = dot ? (dot.clientWidth + parseFloat(style.columnGap)) / 2 : 0;
+      if (dot) {
+        ctx.fillStyle = getComputedStyle(dot).backgroundColor;
+        ctx.beginPath();
+        ctx.arc(center - shift - ctx.measureText(label).width / 2 + dot.clientWidth / 2,
+          height / 2, dot.clientWidth / 2, 0, 2 * Math.PI);
+        ctx.fill();
+      }
+      ctx.fillStyle = style.getPropertyValue(index === activeIndex ? '--text-primary' : '--text-secondary').trim() || style.color;
+      ctx.fillText(label, center + shift, height / 2);
+    });
+    return surface.transferToImageBitmap();
   }
 
   function contain(event: TouchEvent) {
@@ -110,32 +146,32 @@
         const style = getComputedStyle(track);
         return {
           mode: 'segmented', count, index: activeIndex,
+          isDark: track.closest('[data-surface]')?.getAttribute('data-surface') !== 'light',
+          labels: JSON.stringify([options, compact, fonts, style.getPropertyValue('--text-secondary'), style.fontFamily]),
           bgColor: style.getPropertyValue('--bg').trim() || '#11100f',
           inkColor: style.getPropertyValue('--text-primary').trim() || '#f4efe8',
           accentColor: style.getPropertyValue('--accent').trim() || '#d9a066',
         };
       },
-      (ready) => active = ready,
+      (ready) => active = ready, rasterize,
     );
-    track.addEventListener('wheel', wheel, { passive: true });
+    const refresh = () => fonts++;
+    document.fonts.addEventListener('loadingdone', refresh);
+    const touches = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
     track.addEventListener('pointerdown', down);
     track.addEventListener('pointermove', move);
     track.addEventListener('pointerup', finish);
     track.addEventListener('pointercancel', finish);
     track.addEventListener('lostpointercapture', finish);
-    track.addEventListener('touchstart', contain, { passive: true });
+    for (const name of touches) track.addEventListener(name, contain, { passive: true });
     controller = attachScrollController(track, {
-      mode: 'trackpad', axis: 'x', itemCount: count, initialIndex: activeIndex,
+      mode: 'trackpad', axis: 'both', itemCount: count, initialIndex: activeIndex,
       itemExtent: (track.clientWidth - 6) / count, rubberBand: true, snap: true, dprScale: true,
       onSample(sample) {
-        if (usingWheel && options[sample.index]) {
-          lens?.input({ type: 'select', index: sample.index });
-        }
-      },
-      onSettle(sample) {
-        if (!usingWheel) return;
-        usingWheel = false;
-        if (sample.index !== activeIndex) choose(sample.index);
+        if (pointer === undefined || !sample.pressed || !(sample.dx || sample.dy)) return;
+        touchX += sample.dx;
+        touchY += sample.dy;
+        lens?.input({ type: 'move', x: touchX, y: touchY, time: sample.timestamp });
       },
     });
     const resize = new ResizeObserver(() => controller.update({ itemExtent: (track.clientWidth - 6) / count }));
@@ -144,13 +180,13 @@
       resize.disconnect();
       controller.destroy();
       lens?.destroy();
-      track.removeEventListener('wheel', wheel);
       track.removeEventListener('pointerdown', down);
       track.removeEventListener('pointermove', move);
       track.removeEventListener('pointerup', finish);
       track.removeEventListener('pointercancel', finish);
       track.removeEventListener('lostpointercapture', finish);
-      track.removeEventListener('touchstart', contain);
+      for (const name of touches) track.removeEventListener(name, contain);
+      document.fonts.removeEventListener('loadingdone', refresh);
     };
   });
 
@@ -162,7 +198,9 @@
 
 <div
   bind:this={track}
-  class="lens-seg lg-surface lg-control"
+  class="lens-seg"
+  class:lg-surface={!active}
+  class:lg-control={!active}
   class:active
   class:is-compact={compact}
   role="group"
@@ -195,7 +233,7 @@
 <style>
   .lens-seg {
     position: relative;
-    touch-action: pan-y;
+    touch-action: none;
     user-select: none;
     display: inline-grid;
     grid-auto-flow: column;
@@ -222,9 +260,9 @@
 
   .lens-seg .lens-canvas {
     position: absolute;
-    inset: -6px;
-    width: calc(100% + 12px);
-    height: calc(100% + 12px);
+    inset: -24px;
+    width: calc(100% + 48px);
+    height: calc(100% + 48px);
     opacity: 0;
     pointer-events: none;
   }
@@ -233,6 +271,7 @@
     opacity: 1;
   }
 
+  .active .lens-opt,
   .active .seg-thumb {
     opacity: 0;
   }
@@ -283,8 +322,9 @@
     font-weight: 600;
   }
 
-  .active .lens-opt.highlight {
-    color: var(--text-primary);
+  .active:has(.lens-opt:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
   }
 
   @media (prefers-reduced-motion: reduce) {
