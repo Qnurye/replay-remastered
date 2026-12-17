@@ -355,6 +355,7 @@
 
 <article
   class="slide"
+  data-surface="dark"
   class:is-after={focusedSide === 'after'}
   style={`--glow-a: ${beforeColor}; --glow-b: ${afterColor}; --active-glow: ${focusedColor}; --surface-bg: color-mix(in oklch, ${focusedColor} 22%, #0e0d0c)`}
 >
@@ -752,34 +753,33 @@
     align-items: flex-start;
     gap: 2px;
     min-width: 0;
-    --glass-paper: #12100e;
-    --glass-ink: var(--ink);
+    --glass-fill: rgba(255, 255, 255, 0.07);
     padding: 10px 12px 11px;
-    border: 1px solid rgba(244, 239, 230, 0.16);
-    border-radius: 16px;
-    background: transparent;
-    box-shadow: 0 10px 24px -16px rgba(0, 0, 0, 0.6);
+    border: 0;
+    border-radius: 18px;
     color: var(--ink);
     font-family: var(--font-ui);
     text-align: left;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     transition:
-      border-color 240ms ease,
       background-color 240ms ease,
       transform 240ms var(--ease-tactile);
   }
 
   .card:active {
-    transform: scale(0.98);
+    transform: scale(0.97);
   }
 
   .card.is-active {
-    --glass-paper: color-mix(in srgb, var(--active-glow) 26%, #2a2622);
-    border-color: rgba(244, 239, 230, 0.9);
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--active-glow) 55%, transparent),
-      0 12px 28px -12px var(--active-glow);
+    --glass-fill: rgba(255, 255, 255, 0.16);
+    --glass-rim: linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.72) 0%,
+      rgba(255, 255, 255, 0.18) 36%,
+      rgba(255, 255, 255, 0.12) 64%,
+      rgba(255, 255, 255, 0.48) 100%
+    );
   }
 
   .card:focus-visible {

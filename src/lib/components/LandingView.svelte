@@ -139,7 +139,7 @@
 
 <AmbientMesh palette={meshPalette} {reducedMotion} />
 
-<section class="landing" aria-busy={isLoading}>
+<section class="landing" data-surface="dark" aria-busy={isLoading}>
   <header class="masthead">
     <p class="imprint">
       <span class="wordmark">Replay, Rewritten</span>

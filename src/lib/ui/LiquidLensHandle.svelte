@@ -60,6 +60,9 @@
     height: 48px;
     border-radius: 999px;
     color: #fff;
+    background: rgba(255, 255, 255, 0.04);
+    -webkit-backdrop-filter: blur(2px) saturate(165%) brightness(1.08);
+    backdrop-filter: blur(2px) saturate(165%) brightness(1.08);
     transform: translate3d(-50%, -50%, 0);
     transition: transform 180ms var(--ease-tactile);
     pointer-events: none;

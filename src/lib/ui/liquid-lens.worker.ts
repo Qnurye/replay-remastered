@@ -155,46 +155,73 @@ precision highp float;
 uniform vec2 center, halfSize;
 uniform vec3 paper, ink, accent;
 uniform float handle, seam, chroma, speed, lift, pixel;
-vec3 backdrop(vec2 uv) {
-  if (handle > 0.5) {
-    float split = smoothstep(seam - .05, seam + .05, uv.x);
-    return mix(paper, ink, split) * (.78 + .12 * uv.y);
-  }
-  float wave = .5 + .5 * sin(uv.x * 4. + uv.y * 2.);
-  return mix(mix(paper, ink, .12 + .06 * uv.y), accent, .08 + .13 * wave);
+float capsuleSdf(vec2 q, vec2 hs) {
+  float r = min(hs.x, hs.y);
+  vec2 a = hs - r;
+  vec2 d = q - clamp(q, -a, a);
+  return length(d) - r;
+}
+vec2 capsuleDir(vec2 q, vec2 hs) {
+  float r = min(hs.x, hs.y);
+  vec2 a = hs - r;
+  vec2 d = q - clamp(q, -a, a);
+  return d / max(.0001, length(d));
 }
 void main() {
   vec2 p = gl_FragCoord.xy * pixel - center;
-  float radius = min(halfSize.x, halfSize.y);
-  vec2 axis = halfSize - radius;
-  vec2 delta = p - clamp(p, -axis, axis);
-  float distanceToEdge = length(delta) - radius;
-  float coverage = 1. - smoothstep(-pixel, pixel, distanceToEdge);
-  float halo = .18 * exp(-max(distanceToEdge, 0.) * .77);
-  if (distanceToEdge > pixel) {
-    OUTPUT = vec4(accent, halo);
+  float d = capsuleSdf(p, halfSize);
+  float aa = max(pixel * .75, .45);
+  float inside = 1. - smoothstep(-aa, aa, d);
+  float darkness = 1. - smoothstep(.36, .62, dot(paper, vec3(.2126, .7152, .0722)));
+  vec2 shadowShift = vec2(0., mix(1.4, 3.2, lift));
+  float sd = capsuleSdf(p + shadowShift, halfSize);
+  float shadowSpread = mix(3.2, 6.4, lift);
+  float shadowStrength = handle > .5 ? .28 : mix(.10, .18, darkness) + lift * .08;
+  float shadow = shadowStrength * exp(-max(sd, 0.) / shadowSpread);
+  if (inside < .002) {
+    OUTPUT = vec4(vec3(0.), shadow);
     return;
   }
-  float bevel = smoothstep(-radius * .62, 0., distanceToEdge);
-  vec2 slope = delta / max(.001, length(delta)) * bevel;
-  vec3 normal = normalize(vec3(slope, sqrt(max(.001, 1. - dot(slope, slope)))));
-  vec2 uv = (p - slope * radius * .4) / halfSize / (1. + lift * .09);
-  vec2 offset = chroma * slope * .047;
-  vec3 color = backdrop(uv);
-  if (chroma > .5) {
-    color.r = backdrop(uv + offset).r;
-    color.b = backdrop(uv - offset).b;
+  vec2 dir = capsuleDir(p, halfSize);
+  float diag = dot(dir, normalize(vec2(-.72, .69)));
+  float diagSpec = pow(max(0., diag), 2.4) + .55 * pow(max(0., -diag), 3.2);
+  float topEdge = smoothstep(.15, .98, dir.y);
+  float thinRim = exp(-abs(d + .55) * 2.1);
+  if (handle > .5) {
+    float menWidth = mix(3.6, 5.2, lift);
+    float men = smoothstep(-menWidth, 0., d);
+    float split = smoothstep(-.08, .08, (p.x / max(1., halfSize.x)) - seam);
+    vec3 edgeTint = mix(paper, ink, split);
+    vec3 refracted = mix(vec3(1.), edgeTint, .42);
+    if (chroma > .5) {
+      float disp = men * men * .22;
+      refracted.r += disp * max(0., -dir.x);
+      refracted.b += disp * max(0., dir.x);
+    }
+    vec3 spec = vec3(1.) * (thinRim * (.44 + .52 * diagSpec) + topEdge * men * .18);
+    vec3 col = mix(vec3(1.), refracted, men * .68) + spec;
+    float alpha = mix(.08, .26, men * men) + thinRim * (.34 + .44 * diagSpec);
+    OUTPUT = vec4(clamp(col, 0., 1.), clamp(alpha, 0., .96) * inside + shadow * (1. - inside));
+    return;
   }
-  float light = max(0., dot(normal.xy, vec2(-.7071, .7071)));
-  float fresnel = pow(1. - normal.z, 2.);
-  float rim = exp(-abs(distanceToEdge + .65) * 1.5);
-  float glint = pow(max(0., normal.y), 8.);
-  float caustic = exp(-7. * length(uv - vec2(speed * .46, -.64)));
-  float darkness = 1. - smoothstep(.3, .7, dot(paper, vec3(.2126, .7152, .0722)));
-  color *= 1. - bevel * .16 - .13 * (1. - darkness) * rim;
-  color += accent * caustic * (.3 + .25 * lift);
-  color += (.16 + .48 * light) * (fresnel + rim) + glint * .26;
-  OUTPUT = vec4(color, mix(halo, .88 + .1 * bevel, coverage));
+  float menWidth = mix(1.6, 4.2, lift);
+  float men = smoothstep(-menWidth, 0., d);
+  float restAlpha = mix(.92, .20, darkness);
+  float liftAlpha = mix(.16, .08, darkness);
+  float bodyAlpha = mix(restAlpha, liftAlpha, lift);
+  vec3 restBody = vec3(1.);
+  vec3 liftBody = mix(vec3(1.), mix(paper, accent, .22), .18);
+  vec3 col = mix(restBody, liftBody, lift);
+  if (chroma > .5 && lift > .02) {
+    float prism = men * men * lift * .26;
+    col.r += prism * max(0., -dir.x + .25 * speed);
+    col.b += prism * max(0., dir.x - .25 * speed);
+  }
+  float rimGlow = thinRim * (mix(.18, .44, darkness) + mix(.28, .54, lift) * diagSpec);
+  float topSheen = topEdge * thinRim * mix(.14, .28, darkness);
+  col = clamp(col + vec3(rimGlow + topSheen), 0., 1.);
+  float alpha = clamp(bodyAlpha + rimGlow * mix(.35, .82, lift) + men * men * lift * .14, 0., .96);
+  OUTPUT = vec4(col, alpha * inside + shadow * (1. - inside));
 }`;
 
 type Frame = { x: number; y: number; w: number; h: number; lift: number; speed: number };

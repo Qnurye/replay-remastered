@@ -340,7 +340,7 @@
 
 <AmbientMesh palette={meshPalette} {reducedMotion} />
 
-<div class="stage" style={cssVars}>
+<div class="stage" data-surface={activePalette.isDark ? 'dark' : 'light'} style={cssVars}>
   <div
     class="thread"
     role="progressbar"
@@ -451,7 +451,7 @@
   </svg>
 {/snippet}
 
-<div class="sheet-palette" style={cssVars}>
+<div class="sheet-palette" data-surface={activePalette.isDark ? 'dark' : 'light'} style={cssVars}>
   <NativeSheet open={chaptersOpen} title="目录" tint={62} blur={14} onClose={() => (chaptersOpen = false)}>
     <ol class="group">
       {#each slides as slide, index (slide)}
@@ -825,7 +825,11 @@
     padding: 0;
     overflow: hidden;
     border-radius: 16px;
-    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+    background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  }
+
+  [data-surface='light'] .group {
+    background: rgba(255, 255, 255, 0.58);
   }
 
   .group li {

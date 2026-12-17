@@ -202,6 +202,22 @@
     grid-auto-columns: 1fr;
     padding: 3px;
     border-radius: 999px;
+    --glass-fill: rgba(255, 255, 255, 0.08);
+    --glass-filter: blur(24px) saturate(180%);
+    --glass-shadow:
+      inset 0 0.5px 1px rgba(0, 0, 0, 0.22),
+      0 2px 10px -2px rgba(0, 0, 0, 0.24);
+  }
+
+  :global([data-surface='light']) .lens-seg {
+    --glass-fill: rgba(0, 0, 0, 0.055);
+    --glass-filter: blur(22px) saturate(170%);
+    --glass-rim: linear-gradient(
+      180deg,
+      rgba(0, 0, 0, 0.05) 0%,
+      rgba(255, 255, 255, 0.65) 100%
+    );
+    --glass-shadow: inset 0 0.5px 1.5px rgba(0, 0, 0, 0.06);
   }
 
   .lens-seg .lens-canvas {
@@ -226,9 +242,20 @@
     inset: 3px auto 3px 3px;
     width: calc((100% - 6px) / var(--seg-count, 2));
     border-radius: 999px;
-    background: var(--text-primary);
+    background: rgba(255, 255, 255, 0.22);
+    box-shadow:
+      inset 0 0.5px 0 rgba(255, 255, 255, 0.45),
+      0 2px 8px rgba(0, 0, 0, 0.2);
     transition: transform 280ms var(--ease-tactile);
     pointer-events: none;
+  }
+
+  :global([data-surface='light']) .seg-thumb {
+    background: rgba(255, 255, 255, 0.92);
+    box-shadow:
+      inset 0 0.5px 0 rgba(255, 255, 255, 1),
+      0 1px 4px rgba(0, 0, 0, 0.08),
+      0 4px 12px -2px rgba(0, 0, 0, 0.07);
   }
 
   .lens-opt {
@@ -246,18 +273,18 @@
     color: var(--text-secondary);
     font: inherit;
     font-size: 13px;
+    font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
   }
 
   .lens-opt.highlight {
-    color: var(--bg);
-    font-weight: 500;
+    color: var(--text-primary);
+    font-weight: 600;
   }
 
   .active .lens-opt.highlight {
     color: var(--text-primary);
-    text-shadow: 0 0 3px var(--bg);
   }
 
   @media (prefers-reduced-motion: reduce) {
