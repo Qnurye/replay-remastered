@@ -1,4 +1,5 @@
 import { getLocale, t, type Locale } from '../i18n';
+import { listenerTitles } from '../i18n/listener-titles';
 import { buildSlidePalette } from '../color';
 import { printSleeve, rankLabel, type Sleeve } from '../pressing';
 import { POSTER_ADDRESS } from '../season';
@@ -172,9 +173,9 @@ export function computePosterLayout(
 
   rule(144);
 
-  const title = demo || verdict.archetypeKey
-    ? posterText(verdict.title) || report.identity.label
-    : t('poster.personalTitle', undefined, locale);
+  const title = verdict.archetypeKey
+    ? listenerTitles[locale][verdict.archetypeKey]
+    : demo ? posterText(verdict.title) || report.identity.label : t('poster.personalTitle', undefined, locale);
   text(title, left, 176, width, /[a-zA-Z]/.test(title) ? 80 : 92, display, textPrimary, 'left', 1, '', 50);
 
   cover(front, 72, 340, 740, false);
@@ -258,6 +259,11 @@ const graphemes = new Intl.Segmenter('zh', { granularity: 'grapheme' });
 function fitLines(ctx: CanvasRenderingContext2D, value: string, width: number, limit: number) {
   const fits = (text: string) => ctx.measureText(text).width <= width;
   if (fits(value)) return { lines: [value], clipped: false };
+  const boundary = value.search(/[.!?。！？] /u) + 1;
+  if (limit > 1 && boundary > 0) {
+    const sentences = [value.slice(0, boundary), value.slice(boundary + 1)];
+    if (sentences.every(fits)) return { lines: sentences, clipped: false };
+  }
   const characters = Array.from(graphemes.segment(value), item => item.segment);
   const lines: string[] = [];
   let clipped = false;
@@ -272,7 +278,8 @@ function fitLines(ctx: CanvasRenderingContext2D, value: string, width: number, l
       else high = middle - 1;
     }
     if (!last) {
-      const space = characters.lastIndexOf(' ', low);
+      let space = characters.lastIndexOf(' ', low);
+      if (space > 0 && /^[!?.,:;…]$/u.test(characters[space + 1])) space = characters.lastIndexOf(' ', space - 1);
       if (space > low / 2) low = space;
     }
     lines.push(characters.splice(0, low).join('').trimEnd() + suffix);

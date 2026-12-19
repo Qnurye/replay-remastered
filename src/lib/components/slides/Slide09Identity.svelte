@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
-  import { ARCHETYPE_TITLES } from '../../copy/zh';
+  import { listenerTitles } from '../../i18n/listener-titles';
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { listeningArchetype } from '../../portrait';
   import { heroCover } from '../../motion/ribbon-drop';
@@ -84,11 +84,7 @@
   const archetype = $derived(listeningArchetype(report));
   const portraitLine = $derived(i18n.t(`slide09.portrait.${archetype}`));
 
-  const title = $derived.by(() => {
-    if (verdict.title.trim()) return verdict.title;
-    if (i18n.isZh) return ARCHETYPE_TITLES[archetype];
-    return i18n.quote(compactTitle(sideA.name));
-  });
+  const title = $derived(verdict.title.trim() || listenerTitles[i18n.locale][archetype]);
 
   const yearOf = (song: RankedSong) => report.portrait.age.effectiveYears[song.rank]?.year ?? song.releaseYear;
   const shownYear = $derived(yearOf(shown));

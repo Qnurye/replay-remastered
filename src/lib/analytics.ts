@@ -308,8 +308,9 @@ export function buildReportState(dataset: ReplayDataset, tierB?: TierBEnrichment
   const { year, expectedYear } = dataset;
   if (!dataset.songs.length) {
     return {
-      kind: 'empty', year, message: locale === 'en' ? `No songs on your ${year} chart yet` : `${year} 年还没有上榜歌曲`,
-      detail: locale === 'en' ? 'Apple Music needs more listening history to build this chart.' : 'Apple Music 尚未提供这段时间的歌曲榜单。积累更多收听记录后，榜单才会出现。',
+      kind: 'empty', year,
+      message: t('edge.emptyTitle', undefined, locale),
+      detail: t('edge.emptyDetail', undefined, locale),
     };
   }
   const report = buildReplayReport(dataset, tierB, locale);
@@ -317,8 +318,7 @@ export function buildReportState(dataset: ReplayDataset, tierB?: TierBEnrichment
   if (songs < 10) {
     return {
       kind: 'sparse', report, songCount: songs,
-      message: locale === 'en' ? `Your ${year} chart has only ${songs} ${songs === 1 ? 'track' : 'tracks'}. All figures use this shorter chart.`
-        : `${year} 年只有 ${songs} 首歌上榜，以下统计按实际曲目数计算。`,
+      message: t('report.shortChart', { year, count: songs }, locale),
     };
   }
   if (report.isOutdatedYear) {
@@ -326,8 +326,7 @@ export function buildReportState(dataset: ReplayDataset, tierB?: TierBEnrichment
       kind: 'ready', report,
       warning: {
         kind: 'outdated-year', reportedYear: year, expectedYear,
-        message: locale === 'en' ? `Apple Music hasn’t published your ${expectedYear} chart yet. Showing ${year}.`
-          : `Apple Music 暂未提供 ${expectedYear} 年的榜单，当前显示 ${year} 年的记录。`,
+        message: t('report.previousYear', { expected: expectedYear, year }, locale),
       },
     };
   }

@@ -223,6 +223,18 @@ it('names each record by what it is to the listener in every locale', () => {
   expect(labels(report, 'en')).toEqual(expect.arrayContaining(['Your most played this year', 'Also on repeat this year']));
 });
 
+it.each([
+  ['en', 'My B-side ranked #91.', 'Can you guess the song?'],
+  ['fr', 'Ma face B est nº 91.', 'Devinez le titre !'],
+] as const)('keeps the %s poster question and its punctuation on one line', async (locale, rank, question) => {
+  const report = fixture();
+  report.source = 'apple-music';
+  const { canvas, ctx } = mockCanvas(true);
+  await renderSharePoster(canvas, report, 'b-front', locale);
+  const printed = ctx.fillText.mock.calls.map(([value]) => value);
+  expect(printed).toEqual(expect.arrayContaining([rank, question]));
+});
+
 it('prints composition years on track rows and clear labeled age and era span stats', () => {
   const report = fixture();
   report.portrait.isClassical = true;

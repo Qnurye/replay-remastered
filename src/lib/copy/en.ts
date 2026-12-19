@@ -1,23 +1,11 @@
+import { listenerTitles } from '../i18n/listener-titles';
 import { formatMonth, formatPercent } from '../i18n';
-import type { FactsSheetSection, Portrait, PortraitArchetypeKey, PortraitCue, SlideId, TierBEnrichment } from '../types';
+import type { FactsSheetSection, Portrait, PortraitCue, SlideId, TierBEnrichment } from '../types';
 import { sanitizeDisplayText } from './zh';
 
 export { sanitizeDisplayText };
 
-export const ARCHETYPE_TITLES_EN: Record<PortraitArchetypeKey, string> = {
-  'album-archival-loyal': 'Vinyl Lifer',
-  'album-archival-open': 'Crate Archivist',
-  'album-balanced-loyal': 'Record Shop Regular',
-  'album-balanced-open': 'All-Era Collector',
-  'album-fresh-loyal': 'First in Line',
-  'album-fresh-open': 'Fresh Press Hunter',
-  'single-archival-loyal': 'Jukebox Regular',
-  'single-archival-open': 'B-Side Sleuth',
-  'single-balanced-loyal': 'Fan Club DJ',
-  'single-balanced-open': 'Time-Hop DJ',
-  'single-fresh-loyal': 'Release Day Regular',
-  'single-fresh-open': 'Singles Scout',
-};
+export const ARCHETYPE_TITLES_EN = listenerTitles.en;
 
 type Track = Portrait['tracks'][number];
 type SongAt = (rank: number) => Track;

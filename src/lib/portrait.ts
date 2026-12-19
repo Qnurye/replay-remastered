@@ -1,4 +1,5 @@
-import { formatCountryName, getLocale, type Locale } from './i18n';
+import { formatCountryName, getLocale, t, type Locale } from './i18n';
+import { listenerTitles } from './i18n/listener-titles';
 import { buildPortraitCopyEn } from './copy/en';
 import { hexToRgb, rgbToHsl } from './color';
 import { resolveEffectiveYear } from './composition-era';
@@ -551,6 +552,10 @@ export function buildPortrait(
   };
   if (!tracks.length) return portrait;
   const copy = locale === 'zh' || locale === 'zh-TW' ? buildPortraitCopy : buildPortraitCopyEn;
-  const { title, aside, cues, facts } = copy(portrait, dataset.year, slides ?? visibleSlides(portrait, !!albums.length), tierB);
+  const { title: fallback, aside, cues, facts } = copy(portrait, dataset.year, slides ?? visibleSlides(portrait, !!albums.length), tierB);
+  const { archetypeKey } = portrait.verdict;
+  const title = archetypeKey
+    ? listenerTitles[locale][archetypeKey]
+    : locale === 'zh' || locale === 'en' ? fallback : t('poster.personalTitle', undefined, locale);
   return { ...portrait, verdict: { ...portrait.verdict, title, aside }, cues, facts };
 }

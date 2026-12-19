@@ -4,8 +4,9 @@ import { ARCHETYPE_TITLES_EN } from '../../copy/en';
 import { ARCHETYPE_TITLES, sanitizeDisplayText } from '../../copy/zh';
 import { loadDemoScenario } from '../../demo/datasets';
 import { computePosterLayout } from '../../poster/render-poster';
-import { detectLocale, formatCountryName, getLocale, setLocale, t } from '../index';
+import { LOCALE_LIST, detectLocale, formatCountryName, getLocale, setLocale, t } from '../index';
 import { MESSAGES, type MessageKey } from '../messages';
+import { listenerTitles } from '../listener-titles';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -35,6 +36,28 @@ it('matches all translation keys, values and placeholders across every locale', 
   }
   expect(Object.keys(ARCHETYPE_TITLES_EN).sort()).toEqual(Object.keys(ARCHETYPE_TITLES).sort());
   expect(new Set(Object.values(ARCHETYPE_TITLES_EN)).size).toBe(12);
+});
+
+it.each(LOCALE_LIST)('keeps titles, chart notices and poster text in $value', ({ value: locale }) => {
+  const titles = Object.values(listenerTitles[locale]);
+  expect(titles.every(label => label.trim().length > 0)).toBe(true);
+  expect(new Set(titles).size).toBe(12);
+  const report = buildReplayReport(datasetFor('curator-2026'), undefined, locale);
+  const title = listenerTitles[locale]['album-balanced-open'];
+  expect(report.identity.label).toBe(title);
+  expect(report.portrait.verdict.title).toBe(title);
+  report.source = 'local';
+  report.portrait.verdict.title = report.identity.label = 'Private track';
+  const blocks = computePosterLayout(report, 'b-front', locale).blocks;
+  const copy = blocks.flatMap(block => block.kind === 'text' ? [block.text] : []);
+  expect(copy).toContain(title);
+  expect(copy).not.toContain('Private track');
+  const sparse = buildReportState(datasetFor('edge-sparse'), undefined, locale);
+  if (sparse.kind !== 'sparse') throw new Error(sparse.kind);
+  expect(sparse.message).toBe(t('report.shortChart', { year: sparse.report.year, count: sparse.songCount }, locale));
+  const old = buildReportState(datasetFor('edge-outdated-year'), undefined, locale);
+  if (old.kind !== 'ready') throw new Error(old.kind);
+  expect(old.warning?.message).toBe(t('report.previousYear', { expected: 2026, year: old.report.year }, locale));
 });
 
 it('defaults to Chinese on the server and synchronizes browser language and title', () => {

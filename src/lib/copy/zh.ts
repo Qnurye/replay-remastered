@@ -1,19 +1,7 @@
-import type { FactsSheetSection, Portrait, PortraitArchetypeKey, PortraitCue, SlideId, TierBEnrichment } from '../types';
+import { listenerTitles } from '../i18n/listener-titles';
+import type { FactsSheetSection, Portrait, PortraitCue, SlideId, TierBEnrichment } from '../types';
 
-export const ARCHETYPE_TITLES: Record<PortraitArchetypeKey, string> = {
-  'album-archival-loyal': '旧唱片的长期租客',
-  'album-archival-open': '旧唱片寻宝人',
-  'album-balanced-loyal': '熟人唱片店掌柜',
-  'album-balanced-open': '唱片架的两面',
-  'album-fresh-loyal': '首发日排队的人',
-  'album-fresh-open': '新碟试音员',
-  'single-archival-loyal': '老朋友的点歌台',
-  'single-archival-open': '旧歌拾遗人',
-  'single-balanced-loyal': '熟人点歌台',
-  'single-balanced-open': '跨年歌单选曲人',
-  'single-fresh-loyal': '本命新歌雷达',
-  'single-fresh-open': '冲浪耳朵',
-};
+export const ARCHETYPE_TITLES = listenerTitles.zh;
 
 export function sanitizeDisplayText(text: string): string {
   return text.replace(/[#*0-9]\uFE0F?\u20E3|[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u200D\u20E3\uFE0E\uFE0F\u{E0020}-\u{E007F}]/gu, '')
