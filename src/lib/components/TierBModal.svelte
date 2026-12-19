@@ -104,7 +104,7 @@
 
         <div class="actions">
           <button type="button" class="primary-btn" onclick={() => (step = 'upload')}>
-            {i18n.t('tierB.gotIt')}
+            {i18n.t('tierB.startImport')}
           </button>
         </div>
       {:else}
