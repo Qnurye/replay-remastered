@@ -11,7 +11,6 @@
   } from '../../motion/promotion';
   import { liquidGlass } from '../../ui/liquid-glass';
   import LiquidLensHandle from '../../ui/LiquidLensHandle.svelte';
-  import { createSpringRig, type SpringTuning } from '../../motion/spring-rig';
   import { prefersReducedMotion } from '../../motion/reduced-motion';
   import { flyCover, isOnScreen, rectOf, type CoverFlight, type FlightRect } from '../../motion/cover-flight';
   import { autoHeight, reveal } from '../../motion/auto-height';
@@ -100,8 +99,6 @@
   const AFTER_DROP_DURATION = 980;
   const SPAN_BIN_COUNT = 24;
   const RANK_BIN_MAX = 24;
-  const SLOT_OPEN: SpringTuning = { dampingRatio: 0.78, response: 0.5 };
-  const SLOT_CLOSE: SpringTuning = { dampingRatio: 0.9, response: 0.42 };
   const THUMB_RADIUS = 6;
   const REFLECTION_WATCH_MS = 2400;
 
@@ -115,10 +112,8 @@
   let pinnedBinIndex = $state<number | null>(null);
   let axisDragging = $state(false);
   let selectedAlbum = $state<AxisAlbum | null>(null);
-  let slotAlbum = $state<AxisAlbum | null>(null);
-  let slotArtShown = $state(false);
-  let slotOpen = $state(0);
-  let slotEl = $state<HTMLElement>();
+  let coverAlbum = $state<AxisAlbum | null>(null);
+  let coverShown = $state(false);
   let albumListEl = $state<HTMLElement>();
   let retainedInspect = $state<ActiveAxisInspection | null>(null);
   let arrival: CoverFlight | null = null;
@@ -726,13 +721,6 @@
     hoveredBinIndex = null;
   }
 
-  const slotRig = createSpringRig({ open: 0 }, (values) => {
-    slotOpen = values.open;
-    if (values.open === 0 && slotRig.target('open') === 0 && !selectedAlbum) slotAlbum = null;
-  });
-
-  $effect(() => () => slotRig.destroy());
-
   function thumbFor(id: string) {
     for (const item of albumListEl?.querySelectorAll<HTMLElement>('[data-album-id]') ?? []) {
       if (item.dataset.albumId === id) return item.querySelector<HTMLElement>('.axis-album-art');
@@ -740,13 +728,17 @@
     return null;
   }
 
-  function slotRect(): FlightRect | null {
-    return slotEl ? rectOf(slotEl) : null;
+  function windowRect(): FlightRect | null {
+    return windowEl ? rectOf(windowEl) : null;
   }
 
-  function slotDepartureRect() {
+  function windowRadius() {
+    return windowEl ? parseFloat(getComputedStyle(windowEl).borderTopLeftRadius) || 0 : 0;
+  }
+
+  function coverDepartureRect() {
     if (arrival) return arrival.rect();
-    return slotArtShown ? slotRect() : null;
+    return coverShown ? windowRect() : null;
   }
 
   function settleArrival() {
@@ -774,8 +766,8 @@
       src: album.artwork.url,
       from,
       to: () => (home?.isConnected ? rectOf(home) : fade),
-      fromRadius: 0,
-      toRadius: home ? THUMB_RADIUS : 0,
+      fromRadius: windowRadius(),
+      toRadius: home ? THUMB_RADIUS : windowRadius(),
       vanish: !home,
       onLand: () => {
         restore();
@@ -794,25 +786,19 @@
     }
     departures.clear();
     selectedAlbum = null;
-    slotAlbum = null;
-    slotArtShown = false;
-    slotRig.set('open', 0);
+    coverAlbum = null;
+    coverShown = false;
   }
 
   function deselect() {
-    const leaving = slotAlbum;
-    const from = slotDepartureRect();
+    const leaving = coverAlbum;
+    const from = coverDepartureRect();
     settleArrival();
     selectedAlbum = null;
-    slotArtShown = false;
+    coverAlbum = null;
+    coverShown = false;
     if (focusedSong) onTintOverride?.(buildSlidePalette(focusedSong.artwork));
-    if (!leaving) return;
-    if (prefersReducedMotion()) {
-      slotRig.set('open', 0);
-      return;
-    }
-    sendHome(leaving, from);
-    slotRig.to('open', 0, SLOT_CLOSE);
+    if (leaving && !prefersReducedMotion()) sendHome(leaving, from);
   }
 
   function selectAlbum(album: AxisAlbum, event: MouseEvent) {
@@ -821,34 +807,32 @@
       return;
     }
     const reduced = prefersReducedMotion();
-    const leaving = slotAlbum;
-    const from = slotDepartureRect();
+    const leaving = coverAlbum;
+    const from = coverDepartureRect();
     settleArrival();
     selectedAlbum = album;
     onTintOverride?.(buildSlidePalette(album.artwork));
     if (!comparison) return;
     if (leaving && !reduced) sendHome(leaving, from);
-    slotAlbum = album;
-    slotArtShown = false;
+    coverAlbum = album;
+    coverShown = false;
     const thumb = event.currentTarget instanceof HTMLElement ? event.currentTarget.querySelector<HTMLElement>('.axis-album-art') : null;
     if (reduced || !thumb) {
-      slotRig.set('open', 1);
-      slotArtShown = true;
+      coverShown = true;
       return;
     }
-    slotRig.to('open', 1, SLOT_OPEN);
     const start = rectOf(thumb);
     thumb.style.visibility = 'hidden';
     arrivalThumb = thumb;
     arrival = trackFlight(flyCover({
       src: album.artwork.url,
       from: start,
-      to: slotRect,
+      to: windowRect,
       fromRadius: THUMB_RADIUS,
-      toRadius: 0,
+      toRadius: windowRadius(),
       onLand: () => {
         arrival = null;
-        slotArtShown = true;
+        coverShown = true;
         if (arrivalThumb) arrivalThumb.style.visibility = '';
         arrivalThumb = null;
       },
@@ -959,20 +943,12 @@
   <span class="reveal">
     <img class="side" src={right.artwork.url} alt="" decoding="async" draggable="false" />
   </span>
-  {@render slot()}
+  {@render cover()}
 {/snippet}
 
-{#snippet slot(anchor = false)}
-  {#if slotAlbum}
-    {#if anchor}
-      <span bind:this={slotEl} class="slot" style={`--slot-bg: ${normalizeHex(slotAlbum.artwork.bgColor ?? '#100f0e')}`}>
-        <img class="slot-art" class:is-shown={slotArtShown} src={slotAlbum.artwork.url} alt="" decoding="async" draggable="false" />
-      </span>
-    {:else}
-      <span class="slot" style={`--slot-bg: ${normalizeHex(slotAlbum.artwork.bgColor ?? '#100f0e')}`}>
-        <img class="slot-art" class:is-shown={slotArtShown} src={slotAlbum.artwork.url} alt="" decoding="async" draggable="false" />
-      </span>
-    {/if}
+{#snippet cover()}
+  {#if coverAlbum && coverShown}
+    <img class="side cover-art" src={coverAlbum.artwork.url} alt="" decoding="async" draggable="false" />
   {/if}
 {/snippet}
 
@@ -1008,7 +984,7 @@
         bind:this={windowEl}
         class="window"
         class:is-dragging={dragging}
-        class:is-slotting={slotOpen !== slotRig.target('open')}
+        class:is-covered={selectedAlbum !== null}
         role="slider"
         tabindex="0"
         aria-label={header.kicker}
@@ -1022,7 +998,7 @@
         onpointerup={up}
         onpointercancel={cancel}
         onkeydown={key}
-        style={`--seam: ${seam.toFixed(2)}%; --slot: ${slotOpen.toFixed(4)}`}
+        style={`--seam: ${seam.toFixed(2)}%`}
         use:heroCover={{
           key: left.song.artwork.url,
           artworkUrl: left.song.artwork.url,
@@ -1038,7 +1014,7 @@
             <img class="side" src={right.song.artwork.url} alt="" decoding="async" draggable="false" />
           </span>
         </span>
-        {@render slot(true)}
+        {@render cover()}
         <span class="sheen" aria-hidden="true"></span>
         <span class="seam-rail" aria-hidden="true">
           <span class="seam">
@@ -1056,8 +1032,7 @@
         bind:this={mirrorEl}
         class="mirror"
         class:is-dragging={dragging}
-        class:is-slotting={slotOpen !== slotRig.target('open')}
-        style={`--seam: ${seam.toFixed(2)}%; --slot: ${slotOpen.toFixed(4)}`}
+        style={`--seam: ${seam.toFixed(2)}%`}
         aria-hidden="true"
       >
         <div bind:this={mirrorInnerEl} class="mirror-inner" style="visibility: hidden">
@@ -1442,16 +1417,6 @@
     outline-offset: 4px;
   }
 
-  .window,
-  .mirror {
-    --slot-w: calc(var(--slot, 0) * 44%);
-    --slot-c: clamp(
-      calc(var(--slot-w) / 2),
-      calc(var(--seam) * (1 - var(--slot, 0)) + 50% * var(--slot, 0)),
-      calc(100% - var(--slot-w) / 2)
-    );
-  }
-
   .side {
     position: absolute;
     inset: 0;
@@ -1461,11 +1426,6 @@
     object-fit: cover;
     pointer-events: none;
     -webkit-user-drag: none;
-  }
-
-  .window > .side,
-  .mirror-inner > .side {
-    transform: translate3d(calc(var(--slot-w) / -2), 0, 0);
   }
 
   .reveal-anchor {
@@ -1479,13 +1439,13 @@
     position: absolute;
     inset: 0;
     overflow: hidden;
-    transform: translate3d(calc(var(--slot-c) + var(--slot-w) / 2), 0, 0);
+    transform: translate3d(var(--seam), 0, 0);
     transition: transform 520ms var(--glass-ease);
     will-change: transform;
   }
 
   .reveal .side {
-    transform: translate3d(calc(-1 * var(--slot-c)), 0, 0);
+    transform: translate3d(calc(-1 * var(--seam)), 0, 0);
     transition: transform 520ms var(--glass-ease);
     will-change: transform;
   }
@@ -1504,47 +1464,15 @@
     position: absolute;
     inset: 0;
     pointer-events: none;
-    opacity: calc(1 - var(--slot, 0) * 2);
-    transform: translate3d(var(--slot-c), 0, 0);
-    transition: transform 520ms var(--glass-ease);
-    will-change: transform, opacity;
-  }
-
-  .slot {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: calc(var(--slot-c) - var(--slot-w) / 2);
-    width: var(--slot-w);
-    overflow: hidden;
-    pointer-events: none;
-    background: var(--slot-bg, #100f0e);
-    box-shadow:
-      inset 1px 0 0 rgba(255, 255, 255, 0.28),
-      inset -1px 0 0 rgba(255, 255, 255, 0.28),
-      -10px 0 22px -6px rgba(0, 0, 0, 0.55),
-      10px 0 22px -6px rgba(0, 0, 0, 0.55);
+    transform: translate3d(var(--seam), 0, 0);
     transition:
-      left 520ms var(--glass-ease),
-      background-color 320ms var(--ease-color);
+      transform 520ms var(--glass-ease),
+      opacity 220ms ease;
+    will-change: transform;
   }
 
-  .slot-art {
-    position: absolute;
-    top: 0;
-    left: 50%;
-    width: auto;
-    height: 100%;
-    aspect-ratio: 1;
-    transform: translateX(-50%);
-    object-fit: cover;
+  .window.is-covered .seam-rail {
     opacity: 0;
-    pointer-events: none;
-    -webkit-user-drag: none;
-  }
-
-  .slot-art.is-shown {
-    opacity: 1;
   }
 
   .seam {
@@ -1563,12 +1491,7 @@
   .window.is-dragging .reveal .side,
   .window.is-dragging .seam-rail,
   .mirror.is-dragging .reveal,
-  .mirror.is-dragging .reveal .side,
-  .is-dragging .slot,
-  .is-slotting .reveal,
-  .is-slotting .reveal .side,
-  .is-slotting .seam-rail,
-  .is-slotting .slot {
+  .mirror.is-dragging .reveal .side {
     transition: none;
   }
 
