@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick, type Component } from 'svelte';
+  import '../styles/fonts-mono.css';
   import { expoOut } from 'svelte/easing';
   import type { TransitionConfig } from 'svelte/transition';
   import type { DemoScenarioId, DemoScenarioMeta, ReplayReport, SlideId, SlidePalette } from '../types';

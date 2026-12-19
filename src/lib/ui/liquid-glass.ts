@@ -1,4 +1,4 @@
-import { isChromium, mountGlass, type GlassInstance, type GlassOptions } from '@liquidglassjs/core';
+import type { GlassInstance, GlassOptions } from '@liquidglassjs/core';
 import { prefersReducedMotion } from '../motion/transition';
 
 export type LiquidGlassVariant = 'pill' | 'control' | 'sheet' | 'card';
@@ -72,8 +72,7 @@ function supportsBackdropUrl() {
   return typeof window !== 'undefined'
     && typeof ResizeObserver !== 'undefined'
     && typeof CSS !== 'undefined'
-    && CSS.supports('backdrop-filter', 'url("#a")')
-    && isChromium();
+    && CSS.supports('backdrop-filter', 'url("#a")');
 }
 
 function allowOptics() {
@@ -90,8 +89,13 @@ function deferOptics(node: HTMLElement, options: GlassOptions) {
   let layer: HTMLElement | undefined;
   let instance: GlassInstance | undefined;
 
-  function mount() {
+  async function mount() {
     if (cancelled || !node.isConnected || node.closest('[inert]') || !allowOptics()) return;
+    const [{ isChromium, mountGlass }] = await Promise.all([
+      import('@liquidglassjs/core'),
+      import('@liquidglassjs/core/css'),
+    ]);
+    if (cancelled || !node.isConnected || node.closest('[inert]') || !isChromium()) return;
     layer = document.createElement('span');
     layer.className = 'lg-optics';
     layer.setAttribute('aria-hidden', 'true');
@@ -106,8 +110,8 @@ function deferOptics(node: HTMLElement, options: GlassOptions) {
     );
     if (entering?.length) await Promise.allSettled(entering.map((animation) => animation.finished));
     if (cancelled) return;
-    if (typeof window.requestIdleCallback === 'function') idle = window.requestIdleCallback(mount);
-    else mount();
+    if (typeof window.requestIdleCallback === 'function') idle = window.requestIdleCallback(() => void mount());
+    else void mount();
   }, 320);
 
   return () => {

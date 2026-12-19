@@ -11,10 +11,10 @@
 }
 
 :root {
-  --font-display: 'Ogg', 'Instrument Serif', 'YanSong', 'Noto Serif SC', Georgia, serif;
-  --font-body: 'Inter', 'YouHei', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: 'Ogg', 'Instrument Serif', 'YanSong', 'Songti SC', 'STSong', 'Noto Serif CJK SC', 'Noto Serif SC', Georgia, serif;
+  --font-body: 'Inter', 'YouHei', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'IBM Plex Mono', 'IBM Plex Sans', ui-monospace, monospace;
-  --font-ui: 'IBM Plex Sans', 'Inter', 'Noto Sans SC', sans-serif;
+  --font-ui: 'IBM Plex Sans', 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif;
 
   --stage-max-width: 430px;
   --stage-min-height: 100dvh;
