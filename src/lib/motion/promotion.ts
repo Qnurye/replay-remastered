@@ -178,6 +178,9 @@ export function createHighRatePoller(onTick: (now: number) => void, targetHz = 1
 
 type Point = { x: number; y: number; timestamp: number };
 
+const REST_MS = 140;
+const ARRIVAL_PX = 1;
+
 export function attachScrollController(
   node: HTMLElement,
   options: ScrollControllerOptions,
@@ -190,6 +193,7 @@ export function attachScrollController(
   let release: (() => void) | undefined;
   let changedAt = 0;
   let wheelTimer: number | undefined;
+  let destination: { x: number; y: number } | undefined;
 
   function finishWheel() {
     if (wheelTimer === undefined) return;
@@ -205,13 +209,25 @@ export function attachScrollController(
   const extent = () => Math.max(0.001, options.itemExtent ?? 1);
   const count = () => Math.max(1, Math.floor(options.itemCount ?? 1));
   const origin = () => options.mode === 'trackball' ? 100000 : 0;
-  const snapType = () => options.mode === 'dial' && options.snap !== false && (gesture?.touch || !gesture?.dragged) && wheelTimer === undefined
+  const snaps = () => options.mode === 'dial' && options.snap !== false;
+  const snapType = () => snaps() && (gesture?.touch || !gesture?.dragged) && wheelTimer === undefined
     ? vertical() ? 'y mandatory' : 'x mandatory'
     : 'none';
 
   function position(index: number) {
     const offset = (options.mode === 'dial' ? Math.max(0, Math.min(count() - 1, index)) : index) * extent();
     return vertical() ? { x: 0, y: offset } : { x: offset, y: 0 };
+  }
+
+  function resolve(x: number, y: number) {
+    if (options.mode !== 'dial') return { x, y };
+    const offset = (vertical() ? y : x) / extent();
+    return position(snaps() ? Math.round(offset) : offset);
+  }
+
+  function arrived(x: number, y: number) {
+    const target = destination ?? (snaps() ? resolve(x, y) : undefined);
+    return !target || Math.hypot(x - target.x, y - target.y) <= ARRIVAL_PX;
   }
 
   const initial = position(options.initialIndex ?? 0);
@@ -258,8 +274,16 @@ export function attachScrollController(
     if (!scroller || destroyed) return;
     const x = vertical() ? 0 : scroller.scrollLeft / dpr - origin();
     const y = horizontalOnly() ? 0 : scroller.scrollTop / dpr - origin();
-    const settled = !gesture && x === current.x && y === current.y && now - changedAt >= 140;
-    if (settled) idle();
+    const resting = !gesture && x === current.x && y === current.y && now - changedAt >= REST_MS;
+    const settled = resting && arrived(x, y);
+    if (resting && !settled && destination) {
+      changedAt = now;
+      write(destination.x, destination.y, true);
+    }
+    if (settled) {
+      destination = undefined;
+      idle();
+    }
     sample(x, y, now, settled);
     if (settled && !destroyed) options.onSettle?.(current);
   }
@@ -279,6 +303,7 @@ export function attachScrollController(
   function scrollToOffset(x: number, y = 0, smooth = true) {
     if (destroyed) return;
     if (scroller) {
+      destination = resolve(x, y);
       activate();
       write(x, y, smooth);
       read(performance.now());
@@ -297,6 +322,7 @@ export function attachScrollController(
     if (gesture || destroyed) return;
     finishWheel();
     gesture = { id, touch, x, y, startX: x, startY: y, dragged: false };
+    destination = undefined;
     history.length = 0;
     activate();
     if (scroller) read(changedAt);
@@ -413,6 +439,7 @@ export function attachScrollController(
       }
     }
     scroller.replaceChildren(runway);
+    destination = undefined;
     write(current.x, current.y, false);
   }
 

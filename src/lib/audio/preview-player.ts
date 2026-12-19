@@ -26,10 +26,17 @@ interface SynthSession {
   offset: number;
 }
 
-interface AudioSession {
-  kind: 'audio';
+interface AudioChannel {
   element: HTMLAudioElement;
   context?: AudioContext;
+  sample?: () => number;
+}
+
+interface AudioSession {
+  kind: 'audio';
+  channel: AudioChannel;
+  offset: number;
+  live: boolean;
 }
 
 type Session = (SynthSession | AudioSession) & { sample?: () => number };
@@ -245,6 +252,8 @@ export function createPreviewPlayer(): PreviewPlayerController {
     amplitude: 0,
   };
   let session: Session | null = null;
+  let metered: AudioChannel | null = null;
+  let plain: AudioChannel | null = null;
   let activeSong: RankedSong | null = null;
   let pausedAt = 0;
   let interval: ReturnType<typeof setInterval> | null = null;
@@ -258,7 +267,7 @@ export function createPreviewPlayer(): PreviewPlayerController {
 
   const elapsed = (): number => {
     if (!session) return pausedAt;
-    if (session.kind === 'audio') return session.element.currentTime;
+    if (session.kind === 'audio') return session.channel.element.currentTime;
     return session.offset + Math.max(0, session.context.currentTime - session.origin);
   };
 
@@ -272,10 +281,10 @@ export function createPreviewPlayer(): PreviewPlayerController {
     session = null;
     if (!current) return;
     if (current.kind === 'audio') {
-      current.element.pause();
-      current.element.removeAttribute('src');
-      current.element.load();
-      current.context?.close().catch(() => undefined);
+      const { element } = current.channel;
+      element.pause();
+      element.removeAttribute('src');
+      element.load();
       return;
     }
     const { context, master } = current;
@@ -347,37 +356,50 @@ export function createPreviewPlayer(): PreviewPlayerController {
     return true;
   };
 
-  const startAudio = async (song: RankedSong, url: string, offset: number, token: number, analyze: boolean): Promise<void> => {
+  const openChannel = (analyze: boolean): AudioChannel => {
+    const existing = analyze ? metered : plain;
+    if (existing) return existing;
     const element = new window.Audio();
-    const current: AudioSession & { sample?: () => number } = { kind: 'audio', element };
-    session = current;
+    element.preload = 'auto';
+    const channel: AudioChannel = { element };
     const Context = analyze && audioContextConstructor();
     if (Context) {
       element.crossOrigin = 'anonymous';
       const context = new Context();
-      current.context = context;
-      current.sample = connectMeter(context, context.createMediaElementSource(element));
+      channel.context = context;
+      channel.sample = connectMeter(context, context.createMediaElementSource(element));
     }
-    element.preload = 'auto';
-    element.addEventListener('ended', () => {
-      if (session === current) stop();
-    });
+    const owner = () => (session?.kind === 'audio' && session.channel === channel ? session : null);
     element.addEventListener('loadedmetadata', () => {
-      if (session !== current) return;
-      if (offset > 0) element.currentTime = offset;
+      const current = owner();
+      if (!current) return;
+      if (current.offset > 0) element.currentTime = current.offset;
       if (Number.isFinite(element.duration)) emit({ duration: Math.min(PREVIEW_SECONDS, element.duration) });
     });
-    element.src = url;
-    emit({ activeSongId: song.id, isPlaying: true, currentTime: offset, duration: PREVIEW_SECONDS, mode: 'audio' });
-    const resume = current.context?.state === 'suspended' ? current.context.resume() : undefined;
-    await Promise.all([element.play(), resume]);
-    if (token !== generation || session !== current) return;
+    element.addEventListener('ended', () => {
+      if (owner() && element.ended) stop();
+    });
     element.addEventListener('pause', () => {
-      if (session === current && !element.ended) pause();
+      if (owner()?.live && element.paused && !element.ended) pause();
     });
     element.addEventListener('error', () => {
-      if (session === current) stop();
+      if (owner()?.live && element.error) stop();
     });
+    if (analyze) metered = channel;
+    else plain = channel;
+    return channel;
+  };
+
+  const startAudio = async (song: RankedSong, url: string, offset: number, token: number, analyze: boolean): Promise<void> => {
+    const channel = openChannel(analyze);
+    const current: Session = { kind: 'audio', channel, offset, live: false, sample: channel.sample };
+    session = current;
+    channel.element.src = url;
+    emit({ activeSongId: song.id, isPlaying: true, currentTime: offset, duration: PREVIEW_SECONDS, mode: 'audio' });
+    const resume = channel.context?.state === 'suspended' ? channel.context.resume() : undefined;
+    await Promise.all([channel.element.play(), resume]);
+    if (token !== generation || session !== current) return;
+    current.live = true;
     startClock();
   };
 
@@ -437,7 +459,7 @@ export function createPreviewPlayer(): PreviewPlayerController {
         return;
       }
       if (session.kind === 'audio') {
-        session.element.currentTime = target;
+        session.channel.element.currentTime = target;
         emit({ currentTime: target });
         return;
       }
@@ -448,6 +470,8 @@ export function createPreviewPlayer(): PreviewPlayerController {
       stop();
       destroyed = true;
       listeners.clear();
+      for (const channel of [metered, plain]) channel?.context?.close().catch(() => undefined);
+      metered = plain = null;
     },
   };
 }

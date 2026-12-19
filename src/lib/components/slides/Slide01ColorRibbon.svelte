@@ -85,7 +85,6 @@
   let drag: Drag | null = null;
   let railPointer: number | null = null;
   let goal = 0;
-  let glideFrom: number | null = null;
   let frame = 0;
   let velocity = 0;
   let targetPos = 0;
@@ -286,12 +285,8 @@
   function glide(index: number) {
     interacted = true;
     goal = clamp(Math.round(index));
-    if (!controller) {
-      settleAt(goal);
-      return;
-    }
-    glideFrom = controller.getSample().index;
-    controller.scrollToIndex(goal, !reducedMotion);
+    if (controller) controller.scrollToIndex(goal, !reducedMotion);
+    else settleAt(goal);
   }
 
   function settleAt(index: number) {
@@ -314,7 +309,6 @@
   }
 
   function followSample(sample: ScrollControllerSample) {
-    if (sample.index !== glideFrom) glideFrom = null;
     if (ownsLocalGesture()) return;
     const live = sample.pressed || sample.coasting;
     if (live) {
@@ -328,8 +322,6 @@
 
   function settleSample(sample: ScrollControllerSample) {
     if (ownsLocalGesture()) return;
-    if (glideFrom !== null && Math.round(sample.index) !== goal) return;
-    glideFrom = null;
     settleAt(sample.index);
   }
 
