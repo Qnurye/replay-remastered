@@ -22,7 +22,7 @@ async function parseHistory(request: HistoryRequest): Promise<TierBEnrichment | 
         if ('error' in data) reject(new Error(data.error));
         else resolve(data);
       };
-      worker.onerror = event => reject(new Error(event.message));
+      worker.onerror = () => reject(new Error('history-load-failed'));
       worker.postMessage(request);
     });
   } finally {

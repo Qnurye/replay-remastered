@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { parsePlayHistoryCsvText, parsePlayHistoryImport, parseTierBCsvText, parseTierBFile } from '../tier-b';
 import { createCsvReader } from '../tier-b-csv';
 import { buildReportState } from '../analytics';
@@ -86,6 +86,23 @@ it('uses fractional hours if there is no duration column', () => {
   expect(result.totalMinutes).toBe(30);
   expect(result.busiestDay.date).toBe('2026-12-01');
   expect(result.skipRate).toBe(0);
+});
+
+it('separates a missing history worker after deployment from unreadable files', async () => {
+  const terminate = vi.fn();
+  vi.stubGlobal('Worker', class {
+    onerror?: () => void;
+    terminate = terminate;
+    postMessage() {
+      this.onerror?.();
+    }
+  });
+  try {
+    await expect(parsePlayHistoryImport(new File([csv], 'plays.csv'))).rejects.toThrow('history-load-failed');
+    expect(terminate).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it('parses a local CSV and a ZIP with a preferred nested history file', async () => {

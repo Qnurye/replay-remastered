@@ -32,6 +32,7 @@
     player: PreviewPlayerController;
     onBackToLanding: () => void;
     onOpenTierB: () => void;
+    onLoadError: () => void;
     onConnectAppleMusic: () => void;
     onPrepareAppleMusic: () => void;
     onReportAction: (event: ReportAction) => void;
@@ -69,12 +70,20 @@
     pendingSlides.add(slide);
     void loader().then((mod) => {
       slideComponents = { ...slideComponents, [slide]: mod.default };
+    }).catch(() => {
+      pendingSlides.delete(slide);
+      if (slide === activeSlide) {
+        goTo(slides.indexOf(lastLoadedSlide));
+        onLoadError();
+      }
     });
   }
 
   async function showFacts() {
     if (!FactsSheetComponent) {
-      FactsSheetComponent = (await import('./FactsSheet.svelte')).default;
+      const module = await import('./FactsSheet.svelte').catch(onLoadError);
+      if (!module) return;
+      FactsSheetComponent = module.default;
     }
     factsOpen = true;
   }
@@ -86,6 +95,7 @@
     player,
     onBackToLanding,
     onOpenTierB,
+    onLoadError,
     onConnectAppleMusic,
     onPrepareAppleMusic,
     onReportAction,
@@ -108,6 +118,7 @@
   const DEFAULT_THEME_COLOR = '#11100f';
 
   let activeIndex = $state(0);
+  let lastLoadedSlide: SlideId = 'color-ribbon';
   let direction = $state<-1 | 1>(1);
   let dragProgress = $state(0);
   let dragging = $state(false);
@@ -340,6 +351,7 @@
   function goTo(index: number) {
     const target = Math.max(0, Math.min(lastIndex, index));
     if (target === currentIndex) return;
+    if (slideComponents[activeSlide]) lastLoadedSlide = activeSlide;
     if (PLAYER_SLIDES.includes(activeSlide)) player.stop();
     boostTurn();
     releaseOffset = dragging ? dragProgress * SCRUB_TRAVEL : 0;

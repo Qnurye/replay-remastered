@@ -5,6 +5,7 @@
 
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
+  import { i18n } from '../i18n/store.svelte';
   import { acquireProMotionBoost, createHighRatePoller } from '../motion/promotion';
   import { dialogFocus, observeReducedMotion } from '../motion/transition';
   import { liquidGlass } from '../ui/liquid-glass';
@@ -258,7 +259,7 @@
           <span class="grabber" aria-hidden="true"></span>
           <header class="sheet-head">
             <h2 class="sheet-title">{title}</h2>
-            <button type="button" class="sheet-close" aria-label="关闭" use:liquidGlass={{ variant: 'pill' }} onclick={onClose}>
+            <button type="button" class="sheet-close" aria-label={i18n.t('common.close')} use:liquidGlass={{ variant: 'pill' }} onclick={onClose}>
               <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
                 <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
               </svg>

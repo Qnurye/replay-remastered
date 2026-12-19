@@ -15,6 +15,7 @@
     isLoading: boolean;
     onConnectAppleMusic: () => void;
     onOpenTierB: () => void;
+    onLoadError: () => void;
     onWarmReport?: () => void;
     tierB?: TierBEnrichment | null;
     appleConnected?: boolean;
@@ -25,6 +26,7 @@
     isLoading,
     onConnectAppleMusic,
     onOpenTierB,
+    onLoadError,
     onWarmReport,
     tierB = null,
     appleConnected = false,
@@ -56,7 +58,9 @@
 
   async function openSheet(kind: 'menu' | 'privacy') {
     if (!SheetComponent) {
-      SheetComponent = (await import('./NativeSheet.svelte')).default;
+      const module = await import('./NativeSheet.svelte').catch(onLoadError);
+      if (!module) return;
+      SheetComponent = module.default;
     }
     menuOpen = kind === 'menu';
     privacyOpen = kind === 'privacy';

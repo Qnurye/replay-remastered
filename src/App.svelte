@@ -51,6 +51,7 @@
   }
 
   let view = $state<'landing' | 'report'>('landing');
+  let reloadNotice: HTMLDialogElement;
   let activeDataset = $state<ReplayDataset | null>(null);
   let forcedErrorState = $state<Extract<ReportState, { kind: 'error' }> | null>(null);
   let tierB = $state<TierBEnrichment | null>(null);
@@ -89,24 +90,35 @@
       StoryShellComponent = shellMod.default;
       buildReportStateFn = analyticsMod.buildReportState;
       player ??= playerMod.createPreviewPlayer();
+    }).catch((error) => {
+      reportDepsPromise = null;
+      throw error;
     });
     return reportDepsPromise;
   }
 
+  function showLoadError() {
+    if (reloadNotice?.isConnected && !reloadNotice.open) reloadNotice.showModal();
+  }
+
   function warmReport() {
-    void ensureReportDeps();
+    void ensureReportDeps().catch(() => {});
   }
 
   async function ensureEdgeStateView() {
-    if (!EdgeStateViewComponent) {
-      EdgeStateViewComponent = (await import('./lib/components/EdgeStateView.svelte')).default;
-    }
+    if (EdgeStateViewComponent) return true;
+    const module = await import('./lib/components/EdgeStateView.svelte').catch(showLoadError);
+    if (!module) return false;
+    EdgeStateViewComponent = module.default;
+    return true;
   }
 
   async function openTierBModal() {
     if (isLoading) return;
     if (!TierBModalComponent) {
-      TierBModalComponent = (await import('./lib/components/TierBModal.svelte')).default;
+      const module = await import('./lib/components/TierBModal.svelte').catch(showLoadError);
+      if (!module) return;
+      TierBModalComponent = module.default;
     }
     tierBFailure = null;
     tierBOpen = true;
@@ -153,9 +165,7 @@
       view = 'report';
       count({ event: 'demo_start' });
     } catch {
-      reportDepsPromise = null;
-      clearSampleLink();
-      prepareAppleMusic();
+      showLoadError();
     } finally {
       isLoading = false;
     }
@@ -177,12 +187,6 @@
       return null;
     }
     return buildReportStateFn(activeDataset, tierB ?? undefined);
-  });
-
-  $effect(() => {
-    if (reportState && reportState.kind !== 'ready' && reportState.kind !== 'sparse') {
-      void ensureEdgeStateView();
-    }
   });
 
   function errorState(code: ErrorCode): Extract<ReportState, { kind: 'error' }> {
@@ -222,7 +226,7 @@
     view = 'landing';
 
     if (!availability.configured) {
-      await ensureEdgeStateView();
+      if (!(await ensureEdgeStateView())) return;
       forcedErrorState = errorState('no-developer-token');
       view = 'report';
       return;
@@ -231,17 +235,23 @@
     isLoading = true;
     forcedErrorState = null;
     try {
-      const [dataset] = await Promise.all([loadLiveDataset(forceReauth), ensureReportDeps()]);
+      const [dataset, loaded] = await Promise.all([
+        loadLiveDataset(forceReauth),
+        ensureReportDeps().then(() => true).catch(showLoadError),
+      ]);
+      if (!loaded || (!dataset.songs.length && !(await ensureEdgeStateView()))) return;
       activeDataset = dataset;
-      if (!dataset.songs.length) await ensureEdgeStateView();
       view = 'report';
     } catch (error) {
-      const [mk, api] = await Promise.all([loadMusicKit(), import('./lib/api/apple-music'), ensureEdgeStateView()]);
+      const modules = await Promise.all([loadMusicKit(), import('./lib/api/apple-music')]).catch(showLoadError);
+      if (!modules) return;
+      const [mk, api] = modules;
       mk.clearInMemoryMusicTokens();
       if (api.isAppleMusicAuthError(error)) {
         mk.invalidateSavedAppleSession();
         appleConnected = false;
       }
+      if (!(await ensureEdgeStateView())) return;
       activeDataset = null;
       const rawMessage = mk.describeMusicKitError(error);
       const isNoToken = /no-developer-token/i.test(rawMessage);
@@ -259,7 +269,8 @@
   }
 
   async function handleDisconnectAppleMusic() {
-    const mk = await loadMusicKit();
+    const mk = await loadMusicKit().catch(showLoadError);
+    if (!mk) return;
     await mk.disconnectAppleMusic();
     appleConnected = false;
     if (view === 'report' && activeDataset?.source === 'apple-music') {
@@ -294,7 +305,10 @@
     tierBFailure = null;
     count({ event: 'import_start' });
     try {
-      const [history] = await Promise.all([import('./lib/tier-b'), ensureReportDeps()]);
+      const modules = await Promise.all([import('./lib/tier-b'), ensureReportDeps()]).catch(() => null);
+      if (version !== importVersion) return;
+      if (!modules) throw new Error('history-load-failed');
+      const [history] = modules;
       if (enrich) {
         const stats = await history.parseTierBFile(file, year);
         if (version === importVersion) tierB = stats;
@@ -312,6 +326,7 @@
     } catch (error) {
       if (version !== importVersion) return;
       count({ event: 'import_error' });
+      if (error instanceof Error && error.message === 'history-load-failed') return showLoadError();
       tierBFailure = error instanceof Error && error.message === 'no-plays-in-year' ? 'tierB.noPlays' : 'tierB.parseError';
     } finally {
       if (version === importVersion) isParsingTierB = false;
@@ -330,7 +345,7 @@
 
   onDestroy(() => {
     player?.destroy();
-    void musicKitModPromise?.then((mk) => mk.clearInMemoryMusicTokens());
+    void musicKitModPromise?.then((mk) => mk.clearInMemoryMusicTokens()).catch(() => {});
   });
 </script>
 
@@ -340,6 +355,7 @@
     onConnectAppleMusic={() => void connectAppleMusic()}
     onOpenTierB={() => void openTierBModal()}
     onWarmReport={warmReport}
+    onLoadError={showLoadError}
     {tierB}
     {appleConnected}
     onDisconnectAppleMusic={() => void handleDisconnectAppleMusic()}
@@ -352,6 +368,7 @@
       sparseNotice={reportState.kind === 'sparse' ? reportState.message : undefined}
       {player}
       {onReportAction}
+      onLoadError={showLoadError}
       onPrepareAppleMusic={prepareAppleMusic}
       onConnectAppleMusic={() => void connectAppleMusic()}
       onBackToLanding={backToLanding}
@@ -381,3 +398,55 @@
     onClearTierB={handleClearTierB}
   />
 {/if}
+
+<dialog class="reload" bind:this={reloadNotice} aria-labelledby="reload-message">
+  <p id="reload-message">{i18n.t(activeDataset ? 'common.reportLoadFailed' : 'common.loadFailed')}</p>
+  <form method="dialog">
+    <button type="submit">{i18n.t('common.close')}</button>
+    <button type="button" onclick={() => location.reload()}>{i18n.t('common.reload')}</button>
+  </form>
+</dialog>
+
+<style>
+  .reload {
+    width: min(340px, calc(100% - 40px));
+    padding: 24px 20px 18px;
+    background: #24211e;
+    color: #f4efe8;
+    border: 1px solid #ffffff24;
+    border-radius: 24px;
+    font-family: var(--font-ui);
+  }
+
+  .reload::backdrop {
+    background: rgb(0 0 0 / 55%);
+  }
+
+  p {
+    margin: 0 4px 20px;
+    font-size: 16px;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  form {
+    display: flex;
+    gap: 10px;
+  }
+
+  button {
+    flex: 1;
+    min-height: 44px;
+    border-radius: 24px;
+    border: 1px solid #ffffff40;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font-size: 15px;
+  }
+
+  button[type="button"] {
+    background: #f4efe8;
+    color: #24211e;
+  }
+</style>
