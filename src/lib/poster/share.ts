@@ -36,20 +36,12 @@ function downloadBlob(blob: Blob, fileName: string): ShareResult {
   }
 }
 
-export async function downloadPosterPng(
-  canvas: HTMLCanvasElement,
-  fileName: string,
-): Promise<ShareResult> {
-  return downloadBlob(await canvasToPngBlob(canvas), posterText(fileName));
+export function downloadPosterBlob(blob: Blob, fileName: string): ShareResult {
+  return downloadBlob(blob, posterText(fileName));
 }
 
-export async function sharePosterPng(
-  canvas: HTMLCanvasElement,
-  name: string,
-  title: string,
-): Promise<ShareResult> {
+export async function sharePosterBlob(blob: Blob, name: string, title: string): Promise<ShareResult> {
   const fileName = posterText(name);
-  const blob = await canvasToPngBlob(canvas);
   if (!canNativeShareFiles()) return downloadBlob(blob, fileName);
 
   const files = [new File([blob], fileName, { type: 'image/png' })];

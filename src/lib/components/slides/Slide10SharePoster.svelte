@@ -1,9 +1,20 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { PosterVariant, ReplayReport, SlidePalette } from '../../types';
+  import type { Locale } from '../../i18n';
   import { buildSlidePalette } from '../../color';
   import { tiltCard } from '../../motion/transition';
-  import { POSTER_HEIGHT, POSTER_WIDTH, posterSides, posterText, renderSharePoster } from '../../poster/render-poster';
-  import { downloadPosterPng, sharePosterPng } from '../../poster/share';
+  import {
+    POSTER_HEIGHT,
+    POSTER_WIDTH,
+    posterSides,
+    posterSilhouette,
+    posterText,
+    renderSharePoster,
+    type PosterShape,
+  } from '../../poster/render-poster';
+  import PosterSkeleton from '../../poster/PosterSkeleton.svelte';
+  import { canvasToPngBlob, downloadPosterBlob, sharePosterBlob } from '../../poster/share';
   import { liquidGlass } from '../../ui/liquid-glass';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
   import { i18n } from '../../i18n/store.svelte';
@@ -16,14 +27,28 @@
     onTintOverride?: (palette: SlidePalette | null) => void;
   }
 
+  interface PosterPrint {
+    id: number;
+    report: ReplayReport;
+    variant: PosterVariant;
+    locale: Locale;
+    palette: SlidePalette;
+    shapes: PosterShape[];
+  }
+
+  type PrintPhase = 'pending' | 'skeleton' | 'quick' | 'drawn';
+
+  const REVEAL_DELAY = 150;
+  const CROSSFADE = 480;
+
   let { report, onRestart, onBackToLanding, onOpenTierB, onTintOverride }: Props = $props();
+  const sides = $derived(posterSides(report));
   const editions = $derived<Array<{ value: PosterVariant; label: string }>>([
-    { value: 'a-front', label: i18n.t('slide10.aFront') },
-    { value: 'b-front', label: i18n.t('slide10.bFront') },
+    { value: 'a-front', label: i18n.t('slide10.mostPlayed') },
+    { value: 'b-front', label: i18n.t(sides.bByAge ? 'slide10.ageSong' : 'slide10.alsoPlayed') },
   ]);
 
   let variant = $state<PosterVariant>('a-front');
-  const sides = $derived(posterSides(report));
   const preview = $derived({ report, variant: sides.canFlip ? variant : 'a-front' } as const);
 
   $effect(() => {
@@ -36,6 +61,12 @@
     report.year, report.portrait.verdict.title || report.identity.label,
     sides.a.name, sides.a.artistName, sides.b?.name, sides.b?.artistName,
   ].filter(Boolean).join(' ')));
+
+  let prints = $state.raw<PosterPrint[]>([]);
+  let phases = $state<Record<number, PrintPhase>>({});
+  let serial = 0;
+  const current = $derived(prints.at(-1));
+  const drawn = $derived(current !== undefined && (phases[current.id] === 'quick' || phases[current.id] === 'drawn'));
   let readyCanvas = $state<HTMLCanvasElement>();
   let exporting = $state(false);
   let status = $state<'idle' | 'busy' | 'failed'>('idle');
@@ -43,19 +74,48 @@
     status === 'busy' ? i18n.t('slide10.saving') : status === 'failed' ? i18n.t('common.retry') : '',
   );
 
-  function draw(canvas: HTMLCanvasElement) {
-    void i18n.locale;
-    let active = true;
+  $effect(() => {
+    const { report: source, variant: chosen } = preview;
+    const locale = i18n.locale;
+    untrack(() => queuePrint(source, chosen, locale));
+  });
+
+  function queuePrint(source: ReplayReport, chosen: PosterVariant, locale: Locale) {
+    const print = { id: ++serial, report: source, variant: chosen, locale, ...posterSilhouette(source, chosen, locale) };
+    phases[print.id] = 'pending';
+    prints = [...prints, print];
     readyCanvas = undefined;
-    status = 'busy';
-    renderSharePoster(canvas, preview.report, preview.variant).then(() => {
-      if (!active) return;
-      readyCanvas = canvas;
-      status = 'idle';
-    }).catch(() => {
-      if (active) status = 'failed';
+    if (!exporting) status = 'idle';
+  }
+
+  function retire(id: number) {
+    const kept = prints.filter((print) => print.id >= id);
+    if (kept.length === prints.length) return;
+    for (const print of prints) if (print.id < id) delete phases[print.id];
+    prints = kept;
+  }
+
+  function paint(print: PosterPrint) {
+    return (canvas: HTMLCanvasElement) => untrack(() => {
+      let live = true;
+      const latest = () => live && prints.at(-1) === print;
+      const reveal = setTimeout(() => {
+        if (latest() && phases[print.id] === 'pending') phases[print.id] = 'skeleton';
+      }, REVEAL_DELAY);
+      renderSharePoster(canvas, print.report, print.variant, print.locale).then(() => {
+        if (!latest()) return;
+        clearTimeout(reveal);
+        phases[print.id] = phases[print.id] === 'skeleton' ? 'drawn' : 'quick';
+        readyCanvas = canvas;
+        setTimeout(() => retire(print.id), CROSSFADE);
+      }).catch(() => {
+        if (latest()) status = 'failed';
+      });
+      return () => {
+        live = false;
+        clearTimeout(reveal);
+      };
     });
-    return () => { active = false; };
   }
 
   function chooseEdition(value: string) {
@@ -68,12 +128,16 @@
     const canvas = readyCanvas;
     const fileName = `replay-rewritten-${report.year}-${preview.variant}.png`;
     exporting = true;
-    status = 'busy';
+    status = 'idle';
+    const slow = setTimeout(() => (status = 'busy'), REVEAL_DELAY);
     try {
-      if (action === 'share') await sharePosterPng(canvas, fileName, `${i18n.t('app.title')} ${report.year}`);
-      else await downloadPosterPng(canvas, fileName);
-      if (canvas === readyCanvas) status = 'idle';
+      const blob = await canvasToPngBlob(canvas);
+      clearTimeout(slow);
+      status = 'idle';
+      if (action === 'share') await sharePosterBlob(blob, fileName, `${i18n.t('app.title')} ${report.year}`);
+      else downloadPosterBlob(blob, fileName);
     } catch {
+      clearTimeout(slow);
       if (canvas === readyCanvas) status = 'failed';
     } finally {
       exporting = false;
@@ -87,15 +151,18 @@
   {/if}
 
   <div class="preview">
-    <div class="print" use:tiltCard={{ maxDeg: 4 }} data-interactive>
-      {#key preview}
-        <canvas
-          {@attach draw}
-          width={POSTER_WIDTH}
-          height={POSTER_HEIGHT}
-          aria-label={description}
-        ></canvas>
-      {/key}
+    <div class="print" use:tiltCard={{ maxDeg: 4 }} data-interactive aria-busy={!drawn}>
+      <div class="stack" style:background-color={prints[0]?.palette.bg}>
+        {#each prints as print (print.id)}
+          {@const phase = phases[print.id]}
+          <div class="sheet" data-phase={phase} aria-hidden={print !== current} style:background-color={print.palette.bg}>
+            <div class="face">
+              <PosterSkeleton shapes={print.shapes} ink={print.palette.textPrimary} settled={phase === 'quick' || phase === 'drawn'} />
+              <canvas {@attach paint(print)} width={POSTER_WIDTH} height={POSTER_HEIGHT} aria-label={description}></canvas>
+            </div>
+          </div>
+        {/each}
+      </div>
     </div>
   </div>
 
@@ -181,16 +248,48 @@
     aspect-ratio: 9 / 16;
     border: 0;
     border-radius: 14px;
-    overflow: hidden;
     box-shadow: 0 22px 54px -18px rgba(0, 0, 0, 0.34), 0 4px 14px -4px rgba(0, 0, 0, 0.14);
     transition: transform var(--dur-micro) var(--ease-tactile);
   }
 
+  .stack {
+    position: absolute;
+    inset: 0;
+    clip-path: inset(0 round 14px);
+  }
+
+  .sheet {
+    position: absolute;
+    inset: -1px;
+    opacity: 0;
+    transition: opacity 420ms var(--ease-editorial);
+  }
+
+  .face {
+    position: absolute;
+    inset: 1px;
+  }
+
+  .sheet:not([data-phase='pending']) {
+    opacity: 1;
+  }
+
   canvas {
+    position: absolute;
+    inset: 0;
     display: block;
     width: 100%;
-    height: auto;
-    border-radius: inherit;
+    height: 100%;
+    opacity: 0;
+  }
+
+  [data-phase='quick'] canvas {
+    opacity: 1;
+  }
+
+  [data-phase='drawn'] canvas {
+    opacity: 1;
+    transition: opacity 420ms var(--ease-editorial);
   }
 
   @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
@@ -224,6 +323,11 @@
     color: var(--text-primary);
     border: 0;
     border-radius: 24px;
+    transition: opacity 200ms var(--ease-editorial), transform 200ms var(--ease-tactile);
+  }
+
+  .actions button:disabled {
+    transition-delay: 150ms;
   }
 
   .actions button:first-child {
@@ -234,7 +338,6 @@
   .actions .share {
     border: 0;
     background: transparent;
-    transition: transform 200ms var(--ease-tactile);
   }
 
   .actions .share:active {
