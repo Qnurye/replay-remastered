@@ -28,8 +28,10 @@
   const PX_PER_RECORD = 38;
   const CLAIM_PX = 5;
   const VISIBLE_RADIUS = 6;
+  const SLEEVE_MIN = 128;
   const SLEEVE_MAX = 212;
   const SLEEVE_SHARE = 0.55;
+  const CONTROLS_HEIGHT = 450;
   const VELOCITY_WINDOW_MS = 90;
   const FRICTION_MS = 220;
   const MAX_FLING = 8;
@@ -65,6 +67,7 @@
   let rail = $state<HTMLElement>();
   let paletteEl = $state<HTMLElement>();
   let stageWidth = $state(390);
+  let stageHeight = $state(844);
   let displayPos = $state(0);
   let interacted = $state(false);
   let reducedMotion = $state(false);
@@ -92,7 +95,7 @@
   let releaseBoost: (() => void) | null = null;
   let tintedRank: number | null = null;
 
-  const sleeve = $derived(Math.min(SLEEVE_MAX, Math.round(stageWidth * SLEEVE_SHARE)));
+  const sleeve = $derived(Math.max(SLEEVE_MIN, Math.min(SLEEVE_MAX, Math.round(stageWidth * SLEEVE_SHARE), stageHeight - CONTROLS_HEIGHT)));
   const portrait = $derived(report.portrait);
   const stripes = $derived<Stripe[]>(
     portrait.tracks.slice(0, 100).map((song) => ({
@@ -474,7 +477,7 @@
     const far = Math.max(0, abs - 1);
     const baseSpread = near * 148 + far * 46;
     const partPush = Math.sin(near * Math.PI) * 18;
-    const translateX = side * (baseSpread + partPush);
+    const translateX = side * (baseSpread + partPush) * (sleeve / SLEEVE_MAX);
     const translateZ = abs < 1 ? (1 - abs) * 34 - abs * 64 : -64 - far * 18;
     const rotateY = -side * near * 52;
     const scale = abs < 1 ? 1 - abs * 0.14 : Math.max(0.72, 0.86 - far * 0.04);
@@ -548,6 +551,8 @@
 
   const pad = (rank: number) => String(rank).padStart(2, '0');
 </script>
+
+<svelte:window bind:innerHeight={stageHeight} />
 
 <article class="slide" data-locale={i18n.locale}>
   <header class="copy">
@@ -732,7 +737,7 @@
   .slide {
     display: flex;
     flex-direction: column;
-    gap: clamp(10px, 2svh, 16px);
+    gap: clamp(7px, calc(12svh - 80px), 16px);
   }
 
   .copy {
@@ -855,7 +860,7 @@
 
   .crate {
     position: relative;
-    height: calc(var(--sleeve) + 72px);
+    height: calc(var(--sleeve) + clamp(46px, 100svh - 690px, 72px));
     margin: -6px -24px;
     overflow-x: clip;
     overflow-y: visible;
@@ -895,7 +900,7 @@
     position: absolute;
     left: 14%;
     right: 14%;
-    bottom: 18px;
+    bottom: clamp(2px, 100svh - 744px, 18px);
     height: 22px;
     border-radius: 50%;
     background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.28) 0%, transparent 72%);
