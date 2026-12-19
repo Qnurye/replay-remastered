@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
-import { createCsvReader, type PlayHistoryImportResult } from './tier-b-csv';
-import type { TierBEnrichment } from './types';
+import { createCsvReader } from './tier-b-csv';
+import type { HistoryRequest } from './tier-b';
 
 export { parsePlayHistoryCsvText, parseTierBCsvText, type PlayHistoryImportResult } from './tier-b-csv';
 
@@ -16,36 +16,22 @@ async function extractHistoryBlob(file: File): Promise<Blob> {
   return entry.async('blob');
 }
 
-async function readCsvIntoReader(file: File, includeDataset: boolean) {
+export async function readHistory({ file, includeDataset, year }: HistoryRequest) {
   const csv = await extractHistoryBlob(file);
-  const reader = createCsvReader(file.name, { includeDataset });
+  const reader = createCsvReader(file.name, { includeDataset, year });
   const stream = csv.stream().pipeThrough(new TextDecoderStream()).getReader();
   while (true) {
     const { done, value } = await stream.read();
     if (done) break;
     reader.write(value);
   }
-  return reader;
-}
-
-export async function readHistoryFile(file: File): Promise<TierBEnrichment> {
-  return (await readCsvIntoReader(file, false)).finish();
-}
-
-export async function readHistoryImportFile(file: File): Promise<PlayHistoryImportResult> {
-  return (await readCsvIntoReader(file, true)).finishFull();
+  return includeDataset ? reader.finishFull() : reader.finish();
 }
 
 if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
-  self.onmessage = async ({ data }: MessageEvent<File | { file: File; includeDataset?: boolean }>) => {
+  self.onmessage = async ({ data }: MessageEvent<HistoryRequest>) => {
     try {
-      if (data instanceof File) {
-        self.postMessage(await readHistoryFile(data));
-      } else if (data.includeDataset) {
-        self.postMessage(await readHistoryImportFile(data.file));
-      } else {
-        self.postMessage(await readHistoryFile(data.file));
-      }
+      self.postMessage(await readHistory(data));
     } catch (error) {
       self.postMessage({ error: error instanceof Error ? error.message : '播放记录读取失败。' });
     }

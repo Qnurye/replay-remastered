@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import worker, { TOKEN_EXPIRES_IN_SECONDS, type WorkerEnv } from '../../../worker/src/index';
+import worker, { type WorkerEnv } from '../../../worker/src/index';
 
 function decodeBase64Url(segment: string): Uint8Array<ArrayBuffer> {
   const padded = segment.replaceAll('-', '+').replaceAll('_', '/') + '='.repeat((4 - (segment.length % 4)) % 4);
@@ -56,7 +56,7 @@ describe('worker /token and /artwork-proxy', () => {
     expect(sameOriginReferer.headers.get('Cache-Control')).toBe('no-store');
 
     const body = (await sameOriginReferer.json()) as { token: string; expiresIn: number };
-    expect(body.expiresIn).toBe(TOKEN_EXPIRES_IN_SECONDS);
+    expect(body.expiresIn).toBe(12 * 60 * 60);
 
     const [encodedHeader, encodedPayload, encodedSig] = body.token.split('.');
     const header = JSON.parse(new TextDecoder().decode(decodeBase64Url(encodedHeader)));
@@ -65,7 +65,7 @@ describe('worker /token and /artwork-proxy', () => {
     expect(header).toEqual({ alg: 'ES256', kid: 'H4YTKRV6SU', typ: 'JWT' });
     expect(payload.iss).toBe('H85ZAMH38N');
     expect(payload.origin).toEqual(['http://127.0.0.1:5173']);
-    expect(payload.exp - payload.iat).toBe(TOKEN_EXPIRES_IN_SECONDS);
+    expect(payload.exp - payload.iat).toBe(body.expiresIn);
 
     const verified = await crypto.subtle.verify(
       { name: 'ECDSA', hash: 'SHA-256' },

@@ -76,7 +76,8 @@ it.each(['curator-2026', 'classical-archivist', 'singles-chaser'] as const)('loc
   for (const variant of ['a-front', 'b-front'] as const) {
     const labels = computePosterLayout(report, variant).blocks.filter(block => block.kind === 'text').map(block => block.text);
     english(labels);
-    expect(labels.at(-1)).toBe(`Replay, Rewritten  ${report.year}  Demo`);
+    expect(labels).toContain('Demo');
+    expect(labels.slice(-2)).toEqual(['replay.qnury.es/26', 'Not affiliated with Apple']);
     expect(labels).toEqual(expect.arrayContaining(['Listening Age', `${portrait.age.listeningAge} yrs`]));
   }
 });
@@ -89,9 +90,9 @@ it('uses an explicit locale without changing the active locale', () => {
   const report = buildReplayReport(dataset, undefined, 'en');
   expect(report.identity).toEqual(state.report.identity);
   const footer = computePosterLayout(report, 'a-front', 'zh').blocks.at(-1);
-  expect(footer).toMatchObject({ text: `Replay, Rewritten  ${report.year}  示例` });
+  expect(footer).toMatchObject({ text: '与 Apple 无关' });
   report.source = 'apple-music';
-  expect(computePosterLayout(report, 'a-front', 'en').blocks.at(-1)).toMatchObject({ text: `Replay, Rewritten  ${report.year}` });
+  expect(computePosterLayout(report, 'a-front', 'en').blocks.at(-1)).toMatchObject({ text: 'Not affiliated with Apple' });
   expect(getLocale()).toBe('zh');
   setLocale('en');
   const old = buildReportState(datasetFor('edge-outdated-year'));

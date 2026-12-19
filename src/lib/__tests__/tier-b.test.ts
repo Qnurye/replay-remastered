@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import { expect, it } from 'vitest';
-import { parsePlayHistoryImport, parseTierBCsvText, parseTierBFile } from '../tier-b';
+import { parsePlayHistoryCsvText, parsePlayHistoryImport, parseTierBCsvText, parseTierBFile } from '../tier-b';
+import { createCsvReader } from '../tier-b-csv';
 import { buildReportState } from '../analytics';
 
 const csv = [
@@ -36,11 +37,48 @@ it('supports aggregate play counts, skipped plays and separate hours', () => {
     '2024-02-29;180000;雨;乙;09;3;1',
     '2024-03-01;60000;夜;丙;23;1;0',
   ].join('\n');
-  const result = parseTierBCsvText(text, 'daily.csv');
+  const result = parseTierBCsvText(text, 'daily.csv', 2024);
   expect(result).toMatchObject({ totalMinutes: 6, totalPlays: 6, rowCount: 3, longestStreakDays: 3 });
   expect(result.hourlyDistribution[9]).toBe(3);
   expect(result.skipRate).toBeCloseTo(1 / 6);
   expect(result.monthlyTop[0]).toMatchObject({ topTrack: '雨', topArtist: '乙' });
+});
+
+const multiYear = [
+  'Date Played,Play Duration Milliseconds,Track Description,Play Count,Skip Count,Hour,Release Year',
+  '20251231,180000,Past - Other,120,45,10,2011',
+  '2026-12-31T23:59:59Z,60000,Present - Last,1,1,23,2026',
+  '20260101,120000,Present - First,2,0,1,1998',
+  '1/1/2027,660000,Future - Other,90,22,0,1990',
+].join('\r\n');
+
+it('filters before ranking, counting, choosing a favorite, or computing a streak', async () => {
+  const result = parsePlayHistoryCsvText(multiYear, 'daily.csv');
+  expect(result.tierB).toMatchObject({
+    firstPlayDate: '2026-01-01', lastPlayDate: '2026-12-31',
+    totalMinutes: 3, totalPlays: 3, skipRate: 1 / 3, rowCount: 2, longestStreakDays: 1,
+    busiestDay: { date: '2026-01-01', topTrack: 'First' },
+    monthlyTop: [{ month: '2026-01' }, { month: '2026-12' }],
+  });
+  expect(result.tierB.hourlyDistribution.reduce((sum, plays) => sum + plays)).toBe(3);
+  expect(result.dataset).toMatchObject({
+    year: 2026, expectedYear: 2026,
+    songs: [{ name: 'First', releaseYear: 1998 }, { name: 'Last' }],
+    artists: [{ name: 'Present' }],
+    extended: { monthly: [{ month: 1 }, { month: 12 }] },
+  });
+  const reader = createCsvReader('daily.csv', { includeDataset: true });
+  for (let i = 0; i < multiYear.length; i += 11) reader.write(multiYear.slice(i, i + 11));
+  expect(reader.finishFull()).toEqual(result);
+  expect(parseTierBCsvText(multiYear, 'daily.csv')).toEqual(result.tierB);
+  const zip = new JSZip().file('nested/Play Activity.csv', multiYear);
+  const archive = new File([await zip.generateAsync({ type: 'arraybuffer' })], 'history.zip');
+  expect((await parsePlayHistoryImport(archive)).dataset).toEqual(result.dataset);
+  expect(await parseTierBFile(archive, 2025)).toMatchObject({
+    firstPlayDate: '2025-12-31', lastPlayDate: '2025-12-31', totalPlays: 120, totalMinutes: 3,
+  });
+  await expect(parsePlayHistoryImport(archive, 2024)).rejects.toThrow('no-plays-in-year');
+  expect(() => parseTierBCsvText('Date Played\n2026-01-99', 'invalid.csv')).toThrow('没有可识别');
 });
 
 it('uses fractional hours if there is no duration column', () => {

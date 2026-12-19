@@ -1,4 +1,5 @@
 import { derivePalette, generateArtwork, hashString } from './demo/artwork-generator';
+import { REPORT_YEAR } from './season';
 import type {
   MonthlyHighlight,
   RankedAlbum,
@@ -280,12 +281,13 @@ function appleSearchUrl(query: string) {
   return `https://music.apple.com/search?term=${encodeURIComponent(query)}`;
 }
 
-function history(sourceFileName: string, includeDataset: boolean) {
+function history(sourceFileName: string, includeDataset: boolean, year: number) {
   let header: ReturnType<typeof columns> | undefined;
   const days = new Map<string, DayPeriod>();
   const months = new Map<string, Period>();
   const allTracks = includeDataset ? new Map<number, DatasetTrack>() : undefined;
-  const yearCounts = includeDataset ? new Map<number, number>() : undefined;
+  const prefix = `${year}-`;
+  let hasOtherYear = false;
   const dateCache = new Map<string, string | undefined>();
   const descCache = new Map<string, TrackInfo>();
   const trackByKey = new Map<string, TrackInfo>();
@@ -385,6 +387,10 @@ function history(sourceFileName: string, includeDataset: boolean) {
     if (!timestamp) return;
     const date = resolveDate(timestamp);
     if (!date) return;
+    if (!date.startsWith(prefix)) {
+      hasOtherYear = true;
+      return;
+    }
 
     const plays = header.plays >= 0 ? Math.floor(parseNumeric(row[header.plays] ?? '')) || 1 : 1;
     let ms = 0;
@@ -425,7 +431,7 @@ function history(sourceFileName: string, includeDataset: boolean) {
     addTrackToPeriod(day, info, ms, plays);
     addTrackToPeriod(day.month, info, ms, plays);
 
-    if (allTracks && yearCounts) {
+    if (allTracks) {
       const album = header.album >= 0 ? row[header.album] ?? '' : '';
       const genre = header.genre >= 0 ? row[header.genre] ?? '' : '';
       const composer = header.composer >= 0 ? row[header.composer] ?? '' : '';
@@ -459,8 +465,6 @@ function history(sourceFileName: string, includeDataset: boolean) {
           durationSamples: mediaMs > 0 ? 1 : 0,
         });
       }
-      const calendarYear = Number(date.slice(0, 4));
-      yearCounts.set(calendarYear, (yearCounts.get(calendarYear) ?? 0) + plays);
     }
 
     if (header.skips >= 0) {
@@ -479,6 +483,7 @@ function history(sourceFileName: string, includeDataset: boolean) {
   }
 
   function result(): TierBEnrichment {
+    if (!rowCount && hasOtherYear) throw new Error('no-plays-in-year');
     if (!rowCount) throw new Error('文件中没有可识别的播放记录。');
     let previous = 0;
     let streak = 0;
@@ -499,6 +504,8 @@ function history(sourceFileName: string, includeDataset: boolean) {
       }
     }
     return {
+      firstPlayDate: dates[0],
+      lastPlayDate: dates[dates.length - 1],
       totalMinutes: minutes(totalMs),
       totalPlays,
       skipRate: skipCount / totalPlays,
@@ -515,8 +522,6 @@ function history(sourceFileName: string, includeDataset: boolean) {
     };
   }
   function buildDataset(tierB: TierBEnrichment): ReplayDataset {
-    const primaryYear =
-      [...(yearCounts?.entries() ?? [])].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] ?? new Date().getFullYear();
     const ranked = [...(allTracks?.values() ?? [])]
       .sort((a, b) => b.plays - a.plays || b.ms - a.ms || a.name.localeCompare(b.name))
       .slice(0, 100);
@@ -622,7 +627,6 @@ function history(sourceFileName: string, includeDataset: boolean) {
       }));
 
     const monthly: MonthlyHighlight[] = tierB.monthlyTop
-      .filter(entry => entry.month.startsWith(`${primaryYear}-`))
       .map(entry => {
         const month = Number(entry.month.slice(5, 7)) || 1;
         const artistName = entry.topArtist || 'Unknown Artist';
@@ -642,8 +646,8 @@ function history(sourceFileName: string, includeDataset: boolean) {
       });
 
     return {
-      year: primaryYear,
-      expectedYear: primaryYear,
+      year,
+      expectedYear: year,
       period: 'year',
       storefront: 'local',
       source: 'local',
@@ -676,8 +680,8 @@ function history(sourceFileName: string, includeDataset: boolean) {
   };
 }
 
-export function createCsvReader(fileName: string, options?: { includeDataset?: boolean }) {
-  const stats = history(fileName, Boolean(options?.includeDataset));
+export function createCsvReader(fileName: string, options?: { includeDataset?: boolean; year?: number }) {
+  const stats = history(fileName, Boolean(options?.includeDataset), options?.year ?? REPORT_YEAR);
   const row: string[] = [];
   let field = '';
   let quoted = false;
@@ -847,14 +851,14 @@ export function createCsvReader(fileName: string, options?: { includeDataset?: b
   return { write, finish, finishFull };
 }
 
-export function parseTierBCsvText(csvText: string, fileName: string): TierBEnrichment {
-  const reader = createCsvReader(fileName);
+export function parseTierBCsvText(csvText: string, fileName: string, year = REPORT_YEAR): TierBEnrichment {
+  const reader = createCsvReader(fileName, { year });
   reader.write(csvText);
   return reader.finish();
 }
 
-export function parsePlayHistoryCsvText(csvText: string, fileName: string): PlayHistoryImportResult {
-  const reader = createCsvReader(fileName, { includeDataset: true });
+export function parsePlayHistoryCsvText(csvText: string, fileName: string, year = REPORT_YEAR): PlayHistoryImportResult {
+  const reader = createCsvReader(fileName, { includeDataset: true, year });
   reader.write(csvText);
   return reader.finishFull();
 }

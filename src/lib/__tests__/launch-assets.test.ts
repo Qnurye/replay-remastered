@@ -1,0 +1,33 @@
+import { readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import { SITE_ORIGIN } from '../season';
+
+const page = readFileSync('index.html', 'utf8');
+
+function dimensions(path: string) {
+  const data = readFileSync('public' + path);
+  expect(data.subarray(1, 4).toString()).toBe('PNG');
+  return [data.readUInt32BE(16), data.readUInt32BE(20)];
+}
+
+it('points both social cards to the real, full-size production image', () => {
+  const url = SITE_ORIGIN + '/og.png';
+  const [width, height] = dimensions('/og.png');
+  expect([width, height]).toEqual([1200, 630]);
+  expect(page).toContain(`property="og:image" content="${url}"`);
+  expect(page).toContain(`property="og:image:width" content="${width}"`);
+  expect(page).toContain(`property="og:image:height" content="${height}"`);
+  expect(page).toContain(`name="twitter:image" content="${url}"`);
+  expect(page).toContain('name="twitter:card" content="summary_large_image"');
+});
+
+it('ships installable icons at the sizes the browser requests', () => {
+  const { icons } = JSON.parse(readFileSync('public/manifest.webmanifest', 'utf8'));
+  expect(icons).toHaveLength(2);
+  for (const icon of icons) {
+    expect(icon.type).toBe('image/png');
+    expect(dimensions(icon.src).join('x')).toBe(icon.sizes);
+  }
+  expect(dimensions('/apple-touch-icon.png')).toEqual([180, 180]);
+  expect(dimensions('/favicon.png')).toEqual([32, 32]);
+});

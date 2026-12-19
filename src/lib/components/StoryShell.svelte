@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { tick, type Component } from 'svelte';
+  import { onMount, tick, type Component } from 'svelte';
   import '../styles/fonts-mono.css';
   import { expoOut } from 'svelte/easing';
   import type { TransitionConfig } from 'svelte/transition';
   import type { ReplayReport, SlideId, SlidePalette } from '../types';
+  import type { ReportAction } from '../metrics';
   import type { PreviewPlayerController } from '../audio/preview-player';
   import { i18n } from '../i18n/store.svelte';
   import { buildSlidePalette, paletteToCssVars } from '../color';
@@ -31,6 +32,9 @@
     player: PreviewPlayerController;
     onBackToLanding: () => void;
     onOpenTierB: () => void;
+    onConnectAppleMusic: () => void;
+    onPrepareAppleMusic: () => void;
+    onReportAction: (event: ReportAction) => void;
     appleConnected?: boolean;
     onDisconnectAppleMusic?: () => void;
   }
@@ -82,9 +86,14 @@
     player,
     onBackToLanding,
     onOpenTierB,
+    onConnectAppleMusic,
+    onPrepareAppleMusic,
+    onReportAction,
     appleConnected = false,
     onDisconnectAppleMusic,
   }: Props = $props();
+
+  onMount(() => onReportAction('report_ready'));
 
   const PLAYER_SLIDES: SlideId[] = ['color-ribbon', 'top-song', 'top-songs', 'artists-albums', 'release-era'];
   const COMMIT_MS = 440;
@@ -139,6 +148,9 @@
   const lastIndex = $derived(slides.length - 1);
   const currentIndex = $derived(Math.min(activeIndex, lastIndex));
   const activeSlide = $derived(slides[currentIndex]);
+  $effect(() => {
+    if (report.source === 'demo' && activeSlide === 'share-poster') onPrepareAppleMusic();
+  });
   const notice = $derived(warning?.message ?? sparseNotice);
   const overlayOpen = $derived(factsOpen || menuOpen || chaptersOpen);
   const reportIdentity = $derived(`${report.source}:${report.year}:${report.summaryCounts.songs}`);
@@ -502,6 +514,8 @@
       <span class="year tabular">{report.year}</span>
       {#if report.source === 'local'}
         <span class="badge">{i18n.t('common.localSource')}</span>
+      {:else if report.source === 'demo'}
+        <span class="badge">{i18n.t('common.demo')}</span>
       {/if}
     </div>
   </header>
@@ -524,7 +538,15 @@
           {:else if slideId === 'identity'}
             <ActiveSlideComponent {report} onOpenFacts={openFacts} {onTintOverride} />
           {:else if slideId === 'share-poster'}
-            <ActiveSlideComponent {report} onRestart={() => goTo(0)} {onBackToLanding} onOpenTierB={openTierB} {onTintOverride} />
+            <ActiveSlideComponent
+              {report}
+              onRestart={() => goTo(0)}
+              {onBackToLanding}
+              {onConnectAppleMusic}
+              {onReportAction}
+              onOpenTierB={openTierB}
+              {onTintOverride}
+            />
           {:else}
             <ActiveSlideComponent {report} {onTintOverride} />
           {/if}

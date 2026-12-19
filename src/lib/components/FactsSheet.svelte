@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PrivacyNotice from './PrivacyNotice.svelte';
   import type { FactsSheetRow, FactsSheetSection, TierBEnrichment } from '../types';
   import { MESSAGES } from '../i18n/messages';
   import { i18n } from '../i18n/store.svelte';
@@ -15,9 +16,12 @@
 
   let { open, sections, tierB, onClose, onOpenTierB }: Props = $props();
 
-  const LOCAL_SECTION_TITLES = new Set<string>(Object.values(MESSAGES).map((bundle) => bundle['facts.localSection']));
+  const LOCAL_SECTION_TITLES = new Set<string>(Object.values(MESSAGES).map((bundle) => bundle['facts.localSection'].toLowerCase()));
 
-  const isLocalSection = (section: FactsSheetSection) => LOCAL_SECTION_TITLES.has(section.title);
+  const isLocalSection = (section: FactsSheetSection) => LOCAL_SECTION_TITLES.has(section.title.toLowerCase());
+  const coverage = $derived(tierB
+    ? { label: i18n.t('facts.coverage'), value: `${tierB.firstPlayDate} – ${tierB.lastPlayDate}` }
+    : null);
   const hasTierBSection = $derived(sections.some(isLocalSection));
   const separator = $derived(i18n.isZh ? '，' : ', ');
 
@@ -101,7 +105,7 @@
     <section class="block">
       <h3 class="block-title">{section.title}</h3>
       <div class="card">
-        {@render rowList(section.rows)}
+        {@render rowList(coverage && isLocalSection(section) ? [coverage, ...section.rows] : section.rows)}
         {#if isLocalSection(section) && months.length > 0}
           {@render monthList()}
         {/if}
@@ -116,7 +120,7 @@
     <section class="block">
       <h3 class="block-title">{i18n.t('facts.localSection')}</h3>
       <div class="card">
-        {@render rowList(tierBRows)}
+        {@render rowList(coverage ? [coverage, ...tierBRows] : tierBRows)}
         {#if months.length > 0}
           {@render monthList()}
         {/if}
@@ -124,6 +128,10 @@
       <p class="footnote">{tierBSummary}</p>
     </section>
   {/if}
+  <section class="block">
+    <h3 class="block-title">{i18n.t('landing.private')}</h3>
+    <PrivacyNotice />
+  </section>
 </NativeSheet>
 
 <style>

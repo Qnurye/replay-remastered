@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildReportState } from '../../analytics';
 import { buildSlidePalette } from '../../color';
 import { loadDemoScenario } from '../../demo/datasets';
-import type { Locale } from '../../i18n';
+import { LOCALE_LIST, t, type Locale } from '../../i18n';
 import type { ReplayReport } from '../../types';
 import { computePosterLayout, posterSides, posterSilhouette, renderSharePoster } from '../render-poster';
 import { canvasToPngBlob, sharePosterBlob } from '../share';
@@ -43,6 +43,11 @@ function mockCanvas(withPathApi = false) {
       restore: vi.fn(),
       beginPath: vi.fn(),
       roundRect: vi.fn(),
+      arc: vi.fn(),
+      translate: vi.fn(),
+      scale: vi.fn(),
+      moveTo: vi.fn(),
+      closePath: vi.fn(),
       clip: vi.fn(),
       fill: vi.fn(),
       stroke: vi.fn(),
@@ -110,7 +115,7 @@ describe.each(['a-front', 'b-front'] as const)('%s poster', variant => {
     expect(text).toEqual(expect.arrayContaining([
       '2026', '唱片架的两面', '示例', '你今年听得最多', 'Feather', '代表你的音乐年龄', 'Blurred', '2005', '2014',
       '音乐年龄', '30 岁', '作品跨度',
-      'Replay, Rewritten  与 Apple 无关  示例',
+      'replay.qnury.es/26', '与 Apple 无关',
     ]));
     expect(text.indexOf('你今年听得最多')).toBeLessThan(text.indexOf('Feather'));
     expect(text.indexOf('代表你的音乐年龄')).toBeLessThan(text.indexOf('Blurred'));
@@ -140,6 +145,35 @@ describe.each(['a-front', 'b-front'] as const)('%s poster', variant => {
       ...ctx.fillText.mock.calls.map(args => args.slice(1)),
     ];
     expect(coordinates.flat().every(Number.isFinite)).toBe(true);
+  });
+
+  it.each(['local', 'apple-music'] as const)('uses only original rank sleeves for %s in every language', async source => {
+    const report = fixture();
+    report.source = source;
+    const requests = mockImages();
+    const { a, b } = posterSides(report);
+    for (const song of [a, b!]) {
+      song.name = 'Private Track';
+      song.artistName = 'Private Artist';
+      song.artwork.url = 'https://example.org/secret-artwork.jpg';
+    }
+    expect(posterSides(report).canFlip).toBe(true);
+    for (const { value: locale } of LOCALE_LIST) {
+      const { canvas, ctx } = mockCanvas(true);
+      const { blocks } = computePosterLayout(report, variant, locale, ctx);
+      const fronts = blocks.filter(block => block.kind === 'sleeve');
+      expect(fronts.map(item => item.sleeve.rank)).toEqual(variant === 'a-front' ? [1, 91] : [91, 1]);
+      expect(blocks.some(block => block.kind === 'cover')).toBe(false);
+      expect(JSON.stringify(blocks)).not.toMatch(/Private|secret-artwork/);
+      expect(posterSilhouette(report, variant, locale, ctx).description).not.toContain('Private');
+      await renderSharePoster(canvas, report, variant, locale);
+      const printed = ctx.fillText.mock.calls.map(([value]) => value);
+      expect(printed).toContain('#91');
+      expect(printed.slice(-2)).toEqual(['replay.qnury.es/26', t('poster.independent', undefined, locale)]);
+      expect(printed.join('')).not.toMatch(/Private|secret-artwork/);
+      expect(ctx.drawImage).not.toHaveBeenCalled();
+    }
+    expect(requests).toEqual([]);
   });
 
   it.each(['solo', 'same artwork'])('prints one cover for %s', async mode => {
@@ -373,4 +407,19 @@ describe('PNG export', () => {
     const failed = { toBlob: (callback: BlobCallback) => callback(null) } as HTMLCanvasElement;
     await expect(canvasToPngBlob(failed)).rejects.toThrow();
   });
+});
+
+it('replaces the song-derived short-chart title even in the canvas description', async () => {
+  const report = fixture('edge-sparse');
+  report.source = 'apple-music';
+  report.identity.label = report.portrait.verdict.title = '《Private Single》的选曲人';
+  report.portrait.sides = { a: 1, b: null, match: 'solo', sideYearGap: null };
+  const { canvas, ctx } = mockCanvas(true);
+  const requests = mockImages();
+  const { description } = posterSilhouette(report, 'a-front', 'zh', ctx);
+  expect(description).toContain('猜猜我今年最常听哪首');
+  expect(description).not.toMatch(/Private Single|B 面/);
+  await renderSharePoster(canvas, report);
+  expect(requests).toEqual([]);
+  expect(ctx.fillText.mock.calls.map(([value]) => value)).toContain('我的年度唱片');
 });

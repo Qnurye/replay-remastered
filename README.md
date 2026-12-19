@@ -1,84 +1,99 @@
 # Replay, Rewritten
 
-用官方 Apple Music 年度数据，以专辑封面与色彩为主体重新讲述你的一年。所有统计与海报合成都在本机浏览器完成，项目独立开源，与 Apple 无关。
+**年度第一名的背面，放哪首？**
 
-## 本地演示
+*What’s on the B-side of your #1?*
 
-```bash
-pnpm install
+[打开年度唱片](https://replay.qnury.es/) · 免登录示例 [唱片漫游](https://replay.qnury.es/?demo=crate) / [古典收藏](https://replay.qnury.es/?demo=classical) / [追新单曲](https://replay.qnury.es/?demo=singles)
+
+<img src="docs/sample.png" width="270" alt="唱片漫游示例海报。正面是第 1 名，背面是第 91 名，封面由程序绘制。" />
+
+一张以 Apple Music 年度榜为原料的双面唱片。正面放听得最多的歌。翻到背面，可能是一首早就被你忘在榜单深处的录音。在「唱片漫游」的示例里，它排第 91 名。
+
+- **色带**按榜单顺序排列每张封面的底色。本机导入缺少封面时，浏览器生成替代图案。
+- **音乐年龄**取有可靠年份的歌曲，依次参考作曲年代、标题里的录音年份和发行年份。若在平均年份那年满 18 岁，到报告年份会是几岁？结果只描述歌单。数据不足时不计算。
+- **背面**从其他录音里挑出最接近平均年份的一首，距离相同时优先排名靠前的。年份不足时按名次选，没有第二首可用录音就只做单面。
+- **个人海报**用色带绘制唱片套，保留名次和可用的年份，省去真实封面、曲名与艺人。末页可以翻面、保存 1080 × 1920 PNG、打开系统分享或下载下一季的本地日历提醒。上图是带程序封面的示例版。
+
+## 数据与隐私
+
+浏览器直接向 Apple 读取年度数据，并在本机完成分析和绘图。本站没有用户账户、报告数据库或在线海报库。所有海报印同一个短地址 [replay.qnury.es/26](https://replay.qnury.es/26)，它指向首页，无法借此取回任意一份报告。
+
+| 数据 | 去向 |
+| --- | --- |
+| Apple Music 授权 | 浏览器从 Apple 加载 MusicKit JS。Worker 的 `/token` 签发限定来源、有效期 12 小时的开发者令牌。用户令牌只用于向 Apple 请求数据，本站在当前浏览器 `localStorage` 保存登录状态，最多 30 天。可在菜单退出。 |
+| 年度榜和封面 | 浏览器向 Apple 请求数据、封面及可用的试听片段。可选的 `/artwork-proxy` 只代理 Apple 图片域名下的图片。 |
+| 播放历史 | CSV 或 ZIP 在浏览器后台线程解析，文件和分析结果不上传。主动打开歌曲外链会访问 Apple Music。 |
+| 海报和提醒 | 浏览器生成文件，由用户决定是否保存、分享或导入日历。提醒是当地时间 2027 年 12 月 1 日 09:00，无需邮箱。 |
+| 可选统计 | 生产站可由 Worker 向 PostHog 发送事件次数。项目未配置时关闭。本站不加载分析脚本、不设置分析 Cookie、不录屏、不为访客分配持久标识。 |
+
+启用统计时只统计以下事件。附带来源类别、界面语言、国家或地区码，部分事件有报告类型或错误类别。Worker 不向统计服务转发访问者的 IP 请求头、浏览器标识、原始来源网址、令牌、文件名、听歌数据或图片。浏览器启用 DNT 或 GPC 时跳过统计。具体字段与部署方式见 [统计说明](docs/analytics.md)。
+
+| 事件 | 触发时机 |
+| --- | --- |
+| `demo_start` / `connect_click` | 打开示例 / 主动连接或重新打开个人报告 |
+| `import_start` / `import_error` | 选择文件 / 解析失败或没有目标年份的数据 |
+| `report_ready` / `report_end` | 当年非空个人报告打开 / 首次到达末页 |
+| `poster_save` / `poster_share` | 发起图片下载 / 系统分享正常返回 |
+| `poster_visit` / `remind` | 访问海报短地址 / 发起日历文件下载 |
+| `api_error` | Apple Music API 返回 401、403、429 或 5xx |
+
+## 常见问题
+
+**没有订阅也能体验吗？**
+
+三个示例都能直接打开。要读取自己的年度榜，需要有 Apple Music 订阅且 Apple 已提供对应的榜单。也可以用本机播放历史单独生成报告，实际章节取决于文件里的字段。
+
+**为什么登录窗口没出现？**
+
+有效会话可以直接恢复。如果停在授权步骤，试着在 Safari 或 Chrome 中打开原链接，允许弹窗，或退出后重新连接。遇到限流请稍后再试。内置浏览器、不同运营商和不同地区的实际体验仍需实测。
+
+**在安卓或电脑上能用吗？**
+
+可在现代浏览器打开示例。不支持系统文件分享时会改用下载。真实连接取决于当前浏览器能否加载 MusicKit 和完成授权。
+
+**为什么看到的是另一个年份？**
+
+页面显示 Apple 返回的最新可用年度。旧年份或空榜不会进入本季个人报告计数。部分地区或账号可能还没有当年数据。
+
+**本机文件从哪里来？**
+
+在 [Apple 数据与隐私](https://privacy.apple.com/) 申请 Apple Media Services 数据副本。使用包含 `Apple Music - Play History Daily Tracks.csv` 的 ZIP 或直接选择该 CSV。压缩包有多层时，请先解压到包含 CSV 的那层。首页导入只取 2026 年，已打开的 Apple Music 报告按其实际年份筛选。统计按文件记录日期计算，可在「怎么算的」查看起止日期。导入榜单和 Apple 提供的年度榜可能不同。
+
+## 本地开发
+
+Node.js 22，pnpm 10。普通示例和文件导入无需开发者凭据。
+
+```sh
+pnpm install --frozen-lockfile
 pnpm run dev
 ```
 
-打开 `http://127.0.0.1:5173`，无需 Apple Developer 凭据即可体验完整的 2026 示例报告。内置 3 位示例听众、4 种边界状态、音乐年龄与 A/B 面双封面、30 秒试听、1080×1920 双面分享海报，以及本机播放历史 CSV 与 ZIP 解析。
+本机示例地址是 [127.0.0.1:5173/?demo=crate](http://127.0.0.1:5173/?demo=crate)。首页保留连接与导入两个入口。
 
-## 本地接入 Apple Music
+真实授权联调时，复制 `.env.example` 到 `.env.local`，替换公开标识和 1Password 引用。私钥不要放进 `VITE_*` 或提交到仓库。
 
-公开标识符已写入 `worker/wrangler.toml` 与 `.env.example`。
-
-| 字段 | 值 |
-| --- | --- |
-| Media ID | `media.com.qnurye.replayweb` |
-| Key ID | `H4YTKRV6SU` |
-| Team ID | `H85ZAMH38N` |
-
-本地联调时通过 1Password CLI 将 `.p8` 私钥注入内存并启动 `/token` 服务，私钥不入库。
-
-```bash
-cp .env.example .env.local
+```sh
 op run --env-file=.env.local -- pnpm run token-server
 ```
 
-另开终端启用真实 MusicKit 模式启动前端。Vite 会将 `/token` 与 `/artwork-proxy` 代理到 `127.0.0.1:8787`。
+另一个终端启动前端。Vite 把 `/token` 和 `/artwork-proxy` 代理到 `127.0.0.1:8787`。
 
-```bash
+```sh
 VITE_ENABLE_LIVE_MUSICKIT=true pnpm run dev
 ```
 
-首次连接会弹出 Apple 授权窗口。授权成功后登录状态会记在浏览器里，再次打开页面时首页按钮会变成“打开我的年度报告”，直接读取数据，不再弹窗。若保存的登录已过期，Apple Music 返回 401 或 403 时页面会自动清除旧状态并重新授权一次。
+浏览器只读访问 `/v1/me/music-summaries` 获取可用的年度及月度榜单，按需请求曲目与专辑目录、喜欢状态、资料库关联、近期播放、重度轮播和最近添加。补充接口不可用时，相应内容会省略。联调脚本 `op run --env-file=.env.local -- pnpm run day0` 支持另行注入 `APPLE_MUSIC_USER_TOKEN` 做用户级验证。
 
-## 读取的 Apple Music 接口
-
-全部来自官方 Apple Music API，只读，不修改你的资料库。
-
-| 接口 | 用途 |
-| --- | --- |
-| `/v1/me/music-summaries` | 年度单曲、专辑、艺人榜，以及逐月第一和与上一年的对比 |
-| `/v1/me/ratings/songs` | 年度单曲里哪些点过喜欢 |
-| `/v1/catalog/{storefront}/songs?ids=…&relate=library` | 年度单曲里哪些已收进资料库 |
-| `/v1/me/recent/played/tracks` | 最近播放的单曲 |
-| `/v1/me/history/heavy-rotation` | 最近反复在听的内容 |
-
-后四项用于“年度轨迹”一章。任何一项没有返回数据时，对应的区块会直接隐藏，不影响其他章节。
-
-## Day 0 接口验证
-
-```bash
-op run --env-file=.env.local -- pnpm run day0
-```
-
-若已通过页面 MusicKit 授权取得 `Music-User-Token`，可附带环境变量一次验证 `/v1/me/music-summaries` 全部 6 项检查。
-
-```bash
-APPLE_MUSIC_USER_TOKEN="<your-music-user-token>" op run --env-file=.env.local -- pnpm run day0
-```
-
-## 验证命令
-
-```bash
+```sh
 pnpm run check
 pnpm test
 pnpm run build
+pnpm exec wrangler deploy --dry-run --config worker/wrangler.toml
 ```
 
-## 隐私与架构
+[生产工作流](.github/workflows/deploy.yml) 在 `main` 更新或手动运行时构建。部署需在 GitHub Actions 中配置 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID` 和 Worker 的 `MUSICKIT_PRIVATE_KEY`。自行部署还需替换域名、来源白名单、签名标识、[站点常量](src/lib/season.ts) 与页面元数据。
 
-- 统计计算与 9:16 海报合成都在浏览器本机完成。
-- Apple Music 登录状态保存在当前浏览器的 `localStorage` 中，重复访问无需再次登录。它不会上传到任何服务器，也不会写入 Cookie。
-- 首页的“退出登录”和菜单里的“退出 Apple Music 登录”会立即清除这份登录状态。
-- 关闭或离开页面时只清理内存中的令牌副本，记住的登录状态保留到你主动退出为止。
-- 隐私导出包中的 `Apple Music - Play History Daily Tracks.csv` 或 ZIP 在浏览器后台线程中本机解析，文件不离开设备。
-- `worker/` 目录提供 Cloudflare Worker `/token` 短期 ES256 JWT 签发端点与可选 `/artwork-proxy`，私钥仅通过 `wrangler secret put MUSICKIT_PRIVATE_KEY` 注入。
+## 许可与归属
 
-## 许可
-
-MIT License. 本项目为独立开源项目，与 Apple Inc. 无关。
+[MIT](LICENSE)。独立项目，与 Apple 无关。Apple and Apple Music are trademarks of Apple Inc., registered in the U.S. and other countries.

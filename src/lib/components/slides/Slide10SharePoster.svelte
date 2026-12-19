@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
+  import type { ReportAction } from '../../metrics';
+  import { calendarReminder } from '../../reminder';
   import type { PosterVariant, ReplayReport, SlidePalette } from '../../types';
   import type { Locale } from '../../i18n';
   import { buildSlidePalette } from '../../color';
@@ -9,12 +11,11 @@
     POSTER_WIDTH,
     posterSides,
     posterSilhouette,
-    posterText,
     renderSharePoster,
     type PosterShape,
   } from '../../poster/render-poster';
   import PosterSkeleton from '../../poster/PosterSkeleton.svelte';
-  import { canvasToPngBlob, downloadPosterBlob, sharePosterBlob } from '../../poster/share';
+  import { canvasToPngBlob, downloadBlob, downloadPosterBlob, sharePosterBlob } from '../../poster/share';
   import { liquidGlass } from '../../ui/liquid-glass';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
   import { i18n } from '../../i18n/store.svelte';
@@ -24,6 +25,8 @@
     onRestart?: () => void;
     onBackToLanding?: () => void;
     onOpenTierB?: () => void;
+    onConnectAppleMusic: () => void;
+    onReportAction: (event: ReportAction) => void;
     onTintOverride?: (palette: SlidePalette | null) => void;
   }
 
@@ -34,6 +37,7 @@
     locale: Locale;
     palette: SlidePalette;
     shapes: PosterShape[];
+    description: string;
   }
 
   type PrintPhase = 'pending' | 'skeleton' | 'quick' | 'drawn';
@@ -41,8 +45,10 @@
   const REVEAL_DELAY = 150;
   const CROSSFADE = 480;
 
-  let { report, onRestart, onBackToLanding, onOpenTierB, onTintOverride }: Props = $props();
+  let { report, onRestart, onBackToLanding, onOpenTierB, onConnectAppleMusic, onReportAction, onTintOverride }: Props = $props();
+  const demo = $derived(report.source === 'demo');
   const sides = $derived(posterSides(report));
+  onMount(() => onReportAction('report_end'));
   const editions = $derived<Array<{ value: PosterVariant; label: string }>>([
     { value: 'a-front', label: i18n.t('slide10.mostPlayed') },
     { value: 'b-front', label: i18n.t(sides.bByAge ? 'slide10.ageSong' : 'slide10.alsoPlayed') },
@@ -57,10 +63,6 @@
   });
 
   $effect(() => () => onTintOverride?.(null));
-  const description = $derived(posterText([
-    report.year, report.portrait.verdict.title || report.identity.label,
-    sides.a.name, sides.a.artistName, sides.b?.name, sides.b?.artistName,
-  ].filter(Boolean).join(' ')));
 
   let prints = $state.raw<PosterPrint[]>([]);
   let phases = $state<Record<number, PrintPhase>>({});
@@ -123,6 +125,12 @@
     if (next && !exporting) variant = next.value;
   }
 
+  function remind() {
+    const file = new Blob([calendarReminder(i18n.locale)], { type: 'text/calendar;charset=utf-8' });
+    downloadBlob(file, 'replay-2027.ics');
+    onReportAction('remind');
+  }
+
   async function exportPoster(action: 'download' | 'share') {
     if (!readyCanvas || exporting) return;
     const canvas = readyCanvas;
@@ -134,8 +142,11 @@
       const blob = await canvasToPngBlob(canvas);
       clearTimeout(slow);
       status = 'idle';
-      if (action === 'share') await sharePosterBlob(blob, fileName, `${i18n.t('app.title')} ${report.year}`);
-      else downloadPosterBlob(blob, fileName);
+      const result = action === 'share'
+        ? await sharePosterBlob(blob, fileName, `${i18n.t('app.title')} ${report.year}`)
+        : downloadPosterBlob(blob, fileName);
+      if (result.method === 'web-share') onReportAction('poster_share');
+      if (result.method === 'download') onReportAction('poster_save');
     } catch {
       clearTimeout(slow);
       if (canvas === readyCanvas) status = 'failed';
@@ -145,7 +156,7 @@
   }
 </script>
 
-<section class="poster" aria-label={i18n.t('chapter.share-poster')}>
+<section class="poster" class:demo aria-label={i18n.t('chapter.share-poster')}>
   {#if sides.canFlip}
     <LiquidLensSegmented options={editions} value={variant} ariaLabel={i18n.t('slide10.toggleAria')} onChange={chooseEdition} />
   {/if}
@@ -158,13 +169,19 @@
           <div class="sheet" data-phase={phase} aria-hidden={print !== current} style:background-color={print.palette.bg}>
             <div class="face">
               <PosterSkeleton shapes={print.shapes} ink={print.palette.textPrimary} settled={phase === 'quick' || phase === 'drawn'} />
-              <canvas {@attach paint(print)} width={POSTER_WIDTH} height={POSTER_HEIGHT} aria-label={description}></canvas>
+              <canvas {@attach paint(print)} width={POSTER_WIDTH} height={POSTER_HEIGHT} aria-label={print.description}></canvas>
             </div>
           </div>
         {/each}
       </div>
     </div>
   </div>
+
+  {#if demo}
+    <button type="button" class="make-mine" data-interactive onclick={onConnectAppleMusic}>
+      {i18n.t('slide10.makeMine')}
+    </button>
+  {/if}
 
   <div class="actions" data-interactive>
     <button type="button" data-interactive disabled={!readyCanvas || exporting} onclick={() => exportPoster('download')}>
@@ -186,8 +203,19 @@
 
   <div class="navigation" data-interactive>
     <button type="button" data-interactive onclick={onRestart}>{i18n.t('slide10.rewatch')}</button>
+    {#if !demo}
+      <button type="button" class="remind" data-interactive onclick={remind}>
+        <svg width="15" height="15" viewBox="0 0 20 20" aria-hidden="true">
+          <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+            <rect x="2.5" y="4" width="15" height="13.5" rx="3" />
+            <path d="M6 2v4m8-4v4M3 8.5h14M10 11v4m-2-2h4" />
+          </g>
+        </svg>
+        {i18n.t('slide10.remind')}
+      </button>
+    {/if}
     {#if !report.tierB && onOpenTierB}
-      <button type="button" data-interactive onclick={onOpenTierB}>{i18n.t('slide10.richerReport')}</button>
+      <button type="button" data-interactive onclick={onOpenTierB}>{i18n.t(demo ? 'landing.importHistory' : 'slide10.richerReport')}</button>
     {:else}
       <button type="button" data-interactive onclick={onBackToLanding}>{i18n.t('common.home')}</button>
     {/if}
@@ -330,9 +358,21 @@
     transition-delay: 150ms;
   }
 
-  .actions button:first-child {
+  .make-mine, .poster:not(.demo) .actions button:first-child {
     color: var(--bg);
     background: var(--text-primary);
+  }
+
+  .make-mine {
+    width: min(100%, 342px);
+    border-radius: 24px;
+    font-weight: 500;
+    font-size: 16px;
+    margin-bottom: 10px;
+  }
+
+  .demo .actions button:first-child {
+    border: 1px solid var(--border);
   }
 
   .actions .share {
@@ -346,7 +386,6 @@
 
   p {
     margin: 6px 0 0;
-    min-height: 18px;
     font-size: 12px;
     line-height: 18px;
     color: var(--text-secondary);
@@ -354,9 +393,22 @@
   }
 
   .navigation button {
+    padding: 0 clamp(5px, 2vw, 10px);
     font-size: 13px;
+    text-wrap: balance;
     text-decoration: underline;
     text-underline-offset: 4px;
     text-decoration-color: var(--border);
+  }
+
+  .remind {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+  }
+
+  .remind svg {
+    flex-shrink: 0;
   }
 </style>

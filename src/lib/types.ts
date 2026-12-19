@@ -338,6 +338,8 @@ export interface IdentityAxis {
 }
 
 export interface TierBEnrichment {
+  firstPlayDate: string;
+  lastPlayDate: string;
   totalMinutes: number;
   totalPlays: number;
   skipRate: number;

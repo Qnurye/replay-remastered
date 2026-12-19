@@ -21,7 +21,7 @@ export function canNativeShareFiles(): boolean {
     && typeof File !== 'undefined';
 }
 
-function downloadBlob(blob: Blob, fileName: string): ShareResult {
+export function downloadBlob(blob: Blob, fileName: string): ShareResult {
   const link = document.createElement('a');
   const url = URL.createObjectURL(blob);
   try {

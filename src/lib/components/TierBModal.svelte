@@ -7,6 +7,7 @@
   interface Props {
     open: boolean;
     existing: TierBEnrichment | null;
+    year: number;
     isParsing: boolean;
     errorMessage: string | null;
     onClose: () => void;
@@ -14,7 +15,7 @@
     onClearTierB: () => void;
   }
 
-  let { open, existing, isParsing, errorMessage, onClose, onSelectFile, onClearTierB }: Props = $props();
+  let { open, existing, year, isParsing, errorMessage, onClose, onSelectFile, onClearTierB }: Props = $props();
 
   const ACCEPT = '.zip,.csv,application/zip,text/csv';
 
@@ -111,6 +112,7 @@
         {#if existing}
           <section class="existing" aria-label={existing.sourceFileName}>
             <p class="existing-file">{existing.sourceFileName}</p>
+            <p class="date-range">{existing.firstPlayDate} – {existing.lastPlayDate}</p>
             <dl class="stats">
               {#each stats as stat (stat.label)}
                 <div class="stat">
@@ -139,7 +141,7 @@
           <span class="drop-title">
             {isParsing ? i18n.t('tierB.parsing') : isDragging ? i18n.t('tierB.dropActive') : i18n.t('tierB.dropTitle')}
           </span>
-          <span class="drop-hint">{i18n.t('tierB.dropHint')}</span>
+          <span class="drop-hint">{i18n.t('tierB.dropHint', { year })}</span>
           <span class="drop-cta">{i18n.t('tierB.chooseFile')}</span>
         </label>
 
@@ -266,6 +268,12 @@
     color: var(--text-muted);
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+
+  .date-range {
+    margin: 5px 0 0;
+    font-family: var(--font-mono);
+    font-size: 12px;
   }
 
   .stats {

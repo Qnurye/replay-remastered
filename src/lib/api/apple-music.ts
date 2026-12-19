@@ -1,4 +1,7 @@
 import { normalizeHex } from '../color';
+import { count } from '../count';
+import { apiFailure, type ApiFailure } from '../metrics';
+import { REPORT_YEAR } from '../season';
 import type {
   AppleMusicArtwork,
   AppleMusicResource,
@@ -224,8 +227,9 @@ export function annualSnapshot({ year, songs, artists }: ReplayDataset): MultiYe
 
 export async function fetchMusicSummaries(
   session: MusicKitSession,
-  expectedYear = 2026,
+  expectedYear = REPORT_YEAR,
 ): Promise<ReplayDataset> {
+  const recorded = new Set<ApiFailure>();
   async function request<T>(path: string): Promise<T> {
     const response = await fetch(appleUrl(path), {
       headers: {
@@ -237,6 +241,11 @@ export async function fetchMusicSummaries(
       redirect: 'error',
     });
     if (response.status !== 200) {
+      const status = apiFailure(response.status);
+      if (status && !recorded.has(status)) {
+        recorded.add(status);
+        count({ event: 'api_error', status });
+      }
       const errorBody = (await response.json().catch(() => null)) as {
         errors?: Array<{ title?: string; detail?: string }>;
       } | null;
