@@ -192,6 +192,37 @@ describe('ribbon cover transitions', () => {
     expect(body.children).toHaveLength(0);
   });
 
+  it('tells only the entering hero when its cover is pending and when it has landed', () => {
+    const leaving = vi.fn();
+    const entering = vi.fn();
+    mount({ ...first, onLanding: leaving });
+    const outgoing = captureOutgoingHero();
+    const { node } = mount({ ...second, onLanding: entering });
+    runCoverTransition(outgoing);
+    expect(entering.mock.calls).toEqual([['pending']]);
+    vi.advanceTimersByTime(120);
+    const drawing = animations[1];
+    expect(entering.mock.calls).toEqual([['pending']]);
+    drawing.onfinish?.();
+    expect(node.style.visibility).toBe('');
+    expect(entering.mock.calls).toEqual([['pending'], ['landed']]);
+    expect(leaving).not.toHaveBeenCalled();
+
+    const glidingFrom = captureOutgoingHero();
+    const glidingTo = vi.fn();
+    mount({ ...second, onLanding: glidingTo });
+    runCoverTransition(glidingFrom);
+    expect(glidingTo.mock.calls).toEqual([['pending']]);
+    animations.at(-1)?.cancel();
+    expect(glidingTo.mock.calls).toEqual([['pending'], ['landed']]);
+
+    const cancelled = vi.fn();
+    mount({ ...first, onLanding: cancelled });
+    runCoverTransition(null);
+    runCoverTransition(null);
+    expect(cancelled.mock.calls).toEqual([['pending'], ['landed'], ['pending']]);
+  });
+
   it('never draws the still-mounted outgoing node on a hero-free slide', () => {
     mount(first);
     runCoverTransition(captureOutgoingHero());

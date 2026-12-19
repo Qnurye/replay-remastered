@@ -5,7 +5,9 @@ import { createPreviewPlayer } from '../audio/preview-player';
 import { sanitizeDisplayText } from '../copy/zh';
 import { loadDemoScenario } from '../demo/datasets';
 import { resolveEffectiveYear } from '../composition-era';
-import { buildPortrait } from '../portrait';
+import { buildPortrait, listeningArchetype } from '../portrait';
+import { setLocale, t } from '../i18n';
+import { MESSAGES } from '../i18n/messages';
 import type { DemoScenarioId, PreviewPlayerSnapshot, ReplayDataset, TierBEnrichment } from '../types';
 
 function dataset(id: DemoScenarioId = 'curator-2026') {
@@ -129,6 +131,51 @@ it('keeps the three personas distinct in every shared chapter', () => {
   expect(singles.portrait.cues['artists-albums']).toMatchObject({
     line: '年度前 50 首单曲里，只有 1 首来自你的年度前十专辑。', proof: '单曲 #46《Afterimage》',
   });
+});
+
+it.each([
+  ['curator-2026', 'album-balanced-open', {
+    zh: '你偏爱完整听完一张专辑，新歌旧作都不错过，在许多艺人之间来回游走。',
+    en: 'You play albums start to finish, move freely between new and old, and roam across a wide range of artists.',
+    ja: 'アルバムは通しで聴き、新旧を問わず楽しみ、幅広い顔ぶれを行き来します。',
+  }],
+  ['classical-archivist', 'album-archival-loyal', {
+    zh: '你偏爱完整听完一张专辑，钟情旧作，心里只装着那几位艺人。',
+    en: 'You play albums start to finish, favor older records, and keep coming back to the same few artists.',
+    ja: 'アルバムは通しで聴き、旧譜を愛し、いつもの顔ぶれに戻ります。',
+  }],
+  ['singles-chaser', 'single-fresh-open', {
+    zh: '你习惯一首一首地挑歌，总在追新歌，也不断遇见新的艺人。',
+    en: 'You pick songs one at a time, chase new releases, and keep finding new artists along the way.',
+    ja: '一曲ずつ選んで聴き、新曲をいち早く追いかけ、新しい出会いも絶えません。',
+  }],
+] as const)('folds the listening portrait of %s into one sentence', (id, archetype, sentences) => {
+  const report = reportFor(dataset(id));
+  expect(listeningArchetype(report)).toBe(archetype);
+  try {
+    for (const [locale, sentence] of Object.entries(sentences)) {
+      setLocale(locale as keyof typeof sentences);
+      expect(t(`slide09.portrait.${listeningArchetype(report)}`)).toBe(sentence);
+    }
+  } finally {
+    setLocale('zh');
+  }
+});
+
+it('derives a portrait sentence when the verdict withholds an archetype', () => {
+  const report = reportFor(dataset('edge-sparse'));
+  expect(report.portrait.verdict.archetypeKey).toBeNull();
+  expect(t(`slide09.portrait.${listeningArchetype(report)}`)).toMatch(/^你.+。$/);
+});
+
+it('writes every portrait combination as one distinct sentence in every locale', () => {
+  for (const [locale, bundle] of Object.entries(MESSAGES)) {
+    const lines = Object.entries(bundle).filter(([key]) => key.startsWith('slide09.portrait.')).map(([, line]) => line);
+    expect(lines, locale).toHaveLength(12);
+    expect(new Set(lines).size, locale).toBe(12);
+    for (const line of lines) expect(line, `${locale} ${line}`).toMatch(/^[^。.!?！？]+[。.]$/);
+    expect(Object.keys(bundle).some(key => /^slide09\.(slogan|doubleSideDesc|tapHint|format|stance|focus)/.test(key)), locale).toBe(false);
+  }
 });
 
 describe('recording and catalog portraits', () => {

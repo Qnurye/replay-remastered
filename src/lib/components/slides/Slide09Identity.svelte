@@ -1,12 +1,12 @@
 <script lang="ts">
-  import type { PortraitArchetypeKey, PortraitFocusPole, PortraitFormatPole, PortraitStance, RankedSong, ReplayReport, SlidePalette } from '../../types';
+  import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { ARCHETYPE_TITLES } from '../../copy/zh';
   import { buildSlidePalette, normalizeHex } from '../../color';
+  import { listeningArchetype } from '../../portrait';
   import { heroCover } from '../../motion/ribbon-drop';
-  import { observeReducedMotion } from '../../motion/transition';
+  import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
   import { liquidGlass } from '../../ui/liquid-glass';
   import { i18n } from '../../i18n/store.svelte';
-  import type { MessageKey } from '../../i18n';
   import { resolveSides } from './Slide05ReleaseEra.svelte';
   import { countLabel } from './Slide07Composers.svelte';
 
@@ -20,17 +20,10 @@
 
   const SPLIT_MS = 200;
   const SETTLE_MS = 260;
+  const REVEAL_MS = 1000;
+  const SPLIT_SHIFT = 50;
   const DRAG_SLOP = 8;
   const SWAP_DISTANCE = 44;
-
-  const VAGUE = /碰个面|最暗的那格|最亮的那格|接通了/;
-  const FORMAT_KEYS: Record<PortraitFormatPole, MessageKey> = { album: 'slide09.formatAlbum', single: 'slide09.formatSingle' };
-  const STANCE_KEYS: Record<PortraitStance, MessageKey> = {
-    archival: 'slide09.stanceArchival',
-    balanced: 'slide09.stanceBalanced',
-    fresh: 'slide09.stanceFresh',
-  };
-  const FOCUS_KEYS: Record<PortraitFocusPole, MessageKey> = { loyal: 'slide09.focusLoyal', open: 'slide09.focusOpen' };
   const VERBOSE_TAIL =
     /\s*[(\[（【][^()\[\]（）【】]*(?:recording|recorded|remaster|version|edition|live|mono|stereo|mix|take|录音|版|重制|现场)[^()\[\]（）【】]*[)\]）】]\s*$/i;
   const DASH_TAIL = /\s+[-–—]\s+(?:\d{4}\s+)?(?:remaster(?:ed)?|live|mono|stereo|single version|radio edit)\b.*$/i;
@@ -48,9 +41,13 @@
   let flipped = $state(false);
   let phase = $state<'split' | 'settle' | null>(null);
   let swapDir = $state<-1 | 1>(-1);
+  let vinylTurn = $state(0);
   let dragX = $state(0);
   let dragging = $state(false);
-  let reducedMotion = $state(false);
+  let reducedMotion = $state(prefersReducedMotion());
+  let airborne = $state(false);
+  let opened = $state(prefersReducedMotion());
+  let revealing = $state(false);
   let recordStage = $state<HTMLElement>();
   let press: { pointerId: number; startX: number; startY: number } | null = null;
   let timers: ReturnType<typeof setTimeout>[] = [];
@@ -61,59 +58,36 @@
     onTintOverride?.(null);
   });
 
+  $effect(() => {
+    let settle = 0;
+    const frame = requestAnimationFrame(() => {
+      settle = requestAnimationFrame(() => {
+        if (!airborne) openRecord();
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      cancelAnimationFrame(settle);
+    };
+  });
+
   const sides = $derived(resolveSides(report));
   const sideA = $derived(sides.a);
   const sideB = $derived(sides.b);
   const shown = $derived(flipped && sideB ? sideB : sideA);
-  const tracks = $derived(report.portrait.tracks.length ? report.portrait.tracks : report.topSongs);
   const verdict = $derived(report.portrait.verdict);
 
   $effect(() => {
     onTintOverride?.(buildSlidePalette(shown.artwork));
   });
 
-  const formatRatio = $derived(verdict.format.base ? verdict.format.ratio : report.artistsAndAlbums.overlapRatio);
-  const stance = $derived<PortraitStance>(report.portrait.split.stance ?? report.newVsOld.stance);
-  const focusRatio = $derived.by(() => {
-    if (verdict.focus.base) return verdict.focus.ratio;
-    const counts = new Map<string, number>();
-    for (const song of tracks) {
-      const key = song.artistName.trim().toLowerCase();
-      if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    const top = [...counts.values()].sort((a, b) => b - a).slice(0, 5);
-    return tracks.length ? top.reduce((sum, count) => sum + count, 0) / tracks.length : 0;
-  });
-  const focusPct = $derived(Math.round(focusRatio * 100));
-
-  const archetypeKey = $derived.by<PortraitArchetypeKey | null>(() => {
-    if (verdict.archetypeKey) return verdict.archetypeKey;
-    if (report.summaryCounts.songs < 10) return null;
-    const format: PortraitFormatPole = formatRatio >= 0.45 ? 'album' : 'single';
-    const focus: PortraitFocusPole = focusRatio >= 0.35 ? 'loyal' : 'open';
-    return `${format}-${stance}-${focus}`;
-  });
+  const archetype = $derived(listeningArchetype(report));
+  const portraitLine = $derived(i18n.t(`slide09.portrait.${archetype}`));
 
   const title = $derived.by(() => {
     if (verdict.title.trim()) return verdict.title;
-    if (archetypeKey && i18n.isZh) return ARCHETYPE_TITLES[archetypeKey];
+    if (i18n.isZh) return ARCHETYPE_TITLES[archetype];
     return i18n.quote(compactTitle(sideA.name));
-  });
-
-  const aside = $derived.by<string[]>(() => {
-    if (verdict.aside.trim() && !VAGUE.test(verdict.aside)) return [verdict.aside];
-    const format: PortraitFormatPole = formatRatio >= 0.45 ? 'album' : 'single';
-    return [i18n.t(FORMAT_KEYS[format]), i18n.t(STANCE_KEYS[stance]), `${i18n.t('slide09.focusLabel')} ${focusPct}%`];
-  });
-
-  const chips = $derived.by(() => {
-    if (!archetypeKey) return [];
-    const [format, era, focus] = archetypeKey.split('-') as [PortraitFormatPole, PortraitStance, PortraitFocusPole];
-    return [
-      { id: 'format', type: i18n.t('slide09.formatLabel'), value: i18n.t(FORMAT_KEYS[format]) },
-      { id: 'stance', type: i18n.t('slide09.stanceLabel'), value: i18n.t(STANCE_KEYS[era]) },
-      { id: 'focus', type: i18n.t('slide09.focusLabel'), value: i18n.t(FOCUS_KEYS[focus]) },
-    ];
   });
 
   const yearOf = (song: RankedSong) => report.portrait.age.effectiveYears[song.rank]?.year ?? song.releaseYear;
@@ -138,10 +112,28 @@
     timers.push(id);
   }
 
+  function openRecord() {
+    airborne = false;
+    if (opened) return;
+    opened = true;
+    if (reducedMotion) return;
+    revealing = true;
+    later(REVEAL_MS, () => {
+      revealing = false;
+    });
+  }
+
+  function trackLanding(state: 'pending' | 'landed') {
+    if (state === 'landed') openRecord();
+    else if (!opened) airborne = true;
+  }
+
   function flipRecord(direction: -1 | 1 = -1) {
-    if (!sideB || phase !== null) return;
+    if (!sideB || !opened || phase !== null) return;
     dragging = false;
     dragX = 0;
+    revealing = false;
+    vinylTurn += direction * 180;
     if (reducedMotion) {
       flipped = !flipped;
       return;
@@ -159,8 +151,9 @@
 
   function sleeveTransform(face: 'a' | 'b') {
     const isFront = (face === 'b') === flipped;
+    if (!isFront && !opened) return 'translate3d(0px, 0px, 0) scale(0.9) rotate(0deg)';
     if (phase === 'split') {
-      const shift = isFront ? swapDir * 44 : -swapDir * 44;
+      const shift = isFront ? swapDir * SPLIT_SHIFT : -swapDir * SPLIT_SHIFT;
       return isFront
         ? `translate3d(${shift}%, 4px, 0) scale(0.93) rotate(${swapDir * 4}deg)`
         : `translate3d(${shift}%, -4px, 0) scale(0.96) rotate(${-swapDir * 2.5}deg)`;
@@ -171,6 +164,10 @@
     return `translate3d(${dragX.toFixed(1)}px, 0px, 0) scale(1) rotate(${turn.toFixed(2)}deg)`;
   }
 
+  const vinylTransform = $derived(
+    opened ? `translate3d(0%, 0, 0) rotate(${vinylTurn}deg)` : 'translate3d(-28%, 0, 0) rotate(-32deg)',
+  );
+
   function recordDown(event: PointerEvent) {
     if (!sideB) return;
     event.stopPropagation();
@@ -180,7 +177,7 @@
   }
 
   function recordMove(event: PointerEvent) {
-    if (!press || press.pointerId !== event.pointerId || phase !== null) return;
+    if (!press || press.pointerId !== event.pointerId || !opened || phase !== null) return;
     const dx = event.clientX - press.startX;
     if (!dragging && Math.abs(dx) < DRAG_SLOP) return;
     dragging = true;
@@ -222,31 +219,11 @@
   <header class="persona">
     <p class="kicker">{i18n.t('slide09.kicker')}</p>
     <h1 class="title">{title}</h1>
-    <p class="slogan">{i18n.t('slide09.slogan')}</p>
-    {#if !chips.length}
-      <p class="aside">
-        {#each aside as part, index (index)}
-          <span>{part}</span>
-        {/each}
-      </p>
-    {/if}
-    {#if chips.length}
-      <ul class="chips" aria-label={i18n.t('chapter.identity')}>
-        {#each chips as chip (chip.id)}
-          <li class="chip">
-            <span class="chip-type">{chip.type}</span>
-            <span class="chip-value">{chip.value}</span>
-          </li>
-        {/each}
-      </ul>
-    {/if}
+    <p class="portrait">{portraitLine}</p>
   </header>
 
   <section class="record" aria-label={i18n.t('slide09.doubleSide')}>
-    <div class="record-head">
-      <p class="section-label">{i18n.t('slide09.doubleSide')}</p>
-      <p class="section-desc">{i18n.t('slide09.doubleSideDesc')}</p>
-    </div>
+    <p class="section-label">{i18n.t('slide09.doubleSide')}</p>
 
     <div class="sleeve-row">
       {#if sideB}
@@ -254,6 +231,9 @@
           bind:this={recordStage}
           type="button"
           class="deck"
+          class:is-airborne={airborne}
+          class:is-tucked={!opened}
+          class:is-revealing={revealing}
           class:is-dragging={dragging}
           class:is-split={phase === 'split'}
           class:is-settle={phase === 'settle'}
@@ -265,20 +245,24 @@
           onpointerup={recordUp}
           onpointercancel={recordCancel}
           onclick={recordKey}
-          use:heroCover={{
-            key: shown.artwork.url,
-            artworkUrl: shown.artwork.url,
-            rank: shown.rank,
-            total: ribbonTotal,
-            hex: shown.artwork.bgColor,
-          }}
         >
-          <span class="vinyl-disc" class:is-flipped={flipped} style={`--label: ${normalizeHex(shown.artwork.bgColor)}`} aria-hidden="true"></span>
+          <span class="vinyl-disc" style={`transform: ${vinylTransform}`} aria-hidden="true">
+            <span class="vinyl-label" style={`background-color: ${normalizeHex(shown.artwork.bgColor)}`}></span>
+          </span>
           <span
             class="sleeve-card"
             class:is-front={!flipped}
             class:is-back={flipped}
             style={`transform: ${sleeveTransform('a')}`}
+            use:heroCover={{
+              key: sideA.artwork.url,
+              artworkUrl: sideA.artwork.url,
+              rank: sideA.rank,
+              total: ribbonTotal,
+              hex: sideA.artwork.bgColor,
+              disabled: flipped,
+              onLanding: trackLanding,
+            }}
           >
             <img src={sideA.artwork.url} alt="" width="212" height="212" decoding="async" draggable="false" />
             <span class="mark tabular">{i18n.t('slide09.sideAMark', { rank: sideA.rank })}</span>
@@ -289,6 +273,15 @@
             class:is-front={flipped}
             class:is-back={!flipped}
             style={`transform: ${sleeveTransform('b')}`}
+            use:heroCover={{
+              key: sideB.artwork.url,
+              artworkUrl: sideB.artwork.url,
+              rank: sideB.rank,
+              total: ribbonTotal,
+              hex: sideB.artwork.bgColor,
+              disabled: !flipped,
+              onLanding: trackLanding,
+            }}
           >
             <img src={sideB.artwork.url} alt="" width="212" height="212" decoding="async" draggable="false" />
             <span class="mark tabular">{i18n.t('slide09.sideBMark', { rank: sideB.rank })}</span>
@@ -298,16 +291,24 @@
       {:else}
         <span
           class="deck is-solo"
-          use:heroCover={{
-            key: shown.artwork.url,
-            artworkUrl: shown.artwork.url,
-            rank: shown.rank,
-            total: ribbonTotal,
-            hex: shown.artwork.bgColor,
-          }}
+          class:is-airborne={airborne}
+          class:is-tucked={!opened}
+          class:is-revealing={revealing}
         >
-          <span class="vinyl-disc" style={`--label: ${normalizeHex(sideA.artwork.bgColor)}`} aria-hidden="true"></span>
-          <span class="sleeve-card is-front">
+          <span class="vinyl-disc" style={`transform: ${vinylTransform}`} aria-hidden="true">
+            <span class="vinyl-label" style={`background-color: ${normalizeHex(sideA.artwork.bgColor)}`}></span>
+          </span>
+          <span
+            class="sleeve-card is-front"
+            use:heroCover={{
+              key: sideA.artwork.url,
+              artworkUrl: sideA.artwork.url,
+              rank: sideA.rank,
+              total: ribbonTotal,
+              hex: sideA.artwork.bgColor,
+              onLanding: trackLanding,
+            }}
+          >
             <img src={sideA.artwork.url} alt={sideA.name} width="212" height="212" decoding="async" />
             <span class="mark tabular">{i18n.t('slide09.sideAMark', { rank: sideA.rank })}</span>
           </span>
@@ -370,54 +371,25 @@
     font-size: clamp(34px, 10vw, 46px);
     line-height: 1.08;
     letter-spacing: -0.01em;
-  }
-
-  .slogan {
-    margin: 2px 0 0;
-    font-family: var(--font-ui);
-    font-size: 14px;
-    line-height: 1.5;
-    color: var(--text-secondary);
     text-wrap: balance;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    line-break: strict;
   }
 
-  .aside {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px 12px;
-    margin: 0;
-    font-size: 14px;
-    line-height: 1.55;
-    color: var(--text-secondary);
-  }
-
-  .chips {
-    list-style: none;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin: 4px 0 0;
-    padding: 0;
-  }
-
-  .chip {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 6px;
-    padding: 6px 12px;
-    border: 0;
-    border-radius: 999px;
-    font-family: var(--font-ui);
-    font-size: 12px;
-    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
-  }
-
-  .chip-type {
-    color: var(--text-muted);
-  }
-
-  .chip-value {
+  .portrait {
+    margin: 6px 0 0;
+    max-width: 30em;
+    font-family: var(--font-display);
+    font-weight: 400;
+    font-size: clamp(20px, 5.6vw, 25px);
+    line-height: 1.42;
+    letter-spacing: -0.005em;
     color: var(--text-primary);
+    text-wrap: balance;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    line-break: strict;
   }
 
   .record {
@@ -428,20 +400,9 @@
     text-align: center;
   }
 
-  .record-head {
+  .section-label {
     align-self: stretch;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
     text-align: left;
-  }
-
-  .section-desc {
-    margin: 0;
-    font-family: var(--font-ui);
-    font-size: 13px;
-    line-height: 1.45;
-    color: var(--text-muted);
   }
 
   .sleeve-row {
@@ -451,7 +412,9 @@
   }
 
   .deck {
+    --record-spring: linear(0, 0.004 0.9%, 0.023 2.3%, 0.066 4%, 0.133 6%, 0.22 8.1%, 0.323 10.5%, 0.434 13%, 0.546 15.7%, 0.652 18.5%, 0.747 21.5%, 0.828 24.5%, 0.894 27.7%, 0.945 31%, 0.981 34.4%, 1.004 37.9%, 1.018 41.5%, 1.024 45.2%, 1.025 48.9%, 1.023 52.8%, 1.019 56.7%, 1.015 60.7%, 1.01 64.8%, 1.007 68.9%, 1.004 73.2%, 1.002 77.5%, 1.001 81.8%, 1 86.3%, 0.999 90.8%, 0.999 95.4%, 1);
     position: relative;
+    isolation: isolate;
     display: block;
     width: 212px;
     height: 212px;
@@ -482,21 +445,39 @@
     position: absolute;
     top: 4%;
     left: 26%;
-    z-index: 2;
+    z-index: 0;
     width: 92%;
     height: 92%;
     border-radius: 50%;
     pointer-events: none;
     background:
-      radial-gradient(circle, #111 0 4%, var(--label) 4.5% 22%, #0e0e0e 22.5% 24%, transparent 24.5%),
+      radial-gradient(circle, transparent 0 22%, #0e0e0e 22.5% 24%, transparent 24.5%),
       conic-gradient(from 190deg, rgba(255, 255, 255, 0.08), transparent 22%, rgba(255, 255, 255, 0.05) 48%, transparent 74%, rgba(255, 255, 255, 0.07) 92%, transparent),
       repeating-radial-gradient(circle, #171717 0 1.5px, #0b0b0b 1.5px 3px);
     box-shadow: 0 18px 34px -14px rgba(0, 0, 0, 0.72);
-    transition: transform 520ms var(--ease-editorial);
+    will-change: transform;
+    transition: transform 620ms var(--ease-editorial);
   }
 
-  .vinyl-disc.is-flipped {
-    transform: rotate(180deg);
+  .vinyl-label {
+    position: absolute;
+    inset: 34.45%;
+    border-radius: 50%;
+    background-image: radial-gradient(circle closest-side, #111 0 18%, transparent 19.5%);
+    transition: background-color 420ms var(--ease-color);
+  }
+
+  .deck.is-airborne .vinyl-disc,
+  .deck.is-airborne .sleeve-card.is-back {
+    visibility: hidden;
+  }
+
+  .deck.is-revealing .vinyl-disc {
+    transition: transform 900ms var(--record-spring);
+  }
+
+  .deck.is-revealing .sleeve-card.is-back {
+    transition: transform 900ms var(--record-spring) 90ms;
   }
 
   .sleeve-card {
@@ -564,6 +545,15 @@
     letter-spacing: 0.04em;
     line-height: 1.3;
     color: #fff;
+    transition: opacity 260ms ease;
+  }
+
+  .deck.is-tucked .mark {
+    opacity: 0;
+  }
+
+  .deck.is-revealing .mark {
+    transition: opacity 360ms ease 160ms;
   }
 
   .readout {
@@ -666,7 +656,9 @@
 
   @media (prefers-reduced-motion: reduce) {
     .sleeve-card,
-    .vinyl-disc {
+    .vinyl-disc,
+    .deck.is-revealing .vinyl-disc,
+    .deck.is-revealing .sleeve-card.is-back {
       transition: none;
     }
   }
