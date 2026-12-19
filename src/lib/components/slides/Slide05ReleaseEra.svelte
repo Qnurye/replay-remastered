@@ -52,6 +52,7 @@
 </script>
 
 <script lang="ts">
+  import { tick } from 'svelte';
   import type { PreviewPlayerSnapshot, ReleaseYearBucket, SlidePalette } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette, normalizeHex, relativeLuminance } from '../../color';
@@ -66,7 +67,8 @@
 
   type Face = 'a' | 'b';
   type Side = -1 | 1;
-  type Phase = 'split' | 'settle';
+  type Phase = 'split' | 'settle' | 'arrive';
+  type SplitPose = { lift: number; scale: number; turn: number };
 
   interface Props {
     report: ReplayReport;
@@ -88,11 +90,12 @@
   const START_AGE = 18;
   const ROLL_MS = 1100;
   const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
-  const SPLIT_MS = 210;
-  const TRANSITION_SAFETY = 6;
-  const SETTLE_MS = 270;
-  const REVEAL_MS = 700;
-  const SPLIT_SHIFT = 50;
+  const ARRIVE_MS = 480;
+  const SPLIT_SHIFT = 0.5;
+  const SPLIT_MARGIN = 16;
+  const FACE_PIVOT = 0.6;
+  const SPLIT_OUT: SplitPose = { lift: 4, scale: 0.92, turn: 3.5 };
+  const SPLIT_IN: SplitPose = { lift: -4, scale: 0.97, turn: -2 };
   const SWAP_DISTANCE = 52;
   const DRAG_SLOP = 6;
   const FLICK_DISTANCE = 18;
@@ -112,12 +115,14 @@
   let swapping = $state<null | 'to-a' | 'to-b'>(null);
   let phase = $state<Phase | null>(null);
   let swapDirection = $state<Side>(-1);
+  let split = $state({ shift: 0, fit: 1 });
   let dragX = $state(0);
   let dragging = $state(false);
   let peekYear = $state<number | null>(null);
   let railActive = $state(false);
   let rail = $state<HTMLElement>();
   let stage = $state<HTMLElement>();
+  let sleeve = $state<HTMLElement>();
   let trackListEl = $state<HTMLElement>();
   let canScrollUp = $state(false);
   let canScrollDown = $state(false);
@@ -269,9 +274,24 @@
 
   function splitPose(outgoing: boolean, direction: Side) {
     const side = outgoing ? direction : -direction;
-    return outgoing
-      ? `translate3d(${side * SPLIT_SHIFT}%, 4px, 0) scale(0.92) rotate(${side * 3.5}deg)`
-      : `translate3d(${side * SPLIT_SHIFT}%, -4px, 0) scale(0.97) rotate(${side * -2}deg)`;
+    const pose = outgoing ? SPLIT_OUT : SPLIT_IN;
+    return `translate3d(${(side * split.shift).toFixed(1)}px, ${pose.lift}px, 0) scale(${(pose.scale * split.fit).toFixed(3)}) rotate(${side * pose.turn}deg)`;
+  }
+
+  function poseReach(pose: SplitPose, width: number) {
+    const turn = (Math.abs(pose.turn) * Math.PI) / 180;
+    return pose.scale * width * (Math.cos(turn) / 2 + FACE_PIVOT * Math.sin(turn));
+  }
+
+  function measureSplit() {
+    if (!sleeve) return { shift: 0, fit: 1 };
+    const box = sleeve.getBoundingClientRect();
+    const center = box.left + box.width / 2;
+    const edge = Math.min(center, document.documentElement.clientWidth - center) - SPLIT_MARGIN;
+    const shift = box.width * SPLIT_SHIFT;
+    const reach = Math.max(poseReach(SPLIT_OUT, box.width), poseReach(SPLIT_IN, box.width));
+    const fit = clamp(edge / (shift + reach), 0, 1);
+    return { shift: shift * fit, fit };
   }
 
   function faceTransform(face: Face) {
@@ -301,7 +321,7 @@
       return;
     }
     revealing = true;
-    afterTransform('back', REVEAL_MS, () => {
+    afterTransform('back', () => {
       revealing = false;
       settled = true;
     });
@@ -312,23 +332,14 @@
     else if (!opened) airborne = true;
   }
 
-  function afterTransform(scope: 'face' | 'back', duration: number, run: () => void) {
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      stage?.removeEventListener('transitionend', onEnd);
-      stage?.removeEventListener('transitioncancel', onEnd);
-      run();
-    };
-    const onEnd = (event: TransitionEvent) => {
-      const target = event.target as Element | null;
-      if (event.propertyName !== 'transform' || !target?.classList.contains('face')) return;
-      if (scope === 'face' || target.classList.contains('is-back')) finish();
-    };
-    stage?.addEventListener('transitionend', onEnd);
-    stage?.addEventListener('transitioncancel', onEnd);
-    later(duration * TRANSITION_SAFETY, finish);
+  async function afterTransform(scope: 'face' | 'back', run: () => void) {
+    await tick();
+    const faces = Array.from(stage?.querySelectorAll<HTMLElement>(scope === 'back' ? '.face.is-back' : '.face') ?? []);
+    const moves = faces
+      .flatMap((face) => face.getAnimations())
+      .filter((move) => move instanceof CSSTransition && move.transitionProperty === 'transform');
+    await Promise.allSettled(moves.map((move) => move.finished));
+    run();
   }
 
   function shuffle(direction: Side = -1) {
@@ -344,15 +355,19 @@
       return;
     }
     swapDirection = direction;
+    split = measureSplit();
     swapping = target === 'a' ? 'to-a' : 'to-b';
     phase = 'split';
     dragX = 0;
-    afterTransform('face', SPLIT_MS, () => {
+    afterTransform('face', () => {
       frontFace = target;
       phase = 'settle';
-      later(SETTLE_MS, () => {
-        phase = null;
+      afterTransform('face', () => {
         swapping = null;
+        phase = 'arrive';
+        later(ARRIVE_MS, () => {
+          if (phase === 'arrive') phase = null;
+        });
       });
     });
   }
@@ -598,6 +613,7 @@
     class:is-dragging={dragging}
     class:is-split={phase === 'split'}
     class:is-settle={phase === 'settle'}
+    class:is-arriving={phase === 'arrive'}
     data-interactive
     role="group"
     aria-label={toggleAria}
@@ -606,7 +622,7 @@
     onpointerup={stageUp}
     onpointercancel={stageCancel}
   >
-    <div class="sleeve">
+    <div class="sleeve" bind:this={sleeve}>
       <div
         role="group"
         class="face"
@@ -1061,16 +1077,34 @@
   }
 
   .sleeve-stage.is-tucked .face.is-front .badge,
-  .sleeve-stage.is-tucked .face.is-front :global(.play-glyph),
   .sleeve-stage.is-waiting .face.is-back .badge {
     opacity: 0;
   }
 
-  .sleeve-stage.is-revealing .face.is-front .badge,
-  .sleeve-stage.is-revealing .face.is-front :global(.play-glyph) {
+  .sleeve-stage.is-tucked .face.is-front :global(.play-glyph),
+  .sleeve-stage.is-split .face :global(.play-glyph),
+  .sleeve-stage.is-settle .face :global(.play-glyph) {
+    opacity: 0;
+    transform: scale(0.8);
+    pointer-events: none;
+  }
+
+  .sleeve-stage.is-split .face :global(.play-glyph) {
     transition:
-      opacity 360ms ease 160ms,
-      transform 200ms var(--ease-tactile);
+      opacity 120ms ease,
+      transform 120ms ease;
+  }
+
+  .sleeve-stage.is-revealing .face.is-front .badge,
+  .sleeve-stage.is-revealing .face.is-front :global(.play-glyph),
+  .sleeve-stage.is-arriving .face.is-front :global(.play-glyph) {
+    transition:
+      opacity 360ms ease var(--arrive-delay, 0ms),
+      transform 480ms var(--record-spring) var(--arrive-delay, 0ms);
+  }
+
+  .sleeve-stage.is-revealing {
+    --arrive-delay: 160ms;
   }
 
   .hairline {
