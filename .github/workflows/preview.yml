@@ -107,16 +107,20 @@ jobs:
         env:
           PREVIEW_URL: ${{ steps.upload.outputs.preview_url }}
         run: |
-          for attempt in 1 2 3 4 5 6; do
+          for attempt in 1 2 3 4 5 6 7 8; do
             root_code=$(curl -sS -o /dev/null -w "%{http_code}" "${PREVIEW_URL}/" || echo 000)
-            [ "$root_code" = "200" ] && break
+            token_status=$(curl -sS -o /tmp/token.json -w "%{http_code}" -H "Origin: ${PREVIEW_URL}" "${PREVIEW_URL}/token" || echo 000)
+            if [ "$root_code" = "200" ] && [ "$token_status" = "200" ]; then
+              break
+            fi
             sleep 5
           done
           echo "root_status=$root_code"
+          echo "token_status=$token_status"
           test "$root_code" = "200"
-          token_json=$(curl -sS -H "Origin: ${PREVIEW_URL}" "${PREVIEW_URL}/token")
-          echo "$token_json" | node -e '
-            const data = JSON.parse(require("fs").readFileSync(0, "utf8"));
+          test "$token_status" = "200"
+          node -e '
+            const data = JSON.parse(require("fs").readFileSync("/tmp/token.json", "utf8"));
             if (!data.token || typeof data.token !== "string" || data.token.split(".").length !== 3) process.exit(1);
             if (typeof data.expiresIn !== "number" || data.expiresIn <= 0) process.exit(1);
             console.log(JSON.stringify({ tokenValidJwtShape: true, expiresIn: data.expiresIn }));
