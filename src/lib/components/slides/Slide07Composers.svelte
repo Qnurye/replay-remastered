@@ -13,6 +13,7 @@
   import type { PortraitComposerAlbum, RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { observeReducedMotion } from '../../motion/transition';
   import { acquireProMotionBoost } from '../../motion/promotion';
+  import { autoHeight, reveal, swapIn, swapOut } from '../../motion/auto-height';
   import { buildSlidePalette, normalizeHex } from '../../color';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
   import { trackAt } from './Slide05ReleaseEra.svelte';
@@ -48,6 +49,7 @@
   let userChose = $state(false);
   let focusName = $state<string | null>(null);
   let detailTab = $state<'tracks' | 'performers' | null>(null);
+  let drawer = $state<{ tab: 'tracks' | 'performers'; credit: Credit } | null>(null);
 
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
 
@@ -165,6 +167,7 @@
   function toggleDetail(tab: 'tracks' | 'performers', event: MouseEvent) {
     event.stopPropagation();
     detailTab = detailTab === tab ? null : tab;
+    if (detailTab && focus) drawer = { tab: detailTab, credit: focus };
   }
 
   const albumTitle = (name: string) => i18n.quote(name);
@@ -235,46 +238,52 @@
       </div>
     {/key}
 
-    {#if view === 'credit' && detailTab}
-      <section class="detail-drawer" aria-label={i18n.t(detailTab === 'tracks' ? 'slide07.tracksTitle' : 'slide07.performersTitle')}>
-        <p class="detail-title">
-          {i18n.t(detailTab === 'tracks' ? 'slide07.tracksTitle' : 'slide07.performersTitle')}
-        </p>
-        {#if detailTab === 'tracks'}
-          <ol class="detail-list">
-            {#each focus.songs as song (song.id)}
-              <li>
-                <a class="detail-row" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
-                  <img class="detail-art" src={song.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
-                  <span class="detail-copy">
-                    <span class="detail-name">{song.name}</span>
-                    <span class="detail-meta">{song.artistName}</span>
-                  </span>
-                  <span class="detail-badge tabular">#{pad(song.rank)}</span>
-                </a>
-              </li>
-            {/each}
-          </ol>
-        {:else}
-          <ul class="detail-list">
-            {#each focus.artists as artist (artist.name)}
-              {@const sample = artist.songs[0]}
-              <li class="detail-row is-static">
-                {#if sample}
-                  <img class="detail-art" src={sample.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
-                {/if}
-                <span class="detail-copy">
-                  <span class="detail-name">{artist.name}</span>
-                  {#if sample}
-                    <span class="detail-meta">{sample.name}</span>
-                  {/if}
-                </span>
-                <span class="detail-badge tabular">{countLabel('slide07.songs', { count: artist.songs.length })}</span>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </section>
+    {#if view === 'credit' && detailTab && drawer}
+      <div class="detail-shell" transition:reveal {@attach autoHeight()}>
+        <section class="detail-drawer" aria-label={i18n.t(drawer.tab === 'tracks' ? 'slide07.tracksTitle' : 'slide07.performersTitle')}>
+          {#key drawer.tab}
+            <div class="detail-pane" in:swapIn out:swapOut>
+              <p class="detail-title">
+                {i18n.t(drawer.tab === 'tracks' ? 'slide07.tracksTitle' : 'slide07.performersTitle')}
+              </p>
+              {#if drawer.tab === 'tracks'}
+                <ol class="detail-list">
+                  {#each drawer.credit.songs as song (song.id)}
+                    <li>
+                      <a class="detail-row" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
+                        <img class="detail-art" src={song.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
+                        <span class="detail-copy">
+                          <span class="detail-name">{song.name}</span>
+                          <span class="detail-meta">{song.artistName}</span>
+                        </span>
+                        <span class="detail-badge tabular">#{pad(song.rank)}</span>
+                      </a>
+                    </li>
+                  {/each}
+                </ol>
+              {:else}
+                <ul class="detail-list">
+                  {#each drawer.credit.artists as artist (artist.name)}
+                    {@const sample = artist.songs[0]}
+                    <li class="detail-row is-static">
+                      {#if sample}
+                        <img class="detail-art" src={sample.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
+                      {/if}
+                      <span class="detail-copy">
+                        <span class="detail-name">{artist.name}</span>
+                        {#if sample}
+                          <span class="detail-meta">{sample.name}</span>
+                        {/if}
+                      </span>
+                      <span class="detail-badge tabular">{countLabel('slide07.songs', { count: artist.songs.length })}</span>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            </div>
+          {/key}
+        </section>
+      </div>
     {/if}
 
     <div class="switch">
@@ -304,7 +313,7 @@
             <span class="who">
               <span class="who-name">{credit.name}</span>
               {#if credit.albums.length && !active}
-                <span class="who-albums">{albumLine(credit, 2)}</span>
+                <span class="who-albums" transition:reveal>{albumLine(credit, 2)}</span>
               {/if}
             </span>
             <span class="count tabular">{countLabel('slide07.songs', { count: credit.songs.length })}</span>
@@ -319,7 +328,9 @@
               {/each}
             </span>
             {#if active && credit.albums.length}
-              <span class="row-albums">{albumLine(credit, credit.albums.length)}</span>
+              <span class="row-albums" transition:reveal>
+                <span class="row-albums-text">{albumLine(credit, credit.albums.length)}</span>
+              </span>
             {/if}
           </button>
         </li>
@@ -560,13 +571,17 @@
       transform 400ms cubic-bezier(0.16, 1, 0.3, 1) 280ms;
   }
 
-  .detail-drawer {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 12px 14px;
+  .detail-shell {
+    position: relative;
     border-radius: 16px;
     background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  }
+
+  .detail-drawer {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    padding: 12px 14px;
     max-height: 240px;
     overflow-y: auto;
     scrollbar-width: none;
@@ -575,6 +590,12 @@
 
   .detail-drawer::-webkit-scrollbar {
     display: none;
+  }
+
+  .detail-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
   }
 
   .detail-title {
@@ -689,7 +710,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto 112px;
     align-items: center;
-    gap: 12px;
+    gap: 0 12px;
     width: 100%;
     min-height: 62px;
     padding: 10px 12px 10px 16px;
@@ -724,9 +745,9 @@
   }
 
   .who {
+    position: relative;
     display: flex;
     flex-direction: column;
-    gap: 3px;
     min-width: 0;
   }
 
@@ -742,6 +763,8 @@
   }
 
   .who-albums {
+    display: block;
+    margin-top: 3px;
     font-size: 11px;
     line-height: 1.4;
     color: var(--text-muted);
@@ -752,6 +775,12 @@
 
   .row-albums {
     grid-column: 1 / -1;
+    display: block;
+    margin-top: 12px;
+  }
+
+  .row-albums-text {
+    display: block;
     padding-top: 10px;
     border-top: 0.5px solid color-mix(in srgb, var(--text-primary) 14%, transparent);
     font-size: 12px;

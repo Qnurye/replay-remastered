@@ -5,6 +5,7 @@
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { heroCover } from '../../motion/ribbon-drop';
   import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
+  import { autoHeight, reveal, swapIn, swapOut } from '../../motion/auto-height';
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { trackAt } from './Slide05ReleaseEra.svelte';
   import { i18n } from '../../i18n/store.svelte';
@@ -137,6 +138,8 @@
     selection?.kind === 'artist' ? artists.find((a) => a.id === selection?.id) : undefined,
   );
   const isArtistFocus = $derived(Boolean(selectedArtist));
+  const leadArtistName = $derived(selectedArtist?.name ?? artists[0]?.name ?? '');
+  const leadAlbumName = $derived(isArtistFocus ? albums[0]?.name ?? '' : selectedAlbum?.name ?? albums[0]?.name ?? '');
 
   const spines = $derived.by<RankedSong[]>(() => {
     if (selectedArtist) {
@@ -626,7 +629,13 @@
 
 <article class="slide" data-locale={i18n.locale}>
   <section class="copy">
-    <p class="kicker">{kicker}</p>
+    <div class="kicker-slot" {@attach autoHeight()}>
+      <div class="swap-host">
+        {#key kicker}
+          <p class="kicker" in:swapIn out:swapOut>{kicker}</p>
+        {/key}
+      </div>
+    </div>
     <h1 class="stat tabular" aria-label={`${spines.length}${countUnit ? ` ${countUnit}` : ''}, ${kicker}`}>
       <span class="stat-big">{spines.length}</span>
       {#if countUnit}
@@ -634,7 +643,9 @@
       {/if}
     </h1>
     {#if outlier}
-      <p class="exception">{i18n.t('slide04.onlyOneException')}</p>
+      <div class="exception-slot" transition:reveal>
+        <p class="exception">{i18n.t('slide04.onlyOneException')}</p>
+      </div>
     {/if}
   </section>
 
@@ -754,37 +765,49 @@
         {/if}
       </div>
 
-      <figcaption class="caption-slot">
-        <div
-          class="caption-layer caption"
-          style={`opacity: ${captionStackOpacity.toFixed(3)}; transform: translate3d(0, ${(-morph * 5).toFixed(2)}px, 0); pointer-events: ${crateMode ? 'none' : 'auto'}`}
-          aria-hidden={crateMode}
-        >
-          <span class="caption-title">{heroTitle}</span>
-          <span class="caption-meta">
-            {#if heroMetaArtist}
-              <span class="caption-artist">{heroMetaArtist}</span>
-            {/if}
-            {#if heroRecordLabel}
-              <span class="label-pill">{heroRecordLabel}</span>
-            {/if}
-          </span>
-        </div>
-
-        {#if focusedTrack}
+      <figcaption class="caption-frame" {@attach autoHeight()}>
+        <div class="caption-slot">
           <div
-            bind:this={readoutNode}
-            class="caption-layer crate-readout"
-            style={`opacity: ${captionReadoutOpacity.toFixed(3)}; transform: translate3d(0, ${((1 - morph) * 5).toFixed(2)}px, 0); pointer-events: ${crateMode ? 'auto' : 'none'}`}
-            aria-hidden={!crateMode}
+            class="caption-layer caption"
+            class:is-resting={crateMode}
+            style={`opacity: ${captionStackOpacity.toFixed(3)}; transform: translate3d(0, ${(-morph * 5).toFixed(2)}px, 0); pointer-events: ${crateMode ? 'none' : 'auto'}`}
+            aria-hidden={crateMode}
           >
-            <p class="crate-track">
-              <span class="crate-rank tabular">#{pad(focusedTrack.rank)}</span>
-              <span class="crate-name">{focusedTrack.name}</span>
-            </p>
-            <p class="crate-sub">{focusedTrack.artistName}</p>
+            {#key `${heroTitle}\u0000${heroMetaArtist}\u0000${heroRecordLabel}`}
+              <div class="caption-body" in:swapIn out:swapOut>
+                <span class="caption-title">{heroTitle}</span>
+                <span class="caption-meta">
+                  {#if heroMetaArtist}
+                    <span class="caption-artist">{heroMetaArtist}</span>
+                  {/if}
+                  {#if heroRecordLabel}
+                    <span class="label-pill">{heroRecordLabel}</span>
+                  {/if}
+                </span>
+              </div>
+            {/key}
           </div>
-        {/if}
+
+          {#if focusedTrack}
+            <div
+              bind:this={readoutNode}
+              class="caption-layer crate-readout"
+              class:is-resting={!crateMode}
+              style={`opacity: ${captionReadoutOpacity.toFixed(3)}; transform: translate3d(0, ${((1 - morph) * 5).toFixed(2)}px, 0); pointer-events: ${crateMode ? 'auto' : 'none'}`}
+              aria-hidden={!crateMode}
+            >
+              {#key focusedTrack.id}
+                <div class="caption-body" in:swapIn={{ duration: 220, delay: 0 }} out:swapOut={{ duration: 140 }}>
+                  <p class="crate-track">
+                    <span class="crate-rank tabular">#{pad(focusedTrack.rank)}</span>
+                    <span class="crate-name">{focusedTrack.name}</span>
+                  </p>
+                  <p class="crate-sub">{focusedTrack.artistName}</p>
+                </div>
+              {/key}
+            </div>
+          {/if}
+        </div>
       </figcaption>
     </figure>
   {/if}
@@ -795,12 +818,18 @@
         <button type="button" class="leader-row" aria-expanded={expanded === 'artists'} onclick={() => toggle('artists')}>
           <span class="leader-body">
             <span class="leader-label">{i18n.t('slide04.topArtist')}</span>
-            <span class="leader-name">{selectedArtist?.name ?? artists[0].name}</span>
+            <span class="leader-name-slot" {@attach autoHeight()}>
+              <span class="swap-host">
+                {#key leadArtistName}
+                  <span class="leader-name" in:swapIn out:swapOut>{leadArtistName}</span>
+                {/key}
+              </span>
+            </span>
           </span>
           <span class="chevron" class:is-open={expanded === 'artists'} aria-hidden="true"></span>
         </button>
         {#if expanded === 'artists'}
-          <ol class="list">
+          <ol class="list" transition:reveal>
             {#each artists.slice(0, 5) as artist (artist.id)}
               {@const isSelected = isArtistFocus && selectedArtist?.id === artist.id}
               <li class:is-selected={isSelected}>
@@ -824,12 +853,18 @@
         <button type="button" class="leader-row" aria-expanded={expanded === 'albums'} onclick={() => toggle('albums')}>
           <span class="leader-body">
             <span class="leader-label">{i18n.t('slide04.topAlbum')}</span>
-            <span class="leader-name">{!isArtistFocus ? (selectedAlbum?.name ?? albums[0].name) : albums[0].name}</span>
+            <span class="leader-name-slot" {@attach autoHeight()}>
+              <span class="swap-host">
+                {#key leadAlbumName}
+                  <span class="leader-name" in:swapIn out:swapOut>{leadAlbumName}</span>
+                {/key}
+              </span>
+            </span>
           </span>
           <span class="chevron" class:is-open={expanded === 'albums'} aria-hidden="true"></span>
         </button>
         {#if expanded === 'albums'}
-          <ol class="list">
+          <ol class="list" transition:reveal>
             {#each albums.slice(0, 5) as album (album.id)}
               {@const isSelected = !isArtistFocus && selectedAlbum?.id === album.id}
               <li class:is-selected={isSelected}>
@@ -864,7 +899,20 @@
   .copy {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .kicker-slot,
+  .leader-name-slot {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .swap-host {
+    position: relative;
+    display: block;
     width: 100%;
     min-width: 0;
   }
@@ -884,7 +932,7 @@
     display: flex;
     align-items: baseline;
     gap: 8px;
-    margin: 0;
+    margin: 6px 0 0;
     font-weight: 400;
   }
 
@@ -902,9 +950,15 @@
     color: var(--text-secondary);
   }
 
+  .exception-slot {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding-top: 8px;
+  }
+
   .exception {
-    align-self: flex-start;
-    margin: 2px 0 0;
+    margin: 0;
     padding: 4px 11px;
     border: 0;
     border-radius: 999px;
@@ -1124,7 +1178,13 @@
     color: var(--text-muted);
   }
 
+  .caption-frame {
+    width: 100%;
+    min-width: 0;
+  }
+
   .caption-slot {
+    position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     align-items: start;
@@ -1135,13 +1195,13 @@
   }
 
   .caption-layer {
+    position: relative;
     grid-area: 1 / 1;
     align-self: start;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: flex-start;
-    gap: 6px;
     width: 100%;
     max-width: 100%;
     min-width: 0;
@@ -1149,6 +1209,22 @@
     box-sizing: border-box;
     text-align: center;
     will-change: opacity, transform;
+  }
+
+  .caption-layer.is-resting {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+  }
+
+  .caption-body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
   }
 
   .crate-track {
@@ -1314,6 +1390,7 @@
   }
 
   .leader-name {
+    display: block;
     width: 100%;
     min-width: 0;
     font-size: 15px;
