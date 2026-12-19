@@ -40,6 +40,36 @@ const FONT_STACK =
   "'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans', 'Noto Sans CJK SC', sans-serif";
 
 const cache = new Map<string, string>();
+const LINEAR_LUT = new Float64Array(256);
+for (let i = 0; i < 256; i++) {
+  const u = i / 255;
+  LINEAR_LUT[i] = u <= 0.03928 ? u / 12.92 : ((u + 0.055) / 1.055) ** 2.4;
+}
+
+const CONTOUR_STEPS = 40;
+const CONTOUR_ANGLES = new Float64Array(CONTOUR_STEPS + 1);
+const CONTOUR_COS = new Float64Array(CONTOUR_STEPS + 1);
+const CONTOUR_SIN = new Float64Array(CONTOUR_STEPS + 1);
+for (let step = 0; step <= CONTOUR_STEPS; step++) {
+  const angle = (step / CONTOUR_STEPS) * Math.PI * 2;
+  CONTOUR_ANGLES[step] = angle;
+  CONTOUR_COS[step] = Math.cos(angle);
+  CONTOUR_SIN[step] = Math.sin(angle) * 0.86;
+}
+
+const HEX_DIGITS = '0123456789abcdef';
+const SVG_URI_ESCAPE: Record<string, string> = {
+  '%': '%25',
+  '#': '%23',
+  '"': '%22',
+  '<': '%3C',
+  '>': '%3E',
+  '?': '%3F',
+};
+
+function encodeSvgUri(svg: string): string {
+  return svg.replace(/[%#"<>?]/g, (ch) => SVG_URI_ESCAPE[ch]);
+}
 
 export function createRng(seed: number): () => number {
   let state = seed >>> 0;
@@ -72,9 +102,10 @@ function hexToRgb(hex: string): [number, number, number] {
 }
 
 function rgbToHex([r, g, b]: [number, number, number]): string {
-  return `#${[r, g, b]
-    .map((channel) => Math.round(Math.min(255, Math.max(0, channel))).toString(16).padStart(2, '0'))
-    .join('')}`;
+  const cr = Math.round(Math.min(255, Math.max(0, r)));
+  const cg = Math.round(Math.min(255, Math.max(0, g)));
+  const cb = Math.round(Math.min(255, Math.max(0, b)));
+  return `#${HEX_DIGITS[cr >> 4]}${HEX_DIGITS[cr & 15]}${HEX_DIGITS[cg >> 4]}${HEX_DIGITS[cg & 15]}${HEX_DIGITS[cb >> 4]}${HEX_DIGITS[cb & 15]}`;
 }
 
 export function mixHex(from: string, to: string, amount: number): string {
@@ -87,21 +118,42 @@ export function mixHex(from: string, to: string, amount: number): string {
   ]);
 }
 
-export function relativeLuminance(hex: string): number {
-  const channels = hexToRgb(hex).map((channel) => {
-    const unit = channel / 255;
-    return unit <= 0.03928 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+function rgbLuminance(r: number, g: number, b: number): number {
+  return 0.2126 * LINEAR_LUT[r] + 0.7152 * LINEAR_LUT[g] + 0.0722 * LINEAR_LUT[b];
 }
 
-function contrast(a: string, b: string): number {
-  const [light, dark] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
-  return (light + 0.05) / (dark + 0.05);
+export function relativeLuminance(hex: string): number {
+  const [r, g, b] = hexToRgb(hex);
+  return rgbLuminance(r, g, b);
+}
+
+function contrastLum(a: number, b: number): number {
+  return a >= b ? (a + 0.05) / (b + 0.05) : (b + 0.05) / (a + 0.05);
+}
+
+function ensureContrast(color: string, bg: string, minimum: number): string {
+  const bgRgb = hexToRgb(bg);
+  const bgLum = rgbLuminance(bgRgb[0], bgRgb[1], bgRgb[2]);
+  const cRgb = hexToRgb(color);
+  if (contrastLum(rgbLuminance(cRgb[0], cRgb[1], cRgb[2]), bgLum) >= minimum) return color;
+  const tRgb: [number, number, number] = bgLum > 0.22 ? [18, 17, 16] : [251, 248, 242];
+  for (let step = 1; step <= 10; step += 1) {
+    const amount = step / 10;
+    const r = Math.round(cRgb[0] + (tRgb[0] - cRgb[0]) * amount);
+    const g = Math.round(cRgb[1] + (tRgb[1] - cRgb[1]) * amount);
+    const b = Math.round(cRgb[2] + (tRgb[2] - cRgb[2]) * amount);
+    if (contrastLum(rgbLuminance(r, g, b), bgLum) >= minimum) {
+      return rgbToHex([r, g, b]);
+    }
+  }
+  return rgbToHex(tRgb);
 }
 
 function hexToHsl(hex: string): [number, number, number] {
-  const [r, g, b] = hexToRgb(hex).map((channel) => channel / 255);
+  const [rb, gb, bb] = hexToRgb(hex);
+  const r = rb / 255;
+  const g = gb / 255;
+  const b = bb / 255;
   const max = Math.max(r, g, b);
   const min = Math.min(r, g, b);
   const lightness = (max + min) / 2;
@@ -117,29 +169,30 @@ function hslToHex(hue: number, saturation: number, lightness: number): string {
   const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation;
   const segment = (((hue % 360) + 360) % 360) / 60;
   const x = chroma * (1 - Math.abs((segment % 2) - 1));
-  const [r, g, b] =
-    segment < 1
-      ? [chroma, x, 0]
-      : segment < 2
-        ? [x, chroma, 0]
-        : segment < 3
-          ? [0, chroma, x]
-          : segment < 4
-            ? [0, x, chroma]
-            : segment < 5
-              ? [x, 0, chroma]
-              : [chroma, 0, x];
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (segment < 1) {
+    r = chroma;
+    g = x;
+  } else if (segment < 2) {
+    r = x;
+    g = chroma;
+  } else if (segment < 3) {
+    g = chroma;
+    b = x;
+  } else if (segment < 4) {
+    g = x;
+    b = chroma;
+  } else if (segment < 5) {
+    r = x;
+    b = chroma;
+  } else {
+    r = chroma;
+    b = x;
+  }
   const offset = lightness - chroma / 2;
   return rgbToHex([(r + offset) * 255, (g + offset) * 255, (b + offset) * 255]);
-}
-
-function ensureContrast(color: string, bg: string, minimum: number): string {
-  const target = relativeLuminance(bg) > 0.22 ? '#121110' : '#fbf8f2';
-  let adjusted = color;
-  for (let step = 1; step <= 10 && contrast(adjusted, bg) < minimum; step += 1) {
-    adjusted = mixHex(color, target, step / 10);
-  }
-  return adjusted;
 }
 
 export function derivePalette(bgHex: string, accentHex?: string): ArtworkPalette {
@@ -199,18 +252,25 @@ function escapeXml(value: string): string {
     .replace(/'/g, '&apos;');
 }
 
-function glyphWidth(char: string): number {
-  const code = char.codePointAt(0) ?? 0;
+function glyphWidthCode(code: number): number {
   if (code >= 0x2e80) return 1;
-  if (char === ' ') return 0.3;
-  if (/[A-Z0-9]/.test(char)) return 0.68;
-  if (/[mwMW]/.test(char)) return 0.86;
-  if (/[il.,:;'!|]/.test(char)) return 0.3;
+  if (code === 32) return 0.3;
+  if ((code >= 65 && code <= 90) || (code >= 48 && code <= 57)) return 0.68;
+  if (code === 109 || code === 119) return 0.86;
+  if (code === 105 || code === 108 || code === 46 || code === 44 || code === 58 || code === 59 || code === 39 || code === 33 || code === 124) {
+    return 0.3;
+  }
   return 0.56;
 }
 
-function measure(text: string, size: number, tracking: number): number {
-  return Array.from(text).reduce((width, char) => width + (glyphWidth(char) + tracking) * size, 0);
+function unitWidth(text: string, tracking: number): number {
+  let width = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.codePointAt(i) ?? 0;
+    if (code > 0xffff) i++;
+    width += glyphWidthCode(code) + tracking;
+  }
+  return width;
 }
 
 function fitText(
@@ -220,12 +280,23 @@ function fitText(
   minSize: number,
   tracking = 0,
 ): { text: string; size: number } {
-  let current = size;
-  while (current > minSize && measure(text, current, tracking) > maxWidth) current -= 1;
-  if (measure(text, current, tracking) <= maxWidth) return { text, size: current };
-  const chars = Array.from(text);
-  while (chars.length > 1 && measure(`${chars.join('')}…`, current, tracking) > maxWidth) chars.pop();
-  return { text: `${chars.join('').trimEnd()}…`, size: current };
+  const units = unitWidth(text, tracking);
+  if (units * size <= maxWidth) return { text, size };
+  const fitted = Math.max(minSize, Math.floor(maxWidth / units));
+  if (units * fitted <= maxWidth) return { text, size: fitted };
+  const limit = maxWidth / fitted - (0.56 + tracking);
+  let acc = 0;
+  let cut = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.codePointAt(i) ?? 0;
+    const step = code > 0xffff ? 2 : 1;
+    const w = glyphWidthCode(code) + tracking;
+    if (acc + w > limit && i > 0) break;
+    acc += w;
+    cut = i + step;
+    if (step === 2) i++;
+  }
+  return { text: `${text.slice(0, Math.max(1, cut)).trimEnd()}…`, size: fitted };
 }
 
 function textLine(
@@ -362,28 +433,34 @@ function contour(ctx: MotifContext): string {
   const { rand, ink } = ctx;
   const cx = between(rand, 220, 380);
   const cy = between(rand, 220, 330);
-  const waves = Array.from({ length: 3 }, () => ({
-    frequency: 2 + Math.floor(rand() * 4),
-    phase: rand() * Math.PI * 2,
-    amplitude: between(rand, 0.05, 0.14),
-  }));
-  const rings: string[] = [];
+  const f0 = 2 + Math.floor(rand() * 4);
+  const p0 = rand() * Math.PI * 2;
+  const a0 = between(rand, 0.05, 0.14);
+  const f1 = 2 + Math.floor(rand() * 4);
+  const p1 = rand() * Math.PI * 2;
+  const a1 = between(rand, 0.05, 0.14);
+  const f2 = 2 + Math.floor(rand() * 4);
+  const p2 = rand() * Math.PI * 2;
+  const a2 = between(rand, 0.05, 0.14);
   const count = 12 + Math.floor(rand() * 6);
+  const rings: string[] = new Array(count);
+  const ringStep = 250 / count;
   for (let ring = 0; ring < count; ring += 1) {
-    const base = 20 + ring * (250 / count);
-    const points: string[] = [];
-    for (let step = 0; step <= 72; step += 1) {
-      const angle = (step / 72) * Math.PI * 2;
-      const wobble = waves.reduce(
-        (total, wave) => total + wave.amplitude * Math.sin(angle * wave.frequency + wave.phase + ring * 0.18),
-        1,
-      );
-      const radius = base * wobble;
-      points.push(`${n(cx + Math.cos(angle) * radius)} ${n(cy + Math.sin(angle) * radius * 0.86)}`);
+    const base = 20 + ring * ringStep;
+    const shift = ring * 0.18;
+    const s0 = p0 + shift;
+    const s1 = p1 + shift;
+    const s2 = p2 + shift;
+    let d = '';
+    for (let step = 0; step <= CONTOUR_STEPS; step += 1) {
+      const angle = CONTOUR_ANGLES[step];
+      const radius = base * (1 + a0 * Math.sin(angle * f0 + s0) + a1 * Math.sin(angle * f1 + s1) + a2 * Math.sin(angle * f2 + s2));
+      const x = Math.round((cx + CONTOUR_COS[step] * radius) * 10) / 10;
+      const y = Math.round((cy + CONTOUR_SIN[step] * radius) * 10) / 10;
+      d += step === 0 ? `M${x} ${y}` : ` L${x} ${y}`;
     }
-    rings.push(
-      `<path d="M${points.join(' L')} Z" fill="none" stroke="${ring % 4 === 0 ? ink.secondary : ink.primary}" stroke-opacity="${ring % 4 === 0 ? 0.95 : 0.55}" stroke-width="${ring % 4 === 0 ? 2.2 : 1.1}"/>`,
-    );
+    const major = ring % 4 === 0;
+    rings[ring] = `<path d="${d} Z" fill="none" stroke="${major ? ink.secondary : ink.primary}" stroke-opacity="${major ? 0.95 : 0.55}" stroke-width="${major ? 2.2 : 1.1}"/>`;
   }
   return `${rings.join('')}<rect x="0" y="486" width="600" height="114" fill="${ink.bg}"/>${credit(ctx, 48, 530, 504)}`;
 }
@@ -450,12 +527,12 @@ function horizon(ctx: MotifContext): string {
     `<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${ink.tint}" stop-opacity="0.55"/><stop offset="1" stop-color="${ink.bg}" stop-opacity="0"/></linearGradient>`,
     `<linearGradient id="sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${ink.primary}"/><stop offset="1" stop-color="${ink.secondary}"/></linearGradient>`,
     `<clipPath id="above"><rect width="600" height="${n(line)}"/></clipPath>`,
-    `<filter id="grain"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="${Math.floor(rand() * 999)}"/><feColorMatrix values="0 0 0 0 ${ink.isDark ? 1 : 0} 0 0 0 0 ${ink.isDark ? 1 : 0} 0 0 0 0 ${ink.isDark ? 1 : 0} 0 0 0 0.09 0"/></filter></defs>`,
+    `<pattern id="grain" width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="0.7" fill="${ink.primary}" fill-opacity="0.06"/><circle cx="6" cy="6" r="0.7" fill="${ink.primary}" fill-opacity="0.04"/></pattern></defs>`,
     `<rect width="600" height="${n(line)}" fill="url(#sky)"/>`,
     `<circle cx="${n(sunX)}" cy="${n(line)}" r="${n(sunR)}" fill="url(#sun)" clip-path="url(#above)"/>`,
     `<line x1="40" y1="${n(line)}" x2="560" y2="${n(line)}" stroke="${ink.primary}" stroke-opacity="0.7"/>`,
     reflections.join(''),
-    `<rect width="600" height="600" filter="url(#grain)"/>`,
+    `<rect width="600" height="600" fill="url(#grain)"/>`,
     credit(ctx, 48, 74, 504),
   ].join('');
 }
@@ -588,10 +665,10 @@ export function renderArtworkSvg(seed: number, title: string, artist: string, pa
 }
 
 export function generateArtwork(seed: number, title: string, artist: string, palette: ArtworkPalette): string {
-  const key = [seed, title, artist, palette.bgColor, palette.textColor1, palette.textColor2, palette.textColor3, palette.textColor4].join('|');
+  const key = `${seed}|${title}|${artist}|${palette.bgColor}|${palette.textColor1}|${palette.textColor2}|${palette.textColor3}|${palette.textColor4}`;
   const cached = cache.get(key);
   if (cached) return cached;
-  const uri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(renderArtworkSvg(seed, title, artist, palette))}`;
+  const uri = `data:image/svg+xml;charset=utf-8,${encodeSvgUri(renderArtworkSvg(seed, title, artist, palette))}`;
   cache.set(key, uri);
   return uri;
 }

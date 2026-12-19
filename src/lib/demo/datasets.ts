@@ -1100,11 +1100,13 @@ function demoPulse(dataset: ReplayDataset, spec: PulseSpec): ExtendedAppleData {
 
 function buildScenario(spec: PersonaSpec): ScenarioDataset {
   const entries = new Map<AlbumSpec, AlbumEntry>();
+  const entriesById = new Map<string, AlbumEntry>();
   const entryFor = (albumSpec: AlbumSpec) => {
     const existing = entries.get(albumSpec);
     if (existing) return existing;
     const created = albumEntry(albumSpec);
     entries.set(albumSpec, created);
+    entriesById.set(created.id, created);
     return created;
   };
 
@@ -1152,7 +1154,7 @@ function buildScenario(spec: PersonaSpec): ScenarioDataset {
 
   const artistScores = new Map<string, { score: number; genres: Set<string>; best: AlbumEntry }>();
   for (const song of songs) {
-    const entry = [...entries.values()].find((candidate) => candidate.id === song.albumId);
+    const entry = song.albumId ? entriesById.get(song.albumId) : undefined;
     if (!entry) continue;
     const current = artistScores.get(song.artistName) ?? { score: 0, genres: new Set<string>(), best: entry };
     current.score += spec.songLimit + 1 - song.rank;
@@ -1188,7 +1190,15 @@ function buildScenario(spec: PersonaSpec): ScenarioDataset {
   };
 
   if (spec.pulse) dataset.extended = demoPulse(dataset, spec.pulse);
-  return { kind: 'dataset', dataset, rawResponse: buildRawResponse(dataset, entries) };
+  let cachedRaw: MusicSummaryResponse | undefined;
+  return {
+    kind: 'dataset',
+    dataset,
+    get rawResponse() {
+      cachedRaw ??= buildRawResponse(dataset, entries);
+      return cachedRaw;
+    },
+  };
 }
 
 function summaryItem(kind: 'song' | 'album' | 'artist', rank: number, id: string): MusicSummaryPeriodItem {
