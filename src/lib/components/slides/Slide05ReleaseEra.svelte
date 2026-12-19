@@ -55,7 +55,7 @@
   import type { PreviewPlayerSnapshot, ReleaseYearBucket, SlidePalette } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette, normalizeHex, relativeLuminance } from '../../color';
-  import { observeReducedMotion } from '../../motion/transition';
+  import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
   import { heroCover } from '../../motion/ribbon-drop';
   import { acquireProMotionBoost } from '../../motion/promotion';
   import { liquidGlass } from '../../ui/liquid-glass';
@@ -89,7 +89,9 @@
   const ROLL_MS = 1100;
   const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
   const SPLIT_MS = 210;
+  const TRANSITION_SAFETY = 6;
   const SETTLE_MS = 270;
+  const REVEAL_MS = 700;
   const SPLIT_SHIFT = 50;
   const SWAP_DISTANCE = 52;
   const DRAG_SLOP = 6;
@@ -100,7 +102,11 @@
   const REST_FRONT = 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)';
   const REST_BACK = 'translate3d(-32px, 6px, 0) scale(0.9) rotate(-2.5deg)';
 
-  let reducedMotion = $state(false);
+  let reducedMotion = $state(prefersReducedMotion());
+  let airborne = $state(false);
+  let opened = $state(prefersReducedMotion());
+  let revealing = $state(false);
+  let settled = $state(prefersReducedMotion());
   let shownAge = $state(START_AGE);
   let frontFace = $state<Face>('a');
   let swapping = $state<null | 'to-a' | 'to-b'>(null);
@@ -135,6 +141,20 @@
   });
   $effect(() => (swapping ? acquireProMotionBoost() : undefined));
   $effect(() => (dragging ? acquireProMotionBoost() : undefined));
+  $effect(() => (revealing ? acquireProMotionBoost() : undefined));
+
+  $effect(() => {
+    let settle = 0;
+    const frame = requestAnimationFrame(() => {
+      settle = requestAnimationFrame(() => {
+        if (!airborne) openSleeve();
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      cancelAnimationFrame(settle);
+    };
+  });
 
   const sides = $derived(resolveSides(report));
   const sideA = $derived(sides.a);
@@ -142,6 +162,8 @@
   const age = $derived(sides.listeningAge);
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
   const activeFace = $derived<Face>(frontFace === 'b' && sideB ? 'b' : 'a');
+  const tucked = $derived(Boolean(sideB) && !opened);
+  const waiting = $derived(Boolean(sideB) && !settled);
   const front = $derived(activeFace === 'b' && sideB ? sideB : sideA);
   const tagA = $derived(sideA.rank === 1 ? i18n.t('slide05.topOne') : i18n.t('slide06.trackRank', { rank: sideA.rank }));
   const tagB = $derived(sideB ? i18n.t('slide05.sideB', { rank: sideB.rank }) : '');
@@ -254,6 +276,7 @@
 
   function faceTransform(face: Face) {
     const isFront = face === activeFace;
+    if (!isFront && tucked) return REST_FRONT;
     if (phase === 'split') return splitPose(isFront, swapDirection);
     if (!isFront) return REST_BACK;
     if (!dragX) return REST_FRONT;
@@ -269,11 +292,52 @@
     timers.push(timer);
   }
 
+  function openSleeve() {
+    airborne = false;
+    if (opened) return;
+    opened = true;
+    if (reducedMotion || !sideB) {
+      settled = true;
+      return;
+    }
+    revealing = true;
+    afterTransform('back', REVEAL_MS, () => {
+      revealing = false;
+      settled = true;
+    });
+  }
+
+  function trackLanding(state: 'pending' | 'landed') {
+    if (state === 'landed') openSleeve();
+    else if (!opened) airborne = true;
+  }
+
+  function afterTransform(scope: 'face' | 'back', duration: number, run: () => void) {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      stage?.removeEventListener('transitionend', onEnd);
+      stage?.removeEventListener('transitioncancel', onEnd);
+      run();
+    };
+    const onEnd = (event: TransitionEvent) => {
+      const target = event.target as Element | null;
+      if (event.propertyName !== 'transform' || !target?.classList.contains('face')) return;
+      if (scope === 'face' || target.classList.contains('is-back')) finish();
+    };
+    stage?.addEventListener('transitionend', onEnd);
+    stage?.addEventListener('transitioncancel', onEnd);
+    later(duration * TRANSITION_SAFETY, finish);
+  }
+
   function shuffle(direction: Side = -1) {
-    if (!sideB || swapping) return;
+    if (!sideB || !opened || swapping) return;
     const target = other(activeFace);
     dragging = false;
     peekYear = null;
+    revealing = false;
+    settled = true;
     if (reducedMotion) {
       dragX = 0;
       frontFace = target;
@@ -283,7 +347,7 @@
     swapping = target === 'a' ? 'to-a' : 'to-b';
     phase = 'split';
     dragX = 0;
-    later(SPLIT_MS, () => {
+    afterTransform('face', SPLIT_MS, () => {
       frontFace = target;
       phase = 'settle';
       later(SETTLE_MS, () => {
@@ -318,7 +382,7 @@
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     if ((event.target as Element | null)?.closest('button.play-glyph')) return;
-    if (!stage || swapping) return;
+    if (!stage || swapping || !opened) return;
     const hit = (event.target as Element | null)?.closest<HTMLElement>('[data-face]');
     const face = hit?.dataset.face === 'b' ? 'b' : hit?.dataset.face === 'a' ? 'a' : null;
     if (!face || (face === 'b' && !sideB)) return;
@@ -338,7 +402,7 @@
   }
 
   function stageMove(event: PointerEvent) {
-    if (!press || press.pointerId !== event.pointerId || swapping) return;
+    if (!press || press.pointerId !== event.pointerId || swapping || !opened) return;
     const dx = event.clientX - press.startX;
     press.samples.push({ t: event.timeStamp, x: event.clientX });
     if (press.samples.length > 12) press.samples.shift();
@@ -514,7 +578,7 @@
   </button>
 
   {#if sideB}
-    <div class="controls" role="group" aria-label={toggleAria} data-interactive onpointerdown={stop}>
+    <div class="controls" class:is-waiting={waiting} role="group" aria-label={toggleAria} data-interactive onpointerdown={stop}>
       <LiquidLensSegmented
         options={faceOptions}
         value={activeFace}
@@ -527,6 +591,10 @@
   <div
     bind:this={stage}
     class="sleeve-stage"
+    class:is-airborne={tucked && airborne}
+    class:is-tucked={tucked}
+    class:is-revealing={revealing}
+    class:is-waiting={waiting}
     class:is-dragging={dragging}
     class:is-split={phase === 'split'}
     class:is-settle={phase === 'settle'}
@@ -538,16 +606,7 @@
     onpointerup={stageUp}
     onpointercancel={stageCancel}
   >
-    <div
-      class="sleeve"
-      use:heroCover={{
-        key: front.artwork.url,
-        artworkUrl: front.artwork.url,
-        rank: front.rank,
-        total: ribbonTotal,
-        hex: front.artwork.bgColor,
-      }}
-    >
+    <div class="sleeve">
       <div
         role="group"
         class="face"
@@ -559,6 +618,15 @@
         aria-label={`${tagA} ${quote(sideA)}, ${sideA.artistName}`}
         aria-current={activeFace === 'a'}
         style={`transform: ${faceTransform('a')}`}
+        use:heroCover={{
+          key: sideA.artwork.url,
+          artworkUrl: sideA.artwork.url,
+          rank: sideA.rank,
+          total: ribbonTotal,
+          hex: sideA.artwork.bgColor,
+          disabled: activeFace !== 'a',
+          onLanding: trackLanding,
+        }}
       >
         <span class="body">
           <img src={sideA.artwork.url} alt="" width="248" height="248" decoding="async" draggable="false" />
@@ -590,6 +658,15 @@
           aria-label={`${tagB} ${quote(sideB)}, ${sideB.artistName}`}
           aria-current={activeFace === 'b'}
           style={`transform: ${faceTransform('b')}`}
+          use:heroCover={{
+            key: sideB.artwork.url,
+            artworkUrl: sideB.artwork.url,
+            rank: sideB.rank,
+            total: ribbonTotal,
+            hex: sideB.artwork.bgColor,
+            disabled: activeFace !== 'b',
+            onLanding: trackLanding,
+          }}
         >
           <span class="body">
             <img src={sideB.artwork.url} alt="" width="248" height="248" decoding="async" draggable="false" />
@@ -815,9 +892,16 @@
     align-items: center;
     justify-content: center;
     font-family: var(--font-ui);
+    transition: opacity 320ms ease;
+  }
+
+  .controls.is-waiting {
+    opacity: 0;
+    pointer-events: none;
   }
 
   .sleeve-stage {
+    --record-spring: linear(0, 0.005 1.3%, 0.028 3.2%, 0.074 5.5%, 0.142 8%, 0.226 10.7%, 0.323 13.5%, 0.425 16.5%, 0.528 19.6%, 0.625 22.9%, 0.714 26.2%, 0.792 29.7%, 0.858 33.2%, 0.911 36.9%, 0.952 40.6%, 0.982 44.4%, 1.003 48.3%, 1.016 52.3%, 1.023 56.3%, 1.025 60.4%, 1.025 64.6%, 1.022 68.8%, 1.019 73.1%, 1.015 77.4%, 1.011 81.8%, 1.008 86.3%, 1.005 90.8%, 1.003 95.4%, 1);
     display: flex;
     justify-content: center;
     width: 100%;
@@ -894,6 +978,17 @@
     transition: transform 270ms cubic-bezier(0.45, 0, 0.15, 1);
   }
 
+  .sleeve-stage.is-airborne .face.is-back {
+    visibility: hidden;
+  }
+
+  .sleeve-stage.is-revealing .face.is-back {
+    transition:
+      transform 700ms var(--record-spring),
+      opacity 200ms ease,
+      visibility 0s linear 0s;
+  }
+
   .body {
     position: absolute;
     inset: 0;
@@ -956,6 +1051,26 @@
     line-height: 1.3;
     letter-spacing: 0.04em;
     color: #fff;
+    transition: opacity 300ms ease;
+  }
+
+  .face :global(.play-glyph) {
+    transition:
+      opacity 300ms ease,
+      transform 200ms var(--ease-tactile);
+  }
+
+  .sleeve-stage.is-tucked .face.is-front .badge,
+  .sleeve-stage.is-tucked .face.is-front :global(.play-glyph),
+  .sleeve-stage.is-waiting .face.is-back .badge {
+    opacity: 0;
+  }
+
+  .sleeve-stage.is-revealing .face.is-front .badge,
+  .sleeve-stage.is-revealing .face.is-front :global(.play-glyph) {
+    transition:
+      opacity 360ms ease 160ms,
+      transform 200ms var(--ease-tactile);
   }
 
   .hairline {
@@ -1295,7 +1410,8 @@
     .digit-window,
     .digit-reel,
     .sleeve-stage.is-split .face,
-    .sleeve-stage.is-settle .face {
+    .sleeve-stage.is-settle .face,
+    .sleeve-stage.is-revealing .face.is-back {
       transition: none;
     }
   }
