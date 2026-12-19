@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import { fade } from 'svelte/transition';
   import type { PreviewPlayerSnapshot, RankedSong } from '../types';
-  import { PREVIEW_SECONDS, type PreviewPlayerController } from '../audio/preview-player';
+  import { PREVIEW_SECONDS, isPlaybackEngaged, type PreviewPlayerController } from '../audio/preview-player';
   import { createSpringRig, type SpringTuning } from '../motion/spring-rig';
   import { liquidGlass } from './liquid-glass';
   import { PLAY_PAUSE_VIEWBOX, SKIP_VIEWBOX, playPausePath, skipPath } from './transport-glyphs';
@@ -52,7 +52,6 @@
   const DRAG_SLOP = 3;
   const KEY_STEP_SECONDS = 5;
   const HOVER_HALO = 0.55;
-  const INTENT_TIMEOUT_MS = 2400;
   const LINES: readonly Line[] = ['title', 'subtitle'];
   const MARQUEE_HOLD_MS = 2500;
   const MARQUEE_PX_PER_SECOND = 30;
@@ -67,8 +66,6 @@
   let scrubbing = $state(false);
   let scrubRatio = $state(0);
   let pendingScrub = $state<{ songId: string; ratio: number } | null>(null);
-  let intent = $state.raw<{ from: string | null } | null>(null);
-  let intentTimer: ReturnType<typeof setTimeout> | undefined;
   let fits = $state<Record<Line, LineFit>>({
     title: { overflow: false, distance: 0 },
     subtitle: { overflow: false, distance: 0 },
@@ -77,7 +74,7 @@
 
   const isTrackActive = $derived(snapshot.activeSongId === song.id);
   const isPlaying = $derived(isTrackActive && snapshot.isPlaying);
-  const showsPause = $derived(isPlaying || (intent !== null && snapshot.activeSongId !== null));
+  const showsPause = $derived(isPlaybackEngaged(snapshot));
 
   let motion = $state<Record<MotionKey, number>>({
     grow: 0,
@@ -165,16 +162,7 @@
     untrack(() => settle('pause', target, MORPH));
   });
 
-  $effect(() => {
-    const held = intent;
-    if (!held) return;
-    if (snapshot.activeSongId === null || (isPlaying && song.id !== held.from)) release(held);
-  });
-
-  $effect(() => () => {
-    rig.destroy();
-    clearTimeout(intentTimer);
-  });
+  $effect(() => () => rig.destroy());
 
   $effect(() => {
     const owner = song.id;
@@ -232,20 +220,6 @@
     };
   }
 
-  function expect(from: string | null) {
-    const held = { from };
-    intent = held;
-    clearTimeout(intentTimer);
-    intentTimer = setTimeout(() => release(held), INTENT_TIMEOUT_MS);
-    return held;
-  }
-
-  function release(held: { from: string | null }) {
-    if (intent !== held) return;
-    intent = null;
-    clearTimeout(intentTimer);
-  }
-
   function settle(key: MotionKey, target: number, tuning: SpringTuning) {
     if (reducedMotion) rig.set(key, target);
     else rig.to(key, target, tuning);
@@ -295,19 +269,11 @@
     if (event.detail === 0 && !reducedMotion) rig.kick(`press-${kind}`, 9, PRESS_OUT);
     if (kind === 'play') {
       if (!canPreview || !player) return;
-      if (showsPause) {
-        intent = null;
-        if (isPlaying) void player.toggle(song);
-        else player.stop();
-        return;
-      }
-      const pending = player.toggle(song);
-      const held = expect(null);
-      void pending.finally(() => release(held));
+      if (showsPause && !isPlaying) player.stop();
+      else void player.toggle(song);
       return;
     }
     if (!reducedMotion) rig.to(kind, Math.round(rig.target(kind)) + 1, SKIP);
-    if (snapshot.isPlaying) expect(song.id);
     onStep(kind === 'back' ? -1 : 1);
   }
 

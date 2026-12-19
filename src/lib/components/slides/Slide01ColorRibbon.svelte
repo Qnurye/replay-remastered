@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import type { PreviewPlayerSnapshot, RankedSong, ReplayReport, SlidePalette } from '../../types';
-  import { PREVIEW_SECONDS, type PreviewPlayerController } from '../../audio/preview-player';
+  import { PREVIEW_SECONDS, isPlaybackEngaged, type PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette, hexToRgb, normalizeHex, rgbToHsl } from '../../color';
   import { observeReducedMotion } from '../../motion/transition';
   import { heroCover } from '../../motion/ribbon-drop';
@@ -85,6 +85,7 @@
   let drag: Drag | null = null;
   let railPointer: number | null = null;
   let goal = 0;
+  let glideFrom: number | null = null;
   let frame = 0;
   let velocity = 0;
   let targetPos = 0;
@@ -278,10 +279,19 @@
   }
 
   function browse(index: number) {
+    glide(index);
+    carryPlayback();
+  }
+
+  function glide(index: number) {
     interacted = true;
     goal = clamp(Math.round(index));
-    if (controller) controller.scrollToIndex(goal, !reducedMotion);
-    else settleAt(goal);
+    if (!controller) {
+      settleAt(goal);
+      return;
+    }
+    glideFrom = controller.getSample().index;
+    controller.scrollToIndex(goal, !reducedMotion);
   }
 
   function settleAt(index: number) {
@@ -289,6 +299,14 @@
     goal = restIndex;
     dragging = false;
     aim(restIndex);
+    carryPlayback();
+  }
+
+  function carryPlayback() {
+    const song = stripes[goal]?.song;
+    if (!player || !song || !isPlaybackEngaged(snapshot) || snapshot.activeSongId === song.id) return;
+    if (canPreviewSong(song)) void player.toggle(song);
+    else player.stop();
   }
 
   function ownsLocalGesture() {
@@ -296,6 +314,7 @@
   }
 
   function followSample(sample: ScrollControllerSample) {
+    if (sample.index !== glideFrom) glideFrom = null;
     if (ownsLocalGesture()) return;
     const live = sample.pressed || sample.coasting;
     if (live) {
@@ -309,6 +328,8 @@
 
   function settleSample(sample: ScrollControllerSample) {
     if (ownsLocalGesture()) return;
+    if (glideFrom !== null && Math.round(sample.index) !== goal) return;
+    glideFrom = null;
     settleAt(sample.index);
   }
 
@@ -449,7 +470,8 @@
     if (index === null) return;
     event.preventDefault();
     event.stopPropagation();
-    browse(index);
+    if (event.repeat) glide(index);
+    else browse(index);
   }
 
   function placement(index: number) {
@@ -529,17 +551,7 @@
   }
 
   function stepTrack(delta: -1 | 1) {
-    const target = clamp(center + delta);
-    if (target === center) return;
-    const shouldPlay = snapshot.isPlaying;
-    browse(target);
-    if (!shouldPlay) return;
-    const nextSong = stripes[target]?.song;
-    if (nextSong && canPreviewSong(nextSong)) {
-      void player?.toggle(nextSong);
-    } else {
-      player?.stop();
-    }
+    browse(center + delta);
   }
 
   const pad = (rank: number) => String(rank).padStart(2, '0');

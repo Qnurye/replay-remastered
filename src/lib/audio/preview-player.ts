@@ -12,6 +12,10 @@ export interface PreviewPlayerController {
 
 export const PREVIEW_SECONDS = 30;
 
+export function isPlaybackEngaged(snapshot: PreviewPlayerSnapshot): boolean {
+  return snapshot.isPlaying || (snapshot.mode === 'idle' && snapshot.activeSongId !== null);
+}
+
 type AudioContextConstructor = new () => AudioContext;
 
 interface SynthSession {
