@@ -1,53 +1,48 @@
 <script lang="ts">
   import type { ReportState } from '../types';
+  import type { MessageKey } from '../i18n';
+  import { i18n } from '../i18n/store.svelte';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
   import { liquidGlass } from '../ui/liquid-glass';
 
   type EdgeState = Extract<ReportState, { kind: 'empty' | 'error' }>;
   type ErrorCode = Extract<EdgeState, { kind: 'error' }>['code'];
+  type EdgeCopy = { title: MessageKey; line?: MessageKey; retry: boolean; history: boolean; accent: string };
 
   interface Props {
     state: EdgeState;
     onBackToLanding: () => void;
     onTryDemo: () => void;
     onRetry?: () => void;
+    onOpenHistory?: () => void;
   }
 
-  let { state, onBackToLanding, onTryDemo, onRetry }: Props = $props();
+  let { state, onBackToLanding, onTryDemo, onRetry, onOpenHistory }: Props = $props();
 
-  const ERROR_COPY: Record<ErrorCode, { title: string; line: string; retry: boolean; accent: string }> = {
-    'auth-cancelled': {
-      title: '已取消连接。',
-      line: '想好了随时再连，先翻一张示例也行。',
-      retry: true,
-      accent: '#a4492f',
-    },
-    'auth-unavailable': {
-      title: '暂时连不上 Apple Music。',
-      line: '允许弹出窗口后再试一次。',
-      retry: true,
-      accent: '#7e8f99',
-    },
-    network: {
-      title: '网络中断，没有取回歌单。',
-      line: '换个网络再试，或先看示例。',
-      retry: true,
-      accent: '#5b6b7f',
-    },
-    'no-developer-token': {
-      title: '当前版本仅开放示例。',
-      line: '可以直接翻看三位示例听众的年度榜。',
-      retry: false,
-      accent: '#b8862f',
-    },
+  const EMPTY_COPY: EdgeCopy = {
+    title: 'edge.emptyTitle',
+    line: 'edge.emptyDetail',
+    retry: false,
+    history: true,
+    accent: '#8a8178',
   };
 
-  const copy = $derived(
-    state.kind === 'empty'
-      ? { title: `${state.year} 的歌单还空着。`, line: '积累更多播放记录后再试，也可以先看示例。', retry: false, accent: '#8a8178' }
-      : ERROR_COPY[state.code],
-  );
+  const ERROR_COPY: Record<ErrorCode, EdgeCopy> = {
+    'auth-cancelled': { title: 'edge.authCancelled', retry: true, history: false, accent: '#a4492f' },
+    'auth-unavailable': {
+      title: 'edge.authUnavailable',
+      line: 'edge.popupHint',
+      retry: true,
+      history: false,
+      accent: '#7e8f99',
+    },
+    network: { title: 'edge.networkError', retry: true, history: false, accent: '#5b6b7f' },
+    'no-developer-token': { title: 'edge.noToken', retry: false, history: false, accent: '#b8862f' },
+  };
+
+  const copy = $derived(state.kind === 'empty' ? EMPTY_COPY : ERROR_COPY[state.code]);
   const showRetry = $derived(copy.retry && Boolean(onRetry));
+  const showHistory = $derived(copy.history && Boolean(onOpenHistory));
   const palette = $derived(stagePalette(copy.accent));
 </script>
 
@@ -55,23 +50,32 @@
 
 <section class="edge">
   <header class="masthead">
-    <span class="wordmark">Replay, Rewritten</span>
+    <span class="wordmark">{i18n.t('app.title')}</span>
   </header>
 
   <div class="body" role="status">
     <span class="sleeve" aria-hidden="true"></span>
-    <h1 class="title">{copy.title}</h1>
-    <p class="line">{copy.line}</p>
+    <h1 class="title">{i18n.t(copy.title)}</h1>
+    {#if copy.line}
+      <p class="line">{i18n.t(copy.line)}</p>
+    {/if}
   </div>
 
   <div class="actions">
-    <button type="button" class="primary" onclick={onTryDemo}>翻开示例</button>
     {#if showRetry}
-      <button type="button" class="secondary" use:liquidGlass={{ variant: 'control' }} onclick={onRetry}>
-        <span class="secondary-label">再试一次</span>
+      <button type="button" class="primary" onclick={onRetry}>{i18n.t('common.retry')}</button>
+      <button type="button" class="secondary" use:liquidGlass={{ variant: 'control' }} onclick={onTryDemo}>
+        <span class="secondary-label">{i18n.t('edge.tryDemo')}</span>
       </button>
+    {:else}
+      <button type="button" class="primary" onclick={onTryDemo}>{i18n.t('edge.tryDemo')}</button>
+      {#if showHistory}
+        <button type="button" class="secondary" use:liquidGlass={{ variant: 'control' }} onclick={onOpenHistory}>
+          <span class="secondary-label">{i18n.t('edge.openHistory')}</span>
+        </button>
+      {/if}
     {/if}
-    <button type="button" class="link" onclick={onBackToLanding}>回到首页</button>
+    <button type="button" class="link" onclick={onBackToLanding}>{i18n.t('edge.backHome')}</button>
   </div>
 </section>
 
@@ -163,6 +167,7 @@
   }
 
   .secondary {
+    --glass-press-scale: 1.047, 1.073;
     background: transparent;
     color: var(--text-primary);
   }

@@ -1,5 +1,7 @@
 <script lang="ts">
-  import type { FactsSheetSection, TierBEnrichment } from '../types';
+  import type { FactsSheetRow, FactsSheetSection, TierBEnrichment } from '../types';
+  import { MESSAGES } from '../i18n/messages';
+  import { i18n } from '../i18n/store.svelte';
   import { liquidGlass } from '../ui/liquid-glass';
   import NativeSheet from './NativeSheet.svelte';
 
@@ -13,30 +15,55 @@
 
   let { open, sections, tierB, onClose, onOpenTierB }: Props = $props();
 
-  const numberFormat = new Intl.NumberFormat('zh-CN');
-  const percentFormat = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 1 });
+  const LOCAL_SECTION_TITLES = new Set<string>([MESSAGES.zh['facts.localSection'], MESSAGES.en['facts.localSection']]);
 
-  const hasTierBSection = $derived(sections.some((section) => section.title === '本机播放记录'));
-  const tierBRows = $derived.by(() => {
+  const isLocalSection = (section: FactsSheetSection) => LOCAL_SECTION_TITLES.has(section.title);
+  const hasTierBSection = $derived(sections.some(isLocalSection));
+  const separator = $derived(i18n.locale === 'zh' ? '，' : ', ');
+
+  const tierBRows = $derived.by<FactsSheetRow[]>(() => {
     if (!tierB) return [];
     const busiest = tierB.busiestDay;
     return [
-      { label: '总时长', value: `${numberFormat.format(Math.round(tierB.totalMinutes))} 分钟` },
-      { label: '总播放', value: `${numberFormat.format(tierB.totalPlays)} 次` },
-      { label: '跳过率', value: percentFormat.format(tierB.skipRate) },
-      { label: '最长连听', value: `${numberFormat.format(tierB.longestStreakDays)} 天` },
+      { label: i18n.t('facts.totalMinutes'), value: minutes(tierB.totalMinutes) },
+      { label: i18n.t('facts.totalPlays'), value: i18n.t('facts.playsUnit', { value: i18n.number(tierB.totalPlays) }) },
+      { label: i18n.t('facts.skipRate'), value: i18n.percent(tierB.skipRate) },
+      { label: i18n.t('facts.longestStreak'), value: i18n.t('facts.daysUnit', { value: i18n.number(tierB.longestStreakDays) }) },
       {
-        label: '最忙的一天',
+        label: i18n.t('facts.busiestDay'),
         value: busiest.date,
-        detail: [`${numberFormat.format(Math.round(busiest.minutes))} 分钟`, `${numberFormat.format(busiest.plays)} 次`, busiest.topTrack]
+        detail: [minutes(busiest.minutes), i18n.t('facts.playsUnit', { value: i18n.number(busiest.plays) }), busiest.topTrack]
           .filter(Boolean)
-          .join('，'),
+          .join(separator),
       },
     ];
   });
+
+  const tierBSummary = $derived(
+    tierB
+      ? i18n.t('tierB.summary', {
+          file: tierB.sourceFileName,
+          plays: i18n.number(tierB.totalPlays),
+          minutes: i18n.number(Math.round(tierB.totalMinutes)),
+        })
+      : '',
+  );
+
+  const months = $derived.by(() => {
+    if (!tierB) return [];
+    const years = new Set(tierB.monthlyTop.map((entry) => entry.month.slice(0, 4)));
+    return tierB.monthlyTop.map((entry) => {
+      const label = i18n.month(Number(entry.month.slice(5, 7)) || 1);
+      return { ...entry, label: years.size > 1 ? `${entry.month.slice(0, 4)} ${label}` : label };
+    });
+  });
+
+  function minutes(value: number) {
+    return i18n.t('facts.minutesUnit', { value: i18n.number(Math.round(value)) });
+  }
 </script>
 
-{#snippet rowList(rows: { label: string; value: string; detail?: string }[])}
+{#snippet rowList(rows: FactsSheetRow[])}
   <dl class="rows">
     {#each rows as row, index (`${row.label}-${index}`)}
       <div class="row">
@@ -50,12 +77,12 @@
   </dl>
 {/snippet}
 
-{#snippet monthList(months: TierBEnrichment['monthlyTop'])}
-  <h4 class="sub-title">每月第一</h4>
+{#snippet monthList()}
+  <h4 class="sub-title">{i18n.t('facts.monthlyTop')}</h4>
   <ol class="months">
     {#each months as month (month.month)}
       <li>
-        <span class="tabular month">{month.month}</span>
+        <span class="tabular month">{month.label}</span>
         <span class="month-track">{month.topTrack}</span>
         <span class="month-artist">{month.topArtist}</span>
       </li>
@@ -65,18 +92,18 @@
 
 {#snippet tierBFooter()}
   <button type="button" class="tier-b" use:liquidGlass={{ variant: 'pill' }} onclick={onOpenTierB}>
-    <span class="tier-b-label">{tierB ? '管理本机记录' : '导入本机记录'}</span>
+    <span class="tier-b-label">{i18n.t(tierB ? 'facts.manageAction' : 'facts.importAction')}</span>
   </button>
 {/snippet}
 
-<NativeSheet {open} title="怎么算的" tint={72} blur={16} {onClose} footer={onOpenTierB ? tierBFooter : undefined}>
+<NativeSheet {open} title={i18n.t('facts.title')} tint={72} blur={16} {onClose} footer={onOpenTierB ? tierBFooter : undefined}>
   {#each sections as section (section.title)}
     <section class="block">
       <h3 class="block-title">{section.title}</h3>
       <div class="card">
         {@render rowList(section.rows)}
-        {#if section.title === '本机播放记录' && tierB && tierB.monthlyTop.length > 0}
-          {@render monthList(tierB.monthlyTop)}
+        {#if isLocalSection(section) && months.length > 0}
+          {@render monthList()}
         {/if}
       </div>
       {#if section.footnote}
@@ -87,14 +114,14 @@
 
   {#if tierB && !hasTierBSection}
     <section class="block">
-      <h3 class="block-title">本机播放记录</h3>
+      <h3 class="block-title">{i18n.t('facts.localSection')}</h3>
       <div class="card">
         {@render rowList(tierBRows)}
-        {#if tierB.monthlyTop.length > 0}
-          {@render monthList(tierB.monthlyTop)}
+        {#if months.length > 0}
+          {@render monthList()}
         {/if}
       </div>
-      <p class="footnote">来自 {tierB.sourceFileName}，共 {numberFormat.format(tierB.rowCount)} 行，仅在本机解析。</p>
+      <p class="footnote">{tierBSummary}</p>
     </section>
   {/if}
 </NativeSheet>
