@@ -11,6 +11,10 @@
   } from '../../motion/promotion';
   import { liquidGlass } from '../../ui/liquid-glass';
   import LiquidLensHandle from '../../ui/LiquidLensHandle.svelte';
+  import { createSpringRig, type SpringTuning } from '../../motion/spring-rig';
+  import { prefersReducedMotion } from '../../motion/reduced-motion';
+  import { flyCover, isOnScreen, rectOf, type CoverFlight, type FlightRect } from '../../motion/cover-flight';
+  import { autoHeight, reveal } from '../../motion/auto-height';
   import { trackAt } from './Slide05ReleaseEra.svelte';
   import { i18n } from '../../i18n/store.svelte';
 
@@ -96,6 +100,9 @@
   const AFTER_DROP_DURATION = 980;
   const SPAN_BIN_COUNT = 24;
   const RANK_BIN_MAX = 24;
+  const SLOT_OPEN: SpringTuning = { dampingRatio: 0.78, response: 0.5 };
+  const SLOT_CLOSE: SpringTuning = { dampingRatio: 0.9, response: 0.42 };
+  const THUMB_RADIUS = 6;
 
   let windowEl = $state<HTMLElement>();
   let afterDropEl = $state<HTMLElement>();
@@ -106,7 +113,16 @@
   let hoveredBinIndex = $state<number | null>(null);
   let pinnedBinIndex = $state<number | null>(null);
   let axisDragging = $state(false);
-  let selectedAlbumId = $state<string | null>(null);
+  let selectedAlbum = $state<AxisAlbum | null>(null);
+  let slotAlbum = $state<AxisAlbum | null>(null);
+  let slotArtShown = $state(false);
+  let slotOpen = $state(0);
+  let slotEl = $state<HTMLElement>();
+  let albumListEl = $state<HTMLElement>();
+  let retainedInspect = $state<ActiveAxisInspection | null>(null);
+  let arrival: CoverFlight | null = null;
+  let arrivalThumb: HTMLElement | null = null;
+  const departures = new Set<{ flight: CoverFlight; restore: () => void }>();
   let controller: ScrollControllerHandle | null = null;
   let gesture: SeamGesture | null = null;
   let fallback: FallbackPress | null = null;
@@ -293,6 +309,7 @@
     return bins;
   });
 
+  const selectedAlbumId = $derived(selectedAlbum?.id ?? null);
   const activeBinIndex = $derived(hoveredBinIndex ?? pinnedBinIndex);
 
   const activeInspect = $derived.by<ActiveAxisInspection | null>(() => {
@@ -324,6 +341,8 @@
     return null;
   });
 
+  const shownInspect = $derived(activeInspect ?? retainedInspect);
+
   const spanMidYear = $derived(
     oldestYear !== null && newestYear !== null && span >= 10 ? Math.round((oldestYear + newestYear) / 2) : null,
   );
@@ -342,16 +361,24 @@
     hoveredBinIndex = null;
     pinnedBinIndex = null;
     axisDragging = false;
-    selectedAlbumId = null;
     axisPointerId = null;
+    untrack(clearSelection);
   });
 
   $effect(() => {
     const song = focusedSong;
     if (!song) return;
-    selectedAlbumId = null;
-    untrack(() => onTintOverride?.(buildSlidePalette(song.artwork)));
+    untrack(() => {
+      if (selectedAlbum) deselect();
+      else onTintOverride?.(buildSlidePalette(song.artwork));
+    });
   });
+
+  $effect(() => {
+    if (activeInspect) retainedInspect = activeInspect;
+  });
+
+  $effect(() => () => untrack(clearSelection));
 
   $effect(() => () => untrack(() => onTintOverride?.(null)));
 
@@ -423,12 +450,17 @@
   }
 
   function focusSeam(value: number) {
+    if (selectedAlbum) deselect();
     seam = clampSeam(value);
     boostFor(SNAP_MS);
   }
 
   function tapAt(clientX: number) {
     if (!windowEl) return;
+    if (selectedAlbum) {
+      deselect();
+      return;
+    }
     const bounds = windowEl.getBoundingClientRect();
     const tapped = ((clientX - bounds.left) / bounds.width) * 100;
     focusSeam(tapped < seam ? LEFT_FOCUS : RIGHT_FOCUS);
@@ -444,6 +476,7 @@
     if (!dragging && Math.abs(gesture.travel) < TAP_SLOP) return;
     if (!dragging) {
       dragging = true;
+      if (selectedAlbum) deselect();
       boostFor(null);
     }
     seamVelocity = vx;
@@ -507,7 +540,6 @@
   }
 
   function up(event: PointerEvent) {
-    event.stopPropagation();
     if (!fallback || event.pointerId !== fallback.pointerId) return;
     abandonFallback(event.pointerId);
     if (controllerOwnsGesture()) return;
@@ -617,7 +649,6 @@
   }
 
   function axisUp(event: PointerEvent) {
-    event.stopPropagation();
     if (event.pointerId !== axisPointerId) return;
     const index = axisBinFromClientX(event.clientX) ?? hoveredBinIndex;
     const moved = axisMoved;
@@ -666,9 +697,133 @@
     hoveredBinIndex = null;
   }
 
-  function selectAlbum(album: AxisAlbum) {
-    selectedAlbumId = album.id;
+  const slotRig = createSpringRig({ open: 0 }, (values) => {
+    slotOpen = values.open;
+    if (values.open === 0 && slotRig.target('open') === 0 && !selectedAlbum) slotAlbum = null;
+  });
+
+  $effect(() => () => slotRig.destroy());
+
+  function thumbFor(id: string) {
+    for (const item of albumListEl?.querySelectorAll<HTMLElement>('[data-album-id]') ?? []) {
+      if (item.dataset.albumId === id) return item.querySelector<HTMLElement>('.axis-album-art');
+    }
+    return null;
+  }
+
+  function slotRect(): FlightRect | null {
+    return slotEl ? rectOf(slotEl) : null;
+  }
+
+  function slotDepartureRect() {
+    if (arrival) return arrival.rect();
+    return slotArtShown ? slotRect() : null;
+  }
+
+  function settleArrival() {
+    arrival?.cancel();
+    arrival = null;
+    if (arrivalThumb) arrivalThumb.style.visibility = '';
+    arrivalThumb = null;
+  }
+
+  function sendHome(album: AxisAlbum, from: FlightRect | null) {
+    if (!from || from.width < 1 || from.height < 1) return;
+    const thumb = thumbFor(album.id);
+    const home = thumb && isOnScreen(rectOf(thumb)) ? thumb : null;
+    const fade: FlightRect = {
+      x: from.x + from.width * 0.3,
+      y: from.y + from.height * 0.3,
+      width: from.width * 0.4,
+      height: from.height * 0.4,
+    };
+    if (home) home.style.visibility = 'hidden';
+    const restore = () => {
+      if (home) home.style.visibility = '';
+    };
+    const flight = flyCover({
+      src: album.artwork.url,
+      from,
+      to: () => (home?.isConnected ? rectOf(home) : fade),
+      fromRadius: 0,
+      toRadius: home ? THUMB_RADIUS : 0,
+      vanish: !home,
+      onLand: () => {
+        restore();
+        departures.delete(entry);
+      },
+    });
+    const entry = { flight, restore };
+    departures.add(entry);
+  }
+
+  function clearSelection() {
+    settleArrival();
+    for (const entry of departures) {
+      entry.flight.cancel();
+      entry.restore();
+    }
+    departures.clear();
+    selectedAlbum = null;
+    slotAlbum = null;
+    slotArtShown = false;
+    slotRig.set('open', 0);
+  }
+
+  function deselect() {
+    const leaving = slotAlbum;
+    const from = slotDepartureRect();
+    settleArrival();
+    selectedAlbum = null;
+    slotArtShown = false;
+    if (focusedSong) onTintOverride?.(buildSlidePalette(focusedSong.artwork));
+    if (!leaving) return;
+    if (prefersReducedMotion()) {
+      slotRig.set('open', 0);
+      return;
+    }
+    sendHome(leaving, from);
+    slotRig.to('open', 0, SLOT_CLOSE);
+  }
+
+  function selectAlbum(album: AxisAlbum, event: MouseEvent) {
+    if (selectedAlbum?.id === album.id) {
+      deselect();
+      return;
+    }
+    const reduced = prefersReducedMotion();
+    const leaving = slotAlbum;
+    const from = slotDepartureRect();
+    settleArrival();
+    selectedAlbum = album;
     onTintOverride?.(buildSlidePalette(album.artwork));
+    if (!comparison) return;
+    if (leaving && !reduced) sendHome(leaving, from);
+    slotAlbum = album;
+    slotArtShown = false;
+    const thumb = event.currentTarget instanceof HTMLElement ? event.currentTarget.querySelector<HTMLElement>('.axis-album-art') : null;
+    if (reduced || !thumb) {
+      slotRig.set('open', 1);
+      slotArtShown = true;
+      return;
+    }
+    slotRig.to('open', 1, SLOT_OPEN);
+    const start = rectOf(thumb);
+    thumb.style.visibility = 'hidden';
+    arrivalThumb = thumb;
+    arrival = flyCover({
+      src: album.artwork.url,
+      from: start,
+      to: slotRect,
+      fromRadius: THUMB_RADIUS,
+      toRadius: 0,
+      onLand: () => {
+        arrival = null;
+        slotArtShown = true;
+        if (arrivalThumb) arrivalThumb.style.visibility = '';
+        arrivalThumb = null;
+      },
+    });
   }
 
   const stop = (event: Event) => event.stopPropagation();
@@ -679,6 +834,21 @@
   <span class="reveal">
     <img class="side" src={right.artwork.url} alt="" decoding="async" draggable="false" />
   </span>
+  {@render slot()}
+{/snippet}
+
+{#snippet slot(anchor = false)}
+  {#if slotAlbum}
+    {#if anchor}
+      <span bind:this={slotEl} class="slot" style={`--slot-bg: ${normalizeHex(slotAlbum.artwork.bgColor ?? '#100f0e')}`}>
+        <img class="slot-art" class:is-shown={slotArtShown} src={slotAlbum.artwork.url} alt="" decoding="async" draggable="false" />
+      </span>
+    {:else}
+      <span class="slot" style={`--slot-bg: ${normalizeHex(slotAlbum.artwork.bgColor ?? '#100f0e')}`}>
+        <img class="slot-art" class:is-shown={slotArtShown} src={slotAlbum.artwork.url} alt="" decoding="async" draggable="false" />
+      </span>
+    {/if}
+  {/if}
 {/snippet}
 
 <article
@@ -713,6 +883,7 @@
         bind:this={windowEl}
         class="window"
         class:is-dragging={dragging}
+        class:is-slotting={slotOpen !== slotRig.target('open')}
         role="slider"
         tabindex="0"
         aria-label={header.kicker}
@@ -726,7 +897,7 @@
         onpointerup={up}
         onpointercancel={cancel}
         onkeydown={key}
-        style={`--seam: ${seam.toFixed(2)}%`}
+        style={`--seam: ${seam.toFixed(2)}%; --slot: ${slotOpen.toFixed(4)}`}
         use:heroCover={{
           key: left.song.artwork.url,
           artworkUrl: left.song.artwork.url,
@@ -741,6 +912,7 @@
             <img class="side" src={right.song.artwork.url} alt="" decoding="async" draggable="false" />
           </span>
         </span>
+        {@render slot(true)}
         <span class="sheen" aria-hidden="true"></span>
         <span class="seam-rail" aria-hidden="true">
           <span class="seam">
@@ -754,7 +926,13 @@
           </span>
         </span>
       </div>
-      <div class="mirror" class:is-dragging={dragging} style={`--seam: ${seam.toFixed(2)}%`} aria-hidden="true">
+      <div
+        class="mirror"
+        class:is-dragging={dragging}
+        class:is-slotting={slotOpen !== slotRig.target('open')}
+        style={`--seam: ${seam.toFixed(2)}%; --slot: ${slotOpen.toFixed(4)}`}
+        aria-hidden="true"
+      >
         <div class="mirror-inner">
           {@render panes(left.song, right.song)}
         </div>
@@ -940,43 +1118,56 @@
 
     {#if activeInspect}
       <div
-        class="axis-albums"
-        role="region"
-        aria-label={activeInspect.label}
-        data-interactive
-        onpointerdown={stop}
-        onwheel={stop}
+        class="axis-reveal"
+        transition:reveal
+        {@attach autoHeight()}
+        onoutroend={() => (retainedInspect = null)}
       >
-        <div class="axis-albums-head tabular">
-          <span class="axis-albums-range">{activeInspect.label}</span>
-          <span class="axis-albums-count">{i18n.t('slide05.songsCount', { count: activeInspect.songCount })}</span>
-        </div>
-        <ul
-          class="axis-albums-list"
-          class:is-scrollable={activeInspect.albums.length > 3}
-          data-interactive
-          onpointerdown={stop}
-          onwheel={stop}
-        >
-          {#each activeInspect.albums as album (album.id)}
-            <li>
-              <button
-                type="button"
-                class="axis-album"
-                class:is-selected={selectedAlbumId === album.id}
-                data-interactive
-                onclick={() => selectAlbum(album)}
-              >
-                <img class="axis-album-art" src={album.artwork.url} alt="" decoding="async" loading="lazy" />
-                <span class="axis-album-copy">
-                  <span class="axis-album-name">{album.albumName}</span>
-                  <span class="axis-album-artist">{album.artistName}</span>
-                </span>
-                <span class="axis-album-year tabular">{album.year > 0 ? album.year : `#${album.rank}`}</span>
-              </button>
-            </li>
-          {/each}
-        </ul>
+      <div class="axis-reveal-body">
+        {#if shownInspect}
+          <div
+            class="axis-albums"
+            role="region"
+            aria-label={shownInspect.label}
+            data-interactive
+            onpointerdown={stop}
+            onwheel={stop}
+          >
+            <div class="axis-albums-head tabular">
+              <span class="axis-albums-range">{shownInspect.label}</span>
+              <span class="axis-albums-count">{i18n.t('slide05.songsCount', { count: shownInspect.songCount })}</span>
+            </div>
+            <ul
+              bind:this={albumListEl}
+              class="axis-albums-list"
+              class:is-scrollable={shownInspect.albums.length > 3}
+              data-interactive
+              onpointerdown={stop}
+              onwheel={stop}
+            >
+              {#each shownInspect.albums as album (album.id)}
+                <li data-album-id={album.id}>
+                  <button
+                    type="button"
+                    class="axis-album"
+                    class:is-selected={selectedAlbumId === album.id}
+                    aria-pressed={selectedAlbumId === album.id}
+                    data-interactive
+                    onclick={(event) => selectAlbum(album, event)}
+                  >
+                    <img class="axis-album-art" src={album.artwork.url} alt="" decoding="async" loading="lazy" />
+                    <span class="axis-album-copy">
+                      <span class="axis-album-name">{album.albumName}</span>
+                      <span class="axis-album-artist">{album.artistName}</span>
+                    </span>
+                    <span class="axis-album-year tabular">{album.year > 0 ? album.year : `#${album.rank}`}</span>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
+      </div>
       </div>
     {/if}
   </section>
@@ -1124,6 +1315,16 @@
     outline-offset: 4px;
   }
 
+  .window,
+  .mirror {
+    --slot-w: calc(var(--slot, 0) * 44%);
+    --slot-c: clamp(
+      calc(var(--slot-w) / 2),
+      calc(var(--seam) * (1 - var(--slot, 0)) + 50% * var(--slot, 0)),
+      calc(100% - var(--slot-w) / 2)
+    );
+  }
+
   .side {
     position: absolute;
     inset: 0;
@@ -1133,6 +1334,11 @@
     object-fit: cover;
     pointer-events: none;
     -webkit-user-drag: none;
+  }
+
+  .window > .side,
+  .mirror-inner > .side {
+    transform: translate3d(calc(var(--slot-w) / -2), 0, 0);
   }
 
   .reveal-anchor {
@@ -1146,13 +1352,13 @@
     position: absolute;
     inset: 0;
     overflow: hidden;
-    transform: translate3d(var(--seam), 0, 0);
+    transform: translate3d(calc(var(--slot-c) + var(--slot-w) / 2), 0, 0);
     transition: transform 520ms var(--glass-ease);
     will-change: transform;
   }
 
   .reveal .side {
-    transform: translate3d(calc(-1 * var(--seam)), 0, 0);
+    transform: translate3d(calc(-1 * var(--slot-c)), 0, 0);
     transition: transform 520ms var(--glass-ease);
     will-change: transform;
   }
@@ -1171,9 +1377,47 @@
     position: absolute;
     inset: 0;
     pointer-events: none;
-    transform: translate3d(var(--seam), 0, 0);
+    opacity: calc(1 - var(--slot, 0) * 2);
+    transform: translate3d(var(--slot-c), 0, 0);
     transition: transform 520ms var(--glass-ease);
-    will-change: transform;
+    will-change: transform, opacity;
+  }
+
+  .slot {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--slot-c) - var(--slot-w) / 2);
+    width: var(--slot-w);
+    overflow: hidden;
+    pointer-events: none;
+    background: var(--slot-bg, #100f0e);
+    box-shadow:
+      inset 1px 0 0 rgba(255, 255, 255, 0.28),
+      inset -1px 0 0 rgba(255, 255, 255, 0.28),
+      -10px 0 22px -6px rgba(0, 0, 0, 0.55),
+      10px 0 22px -6px rgba(0, 0, 0, 0.55);
+    transition:
+      left 520ms var(--glass-ease),
+      background-color 320ms var(--ease-color);
+  }
+
+  .slot-art {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: auto;
+    height: 100%;
+    aspect-ratio: 1;
+    transform: translateX(-50%);
+    object-fit: cover;
+    opacity: 0;
+    pointer-events: none;
+    -webkit-user-drag: none;
+  }
+
+  .slot-art.is-shown {
+    opacity: 1;
   }
 
   .seam {
@@ -1192,7 +1436,12 @@
   .window.is-dragging .reveal .side,
   .window.is-dragging .seam-rail,
   .mirror.is-dragging .reveal,
-  .mirror.is-dragging .reveal .side {
+  .mirror.is-dragging .reveal .side,
+  .is-dragging .slot,
+  .is-slotting .reveal,
+  .is-slotting .reveal .side,
+  .is-slotting .seam-rail,
+  .is-slotting .slot {
     transition: none;
   }
 
@@ -1571,6 +1820,15 @@
     color: var(--text-secondary);
   }
 
+  .axis-reveal {
+    margin-top: -8px;
+  }
+
+  .axis-reveal-body {
+    display: flow-root;
+    padding-top: 8px;
+  }
+
   .axis-albums {
     display: flex;
     flex-direction: column;
@@ -1578,7 +1836,6 @@
     margin-top: 2px;
     padding-top: 10px;
     border-top: 1px solid color-mix(in srgb, var(--text-primary) 12%, transparent);
-    animation: axis-reveal 180ms var(--glass-ease) both;
   }
 
   .axis-albums-head {
@@ -1701,17 +1958,6 @@
     white-space: nowrap;
   }
 
-  @keyframes axis-reveal {
-    from {
-      opacity: 0;
-      transform: translateY(-4px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-
   @media (prefers-reduced-motion: reduce) {
     .rank-bin,
     .rank-tick,
@@ -1719,10 +1965,6 @@
     .span-pin,
     .axis-album {
       transition: none;
-    }
-
-    .axis-albums {
-      animation: none;
     }
   }
 </style>
