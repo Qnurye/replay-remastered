@@ -114,9 +114,6 @@
   const totalClockSeconds = $derived(Math.max(1, Math.round(effectiveDuration)));
   const elapsedClockSeconds = $derived(Math.min(totalClockSeconds, Math.max(0, Math.floor(displayedElapsed))));
   const remainingClockSeconds = $derived(Math.max(0, totalClockSeconds - elapsedClockSeconds));
-  const subtitle = $derived(
-    song.albumName && song.albumName !== song.name ? `${song.artistName} — ${song.albumName}` : song.artistName,
-  );
 
   const scrubberStyle = $derived.by(() => {
     const grow = Math.max(0, motion.grow);
@@ -414,7 +411,7 @@
         out:fade={{ duration: reducedMotion ? 0 : META_OUT_MS }}
       >
         {#each LINES as line (line)}
-          {@const text = line === 'title' ? song.name : subtitle}
+          {@const text = line === 'title' ? song.name : song.artistName}
           <p class="line is-{line}" class:is-overflowing={fits[line].overflow} {@attach fitLine(line)}>
             <span class="run" style:column-gap={`${MARQUEE_GAP_PX}px`} bind:this={runs[line]}>
               <span class="copy">{text}</span>
