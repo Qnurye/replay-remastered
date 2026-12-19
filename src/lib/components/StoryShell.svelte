@@ -4,6 +4,8 @@
   import type { TransitionConfig } from 'svelte/transition';
   import type { DemoScenarioId, DemoScenarioMeta, ReplayReport, SlideId, SlidePalette } from '../types';
   import type { PreviewPlayerController } from '../audio/preview-player';
+  import type { Locale, MessageKey } from '../i18n';
+  import { i18n } from '../i18n/store.svelte';
   import { buildSlidePalette, paletteToCssVars } from '../color';
   import { acquireProMotionBoost } from '../motion/promotion';
   import { attachStageGestures, observeReducedMotion } from '../motion/transition';
@@ -70,19 +72,15 @@
     onDisconnectAppleMusic,
   }: Props = $props();
 
-  const CHAPTER_LABELS: Record<SlideId, string> = {
-    'color-ribbon': '唱片架',
-    'top-song': '年度第一',
-    'top-songs': '前十时长',
-    'artists-albums': '专辑重合',
-    'release-era': '音乐年龄',
-    'new-vs-old': '新旧跨度',
-    composers: '作曲人',
-    'genre-map': '音乐流派',
-    'year-pulse': '年度轨迹',
-    identity: '听歌画像',
-    'share-poster': '分享海报',
+  const PERSONA_KEYS: Partial<Record<DemoScenarioId, MessageKey>> = {
+    'curator-2026': 'landing.personaCurator',
+    'classical-archivist': 'landing.personaClassical',
+    'singles-chaser': 'landing.personaSingles',
   };
+  const LOCALES: { value: Locale; key: MessageKey }[] = [
+    { value: 'zh', key: 'common.langZh' },
+    { value: 'en', key: 'common.langEn' },
+  ];
   const PLAYER_SLIDES: SlideId[] = ['top-song', 'release-era'];
   const COMMIT_MS = 440;
   const SCRUB_TRAVEL = 68;
@@ -132,6 +130,19 @@
   const activeSlide = $derived(slides[currentIndex]);
   const notice = $derived(warning?.message ?? sparseNotice);
   const overlayOpen = $derived(factsOpen || menuOpen || chaptersOpen);
+  const personas = $derived(scenarios.filter((scenario) => scenario.category === 'persona'));
+  const showPersonaSwitcher = $derived(report.source === 'demo' && personas.length > 0);
+  const reportIdentity = $derived(`${report.source}:${currentScenarioId ?? 'live'}:${report.year}`);
+  const activeLabel = $derived(chapterLabel(activeSlide));
+
+  function chapterLabel(slide: SlideId) {
+    return i18n.t(`chapter.${slide}`);
+  }
+
+  function personaLabel(scenario: DemoScenarioMeta) {
+    const key = PERSONA_KEYS[scenario.id];
+    return key ? i18n.t(key) : scenario.title;
+  }
 
   function paletteFor(slide: SlideId): SlidePalette {
     switch (slide) {
@@ -184,7 +195,7 @@
   );
 
   $effect(() => {
-    void report;
+    void reportIdentity;
     activeIndex = 0;
     tintOverride = null;
   });
@@ -344,7 +355,7 @@
   <div
     class="thread"
     role="progressbar"
-    aria-label="章节进度"
+    aria-label={i18n.t('common.chapters')}
     aria-valuemin={1}
     aria-valuemax={slides.length}
     aria-valuenow={currentIndex + 1}
@@ -370,7 +381,7 @@
     <div class="chrome-left">
       <span class="year tabular">{report.year}</span>
       {#if report.source === 'demo'}
-        <span class="badge">示例</span>
+        <span class="badge">{i18n.t('common.demo')}</span>
       {/if}
     </div>
     <div class="chrome-right">
@@ -380,13 +391,13 @@
         use:liquidGlass={{ variant: 'pill' }}
         aria-haspopup="dialog"
         aria-expanded={chaptersOpen}
-        aria-label={`目录，第 ${currentIndex + 1} 章，共 ${slides.length} 章，${CHAPTER_LABELS[activeSlide]}`}
+        aria-label={`${i18n.t('common.chapters')}, ${currentIndex + 1} / ${slides.length}, ${activeLabel}`}
         onclick={() => (chaptersOpen = true)}
       >
         <svg class="index-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
           <path d="M2.5 4h1M6 4h7.5M2.5 8h1M6 8h7.5M2.5 12h1M6 12h7.5" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
         </svg>
-        <span class="index-label">目录</span>
+        <span class="index-label">{i18n.t('common.chapters')}</span>
         <span class="index-count">
           <span class="index-current">{pad(currentIndex + 1)}</span>
           <span class="index-rule" aria-hidden="true"></span>
@@ -396,7 +407,7 @@
       <button
         type="button"
         class="icon-button"
-        aria-label="菜单"
+        aria-label={i18n.t('common.menu')}
         aria-haspopup="dialog"
         aria-expanded={menuOpen}
         use:liquidGlass={{ variant: 'pill' }}
@@ -413,7 +424,7 @@
     <p class="notice" role="status">{notice}</p>
   {/if}
 
-  <main class="canvas" aria-label={CHAPTER_LABELS[activeSlide]} {@attach stageGestures}>
+  <main class="canvas" aria-label={activeLabel} {@attach stageGestures}>
     {#key activeSlide}
       <div class="slide-frame" style={frameStyle} in:enterSlide out:exitSlide>
         {#if activeSlide === 'color-ribbon'}
@@ -452,7 +463,7 @@
 {/snippet}
 
 <div class="sheet-palette" data-surface={activePalette.isDark ? 'dark' : 'light'} style={cssVars}>
-  <NativeSheet open={chaptersOpen} title="目录" tint={62} blur={14} onClose={() => (chaptersOpen = false)}>
+  <NativeSheet open={chaptersOpen} title={i18n.t('common.chapters')} tint={62} blur={14} onClose={() => (chaptersOpen = false)}>
     <ol class="group">
       {#each slides as slide, index (slide)}
         <li>
@@ -463,7 +474,7 @@
             onclick={() => selectChapter(index)}
           >
             <span class="option-index tabular">{pad(index + 1)}</span>
-            <span class="option-title">{CHAPTER_LABELS[slide]}</span>
+            <span class="option-title">{chapterLabel(slide)}</span>
             {#if index === currentIndex}
               {@render checkmark()}
             {/if}
@@ -473,11 +484,32 @@
     </ol>
   </NativeSheet>
 
-  <NativeSheet open={menuOpen} title="菜单" tint={62} blur={14} onClose={() => (menuOpen = false)}>
-    {#if scenarios.length > 0}
-      <h3 class="group-title">换一位听众</h3>
+  <NativeSheet open={menuOpen} title={i18n.t('common.menu')} tint={62} blur={14} onClose={() => (menuOpen = false)}>
+    <ul class="group">
+      <li class="row">
+        <span class="row-title">{i18n.t('common.language')}</span>
+        <div class="locale-switch" role="radiogroup" aria-label={i18n.t('common.language')} style={`--locale-index: ${i18n.locale === 'zh' ? 0 : 1}`}>
+          <span class="locale-thumb" aria-hidden="true"></span>
+          {#each LOCALES as option (option.value)}
+            <button
+              type="button"
+              role="radio"
+              class="locale-option"
+              lang={option.value === 'zh' ? 'zh-CN' : 'en'}
+              aria-checked={i18n.locale === option.value}
+              onclick={() => i18n.setLocale(option.value)}
+            >
+              {i18n.t(option.key)}
+            </button>
+          {/each}
+        </div>
+      </li>
+    </ul>
+
+    {#if showPersonaSwitcher}
+      <h3 class="group-title">{i18n.t('common.switchPersona')}</h3>
       <ul class="group">
-        {#each scenarios as scenario (scenario.id)}
+        {#each personas as scenario (scenario.id)}
           <li>
             <button
               type="button"
@@ -486,8 +518,7 @@
               onclick={() => selectScenario(scenario.id)}
             >
               <span class="swatch" style={`background: ${scenario.accentHex}`} aria-hidden="true"></span>
-              <span class="option-title">{scenario.title}</span>
-              <span class="option-kind">{scenario.category === 'persona' ? '听众' : '边界'}</span>
+              <span class="option-title">{personaLabel(scenario)}</span>
               {#if scenario.id === currentScenarioId}
                 {@render checkmark()}
               {/if}
@@ -497,36 +528,36 @@
       </ul>
     {/if}
 
-    <h3 class="group-title">更多</h3>
-    <ul class="group">
+    <ul class="group group-spaced">
       <li>
         <button type="button" class="option" aria-haspopup="dialog" onclick={openFactsFromMenu}>
-          <span class="option-title">怎么算的</span>
-          <span class="option-kind">数据说明</span>
+          <span class="option-title">{i18n.t('common.howItWorks')}</span>
           {@render chevron()}
         </button>
       </li>
       <li>
-        <button type="button" class="option" onclick={openTierB}>
-          <span class="option-title">本机播放记录</span>
-          <span class="option-kind">{report.tierB ? '已载入' : '导入'}</span>
+        <button type="button" class="option" aria-haspopup="dialog" onclick={openTierB}>
+          <span class="option-title">{i18n.t('common.localHistory')}</span>
+          <span class="option-value">{i18n.t(report.tierB ? 'common.loaded' : 'common.import')}</span>
+          {@render chevron()}
+        </button>
+      </li>
+    </ul>
+
+    <ul class="group group-spaced">
+      <li>
+        <button type="button" class="option" onclick={backHome}>
+          <span class="option-title">{i18n.t('common.home')}</span>
           {@render chevron()}
         </button>
       </li>
       {#if appleConnected && onDisconnectAppleMusic}
         <li>
-          <button type="button" class="option" onclick={disconnectApple}>
-            <span class="option-title">退出 Apple Music 登录</span>
-            <span class="option-kind">已记住</span>
+          <button type="button" class="option option-destructive" onclick={disconnectApple}>
+            <span class="option-title">{i18n.t('common.signOut')}</span>
           </button>
         </li>
       {/if}
-      <li>
-        <button type="button" class="option" onclick={backHome}>
-          <span class="option-title">回到首页</span>
-          {@render chevron()}
-        </button>
-      </li>
     </ul>
   </NativeSheet>
 </div>
@@ -807,10 +838,6 @@
     color: var(--text-muted);
   }
 
-  .group-title:first-child {
-    margin-top: 6px;
-  }
-
   .group {
     list-style: none;
     margin: 0;
@@ -824,8 +851,85 @@
     background: rgba(255, 255, 255, 0.58);
   }
 
+  .group-spaced {
+    margin-top: 22px;
+  }
+
   .group li {
     position: relative;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 52px;
+    padding: 8px 8px 8px 16px;
+    font-family: var(--font-ui);
+  }
+
+  .row-title {
+    min-width: 0;
+    font-size: 15px;
+    color: var(--text-primary);
+  }
+
+  .locale-switch {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    flex-shrink: 0;
+    width: 168px;
+    height: 34px;
+    padding: 2px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  }
+
+  .locale-thumb {
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    left: 2px;
+    width: calc(50% - 2px);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--text-primary) 18%, var(--bg));
+    box-shadow:
+      0 0 0 0.5px color-mix(in srgb, var(--text-primary) 14%, transparent) inset,
+      0 3px 8px rgba(0, 0, 0, 0.2);
+    transform: translate3d(calc(var(--locale-index) * 100%), 0, 0);
+    transition: transform 320ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  [data-surface='light'] .locale-thumb {
+    background: #ffffff;
+  }
+
+  .locale-option {
+    position: relative;
+    z-index: 1;
+    min-width: 0;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: color 200ms ease;
+  }
+
+  .locale-option[aria-checked='true'] {
+    color: var(--text-primary);
+  }
+
+  .locale-option:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
+    outline-offset: -2px;
   }
 
   .group li + li::before {
@@ -890,11 +994,20 @@
     white-space: nowrap;
   }
 
-  .option-kind {
+  .option-value {
     flex-shrink: 0;
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 400;
     color: var(--text-muted);
+  }
+
+  .option-destructive .option-title {
+    text-align: center;
+    color: #e0503f;
+  }
+
+  [data-surface='dark'] .option-destructive .option-title {
+    color: #ff8a7a;
   }
 
   .check {
@@ -913,5 +1026,11 @@
     width: 10px;
     height: 10px;
     border-radius: 50%;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .locale-thumb {
+      transition: none;
+    }
   }
 </style>

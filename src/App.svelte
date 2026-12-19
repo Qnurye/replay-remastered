@@ -6,6 +6,8 @@
     ReportState,
     TierBEnrichment,
   } from './lib/types';
+  import type { Locale, MessageKey } from './lib/i18n';
+  import { i18n } from './lib/i18n/store.svelte';
   import { buildReportState } from './lib/analytics';
   import {
     authorizeAppleMusic,
@@ -33,6 +35,18 @@
 
   const EXPECTED_YEAR = 2026;
   const DEFAULT_SCENARIO: DemoScenarioId = 'curator-2026';
+  const ERROR_TITLE_KEYS: Record<ErrorCode, MessageKey> = {
+    'auth-cancelled': 'edge.authCancelled',
+    'auth-unavailable': 'edge.authUnavailable',
+    network: 'edge.networkError',
+    'no-developer-token': 'edge.noToken',
+  };
+  const TIER_B_FAILURE: Record<Locale, string> = {
+    zh: '无法读取这个文件，请选择播放历史 ZIP 或 CSV。',
+    en: 'This file couldn’t be read. Choose a play history ZIP or CSV.',
+  };
+
+  type ErrorCode = Extract<ReportState, { kind: 'error' }>['code'];
 
   const player = createPreviewPlayer();
   const availability = getMusicKitAvailability();
@@ -48,7 +62,13 @@
 
   let tierBOpen = $state(false);
   let isParsingTierB = $state(false);
-  let tierBError = $state<string | null>(null);
+  let tierBFailed = $state(false);
+
+  const tierBError = $derived(tierBFailed ? TIER_B_FAILURE[i18n.locale] : null);
+
+  $effect(() => {
+    document.documentElement.lang = i18n.locale === 'zh' ? 'zh-CN' : 'en';
+  });
 
   onMount(() => {
     if (availability.configured) {
@@ -81,6 +101,7 @@
   });
 
   const reportState = $derived.by<ReportState | null>(() => {
+    void i18n.locale;
     if (forcedErrorState) {
       return forcedErrorState;
     }
@@ -112,6 +133,15 @@
     view = 'report';
   }
 
+  function errorState(code: ErrorCode): Extract<ReportState, { kind: 'error' }> {
+    return {
+      kind: 'error',
+      code,
+      message: i18n.t(ERROR_TITLE_KEYS[code]),
+      detail: code === 'auth-unavailable' ? i18n.t('edge.popupHint') : '',
+    };
+  }
+
   async function loadLiveDataset(forceReauth: boolean): Promise<ReplayDataset> {
     const session = await authorizeAppleMusic(availability.tokenEndpoint, { forceReauth });
     appleConnected = true;
@@ -131,13 +161,7 @@
 
     if (!availability.configured) {
       activeDataset = null;
-      forcedErrorState = {
-        kind: 'error',
-        code: 'no-developer-token',
-        message: '本地演示尚未启用 Apple Developer Token 端点。',
-        detail:
-          '启用 /token 端点并开启 VITE_ENABLE_LIVE_MUSICKIT=true 后即可连接 Apple Music，当前可直接浏览示例报告。',
-      };
+      forcedErrorState = errorState('no-developer-token');
       view = 'report';
       return;
     }
@@ -160,19 +184,9 @@
       const isUnavailable = /auth-unavailable|musickit|popup|configure|unavailable|授权失败|不可用/i.test(
         rawMessage,
       );
-      forcedErrorState = {
-        kind: 'error',
-        code: isNoToken
-          ? 'no-developer-token'
-          : isCancelled
-            ? 'auth-cancelled'
-            : isUnavailable
-              ? 'auth-unavailable'
-              : 'network',
-        message: rawMessage,
-        detail:
-          '如果浏览器拦截了 Apple 登录弹窗，请允许弹出窗口后重试。登录状态只保存在这台设备的浏览器里，随时可以在菜单中退出。',
-      };
+      forcedErrorState = errorState(
+        isNoToken ? 'no-developer-token' : isCancelled ? 'auth-cancelled' : isUnavailable ? 'auth-unavailable' : 'network',
+      );
       view = 'report';
     } finally {
       isLoading = false;
@@ -205,11 +219,11 @@
 
   async function handleSelectTierBFile(file: File) {
     isParsingTierB = true;
-    tierBError = null;
+    tierBFailed = false;
     try {
       tierB = await parseTierBFile(file);
-    } catch (error) {
-      tierBError = error instanceof Error ? error.message : '无法解析该文件，请确认包含播放历史 CSV。';
+    } catch {
+      tierBFailed = true;
     } finally {
       isParsingTierB = false;
     }
@@ -217,13 +231,13 @@
 
   function handleLoadSampleTierB() {
     isParsingTierB = true;
-    tierBError = null;
+    tierBFailed = false;
     try {
       const scenarioId = activeScenarioId ?? selectedScenarioId;
       const csv = generateSampleTierBCsv(scenarioId);
       tierB = parseTierBCsvText(csv, `sample-${scenarioId}-play-history.csv`);
-    } catch (error) {
-      tierBError = error instanceof Error ? error.message : '示例 CSV 解析失败。';
+    } catch {
+      tierBFailed = true;
     } finally {
       isParsingTierB = false;
     }
@@ -231,7 +245,7 @@
 
   function handleClearTierB() {
     tierB = null;
-    tierBError = null;
+    tierBFailed = false;
   }
 
   onDestroy(() => {
@@ -253,6 +267,7 @@
     onStartDemo={startDemo}
     onConnectAppleMusic={() => void connectAppleMusic()}
     onOpenTierB={() => (tierBOpen = true)}
+    tierBLoaded={tierB !== null}
     {appleConnected}
     onDisconnectAppleMusic={() => void handleDisconnectAppleMusic()}
   />
@@ -276,6 +291,7 @@
     onBackToLanding={backToLanding}
     onTryDemo={() => startDemo(DEFAULT_SCENARIO)}
     onRetry={retryEdgeState}
+    onOpenHistory={() => (tierBOpen = true)}
   />
 {/if}
 

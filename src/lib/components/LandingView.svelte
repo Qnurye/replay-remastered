@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { DemoScenarioId, DemoScenarioMeta } from '../types';
+  import type { Locale, MessageKey } from '../i18n';
+  import { i18n } from '../i18n/store.svelte';
   import { observeReducedMotion, tiltCard } from '../motion/transition';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
   import NativeSheet, { trackPress } from './NativeSheet.svelte';
@@ -18,6 +20,7 @@
     onStartDemo: (id: DemoScenarioId) => void;
     onConnectAppleMusic: () => void;
     onOpenTierB: () => void;
+    tierBLoaded?: boolean;
     appleConnected?: boolean;
     onDisconnectAppleMusic?: () => void;
   }
@@ -34,18 +37,23 @@
     onStartDemo,
     onConnectAppleMusic,
     onOpenTierB,
+    tierBLoaded = false,
     appleConnected = false,
     onDisconnectAppleMusic,
   }: Props = $props();
 
   const LANDING_THEME_COLOR = '#0f0e0d';
-  const SHORT_TITLE_LIMIT = 14;
+  const TITLE_LIMIT: Record<Locale, number> = { zh: 14, en: 22 };
   const RIBBON_BANDS = 40;
-  const SHORT_LABELS: Partial<Record<DemoScenarioId, string>> = {
-    'curator-2026': '唱片漫游者',
-    'classical-archivist': '古典收藏家',
-    'singles-chaser': '追新单曲派',
+  const PERSONA_KEYS: Partial<Record<DemoScenarioId, MessageKey>> = {
+    'curator-2026': 'landing.personaCurator',
+    'classical-archivist': 'landing.personaClassical',
+    'singles-chaser': 'landing.personaSingles',
   };
+  const LOCALES: { value: Locale; key: MessageKey }[] = [
+    { value: 'zh', key: 'common.langZh' },
+    { value: 'en', key: 'common.langEn' },
+  ];
 
   let pickedPersonaId = $state<DemoScenarioId | null>(null);
   let menuOpen = $state(false);
@@ -58,7 +66,6 @@
   });
 
   const personas = $derived(scenarios.filter((scenario) => scenario.category === 'persona'));
-  const edges = $derived(scenarios.filter((scenario) => scenario.category === 'edge'));
   const activePersonaId = $derived(
     pickedPersonaId ??
       (personas.some((persona) => persona.id === selectedScenarioId) ? selectedScenarioId : personas[0]?.id) ??
@@ -75,7 +82,11 @@
 
   const question = $derived.by(() => {
     const title = previewMatches ? previewTitle?.trim() : undefined;
-    return title && [...title].length <= SHORT_TITLE_LIMIT ? `《${title}》的背面，放哪首？` : '第一名的背面，放哪首？';
+    const text =
+      title && [...title].length <= TITLE_LIMIT[i18n.locale]
+        ? i18n.t('landing.questionWithTitle', { title })
+        : i18n.t('landing.questionFallback');
+    return text.replace(/(\p{L})-(\p{L})/gu, '$1\u2011$2');
   });
 
   const ribbon = $derived.by(() => {
@@ -101,17 +112,18 @@
   const rememberedLogin = $derived(liveAuthConfigured && appleConnected);
   const primary = $derived(
     liveAuthConfigured
-      ? { label: rememberedLogin ? '打开我的年度报告' : '连接 Apple Music', run: onConnectAppleMusic }
-      : { label: '翻开示例', run: () => onStartDemo(activePersonaId) },
+      ? { label: i18n.t(rememberedLogin ? 'landing.openMine' : 'landing.connect'), run: onConnectAppleMusic }
+      : { label: i18n.t('landing.openDemo'), run: () => onStartDemo(activePersonaId) },
   );
   const secondary = $derived(
     liveAuthConfigured
-      ? { label: '先翻一张示例', run: () => onStartDemo(activePersonaId) }
-      : { label: '连接 Apple Music', run: onConnectAppleMusic },
+      ? { label: i18n.t('landing.tryDemo'), run: () => onStartDemo(activePersonaId) }
+      : { label: i18n.t('landing.connect'), run: onConnectAppleMusic },
   );
 
   function personaLabel(persona: DemoScenarioMeta) {
-    return SHORT_LABELS[persona.id] ?? persona.title;
+    const key = PERSONA_KEYS[persona.id];
+    return key ? i18n.t(key) : persona.title;
   }
 
   function pickPersona(value: string) {
@@ -141,14 +153,11 @@
 
 <section class="landing" data-surface="dark" aria-busy={isLoading} {@attach trackPress}>
   <header class="masthead">
-    <p class="imprint">
-      <span class="wordmark">Replay, Rewritten</span>
-      <span class="tag">示例</span>
-    </p>
+    <p class="wordmark">{i18n.t('app.title')}</p>
     <button
       type="button"
       class="icon-button"
-      aria-label="菜单"
+      aria-label={i18n.t('common.menu')}
       aria-haspopup="dialog"
       aria-expanded={menuOpen}
       use:liquidGlass={{ variant: 'pill' }}
@@ -164,7 +173,7 @@
     <div class="sleeve-ribbon" class:is-still={reducedMotion} style={`background: ${ribbonGradient}`} aria-hidden="true"></div>
     <figure class="sleeve" style={`--sleeve-accent: ${accent}`} use:tiltCard={{ maxDeg: 4, disabled: reducedMotion }}>
       {#if coverUrl}
-        <img class="cover" src={coverUrl} alt={previewTitle ? `《${previewTitle}》封面` : '年度第一名封面'} />
+        <img class="cover" src={coverUrl} alt={previewTitle ?? ''} />
       {:else}
         <div class="vinyl" aria-hidden="true">
           <span class="vinyl-label"></span>
@@ -174,14 +183,14 @@
     </figure>
   </div>
 
-  <h1 class="question">{question}</h1>
+  <h1 class="question" lang={i18n.locale === 'zh' ? 'zh-CN' : 'en'}>{question}</h1>
 
   <div class="controls">
     {#if personas.length > 0}
       <LiquidLensSegmented
         options={personaOptions}
         value={activePersonaId}
-        ariaLabel="选择示例听众"
+        ariaLabel={i18n.t('landing.selectPersona')}
         onChange={pickPersona}
         compact
       />
@@ -189,7 +198,7 @@
 
     <div class="actions">
       <button type="button" class="primary" disabled={isLoading} onclick={primary.run}>
-        {isLoading ? (rememberedLogin ? '正在读取' : '正在连接') : primary.label}
+        {isLoading ? i18n.t(rememberedLogin ? 'landing.loading' : 'landing.connecting') : primary.label}
       </button>
       <button
         type="button"
@@ -205,63 +214,80 @@
     {#if rememberedLogin}
       <p class="session" role="status">
         <span class="session-dot" aria-hidden="true"></span>
-        <span class="session-text">已记住 Apple Music 登录状态</span>
+        <span class="session-text">{i18n.t('common.sessionSaved')}</span>
         {#if onDisconnectAppleMusic}
-          <button type="button" class="session-exit" disabled={isLoading} onclick={disconnectApple}>退出登录</button>
+          <button type="button" class="session-exit" disabled={isLoading} onclick={disconnectApple}>
+            {i18n.t('common.signOutShort')}
+          </button>
         {/if}
       </p>
     {/if}
   </div>
 </section>
 
-{#snippet option(dot: string | undefined, title: string, subtitle: string, run: () => void)}
-  <li>
-    <button type="button" class="option" disabled={isLoading} onclick={run}>
-      {#if dot}
-        <span class="pill-dot" style={`background: ${dot}`} aria-hidden="true"></span>
-      {/if}
-      <span class="option-text">
-        <span class="option-title">{title}</span>
-        <span class="option-subtitle">{subtitle}</span>
-      </span>
-      <svg class="chevron" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-        <path d="M9 5.5l6.5 6.5L9 18.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
-      </svg>
-    </button>
-  </li>
+{#snippet chevron()}
+  <svg class="chevron" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+    <path d="M9 5.5l6.5 6.5L9 18.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
 {/snippet}
 
 <div class="sheet-palette">
-  <NativeSheet open={menuOpen} title="菜单" tint={68} blur={14} onClose={() => (menuOpen = false)}>
+  <NativeSheet open={menuOpen} title={i18n.t('common.menu')} tint={68} blur={14} onClose={() => (menuOpen = false)}>
+    <ul class="group">
+      <li class="row">
+        <span class="row-title">{i18n.t('common.language')}</span>
+        <div class="locale-switch" role="radiogroup" aria-label={i18n.t('common.language')} style={`--locale-index: ${i18n.locale === 'zh' ? 0 : 1}`}>
+          <span class="locale-thumb" aria-hidden="true"></span>
+          {#each LOCALES as option (option.value)}
+            <button
+              type="button"
+              role="radio"
+              class="locale-option"
+              lang={option.value === 'zh' ? 'zh-CN' : 'en'}
+              aria-checked={i18n.locale === option.value}
+              onclick={() => i18n.setLocale(option.value)}
+            >
+              {i18n.t(option.key)}
+            </button>
+          {/each}
+        </div>
+      </li>
+    </ul>
+
     {#if personas.length > 0}
-      <h3 class="group-title">示例听众</h3>
+      <h3 class="group-title">{i18n.t('common.demoPersonas')}</h3>
       <ul class="group">
         {#each personas as persona (persona.id)}
-          {@render option(persona.accentHex, persona.title, persona.subtitle, () => pickFromMenu(persona.id))}
+          <li>
+            <button type="button" class="option" disabled={isLoading} onclick={() => pickFromMenu(persona.id)}>
+              <span class="pill-dot" style={`background: ${persona.accentHex}`} aria-hidden="true"></span>
+              <span class="option-title">{personaLabel(persona)}</span>
+              {@render chevron()}
+            </button>
+          </li>
         {/each}
       </ul>
     {/if}
 
-    {#if edges.length > 0}
-      <h3 class="group-title">边界状态</h3>
-      <ul class="group">
-        {#each edges as edge (edge.id)}
-          {@render option(edge.accentHex, edge.title, edge.subtitle, () => pickFromMenu(edge.id))}
-        {/each}
-      </ul>
-    {/if}
+    <ul class="group group-spaced">
+      <li>
+        <button type="button" class="option" disabled={isLoading} onclick={openTierB}>
+          <span class="option-title">{i18n.t('common.localHistory')}</span>
+          <span class="option-value">{i18n.t(tierBLoaded ? 'common.loaded' : 'common.import')}</span>
+          {@render chevron()}
+        </button>
+      </li>
+    </ul>
 
     {#if appleConnected && onDisconnectAppleMusic}
-      <h3 class="group-title">Apple Music</h3>
-      <ul class="group">
-        {@render option(undefined, '退出 Apple Music 登录', '清除本机记住的登录状态，下次连接时重新授权', disconnectApple)}
+      <ul class="group group-spaced">
+        <li>
+          <button type="button" class="option option-destructive" disabled={isLoading} onclick={disconnectApple}>
+            <span class="option-title">{i18n.t('common.signOut')}</span>
+          </button>
+        </li>
       </ul>
     {/if}
-
-    <h3 class="group-title">本机记录</h3>
-    <ul class="group">
-      {@render option(undefined, '导入 ZIP / CSV', '隐私导出的播放历史，只在本机解析', openTierB)}
-    </ul>
   </NativeSheet>
 </div>
 
@@ -292,6 +318,7 @@
     flex-direction: column;
     align-items: center;
     gap: clamp(14px, 3dvh, 24px);
+    overflow-x: clip;
     color: var(--text-primary);
   }
 
@@ -303,28 +330,12 @@
     min-height: 48px;
   }
 
-  .imprint {
-    margin: 0;
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
-  }
-
   .wordmark {
+    margin: 0;
     font-family: var(--font-display);
     font-style: italic;
     font-size: 21px;
     letter-spacing: -0.01em;
-  }
-
-  .tag {
-    padding: 1px 7px;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    font-family: var(--font-ui);
-    font-size: 10px;
-    letter-spacing: 0.12em;
-    color: var(--text-muted);
   }
 
   .icon-button {
@@ -583,10 +594,6 @@
     color: var(--text-muted);
   }
 
-  .group-title:first-child {
-    margin-top: 6px;
-  }
-
   .group {
     list-style: none;
     margin: 0;
@@ -596,8 +603,81 @@
     background: color-mix(in srgb, var(--text-primary) 6%, transparent);
   }
 
+  .group-spaced {
+    margin-top: 22px;
+  }
+
   .group li {
     position: relative;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 52px;
+    padding: 8px 8px 8px 16px;
+    font-family: var(--font-ui);
+  }
+
+  .row-title {
+    min-width: 0;
+    font-size: 15px;
+    color: var(--text-primary);
+  }
+
+  .locale-switch {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    flex-shrink: 0;
+    width: 168px;
+    height: 34px;
+    padding: 2px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  }
+
+  .locale-thumb {
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    left: 2px;
+    width: calc(50% - 2px);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--text-primary) 22%, #2a2724);
+    box-shadow:
+      0 0 0 0.5px rgba(255, 255, 255, 0.1) inset,
+      0 3px 8px rgba(0, 0, 0, 0.28);
+    transform: translate3d(calc(var(--locale-index) * 100%), 0, 0);
+    transition: transform 320ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  .locale-option {
+    position: relative;
+    z-index: 1;
+    min-width: 0;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: color 200ms ease;
+  }
+
+  .locale-option[aria-checked='true'] {
+    color: var(--text-primary);
+  }
+
+  .locale-option:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
+    outline-offset: -2px;
   }
 
   .group li + li::before {
@@ -619,7 +699,7 @@
     align-items: center;
     gap: 12px;
     width: 100%;
-    min-height: 56px;
+    min-height: 50px;
     padding: 10px 16px;
     border: 0;
     background: transparent;
@@ -646,28 +726,37 @@
     cursor: progress;
   }
 
-  .option-text {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-
   .option-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
     font-size: 15px;
     color: var(--text-primary);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  .option-subtitle {
-    font-size: 12px;
-    line-height: 1.45;
+  .option-value {
+    flex-shrink: 0;
+    font-size: 14px;
     color: var(--text-muted);
+  }
+
+  .option-destructive .option-title {
+    text-align: center;
+    color: #ff8a7a;
   }
 
   .chevron {
     flex-shrink: 0;
+    margin-left: -4px;
     color: color-mix(in srgb, var(--text-primary) 36%, transparent);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .locale-thumb {
+      transition: none;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { TierBEnrichment } from '../types';
-  import NativeSheet from './NativeSheet.svelte';
+  import { i18n } from '../i18n/store.svelte';
+  import { liquidGlass } from '../ui/liquid-glass';
+  import NativeSheet, { trackPress } from './NativeSheet.svelte';
 
   interface Props {
     open: boolean;
@@ -19,6 +21,24 @@
   const ACCEPT = '.zip,.csv,application/zip,text/csv';
 
   let isDragging = $state(false);
+
+  const steps = $derived([i18n.t('tierB.step1'), i18n.t('tierB.step2')]);
+  const stats = $derived(
+    existing
+      ? [
+          {
+            label: i18n.t('facts.totalMinutes'),
+            value: i18n.t('facts.minutesUnit', { value: i18n.number(Math.round(existing.totalMinutes)) }),
+          },
+          { label: i18n.t('facts.totalPlays'), value: i18n.t('facts.playsUnit', { value: i18n.number(existing.totalPlays) }) },
+          { label: i18n.t('facts.skipRate'), value: i18n.percent(existing.skipRate) },
+          {
+            label: i18n.t('facts.longestStreak'),
+            value: i18n.t('facts.daysUnit', { value: i18n.number(existing.longestStreakDays) }),
+          },
+        ]
+      : [],
+  );
 
   function accept(file: File | undefined) {
     if (!file || isParsing) return;
@@ -54,62 +74,53 @@
 </script>
 
 <div class="tier-b-palette">
-  <NativeSheet {open} title="本机播放记录" tint={74} blur={16} {onClose}>
-    <div class="tier-b-flow">
-      <h3 class="title">导入隐私导出，补上播放时长</h3>
-      <p class="lede">
-        官方 Replay 接口不含播放次数与分钟数。这里只读取 Apple Media Services 导出包里的
-        <span class="file-name">Apple Music - Play History Daily Tracks.csv</span>。
-      </p>
-
+  <NativeSheet {open} title={i18n.t('tierB.title')} tint={74} blur={16} {onClose}>
+    <div class="tier-b-flow" {@attach trackPress}>
       <ol class="steps">
-        <li><span class="tabular">01</span>在 privacy.apple.com 申请数据副本，通常约一周送达</li>
-        <li><span class="tabular">02</span>直接拖入下载的 ZIP，或解压出上述 CSV</li>
-        <li><span class="tabular">03</span>全部解析都在本机完成，文件不上传</li>
+        {#each steps as step, index (index)}
+          <li>
+            <span class="step-index" aria-hidden="true">{index + 1}</span>
+            <span class="step-text">{step}</span>
+          </li>
+        {/each}
       </ol>
 
-      <label class="drop" class:is-dragging={isDragging} class:is-busy={isParsing} {@attach dropTarget}>
-        <input type="file" accept={ACCEPT} disabled={isParsing} onchange={handleInput} />
-        <span class="drop-title">{isParsing ? '正在本机解析' : '拖入 ZIP 或 CSV，或点击选择文件'}</span>
-        <span class="drop-hint">.zip / .csv</span>
-      </label>
-
-      <button type="button" class="sample" disabled={isParsing} onclick={onLoadSampleCsv}>
-        载入示例播放记录
-      </button>
+      {#if existing}
+        <section class="existing" aria-label={existing.sourceFileName}>
+          <p class="existing-file">{existing.sourceFileName}</p>
+          <dl class="stats">
+            {#each stats as stat (stat.label)}
+              <div class="stat">
+                <dt>{stat.label}</dt>
+                <dd>{stat.value}</dd>
+              </div>
+            {/each}
+          </dl>
+        </section>
+      {/if}
 
       {#if errorMessage}
         <p class="error" role="alert">{errorMessage}</p>
       {/if}
 
-      {#if existing}
-        <section class="existing" aria-label="已载入的播放记录">
-          <div class="existing-head">
-            <span class="existing-file">{existing.sourceFileName}</span>
-            <button type="button" class="clear" onclick={onClearTierB}>移除</button>
-          </div>
-          <dl class="stats">
-            <div>
-              <dt>总分钟数</dt>
-              <dd class="tabular">{existing.totalMinutes.toLocaleString('zh-CN')}</dd>
-            </div>
-            <div>
-              <dt>最长连续</dt>
-              <dd class="tabular">{existing.longestStreakDays} 天</dd>
-            </div>
-            <div>
-              <dt>跳过率</dt>
-              <dd class="tabular">{Math.round(existing.skipRate * 100)}%</dd>
-            </div>
-            <div>
-              <dt>记录行数</dt>
-              <dd class="tabular">{existing.rowCount.toLocaleString('zh-CN')}</dd>
-            </div>
-          </dl>
-        </section>
-      {/if}
-
-      <p class="privacy">文件不离开本机，与 Apple 无关</p>
+      <div class="actions">
+        <label class="choose" class:is-dragging={isDragging} class:is-busy={isParsing} {@attach dropTarget}>
+          <input type="file" accept={ACCEPT} disabled={isParsing} onchange={handleInput} />
+          <span>{i18n.t(isParsing ? 'tierB.parsing' : 'tierB.chooseFile')}</span>
+        </label>
+        <button
+          type="button"
+          class="sample"
+          disabled={isParsing}
+          use:liquidGlass={{ variant: 'control' }}
+          onclick={onLoadSampleCsv}
+        >
+          <span class="sample-label">{i18n.t('tierB.loadSample')}</span>
+        </button>
+        {#if existing}
+          <button type="button" class="clear" disabled={isParsing} onclick={onClearTierB}>{i18n.t('tierB.clear')}</button>
+        {/if}
+      </div>
     </div>
   </NativeSheet>
 </div>
@@ -121,7 +132,6 @@
     --text-secondary: #c4baad;
     --text-muted: #8f867b;
     --border: rgba(241, 235, 226, 0.14);
-    --accent: #d9a066;
 
     display: contents;
   }
@@ -129,29 +139,9 @@
   .tier-b-flow {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 16px;
     padding-top: 2px;
-  }
-
-  .title {
-    margin: 0 4px;
-    font-family: var(--font-display);
-    font-weight: 400;
-    font-size: 26px;
-    line-height: 1.18;
-  }
-
-  .lede {
-    margin: 0 4px;
-    font-size: 14px;
-    line-height: 1.65;
-    color: var(--text-secondary);
-  }
-
-  .file-name {
-    font-family: var(--font-mono);
-    font-size: 12px;
-    color: var(--text-primary);
+    font-family: var(--font-ui);
   }
 
   .steps {
@@ -164,19 +154,20 @@
 
   .steps li {
     position: relative;
-    display: grid;
-    grid-template-columns: 28px 1fr;
-    padding: 11px 0;
-    font-size: 13px;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 13px 0;
+    font-size: 14px;
     line-height: 1.5;
-    color: var(--text-secondary);
+    color: var(--text-primary);
   }
 
   .steps li + li::before {
     content: '';
     position: absolute;
     top: 0;
-    left: 0;
+    left: 34px;
     right: -16px;
     height: 1px;
     background: color-mix(in srgb, var(--text-primary) 14%, transparent);
@@ -184,131 +175,159 @@
     transform-origin: top;
   }
 
-  .steps .tabular {
-    font-size: 11px;
-    line-height: 1.75;
-    color: var(--text-muted);
+  .step-index {
+    flex-shrink: 0;
+    display: inline-grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    margin-top: -1px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--text-primary) 12%, transparent);
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-primary);
   }
 
-  .drop {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    padding: 24px 16px;
-    border: 1px dashed color-mix(in srgb, var(--text-primary) 32%, transparent);
+  .step-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .existing {
+    padding: 14px 16px 16px;
     border-radius: 16px;
-    text-align: center;
-    cursor: pointer;
-    transition:
-      border-color 200ms ease,
-      background-color 200ms ease;
+    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
   }
 
-  .drop input {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    opacity: 0;
-  }
-
-  .drop:hover,
-  .drop.is-dragging,
-  .drop:has(input:focus-visible) {
-    border-color: var(--accent);
-    background-color: rgba(217, 160, 102, 0.08);
-  }
-
-  .drop.is-busy {
-    cursor: progress;
-    opacity: 0.7;
-  }
-
-  .drop-title {
-    font-size: 14px;
-  }
-
-  .drop-hint {
+  .existing-file {
+    margin: 0;
+    overflow: hidden;
     font-family: var(--font-mono);
     font-size: 11px;
     color: var(--text-muted);
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 16px;
+    margin: 12px 0 0;
+  }
+
+  .stat dt {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .stat dd {
+    margin: 3px 0 0;
+    font-size: 17px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
+  }
+
+  .error {
+    margin: 0;
+    padding: 11px 14px;
+    border-radius: 14px;
+    background: rgba(181, 87, 75, 0.16);
+    font-size: 13px;
+    line-height: 1.5;
+    color: #f0b4aa;
+  }
+
+  .actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .choose,
   .sample {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     min-height: 50px;
     padding: 0 16px;
     border: 0;
     border-radius: 999px;
-    background: var(--text-primary);
-    color: var(--bg);
     font-family: var(--font-ui);
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 500;
     letter-spacing: 0.02em;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     transition:
+      opacity 180ms ease,
       background-color 180ms ease,
       transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
   }
 
-  .sample:hover:not(:disabled),
-  .sample:focus-visible {
-    background-color: #ffffff;
-    outline: none;
+  .choose {
+    background: var(--text-primary);
+    color: var(--bg);
   }
 
+  .choose input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .choose.is-dragging,
+  .choose:hover:not(.is-busy) {
+    background: #ffffff;
+  }
+
+  .choose:has(input:focus-visible) {
+    outline: 2px solid var(--text-primary);
+    outline-offset: 3px;
+  }
+
+  .choose:active:not(.is-busy),
   .sample:active:not(:disabled) {
     transform: scale(0.97);
     transition-duration: 90ms;
   }
 
+  .choose.is-busy {
+    cursor: progress;
+    opacity: 0.6;
+  }
+
+  .sample {
+    --glass-press-scale: 1.047, 1.073;
+    background: transparent;
+    color: var(--text-primary);
+  }
+
+  .sample:focus-visible {
+    outline: 2px solid var(--text-primary);
+    outline-offset: 3px;
+  }
+
   .sample:disabled {
-    opacity: 0.5;
+    opacity: 0.55;
     cursor: progress;
   }
 
-  .error {
-    margin: 0;
-    padding: 10px 14px;
-    border-radius: 14px;
-    background: rgba(181, 87, 75, 0.16);
-    font-size: 12px;
-    line-height: 1.6;
-    color: #e8aea4;
-  }
-
-  .existing {
-    padding: 12px 16px 14px;
-    border-radius: 16px;
-    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
-  }
-
-  .existing-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 12px;
-  }
-
-  .existing-file {
-    min-width: 0;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--text-secondary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
   .clear {
-    min-height: 32px;
-    padding: 0 4px;
+    align-self: center;
+    min-height: 44px;
+    padding: 0 16px;
     border: 0;
     background: none;
     font-family: var(--font-ui);
-    font-size: 13px;
+    font-size: 15px;
     color: #ff8a7a;
     cursor: pointer;
   }
@@ -319,30 +338,8 @@
     outline: none;
   }
 
-  .stats {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 8px;
-    margin: 8px 0 0;
-  }
-
-  .stats dt {
-    font-family: var(--font-ui);
-    font-size: 10px;
-    letter-spacing: 0.04em;
-    color: var(--text-muted);
-  }
-
-  .stats dd {
-    margin: 4px 0 0;
-    font-size: 14px;
-  }
-
-  .privacy {
-    margin: 0;
-    font-size: 11px;
-    letter-spacing: 0.02em;
-    text-align: center;
-    color: var(--text-muted);
+  .clear:disabled {
+    opacity: 0.55;
+    cursor: progress;
   }
 </style>
