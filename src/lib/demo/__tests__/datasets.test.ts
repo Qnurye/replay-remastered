@@ -3,6 +3,7 @@ import { createPreviewPlayer } from '../../audio/preview-player';
 import type { DemoScenarioId, PreviewPlayerSnapshot, RankedSong, ReplayDataset } from '../../types';
 import { ARTWORK_MOTIFS, derivePalette, generateArtwork, motifForSeed } from '../artwork-generator';
 import { DEMO_SCENARIOS, generateSampleTierBCsv, loadDemoScenario } from '../datasets';
+import { getLandingPreview } from '../meta';
 
 const SVG_PREFIX = 'data:image/svg+xml;charset=utf-8,';
 const HEX = /^#[0-9a-f]{6}$/;
@@ -105,6 +106,16 @@ describe('demo scenarios', () => {
 
   it('returns the same dataset for repeated loads', () => {
     expect(loadDemoScenario('curator-2026')).toBe(loadDemoScenario('curator-2026'));
+  });
+
+  it.each(PERSONAS)('matches lightweight landing preview to full %s dataset', (id) => {
+    const dataset = datasetOf(id);
+    const sorted = [...dataset.songs].sort((a, b) => a.rank - b.rank);
+    expect(getLandingPreview(id)).toEqual({
+      coverUrl: sorted[0].artwork.url,
+      title: sorted[0].name,
+      ribbon: sorted.slice(0, 100).map((song) => song.artwork.bgColor),
+    });
   });
 });
 

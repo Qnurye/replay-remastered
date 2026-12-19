@@ -1,10 +1,12 @@
-import { readHistoryFile } from './tier-b.worker';
 import type { TierBEnrichment } from './types';
 
-export { parseTierBCsvText } from './tier-b.worker';
+export { parseTierBCsvText } from './tier-b-csv';
 
 export async function parseTierBFile(file: File): Promise<TierBEnrichment> {
-  if (typeof Worker === 'undefined') return readHistoryFile(file);
+  if (typeof Worker === 'undefined') {
+    const { readHistoryFile } = await import('./tier-b.worker');
+    return readHistoryFile(file);
+  }
   const worker = new Worker(new URL('./tier-b.worker.ts', import.meta.url), { type: 'module' });
   try {
     return await new Promise<TierBEnrichment>((resolve, reject) => {

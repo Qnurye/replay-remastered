@@ -1,40 +1,21 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, type Component } from 'svelte';
   import type {
     DemoScenarioId,
     ReplayDataset,
     ReportState,
     TierBEnrichment,
   } from './lib/types';
+  import type { PreviewPlayerController } from './lib/audio/preview-player';
   import type { Locale, MessageKey } from './lib/i18n';
   import { i18n } from './lib/i18n/store.svelte';
-  import { buildReportState } from './lib/analytics';
-  import {
-    authorizeAppleMusic,
-    clearInMemoryMusicTokens,
-    describeMusicKitError,
-    disconnectAppleMusic,
-    getMusicKitAvailability,
-    hasSavedAppleSession,
-    invalidateSavedAppleSession,
-    prepareMusicKit,
-    tryRestoreAppleSession,
-  } from './lib/api/musickit';
-  import { fetchMusicSummaries, isAppleMusicAuthError } from './lib/api/apple-music';
-  import { createPreviewPlayer } from './lib/audio/preview-player';
-  import {
-    DEMO_SCENARIOS,
-    generateSampleTierBCsv,
-    loadDemoScenario,
-  } from './lib/demo/datasets';
-  import { parseTierBCsvText, parseTierBFile } from './lib/tier-b';
+  import { DEMO_SCENARIOS, getLandingPreview } from './lib/demo/meta';
   import LandingView from './lib/components/LandingView.svelte';
-  import StoryShell from './lib/components/StoryShell.svelte';
-  import EdgeStateView from './lib/components/EdgeStateView.svelte';
-  import TierBModal from './lib/components/TierBModal.svelte';
 
   const EXPECTED_YEAR = 2026;
   const DEFAULT_SCENARIO: DemoScenarioId = 'curator-2026';
+  const SESSION_KEY = 'replay-rewritten:apple-music-session:v1';
+  const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
   const ERROR_TITLE_KEYS: Record<ErrorCode, MessageKey> = {
     'auth-cancelled': 'edge.authCancelled',
     'auth-unavailable': 'edge.authUnavailable',
@@ -47,9 +28,32 @@
   };
 
   type ErrorCode = Extract<ReportState, { kind: 'error' }>['code'];
+  type BuildReportStateFn = (dataset: ReplayDataset, tierB?: TierBEnrichment) => ReportState;
 
-  const player = createPreviewPlayer();
-  const availability = getMusicKitAvailability();
+  const availability = {
+    configured: import.meta.env.VITE_ENABLE_LIVE_MUSICKIT === 'true',
+    tokenEndpoint: import.meta.env.VITE_TOKEN_ENDPOINT?.trim() || '/token',
+  };
+
+  function hasStoredAppleSession(): boolean {
+    if (typeof window === 'undefined') return false;
+    try {
+      const raw = window.localStorage.getItem(SESSION_KEY);
+      if (!raw) return false;
+      const saved = JSON.parse(raw) as { musicUserToken?: unknown; storefront?: unknown; savedAt?: unknown } | null;
+      return (
+        typeof saved?.musicUserToken === 'string' &&
+        saved.musicUserToken.trim().length > 0 &&
+        typeof saved.storefront === 'string' &&
+        saved.storefront.trim().length > 0 &&
+        typeof saved.savedAt === 'number' &&
+        saved.savedAt <= Date.now() &&
+        saved.savedAt + SESSION_LIFETIME_MS > Date.now()
+      );
+    } catch {
+      return false;
+    }
+  }
 
   let view = $state<'landing' | 'report'>('landing');
   let selectedScenarioId = $state<DemoScenarioId>(DEFAULT_SCENARIO);
@@ -58,11 +62,52 @@
   let forcedErrorState = $state<Extract<ReportState, { kind: 'error' }> | null>(null);
   let tierB = $state<TierBEnrichment | null>(null);
   let isLoading = $state(false);
-  let appleConnected = $state(hasSavedAppleSession());
+  let appleConnected = $state(hasStoredAppleSession());
 
   let tierBOpen = $state(false);
   let isParsingTierB = $state(false);
   let tierBFailed = $state(false);
+
+  let StoryShellComponent = $state.raw<Component<any> | null>(null);
+  let EdgeStateViewComponent = $state.raw<Component<any> | null>(null);
+  let TierBModalComponent = $state.raw<Component<any> | null>(null);
+  let buildReportStateFn = $state.raw<BuildReportStateFn | null>(null);
+  let player = $state.raw<PreviewPlayerController | null>(null);
+
+  let musicKitModPromise: Promise<typeof import('./lib/api/musickit')> | null = null;
+  let reportDepsPromise: Promise<void> | null = null;
+
+  function loadMusicKit() {
+    musicKitModPromise ??= import('./lib/api/musickit');
+    return musicKitModPromise;
+  }
+
+  function ensureReportDeps(): Promise<void> {
+    if (StoryShellComponent && buildReportStateFn && player) return Promise.resolve();
+    reportDepsPromise ??= Promise.all([
+      import('./lib/components/StoryShell.svelte'),
+      import('./lib/analytics'),
+      import('./lib/audio/preview-player'),
+    ]).then(([shellMod, analyticsMod, playerMod]) => {
+      StoryShellComponent = shellMod.default;
+      buildReportStateFn = analyticsMod.buildReportState;
+      player ??= playerMod.createPreviewPlayer();
+    });
+    return reportDepsPromise;
+  }
+
+  async function ensureEdgeStateView() {
+    if (!EdgeStateViewComponent) {
+      EdgeStateViewComponent = (await import('./lib/components/EdgeStateView.svelte')).default;
+    }
+  }
+
+  async function openTierBModal() {
+    if (!TierBModalComponent) {
+      TierBModalComponent = (await import('./lib/components/TierBModal.svelte')).default;
+    }
+    tierBOpen = true;
+  }
 
   const tierBError = $derived(tierBFailed ? TIER_B_FAILURE[i18n.locale] : null);
 
@@ -72,54 +117,48 @@
 
   onMount(() => {
     if (availability.configured) {
-      void prepareMusicKit(availability.tokenEndpoint).catch(() => {});
-      void tryRestoreAppleSession(availability.tokenEndpoint)
-        .then((session) => {
-          if (session) appleConnected = true;
-        })
-        .catch(() => {});
+      void loadMusicKit().then((mk) => {
+        void mk.prepareMusicKit(availability.tokenEndpoint).catch(() => {});
+        void mk
+          .tryRestoreAppleSession(availability.tokenEndpoint)
+          .then((session) => {
+            if (session) appleConnected = true;
+          })
+          .catch(() => {});
+      });
     }
   });
 
-  const previewScenario = $derived.by(() => {
-    const id =
-      selectedScenarioId === 'curator-2026' ||
-      selectedScenarioId === 'classical-archivist' ||
-      selectedScenarioId === 'singles-chaser'
-        ? selectedScenarioId
-        : DEFAULT_SCENARIO;
-    const loaded = loadDemoScenario(id);
-    if (loaded.kind !== 'dataset' || loaded.dataset.songs.length === 0) {
-      return { coverUrl: undefined, title: undefined, ribbon: undefined };
-    }
-    const sorted = [...loaded.dataset.songs].sort((a, b) => a.rank - b.rank);
-    return {
-      coverUrl: sorted[0].artwork.url,
-      title: sorted[0].name,
-      ribbon: sorted.slice(0, 100).map((song) => song.artwork.bgColor),
-    };
-  });
+  const previewScenario = $derived(getLandingPreview(selectedScenarioId));
 
   const reportState = $derived.by<ReportState | null>(() => {
     void i18n.locale;
     if (forcedErrorState) {
       return forcedErrorState;
     }
-    if (!activeDataset) {
+    if (!activeDataset || !buildReportStateFn) {
       return null;
     }
-    return buildReportState(activeDataset, tierB ?? undefined);
+    return buildReportStateFn(activeDataset, tierB ?? undefined);
   });
 
-  function startDemo(id: DemoScenarioId) {
-    player.stop();
+  $effect(() => {
+    if (reportState && reportState.kind !== 'ready' && reportState.kind !== 'sparse') {
+      void ensureEdgeStateView();
+    }
+  });
+
+  async function startDemo(id: DemoScenarioId) {
+    player?.stop();
     selectedScenarioId = id;
     activeScenarioId = id;
     forcedErrorState = null;
 
-    const loaded = loadDemoScenario(id);
+    const [datasetsMod] = await Promise.all([import('./lib/demo/datasets'), ensureReportDeps()]);
+    const loaded = datasetsMod.loadDemoScenario(id);
     if (loaded.kind === 'error') {
       activeDataset = null;
+      await ensureEdgeStateView();
       forcedErrorState = {
         kind: 'error',
         code: loaded.code,
@@ -128,6 +167,9 @@
       };
     } else {
       activeDataset = loaded.dataset;
+      if (!loaded.dataset.songs.length) {
+        await ensureEdgeStateView();
+      }
     }
 
     view = 'report';
@@ -143,24 +185,26 @@
   }
 
   async function loadLiveDataset(forceReauth: boolean): Promise<ReplayDataset> {
-    const session = await authorizeAppleMusic(availability.tokenEndpoint, { forceReauth });
+    const [mk, api] = await Promise.all([loadMusicKit(), import('./lib/api/apple-music')]);
+    const session = await mk.authorizeAppleMusic(availability.tokenEndpoint, { forceReauth });
     appleConnected = true;
     try {
-      return await fetchMusicSummaries(session, EXPECTED_YEAR);
+      return await api.fetchMusicSummaries(session, EXPECTED_YEAR);
     } catch (error) {
-      if (forceReauth || !isAppleMusicAuthError(error)) throw error;
-      invalidateSavedAppleSession();
+      if (forceReauth || !api.isAppleMusicAuthError(error)) throw error;
+      mk.invalidateSavedAppleSession();
       appleConnected = false;
       return loadLiveDataset(true);
     }
   }
 
   async function connectAppleMusic(forceReauth = false) {
-    player.stop();
+    player?.stop();
     activeScenarioId = null;
 
     if (!availability.configured) {
       activeDataset = null;
+      await ensureEdgeStateView();
       forcedErrorState = errorState('no-developer-token');
       view = 'report';
       return;
@@ -169,16 +213,19 @@
     isLoading = true;
     forcedErrorState = null;
     try {
-      activeDataset = await loadLiveDataset(forceReauth);
+      const [dataset] = await Promise.all([loadLiveDataset(forceReauth), ensureReportDeps()]);
+      activeDataset = dataset;
+      if (!dataset.songs.length) await ensureEdgeStateView();
       view = 'report';
     } catch (error) {
-      clearInMemoryMusicTokens();
-      if (isAppleMusicAuthError(error)) {
-        invalidateSavedAppleSession();
+      const [mk, api] = await Promise.all([loadMusicKit(), import('./lib/api/apple-music'), ensureEdgeStateView()]);
+      mk.clearInMemoryMusicTokens();
+      if (api.isAppleMusicAuthError(error)) {
+        mk.invalidateSavedAppleSession();
         appleConnected = false;
       }
       activeDataset = null;
-      const rawMessage = describeMusicKitError(error);
+      const rawMessage = mk.describeMusicKitError(error);
       const isNoToken = /no-developer-token/i.test(rawMessage);
       const isCancelled = /auth-cancelled|cancel|abort|denied|closed|拒绝|取消/i.test(rawMessage);
       const isUnavailable = /auth-unavailable|musickit|popup|configure|unavailable|授权失败|不可用/i.test(
@@ -194,10 +241,11 @@
   }
 
   async function handleDisconnectAppleMusic() {
-    await disconnectAppleMusic();
+    const mk = await loadMusicKit();
+    await mk.disconnectAppleMusic();
     appleConnected = false;
     if (view === 'report' && activeDataset?.source === 'apple-music') {
-      player.stop();
+      player?.stop();
       activeDataset = null;
       forcedErrorState = null;
       view = 'landing';
@@ -205,13 +253,13 @@
   }
 
   function backToLanding() {
-    player.stop();
+    player?.stop();
     view = 'landing';
   }
 
   function retryEdgeState() {
     if (activeScenarioId) {
-      startDemo(activeScenarioId);
+      void startDemo(activeScenarioId);
       return;
     }
     void connectAppleMusic();
@@ -221,6 +269,7 @@
     isParsingTierB = true;
     tierBFailed = false;
     try {
+      const { parseTierBFile } = await import('./lib/tier-b');
       tierB = await parseTierBFile(file);
     } catch {
       tierBFailed = true;
@@ -229,11 +278,15 @@
     }
   }
 
-  function handleLoadSampleTierB() {
+  async function handleLoadSampleTierB() {
     isParsingTierB = true;
     tierBFailed = false;
     try {
       const scenarioId = activeScenarioId ?? selectedScenarioId;
+      const [{ generateSampleTierBCsv }, { parseTierBCsvText }] = await Promise.all([
+        import('./lib/demo/datasets'),
+        import('./lib/tier-b-csv'),
+      ]);
       const csv = generateSampleTierBCsv(scenarioId);
       tierB = parseTierBCsvText(csv, `sample-${scenarioId}-play-history.csv`);
     } catch {
@@ -249,8 +302,8 @@
   }
 
   onDestroy(() => {
-    player.destroy();
-    clearInMemoryMusicTokens();
+    player?.destroy();
+    void musicKitModPromise?.then((mk) => mk.clearInMemoryMusicTokens());
   });
 </script>
 
@@ -264,44 +317,46 @@
     previewTitle={previewScenario.title}
     previewRibbon={previewScenario.ribbon}
     onSelectPreviewPersona={(id) => (selectedScenarioId = id)}
-    onStartDemo={startDemo}
+    onStartDemo={(id) => void startDemo(id)}
     onConnectAppleMusic={() => void connectAppleMusic()}
-    onOpenTierB={() => (tierBOpen = true)}
+    onOpenTierB={() => void openTierBModal()}
     tierBLoaded={tierB !== null}
     {appleConnected}
     onDisconnectAppleMusic={() => void handleDisconnectAppleMusic()}
   />
-{:else if reportState.kind === 'ready' || reportState.kind === 'sparse'}
-  <StoryShell
+{:else if (reportState.kind === 'ready' || reportState.kind === 'sparse') && StoryShellComponent && player}
+  <StoryShellComponent
     report={reportState.report}
     warning={reportState.kind === 'ready' ? reportState.warning : undefined}
     sparseNotice={reportState.kind === 'sparse' ? reportState.message : undefined}
     scenarios={DEMO_SCENARIOS}
     currentScenarioId={activeScenarioId}
     {player}
-    onSelectScenario={startDemo}
+    onSelectScenario={(id: DemoScenarioId) => void startDemo(id)}
     onBackToLanding={backToLanding}
-    onOpenTierB={() => (tierBOpen = true)}
+    onOpenTierB={() => void openTierBModal()}
     {appleConnected}
     onDisconnectAppleMusic={() => void handleDisconnectAppleMusic()}
   />
-{:else}
-  <EdgeStateView
+{:else if EdgeStateViewComponent}
+  <EdgeStateViewComponent
     state={reportState}
     onBackToLanding={backToLanding}
-    onTryDemo={() => startDemo(DEFAULT_SCENARIO)}
+    onTryDemo={() => void startDemo(DEFAULT_SCENARIO)}
     onRetry={retryEdgeState}
-    onOpenHistory={() => (tierBOpen = true)}
+    onOpenHistory={() => void openTierBModal()}
   />
 {/if}
 
-<TierBModal
-  open={tierBOpen}
-  existing={tierB}
-  isParsing={isParsingTierB}
-  errorMessage={tierBError}
-  onClose={() => (tierBOpen = false)}
-  onSelectFile={(file) => void handleSelectTierBFile(file)}
-  onLoadSampleCsv={handleLoadSampleTierB}
-  onClearTierB={handleClearTierB}
-/>
+{#if TierBModalComponent}
+  <TierBModalComponent
+    open={tierBOpen}
+    existing={tierB}
+    isParsing={isParsingTierB}
+    errorMessage={tierBError}
+    onClose={() => (tierBOpen = false)}
+    onSelectFile={(file: File) => void handleSelectTierBFile(file)}
+    onLoadSampleCsv={() => void handleLoadSampleTierB()}
+    onClearTierB={handleClearTierB}
+  />
+{/if}

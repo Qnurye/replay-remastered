@@ -1,10 +1,11 @@
 <script lang="ts">
+  import type { Component } from 'svelte';
   import type { DemoScenarioId, DemoScenarioMeta } from '../types';
   import type { Locale, MessageKey } from '../i18n';
   import { i18n } from '../i18n/store.svelte';
   import { observeReducedMotion, tiltCard } from '../motion/transition';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
-  import NativeSheet, { trackPress } from './NativeSheet.svelte';
+  import { trackPress } from '../ui/track-press';
   import { liquidGlass } from '../ui/liquid-glass';
   import LiquidLensSegmented from '../ui/LiquidLensSegmented.svelte';
 
@@ -57,7 +58,15 @@
 
   let pickedPersonaId = $state<DemoScenarioId | null>(null);
   let menuOpen = $state(false);
+  let SheetComponent = $state.raw<Component<any> | null>(null);
   let reducedMotion = $state(false);
+
+  async function openMenu() {
+    if (!SheetComponent) {
+      SheetComponent = (await import('./NativeSheet.svelte')).default;
+    }
+    menuOpen = true;
+  }
 
   $effect(() => observeReducedMotion((value) => (reducedMotion = value)));
 
@@ -161,7 +170,7 @@
       aria-haspopup="dialog"
       aria-expanded={menuOpen}
       use:liquidGlass={{ variant: 'pill' }}
-      onclick={() => (menuOpen = true)}
+      onclick={() => void openMenu()}
     >
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
         <path d="M5 9h14M5 15h14" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
@@ -231,8 +240,9 @@
   </svg>
 {/snippet}
 
+{#if SheetComponent}
 <div class="sheet-palette">
-  <NativeSheet open={menuOpen} title={i18n.t('common.menu')} tint={68} blur={14} onClose={() => (menuOpen = false)}>
+  <SheetComponent open={menuOpen} title={i18n.t('common.menu')} tint={68} blur={14} onClose={() => (menuOpen = false)}>
     <ul class="group">
       <li class="row">
         <span class="row-title">{i18n.t('common.language')}</span>
@@ -288,8 +298,9 @@
         </li>
       </ul>
     {/if}
-  </NativeSheet>
+  </SheetComponent>
 </div>
+{/if}
 
 <style>
   .landing,
