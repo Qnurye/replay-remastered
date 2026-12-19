@@ -5,6 +5,7 @@
   import { downloadPosterPng, sharePosterPng } from '../../poster/share';
   import { liquidGlass } from '../../ui/liquid-glass';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
+  import { i18n } from '../../i18n/store.svelte';
 
   interface Props {
     report: ReplayReport;
@@ -13,10 +14,10 @@
   }
 
   let { report, onRestart, onBackToLanding }: Props = $props();
-  const editions: Array<{ value: PosterVariant; label: string }> = [
-    { value: 'a-front', label: 'A 在前' },
-    { value: 'b-front', label: 'B 在前' },
-  ];
+  const editions = $derived<Array<{ value: PosterVariant; label: string }>>([
+    { value: 'a-front', label: i18n.t('slide10.aFront') },
+    { value: 'b-front', label: i18n.t('slide10.bFront') },
+  ]);
 
   let variant = $state<PosterVariant>('a-front');
   const sides = $derived(posterSides(report));
@@ -27,18 +28,22 @@
   ].filter(Boolean).join(' ')));
   let readyCanvas = $state<HTMLCanvasElement>();
   let exporting = $state(false);
-  let status = $state('');
+  let status = $state<'idle' | 'busy' | 'failed'>('idle');
+  const statusText = $derived(
+    status === 'busy' ? i18n.t('slide10.saving') : status === 'failed' ? i18n.t('common.retry') : '',
+  );
 
   function draw(canvas: HTMLCanvasElement) {
+    void i18n.locale;
     let active = true;
     readyCanvas = undefined;
-    status = '正在生成海报…';
+    status = 'busy';
     renderSharePoster(canvas, preview.report, preview.variant).then(() => {
       if (!active) return;
       readyCanvas = canvas;
-      status = '';
+      status = 'idle';
     }).catch(() => {
-      if (active) status = '海报生成失败';
+      if (active) status = 'failed';
     });
     return () => { active = false; };
   }
@@ -53,26 +58,22 @@
     const canvas = readyCanvas;
     const fileName = `replay-rewritten-${report.year}-${preview.variant}.png`;
     exporting = true;
-    status = '正在准备图片…';
+    status = 'busy';
     try {
-      const result = action === 'share'
-        ? await sharePosterPng(canvas, fileName, `Replay, Rewritten ${report.year}`)
-        : await downloadPosterPng(canvas, fileName);
-      if (canvas !== readyCanvas) return;
-      if (result.method === 'cancelled') status = '已取消分享';
-      else if (result.method === 'web-share') status = '已分享';
-      else status = action === 'download' ? '已开始下载' : '此浏览器不支持分享，已开始下载';
+      if (action === 'share') await sharePosterPng(canvas, fileName, `${i18n.t('app.title')} ${report.year}`);
+      else await downloadPosterPng(canvas, fileName);
+      if (canvas === readyCanvas) status = 'idle';
     } catch {
-      if (canvas === readyCanvas) status = '导出失败，请重试';
+      if (canvas === readyCanvas) status = 'failed';
     } finally {
       exporting = false;
     }
   }
 </script>
 
-<section class="poster" aria-label="年度分享海报">
+<section class="poster" aria-label={i18n.t('chapter.share-poster')}>
   {#if sides.canFlip}
-    <LiquidLensSegmented options={editions} value={variant} ariaLabel="切换海报双面顺序" onChange={chooseEdition} />
+    <LiquidLensSegmented options={editions} value={variant} ariaLabel={i18n.t('slide10.toggleAria')} onChange={chooseEdition} />
   {/if}
 
   <div class="preview">
@@ -90,7 +91,7 @@
 
   <div class="actions" data-interactive>
     <button type="button" data-interactive disabled={!readyCanvas || exporting} onclick={() => exportPoster('download')}>
-      保存图片
+      {i18n.t('slide10.save')}
     </button>
     <button
       type="button"
@@ -100,15 +101,15 @@
       onclick={() => exportPoster('share')}
       use:liquidGlass={{ variant: 'control' }}
     >
-      <span>系统分享</span>
+      <span>{i18n.t('slide10.share')}</span>
     </button>
   </div>
 
-  <p role="status">{status}</p>
+  <p role="status">{statusText}</p>
 
   <div class="navigation" data-interactive>
-    <button type="button" data-interactive onclick={onRestart}>重看</button>
-    <button type="button" data-interactive onclick={onBackToLanding}>回到首页</button>
+    <button type="button" data-interactive onclick={onRestart}>{i18n.t('slide10.rewatch')}</button>
+    <button type="button" data-interactive onclick={onBackToLanding}>{i18n.t('common.home')}</button>
   </div>
 </section>
 
@@ -164,7 +165,10 @@
     position: relative;
     width: min(100cqw, 56.25cqh);
     aspect-ratio: 9 / 16;
-    box-shadow: 0 16px 32px -10px rgb(0 0 0 / 32%), 0 0 0 1px var(--border);
+    border: 0;
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 22px 54px -18px rgba(0, 0, 0, 0.34), 0 4px 14px -4px rgba(0, 0, 0, 0.14);
     transition: transform var(--dur-micro) var(--ease-tactile);
   }
 
@@ -172,6 +176,7 @@
     display: block;
     width: 100%;
     height: auto;
+    border-radius: inherit;
   }
 
   @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
@@ -179,6 +184,7 @@
       content: '';
       position: absolute;
       inset: 0;
+      border-radius: inherit;
       pointer-events: none;
       background: linear-gradient(125deg, transparent 38%, rgb(255 255 255 / 16%) 50%, transparent 62%);
       background-size: 200% 200%;
@@ -202,14 +208,13 @@
     padding: 4px;
     font-weight: 500;
     color: var(--text-primary);
-    border: 1px solid currentColor;
+    border: 0;
     border-radius: 24px;
   }
 
   .actions button:first-child {
     color: var(--bg);
     background: var(--text-primary);
-    border-color: var(--text-primary);
   }
 
   .actions .share {
