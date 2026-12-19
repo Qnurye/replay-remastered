@@ -5,7 +5,6 @@ import type {
   AppleMusicArtwork,
   AppleMusicSongResource,
   DemoScenarioId,
-  DemoScenarioMeta,
   ExtendedAppleData,
   MultiYearSnapshot,
   MusicSummaryPeriodItem,
@@ -18,6 +17,7 @@ import type {
   ResolvedArtwork,
 } from '../types';
 import { createRng, derivePalette, generateArtwork, hashString, type ArtworkPalette } from './artwork-generator';
+export { DEMO_SCENARIOS } from './meta';
 
 type TrackSpec = string | readonly [title: string, composer: string];
 
@@ -831,58 +831,6 @@ const DATASET_SPECS: Record<Exclude<DemoScenarioId, 'edge-auth-error'>, PersonaS
   'edge-outdated-year': OUTDATED_SPEC,
 };
 
-export const DEMO_SCENARIOS: DemoScenarioMeta[] = [
-  {
-    id: 'curator-2026',
-    category: 'persona',
-    title: '2026 唱片漫游者',
-    subtitle: '华语独立、后摇、爵士与现代古典交织，整张专辑听下来的一年',
-    accentHex: '#b8862f',
-  },
-  {
-    id: 'classical-archivist',
-    category: 'persona',
-    title: '古典与配乐收藏家',
-    subtitle: '演奏者与作曲者分开记账，作曲者榜比歌手榜更真实',
-    accentHex: '#7e8f99',
-  },
-  {
-    id: 'singles-chaser',
-    category: 'persona',
-    title: '2026 追新单曲派',
-    subtitle: '电子、独立流行与另类 R&B，一半以上是今年的新歌',
-    accentHex: '#ff6f61',
-  },
-  {
-    id: 'edge-empty',
-    category: 'edge',
-    title: '无年度数据',
-    subtitle: '榜单为空时的提示页',
-    accentHex: '#8a8178',
-  },
-  {
-    id: 'edge-sparse',
-    category: 'edge',
-    title: '听歌较少（6 首）',
-    subtitle: '仅 6 首歌、2 张专辑、3 位艺人的精简版',
-    accentHex: '#5b6b7f',
-  },
-  {
-    id: 'edge-outdated-year',
-    category: 'edge',
-    title: '往年榜单（2024）',
-    subtitle: '当年数据尚未发布，展示 2024 年记录',
-    accentHex: '#c2683f',
-  },
-  {
-    id: 'edge-auth-error',
-    category: 'edge',
-    title: '授权取消',
-    subtitle: '关闭 Apple Music 登录窗口后的提示页',
-    accentHex: '#a4492f',
-  },
-];
-
 interface Candidate {
   album: AlbumSpec;
   title: string;
@@ -1152,11 +1100,13 @@ function demoPulse(dataset: ReplayDataset, spec: PulseSpec): ExtendedAppleData {
 
 function buildScenario(spec: PersonaSpec): ScenarioDataset {
   const entries = new Map<AlbumSpec, AlbumEntry>();
+  const entriesById = new Map<string, AlbumEntry>();
   const entryFor = (albumSpec: AlbumSpec) => {
     const existing = entries.get(albumSpec);
     if (existing) return existing;
     const created = albumEntry(albumSpec);
     entries.set(albumSpec, created);
+    entriesById.set(created.id, created);
     return created;
   };
 
@@ -1204,7 +1154,7 @@ function buildScenario(spec: PersonaSpec): ScenarioDataset {
 
   const artistScores = new Map<string, { score: number; genres: Set<string>; best: AlbumEntry }>();
   for (const song of songs) {
-    const entry = [...entries.values()].find((candidate) => candidate.id === song.albumId);
+    const entry = song.albumId ? entriesById.get(song.albumId) : undefined;
     if (!entry) continue;
     const current = artistScores.get(song.artistName) ?? { score: 0, genres: new Set<string>(), best: entry };
     current.score += spec.songLimit + 1 - song.rank;
@@ -1240,7 +1190,15 @@ function buildScenario(spec: PersonaSpec): ScenarioDataset {
   };
 
   if (spec.pulse) dataset.extended = demoPulse(dataset, spec.pulse);
-  return { kind: 'dataset', dataset, rawResponse: buildRawResponse(dataset, entries) };
+  let cachedRaw: MusicSummaryResponse | undefined;
+  return {
+    kind: 'dataset',
+    dataset,
+    get rawResponse() {
+      cachedRaw ??= buildRawResponse(dataset, entries);
+      return cachedRaw;
+    },
+  };
 }
 
 function summaryItem(kind: 'song' | 'album' | 'artist', rank: number, id: string): MusicSummaryPeriodItem {

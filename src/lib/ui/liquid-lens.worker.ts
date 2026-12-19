@@ -1,4 +1,7 @@
 import { createDockSimulation, pressDock, pullDock, releaseDock, stepDockSimulation, targetDock } from './rida-physics';
+import type { LensInput, LensLayout as Layout, LensMessage as Message } from './liquid-lens-client';
+
+export type { LensInput } from './liquid-lens-client';
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const interval = 1000 / 120;
@@ -13,11 +16,6 @@ export function createLensMachine(count: number, index = 0) {
 }
 
 type Machine = ReturnType<typeof createLensMachine>;
-export type LensInput =
-  | { type: 'down' | 'move'; x: number; y?: number; index?: number; time: number }
-  | { type: 'up'; x?: number; y?: number; dragged?: boolean; time: number; index?: number }
-  | { type: 'select'; index: number }
-  | { type: 'tick'; seconds: number };
 
 export function stepLensMachine(previous: Machine, input: LensInput, reducedMotion = false): Machine {
   const state = { ...previous, settledIndex: undefined } as Machine;
@@ -72,88 +70,6 @@ export function stepLensMachine(previous: Machine, input: LensInput, reducedMoti
   }
   return state;
 }
-
-type Settings =
-  | { mode: 'segmented'; count: number; index: number; bgColor: string; inkColor: string; accentColor: string; isDark: boolean; labels: string }
-  | { mode: 'handle'; leftColor: string; rightColor: string; dragging: boolean; velocity: number; seamPercent: number };
-
-type Layout = Settings & { width: number; height: number; dpr: number; reducedChroma: boolean };
-type Message = LensInput | { type: 'layout'; layout: Layout; canvas?: OffscreenCanvas; labelBitmap?: ImageBitmap };
-
-export function connectLens(canvas: HTMLCanvasElement, makeWorker: () => Worker,
-  settings: () => Settings, show: (active: boolean) => void, rasterize?: (dpr: number) => ImageBitmap) {
-  const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  const transparency = matchMedia('(prefers-reduced-transparency: reduce)');
-  const scheme = matchMedia('(prefers-color-scheme: dark)');
-  let worker: Worker | undefined;
-  let failed = false;
-  function stop() {
-    worker?.terminate();
-    worker = undefined;
-    failed = true;
-    show(false);
-  }
-  let lastLayout = '';
-  function update() {
-    const config = settings();
-    if (failed || typeof OffscreenCanvas === 'undefined' || typeof canvas.transferControlToOffscreen !== 'function') return;
-    if (motion.matches) {
-      lastLayout = '';
-      show(false);
-      worker?.postMessage({ type: 'pause' });
-      return;
-    }
-    const width = canvas.clientWidth;
-    const height = canvas.clientHeight;
-    if (!width || !height) return;
-    try {
-      const layout = { ...config, width, height, dpr: devicePixelRatio, reducedChroma: transparency.matches };
-      const key = JSON.stringify(layout);
-      if (key === lastLayout) return;
-      lastLayout = key;
-      const labelBitmap = rasterize?.(layout.dpr);
-      const transfer: Transferable[] = labelBitmap ? [labelBitmap] : [];
-      let surface: OffscreenCanvas | undefined;
-      if (!worker) {
-        worker = makeWorker();
-        worker.onerror = stop;
-        worker.onmessage = ({ data }) => {
-          if (data === 'ready') show(!motion.matches);
-          if (data === 'failed') stop();
-        };
-        surface = canvas.transferControlToOffscreen();
-        transfer.push(surface);
-      }
-      worker.postMessage({ type: 'layout', layout, canvas: surface, labelBitmap }, transfer);
-    } catch {
-      stop();
-    }
-  }
-  const resize = new ResizeObserver(update);
-  resize.observe(canvas);
-  const theme = new MutationObserver(update);
-  for (let node = canvas.parentElement; node; node = node.parentElement) {
-    theme.observe(node, { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-surface'] });
-  }
-  const queries = [motion, transparency, scheme];
-  for (const query of queries) query.addEventListener('change', update);
-  window.addEventListener('resize', update);
-  update();
-  return {
-    update,
-    input(event: LensInput) {
-      if (!motion.matches) worker?.postMessage(event);
-    },
-    destroy() {
-      resize.disconnect();
-      theme.disconnect();
-      for (const query of queries) query.removeEventListener('change', update);
-      window.removeEventListener('resize', update);
-      stop();
-    },
-  };
-}
-
 
 const fragment = `
 precision highp float;

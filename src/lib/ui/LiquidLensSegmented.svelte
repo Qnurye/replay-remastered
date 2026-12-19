@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { attachScrollController, type ScrollControllerHandle } from '../motion/promotion';
-  import { connectLens } from './liquid-lens.worker';
+  import type { ScrollControllerHandle } from '../motion/promotion';
+  import { connectLens } from './liquid-lens-client';
 
   export interface LiquidLensOption {
     value: string;
@@ -26,7 +26,7 @@
   let canvas: HTMLCanvasElement;
   let active = $state(false);
   let lens = $state.raw<ReturnType<typeof connectLens>>();
-  let controller: ScrollControllerHandle;
+  let controller: ScrollControllerHandle | undefined;
   let pointer: number | undefined;
   let origin = 0;
   let extent = 1;
@@ -140,46 +140,66 @@
   }
 
   onMount(() => {
-    lens = connectLens(canvas,
-      () => new Worker(new URL('./liquid-lens.worker.ts', import.meta.url), { type: 'module' }),
-      () => {
-        const style = getComputedStyle(track);
-        return {
-          mode: 'segmented', count, index: activeIndex,
-          isDark: track.closest('[data-surface]')?.getAttribute('data-surface') !== 'light',
-          labels: JSON.stringify([options, compact, fonts, style.getPropertyValue('--text-secondary'), style.fontFamily]),
-          bgColor: style.getPropertyValue('--bg').trim() || '#11100f',
-          inkColor: style.getPropertyValue('--text-primary').trim() || '#f4efe8',
-          accentColor: style.getPropertyValue('--accent').trim() || '#d9a066',
-        };
-      },
-      (ready) => active = ready, rasterize,
-    );
+    let destroyed = false;
+    let upgraded = false;
+    let resize: ResizeObserver | undefined;
+
+    function upgrade() {
+      if (upgraded || destroyed) return;
+      upgraded = true;
+      lens = connectLens(canvas,
+        () => new Worker(new URL('./liquid-lens.worker.ts', import.meta.url), { type: 'module' }),
+        () => {
+          const style = getComputedStyle(track);
+          return {
+            mode: 'segmented', count, index: activeIndex,
+            isDark: track.closest('[data-surface]')?.getAttribute('data-surface') !== 'light',
+            labels: JSON.stringify([options, compact, fonts, style.getPropertyValue('--text-secondary'), style.fontFamily]),
+            bgColor: style.getPropertyValue('--bg').trim() || '#11100f',
+            inkColor: style.getPropertyValue('--text-primary').trim() || '#f4efe8',
+            accentColor: style.getPropertyValue('--accent').trim() || '#d9a066',
+          };
+        },
+        (ready) => active = ready, rasterize,
+      );
+      void import('../motion/promotion').then(({ attachScrollController }) => {
+        if (destroyed) return;
+        controller = attachScrollController(track, {
+          mode: 'trackpad', axis: 'both', itemCount: count, initialIndex: activeIndex,
+          itemExtent: (track.clientWidth - 6) / count, rubberBand: true, snap: true, dprScale: true,
+          onSample(sample) {
+            if (pointer === undefined || !sample.pressed || !(sample.dx || sample.dy)) return;
+            touchX += sample.dx;
+            touchY += sample.dy;
+            lens?.input({ type: 'move', x: touchX, y: touchY, time: sample.timestamp });
+          },
+        });
+        resize = new ResizeObserver(() => controller?.update({ itemExtent: (track.clientWidth - 6) / count }));
+        resize.observe(track);
+      });
+    }
+
+    const wake = () => upgrade();
     const refresh = () => fonts++;
     document.fonts.addEventListener('loadingdone', refresh);
     const touches = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
+    track.addEventListener('pointerenter', wake, { once: true, passive: true });
+    track.addEventListener('focusin', wake, { once: true, passive: true });
+    track.addEventListener('pointerdown', wake, { once: true, capture: true });
     track.addEventListener('pointerdown', down);
     track.addEventListener('pointermove', move);
     track.addEventListener('pointerup', finish);
     track.addEventListener('pointercancel', finish);
     track.addEventListener('lostpointercapture', finish);
     for (const name of touches) track.addEventListener(name, contain, { passive: true });
-    controller = attachScrollController(track, {
-      mode: 'trackpad', axis: 'both', itemCount: count, initialIndex: activeIndex,
-      itemExtent: (track.clientWidth - 6) / count, rubberBand: true, snap: true, dprScale: true,
-      onSample(sample) {
-        if (pointer === undefined || !sample.pressed || !(sample.dx || sample.dy)) return;
-        touchX += sample.dx;
-        touchY += sample.dy;
-        lens?.input({ type: 'move', x: touchX, y: touchY, time: sample.timestamp });
-      },
-    });
-    const resize = new ResizeObserver(() => controller.update({ itemExtent: (track.clientWidth - 6) / count }));
-    resize.observe(track);
     return () => {
-      resize.disconnect();
-      controller.destroy();
+      destroyed = true;
+      resize?.disconnect();
+      controller?.destroy();
       lens?.destroy();
+      track.removeEventListener('pointerenter', wake);
+      track.removeEventListener('focusin', wake);
+      track.removeEventListener('pointerdown', wake, true);
       track.removeEventListener('pointerdown', down);
       track.removeEventListener('pointermove', move);
       track.removeEventListener('pointerup', finish);

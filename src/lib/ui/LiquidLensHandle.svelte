@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { connectLens } from './liquid-lens.worker';
+  import { connectLens } from './liquid-lens-client';
 
   interface Props {
     leftColor: string;
@@ -20,21 +20,29 @@
 
   onMount(() => {
     const slider = canvas.closest<HTMLElement>('[role="slider"]');
+    let upgraded = false;
+    function upgrade() {
+      if (upgraded) return;
+      upgraded = true;
+      lens = connectLens(canvas,
+        () => new Worker(new URL('./liquid-lens.worker.ts', import.meta.url), { type: 'module' }),
+        () => ({ mode: 'handle', leftColor, rightColor, dragging: dragging || pressed, velocity, seamPercent }),
+        (ready) => active = ready,
+      );
+    }
     function press(event: PointerEvent) {
+      upgrade();
       if (event.isPrimary && event.button === 0) pressed = true;
     }
     function release(event: PointerEvent) {
       if (event.isPrimary) pressed = false;
     }
+    slider?.addEventListener('pointerenter', upgrade, { once: true, passive: true });
     slider?.addEventListener('pointerdown', press);
     window.addEventListener('pointerup', release, true);
     window.addEventListener('pointercancel', release, true);
-    lens = connectLens(canvas,
-      () => new Worker(new URL('./liquid-lens.worker.ts', import.meta.url), { type: 'module' }),
-      () => ({ mode: 'handle', leftColor, rightColor, dragging: dragging || pressed, velocity, seamPercent }),
-      (ready) => active = ready,
-    );
     return () => {
+      slider?.removeEventListener('pointerenter', upgrade);
       slider?.removeEventListener('pointerdown', press);
       window.removeEventListener('pointerup', release, true);
       window.removeEventListener('pointercancel', release, true);

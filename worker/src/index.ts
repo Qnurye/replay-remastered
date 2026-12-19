@@ -7,6 +7,8 @@ export interface WorkerEnv {
 }
 
 export const TOKEN_EXPIRES_IN_SECONDS = 12 * 60 * 60;
+const keyCache = new Map<string, Promise<CryptoKey>>();
+const textEncoder = new TextEncoder();
 
 function base64Url(bytes: Uint8Array): string {
   let binary = '';
@@ -17,22 +19,58 @@ function base64Url(bytes: Uint8Array): string {
 }
 
 function encodeJson(value: object): string {
-  return base64Url(new TextEncoder().encode(JSON.stringify(value)));
+  return base64Url(textEncoder.encode(JSON.stringify(value)));
+}
+
+function importSigningKey(privateKeyPem: string): Promise<CryptoKey> {
+  const cached = keyCache.get(privateKeyPem);
+  if (cached) return cached;
+  const pem = privateKeyPem
+    .replaceAll('\\n', '\n')
+    .replace(/-----(?:BEGIN|END) PRIVATE KEY-----|\s/g, '');
+  const keyBytes = Uint8Array.from(atob(pem), (char) => char.charCodeAt(0));
+  const pending = crypto.subtle.importKey(
+    'pkcs8',
+    keyBytes,
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    false,
+    ['sign'],
+  ).catch((error) => {
+    keyCache.delete(privateKeyPem);
+    throw error;
+  });
+  if (keyCache.size >= 8) keyCache.clear();
+  keyCache.set(privateKeyPem, pending);
+  return pending;
+}
+
+function matchesAllowedOrigin(candidate: string, allowedOrigins: string[]): boolean {
+  for (const pattern of allowedOrigins) {
+    if (pattern === candidate) return true;
+    if (pattern.startsWith('https://*-') && candidate.startsWith('https://')) {
+      const suffix = pattern.slice('https://*'.length);
+      if (candidate.endsWith(suffix)) {
+        const prefix = candidate.slice('https://'.length, candidate.length - suffix.length);
+        if (/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(prefix)) return true;
+      }
+    }
+  }
+  return false;
 }
 
 function resolveAllowedOrigin(request: Request, allowedOrigins: string[]): string | null {
   const originHeader = request.headers.get('Origin')?.trim();
   if (originHeader) {
-    return allowedOrigins.includes(originHeader) ? originHeader : null;
+    return matchesAllowedOrigin(originHeader, allowedOrigins) ? originHeader : null;
   }
   const refererHeader = request.headers.get('Referer')?.trim();
   if (refererHeader && URL.canParse(refererHeader)) {
     const refererOrigin = new URL(refererHeader).origin;
-    return allowedOrigins.includes(refererOrigin) ? refererOrigin : null;
+    return matchesAllowedOrigin(refererOrigin, allowedOrigins) ? refererOrigin : null;
   }
   if (request.headers.get('Sec-Fetch-Site')?.trim() === 'same-origin') {
     const requestOrigin = new URL(request.url).origin;
-    return allowedOrigins.includes(requestOrigin) ? requestOrigin : null;
+    return matchesAllowedOrigin(requestOrigin, allowedOrigins) ? requestOrigin : null;
   }
   return null;
 }
@@ -47,17 +85,7 @@ export async function signDeveloperToken(
   },
 ): Promise<{ token: string; expiresIn: number }> {
   const expiresIn = params.expiresInSeconds ?? TOKEN_EXPIRES_IN_SECONDS;
-  const pem = params.privateKeyPem
-    .replaceAll('\\n', '\n')
-    .replace(/-----(?:BEGIN|END) PRIVATE KEY-----|\s/g, '');
-  const keyBytes = Uint8Array.from(atob(pem), (char) => char.charCodeAt(0));
-  const key = await crypto.subtle.importKey(
-    'pkcs8',
-    keyBytes,
-    { name: 'ECDSA', namedCurve: 'P-256' },
-    false,
-    ['sign'],
-  );
+  const key = await importSigningKey(params.privateKeyPem);
   const iat = Math.floor(Date.now() / 1000);
   const header = encodeJson({ alg: 'ES256', kid: params.keyId, typ: 'JWT' });
   const payloadObject: Record<string, unknown> = {
@@ -73,7 +101,7 @@ export async function signDeveloperToken(
   const signature = await crypto.subtle.sign(
     { name: 'ECDSA', hash: 'SHA-256' },
     key,
-    new TextEncoder().encode(message),
+    textEncoder.encode(message),
   );
   return {
     token: `${message}.${base64Url(new Uint8Array(signature))}`,
