@@ -13,6 +13,7 @@
   } from '../../motion/promotion';
   import { liquidGlass } from '../../ui/liquid-glass';
   import NowPlayingCard from '../../ui/NowPlayingCard.svelte';
+  import { coverReveal, type RevealItem } from '../../ui/cover-reveal';
   import { i18n } from '../../i18n/store.svelte';
   import type { MessageKey } from '../../i18n';
 
@@ -70,8 +71,8 @@
   let dragging = $state(false);
   let railActive = $state(false);
   let restIndex = $state(0);
-  let paletteHovered = $state(false);
-  let palettePinned = $state(false);
+  let paletteOpen = $state(false);
+  let focusedSwatch = $state<number | null>(null);
   let snapshot = $state<PreviewPlayerSnapshot>({
     activeSongId: null,
     isPlaying: false,
@@ -118,6 +119,7 @@
       : 'none',
   );
   const thumbShare = $derived(stripes.length ? (Math.min(last, Math.max(0, displayPos)) + 0.5) / stripes.length : 0);
+  const stripeCovers = $derived<RevealItem[]>(stripes.map((stripe) => ({ hex: stripe.hex, artwork: stripe.song.artwork.url })));
 
   const mood = $derived.by<Mood>(() => {
     const light = portrait.light;
@@ -147,7 +149,6 @@
   };
 
   const words = $derived(MOOD_KEYS[mood].map((key) => i18n.t(key)));
-  const paletteExpanded = $derived(paletteHovered || palettePinned);
   const paletteSwatches = $derived.by<PaletteSwatch[]>(() => {
     if (!stripes.length) return [];
     if (stripes.length <= 5) {
@@ -161,23 +162,13 @@
     }
     return picked;
   });
+  const swatchCovers = $derived<RevealItem[]>(paletteSwatches.map((swatch) => ({ hex: swatch.hex, artwork: swatch.song.artwork.url })));
+  const currentSwatch = $derived(paletteSwatches.findIndex((swatch) => swatch.index === center));
   const canPreview = $derived(canPreviewSong(active?.song));
 
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
 
   $effect(() => player?.subscribe((next) => (snapshot = next)));
-
-  $effect(() => {
-    if (!palettePinned) return;
-    const collapseOnOutside = (event: PointerEvent) => {
-      if (paletteEl && event.target instanceof Node && !paletteEl.contains(event.target)) {
-        palettePinned = false;
-        paletteHovered = false;
-      }
-    };
-    document.addEventListener('pointerdown', collapseOnOutside, true);
-    return () => document.removeEventListener('pointerdown', collapseOnOutside, true);
-  });
 
   $effect(() => {
     const focusStripe = railActive || dragging ? active : stripes[Math.min(last, Math.max(0, restIndex))];
@@ -486,35 +477,30 @@
   }
 
   function handlePaletteEnter(event: PointerEvent) {
-    if (event.pointerType === 'mouse') paletteHovered = true;
-  }
-
-  function handlePaletteLeave(event: PointerEvent) {
-    if (event.pointerType === 'mouse') {
-      paletteHovered = false;
-      palettePinned = false;
-    }
+    if (event.pointerType === 'mouse') paletteOpen = true;
   }
 
   function handlePaletteFocusOut(event: FocusEvent) {
-    if (!paletteEl?.contains(event.relatedTarget as Node | null)) {
-      palettePinned = false;
-      paletteHovered = false;
-    }
+    if (!paletteEl?.contains(event.relatedTarget as Node | null)) paletteOpen = false;
   }
 
   function handlePaletteKeydown(event: KeyboardEvent) {
-    if (event.key === 'Escape' && paletteExpanded) {
+    if (event.key === 'Escape' && paletteOpen) {
       event.preventDefault();
       event.stopPropagation();
-      palettePinned = false;
-      paletteHovered = false;
+      paletteOpen = false;
     }
+  }
+
+  function pressPalette(event: PointerEvent) {
+    event.stopPropagation();
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    paletteOpen = true;
   }
 
   function openPalette(event: MouseEvent) {
     event.stopPropagation();
-    palettePinned = true;
+    paletteOpen = true;
     if (event.detail === 0) {
       queueMicrotask(() => {
         paletteEl?.querySelector<HTMLButtonElement>('.swatch-dot')?.focus();
@@ -522,14 +508,16 @@
     }
   }
 
-  function handleSwatchClick(event: MouseEvent, swatch: PaletteSwatch) {
-    event.stopPropagation();
-    if (!paletteExpanded) {
-      palettePinned = true;
-      return;
-    }
+  function pickSwatch(slot: number) {
+    const swatch = paletteSwatches[slot];
+    if (!swatch) return;
     browse(swatch.index);
-    palettePinned = false;
+    paletteOpen = false;
+  }
+
+  function handleSwatchClick(event: MouseEvent, slot: number) {
+    event.stopPropagation();
+    pickSwatch(slot);
   }
 
   function canPreviewSong(song: RankedSong | undefined) {
@@ -568,50 +556,52 @@
         <div
           bind:this={paletteEl}
           class="swatch-strip"
-          class:is-expanded={paletteExpanded}
+          class:is-open={paletteOpen}
           role="toolbar"
           tabindex="-1"
           aria-label={i18n.t('slide01.paletteAria')}
           data-interactive
           onpointerenter={handlePaletteEnter}
-          onpointerleave={handlePaletteLeave}
           onfocusout={handlePaletteFocusOut}
           onkeydown={handlePaletteKeydown}
+          use:coverReveal={{
+            items: swatchCovers,
+            cells: '.swatch-dot',
+            mode: 'fan',
+            anchor: 'end',
+            size: 38,
+            lift: 10,
+            cellRadius: 99,
+            open: paletteOpen,
+            hot: focusedSwatch,
+            marked: currentSwatch >= 0 ? currentSwatch : null,
+            onSelect: pickSwatch,
+            onDismiss: () => (paletteOpen = false),
+          }}
         >
-          {#if !paletteExpanded}
-            <button
-              type="button"
-              class="swatch-trigger"
-              aria-label={i18n.t('slide01.paletteAria')}
-              aria-expanded="false"
-              data-interactive
-              onpointerdown={stopPointer}
-              onclick={openPalette}
-            ></button>
-          {/if}
-          {#each paletteSwatches as swatch (swatch.song.id)}
+          <button
+            type="button"
+            class="swatch-trigger"
+            aria-label={i18n.t('slide01.paletteAria')}
+            aria-expanded={paletteOpen}
+            data-interactive
+            onpointerdown={pressPalette}
+            onclick={openPalette}
+          ></button>
+          {#each paletteSwatches as swatch, slot (swatch.song.id)}
             <button
               type="button"
               class="swatch-dot"
-              class:is-current={swatch.index === center}
               style={`background: ${swatch.hex}`}
-              tabindex={paletteExpanded ? 0 : -1}
+              tabindex={paletteOpen ? 0 : -1}
               aria-label={`#${swatch.song.rank} ${swatch.song.name}, ${swatch.song.artistName}`}
               aria-current={swatch.index === center ? 'true' : undefined}
               data-interactive
               onpointerdown={stopPointer}
-              onclick={(event) => handleSwatchClick(event, swatch)}
-            >
-              <img
-                class="swatch-cover"
-                src={swatch.song.artwork.url}
-                alt=""
-                width="34"
-                height="34"
-                decoding="async"
-                draggable="false"
-              />
-            </button>
+              onfocus={() => (focusedSwatch = slot)}
+              onblur={() => (focusedSwatch = null)}
+              onclick={(event) => handleSwatchClick(event, slot)}
+            ></button>
           {/each}
         </div>
       {/if}
@@ -707,6 +697,7 @@
       onpointermove={railMove}
       onpointerup={railUp}
       onpointercancel={railUp}
+      use:coverReveal={{ items: stripeCovers, track: '.rail-strip', size: 46, reach: 4.5, lift: 12, cellRadius: 0 }}
     >
       <span class="rail-strip" style={`background: ${railGradient}`} aria-hidden="true"></span>
       <span class="thumb-track" style={`transform: translate3d(${(thumbShare * 100).toFixed(3)}%, 0, 0)`}>
@@ -804,10 +795,15 @@
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     transition:
-      padding 420ms cubic-bezier(0.22, 1, 0.36, 1),
-      border-radius 420ms cubic-bezier(0.22, 1, 0.36, 1),
       background 300ms ease,
       box-shadow 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .swatch-strip.is-open {
+    background: color-mix(in srgb, var(--text-primary) 14%, transparent);
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 18%, transparent),
+      0 2px 10px -4px rgba(0, 0, 0, 0.24);
   }
 
   .swatch-trigger {
@@ -827,16 +823,6 @@
     outline-offset: -4px;
   }
 
-  .swatch-strip.is-expanded {
-    padding: 6px;
-    border-radius: 14px;
-    background: color-mix(in srgb, var(--bg) 68%, color-mix(in srgb, var(--text-primary) 14%, transparent));
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.22),
-      inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 16%, transparent),
-      0 14px 32px -10px rgba(0, 0, 0, 0.48);
-  }
-
   .swatch-dot {
     position: relative;
     z-index: 1;
@@ -847,74 +833,20 @@
     border: 0;
     border-radius: 50%;
     margin-left: -3px;
-    overflow: hidden;
     cursor: pointer;
     box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--bg) 78%, transparent);
+    opacity: calc(1 - var(--reveal-open, 0) * 0.7);
     -webkit-tap-highlight-color: transparent;
-    transition:
-      width 420ms cubic-bezier(0.22, 1, 0.36, 1),
-      height 420ms cubic-bezier(0.22, 1, 0.36, 1),
-      border-radius 420ms cubic-bezier(0.22, 1, 0.36, 1),
-      margin-left 420ms cubic-bezier(0.22, 1, 0.36, 1),
-      transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
-      box-shadow 320ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  .swatch-dot:first-child {
+  .swatch-trigger + .swatch-dot {
     margin-left: 0;
   }
 
   .swatch-dot:focus-visible {
     outline: 1.5px solid var(--accent);
     outline-offset: 2px;
-    z-index: 3;
-  }
-
-  .swatch-strip.is-expanded .swatch-dot {
-    width: 32px;
-    height: 32px;
-    border-radius: 8px;
-    margin-left: 6px;
-    box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.2),
-      0 4px 12px -3px rgba(0, 0, 0, 0.42);
-  }
-
-  .swatch-strip.is-expanded .swatch-dot:first-child {
-    margin-left: 0;
-  }
-
-  .swatch-strip.is-expanded .swatch-dot.is-current {
-    box-shadow:
-      0 0 0 2px var(--accent),
-      0 4px 12px -3px rgba(0, 0, 0, 0.42);
-  }
-
-  .swatch-strip.is-expanded .swatch-dot:hover {
-    transform: translateY(-2px) scale(1.08);
-    z-index: 2;
-  }
-
-  .swatch-strip.is-expanded .swatch-dot:active {
-    transform: scale(0.94);
-  }
-
-  .swatch-cover {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    opacity: 0;
-    transform: scale(0.72);
-    pointer-events: none;
-    transition:
-      opacity 260ms ease,
-      transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .swatch-strip.is-expanded .swatch-cover {
-    opacity: 1;
-    transform: scale(1);
+    z-index: 5;
   }
 
   .crate {
@@ -1104,7 +1036,7 @@
     position: absolute;
     bottom: calc(100% + 10px);
     left: 0;
-    transform: translate3d(-50%, 0, 0);
+    transform: translate3d(-50%, calc(var(--reveal-rise, 0px) * -1), 0);
     display: inline-flex;
     align-items: center;
     gap: 5px;
@@ -1179,8 +1111,6 @@
 
   @media (prefers-reduced-motion: reduce) {
     .swatch-strip,
-    .swatch-dot,
-    .swatch-cover,
     .spotlight {
       transition: none;
     }

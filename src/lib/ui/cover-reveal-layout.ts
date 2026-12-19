@@ -1,0 +1,166 @@
+export type RevealMode = 'dock' | 'fan';
+export type RevealDirection = 'up' | 'down';
+
+export interface RevealBox {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+export interface RevealFrame {
+  strip: RevealBox;
+  cells: RevealBox[];
+  bounds: { left: number; right: number };
+}
+
+export interface RevealSettings {
+  open: number;
+  focus: number;
+  mode: RevealMode;
+  direction: RevealDirection;
+  size: number;
+  gap: number;
+  lift: number;
+  reach: number;
+  cellRadius: number;
+  margin: number;
+}
+
+export interface RevealPose {
+  index: number;
+  weight: number;
+  presence: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  radius: number;
+}
+
+const VISIBLE_WEIGHT = 0.002;
+const SETTLED_WEIGHT = 0.02;
+const SETTLED_PRESENCE = 0.2;
+const RISE_SPAN = 0.7;
+const COVER_RADIUS_SHARE = 0.16;
+
+export const unit = (value: number) => Math.min(1, Math.max(0, value));
+
+const mix = (from: number, to: number, amount: number) => from + (to - from) * amount;
+
+export function smoothstep(edge0: number, edge1: number, value: number) {
+  const t = unit((value - edge0) / (edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
+
+export function dockProfile(distance: number) {
+  const reach = Math.abs(distance);
+  return reach >= 1 ? 0 : (1 + Math.cos(Math.PI * reach)) / 2;
+}
+
+export function spansOf(cells: RevealBox[]): Array<[number, number]> {
+  return cells.map((cell, index) => {
+    const start = index === 0 ? cell.left : (cells[index - 1].right + cell.left) / 2;
+    const end = index === cells.length - 1 ? cell.right : (cell.right + cells[index + 1].left) / 2;
+    return [start, Math.max(start, end)];
+  });
+}
+
+export function locate(spans: Array<[number, number]>, x: number) {
+  const last = spans.length - 1;
+  if (x <= spans[0][0]) return { index: 0, frac: 0 };
+  if (x >= spans[last][1]) return { index: last, frac: 1 };
+  const index = Math.max(0, spans.findIndex(([, end]) => x < end));
+  const [start, end] = spans[index];
+  return { index, frac: end > start ? unit((x - start) / (end - start)) : 0.5 };
+}
+
+export function uniformCells(strip: RevealBox, count: number): RevealBox[] {
+  const step = (strip.right - strip.left) / Math.max(1, count);
+  return Array.from({ length: count }, (_, index) => ({
+    left: strip.left + index * step,
+    right: strip.left + (index + 1) * step,
+    top: strip.top,
+    bottom: strip.bottom,
+  }));
+}
+
+export function fitsFan(count: number, settings: Pick<RevealSettings, 'size' | 'gap' | 'margin'>, width: number) {
+  return count * (settings.size + settings.gap) - settings.gap <= width - settings.margin * 2;
+}
+
+export function revealWeights(spans: Array<[number, number]>, settings: Pick<RevealSettings, 'open' | 'focus' | 'mode' | 'reach'>) {
+  if (settings.mode === 'fan') return spans.map(() => settings.open);
+  const at = locate(spans, settings.focus);
+  const center = at.index + at.frac - 0.5;
+  return spans.map((_, index) => settings.open * dockProfile((index - center) / settings.reach));
+}
+
+export function layoutReveal(frame: RevealFrame, settings: RevealSettings): RevealPose[] {
+  const { cells, strip, bounds } = frame;
+  if (!cells.length || settings.open <= 0) return [];
+  const spans = spansOf(cells);
+  const pitch = settings.size + settings.gap;
+  const weights = revealWeights(spans, settings);
+  const widths = spans.map(([start, end], index) => mix(end - start, pitch, weights[index]));
+  const starts: number[] = [];
+  let cursor = 0;
+  for (const width of widths) {
+    starts.push(cursor);
+    cursor += width;
+  }
+  const anchor = Math.min(spans[spans.length - 1][1], Math.max(spans[0][0], settings.focus));
+  const at = locate(spans, anchor);
+  const origin = anchor - (starts[at.index] + at.frac * widths[at.index]);
+
+  const poses: RevealPose[] = [];
+  for (let index = 0; index < cells.length; index += 1) {
+    const weight = weights[index];
+    if (weight < VISIBLE_WEIGHT) continue;
+    const cell = cells[index];
+    const [spanStart, spanEnd] = spans[index];
+    const cellWidth = cell.right - cell.left;
+    const cellHeight = cell.bottom - cell.top;
+    const drift = (cell.left + cell.right) / 2 - (spanStart + spanEnd) / 2;
+    const centerX = origin + starts[index] + widths[index] / 2 + (1 - unit(weight)) * drift;
+    const width = mix(cellWidth, settings.size, weight);
+    const height = mix(cellHeight, settings.size, weight);
+    const rise = 1 - (1 - unit(weight / RISE_SPAN)) ** 2;
+    const y =
+      settings.direction === 'up'
+        ? mix(cell.bottom, strip.top - settings.lift, rise) - height
+        : mix(cell.top, strip.bottom + settings.lift, rise);
+    const cellHalf = Math.min(cellWidth, cellHeight) / 2;
+    const roundness = cellHalf > 0 ? Math.min(settings.cellRadius, cellHalf) / cellHalf : 0;
+    const half = Math.min(width, height) / 2;
+    const radius = Math.min(mix(roundness * half, settings.size * COVER_RADIUS_SHARE, unit(weight)), half);
+    const presence = settings.mode === 'fan' ? 1 : weight / settings.open;
+    poses.push({ index, weight, presence, x: centerX - width / 2, y, width, height, radius });
+  }
+
+  const settled = poses.filter((pose) => pose.weight >= SETTLED_WEIGHT && pose.presence >= SETTLED_PRESENCE);
+  if (!settled.length) return poses;
+  const left = Math.min(...settled.map((pose) => pose.x));
+  const right = Math.max(...settled.map((pose) => pose.x + pose.width));
+  const floor = bounds.left + settings.margin;
+  const ceiling = bounds.right - settings.margin;
+  let shift = 0;
+  if (right - left > ceiling - floor) shift = (floor + ceiling) / 2 - (left + right) / 2;
+  else if (left < floor) shift = floor - left;
+  else if (right > ceiling) shift = ceiling - right;
+  if (!shift) return poses;
+  return poses.map((pose) => ({ ...pose, x: pose.x + shift }));
+}
+
+export function revealRise(strip: RevealBox, poses: RevealPose[], direction: RevealDirection) {
+  let rise = 0;
+  for (const pose of poses) {
+    rise = Math.max(rise, direction === 'up' ? strip.top - pose.y : pose.y + pose.height - strip.bottom);
+  }
+  return rise;
+}
+
+export function artworkThumb(url: string, pixels: number) {
+  if (!/mzstatic\.com\//.test(url)) return url;
+  return url.replace(/\/\d+x\d+(\w*)\.(jpe?g|png|webp)(\?.*)?$/i, `/${pixels}x${pixels}$1.$2$3`);
+}

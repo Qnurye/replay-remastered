@@ -6,6 +6,7 @@
   import { prefersReducedMotion } from '../../motion/transition';
   import { liquidGlass } from '../../ui/liquid-glass';
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
+  import { coverReveal, type RevealItem } from '../../ui/cover-reveal';
   import { i18n } from '../../i18n/store.svelte';
   import { clock } from './Slide05ReleaseEra.svelte';
 
@@ -90,6 +91,7 @@
   const hasArt = (song: RankedSong) => Boolean(song.artwork.url) && !brokenCoverIds[song.id];
   const monogram = (song: RankedSong) => (Array.from(song.name.trim())[0] ?? '#').toUpperCase();
   const tone = (song: RankedSong) => normalizeHex(song.artwork.bgColor);
+  const songCovers = $derived<RevealItem[]>(songs.map((song) => ({ hex: tone(song), artwork: song.artwork.url })));
   const pad = (rank: number) => String(rank).padStart(2, '0');
   const appleMusic = $derived(i18n.t('common.appleMusic'));
 
@@ -478,6 +480,7 @@
       onpointerdown={down}
       onpointermove={move}
       onkeydown={key}
+      use:coverReveal={{ items: songCovers, cells: '.segment', size: 46, reach: 3, lift: 12, cellRadius: 4 }}
     >
       {#each songs as song, index (song.id)}
         <span class="segment" class:is-active={index === activeIndex} style={`flex-grow: ${song.durationInMillis}; background: ${tone(song)}`}></span>

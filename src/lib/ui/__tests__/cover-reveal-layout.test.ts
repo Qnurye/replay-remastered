@@ -1,0 +1,114 @@
+import { describe, expect, it } from 'vitest';
+import {
+  artworkThumb,
+  fitsFan,
+  layoutReveal,
+  revealRise,
+  uniformCells,
+  type RevealFrame,
+  type RevealSettings,
+} from '../cover-reveal-layout';
+
+const strip = { left: 16, right: 374, top: 0, bottom: 3 };
+const thread: RevealFrame = { strip, cells: uniformCells(strip, 100), bounds: { left: 0, right: 390 } };
+
+const dock = (overrides: Partial<RevealSettings> = {}): RevealSettings => ({
+  open: 1,
+  focus: 195,
+  mode: 'dock',
+  direction: 'down',
+  size: 44,
+  gap: 6,
+  lift: 12,
+  reach: 4.5,
+  cellRadius: 0,
+  margin: 10,
+  ...overrides,
+});
+
+describe('cover reveal layout', () => {
+  it('renders nothing while closed', () => {
+    expect(layoutReveal(thread, dock({ open: 0 }))).toEqual([]);
+  });
+
+  it('starts every tile on its own color segment', () => {
+    const poses = layoutReveal(thread, dock({ open: 0.003 }));
+    expect(poses.length).toBeGreaterThan(0);
+    for (const pose of poses) {
+      const cell = thread.cells[pose.index];
+      expect(pose.x).toBeCloseTo(cell.left, 0);
+      expect(pose.width).toBeCloseTo(cell.right - cell.left, 0);
+      expect(pose.y).toBeCloseTo(cell.top, 0);
+    }
+  });
+
+  it('magnifies only the window around the finger and keeps the far strip as color', () => {
+    const poses = layoutReveal(thread, dock({ focus: 197 }));
+    const indices = poses.map((pose) => pose.index);
+    const focused = Math.floor(((197 - 16) / (374 - 16)) * 100);
+    expect(indices).toContain(focused);
+    expect(Math.min(...indices)).toBeGreaterThan(focused - 6);
+    expect(Math.max(...indices)).toBeLessThan(focused + 6);
+    const peak = poses.reduce((best, pose) => (pose.weight > best.weight ? pose : best));
+    expect(peak.index).toBe(focused);
+    expect(peak.width).toBeGreaterThan(40);
+  });
+
+  it('keeps the cover under the finger and never overlaps neighbours', () => {
+    const poses = layoutReveal(thread, dock({ focus: 200 }));
+    const peak = poses.reduce((best, pose) => (pose.weight > best.weight ? pose : best));
+    expect(peak.x).toBeLessThanOrEqual(200);
+    expect(peak.x + peak.width).toBeGreaterThanOrEqual(200);
+    for (let index = 1; index < poses.length; index += 1) {
+      expect(poses[index].x).toBeGreaterThanOrEqual(poses[index - 1].x + poses[index - 1].width - 0.001);
+    }
+  });
+
+  it('grows downward from a top thread and upward from an in-page strip', () => {
+    const down = layoutReveal(thread, dock());
+    const peakDown = down.reduce((best, pose) => (pose.weight > best.weight ? pose : best));
+    expect(peakDown.y).toBeCloseTo(strip.bottom + 12, 0);
+    const up = layoutReveal(thread, dock({ direction: 'up' }));
+    const peakUp = up.reduce((best, pose) => (pose.weight > best.weight ? pose : best));
+    expect(peakUp.y + peakUp.height).toBeCloseTo(strip.top - 12, 0);
+    expect(revealRise(strip, up, 'up')).toBeCloseTo(12 + peakUp.height, 0);
+  });
+
+  it('pushes a fan that would leave the screen back inside the bounds', () => {
+    const poses = layoutReveal(thread, dock({ focus: 20 }));
+    const visible = poses.filter((pose) => pose.weight >= 0.02 && pose.presence >= 0.2);
+    expect(Math.min(...visible.map((pose) => pose.x))).toBeGreaterThanOrEqual(10 - 0.001);
+    const edge = layoutReveal(thread, dock({ focus: 372 }));
+    const right = Math.max(...edge.filter((pose) => pose.weight >= 0.02 && pose.presence >= 0.2).map((pose) => pose.x + pose.width));
+    expect(right).toBeLessThanOrEqual(380 + 0.001);
+  });
+
+  it('expands every swatch of a sparse palette from its anchor', () => {
+    const dots: RevealFrame = {
+      strip: { left: 300, right: 360, top: 100, bottom: 123 },
+      cells: [0, 1, 2, 3, 4].map((slot) => ({ left: 308 + slot * 8, right: 319 + slot * 8, top: 106, bottom: 117 })),
+      bounds: { left: 0, right: 390 },
+    };
+    const poses = layoutReveal(dots, dock({ mode: 'fan', focus: 360, direction: 'up', size: 38, cellRadius: 99 }));
+    expect(poses).toHaveLength(5);
+    for (const pose of poses) {
+      expect(pose.width).toBeCloseTo(38);
+      expect(pose.height).toBeCloseTo(38);
+    }
+    expect(poses[4].x + poses[4].width).toBeLessThanOrEqual(380);
+    const closed = layoutReveal(dots, dock({ mode: 'fan', open: 0.01, focus: 360, direction: 'up', size: 38, cellRadius: 99 }));
+    expect(closed[0].radius).toBeCloseTo(closed[0].width / 2, 1);
+  });
+
+  it('chooses a fan only when every cover fits', () => {
+    expect(fitsFan(5, { size: 38, gap: 6, margin: 10 }, 390)).toBe(true);
+    expect(fitsFan(100, { size: 44, gap: 6, margin: 10 }, 390)).toBe(false);
+  });
+
+  it('asks Apple Music for a thumbnail sized artwork', () => {
+    expect(artworkThumb('https://is1-ssl.mzstatic.com/image/thumb/a/b/1200x1200bb.jpg', 120)).toBe(
+      'https://is1-ssl.mzstatic.com/image/thumb/a/b/120x120bb.jpg',
+    );
+    expect(artworkThumb('data:image/svg+xml,abc', 120)).toBe('data:image/svg+xml,abc');
+  });
+});

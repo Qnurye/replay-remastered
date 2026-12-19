@@ -61,6 +61,7 @@
   import { liquidGlass } from '../../ui/liquid-glass';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
+  import { coverReveal, type RevealItem } from '../../ui/cover-reveal';
   import { i18n } from '../../i18n/store.svelte';
 
   type Face = 'a' | 'b';
@@ -180,6 +181,10 @@
   const railTotal = $derived(buckets.reduce((sum, bucket) => sum + bucket.count, 0) || 1);
   const pageBg = $derived(normalizeHex(front.artwork.bgColor || report.releaseEra.palette.bg));
   const pageIsDark = $derived(relativeLuminance(pageBg) < 0.18);
+  const cellTones = $derived(buckets.map((bucket) => ensureBarContrast(normalizeHex(bucket.topSong.artwork.bgColor), pageBg)));
+  const yearCovers = $derived<RevealItem[]>(
+    buckets.map((bucket, index) => ({ hex: cellTones[index], artwork: bucket.topSong.artwork.url })),
+  );
 
   const activeShare = $derived.by(() => {
     if (!buckets.length) return 0;
@@ -653,14 +658,15 @@
         onpointerup={railUp}
         onpointercancel={railUp}
         onkeydown={railKey}
+        use:coverReveal={{ items: yearCovers, cells: '.year-cell', size: 46, reach: 3.2, lift: 12, cellRadius: 4 }}
       >
         <div class="rail-bars">
-          {#each buckets as bucket (bucket.year)}
+          {#each buckets as bucket, index (bucket.year)}
             <span
               class="year-cell"
               class:is-active={bucket.year === activeYear}
               class:is-home={bucket.year === homeYear}
-              style={`flex-grow: ${bucket.count}; background: ${ensureBarContrast(normalizeHex(bucket.topSong.artwork.bgColor), pageBg)}`}
+              style={`flex-grow: ${bucket.count}; background: ${cellTones[index]}`}
             ></span>
           {/each}
         </div>
@@ -1118,7 +1124,7 @@
     position: absolute;
     bottom: calc(100% + 8px);
     left: 0;
-    transform: translate3d(-50%, 0, 0);
+    transform: translate3d(-50%, calc(var(--reveal-rise, 0px) * -1), 0);
     display: inline-flex;
     align-items: center;
     height: 26px;

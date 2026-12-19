@@ -19,6 +19,7 @@
   import AmbientMesh from './AmbientMesh.svelte';
   import NativeSheet, { trackPress } from './NativeSheet.svelte';
   import { liquidGlass } from '../ui/liquid-glass';
+  import { coverReveal, type RevealItem } from '../ui/cover-reveal';
   import LanguagePicker from '../ui/LanguagePicker.svelte';
   import Slide01ColorRibbon from './slides/Slide01ColorRibbon.svelte';
 
@@ -193,6 +194,7 @@
   });
   const threadProgress = $derived(lastIndex > 0 ? currentIndex / lastIndex : 1);
   const showChromaticThread = $derived(activeSlide !== 'color-ribbon' && threadGradient !== null);
+  const threadCovers = $derived<RevealItem[]>(report.colorRibbon.map((stop) => ({ hex: stop.hex, artwork: stop.artworkUrl })));
 
   const frameStyle = $derived(
     dragging
@@ -377,15 +379,17 @@
 
 <AmbientMesh palette={effectivePalette} {reducedMotion} />
 
-<div class="stage" data-surface={effectivePalette.isDark ? 'dark' : 'light'} style={cssVars} {@attach trackPress}>
+<div class="stage" data-surface={effectivePalette.isDark ? 'dark' : 'light'} data-reveal-bounds style={cssVars} {@attach trackPress}>
   <div
     class="thread"
+    class:is-revealable={showChromaticThread}
     role="progressbar"
     aria-label={i18n.t('common.chapters')}
     aria-valuemin={1}
     aria-valuemax={slides.length}
     aria-valuenow={currentIndex + 1}
     {@attach registerRibbonTrack}
+    use:coverReveal={{ items: threadCovers, direction: 'down', size: 44, reach: 4.5, lift: 12, cellRadius: 0, disabled: !showChromaticThread }}
   >
     {#if showChromaticThread}
       <span class="thread-ribbon" style={`background: ${threadGradient}`}></span>
@@ -595,6 +599,26 @@
     height: 3px;
     overflow: visible;
     background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  }
+
+  .thread.is-revealable {
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .thread.is-revealable::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 16px;
+  }
+
+  @media (pointer: coarse) {
+    .thread.is-revealable::after {
+      height: 26px;
+    }
   }
 
   .thread-pulse {
