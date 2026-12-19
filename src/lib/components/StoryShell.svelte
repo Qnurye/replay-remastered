@@ -221,6 +221,14 @@
   });
 
   $effect(() => {
+    const queue = slides.slice();
+    const frame = requestAnimationFrame(() => {
+      for (const slide of queue) preloadSlide(slide);
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+
+  $effect(() => {
     void reportIdentity;
     activeIndex = 0;
     tintOverride = null;

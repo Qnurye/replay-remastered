@@ -1,5 +1,5 @@
 import type { GlassInstance, GlassOptions } from '@liquidglassjs/core';
-import { prefersReducedMotion } from '../motion/transition';
+import { prefersReducedMotion } from '../motion/reduced-motion';
 
 export type LiquidGlassVariant = 'pill' | 'control' | 'sheet' | 'card';
 

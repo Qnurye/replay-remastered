@@ -96,6 +96,11 @@
     return reportDepsPromise;
   }
 
+  function warmReport() {
+    void ensureReportDeps();
+    void import('./lib/demo/datasets');
+  }
+
   async function ensureEdgeStateView() {
     if (!EdgeStateViewComponent) {
       EdgeStateViewComponent = (await import('./lib/components/EdgeStateView.svelte')).default;
@@ -320,6 +325,7 @@
     onStartDemo={(id) => void startDemo(id)}
     onConnectAppleMusic={() => void connectAppleMusic()}
     onOpenTierB={() => void openTierBModal()}
+    onWarmReport={warmReport}
     tierBLoaded={tierB !== null}
     {appleConnected}
     onDisconnectAppleMusic={() => void handleDisconnectAppleMusic()}

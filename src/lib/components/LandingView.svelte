@@ -3,7 +3,7 @@
   import type { DemoScenarioId, DemoScenarioMeta } from '../types';
   import type { Locale, MessageKey } from '../i18n';
   import { i18n } from '../i18n/store.svelte';
-  import { observeReducedMotion, tiltCard } from '../motion/transition';
+  import { observeReducedMotion, tiltCard } from '../motion/reduced-motion';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
   import { trackPress } from '../ui/track-press';
   import { liquidGlass } from '../ui/liquid-glass';
@@ -21,6 +21,7 @@
     onStartDemo: (id: DemoScenarioId) => void;
     onConnectAppleMusic: () => void;
     onOpenTierB: () => void;
+    onWarmReport?: () => void;
     tierBLoaded?: boolean;
     appleConnected?: boolean;
     onDisconnectAppleMusic?: () => void;
@@ -38,6 +39,7 @@
     onStartDemo,
     onConnectAppleMusic,
     onOpenTierB,
+    onWarmReport,
     tierBLoaded = false,
     appleConnected = false,
     onDisconnectAppleMusic,
@@ -206,7 +208,14 @@
     {/if}
 
     <div class="actions">
-      <button type="button" class="primary" disabled={isLoading} onclick={primary.run}>
+      <button
+        type="button"
+        class="primary"
+        disabled={isLoading}
+        onpointerenter={() => onWarmReport?.()}
+        onfocus={() => onWarmReport?.()}
+        onclick={primary.run}
+      >
         {isLoading ? i18n.t(rememberedLogin ? 'landing.loading' : 'landing.connecting') : primary.label}
       </button>
       <button
@@ -214,6 +223,8 @@
         class="secondary"
         disabled={isLoading}
         use:liquidGlass={{ variant: 'control' }}
+        onpointerenter={() => onWarmReport?.()}
+        onfocus={() => onWarmReport?.()}
         onclick={secondary.run}
       >
         <span class="secondary-label">{secondary.label}</span>
