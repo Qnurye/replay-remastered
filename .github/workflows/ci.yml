@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches-ignore:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type and Svelte check
+        run: pnpm run check
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Production build
+        env:
+          VITE_ENABLE_LIVE_MUSICKIT: "true"
+          VITE_TOKEN_ENDPOINT: /token
+        run: pnpm run build
+
+      - name: Validate Worker bundle
+        working-directory: worker
+        run: npx wrangler@4 deploy --dry-run

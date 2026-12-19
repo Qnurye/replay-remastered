@@ -74,6 +74,15 @@ describe('worker /token and /artwork-proxy', () => {
       new TextEncoder().encode(`${encodedHeader}.${encodedPayload}`),
     );
     expect(verified).toBe(true);
+
+    const sameOriginFetch = await worker.fetch(
+      new Request('https://replay.qnury.es/token', {
+        headers: { 'Sec-Fetch-Site': 'same-origin' },
+      }),
+      env,
+    );
+    expect(sameOriginFetch.status).toBe(200);
+    expect(sameOriginFetch.headers.get('Access-Control-Allow-Origin')).toBe('https://replay.qnury.es');
   });
 
   it('rejects non-mzstatic URLs on /artwork-proxy', async () => {

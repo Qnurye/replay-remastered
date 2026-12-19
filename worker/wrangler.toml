@@ -1,9 +1,14 @@
-name = "replay-rewritten"
+name = "am-rereplayed"
 main = "src/index.ts"
 compatibility_date = "2025-01-01"
+
+[assets]
+directory = "../dist"
+not_found_handling = "single-page-application"
+run_worker_first = ["/token", "/artwork-proxy"]
 
 [vars]
 APPLE_TEAM_ID = "H85ZAMH38N"
 MUSICKIT_KEY_ID = "H4YTKRV6SU"
 MUSICKIT_MEDIA_ID = "media.com.qnurye.replayweb"
-ALLOWED_ORIGINS = "https://replay.qnury.es,http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:4173,http://localhost:4173"
+ALLOWED_ORIGINS = "https://replay.qnury.es,https://am-rereplayed.qnurye.workers.dev,http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:4173,http://localhost:4173"

@@ -30,6 +30,10 @@ function resolveAllowedOrigin(request: Request, allowedOrigins: string[]): strin
     const refererOrigin = new URL(refererHeader).origin;
     return allowedOrigins.includes(refererOrigin) ? refererOrigin : null;
   }
+  if (request.headers.get('Sec-Fetch-Site')?.trim() === 'same-origin') {
+    const requestOrigin = new URL(request.url).origin;
+    return allowedOrigins.includes(requestOrigin) ? requestOrigin : null;
+  }
   return null;
 }
 
