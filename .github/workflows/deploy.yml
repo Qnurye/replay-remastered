@@ -85,3 +85,24 @@ jobs:
           MUSICKIT_PRIVATE_KEY: ${{ secrets.MUSICKIT_PRIVATE_KEY }}
           WRANGLER_HIDE_BANNER: "true"
         run: printf '%s' "$MUSICKIT_PRIVATE_KEY" | pnpm exec wrangler secret put MUSICKIT_PRIVATE_KEY --config worker/wrangler.toml
+
+      - name: Verify live production endpoints
+        if: steps.cf.outputs.ready == 'true'
+        run: |
+          for attempt in 1 2 3 4 5; do
+            root_code=$(curl -sS -o /dev/null -w "%{http_code}" https://replay.qnury.es/ || echo 000)
+            [ "$root_code" = "200" ] && break
+            sleep 5
+          done
+          echo "root_status=$root_code"
+          test "$root_code" = "200"
+          token_json=$(curl -sS -H "Origin: https://replay.qnury.es" https://replay.qnury.es/token)
+          echo "$token_json" | node -e '
+            const data = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            if (!data.token || typeof data.token !== "string" || data.token.split(".").length !== 3) process.exit(1);
+            if (typeof data.expiresIn !== "number" || data.expiresIn <= 0) process.exit(1);
+            console.log(JSON.stringify({ tokenValidJwtShape: true, expiresIn: data.expiresIn }));
+          '
+          evil_code=$(curl -sS -o /dev/null -w "%{http_code}" -H "Origin: https://evil.example" https://replay.qnury.es/token)
+          echo "evil_origin_status=$evil_code"
+          test "$evil_code" = "403"
