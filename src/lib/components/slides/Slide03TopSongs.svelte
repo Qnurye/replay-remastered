@@ -4,6 +4,7 @@
   import { heroCover } from '../../motion/ribbon-drop';
   import { prefersReducedMotion } from '../../motion/transition';
   import { liquidGlass } from '../../ui/liquid-glass';
+  import { i18n } from '../../i18n/store.svelte';
   import { clock } from './Slide05ReleaseEra.svelte';
 
   interface Props {
@@ -68,6 +69,7 @@
   const monogram = (song: RankedSong) => (Array.from(song.name.trim())[0] ?? '#').toUpperCase();
   const tone = (song: RankedSong) => normalizeHex(song.artwork.bgColor);
   const pad = (rank: number) => String(rank).padStart(2, '0');
+  const appleMusic = $derived(i18n.t('common.appleMusic'));
 
   function markBroken(id: string) {
     if (!brokenCoverIds[id]) brokenCoverIds = { ...brokenCoverIds, [id]: true };
@@ -320,7 +322,7 @@
   {/if}
 {/snippet}
 
-<article class="slide">
+<article class="slide" data-locale={i18n.locale}>
   <div class="hero">
     {#if active}
       <span
@@ -337,17 +339,21 @@
       </span>
     {/if}
     {#if packing}
-      <div class="total" aria-label={`最长单曲 ${seconds(packing.longest)}，等于最短单曲循环 ${packing.fits} 遍`}>
-        <p class="micro">最长单曲</p>
+      <div
+        class="total"
+        role="group"
+        aria-label={`${i18n.t('slide03.longestSingle')} ${seconds(packing.longest)}, ${i18n.t('slide03.fitsTimes', { count: packing.fits })}`}
+      >
+        <p class="micro">{i18n.t('slide03.longestSingle')}</p>
         <p class="duration tabular">{seconds(packing.longest)}</p>
-        <p class="multiplier">
+        <p class="multiplier" aria-hidden="true">
           <span class="times tabular">×{packing.fits}</span>
-          <span class="times-note">遍最短单曲</span>
+          <span class="times-note">{i18n.t('slide03.shortestSingle')}</span>
         </p>
       </div>
     {:else}
       <div class="total">
-        <p class="micro tabular">前 {songs.length} 连播总时长</p>
+        <p class="micro">{i18n.t('slide03.kicker')}</p>
         <p class="duration tabular">{clock(totalSeconds)}</p>
       </div>
     {/if}
@@ -362,7 +368,6 @@
       <button
         type="button"
         class="replay"
-        aria-label="重播最长与最短的飞入动画"
         data-interactive
         onclick={replay}
         use:liquidGlass={{ variant: 'pill' }}
@@ -370,12 +375,12 @@
         <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
           <path d="M2.2 6a3.8 3.8 0 1 0 1.1-2.7M2.2 1.6v2h2" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
-        <span>重播</span>
+        <span>{i18n.t('slide03.replay')}</span>
       </button>
       <section
         class="pack"
         data-interactive
-        aria-label="最长与最短单曲时长对比"
+        aria-label={`${i18n.t('slide03.longestSingle')}, ${i18n.t('slide03.shortestSingle')}`}
         style={`--long: ${tone(longest)}; --short: ${tone(shortest)}; --short-art: ${shortArt}`}
         use:liquidGlass={{ variant: 'card', radius: 16, tint: 18, blur: 6 }}
       >
@@ -394,7 +399,6 @@
                   {/each}
                 </span>
                 <span class="lane-label">
-                  <span class="slot-tag">最长</span>
                   <span class="tabular">#{pad(longest.rank)}</span>
                   <span class="slot-name">{longest.name}</span>
                   <span class="slot-time tabular">{seconds(longest)}</span>
@@ -409,7 +413,6 @@
             {#if shortLanded}
               <button type="button" class="slot-face is-pill" onclick={() => focusSong(shortest)}>
                 {@render art(shortest, 28, 'is-pill-art')}
-                <span class="slot-tag">最短</span>
                 <span class="tabular">#{pad(shortest.rank)}</span>
                 <span class="slot-name">{shortest.name}</span>
                 <span class="slot-time tabular">{seconds(shortest)}</span>
@@ -428,11 +431,11 @@
       class="strip"
       role="slider"
       tabindex="0"
-      aria-label="年度前十单曲时长"
+      aria-label={i18n.t('slide03.kicker')}
       aria-valuemin={1}
       aria-valuemax={songs.length}
       aria-valuenow={activeIndex + 1}
-      aria-valuetext={active ? `年度单曲第 ${active.rank} 名，${active.name}，${seconds(active)}` : ''}
+      aria-valuetext={active ? `#${active.rank} ${active.name}, ${seconds(active)}` : ''}
       data-interactive
       onpointerdown={down}
       onpointermove={move}
@@ -445,10 +448,7 @@
   {/if}
 
   {#if packing}
-    <p class="tracks-head">
-      <span>前 {songs.length} 连播总时长</span>
-      <span class="tracks-total tabular">{clock(totalSeconds)}</span>
-    </p>
+    <p class="tracks-head">{i18n.t('slide03.totalRuntime', { duration: clock(totalSeconds) })}</p>
   {/if}
 
   <ol class="tracks">
@@ -460,7 +460,7 @@
           <span class="artist">{song.artistName}</span>
           <span class="length tabular">{seconds(song)}</span>
         </button>
-        <a class="external" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`在 Apple Music 打开 ${song.name}`}>
+        <a class="external" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`${song.name}, ${appleMusic}`}>
           <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
             <path d="M3.5 2.5h6v6M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.1" />
           </svg>
@@ -785,19 +785,6 @@
     }
   }
 
-  .slot-tag {
-    flex: none;
-    padding: 0 5px;
-    border-radius: 3px;
-    font-family: var(--font-ui);
-    font-size: 10px;
-    line-height: 16px;
-    letter-spacing: 0.08em;
-    text-shadow: none;
-    color: var(--bg);
-    background: var(--text-primary);
-  }
-
   .slot-name {
     min-width: 0;
     overflow: hidden;
@@ -893,21 +880,18 @@
   }
 
   .tracks-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
     margin: 4px 0 -10px;
     font-family: var(--font-ui);
     font-size: 11px;
-    letter-spacing: 0.1em;
+    letter-spacing: 0.08em;
+    font-variant-numeric: tabular-nums;
     color: var(--text-muted);
   }
 
-  .tracks-total {
-    font-size: 12px;
-    letter-spacing: 0.04em;
-    color: var(--text-secondary);
+  .slide[data-locale='en'] .micro,
+  .slide[data-locale='en'] .times-note,
+  .slide[data-locale='en'] .tracks-head {
+    letter-spacing: 0.03em;
   }
 
   .tracks {

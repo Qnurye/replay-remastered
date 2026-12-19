@@ -3,6 +3,7 @@
   import { normalizeHex } from '../../color';
   import { heroCover } from '../../motion/ribbon-drop';
   import { trackAt } from './Slide05ReleaseEra.svelte';
+  import { i18n } from '../../i18n/store.svelte';
 
   interface Props {
     report: ReplayReport;
@@ -54,6 +55,11 @@
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
   const fanStep = $derived(spines.length > 1 ? 1 / (spines.length - 1) : 0);
 
+  const kicker = $derived(i18n.t('slide04.kicker', { base: eligibleCount }));
+  const countUnit = $derived(i18n.t('slide04.countUnit'));
+  const appleMusic = $derived(i18n.t('common.appleMusic'));
+  const albumTitle = $derived(heroAlbum ? (i18n.locale === 'zh' ? `《${heroAlbum.name}》` : heroAlbum.name) : '');
+
   const toggle = (panel: 'artists' | 'albums') => (expanded = expanded === panel ? null : panel);
 </script>
 
@@ -63,24 +69,17 @@
   </svg>
 {/snippet}
 
-<article class="slide">
+<article class="slide" data-locale={i18n.locale}>
   <section class="copy">
-    <p class="kicker">年度最常听的专辑</p>
-    {#if heroAlbum}
-      <h1 class="stat tabular" aria-label={`前 ${eligibleCount} 首热门单曲里，有 ${spines.length} 首来自这张专辑`}>
-        <span class="stat-big">{spines.length}</span>
-        <span class="stat-unit">首</span>
-      </h1>
-      <p class="lede tabular">前 {eligibleCount} 首热门单曲里，有 {spines.length} 首来自这张专辑</p>
-      {#if outlier}
-        <p class="lede is-quiet tabular">前 {eligibleCount} 首热门单曲几乎全在前十专辑里，仅 1 首例外</p>
+    <p class="kicker">{kicker}</p>
+    <h1 class="stat tabular" aria-label={`${spines.length}${countUnit ? ` ${countUnit}` : ''}, ${kicker}`}>
+      <span class="stat-big">{spines.length}</span>
+      {#if countUnit}
+        <span class="stat-unit">{countUnit}</span>
       {/if}
-    {:else}
-      <h1 class="stat tabular">
-        <span class="stat-big">0</span>
-        <span class="stat-unit">首</span>
-      </h1>
-      <p class="lede">没有专辑榜数据</p>
+    </h1>
+    {#if outlier}
+      <p class="exception">{i18n.t('slide04.onlyOneException')}</p>
     {/if}
   </section>
 
@@ -102,7 +101,7 @@
           <img
             class="sleeve"
             src={heroAlbum.artwork.url}
-            alt={`${heroAlbum.name} 封面`}
+            alt={heroAlbum.name}
             width="288"
             height="288"
             decoding="async"
@@ -123,7 +122,7 @@
         {/if}
       </div>
       <figcaption class="caption">
-        <span class="caption-title">《{heroAlbum.name}》</span>
+        <span class="caption-title">{albumTitle}</span>
         <span class="caption-meta">
           <span class="caption-artist">{heroAlbum.artistName}</span>
           {#if heroAlbum.recordLabel}
@@ -138,7 +137,7 @@
     {#if artists.length}
       <div class="leader">
         <button type="button" class="leader-row" aria-expanded={expanded === 'artists'} onclick={() => toggle('artists')}>
-          <span class="leader-label">艺人第 1</span>
+          <span class="leader-label">{i18n.t('slide04.topArtist')}</span>
           <span class="leader-name">{artists[0].name}</span>
           <span class="chevron" class:is-open={expanded === 'artists'} aria-hidden="true"></span>
         </button>
@@ -146,7 +145,7 @@
           <ol class="list">
             {#each artists.slice(0, 5) as artist (artist.id)}
               <li>
-                <a href={artist.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`在 Apple Music 打开 ${artist.name}`}>
+                <a href={artist.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`${artist.name}, ${appleMusic}`}>
                   {@render arrow()}
                   <span class="rank tabular">{artist.rank}</span>
                   <span class="item-name">{artist.name}</span>
@@ -160,7 +159,7 @@
     {#if albums.length}
       <div class="leader">
         <button type="button" class="leader-row" aria-expanded={expanded === 'albums'} onclick={() => toggle('albums')}>
-          <span class="leader-label">专辑第 1</span>
+          <span class="leader-label">{i18n.t('slide04.topAlbum')}</span>
           <span class="leader-name">{albums[0].name}</span>
           <span class="chevron" class:is-open={expanded === 'albums'} aria-hidden="true"></span>
         </button>
@@ -168,7 +167,7 @@
           <ol class="list">
             {#each albums.slice(0, 5) as album (album.id)}
               <li>
-                <a href={album.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`在 Apple Music 打开 ${album.name}`}>
+                <a href={album.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`${album.name}, ${appleMusic}`}>
                   {@render arrow()}
                   <span class="rank tabular">{album.rank}</span>
                   <span class="item-name">{album.name}</span>
@@ -205,6 +204,11 @@
     color: var(--text-muted);
   }
 
+  .slide[data-locale='en'] .kicker,
+  .slide[data-locale='en'] .leader-label {
+    letter-spacing: 0.03em;
+  }
+
   .stat {
     display: flex;
     align-items: baseline;
@@ -227,17 +231,19 @@
     color: var(--text-secondary);
   }
 
-  .lede {
-    margin: 0;
-    font-size: 15px;
-    line-height: 1.5;
-    text-wrap: balance;
-    color: var(--text-primary);
-  }
-
-  .lede.is-quiet {
+  .exception {
+    align-self: flex-start;
+    margin: 2px 0 0;
+    padding: 4px 11px;
+    border: 0;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+    font-family: var(--font-ui);
     font-size: 12px;
-    color: var(--text-muted);
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    line-height: 18px;
+    color: var(--text-secondary);
   }
 
   .stage {
@@ -412,9 +418,10 @@
 
   .label-pill {
     max-width: 100%;
-    padding: 1px 9px;
-    border: 1px solid color-mix(in srgb, var(--text-primary) 26%, transparent);
+    padding: 2px 10px;
+    border: 0;
     border-radius: 999px;
+    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
     font-family: var(--font-ui);
     font-size: 11px;
     letter-spacing: 0.06em;
@@ -424,29 +431,36 @@
   }
 
   .leaders {
-    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
   }
 
   .leader {
-    border-bottom: 1px solid var(--border);
+    overflow: hidden;
+    border: 0;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
   }
 
   .leader-row {
     display: grid;
-    grid-template-columns: 64px minmax(0, 1fr) 12px;
+    grid-template-columns: 76px minmax(0, 1fr) 12px;
     align-items: baseline;
     gap: 12px;
     width: 100%;
-    padding: 12px 0;
+    padding: 13px 16px;
     border: 0;
+    border-radius: inherit;
     background: none;
     text-align: left;
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
   }
 
   .leader-row:focus-visible {
-    outline: 1px solid var(--accent);
-    outline-offset: -1px;
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
 
   .leader-label {
@@ -478,8 +492,9 @@
 
   .list {
     list-style: none;
-    margin: 0;
-    padding: 0 0 10px 76px;
+    margin: 0 16px;
+    padding: 4px 0 10px;
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text-primary) 10%, transparent);
   }
 
   .list a {

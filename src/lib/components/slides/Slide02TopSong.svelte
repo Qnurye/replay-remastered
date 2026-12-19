@@ -3,6 +3,7 @@
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { heroCover } from '../../motion/ribbon-drop';
   import { liquidGlass } from '../../ui/liquid-glass';
+  import { i18n } from '../../i18n/store.svelte';
   import { clock, resolveSides } from './Slide05ReleaseEra.svelte';
 
   interface Props {
@@ -57,19 +58,28 @@
     );
   });
 
+  const rankLabel = $derived(
+    song.rank === 1 ? i18n.t('slide02.topSong') : i18n.t('slide06.trackRank', { rank: song.rank }),
+  );
+  const appleMusic = $derived(i18n.t('common.appleMusic'));
+  const quoted = $derived(i18n.locale === 'zh' ? `《${song.name}》` : song.name);
+
   const tag = $derived.by<{ label: string; value: string | null } | null>(() => {
     if (tripleFirst) return null;
     const others = tracks.filter((track) => track.id !== song.id);
+    const length = clock(song.durationInMillis / 1000);
     const isShortest =
       report.portrait.lead.shortest ||
       (others.length > 0 && others.every((track) => track.durationInMillis > song.durationInMillis));
-    if (isShortest) return { label: '最短单曲', value: clock(song.durationInMillis / 1000) };
+    if (isShortest) return { label: i18n.t('slide02.shortest'), value: length };
+    const isLongest = others.length > 0 && others.every((track) => track.durationInMillis < song.durationInMillis);
+    if (isLongest) return { label: i18n.t('slide02.longest'), value: length };
     const nextRank =
       report.portrait.lead.nextArtistRank ??
       tracks.slice(1, 10).find((track) => track.artistName === song.artistName)?.rank ??
       null;
-    if (nextRank !== null) return { label: '前十再现', value: `#${nextRank}` };
-    if (releaseYear !== null) return { label: `${releaseYear} 年发行`, value: null };
+    if (nextRank !== null) return { label: i18n.t('slide02.reappears', { rank: nextRank }), value: null };
+    if (releaseYear !== null) return { label: String(releaseYear), value: null };
     return null;
   });
 </script>
@@ -87,11 +97,11 @@
       href={song.appleMusicUrl}
       target="_blank"
       rel="noopener noreferrer"
-      aria-label={`在 Apple Music 打开 ${song.name}`}
+      aria-label={`${song.name}, ${appleMusic}`}
       use:liquidGlass={{ variant: 'pill' }}
     >
       {@render external()}
-      <span>Apple Music</span>
+      <span>{appleMusic}</span>
     </a>
   </p>
 
@@ -113,7 +123,7 @@
           type="button"
           class="cover"
           aria-pressed={isPlaying}
-          aria-label={isPlaying ? `暂停 ${song.name}` : `试听 ${song.name} 30 秒`}
+          aria-label={`${i18n.t(isPlaying ? 'slide02.pause' : 'slide02.play')} ${song.name}`}
           data-interactive
           onclick={() => player.toggle(song)}
         >
@@ -127,7 +137,7 @@
         </button>
       {:else}
         <span class="cover">
-          <img src={song.artwork.url} alt={`${song.albumName} 封面`} width="340" height="340" decoding="async" />
+          <img src={song.artwork.url} alt={song.albumName} width="340" height="340" decoding="async" />
         </span>
       {/if}
       <span class="hairline" style={`transform: scaleX(${progress})`} aria-hidden="true"></span>
@@ -137,13 +147,13 @@
   {#if tripleFirst}
     <header class="title-block">
       <h1 class="title is-artist">{song.artistName}</h1>
-      <ul class="pills" aria-label="三个榜的第一名">
-        <li class="pill">单曲 <span class="tabular">#1</span></li>
-        <li class="pill">专辑 <span class="tabular">#1</span></li>
-        <li class="pill">艺人 <span class="tabular">#1</span></li>
+      <ul class="pills">
+        <li class="pill">{i18n.t('slide02.tripleSong')}</li>
+        <li class="pill">{i18n.t('slide02.tripleAlbum')}</li>
+        <li class="pill">{i18n.t('slide02.tripleArtist')}</li>
       </ul>
       <div class="credit">
-        <p class="credit-title">《{song.name}》</p>
+        <p class="credit-title">{quoted}</p>
         {#if workLine}
           <p class="credit-line">{workLine}</p>
         {/if}
@@ -159,13 +169,13 @@
     <header class="title-block">
       <h1 class="title is-song">{song.name}</h1>
       <ul class="pills">
-        <li class="pill is-solid">年度单曲 <span class="tabular">#{song.rank}</span></li>
+        <li class="pill is-solid">{rankLabel}</li>
         <li class="artist">{song.artistName}</li>
         {#if tag}
-          <li class="pill tabular">
+          <li class="pill">
             <span>{tag.label}</span>
             {#if tag.value}
-              <span class="pill-value">{tag.value}</span>
+              <span class="pill-value tabular">{tag.value}</span>
             {/if}
           </li>
         {/if}
@@ -177,10 +187,10 @@
     {#if !canPreview}
       <a class="listen-link" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer" use:liquidGlass={{ variant: 'pill' }}>
         {@render external()}
-        <span>去 Apple Music 听</span>
+        <span>{appleMusic}</span>
       </a>
     {:else if isActive && snapshot.mode === 'synth'}
-      <span class="synth-tag">合成示范</span>
+      <span class="synth-tag">{i18n.t('common.demo')}</span>
     {/if}
   </div>
 </article>
@@ -384,26 +394,28 @@
   .pill {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 3px 10px;
-    border: 1px solid color-mix(in srgb, var(--text-primary) 34%, transparent);
+    gap: 6px;
+    padding: 4px 11px;
+    border: 0;
     border-radius: 999px;
+    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
     font-family: var(--font-ui);
     font-size: 12px;
-    letter-spacing: 0.08em;
+    font-weight: 500;
+    letter-spacing: 0.04em;
     line-height: 18px;
+    white-space: nowrap;
     color: var(--text-primary);
   }
 
   .pill.is-solid {
-    border-color: var(--text-primary);
     background: var(--text-primary);
     color: var(--bg);
   }
 
   .pill-value {
-    padding-left: 6px;
-    border-left: 1px solid color-mix(in srgb, var(--text-primary) 28%, transparent);
+    font-weight: 400;
+    color: var(--text-secondary);
   }
 
   .artist {
@@ -445,14 +457,15 @@
   }
 
   .credit-year {
-    padding: 1px 8px;
-    border: 1px solid color-mix(in srgb, var(--text-primary) 24%, transparent);
+    padding: 2px 9px;
+    border: 0;
     border-radius: 999px;
+    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
     font-family: var(--font-ui);
     font-size: 11px;
     letter-spacing: 0.08em;
     line-height: 18px;
-    color: var(--text-muted);
+    color: var(--text-secondary);
   }
 
   .status {

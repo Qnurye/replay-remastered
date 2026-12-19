@@ -51,7 +51,6 @@
   }
 </script>
 
-
 <script lang="ts">
   import { tick } from 'svelte';
   import type { PreviewPlayerSnapshot, ReleaseYearBucket } from '../../types';
@@ -62,6 +61,7 @@
   import { acquireProMotionBoost } from '../../motion/promotion';
   import { liquidGlass } from '../../ui/liquid-glass';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
+  import { i18n } from '../../i18n/store.svelte';
 
   type Face = 'a' | 'b';
   type Side = -1 | 1;
@@ -138,12 +138,16 @@
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
   const activeFace = $derived<Face>(frontFace === 'b' && sideB ? 'b' : 'a');
   const front = $derived(activeFace === 'b' && sideB ? sideB : sideA);
-  const basisLabel = $derived(report.portrait.age.basis === 'composition' ? '平均作品年代' : '平均发行年代');
+  const tagA = $derived(sideA.rank === 1 ? i18n.t('slide05.topOne') : i18n.t('slide06.trackRank', { rank: sideA.rank }));
+  const tagB = $derived(sideB ? i18n.t('slide05.sideB', { rank: sideB.rank }) : '');
+  const ageUnit = $derived(i18n.t('slide05.ageUnit'));
+  const toggleAria = $derived(i18n.t('slide05.toggleAria'));
+  const quote = (song: RankedSong) => (i18n.locale === 'zh' ? `《${song.name}》` : song.name);
   const faceOptions = $derived(
     sideB
       ? [
-          { value: 'a', label: `年度 #${sideA.rank}` },
-          { value: 'b', label: `代表曲 #${sideB.rank}` },
+          { value: 'a', label: tagA },
+          { value: 'b', label: tagB },
         ]
       : [],
   );
@@ -153,7 +157,7 @@
   }
 
   const frontYear = $derived(effectiveYear(front));
-  const frontTag = $derived(activeFace === 'b' && sideB ? `代表曲 #${sideB.rank}` : `年度 #${sideA.rank}`);
+  const frontTag = $derived(activeFace === 'b' && sideB ? tagB : tagA);
 
   const buckets = $derived(report.releaseEra.buckets);
   const homeYear = $derived(front.releaseYear);
@@ -425,14 +429,14 @@
   const stop = (event: Event) => event.stopPropagation();
 </script>
 
-<article class="slide">
+<article class="slide" data-locale={i18n.locale}>
   <button
     type="button"
     class="age"
-    aria-label={age === null ? '音乐年龄未知，查看怎么算的' : `你的音乐年龄 ${age} 岁，查看怎么算的`}
+    aria-label={age === null ? i18n.t('slide05.kicker') : `${i18n.t('slide05.kicker')} ${age} ${ageUnit}`}
     onclick={() => onOpenFacts?.()}
   >
-    <span class="kicker">你的音乐年龄</span>
+    <span class="kicker">{i18n.t('slide05.kicker')}</span>
     <span class="reading">
       <span class="numeral tabular" aria-hidden="true">
         {#if age === null}
@@ -449,10 +453,10 @@
           {/each}
         {/if}
       </span>
-      <span class="unit">岁</span>
+      <span class="unit">{ageUnit}</span>
     </span>
     {#if sides.birthYear !== null}
-      <span class="basis tabular"><span>{basisLabel}</span><span class="basis-year">{sides.birthYear}</span></span>
+      <span class="basis tabular">{i18n.t('slide05.avgYear', { year: sides.birthYear })}</span>
     {/if}
   </button>
 
@@ -464,7 +468,7 @@
     class:is-settle={phase === 'settle'}
     data-interactive
     role="group"
-    aria-label="两张唱片封套，可拖动或点按切换"
+    aria-label={toggleAria}
     onpointerdown={stageDown}
     onpointermove={stageMove}
     onpointerup={stageUp}
@@ -487,9 +491,9 @@
         class:is-back={activeFace !== 'a'}
         class:is-playing={activePreview?.id === sideA.id && snapshot.isPlaying}
         data-face="a"
-        aria-label={activeFace === 'a'
-          ? `年度单曲第 ${sideA.rank} 名《${sideA.name}》，${player ? '点按试听' : sideA.artistName}`
-          : `换到年度单曲第 ${sideA.rank} 名《${sideA.name}》`}
+        aria-label={activeFace === 'a' && player
+          ? `${i18n.t('slide05.listen')} ${tagA} ${quote(sideA)}, ${sideA.artistName}`
+          : `${tagA} ${quote(sideA)}, ${sideA.artistName}`}
         aria-current={activeFace === 'a'}
         style={`transform: ${faceTransform('a')}`}
         onclick={(event) => faceKey('a', event)}
@@ -497,7 +501,7 @@
         <span class="body">
           <img src={sideA.artwork.url} alt="" width="260" height="260" decoding="async" draggable="false" />
           <span class="gloss" aria-hidden="true"></span>
-          <span class="badge tabular">年度 #{sideA.rank}</span>
+          <span class="badge">{tagA}</span>
           {#if activePreview?.id === sideA.id}
             <span class="hairline" style={`transform: scaleX(${previewProgress})`} aria-hidden="true"></span>
           {/if}
@@ -513,9 +517,9 @@
           class:is-waiting={!introDone}
           class:is-playing={activePreview?.id === sideB.id && snapshot.isPlaying}
           data-face="b"
-          aria-label={activeFace === 'b'
-            ? `音乐年龄代表曲，单曲第 ${sideB.rank} 名《${sideB.name}》，${player ? '点按试听' : sideB.artistName}`
-            : `换到音乐年龄代表曲，单曲第 ${sideB.rank} 名《${sideB.name}》`}
+          aria-label={activeFace === 'b' && player
+            ? `${i18n.t('slide05.listen')} ${tagB} ${quote(sideB)}, ${sideB.artistName}`
+            : `${tagB} ${quote(sideB)}, ${sideB.artistName}`}
           aria-current={activeFace === 'b'}
           style={`transform: ${faceTransform('b')}`}
           onclick={(event) => faceKey('b', event)}
@@ -523,7 +527,7 @@
           <span bind:this={bodyB} class="body">
             <img src={sideB.artwork.url} alt="" width="260" height="260" decoding="async" draggable="false" />
             <span class="gloss" aria-hidden="true"></span>
-            <span class="badge tabular">代表曲 #{sideB.rank}</span>
+            <span class="badge">{tagB}</span>
             {#if activePreview?.id === sideB.id}
               <span class="hairline" style={`transform: scaleX(${previewProgress})`} aria-hidden="true"></span>
             {/if}
@@ -535,7 +539,7 @@
             type="button"
             class="peek-hit"
             data-interactive
-            aria-label={activeFace === 'a' ? `换到代表曲 #${sideB.rank}` : `换到年度 #${sideA.rank}`}
+            aria-label={activeFace === 'a' ? tagB : tagA}
             onpointerdown={peekDown}
             onclick={peekKey}
           ></button>
@@ -546,7 +550,7 @@
 
   <div class="readout" aria-live="polite">
     <p class="readout-title">
-      <span class="readout-tag tabular">{frontTag}</span>
+      <span class="readout-tag">{frontTag}</span>
       <span class="readout-name">{front.name}</span>
     </p>
     <p class="readout-meta tabular">
@@ -557,12 +561,12 @@
     </p>
   </div>
 
-  <div class="controls" role="group" aria-label="封面切换与试听" data-interactive onpointerdown={stop}>
+  <div class="controls" role="group" aria-label={toggleAria} data-interactive onpointerdown={stop}>
     {#if sideB}
       <LiquidLensSegmented
         options={faceOptions}
         value={activeFace}
-        ariaLabel="切换年度第一与音乐年龄代表曲"
+        ariaLabel={toggleAria}
         onChange={(value) => show(value as Face)}
       />
     {/if}
@@ -574,10 +578,10 @@
         onclick={() => listen(front)}
         use:liquidGlass={{ variant: 'pill' }}
       >
-        <span class="pill">{frontPlaying ? '暂停' : '试听'}</span>
+        <span class="pill">{i18n.t(frontPlaying ? 'slide05.pause' : 'slide05.listen')}</span>
       </button>
       {#if activePreview && snapshot.mode === 'synth'}
-        <span class="synth-tag">合成示范</span>
+        <span class="synth-tag">{i18n.t('common.demo')}</span>
       {/if}
     {/if}
   </div>
@@ -589,11 +593,13 @@
         class="rail"
         role="slider"
         tabindex="0"
-        aria-label="发行年份"
+        aria-label={i18n.t('slide06.kickerSpan')}
         aria-valuemin={buckets[0].year}
         aria-valuemax={buckets[buckets.length - 1].year}
         aria-valuenow={activeYear}
-        aria-valuetext={activeBucket ? `${activeBucket.year} 年，${activeBucket.count} 首` : String(activeYear)}
+        aria-valuetext={activeBucket
+          ? `${i18n.t('slide05.yearLabel', { year: activeBucket.year })}, ${i18n.t('slide05.songsCount', { count: activeBucket.count })}`
+          : String(activeYear)}
         data-interactive
         onpointerdown={railDown}
         onpointermove={railMove}
@@ -610,9 +616,11 @@
       </div>
       <div class="year-readout">
         {#if activeBucket}
-          <p class="tabular">
-            <span class="year-number">{activeBucket.year} 年</span>
-            <span class="year-count">{activeBucket.count} 首</span>
+          <p>
+            <span class="year-number tabular">{i18n.t('slide05.yearLabel', { year: activeBucket.year })}</span>
+            {#if activeBucket.count > 1}
+              <span class="year-count tabular">{i18n.t('slide05.songsCount', { count: activeBucket.count })}</span>
+            {/if}
             <span>{activeBucket.topSong.name}</span>
           </p>
         {/if}
@@ -624,7 +632,10 @@
             onpointerdown={stop}
             onclick={() => (peekYear = null)}
           >
-            回到当前
+            <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+              <path d="M2.2 6a3.8 3.8 0 1 0 1.1-2.7M2.2 1.6v2h2" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span class="tabular">{i18n.t('slide05.yearLabel', { year: homeYear })}</span>
           </button>
         {/if}
       </div>
@@ -663,6 +674,11 @@
     font-size: 12px;
     letter-spacing: 0.16em;
     color: var(--text-secondary);
+  }
+
+  .slide[data-locale='en'] .kicker,
+  .slide[data-locale='en'] .basis {
+    letter-spacing: 0.04em;
   }
 
   .reading {
@@ -711,17 +727,10 @@
   }
 
   .basis {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 8px;
     font-family: var(--font-ui);
     font-size: 12px;
     letter-spacing: 0.08em;
     color: var(--text-muted);
-  }
-
-  .basis-year {
-    color: var(--text-secondary);
   }
 
   .sleeve-stage {
@@ -1024,13 +1033,17 @@
   }
 
   .text-button {
+    display: inline-flex;
     flex: none;
-    padding: 4px 0;
+    align-items: center;
+    gap: 5px;
+    min-height: 26px;
+    padding: 0 10px;
     border: 0;
-    border-bottom: 1px solid var(--text-muted);
-    background: none;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
     font-size: 12px;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.04em;
     color: var(--text-secondary);
     cursor: pointer;
   }
@@ -1038,7 +1051,6 @@
   .text-button:hover,
   .text-button:focus-visible {
     color: var(--text-primary);
-    border-color: var(--text-primary);
     outline: none;
   }
 
