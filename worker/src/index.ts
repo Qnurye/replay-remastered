@@ -44,19 +44,33 @@ function importSigningKey(privateKeyPem: string): Promise<CryptoKey> {
   return pending;
 }
 
+function matchesAllowedOrigin(candidate: string, allowedOrigins: string[]): boolean {
+  for (const pattern of allowedOrigins) {
+    if (pattern === candidate) return true;
+    if (pattern.startsWith('https://*-') && candidate.startsWith('https://')) {
+      const suffix = pattern.slice('https://*'.length);
+      if (candidate.endsWith(suffix)) {
+        const prefix = candidate.slice('https://'.length, candidate.length - suffix.length);
+        if (/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(prefix)) return true;
+      }
+    }
+  }
+  return false;
+}
+
 function resolveAllowedOrigin(request: Request, allowedOrigins: string[]): string | null {
   const originHeader = request.headers.get('Origin')?.trim();
   if (originHeader) {
-    return allowedOrigins.includes(originHeader) ? originHeader : null;
+    return matchesAllowedOrigin(originHeader, allowedOrigins) ? originHeader : null;
   }
   const refererHeader = request.headers.get('Referer')?.trim();
   if (refererHeader && URL.canParse(refererHeader)) {
     const refererOrigin = new URL(refererHeader).origin;
-    return allowedOrigins.includes(refererOrigin) ? refererOrigin : null;
+    return matchesAllowedOrigin(refererOrigin, allowedOrigins) ? refererOrigin : null;
   }
   if (request.headers.get('Sec-Fetch-Site')?.trim() === 'same-origin') {
     const requestOrigin = new URL(request.url).origin;
-    return allowedOrigins.includes(requestOrigin) ? requestOrigin : null;
+    return matchesAllowedOrigin(requestOrigin, allowedOrigins) ? requestOrigin : null;
   }
   return null;
 }

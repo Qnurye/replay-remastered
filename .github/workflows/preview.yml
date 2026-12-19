@@ -1,0 +1,147 @@
+name: Preview
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+  deployments: write
+
+concurrency:
+  group: preview-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  deploy-preview:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment:
+      name: preview-pr-${{ github.event.pull_request.number }}
+      url: ${{ steps.upload.outputs.preview_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Production build
+        env:
+          VITE_ENABLE_LIVE_MUSICKIT: "true"
+          VITE_TOKEN_ENDPOINT: /token
+        run: pnpm run build
+
+      - name: Check Cloudflare deployment secrets
+        id: cf
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CF_TOKEN" ] && [ -n "$CF_ACCOUNT" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### PR preview deploy skipped"
+              echo "Add \`CLOUDFLARE_API_TOKEN\` and \`CLOUDFLARE_ACCOUNT_ID\` in repository secrets to enable PR previews."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload Worker preview version
+        id: upload
+        if: steps.cf.outputs.ready == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_HIDE_BANNER: "true"
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          ALIAS="pr-${PR_NUMBER}"
+          set +e
+          OUTPUT=$(pnpm exec wrangler versions upload \
+            --config worker/wrangler.toml \
+            --preview-alias "$ALIAS" \
+            --tag "$ALIAS" \
+            --message "PR #${PR_NUMBER} (${COMMIT_SHA:0:7})" 2>&1)
+          STATUS=$?
+          set -e
+          printf '%s\n' "$OUTPUT"
+          if [ "$STATUS" -ne 0 ]; then
+            exit "$STATUS"
+          fi
+          ALIAS_URL=$(printf '%s\n' "$OUTPUT" | sed -n 's/.*Preview Alias URL:[[:space:]]*\(https:\/\/[^[:space:]]*\).*/\1/p' | tail -n 1)
+          VERSION_URL=$(printf '%s\n' "$OUTPUT" | sed -n 's/.*Version Preview URL:[[:space:]]*\(https:\/\/[^[:space:]]*\).*/\1/p' | tail -n 1)
+          PREVIEW_URL="${ALIAS_URL:-$VERSION_URL}"
+          if [ -z "$PREVIEW_URL" ]; then
+            echo "::error::Wrangler did not emit a preview URL."
+            exit 1
+          fi
+          echo "alias_url=$ALIAS_URL" >> "$GITHUB_OUTPUT"
+          echo "version_url=$VERSION_URL" >> "$GITHUB_OUTPUT"
+          echo "preview_url=$PREVIEW_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Verify preview endpoints
+        if: steps.cf.outputs.ready == 'true'
+        env:
+          PREVIEW_URL: ${{ steps.upload.outputs.preview_url }}
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            root_code=$(curl -sS -o /dev/null -w "%{http_code}" "${PREVIEW_URL}/" || echo 000)
+            [ "$root_code" = "200" ] && break
+            sleep 5
+          done
+          echo "root_status=$root_code"
+          test "$root_code" = "200"
+          token_json=$(curl -sS -H "Origin: ${PREVIEW_URL}" "${PREVIEW_URL}/token")
+          echo "$token_json" | node -e '
+            const data = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            if (!data.token || typeof data.token !== "string" || data.token.split(".").length !== 3) process.exit(1);
+            if (typeof data.expiresIn !== "number" || data.expiresIn <= 0) process.exit(1);
+            console.log(JSON.stringify({ tokenValidJwtShape: true, expiresIn: data.expiresIn }));
+          '
+          evil_code=$(curl -sS -o /dev/null -w "%{http_code}" -H "Origin: https://evil.example" "${PREVIEW_URL}/token")
+          echo "evil_origin_status=$evil_code"
+          test "$evil_code" = "403"
+
+      - name: Comment preview URL on PR
+        if: steps.cf.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha }}
+          PREVIEW_URL: ${{ steps.upload.outputs.preview_url }}
+          VERSION_URL: ${{ steps.upload.outputs.version_url }}
+        run: |
+          SHORT_SHA="${COMMIT_SHA:0:7}"
+          BODY=$(cat <<EOF
+          <!-- pr-preview-deploy -->
+          ### Preview Deployed
+
+          - Preview URL: ${PREVIEW_URL}
+          - Version URL: ${VERSION_URL}
+          - Commit: \`${SHORT_SHA}\`
+          EOF
+          )
+          EXISTING_ID=$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" --paginate \
+            --jq '.[] | select(.body | contains("<!-- pr-preview-deploy -->")) | .id' | head -n 1)
+          if [ -n "$EXISTING_ID" ]; then
+            gh api --method PATCH "repos/${REPO}/issues/comments/${EXISTING_ID}" -f body="$BODY" > /dev/null
+          else
+            gh api --method POST "repos/${REPO}/issues/${PR_NUMBER}/comments" -f body="$BODY" > /dev/null
+          fi
+          {
+            echo "### PR Preview Deployed"
+            echo "- Preview URL: ${PREVIEW_URL}"
+            echo "- Version URL: ${VERSION_URL}"
+            echo "- Commit: \`${SHORT_SHA}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
