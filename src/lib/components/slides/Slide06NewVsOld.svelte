@@ -13,6 +13,7 @@
   import LiquidLensHandle from '../../ui/LiquidLensHandle.svelte';
   import { stagePalette } from '../AmbientMesh.svelte';
   import { trackAt } from './Slide05ReleaseEra.svelte';
+  import { i18n } from '../../i18n/store.svelte';
 
   interface Props {
     report: ReplayReport;
@@ -108,44 +109,37 @@
       const [before, after] = boundary;
       return {
         mode: 'boundary',
-        left: { song: before, tag: `单曲 #${before.rank}` },
-        right: { song: after, tag: `单曲 #${after.rank}` },
+        left: { song: before, tag: i18n.t('slide06.trackRank', { rank: before.rank }) },
+        right: { song: after, tag: i18n.t('slide06.trackRank', { rank: after.rank }) },
       };
     }
     if (currentCount === 0 && newest && oldest && newest.id !== oldest.id) {
       return {
         mode: 'recency',
-        left: { song: newest, tag: '最新' },
-        right: { song: oldest, tag: '最老' },
+        left: { song: newest, tag: i18n.t('slide06.newest', { rank: newest.rank }) },
+        right: { song: oldest, tag: i18n.t('slide06.oldest', { rank: oldest.rank }) },
       };
     }
     return null;
   });
 
   const header = $derived.by<Header>(() => {
-    if (comparison?.mode === 'recency' && newest && oldest) {
-      return {
-        kicker: '歌单年代跨度',
-        hero: String(Math.max(0, newest.releaseYear - oldest.releaseYear)),
-        unit: '年',
-        sub: [`${oldest.releaseYear} — ${newest.releaseYear}`],
-      };
-    }
-    if (comparison?.mode === 'boundary') {
-      const pct = dated.length ? Math.round((currentCount / dated.length) * 100) : 0;
-      return {
-        kicker: `${report.year} 年新歌占比`,
-        hero: String(pct),
-        unit: '%',
-        sub: [`${currentCount} 首新歌`, `第 ${comparison.right.song.rank} 名起交界`],
-      };
-    }
-    const allCurrent = dated.length > 0 && dated.every(isCurrent);
+    const share = (): Header => ({
+      kicker: i18n.t('slide06.kickerCurrent', { year: report.year }),
+      hero: String(dated.length ? Math.round((currentCount / dated.length) * 100) : 0),
+      unit: i18n.t('slide06.unitPercent'),
+      sub: [
+        i18n.t('slide06.newCount', { count: currentCount }),
+        ...(comparison?.mode === 'boundary' ? [i18n.t('slide06.boundaryAt', { rank: comparison.right.song.rank })] : []),
+      ],
+    });
+    if (comparison?.mode === 'boundary' || currentCount > 0) return share();
+    const span = newest && oldest ? Math.max(0, newest.releaseYear - oldest.releaseYear) : 0;
     return {
-      kicker: '歌单年代',
-      hero: String(dated.length),
-      unit: '首',
-      sub: dated.length ? [`全是${allCurrent ? '今年' : '往年'}的歌`] : null,
+      kicker: i18n.t('slide06.kickerSpan'),
+      hero: String(span),
+      unit: i18n.t('slide06.unitYears'),
+      sub: newest && oldest ? [`${oldest.releaseYear} – ${newest.releaseYear}`] : null,
     };
   });
 
@@ -217,7 +211,7 @@
     };
   });
 
-  const paneLabel = (pane: Pane) => `${pane.tag}，${pane.song.releaseYear} 年《${pane.song.name}》`;
+  const paneLabel = (pane: Pane) => `${pane.tag}, ${pane.song.releaseYear}, ${pane.song.name}`;
 
   function clampSeam(value: number) {
     return Math.min(SEAM_MAX, Math.max(SEAM_MIN, value));
@@ -356,8 +350,9 @@
 <article
   class="slide"
   data-surface="dark"
+  data-locale={i18n.locale}
   class:is-after={focusedSide === 'after'}
-  style={`--glow-a: ${beforeColor}; --glow-b: ${afterColor}; --active-glow: ${focusedColor}; --surface-bg: color-mix(in oklch, ${focusedColor} 22%, #0e0d0c)`}
+  style={`--glow-a: ${beforeColor}; --glow-b: ${afterColor}; --active-glow: ${focusedColor}`}
 >
   <span class="halo" aria-hidden="true"></span>
 
@@ -387,7 +382,7 @@
         class:is-dragging={dragging}
         role="slider"
         tabindex="0"
-        aria-label={`${header.kicker}，左右拖动分界线对比两张封面`}
+        aria-label={header.kicker}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(seam)}
@@ -433,7 +428,7 @@
       </div>
     </div>
 
-    <div class="cards" role="group" aria-label="切换对比的两首歌" data-interactive onpointerdown={stop}>
+    <div class="cards" role="group" aria-label={header.kicker} data-interactive onpointerdown={stop}>
       <button
         type="button"
         class="card"
@@ -475,7 +470,7 @@
           hex: tracks[0].artwork.bgColor,
         }}
       >
-        <img class="side" src={tracks[0].artwork.url} alt={`${tracks[0].name} 封面`} decoding="async" />
+        <img class="side" src={tracks[0].artwork.url} alt={tracks[0].name} decoding="async" />
         <span class="sheen" aria-hidden="true"></span>
       </div>
     </div>
@@ -505,27 +500,18 @@
     flex-direction: column;
     align-items: center;
     gap: 16px;
-    padding: 20px 16px 18px;
-    border: 1px solid color-mix(in srgb, var(--active-glow) 34%, rgba(244, 239, 230, 0.06));
-    border-radius: 22px;
-    overflow: hidden;
-    background-color: var(--surface-bg);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    padding-top: 4px;
     color: var(--ink);
-    transition:
-      background-color 650ms var(--ease-color),
-      border-color 650ms var(--ease-color);
   }
 
   .halo {
     position: absolute;
-    inset: 0;
+    inset: -8% -24px;
     z-index: -1;
     pointer-events: none;
     background:
-      radial-gradient(70% 46% at 22% 46%, color-mix(in srgb, var(--glow-a) 52%, transparent), transparent 72%),
-      radial-gradient(70% 46% at 78% 54%, color-mix(in srgb, var(--glow-b) 52%, transparent), transparent 72%),
-      linear-gradient(to bottom, transparent 60%, color-mix(in oklch, var(--active-glow) 14%, #0e0d0c) 100%);
+      radial-gradient(60% 42% at 24% 48%, color-mix(in srgb, var(--glow-a) 40%, transparent), transparent 100%),
+      radial-gradient(60% 42% at 76% 54%, color-mix(in srgb, var(--glow-b) 40%, transparent), transparent 100%);
     opacity: 0.85;
   }
 
@@ -544,6 +530,12 @@
     font-size: 12px;
     letter-spacing: 0.16em;
     color: var(--ink-soft);
+  }
+
+  .slide[data-locale='en'] .kicker,
+  .slide[data-locale='en'] .sub,
+  .slide[data-locale='en'] .card-tag {
+    letter-spacing: 0.03em;
   }
 
   .hero {
@@ -837,7 +829,6 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .slide,
     .ambient,
     .reveal,
     .reveal .side,

@@ -11,6 +11,8 @@
     type ScrollControllerSample,
   } from '../../motion/promotion';
   import { liquidGlass } from '../../ui/liquid-glass';
+  import { i18n } from '../../i18n/store.svelte';
+  import type { MessageKey } from '../../i18n';
 
   interface Props {
     report: ReplayReport;
@@ -114,16 +116,17 @@
     return valid.length && ranked[0][1] / valid.length >= 0.4 ? ranked[0][0] : 'balanced';
   });
 
-  const MOOD_WORDS: Record<Mood, [string, string]> = {
-    muted: ['黑白', '低饱和 灰调'],
-    dark: ['深色', '暗调'],
-    light: ['明亮', '浅调'],
-    warm: ['暖色', '琥珀'],
-    cool: ['冷调', '蔚蓝'],
-    balanced: ['冷暖', '交错'],
+  const MOOD_KEYS: Record<Mood, [MessageKey, MessageKey]> = {
+    muted: ['slide01.moodMutedA', 'slide01.moodMutedB'],
+    dark: ['slide01.moodDarkA', 'slide01.moodDarkB'],
+    light: ['slide01.moodLightA', 'slide01.moodLightB'],
+    warm: ['slide01.moodWarmA', 'slide01.moodWarmB'],
+    cool: ['slide01.moodCoolA', 'slide01.moodCoolB'],
+    balanced: ['slide01.moodBalancedA', 'slide01.moodBalancedB'],
   };
 
-  const words = $derived(MOOD_WORDS[mood]);
+  const words = $derived(MOOD_KEYS[mood].map((key) => i18n.t(key)));
+  const subtitle = $derived(i18n.t('slide01.sub'));
 
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
 
@@ -429,13 +432,13 @@
   const pad = (rank: number) => String(rank).padStart(2, '0');
 </script>
 
-<article class="slide">
+<article class="slide" data-locale={i18n.locale}>
   <header class="copy">
-    <h1 class="mood" aria-label={`${words[0]}，${words[1]}，今年的主色调`}>
+    <h1 class="mood" aria-label={`${words[0]} ${words[1]}, ${subtitle}`}>
       <span class="mood-word">{words[0]}</span>
       <span class="mood-word is-second">{words[1]}</span>
     </h1>
-    <p class="sub">今年的主色调</p>
+    <p class="sub">{subtitle}</p>
   </header>
 
   <div
@@ -443,11 +446,11 @@
     class:is-dragging={dragging}
     role="slider"
     tabindex="0"
-    aria-label="唱片架，左右拨动翻找唱片"
+    aria-label={i18n.t('chapter.color-ribbon')}
     aria-valuemin={1}
     aria-valuemax={stripes.length}
     aria-valuenow={active?.song.rank ?? 1}
-    aria-valuetext={active ? `年度单曲第 ${active.song.rank} 名，${active.song.name}，${active.song.artistName}` : ''}
+    aria-valuetext={active ? `#${active.song.rank} ${active.song.name}, ${active.song.artistName}` : ''}
     data-interactive
     bind:clientWidth={stageWidth}
     style={`--sleeve: ${sleeve}px`}
@@ -509,15 +512,6 @@
         <span class="readout-title">{active.song.name}</span>
         <span class="readout-meta">{active.song.artistName}</span>
       </p>
-      <p class="hint" class:is-hidden={interacted} aria-hidden="true">
-        <svg viewBox="0 0 16 10" width="16" height="10">
-          <path d="M5 1L1 5l4 4M1 5h14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-        <span>左右拨动翻找唱片</span>
-        <svg viewBox="0 0 16 10" width="16" height="10">
-          <path d="M11 1l4 4-4 4M15 5H1" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-      </p>
     </div>
   {/if}
 
@@ -541,7 +535,6 @@
     </div>
     <p class="rail-scale tabular" aria-hidden="true">
       <span>#1</span>
-      <span>拖动色带快速跳转</span>
       <span>#{stripes.length}</span>
     </p>
   </div>
@@ -558,6 +551,7 @@
     display: flex;
     flex-direction: column;
     gap: clamp(6px, 1.2svh, 10px);
+    container-type: inline-size;
   }
 
   .mood {
@@ -579,6 +573,19 @@
   .mood-word.is-second {
     word-spacing: 0.22em;
     color: color-mix(in srgb, var(--text-primary) 72%, transparent);
+  }
+
+  .slide[data-locale='en'] .mood {
+    font-size: min(clamp(36px, 11vw, 50px), 13.5cqi);
+    letter-spacing: -0.005em;
+  }
+
+  .slide[data-locale='en'] .mood-word.is-second {
+    word-spacing: normal;
+  }
+
+  .slide[data-locale='en'] .sub {
+    letter-spacing: 0.04em;
   }
 
   .sub {
@@ -763,22 +770,6 @@
     color: var(--text-secondary);
   }
 
-  .readout .hint {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    margin-top: 6px;
-    font-family: var(--font-ui);
-    font-size: 11px;
-    letter-spacing: 0.1em;
-    color: var(--text-muted);
-    transition: opacity 260ms ease;
-  }
-
-  .readout .hint.is-hidden {
-    opacity: 0;
-  }
-
   .rail-block {
     display: flex;
     flex-direction: column;
@@ -834,16 +825,6 @@
   @media (max-height: 700px) {
     .mood {
       font-size: clamp(34px, 10vw, 44px);
-    }
-
-    .readout .hint {
-      display: none;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .readout .hint {
-      transition: none;
     }
   }
 </style>
