@@ -103,6 +103,8 @@
   const SLOT_OPEN: SpringTuning = { dampingRatio: 0.78, response: 0.5 };
   const SLOT_CLOSE: SpringTuning = { dampingRatio: 0.9, response: 0.42 };
   const THUMB_RADIUS = 6;
+  const REFLECTION_WATCH_MS = 2400;
+  const RIBBON_CLONE_LAYER = '35';
 
   let windowEl = $state<HTMLElement>();
   let afterDropEl = $state<HTMLElement>();
@@ -123,6 +125,16 @@
   let arrival: CoverFlight | null = null;
   let arrivalThumb: HTMLElement | null = null;
   const departures = new Set<{ flight: CoverFlight; restore: () => void }>();
+  let mirrorEl = $state<HTMLElement>();
+  let mirrorInnerEl = $state<HTMLElement>();
+  let reflectionFrame = 0;
+  let reflectionDeadline = 0;
+  let leftSteady = 0;
+  let rightSteady = 0;
+  let leftSeenHidden = false;
+  let rightSeenHidden = false;
+  const ghosts = new Map<HTMLElement, HTMLElement>();
+  const ownFlights = new Set<HTMLElement>();
   let controller: ScrollControllerHandle | null = null;
   let gesture: SeamGesture | null = null;
   let fallback: FallbackPress | null = null;
@@ -403,9 +415,27 @@
   });
 
   $effect(() => {
+    if (!windowEl || !mirrorEl) return;
+    untrack(() => {
+      leftSteady = rightSteady = 0;
+      leftSeenHidden = rightSeenHidden = false;
+      watchReflections();
+    });
+  });
+
+  $effect(() => () => {
+    cancelAnimationFrame(reflectionFrame);
+    reflectionFrame = 0;
+    for (const ghost of ghosts.values()) ghost.remove();
+    ghosts.clear();
+    ownFlights.clear();
+  });
+
+  $effect(() => {
     const target = afterDropEl;
     const song = comparison?.right.song;
     if (!target || !song) return;
+    untrack(() => watchReflections());
     const total = untrack(() => ribbonTotal || tracks.length);
     const clipPath = untrack(() => `inset(0 0 0 ${seam.toFixed(2)}%)`);
     let cancelDrop: (() => void) | null = null;
@@ -741,7 +771,7 @@
     const restore = () => {
       if (home) home.style.visibility = '';
     };
-    const flight = flyCover({
+    const flight = trackFlight(flyCover({
       src: album.artwork.url,
       from,
       to: () => (home?.isConnected ? rectOf(home) : fade),
@@ -752,7 +782,7 @@
         restore();
         departures.delete(entry);
       },
-    });
+    }));
     const entry = { flight, restore };
     departures.add(entry);
   }
@@ -811,7 +841,7 @@
     const start = rectOf(thumb);
     thumb.style.visibility = 'hidden';
     arrivalThumb = thumb;
-    arrival = flyCover({
+    arrival = trackFlight(flyCover({
       src: album.artwork.url,
       from: start,
       to: slotRect,
@@ -823,7 +853,107 @@
         if (arrivalThumb) arrivalThumb.style.visibility = '';
         arrivalThumb = null;
       },
+    }));
+  }
+
+  function watchReflections(ms = REFLECTION_WATCH_MS) {
+    reflectionDeadline = Math.max(reflectionDeadline, performance.now() + ms);
+    if (!reflectionFrame) reflectionFrame = requestAnimationFrame(traceReflections);
+  }
+
+  function trackFlight(flight: CoverFlight) {
+    ownFlights.add(flight.element);
+    watchReflections();
+    return flight;
+  }
+
+  function isHidden(element: HTMLElement | undefined) {
+    return !element || getComputedStyle(element).visibility === 'hidden';
+  }
+
+  function flyingCovers() {
+    const urls = comparison ? [comparison.left.song.artwork.url, comparison.right.song.artwork.url] : [];
+    const ribbon = Array.from(document.body.children).filter(
+      (element): element is HTMLElement =>
+        element instanceof HTMLElement &&
+        element.style.position === 'fixed' &&
+        element.style.zIndex === RIBBON_CLONE_LAYER &&
+        urls.includes(element.querySelector('img')?.getAttribute('src') ?? ''),
+    );
+    for (const element of ownFlights) if (!element.isConnected) ownFlights.delete(element);
+    return [...ribbon, ...ownFlights];
+  }
+
+  function ghostFor(source: HTMLElement, host: HTMLElement) {
+    const existing = ghosts.get(source);
+    if (existing) return existing;
+    const ghost = document.createElement('div');
+    const image = document.createElement('img');
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.className = 'mirror-ghost';
+    Object.assign(ghost.style, {
+      position: 'absolute',
+      left: '0',
+      top: '0',
+      overflow: 'hidden',
+      pointerEvents: 'none',
+      willChange: 'transform, width, height, opacity',
     });
+    Object.assign(image.style, {
+      display: 'block',
+      width: '100%',
+      height: '100%',
+      objectFit: 'cover',
+      transform: 'scaleY(-1)',
+    });
+    image.alt = '';
+    image.src = source.querySelector('img')?.getAttribute('src') ?? '';
+    ghost.append(image);
+    host.append(ghost);
+    ghosts.set(source, ghost);
+    return ghost;
+  }
+
+  function reflect(source: HTMLElement, host: HTMLElement, mirror: DOMRect, baseline: number) {
+    const ghost = ghostFor(source, host);
+    const rect = source.getBoundingClientRect();
+    const style = getComputedStyle(source);
+    ghost.style.transform = `translate3d(${rect.left - mirror.left}px, ${baseline - rect.bottom}px, 0)`;
+    ghost.style.width = `${rect.width}px`;
+    ghost.style.height = `${rect.height}px`;
+    ghost.style.opacity = style.opacity;
+    ghost.style.borderRadius = style.borderRadius;
+    ghost.style.background = style.backgroundColor;
+    ghost.style.clipPath = source.style.clipPath;
+  }
+
+  function traceReflections(now: number) {
+    reflectionFrame = 0;
+    const host = mirrorEl;
+    const inner = mirrorInnerEl;
+    const surface = windowEl;
+    const sources = host && inner && surface ? flyingCovers() : [];
+    if (host && inner && surface) {
+      const mirror = host.getBoundingClientRect();
+      const baseline = surface.getBoundingClientRect().bottom;
+      for (const source of sources) reflect(source, host, mirror, baseline);
+      const leftHidden = isHidden(surface);
+      const rightHidden = isHidden(afterDropEl);
+      leftSeenHidden ||= leftHidden;
+      rightSeenHidden ||= rightHidden;
+      leftSteady = leftHidden ? 0 : leftSteady + 1;
+      rightSteady = rightHidden ? 0 : rightSteady + 1;
+      const settle = prefersReducedMotion() ? 1 : 2;
+      inner.style.visibility = leftSteady >= (leftSeenHidden ? 1 : settle) ? '' : 'hidden';
+      const reveal = inner.querySelector<HTMLElement>(':scope > .reveal');
+      if (reveal) reveal.style.visibility = rightSteady >= (rightSeenHidden ? 1 : settle) ? '' : 'hidden';
+    }
+    for (const [source, ghost] of ghosts) {
+      if (sources.includes(source)) continue;
+      ghost.remove();
+      ghosts.delete(source);
+    }
+    if (now < reflectionDeadline || sources.length) reflectionFrame = requestAnimationFrame(traceReflections);
   }
 
   const stop = (event: Event) => event.stopPropagation();
@@ -904,6 +1034,7 @@
           rank: left.song.rank,
           total: ribbonTotal || tracks.length,
           hex: left.song.artwork.bgColor,
+          onLanding: () => watchReflections(),
         }}
       >
         <img class="side" src={left.song.artwork.url} alt="" decoding="async" draggable="false" />
@@ -927,13 +1058,14 @@
         </span>
       </div>
       <div
+        bind:this={mirrorEl}
         class="mirror"
         class:is-dragging={dragging}
         class:is-slotting={slotOpen !== slotRig.target('open')}
         style={`--seam: ${seam.toFixed(2)}%; --slot: ${slotOpen.toFixed(4)}`}
         aria-hidden="true"
       >
-        <div class="mirror-inner">
+        <div bind:this={mirrorInnerEl} class="mirror-inner" style="visibility: hidden">
           {@render panes(left.song, right.song)}
         </div>
       </div>

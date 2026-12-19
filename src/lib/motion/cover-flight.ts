@@ -21,6 +21,7 @@ export interface CoverFlightOptions {
 }
 
 export interface CoverFlight {
+  element: HTMLElement;
   rect: () => FlightRect;
   cancel: () => void;
 }
@@ -115,6 +116,7 @@ export function flyCover(options: CoverFlightOptions): CoverFlight {
   frame = requestAnimationFrame(tick);
 
   return {
+    element: shell,
     rect: () => current,
     cancel: finish,
   };
