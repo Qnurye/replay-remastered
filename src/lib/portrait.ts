@@ -1,3 +1,5 @@
+import { formatCountryName, getLocale, type Locale } from './i18n';
+import { buildPortraitCopyEn } from './copy/en';
 import { hexToRgb, rgbToHsl } from './color';
 import { resolveEffectiveYear } from './composition-era';
 import { buildPortraitCopy } from './copy/zh';
@@ -23,7 +25,22 @@ function albumKey(name: string, artist: string) {
   return title && performer ? JSON.stringify([title, performer]) : '';
 }
 
-function rankedTracks(dataset: ReplayDataset) {
+const englishGenres: Record<string, string> = {
+  另类音乐: 'Alternative', 摇滚: 'Rock', 后摇滚: 'Post-Rock', 流行音乐: 'Pop', 流行: 'Pop',
+  国语流行: 'Mandopop', 日本流行乐: 'J-Pop', 韩国流行乐: 'K-Pop', 爵士乐: 'Jazz', 爵士: 'Jazz',
+  '嘻哈/说唱': 'Hip-Hop/Rap', 电子音乐: 'Electronic', 氛围音乐: 'Ambient', 古典音乐: 'Classical',
+  古典: 'Classical', 原声音乐: 'Soundtrack', 配乐: 'Score', 新世纪: 'New Age', 'R&B/灵魂乐': 'R&B/Soul',
+  独立流行: 'Indie Pop', 舞曲: 'Dance', 创作歌手: 'Singer-Songwriter', 拉丁音乐: 'Latin',
+  世界音乐: 'World', 民谣: 'Folk', 歌剧: 'Opera', 音乐: 'Music', 其他: 'Other', 其它: 'Other',
+};
+
+export function localizeGenres<T extends { genreNames: string[] }>(item: T, locale: Locale): T {
+  if (locale === 'zh') return item;
+  const genreNames = item.genreNames.map(name => /\p{Script=Han}/u.test(name) ? englishGenres[name.trim()] ?? 'Other' : name);
+  return { ...item, genreNames };
+}
+
+function rankedTracks(dataset: ReplayDataset, locale: Locale) {
   const ranks = new Set<number>();
   const ids = new Set<string>();
   return [...dataset.songs].sort(byRank).filter(({ rank, id }) => {
@@ -31,7 +48,7 @@ function rankedTracks(dataset: ReplayDataset) {
     ranks.add(rank);
     ids.add(id);
     return true;
-  }).map(song => ({ ...song, source: dataset.source }));
+  }).map(song => ({ ...localizeGenres(song, locale), source: dataset.source }));
 }
 
 function paletteStats(hexes: string[]) {
@@ -364,7 +381,7 @@ function recordLabels(tracks: RankedSong[], albums: RankedAlbum[]): PortraitCraf
     .map(([name, { count, artworks }]) => ({ name, count, artworks: [...artworks] }));
 }
 
-function craftProfile(tracks: RankedSong[], albums: RankedAlbum[], _year: number, extended?: ExtendedAppleData): PortraitCraft {
+function craftProfile(tracks: RankedSong[], albums: RankedAlbum[], locale: Locale, extended?: ExtendedAppleData): PortraitCraft {
   const counts = new Map<string, number>();
   let totalWithIsrc = 0;
   const audioQuality = {
@@ -401,7 +418,10 @@ function craftProfile(tracks: RankedSong[], albums: RankedAlbum[], _year: number
   return {
     labels: recordLabels(tracks, albums),
     origins: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 6)
-      .map(([code, count]) => ({ code, name: originNames[code] ?? code, count, share: count / totalWithIsrc })),
+      .map(([code, count]) => ({
+        code, name: locale === 'zh' ? originNames[code] ?? code : formatCountryName(code, locale),
+        count, share: count / totalWithIsrc,
+      })),
     audioQuality,
     classicalWorks: [...works.values()].sort((a, b) => b.ranks.length - a.ranks.length).slice(0, 4),
     multiYear: [...(extended?.multiYear ?? [])].sort((a, b) => a.year - b.year),
@@ -471,8 +491,9 @@ export function buildPortrait(
   dataset: ReplayDataset,
   slides?: SlideId[],
   tierB?: TierBEnrichment,
+  locale: Locale = getLocale(),
 ): Portrait {
-  const tracks = rankedTracks(dataset);
+  const tracks = rankedTracks(dataset, locale);
   const rankedAlbums = [...dataset.albums].sort(byRank);
   const albums = rankedAlbums.slice(0, 10);
   const artists = [...dataset.artists].sort(byRank);
@@ -487,11 +508,12 @@ export function buildPortrait(
     mix: mixProfile(tracks),
     credits: composerCredits(tracks),
     pulse: pulseProfile(tracks, artists, dataset.extended),
-    craft: craftProfile(tracks, rankedAlbums, dataset.year, dataset.extended),
+    craft: craftProfile(tracks, rankedAlbums, locale, dataset.extended),
     verdict: verdictFor(tracks, overlap, split, front.length, albums.length),
     facts: [], cues: {},
   };
   if (!tracks.length) return portrait;
-  const { title, aside, cues, facts } = buildPortraitCopy(portrait, dataset.year, slides ?? visibleSlides(portrait, !!albums.length), tierB);
+  const copy = locale === 'en' ? buildPortraitCopyEn : buildPortraitCopy;
+  const { title, aside, cues, facts } = copy(portrait, dataset.year, slides ?? visibleSlides(portrait, !!albums.length), tierB);
   return { ...portrait, verdict: { ...portrait.verdict, title, aside }, cues, facts };
 }

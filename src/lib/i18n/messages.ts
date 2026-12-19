@@ -278,7 +278,7 @@ export const MESSAGES = {
     'slide03.totalRuntime': 'Top 10 total {duration}',
     'slide03.replay': 'Replay',
     'slide04.kicker': 'Top {base} songs from one album',
-    'slide04.countUnit': '',
+    'slide04.countUnit': 'tracks',
     'slide04.onlyOneException': 'Only 1 exception',
     'slide04.topArtist': 'Top Artist',
     'slide04.topAlbum': 'Top Album',
@@ -390,8 +390,8 @@ export const MESSAGES = {
     'edge.noToken': 'Apple Music Not Configured',
     'edge.popupHint': 'Allow pop-ups if your browser blocked the Apple sign-in window, then try again.',
     'poster.age': 'Listening Age {age}',
-    'poster.sameYear': 'Both {year}',
-    'poster.demoTag': 'DEMO',
+    'poster.sameYear': 'Both in {year}',
+    'poster.demoTag': 'Demo',
   },
 } as const;
 

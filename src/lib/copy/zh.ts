@@ -271,7 +271,7 @@ function ageFormula({ birthYear, recordingAge, listeningAge, basis, compositionM
   const raw = recordingAge + 18;
   const tail = raw === listeningAge ? `加 18 得 ${listeningAge} 岁` : `加 18 得 ${raw} 岁，记为 ${listeningAge} 岁`;
   return basis === 'composition'
-    ? `按识别到的 ${compositionMatchedCount} 首经典作品创作年代与其余录音年份均值 ${birthYear} 年计算，距 ${year} 年 ${recordingAge} 年，${tail}`
+    ? `按 ${compositionMatchedCount} 首经典作品创作年代与其余录音年份均值 ${birthYear} 年计算，距 ${year} 年 ${recordingAge} 年，${tail}`
     : `平均发行年 ${birthYear}，距 ${year} 年 ${recordingAge} 年，${tail}`;
 }
 

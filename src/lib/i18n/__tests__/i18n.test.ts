@@ -1,0 +1,98 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { buildReplayReport, buildReportState } from '../../analytics';
+import { ARCHETYPE_TITLES_EN } from '../../copy/en';
+import { ARCHETYPE_TITLES, sanitizeDisplayText } from '../../copy/zh';
+import { loadDemoScenario } from '../../demo/datasets';
+import { computePosterLayout } from '../../poster/render-poster';
+import { detectLocale, formatCountryName, getLocale, setLocale, t } from '../index';
+import { MESSAGES, type MessageKey } from '../messages';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  setLocale('zh');
+});
+
+function datasetFor(id: Parameters<typeof loadDemoScenario>[0]) {
+  const demo = loadDemoScenario(id);
+  if (demo.kind !== 'dataset') throw new Error(id);
+  return demo.dataset;
+}
+
+it('matches all translation keys, values and placeholders', () => {
+  const keys = Object.keys(MESSAGES.zh) as MessageKey[];
+  expect(Object.keys(MESSAGES.en).sort()).toEqual(keys.sort());
+  const placeholders = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
+  for (const key of keys) {
+    const zh = MESSAGES.zh[key];
+    const en = MESSAGES.en[key];
+    expect(zh.trim(), key).toBeTruthy();
+    expect(en.trim(), key).toBeTruthy();
+    expect(placeholders(en), key).toEqual(placeholders(zh));
+  }
+  expect(Object.keys(ARCHETYPE_TITLES_EN).sort()).toEqual(Object.keys(ARCHETYPE_TITLES).sort());
+  expect(new Set(Object.values(ARCHETYPE_TITLES_EN)).size).toBe(12);
+});
+
+it('defaults to Chinese on the server and synchronizes browser language and title', () => {
+  expect(detectLocale()).toBe('zh');
+  const localStorage = { getItem: vi.fn(() => null), setItem: vi.fn() };
+  vi.stubGlobal('window', { navigator: { language: 'en-US' }, localStorage });
+  vi.stubGlobal('document', { documentElement: { lang: '' }, title: '' });
+  expect(detectLocale()).toBe('en');
+  for (const locale of ['zh', 'en', 'zh'] as const) {
+    document.title = '';
+    setLocale(locale);
+    expect(document.documentElement.lang).toBe(locale === 'zh' ? 'zh-CN' : 'en');
+    expect(document.title).toBe(t('app.title'));
+    expect(localStorage.setItem).toHaveBeenCalledWith(expect.any(String), locale);
+  }
+  expect(formatCountryName('US', 'en')).toBe('United States');
+});
+
+const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}。、「」《》：，（）]/u;
+
+it.each(['curator-2026', 'classical-archivist', 'singles-chaser'] as const)('localizes %s without translating catalog names', id => {
+  setLocale('en');
+  const dataset = datasetFor(id);
+  const state = buildReportState(dataset);
+  if (state.kind !== 'ready') throw new Error(state.kind);
+  const { report } = state;
+  const { portrait, genreMap, releaseEra, newVsOld, artistsAndAlbums, composers } = report;
+  const names = dataset.songs.flatMap(song => [song.name, song.artistName, song.albumName])
+    .map(sanitizeDisplayText).filter(name => cjk.test(name)).sort((a, b) => b.length - a.length);
+  function english(value: unknown) {
+    const text = names.reduce((result, name) => result.replaceAll(name, ''), JSON.stringify(value));
+    expect(text).not.toMatch(cjk);
+  }
+  english([portrait.verdict.title, portrait.verdict.aside, report.identity, report.personaLabel, report.ribbonVerdict]);
+  for (const chapter of Object.values(portrait.cues)) english(chapter);
+  for (const section of portrait.facts) english(section);
+  english([portrait.craft.origins, genreMap.genres.map(genre => genre.name), newVsOld.stanceLabel]);
+  for (const chapter of [releaseEra, newVsOld, genreMap, artistsAndAlbums, composers]) english([chapter.headline, chapter.judgment]);
+  for (const variant of ['a-front', 'b-front'] as const) {
+    const labels = computePosterLayout(report, variant).blocks.filter(block => block.kind === 'text').map(block => block.text);
+    english(labels);
+    expect(labels.at(-1)).toBe(`Replay, Rewritten  ${report.year}  Demo`);
+    expect(labels).toContain(`Listening Age ${portrait.age.listeningAge}`);
+  }
+});
+
+it('uses an explicit locale without changing the active locale', () => {
+  const dataset = datasetFor('edge-sparse');
+  const state = buildReportState(dataset, undefined, 'en');
+  if (state.kind !== 'sparse') throw new Error(state.kind);
+  expect(state.message).not.toMatch(cjk);
+  const report = buildReplayReport(dataset, undefined, 'en');
+  expect(report.identity).toEqual(state.report.identity);
+  const footer = computePosterLayout(report, 'a-front', 'zh').blocks.at(-1);
+  expect(footer).toMatchObject({ text: `Replay, Rewritten  ${report.year}  示例` });
+  report.source = 'apple-music';
+  expect(computePosterLayout(report, 'a-front', 'en').blocks.at(-1)).toMatchObject({ text: `Replay, Rewritten  ${report.year}` });
+  expect(getLocale()).toBe('zh');
+  setLocale('en');
+  const old = buildReportState(datasetFor('edge-outdated-year'));
+  if (old.kind !== 'ready') throw new Error(old.kind);
+  expect(old.warning?.message).toContain(String(old.report.year));
+  expect(old.warning?.message).not.toMatch(cjk);
+  expect(JSON.stringify(buildReportState(datasetFor('edge-empty')))).not.toMatch(cjk);
+});

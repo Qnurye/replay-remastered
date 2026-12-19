@@ -1,3 +1,4 @@
+import { getLocale, t, type Locale } from '../i18n';
 import { buildSlidePalette } from '../color';
 import type { PosterVariant, RankedSong, ReplayReport, ResolvedArtwork, SlidePalette } from '../types';
 
@@ -47,7 +48,9 @@ function rankLabel(rank: number) {
   return '#' + String(rank).padStart(2, '0');
 }
 
-export function computePosterLayout(report: ReplayReport, variant: PosterVariant = 'a-front'): PosterLayout {
+export function computePosterLayout(report: ReplayReport, variant: PosterVariant = 'a-front', requestedLocale?: Locale): PosterLayout {
+  const locale = requestedLocale ?? getLocale();
+  const demoTag = t('poster.demoTag', undefined, locale);
   const blocks: PosterBlock[] = [];
   const { a, b, canFlip } = posterSides(report);
   const [front, back] = canFlip && b && variant === 'b-front' ? [b, a] : [a, b];
@@ -81,9 +84,9 @@ export function computePosterLayout(report: ReplayReport, variant: PosterVariant
   text(String(report.year), left, 96, 240, 42, mono);
   if (demo) {
     blocks.push({ kind: 'frame', x: 820, y: 96, width: 108, height: 52 });
-    text('示例', 820, 104, 108, 30, body, textSecondary, 'center');
+    text(demoTag, 820, 104, 108, 30, body, textSecondary, 'center');
   }
-  text(posterText(verdict.title) || report.identity.label, left, 184, width, 100, display);
+  text(posterText(verdict.title) || report.identity.label, left, 184, width, locale === 'en' ? 74 : 100, display);
 
   cover(front, 72, 360, 760, false);
   if (canFlip && back) cover(back, 616, 832, 324, true);
@@ -100,12 +103,12 @@ export function computePosterLayout(report: ReplayReport, variant: PosterVariant
   if (b) track(b, 'B', 1380);
 
   const metrics: string[] = [];
-  if (age.listeningAge !== null) metrics.push(`音乐年龄 ${age.listeningAge} 岁`);
+  if (age.listeningAge !== null) metrics.push(t('poster.age', { age: age.listeningAge }, locale));
   const yearOf = (song: RankedSong) => age.effectiveYears[song.rank]?.year
     ?? (song.releaseYear > 1900 && song.releaseYear <= report.year ? song.releaseYear : null);
   const yearA = yearOf(a);
   const yearB = b ? yearOf(b) : null;
-  if (yearA !== null && yearB !== null) metrics.push(yearA === yearB ? `同年 ${yearA}` : `${yearA} × ${yearB}`);
+  if (yearA !== null && yearB !== null) metrics.push(yearA === yearB ? t('poster.sameYear', { year: yearA }, locale) : `${yearA} × ${yearB}`);
   if (metrics.length) {
     rule(1600);
     text(metrics[0], left, 1644, metrics.length === 1 ? width : 480, 40);
@@ -113,7 +116,13 @@ export function computePosterLayout(report: ReplayReport, variant: PosterVariant
   }
 
   rule(1790);
-  text(`Replay, Rewritten · 与 Apple 无关${demo ? ' · 示例' : ''}`, left, 1816, width, 30, body, textSecondary);
+  const footer = demo && locale === 'zh' && requestedLocale === undefined
+    ? 'Replay, Rewritten · 与 Apple 无关 · 示例'
+    : ['Replay, Rewritten', report.year, demo && demoTag].filter(Boolean).join('  ');
+  blocks.push({
+    kind: 'text', text: footer, x: left, y: 1816, width, height: 36,
+    font: `30px ${body}`, color: textSecondary, align: 'left', lines: 1,
+  });
   return { width: POSTER_WIDTH, height: POSTER_HEIGHT, palette, blocks };
 }
 
@@ -258,8 +267,9 @@ export async function renderSharePoster(
   canvas: HTMLCanvasElement,
   report: ReplayReport,
   variant: PosterVariant = 'a-front',
+  locale: Locale = getLocale(),
 ): Promise<void> {
-  const layout = computePosterLayout(report, variant);
+  const layout = computePosterLayout(report, variant, locale);
   const covers = layout.blocks.filter(block => block.kind === 'cover');
   const [entries] = await Promise.all([
     Promise.all(covers.map(async block => [block.rank, await loadCover(block.artwork.url)] as const)),
