@@ -3,7 +3,10 @@
   import { ARCHETYPE_TITLES } from '../../copy/zh';
   import { heroCover } from '../../motion/ribbon-drop';
   import { liquidGlass } from '../../ui/liquid-glass';
+  import { i18n } from '../../i18n/store.svelte';
+  import type { MessageKey } from '../../i18n';
   import { resolveSides } from './Slide05ReleaseEra.svelte';
+  import { countLabel } from './Slide07Composers.svelte';
 
   interface Props {
     report: ReplayReport;
@@ -13,9 +16,13 @@
   let { report }: Props = $props();
 
   const VAGUE = /碰个面|最暗的那格|最亮的那格|接通了/;
-  const FORMAT_LABELS: Record<PortraitFormatPole, string> = { album: '偏整张专辑', single: '偏单曲' };
-  const STANCE_LABELS: Record<PortraitStance, string> = { archival: '偏旧作', balanced: '新旧并置', fresh: '偏新歌' };
-  const FOCUS_LABELS: Record<PortraitFocusPole, string> = { loyal: '较集中', open: '较分散' };
+  const FORMAT_KEYS: Record<PortraitFormatPole, MessageKey> = { album: 'slide09.formatAlbum', single: 'slide09.formatSingle' };
+  const STANCE_KEYS: Record<PortraitStance, MessageKey> = {
+    archival: 'slide09.stanceArchival',
+    balanced: 'slide09.stanceBalanced',
+    fresh: 'slide09.stanceFresh',
+  };
+  const FOCUS_KEYS: Record<PortraitFocusPole, MessageKey> = { loyal: 'slide09.focusLoyal', open: 'slide09.focusOpen' };
   const VERBOSE_TAIL =
     /\s*[(\[（【][^()\[\]（）【】]*(?:recording|recorded|remaster|version|edition|live|mono|stereo|mix|take|录音|版|重制|现场)[^()\[\]（）【】]*[)\]）】]\s*$/i;
   const DASH_TAIL = /\s+[-–—]\s+(?:\d{4}\s+)?(?:remaster(?:ed)?|live|mono|stereo|single version|radio edit)\b.*$/i;
@@ -64,24 +71,23 @@
 
   const title = $derived.by(() => {
     if (verdict.title.trim()) return verdict.title;
-    if (archetypeKey) return ARCHETYPE_TITLES[archetypeKey];
-    return `《${sideA.name}》的选曲人`;
+    if (archetypeKey && i18n.locale === 'zh') return ARCHETYPE_TITLES[archetypeKey];
+    return i18n.locale === 'zh' ? `《${compactTitle(sideA.name)}》` : compactTitle(sideA.name);
   });
 
   const aside = $derived.by<string[]>(() => {
     if (verdict.aside.trim() && !VAGUE.test(verdict.aside)) return [verdict.aside];
-    const format = formatRatio >= 0.45 ? '整张听专辑' : '常挑单曲';
-    const era = stance === 'archival' ? '偏爱旧作' : stance === 'fresh' ? '偏爱新歌' : '新旧都听';
-    return [format, era, `前五组艺人占 ${focusPct}%`];
+    const format: PortraitFormatPole = formatRatio >= 0.45 ? 'album' : 'single';
+    return [i18n.t(FORMAT_KEYS[format]), i18n.t(STANCE_KEYS[stance]), `${i18n.t('slide09.focusLabel')} ${focusPct}%`];
   });
 
   const chips = $derived.by(() => {
     if (!archetypeKey) return [];
     const [format, era, focus] = archetypeKey.split('-') as [PortraitFormatPole, PortraitStance, PortraitFocusPole];
     return [
-      { type: '听歌方式', value: FORMAT_LABELS[format] },
-      { type: '新旧偏好', value: STANCE_LABELS[era] },
-      { type: '艺人集中度', value: FOCUS_LABELS[focus] },
+      { id: 'format', type: i18n.t('slide09.formatLabel'), value: i18n.t(FORMAT_KEYS[format]) },
+      { id: 'stance', type: i18n.t('slide09.stanceLabel'), value: i18n.t(STANCE_KEYS[era]) },
+      { id: 'focus', type: i18n.t('slide09.focusLabel'), value: i18n.t(FOCUS_KEYS[focus]) },
     ];
   });
 
@@ -94,7 +100,9 @@
     if (yearA <= 0 || yearB <= 0) return null;
     return { yearA, yearB, gap: Math.abs(yearA - yearB) };
   });
-  const activeLabel = $derived(flipped && sideB ? `音乐年龄代表单曲 #${sideB.rank}` : `年度单曲 #${sideA.rank}`);
+  const activeLabel = $derived(
+    flipped && sideB ? i18n.t('slide09.sideBMark', { rank: sideB.rank }) : i18n.t('slide09.sideAMark', { rank: sideA.rank }),
+  );
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
 
   const holdPage = (event: PointerEvent) => event.stopPropagation();
@@ -102,7 +110,7 @@
 
 <article class="slide">
   <header class="persona">
-    <p class="kicker">你的 {report.year} 听歌画像</p>
+    <p class="kicker">{i18n.t('slide09.kicker', { year: report.year })}</p>
     <h1 class="title">{title}</h1>
     {#if !chips.length}
       <p class="aside">
@@ -112,8 +120,8 @@
       </p>
     {/if}
     {#if chips.length}
-      <ul class="chips" aria-label="画像依据">
-        {#each chips as chip (chip.type)}
+      <ul class="chips" aria-label={i18n.t('chapter.identity')}>
+        {#each chips as chip (chip.id)}
           <li class="chip">
             <span class="chip-type">{chip.type}</span>
             <span class="chip-value">{chip.value}</span>
@@ -123,8 +131,8 @@
     {/if}
   </header>
 
-  <section class="record" aria-label="年度代表双面">
-    <p class="section-label">年度代表双面</p>
+  <section class="record" aria-label={i18n.t('slide09.doubleSide')}>
+    <p class="section-label">{i18n.t('slide09.doubleSide')}</p>
     <div class="sleeve-row">
       {#if sideB}
         <button
@@ -132,7 +140,7 @@
           class="sleeve"
           class:is-flipped={flipped}
           aria-pressed={flipped}
-          aria-label={`正在看${activeLabel}：${shown.name}，点按翻面`}
+          aria-label={`${activeLabel}: ${shown.name}, ${i18n.t('slide09.flip')}`}
           data-interactive
           onpointerdown={holdPage}
           onclick={() => (flipped = !flipped)}
@@ -152,11 +160,11 @@
           <span class="card" aria-hidden="true">
             <span class="face face-a">
               <img src={sideA.artwork.url} alt="" width="220" height="220" decoding="async" />
-              <span class="mark tabular">年度单曲 #{sideA.rank}</span>
+              <span class="mark tabular">{i18n.t('slide09.sideAMark', { rank: sideA.rank })}</span>
             </span>
             <span class="face face-b">
               <img src={sideB.artwork.url} alt="" width="220" height="220" decoding="async" />
-              <span class="mark tabular">音乐年龄代表 #{sideB.rank}</span>
+              <span class="mark tabular">{i18n.t('slide09.sideBMark', { rank: sideB.rank })}</span>
             </span>
           </span>
         </button>
@@ -173,8 +181,8 @@
         >
           <span class="card">
             <span class="face face-a">
-              <img src={sideA.artwork.url} alt={`${sideA.name} 封面`} width="220" height="220" decoding="async" />
-              <span class="mark tabular">年度单曲 #{sideA.rank}</span>
+              <img src={sideA.artwork.url} alt={sideA.name} width="220" height="220" decoding="async" />
+              <span class="mark tabular">{i18n.t('slide09.sideAMark', { rank: sideA.rank })}</span>
             </span>
           </span>
         </span>
@@ -195,7 +203,7 @@
           <button
             type="button"
             class="flip"
-            aria-label="翻面"
+            aria-label={i18n.t('slide09.flip')}
             data-interactive
             onpointerdown={holdPage}
             onclick={() => (flipped = !flipped)}
@@ -204,7 +212,7 @@
             <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
               <path d="M3 6.5A5 5 0 0 1 12.2 4.3M13 9.5A5 5 0 0 1 3.8 11.7M12.6 1.8v2.9H9.7M3.4 14.2v-2.9h2.9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
-            <span>翻面</span>
+            <span>{i18n.t('slide09.flip')}</span>
           </button>
         {/if}
       </p>
@@ -212,13 +220,11 @@
     {#if span}
       <p
         class="span tabular"
-        aria-label={span.gap ? `${span.yearA} 与 ${span.yearB}，相隔 ${span.gap} 年` : `两首同属 ${span.yearA} 年`}
+        aria-label={`${span.yearA} ${span.yearB}, ${span.gap ? countLabel('slide09.gapYears', { gap: span.gap }) : i18n.t('slide09.sameYear')}`}
         use:liquidGlass={{ variant: 'pill' }}
       >
         <span class="span-years">{span.yearA}<span class="span-arrow" aria-hidden="true"><svg viewBox="0 0 18 10" width="16" height="9"><path d="M1 5h16M4 2L1 5l3 3M14 2l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" /></svg></span>{span.yearB}</span>
-        {#if span.gap}
-          <span class="span-gap">相隔 {span.gap} 年</span>
-        {/if}
+        <span class="span-gap">{span.gap ? countLabel('slide09.gapYears', { gap: span.gap }) : i18n.t('slide09.sameYear')}</span>
       </p>
     {/if}
   </section>
@@ -228,7 +234,7 @@
   .slide {
     display: flex;
     flex-direction: column;
-    gap: 26px;
+    gap: 34px;
   }
 
   .persona {
@@ -270,7 +276,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    margin: 4px 0 0;
+    margin: 6px 0 0;
     padding: 0;
   }
 
@@ -278,12 +284,12 @@
     display: inline-flex;
     align-items: baseline;
     gap: 6px;
-    padding: 5px 10px;
-    border: 1px solid var(--border);
+    padding: 6px 12px;
+    border: 0;
     border-radius: 999px;
     font-family: var(--font-ui);
     font-size: 12px;
-    background: color-mix(in srgb, var(--bg-elevated) 60%, transparent);
+    background: color-mix(in srgb, var(--text-primary) 7%, transparent);
   }
 
   .chip-type {
@@ -298,9 +304,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 12px;
-    padding-top: 18px;
-    border-top: 1px solid var(--border);
+    gap: 14px;
     text-align: center;
   }
 
@@ -331,7 +335,7 @@
   }
 
   .sleeve:focus-visible {
-    outline: 1px solid var(--accent);
+    outline: 2px solid var(--accent);
     outline-offset: 6px;
   }
 
@@ -390,9 +394,9 @@
     position: absolute;
     left: 8px;
     top: 8px;
-    padding: 3px 8px;
-    border-radius: 2px;
-    background: rgba(17, 16, 15, 0.7);
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(17, 16, 15, 0.62);
     font-family: var(--font-ui);
     font-size: 11px;
     letter-spacing: 0.04em;
@@ -424,9 +428,10 @@
   .rank-pill {
     flex: none;
     margin-top: 1px;
-    padding: 1px 7px;
-    border: 1px solid var(--border);
+    padding: 1px 8px;
+    border: 0;
     border-radius: 999px;
+    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
     font-family: var(--font-ui);
     font-size: 11px;
     line-height: 1.5;
@@ -492,7 +497,7 @@
   }
 
   .flip:focus-visible {
-    outline: 1px solid var(--accent);
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
 

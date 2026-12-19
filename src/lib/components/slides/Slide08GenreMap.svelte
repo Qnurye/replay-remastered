@@ -2,7 +2,9 @@
   import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { buildSlidePalette } from '../../color';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
-  import { cueFor, trackAt } from './Slide05ReleaseEra.svelte';
+  import { i18n } from '../../i18n/store.svelte';
+  import { trackAt } from './Slide05ReleaseEra.svelte';
+  import { countLabel } from './Slide07Composers.svelte';
 
   interface Props {
     report: ReplayReport;
@@ -12,16 +14,18 @@
   let { report, onTintOverride }: Props = $props();
 
   const CARD_LIMIT = 6;
-  const OTHER = '其他';
+  const OTHER_KEY = '__other__';
+  const LONG_NAME = 11;
 
   interface Genre {
+    key: string;
     name: string;
     count: number;
     songs: RankedSong[];
     color: string;
   }
 
-  let selectedName = $state<string | null>(null);
+  let selectedKey = $state<string | null>(null);
 
   const tracks = $derived(report.portrait.tracks.length ? report.portrait.tracks : report.topSongs);
 
@@ -34,13 +38,19 @@
       return groups
         .map((group) => {
           const songs = group.ranks.map((rank) => trackAt(report, rank)).filter((song): song is RankedSong => !!song);
-          return { name: group.name, count: group.ranks.length, songs, color: colorOf(group.name, songs) };
+          return { key: group.name, name: group.name, count: group.ranks.length, songs, color: colorOf(group.name, songs) };
         })
         .sort((a, b) => b.count - a.count || (a.songs[0]?.rank ?? Infinity) - (b.songs[0]?.rank ?? Infinity));
     }
     return [...cells]
       .sort((a, b) => b.count - a.count)
-      .map((cell) => ({ name: cell.name, count: cell.count, songs: [...cell.songs].sort((a, b) => a.rank - b.rank), color: cell.dominantColor }));
+      .map((cell) => ({
+        key: cell.name,
+        name: cell.name,
+        count: cell.count,
+        songs: [...cell.songs].sort((a, b) => a.rank - b.rank),
+        color: cell.dominantColor,
+      }));
   });
 
   const genres = $derived.by<Genre[]>(() => {
@@ -49,22 +59,19 @@
     const rest = allGenres.slice(CARD_LIMIT);
     const songs = rest.flatMap((genre) => genre.songs).sort((a, b) => a.rank - b.rank);
     const count = rest.reduce((sum, genre) => sum + genre.count, 0);
-    return [...head, { name: OTHER, count, songs, color: 'color-mix(in srgb, var(--text-muted) 70%, transparent)' }];
+    return [
+      ...head,
+      { key: OTHER_KEY, name: i18n.t('slide08.other'), count, songs, color: 'color-mix(in srgb, var(--text-muted) 70%, transparent)' },
+    ];
   });
 
   const counted = $derived(allGenres.reduce((sum, genre) => sum + genre.count, 0));
   const total = $derived(Math.max(tracks.length, counted, 1));
   const percent = (count: number) => Math.round((count / total) * 100);
-  const selected = $derived(genres.find((genre) => genre.name === selectedName) ?? null);
+  const selected = $derived(genres.find((genre) => genre.key === selectedKey) ?? null);
 
-  const cue = $derived(cueFor(report, 'genre-map'));
-  const line = $derived.by(() => {
-    if (cue && !cue.line.trim().startsWith('唯一一首')) return cue.line;
-    const first = allGenres[0];
-    if (!first) return '这份榜单没有流派信息。';
-    return `今年听得最多的是「${first.name}」，占了全部单曲的 ${percent(first.count)}%。`;
-  });
-  const proof = $derived(allGenres.length ? [`${allGenres.length} 种流派`, `${total} 首单曲`] : null);
+  const lead = $derived<Genre | undefined>(allGenres[0]);
+  const leadIsLong = $derived((lead?.name.length ?? 0) > LONG_NAME);
 
   const island = $derived.by(() => {
     const found = report.portrait.territories.island;
@@ -74,6 +81,8 @@
   });
   const islandTrack = $derived(island ? (trackAt(report, island.rank) ?? tracks.find((song) => song.rank === island.rank) ?? null) : null);
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
+
+  const songTitle = (name: string) => (i18n.locale === 'zh' ? `《${name}》` : name);
 
   const coversOf = (genre: Genre) => {
     const seen = new Set<string>();
@@ -88,10 +97,10 @@
   };
 
   function choose(genre: Genre) {
-    const next = selectedName === genre.name ? null : genre.name;
-    selectedName = next;
-    const lead = genre.songs[0];
-    onTintOverride?.(next && lead ? buildSlidePalette(lead.artwork) : null);
+    const next = selectedKey === genre.key ? null : genre.key;
+    selectedKey = next;
+    const first = genre.songs[0];
+    onTintOverride?.(next && first ? buildSlidePalette(first.artwork) : null);
   }
 
   $effect(() => () => onTintOverride?.(null));
@@ -104,38 +113,43 @@
 {/snippet}
 
 <article class="slide">
-  <p class="kicker">今年最常听的音乐流派</p>
-
-  <section class="copy">
-    <h1 class="line">{line}</h1>
-    {#if proof}
-      <p class="proof tabular">
-        {#each proof as part, index (index)}
-          <span>{part}</span>
-        {/each}
-      </p>
+  <header class="hero">
+    <p class="kicker">{i18n.t('slide08.kicker')}</p>
+    {#if lead}
+      <h1 class="hero-genre" class:is-long={leadIsLong}>{lead.name}</h1>
+      <div class="hero-figure">
+        <p class="hero-share tabular">
+          <span class="hero-number">{percent(lead.count)}</span><span class="hero-unit">%</span>
+        </p>
+        <p class="hero-meta tabular">
+          <span>{countLabel('slide08.genresCount', { count: allGenres.length })}</span>
+          <span>{countLabel('slide08.songsCount', { count: total })}</span>
+        </p>
+      </div>
+    {:else}
+      <h1 class="hero-empty">{i18n.t('slide08.empty')}</h1>
     {/if}
-  </section>
+  </header>
 
   {#if genres.length}
-    <div class="bar" role="group" aria-label="流派占比" data-interactive>
-      {#each genres as genre (genre.name)}
+    <div class="bar" role="group" aria-label={i18n.t('chapter.genre-map')} data-interactive>
+      {#each genres as genre (genre.key)}
         <button
           type="button"
           class="segment"
-          class:is-dim={selected !== null && selected.name !== genre.name}
+          class:is-dim={selected !== null && selected.key !== genre.key}
           style={`flex: ${genre.count} 1 0; background: ${genre.color}`}
-          aria-label={`${genre.name}，${genre.count} 首，${percent(genre.count)}%`}
-          aria-pressed={selected?.name === genre.name}
+          aria-label={`${genre.name}, ${countLabel('slide08.songsCount', { count: genre.count })}, ${percent(genre.count)}%`}
+          aria-pressed={selected?.key === genre.key}
           onclick={() => choose(genre)}
         ></button>
       {/each}
     </div>
 
     <ul class="genres">
-      {#each genres as genre (genre.name)}
+      {#each genres as genre (genre.key)}
         {@const covers = coversOf(genre)}
-        {@const open = selected?.name === genre.name}
+        {@const open = selected?.key === genre.key}
         <li class="genre" class:is-open={open} class:is-dim={selected !== null && !open}>
           <button
             type="button"
@@ -150,7 +164,7 @@
                 <span class="genre-name">{genre.name}</span>
               </span>
               <span class="genre-count tabular">
-                <span>{genre.count} 首</span>
+                <span>{countLabel('slide08.songsCount', { count: genre.count })}</span>
                 <span class="genre-percent">{percent(genre.count)}%</span>
               </span>
               <span class="meter" aria-hidden="true">
@@ -167,7 +181,7 @@
           </button>
 
           {#if open}
-            <ol class="strip" aria-label={`${genre.name} 代表单曲`}>
+            <ol class="strip" aria-label={genre.name}>
               {#each genre.songs.slice(0, 3) as song (song.id)}
                 <li>
                   <a href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer" data-interactive>
@@ -181,7 +195,7 @@
                     </span>
                     <span class="track-link">
                       {@render linkIcon()}
-                      <span>Apple Music</span>
+                      <span>{i18n.t('common.appleMusic')}</span>
                     </span>
                   </a>
                 </li>
@@ -194,26 +208,28 @@
   {/if}
 
   {#if island && islandTrack}
-    <section class="island" aria-label={`唯一的「${island.name}」`}>
-      <p class="island-label">唯一的「{island.name}」</p>
+    <section class="island" aria-label={i18n.t('slide08.loneTrack', { genre: island.name })}>
+      <p class="island-label">{i18n.t('slide08.loneTrack', { genre: island.name })}</p>
       <a class="island-body" href={islandTrack.appleMusicUrl} target="_blank" rel="noopener noreferrer" data-interactive>
         <img
           class="island-cover"
           src={islandTrack.artwork.url}
-          alt={`${islandTrack.name} 封面`}
+          alt={islandTrack.name}
           width="48"
           height="48"
           decoding="async"
           use:dropFromRibbon={{ rank: island.rank, total: ribbonTotal, hex: islandTrack.artwork.bgColor, delay: 120 }}
         />
         <span class="track">
-          <span class="island-name">《{islandTrack.name}》</span>
-          <span class="track-meta">{islandTrack.artistName}</span>
-          <span class="track-meta tabular">年度单曲 #{island.rank}</span>
+          <span class="island-name">{songTitle(islandTrack.name)}</span>
+          <span class="track-meta track-meta-row">
+            <span class="tabular">{i18n.t('pulse.annualRank', { rank: island.rank })}</span>
+            <span class="track-artist">{islandTrack.artistName}</span>
+          </span>
         </span>
         <span class="track-link">
           {@render linkIcon()}
-          <span>Apple Music</span>
+          <span>{i18n.t('common.appleMusic')}</span>
         </span>
       </a>
     </section>
@@ -225,46 +241,96 @@
     display: flex;
     flex-direction: column;
     gap: 18px;
+    min-width: 0;
+  }
+
+  .hero {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
   }
 
   .kicker {
     margin: 0;
     font-family: var(--font-ui);
     font-size: 12px;
-    letter-spacing: 0.1em;
+    letter-spacing: 0.12em;
     color: var(--text-secondary);
   }
 
-  .copy {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .line {
-    margin: 0;
+  .hero-genre {
+    margin: 2px 0 0;
     font-family: var(--font-display);
     font-weight: 400;
-    font-size: 26px;
-    line-height: 1.25;
+    font-size: clamp(50px, 16vw, 68px);
+    line-height: 0.98;
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+    text-wrap: balance;
   }
 
-  .proof {
+  .hero-genre.is-long {
+    font-size: clamp(36px, 11vw, 48px);
+    line-height: 1.04;
+  }
+
+  .hero-empty {
+    margin: 2px 0 0;
+    font-family: var(--font-display);
+    font-weight: 400;
+    font-size: 30px;
+    line-height: 1.15;
+    color: var(--text-secondary);
+  }
+
+  .hero-figure {
     display: flex;
-    flex-wrap: wrap;
-    gap: 4px 12px;
+    align-items: flex-end;
+    gap: 16px;
+    min-width: 0;
+  }
+
+  .hero-share {
+    display: flex;
+    align-items: baseline;
     margin: 0;
+    line-height: 1;
+    color: var(--text-primary);
+  }
+
+  .hero-number {
+    font-family: var(--font-display);
+    font-size: clamp(54px, 17vw, 72px);
+    letter-spacing: -0.04em;
+  }
+
+  .hero-unit {
+    margin-left: 2px;
+    font-family: var(--font-display);
+    font-size: 28px;
+    color: var(--text-secondary);
+  }
+
+  .hero-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0 0 8px;
+    font-family: var(--font-ui);
     font-size: 12px;
+    letter-spacing: 0.04em;
+    line-height: 1.4;
     color: var(--text-secondary);
   }
 
   .bar {
     display: flex;
-    height: 14px;
+    gap: 2px;
+    height: 12px;
     border-radius: 999px;
     overflow: hidden;
-    background: rgba(0, 0, 0, 0.6);
-    box-shadow: 0 0 0 1px var(--border);
   }
 
   .segment {
@@ -272,13 +338,8 @@
     height: 100%;
     padding: 0;
     border: 0;
-    border-right: 2px solid rgba(10, 10, 10, 0.85);
     cursor: pointer;
     transition: opacity var(--dur-micro) ease;
-  }
-
-  .segment:last-child {
-    border-right: 0;
   }
 
   .segment.is-dim {
@@ -300,22 +361,27 @@
   }
 
   .genre {
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--bg-elevated) 70%, transparent);
+    border: 0;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--text-primary) 5.5%, transparent);
     overflow: hidden;
     transition:
       opacity var(--dur-micro) ease,
-      border-color var(--dur-micro) ease;
+      background-color var(--dur-micro) ease;
   }
 
   .genre.is-open {
-    border-color: var(--text-primary);
-    background: var(--bg-elevated);
+    background: rgba(255, 255, 255, 0.11);
+    box-shadow: 0 10px 28px -14px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.08);
+  }
+
+  :global([data-surface='light']) .genre.is-open {
+    background: rgba(255, 255, 255, 0.42);
+    box-shadow: 0 10px 28px -14px rgba(0, 0, 0, 0.18), 0 1px 3px rgba(0, 0, 0, 0.05);
   }
 
   .genre.is-dim {
-    opacity: 0.6;
+    opacity: 0.62;
   }
 
   .card {
@@ -324,18 +390,20 @@
     align-items: center;
     gap: 14px;
     width: 100%;
-    padding: 12px 12px 12px 14px;
+    padding: 12px 12px 12px 16px;
     border: 0;
     background: none;
     color: var(--text-primary);
     font-family: var(--font-ui);
     text-align: left;
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
   }
 
   .card:focus-visible {
-    outline: 1px solid var(--accent);
-    outline-offset: -3px;
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+    border-radius: inherit;
   }
 
   .facts {
@@ -357,7 +425,6 @@
     width: 10px;
     height: 10px;
     border-radius: 50%;
-    box-shadow: 0 0 0 1px var(--border);
   }
 
   .genre-name {
@@ -399,9 +466,7 @@
   .stack {
     display: flex;
     align-items: center;
-    padding: 6px 8px;
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+    padding: 4px 2px;
   }
 
   .sleeve {
@@ -410,9 +475,10 @@
     width: 34px;
     height: 34px;
     margin-left: -10px;
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    border-radius: 2px;
-    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.4);
+    border: 0;
+    border-radius: 4px;
+    overflow: hidden;
+    box-shadow: 0 4px 10px -2px rgba(0, 0, 0, 0.34);
   }
 
   .sleeve:first-child {
@@ -430,13 +496,13 @@
     list-style: none;
     display: flex;
     flex-direction: column;
-    margin: 0;
-    padding: 0 12px 6px 14px;
-    border-top: 1px solid var(--border);
+    margin: 0 12px 0 16px;
+    padding: 0 0 6px;
+    border-top: 0.5px solid color-mix(in srgb, var(--text-primary) 14%, transparent);
   }
 
   .strip li + li {
-    border-top: 1px solid var(--border);
+    border-top: 0.5px solid color-mix(in srgb, var(--text-primary) 10%, transparent);
   }
 
   .strip a,
@@ -458,15 +524,16 @@
 
   .strip a:focus-visible,
   .island-body:focus-visible {
-    outline: 1px solid var(--accent);
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
+    border-radius: 8px;
   }
 
   .strip img {
     width: 40px;
     height: 40px;
     object-fit: cover;
-    border-radius: 2px;
+    border-radius: 6px;
   }
 
   .track {
@@ -534,10 +601,11 @@
   .island {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    padding: 10px 14px 4px;
-    border: 1px dashed color-mix(in srgb, var(--text-primary) 30%, transparent);
-    border-radius: 12px;
+    gap: 4px;
+    padding: 12px 12px 6px 16px;
+    border: 0;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--text-primary) 5.5%, transparent);
   }
 
   .island-label {
@@ -552,9 +620,9 @@
     width: 48px;
     height: 48px;
     object-fit: cover;
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    border-radius: 2px;
-    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45);
+    border: 0;
+    border-radius: 6px;
+    box-shadow: 0 6px 14px -4px rgba(0, 0, 0, 0.36);
   }
 
   @media (prefers-reduced-motion: reduce) {

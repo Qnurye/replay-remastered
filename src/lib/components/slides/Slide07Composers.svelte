@@ -1,3 +1,14 @@
+<script lang="ts" module>
+  import { i18n } from '../../i18n/store.svelte';
+  import type { MessageKey } from '../../i18n';
+
+  export function countLabel(key: MessageKey, params: Record<string, number>): string {
+    const text = i18n.t(key, params);
+    const value = Object.values(params)[0];
+    return i18n.locale === 'en' && value === 1 ? text.replace(/(\w+)s\b/, '$1') : text;
+  }
+</script>
+
 <script lang="ts">
   import type { PortraitComposerAlbum, RankedSong, ReplayReport } from '../../types';
   import { observeReducedMotion } from '../../motion/transition';
@@ -14,10 +25,6 @@
 
   const FOLD_DELAY = 480;
   const MORPH_MS = 760;
-  const VIEW_OPTIONS = [
-    { value: 'performers', label: '按演奏/演唱者看' },
-    { value: 'credit', label: '按作曲人看' },
-  ];
   const ROW_LIMIT = 6;
   const STACK_LIMIT = 4;
   const STACK_ANGLES = ['-3deg', '2deg', '-1.5deg', '2.5deg'];
@@ -28,6 +35,11 @@
     artists: Array<{ name: string; songs: RankedSong[] }>;
     albums: PortraitComposerAlbum[];
   }
+
+  const viewOptions = $derived([
+    { value: 'performers', label: i18n.t('slide07.byPerformer') },
+    { value: 'credit', label: i18n.t('slide07.byComposer') },
+  ]);
 
   let reducedMotion = $state(false);
   let view = $state<'performers' | 'credit'>('performers');
@@ -132,15 +144,17 @@
     focusName = credit.name;
   }
 
+  const albumTitle = (name: string) => (i18n.locale === 'zh' ? `《${name}》` : name);
+
   const albumLine = (credit: Credit, limit: number) =>
     credit.albums
       .slice(0, limit)
-      .map((album) => `《${album.albumName}》`)
-      .join(' ');
+      .map((album) => albumTitle(album.albumName))
+      .join(i18n.locale === 'zh' ? ' ' : ', ');
 </script>
 
 <article class="slide">
-  <p class="kicker">最常听的作曲人</p>
+  <p class="kicker">{i18n.t('slide07.kicker')}</p>
 
   {#if focus}
     {#key focus.name}
@@ -148,7 +162,7 @@
         type="button"
         class="liner"
         class:is-credit={view === 'credit'}
-        aria-label={view === 'credit' ? `按演奏/演唱者看 ${focus.name} 的作品` : `按作曲人看：${focus.name}`}
+        aria-label={`${focus.name}, ${i18n.t(view === 'credit' ? 'slide07.byPerformer' : 'slide07.byComposer')}`}
         data-interactive
         style={`--bloom: ${bloom}`}
         onclick={() => show(view === 'credit' ? 'performers' : 'credit')}
@@ -165,8 +179,8 @@
         <span class="credit-name">
           <span class="credit-value">{focus.name}</span>
           <span class="credit-pills">
-            <span class="credit-pill tabular">{focus.songs.length} 首</span>
-            <span class="credit-pill tabular">{focus.artists.length} 组演奏者</span>
+            <span class="credit-pill tabular">{countLabel('slide07.songs', { count: focus.songs.length })}</span>
+            <span class="credit-pill tabular">{countLabel('slide07.performers', { count: focus.artists.length })}</span>
           </span>
         </span>
       </button>
@@ -174,16 +188,16 @@
 
     <div class="switch">
       <LiquidLensSegmented
-        options={VIEW_OPTIONS}
+        options={viewOptions}
         value={view}
-        ariaLabel="切换视角"
+        ariaLabel={i18n.t('slide07.switchAria')}
         onChange={(value) => show(value as 'performers' | 'credit')}
       />
     </div>
   {/if}
 
   {#if credits.length}
-    <ul class="roster" aria-label="作曲人列表">
+    <ul class="roster" aria-label={i18n.t('chapter.composers')}>
       {#each credits as credit (credit.name)}
         {@const albums = credit.albums.slice(0, STACK_LIMIT)}
         {@const active = credit.name === focus?.name}
@@ -193,7 +207,7 @@
             class="row"
             class:is-active={active}
             aria-pressed={active}
-            aria-label={`${credit.name}，${credit.songs.length} 首，${credit.albums.length} 张专辑`}
+            aria-label={`${credit.name}, ${countLabel('slide07.songs', { count: credit.songs.length })}`}
             data-interactive
             onclick={() => pick(credit)}
           >
@@ -203,7 +217,7 @@
                 <span class="who-albums">{albumLine(credit, 2)}</span>
               {/if}
             </span>
-            <span class="count tabular">{credit.songs.length} 首</span>
+            <span class="count tabular">{countLabel('slide07.songs', { count: credit.songs.length })}</span>
             <span class="stack" style={`--n: ${albums.length}`} aria-hidden="true">
               {#each albums as album, index (`${album.albumName}-${album.artistName}`)}
                 <span
@@ -215,10 +229,7 @@
               {/each}
             </span>
             {#if active && credit.albums.length}
-              <span class="row-albums">
-                <span class="row-albums-type">听过的专辑 <span class="tabular">{credit.albums.length}</span> 张</span>
-                <span class="row-albums-value">{albumLine(credit, credit.albums.length)}</span>
-              </span>
+              <span class="row-albums">{albumLine(credit, credit.albums.length)}</span>
             {/if}
           </button>
         </li>
@@ -250,14 +261,15 @@
     height: 240px;
     padding: 0;
     border: 0;
+    border-radius: 20px;
     overflow: hidden;
-    background: var(--bg-elevated);
+    background: transparent;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
   }
 
   .liner:focus-visible {
-    outline: 1px solid var(--accent);
+    outline: 2px solid var(--accent);
     outline-offset: 4px;
   }
 
@@ -356,9 +368,9 @@
   .credit-name::before {
     content: '';
     position: absolute;
-    inset: -20%;
+    inset: 0;
     z-index: -1;
-    background: radial-gradient(closest-side, color-mix(in srgb, var(--bloom) 42%, transparent), transparent);
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--bloom) 26%, transparent), transparent);
   }
 
   .credit-value {
@@ -379,14 +391,14 @@
   }
 
   .credit-pill {
-    padding: 5px 12px;
-    border: 1px solid color-mix(in srgb, var(--text-primary) 28%, transparent);
+    padding: 6px 13px;
+    border: 0;
     border-radius: 999px;
-    background: color-mix(in srgb, var(--bg) 46%, transparent);
+    background: color-mix(in srgb, var(--text-primary) 9%, transparent);
     font-family: var(--font-ui);
     font-size: 12px;
-    letter-spacing: 0.06em;
-    color: var(--text-secondary);
+    letter-spacing: 0.04em;
+    color: var(--text-primary);
     white-space: nowrap;
   }
 
@@ -439,33 +451,40 @@
 
   .row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 52px 120px;
+    grid-template-columns: minmax(0, 1fr) auto 112px;
     align-items: center;
     gap: 12px;
     width: 100%;
-    min-height: 60px;
-    padding: 10px 12px 10px 14px;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--bg-elevated) 70%, transparent);
+    min-height: 62px;
+    padding: 10px 12px 10px 16px;
+    border: 0;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--text-primary) 5.5%, transparent);
     color: var(--text-primary);
     font-family: var(--font-ui);
     text-align: left;
     cursor: pointer;
-    transition:
-      border-color var(--dur-micro) ease,
-      background-color var(--dur-micro) ease;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color var(--dur-micro) ease;
   }
 
-  .row:hover,
+  .row:hover {
+    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  }
+
   .row:focus-visible {
-    border-color: color-mix(in srgb, var(--text-primary) 40%, transparent);
-    outline: none;
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 
   .row.is-active {
-    border-color: var(--text-primary);
-    background: var(--bg-elevated);
+    background: rgba(255, 255, 255, 0.11);
+    box-shadow: 0 10px 28px -14px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.08);
+  }
+
+  :global([data-surface='light']) .row.is-active {
+    background: rgba(255, 255, 255, 0.42);
+    box-shadow: 0 10px 28px -14px rgba(0, 0, 0, 0.18), 0 1px 3px rgba(0, 0, 0, 0.05);
   }
 
   .who {
@@ -497,28 +516,17 @@
 
   .row-albums {
     grid-column: 1 / -1;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    padding-top: 8px;
-    border-top: 1px solid var(--border);
+    padding-top: 10px;
+    border-top: 0.5px solid color-mix(in srgb, var(--text-primary) 14%, transparent);
     font-size: 12px;
-    line-height: 1.5;
-  }
-
-  .row-albums-type {
-    font-size: 11px;
-    color: var(--text-muted);
-  }
-
-  .row-albums-value {
+    line-height: 1.55;
     color: var(--text-secondary);
     overflow-wrap: anywhere;
   }
 
   .count {
     justify-self: end;
-    font-size: 13px;
+    font-size: 12px;
     font-variant-numeric: tabular-nums;
     color: var(--text-secondary);
     white-space: nowrap;
@@ -540,10 +548,10 @@
     width: 36px;
     height: 36px;
     margin-left: -12px;
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    border-radius: 2px;
+    border: 0;
+    border-radius: 4px;
     background: var(--tone);
-    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 4px 10px -2px rgba(0, 0, 0, 0.36);
     transform: rotate(var(--r));
     transition: transform 280ms var(--ease-editorial);
   }
@@ -556,7 +564,7 @@
     display: block;
     width: 100%;
     height: 100%;
-    border-radius: 1px;
+    border-radius: inherit;
     object-fit: cover;
   }
 

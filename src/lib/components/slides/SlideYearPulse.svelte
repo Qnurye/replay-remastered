@@ -3,7 +3,9 @@
   import { normalizeHex } from '../../color';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
   import { liquidGlass } from '../../ui/liquid-glass';
-  import { cueFor, trackAt } from './Slide05ReleaseEra.svelte';
+  import { i18n } from '../../i18n/store.svelte';
+  import type { Locale } from '../../i18n';
+  import { trackAt } from './Slide05ReleaseEra.svelte';
 
   interface Props {
     report: ReplayReport;
@@ -16,6 +18,10 @@
   const LABEL_LIMIT = 3;
   const LABEL_STACK = 3;
   const ORIGIN_LIMIT = 4;
+  const QUALITY_LABELS: Record<Locale, Record<'hires' | 'lossless' | 'atmos', string>> = {
+    zh: { hires: '高解析度无损', lossless: '无损', atmos: '杜比全景声' },
+    en: { hires: 'Hi-Res Lossless', lossless: 'Lossless', atmos: 'Dolby Atmos' },
+  };
 
   const canonical = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 
@@ -37,14 +43,31 @@
   const qualities = $derived.by(() => {
     const { trackedCount, hiResCount, losslessCount, atmosCount } = craft.audioQuality;
     if (trackedCount <= 0) return [];
+    const labelsFor = QUALITY_LABELS[i18n.locale];
     return [
-      { key: 'hires', label: '高解析无损', count: hiResCount },
-      { key: 'lossless', label: '无损', count: losslessCount },
-      { key: 'atmos', label: '空间音频', count: atmosCount },
+      { key: 'hires' as const, count: hiResCount },
+      { key: 'lossless' as const, count: losslessCount },
+      { key: 'atmos' as const, count: atmosCount },
     ]
       .filter((entry) => entry.count > 0)
-      .map((entry) => ({ ...entry, share: percent(entry.count / trackedCount) }));
+      .map((entry) => ({ ...entry, label: labelsFor[entry.key], share: percent(entry.count / trackedCount) }));
   });
+  const regionNames = $derived.by(() => {
+    try {
+      return new Intl.DisplayNames([i18n.locale === 'zh' ? 'zh-Hans' : 'en'], { type: 'region' });
+    } catch {
+      return null;
+    }
+  });
+  const regionName = (code: string, fallback: string) => {
+    if (!regionNames || !/^[A-Za-z]{2}$/.test(code)) return fallback;
+    try {
+      return regionNames.of(code.toUpperCase()) ?? fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  const songTitle = (name: string) => (i18n.locale === 'zh' ? `《${name}》` : name);
   const chronicle = $derived(
     craft.multiYear.length >= 2
       ? [...craft.multiYear]
@@ -79,32 +102,9 @@
   }
 
   const activeMatch = $derived(annualMatch(activeMonth?.topSong));
-  const distinctLeaders = $derived(
-    new Set(months.filter((entry) => entry.topSong).map((entry) => canonical(`${entry.topSong!.name}|${entry.topSong!.artistName}`))).size,
-  );
 
   const unloved = $derived(signals.ratingsAvailable ? trackAt(report, signals.highestUnlovedRank) : null);
   const returningArtists = $derived(previous ? previous.returningArtists.slice(0, RETURNING_ARTIST_LIMIT) : []);
-
-  const fallbackLine = $derived.by(() => {
-    if (showMonths) {
-      const filled = months.filter((entry) => entry.topSong).length;
-      if (filled > 1 && distinctLeaders === 1) return `${filled} 个月的单曲第一，都是同一首歌。`;
-      if (filled > 0) return `${filled} 个月里，有 ${distinctLeaders} 首歌轮流当过当月单曲第一。`;
-    }
-    if (previous) return `和 ${previous.year} 年相比，有 ${previous.returningArtists.length} 位艺人连续两年上榜。`;
-    if (signals.ratingsAvailable) return `年度前 ${totalTracks} 首里，你点了喜欢的有 ${signals.lovedRanks.length} 首。`;
-    if (signals.libraryAvailable) return `年度前 ${totalTracks} 首里，有 ${signals.inLibraryRanks.length} 首收进了资料库。`;
-    if (rotation.length) {
-      const ranked = rotation.filter((item) => item.inAnnualRank !== null).length;
-      return `最近常听的 ${rotation.length} 首里，有 ${ranked} 首也在年度榜上。`;
-    }
-    return 'Apple Music 这次没有返回月度、喜欢或最近播放的记录。';
-  });
-
-  const cue = $derived(cueFor(report, 'year-pulse'));
-  const line = $derived(cue?.line ?? fallbackLine);
-  const proof = $derived(cue?.proof ?? null);
 
   function pickMonth(month: number) {
     touched = true;
@@ -154,21 +154,17 @@
 {/snippet}
 
 <article class="slide">
-  <section class="copy">
-    <p class="kicker">{report.year} 年的延伸轨迹</p>
-    <h1 class="line">{line}</h1>
-    {#if proof}
-      <p class="proof tabular">{proof}</p>
-    {/if}
-  </section>
+  <header class="hero">
+    <h1 class="hero-title">{i18n.t('pulse.kicker', { year: report.year })}</h1>
+  </header>
 
   {#if showMonths}
     <section class="block" aria-labelledby="pulse-months">
-      <h2 class="label" id="pulse-months">逐月第一</h2>
+      <h2 class="label" id="pulse-months">{i18n.t('pulse.monthlyTitle')}</h2>
       <div
         class="months"
         role="radiogroup"
-        aria-label="选择月份"
+        aria-label={i18n.t('pulse.monthlyTitle')}
         tabindex="-1"
         data-interactive
         onpointerdown={handlePointerDown}
@@ -187,7 +183,9 @@
             class:is-empty={!entry.topSong}
             role="radio"
             aria-checked={isActive}
-            aria-label={entry.topSong ? `${entry.month} 月单曲第一，${entry.topSong.name}` : `${entry.month} 月暂无单曲记录`}
+            aria-label={entry.topSong
+              ? `${i18n.t('pulse.monthTop', { month: i18n.month(entry.month) })}, ${entry.topSong.name}`
+              : i18n.month(entry.month)}
             tabindex={isActive ? 0 : -1}
             data-month={entry.month}
             data-interactive
@@ -208,20 +206,20 @@
             {:else}
               <span class="month-cover month-swatch" aria-hidden="true"></span>
             {/if}
-            <span class="month-label tabular">{entry.month}月</span>
+            <span class="month-label tabular">{i18n.month(entry.month)}</span>
           </button>
         {/each}
       </div>
 
       {#if activeMonth}
         {#key activeMonth.month}
-          <div class="readout" aria-live="polite" use:liquidGlass={{ variant: 'card', radius: 16, tint: 20, blur: 6 }}>
+          <div class="readout" aria-live="polite">
             {#if activeMonth.topSong}
               {@const song = activeMonth.topSong}
               <img
                 class="readout-cover"
                 src={song.artwork.url}
-                alt={`${song.albumName} 封面`}
+                alt={song.albumName}
                 width="56"
                 height="56"
                 decoding="async"
@@ -234,12 +232,12 @@
                 }}
               />
               <div class="readout-text">
-                <span class="type">{activeMonth.month} 月单曲第一</span>
-                <span class="value">《{song.name}》</span>
+                <span class="type">{i18n.t('pulse.monthTop', { month: i18n.month(activeMonth.month) })}</span>
+                <span class="value">{songTitle(song.name)}</span>
                 <span class="meta">
                   <span class="meta-artist">{song.artistName}</span>
                   {#if activeMatch}
-                    <span class="badge tabular">年度 #{activeMatch.rank}</span>
+                    <span class="badge tabular">{i18n.t('pulse.annualRank', { rank: activeMatch.rank })}</span>
                   {/if}
                 </span>
               </div>
@@ -248,25 +246,24 @@
                 href={song.appleMusicUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                aria-label={`在 Apple Music 打开《${song.name}》`}
+                aria-label={`${i18n.t('common.appleMusic')}: ${song.name}`}
                 data-interactive
                 onpointerdown={stop}
                 use:liquidGlass={{ variant: 'pill' }}
               >
                 {@render arrow()}
-                <span>Apple Music</span>
+                <span>{i18n.t('common.appleMusic')}</span>
               </a>
             {:else if activeMonth.topArtist}
               <span class="readout-cover month-swatch" aria-hidden="true"></span>
               <div class="readout-text">
-                <span class="type">{activeMonth.month} 月艺人第一</span>
+                <span class="type">{i18n.month(activeMonth.month)}</span>
                 <span class="value">{activeMonth.topArtist.name}</span>
               </div>
             {:else}
               <span class="readout-cover month-swatch" aria-hidden="true"></span>
               <div class="readout-text">
-                <span class="type">{activeMonth.month} 月</span>
-                <span class="value">这个月没有单曲记录</span>
+                <span class="type">{i18n.month(activeMonth.month)}</span>
               </div>
             {/if}
           </div>
@@ -277,92 +274,86 @@
 
   {#if showSignals}
     <section class="block" aria-labelledby="pulse-signals">
-      <h2 class="label" id="pulse-signals">喜欢与资料库</h2>
-      <div class="card">
-        <dl class="stats">
-          {#if signals.ratingsAvailable}
-            <div class="stat">
-              <dt class="type">点了喜欢</dt>
-              <dd class="stat-value tabular">{signals.lovedRanks.length} / {totalTracks} 首</dd>
-            </div>
-          {/if}
-          {#if signals.libraryAvailable}
-            <div class="stat">
-              <dt class="type">已收进资料库</dt>
-              <dd class="stat-value tabular">{signals.inLibraryRanks.length} / {totalTracks} 首</dd>
-            </div>
-          {/if}
-        </dl>
-        {#if unloved}
-          <a
-            class="row highlight"
-            href={unloved.appleMusicUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-interactive
-            onpointerdown={stop}
-          >
-            <img
-              class="thumb"
-              src={unloved.artwork.url}
-              alt=""
-              width="40"
-              height="40"
-              loading="lazy"
-              decoding="async"
-              style={`background: ${normalizeHex(unloved.artwork.bgColor)}`}
-            />
-            <span class="row-text">
-              <span class="row-head">
-                <span class="type">还没点喜欢的最高名次</span>
-                <span class="badge tabular">年度 #{unloved.rank}</span>
-              </span>
-              <span class="row-title">《{unloved.name}》</span>
-              <span class="row-meta">{unloved.artistName}</span>
-            </span>
-          </a>
+      <h2 class="label" id="pulse-signals">{i18n.t('pulse.libraryTitle')}</h2>
+      <dl class="stats">
+        {#if signals.ratingsAvailable}
+          <div class="stat">
+            <dt class="type">{i18n.t('pulse.loved')}</dt>
+            <dd class="stat-value tabular">{signals.lovedRanks.length}<span class="stat-of">/ {totalTracks}</span></dd>
+          </div>
         {/if}
-      </div>
+        {#if signals.libraryAvailable}
+          <div class="stat">
+            <dt class="type">{i18n.t('pulse.inLibrary')}</dt>
+            <dd class="stat-value tabular">{signals.inLibraryRanks.length}<span class="stat-of">/ {totalTracks}</span></dd>
+          </div>
+        {/if}
+      </dl>
+      {#if unloved}
+        <a
+          class="row highlight"
+          href={unloved.appleMusicUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-interactive
+          onpointerdown={stop}
+        >
+          <img
+            class="thumb"
+            src={unloved.artwork.url}
+            alt=""
+            width="40"
+            height="40"
+            loading="lazy"
+            decoding="async"
+            style={`background: ${normalizeHex(unloved.artwork.bgColor)}`}
+          />
+          <span class="row-text">
+            <span class="type">{i18n.t('pulse.unlovedHighest')}</span>
+            <span class="row-title">{songTitle(unloved.name)}</span>
+            <span class="row-meta">{unloved.artistName}</span>
+          </span>
+          <span class="badge tabular">{i18n.t('pulse.annualRank', { rank: unloved.rank })}</span>
+        </a>
+      {/if}
     </section>
   {/if}
 
   {#if previous}
     <section class="block" aria-labelledby="pulse-previous">
-      <h2 class="label" id="pulse-previous">对比 {previous.year} 年</h2>
-      <div class="card">
-        <dl class="stats">
-          <div class="stat">
-            <dt class="type">连庄单曲</dt>
-            <dd class="stat-value tabular">{previous.returningSongRanks.length} 首</dd>
-          </div>
-          <div class="stat">
-            <dt class="type">连庄艺人</dt>
-            <dd class="stat-value tabular">{previous.returningArtists.length} 位</dd>
-          </div>
-        </dl>
-        {#if returningArtists.length}
-          <div class="familiar">
-            <span class="type">老熟人：</span>
-            <ul class="pills">
-              {#each returningArtists as name (name)}
-                <li class="pill">{name}</li>
-              {/each}
-            </ul>
-          </div>
-        {/if}
-        {#if previous.highestNewArtist}
-          <p class="newcomer">
-            <span class="type">今年新上榜最高艺人</span>
-            <span class="newcomer-name">{previous.highestNewArtist}</span>
-          </p>
-        {/if}
-      </div>
+      <h2 class="label" id="pulse-previous">{i18n.t('pulse.vsPrevTitle', { year: previous.year })}</h2>
+      <dl class="stats">
+        <div class="stat">
+          <dt class="type">{i18n.t('pulse.returningSongs')}</dt>
+          <dd class="stat-value tabular">{previous.returningSongRanks.length}</dd>
+        </div>
+        <div class="stat">
+          <dt class="type">{i18n.t('pulse.returningArtists')}</dt>
+          <dd class="stat-value tabular">{previous.returningArtists.length}</dd>
+        </div>
+      </dl>
+      {#if returningArtists.length}
+        <div class="familiar">
+          <span class="type">{i18n.t('pulse.familiar')}</span>
+          <ul class="pills">
+            {#each returningArtists as name (name)}
+              <li class="pill">{name}</li>
+            {/each}
+          </ul>
+        </div>
+      {/if}
+      {#if previous.highestNewArtist}
+        <p class="newcomer">
+          <span class="type">{i18n.t('pulse.highestNewArtist')}</span>
+          <span class="newcomer-name">{previous.highestNewArtist}</span>
+        </p>
+      {/if}
     </section>
   {/if}
 
   {#if rotation.length}
     <section class="block" aria-labelledby="pulse-rotation">
-      <h2 class="label" id="pulse-rotation">最近正在循环</h2>
+      <h2 class="label" id="pulse-rotation">{i18n.t('pulse.recentTitle')}</h2>
       <ul class="rotation">
         {#each rotation as item (item.id)}
           <li>
@@ -389,7 +380,9 @@
                 <span class="row-meta">{item.artistName}</span>
               </span>
               <span class="badge tabular" class:is-outside={item.inAnnualRank === null}>
-                {item.inAnnualRank !== null ? `年度 #${item.inAnnualRank}` : `未进今年前 ${totalTracks}`}
+                {item.inAnnualRank !== null
+                  ? i18n.t('pulse.annualRank', { rank: item.inAnnualRank })
+                  : i18n.t('pulse.outsideTop', { total: totalTracks })}
               </span>
             </a>
           </li>
@@ -400,7 +393,7 @@
 
   {#if labels.length}
     <section class="block" aria-labelledby="pulse-labels">
-      <h2 class="label" id="pulse-labels">唱片厂牌</h2>
+      <h2 class="label" id="pulse-labels">{i18n.t('pulse.labelsTitle')}</h2>
       <ol class="labels">
         {#each labels as label, index (label.name)}
           {@const stack = label.artworks.slice(0, LABEL_STACK)}
@@ -414,7 +407,7 @@
               {/each}
             </span>
             <span class="label-name">{label.name}</span>
-            <span class="label-count tabular">{label.count} 项</span>
+            <span class="label-count tabular">{i18n.t('pulse.itemsUnit', { count: label.count })}</span>
           </li>
         {/each}
       </ol>
@@ -428,7 +421,7 @@
           <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.1" />
           <path d="M2 8h12M8 2c1.8 1.7 2.7 3.7 2.7 6S9.8 12.3 8 14M8 2C6.2 3.7 5.3 5.7 5.3 8s.9 4.3 2.7 6" fill="none" stroke="currentColor" stroke-width="1.1" />
         </svg>
-        录音产地
+        {i18n.t('pulse.originsTitle')}
       </h2>
       <div class="origin-bar" aria-hidden="true">
         {#each origins as origin, index (origin.code)}
@@ -439,7 +432,7 @@
         {#each origins as origin, index (origin.code)}
           <li class="origin" style={`--tone: ${index}`}>
             <span class="origin-key" aria-hidden="true"></span>
-            <span class="origin-name">{origin.name}</span>
+            <span class="origin-name">{regionName(origin.code, origin.name)}</span>
             <span class="origin-share tabular">{percent(origin.share)}</span>
           </li>
         {/each}
@@ -449,7 +442,7 @@
 
   {#if qualities.length}
     <section class="block" aria-labelledby="pulse-quality">
-      <h2 class="label" id="pulse-quality">音质规格</h2>
+      <h2 class="label" id="pulse-quality">{i18n.t('pulse.audioTitle')}</h2>
       <ul class="qualities" style={`--quality-count: ${qualities.length}`}>
         {#each qualities as quality (quality.key)}
           <li class="quality">
@@ -473,7 +466,7 @@
 
   {#if chronicle.length}
     <section class="block" aria-labelledby="pulse-chronicle">
-      <h2 class="label" id="pulse-chronicle">历年编年史</h2>
+      <h2 class="label" id="pulse-chronicle">{i18n.t('pulse.historyTitle')}</h2>
       <ol class="chronicle">
         {#each chronicle as entry (entry.year)}
           <li class="era" class:is-current={entry.year === report.year}>
@@ -482,7 +475,9 @@
               <span class="era-node"></span>
               <span class="era-line"></span>
             </span>
-            <span class="era-name">{entry.name ?? '暂无记录'}</span>
+            {#if entry.name}
+              <span class="era-name">{entry.name}</span>
+            {/if}
           </li>
         {/each}
       </ol>
@@ -490,81 +485,79 @@
   {/if}
 
   {#if isEmpty}
-    <p class="empty">月度榜、喜欢标记和最近播放都需要连接 Apple Music 后才有数据。</p>
+    <p class="empty">{i18n.t('landing.connect')}</p>
   {/if}
 </article>
 
 <style>
   .slide {
+    --card-fill: color-mix(in srgb, var(--text-primary) 5.5%, transparent);
+    --card-raised: rgba(255, 255, 255, 0.11);
+    --hairline: color-mix(in srgb, var(--text-primary) 10%, transparent);
+    --chip-fill: color-mix(in srgb, var(--text-primary) 8%, transparent);
     display: flex;
     flex-direction: column;
-    gap: 24px;
+    gap: 14px;
     min-width: 0;
   }
 
-  .copy {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+  :global([data-surface='light']) .slide {
+    --card-fill: rgba(255, 255, 255, 0.45);
+    --card-raised: rgba(255, 255, 255, 0.72);
   }
 
-  .kicker {
-    margin: 0;
-    font-family: var(--font-ui);
-    font-size: 11px;
-    letter-spacing: 0.14em;
-    color: var(--text-muted);
+  .hero {
+    padding: 2px 4px 6px;
   }
 
-  .line {
+  .hero-title {
     margin: 0;
     font-family: var(--font-display);
     font-weight: 400;
-    font-size: 28px;
-    line-height: 1.2;
+    font-size: clamp(38px, 11.5vw, 48px);
+    line-height: 1.02;
+    letter-spacing: -0.015em;
+    color: var(--text-primary);
     text-wrap: balance;
-  }
-
-  .proof {
-    margin: 0;
-    font-size: 12px;
-    color: var(--text-secondary);
   }
 
   .block {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
     min-width: 0;
+    padding: 14px 16px 16px;
+    border: 0;
+    border-radius: 20px;
+    background: var(--card-fill);
   }
 
   .block ~ .block {
     content-visibility: auto;
-    contain-intrinsic-size: auto 180px;
+    contain-intrinsic-size: auto 160px;
   }
 
   .label {
     margin: 0;
-    padding-bottom: 6px;
-    border-bottom: 1px solid var(--border);
     font-family: var(--font-ui);
-    font-size: 11px;
-    font-weight: 500;
-    letter-spacing: 0.14em;
-    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    color: var(--text-primary);
   }
 
   .type {
     font-family: var(--font-ui);
     font-size: 11px;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.04em;
     color: var(--text-muted);
   }
 
   .months {
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 6px;
+    gap: 4px;
+    margin: 0 -6px;
     touch-action: pan-y;
     user-select: none;
     -webkit-user-select: none;
@@ -575,42 +568,43 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
     min-width: 0;
     min-height: 44px;
-    padding: 4px 2px 5px;
-    border: 1px solid transparent;
-    border-radius: 6px;
-    background: none;
+    padding: 5px 4px 6px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
     cursor: pointer;
-    transition:
-      border-color var(--dur-micro) ease,
-      background-color var(--dur-micro) ease;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color var(--dur-micro) ease;
   }
 
-  .month:hover,
+  .month:hover {
+    background: var(--chip-fill);
+  }
+
   .month:focus-visible {
-    background: var(--bg-subtle);
-    outline: none;
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
 
   .month.is-active {
-    border-color: var(--text-primary);
-    background: var(--bg-subtle);
+    background: var(--card-raised);
+    box-shadow: 0 6px 16px -8px rgba(0, 0, 0, 0.32);
   }
 
   .month-cover {
     display: block;
     width: 100%;
     aspect-ratio: 1;
-    border-radius: 2px;
+    border-radius: 6px;
     object-fit: cover;
     pointer-events: none;
   }
 
   .month-swatch {
-    background: var(--bg-elevated);
-    box-shadow: inset 0 0 0 1px var(--border);
+    background: var(--chip-fill);
   }
 
   .month.is-empty .month-label {
@@ -621,6 +615,7 @@
     font-family: var(--font-ui);
     font-size: 10px;
     line-height: 1;
+    white-space: nowrap;
     color: var(--text-secondary);
   }
 
@@ -633,10 +628,8 @@
     grid-template-columns: 56px minmax(0, 1fr) auto;
     align-items: center;
     gap: 12px;
-    padding: 10px 12px 10px 10px;
-    border: 0;
-    border-radius: 16px;
-    background: transparent;
+    padding-top: 12px;
+    border-top: 0.5px solid var(--hairline);
     animation: reveal 260ms var(--ease-editorial);
   }
 
@@ -655,9 +648,9 @@
     display: block;
     width: 56px;
     height: 56px;
-    border-radius: 3px;
+    border-radius: 8px;
     object-fit: cover;
-    box-shadow: 0 10px 22px -12px rgba(0, 0, 0, 0.6);
+    box-shadow: 0 10px 22px -12px rgba(0, 0, 0, 0.55);
   }
 
   .readout-text,
@@ -707,7 +700,7 @@
     font-family: var(--font-ui);
     font-size: 11px;
     font-weight: 500;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.02em;
     white-space: nowrap;
     color: var(--text-primary);
     transition: transform 200ms var(--ease-tactile, ease);
@@ -724,33 +717,26 @@
 
   .badge {
     flex-shrink: 0;
-    padding: 1px 7px;
-    border: 1px solid color-mix(in srgb, var(--text-primary) 36%, transparent);
+    padding: 2px 8px;
+    border: 0;
     border-radius: 999px;
+    background: var(--chip-fill);
     font-family: var(--font-ui);
     font-size: 10px;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.02em;
     white-space: nowrap;
     color: var(--text-primary);
   }
 
   .badge.is-outside {
-    border-color: var(--border);
+    background: transparent;
     color: var(--text-muted);
-  }
-
-  .card {
-    display: flex;
-    flex-direction: column;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--bg-elevated);
-    overflow: hidden;
   }
 
   .stats {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    gap: 12px;
     margin: 0;
   }
 
@@ -758,19 +744,24 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding: 12px 14px;
-  }
-
-  .stat + .stat {
-    border-left: 1px solid var(--border);
+    min-width: 0;
   }
 
   .stat-value {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
     margin: 0;
     font-family: var(--font-display);
-    font-size: 22px;
-    line-height: 1.1;
+    font-size: 30px;
+    line-height: 1.05;
     color: var(--text-primary);
+  }
+
+  .stat-of {
+    font-family: var(--font-ui);
+    font-size: 12px;
+    color: var(--text-muted);
   }
 
   .row {
@@ -781,33 +772,26 @@
     min-height: 56px;
     padding: 8px 0;
     color: var(--text-primary);
+    -webkit-tap-highlight-color: transparent;
   }
 
-  .row:hover,
   .row:focus-visible {
-    background: var(--bg-subtle);
-    outline: none;
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 10px;
   }
 
   .highlight {
-    grid-template-columns: 40px minmax(0, 1fr);
-    padding: 10px 14px;
-    border-top: 1px solid var(--border);
+    padding: 12px 0 0;
+    border-top: 0.5px solid var(--hairline);
   }
 
   .thumb {
     display: block;
     width: 40px;
     height: 40px;
-    border-radius: 2px;
+    border-radius: 6px;
     object-fit: cover;
-  }
-
-  .row-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 8px;
   }
 
   .row-title,
@@ -834,11 +818,10 @@
 
   .familiar {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    padding: 10px 14px;
-    border-top: 1px solid var(--border);
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 0.5px solid var(--hairline);
   }
 
   .pills {
@@ -854,37 +837,37 @@
   .pill {
     max-width: 100%;
     overflow-wrap: anywhere;
-    padding: 3px 10px;
-    border: 1px solid var(--border);
+    padding: 4px 11px;
+    border: 0;
     border-radius: 999px;
+    background: var(--chip-fill);
     font-size: 12px;
     color: var(--text-primary);
   }
 
   .newcomer {
     display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px 10px;
+    flex-direction: column;
+    gap: 3px;
     margin: 0;
-    padding: 10px 14px;
-    border-top: 1px solid var(--border);
+    padding-top: 12px;
+    border-top: 0.5px solid var(--hairline);
     overflow-wrap: anywhere;
   }
 
   .newcomer-name {
-    font-size: 13px;
+    font-size: 15px;
     color: var(--text-primary);
   }
 
   .rotation {
-    margin: 0;
+    margin: -4px 0 -8px;
     padding: 0;
     list-style: none;
   }
 
   .rotation li + li {
-    border-top: 1px solid var(--border);
+    border-top: 0.5px solid var(--hairline);
   }
 
   .label-icon {
@@ -893,10 +876,14 @@
     gap: 6px;
   }
 
+  .label-icon svg {
+    color: var(--text-secondary);
+  }
+
   .labels {
     display: flex;
     flex-direction: column;
-    margin: 0;
+    margin: -4px 0 -6px;
     padding: 0;
     list-style: none;
   }
@@ -911,7 +898,7 @@
   }
 
   .label-row + .label-row {
-    border-top: 1px solid var(--border);
+    border-top: 0.5px solid var(--hairline);
   }
 
   .label-rank {
@@ -934,11 +921,9 @@
     display: block;
     width: 36px;
     height: 36px;
-    border-radius: 2px;
+    border-radius: 5px;
     object-fit: cover;
-    box-shadow:
-      0 0 0 1px var(--bg),
-      4px 0 10px -4px rgba(0, 0, 0, 0.6);
+    box-shadow: 4px 0 10px -4px rgba(0, 0, 0, 0.5);
   }
 
   .label-name {
@@ -1009,7 +994,7 @@
   .qualities {
     display: grid;
     grid-template-columns: repeat(var(--quality-count), minmax(0, 1fr));
-    gap: 6px;
+    gap: 12px;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -1020,17 +1005,13 @@
     flex-direction: column;
     gap: 4px;
     min-width: 0;
-    padding: 10px 12px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--bg-elevated);
     color: var(--text-secondary);
   }
 
   .quality-share {
     font-family: var(--font-display);
-    font-size: 22px;
-    line-height: 1.1;
+    font-size: 28px;
+    line-height: 1.05;
     color: var(--text-primary);
   }
 
@@ -1055,7 +1036,7 @@
   .era-year {
     font-family: var(--font-ui);
     font-size: 11px;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.04em;
     color: var(--text-muted);
   }
 
@@ -1070,16 +1051,15 @@
     flex-shrink: 0;
     width: 9px;
     height: 9px;
-    border: 1px solid var(--text-secondary);
     border-radius: 50%;
-    background: var(--bg);
+    background: color-mix(in srgb, var(--text-primary) 28%, transparent);
   }
 
   .era-line {
     flex: 1;
     height: 1px;
     margin-right: 4px;
-    background: var(--border);
+    background: var(--hairline);
   }
 
   .era:last-child .era-line {
@@ -1091,7 +1071,6 @@
   }
 
   .era.is-current .era-node {
-    border-color: var(--text-primary);
     background: var(--text-primary);
   }
 
@@ -1104,7 +1083,7 @@
 
   .empty {
     margin: 0;
-    font-size: 13px;
+    font-size: 14px;
     line-height: 1.6;
     color: var(--text-secondary);
   }
