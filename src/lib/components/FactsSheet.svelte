@@ -15,11 +15,11 @@
 
   let { open, sections, tierB, onClose, onOpenTierB }: Props = $props();
 
-  const LOCAL_SECTION_TITLES = new Set<string>([MESSAGES.zh['facts.localSection'], MESSAGES.en['facts.localSection']]);
+  const LOCAL_SECTION_TITLES = new Set<string>(Object.values(MESSAGES).map((bundle) => bundle['facts.localSection']));
 
   const isLocalSection = (section: FactsSheetSection) => LOCAL_SECTION_TITLES.has(section.title);
   const hasTierBSection = $derived(sections.some(isLocalSection));
-  const separator = $derived(i18n.locale === 'zh' ? '，' : ', ');
+  const separator = $derived(i18n.isZh ? '，' : ', ');
 
   const tierBRows = $derived.by<FactsSheetRow[]>(() => {
     if (!tierB) return [];

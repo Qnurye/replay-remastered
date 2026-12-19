@@ -7,42 +7,38 @@
 
   type EdgeState = Extract<ReportState, { kind: 'empty' | 'error' }>;
   type ErrorCode = Extract<EdgeState, { kind: 'error' }>['code'];
-  type EdgeCopy = { title: MessageKey; line?: MessageKey; retry: boolean; history: boolean; accent: string };
+  type EdgeCopy = { title: MessageKey; line?: MessageKey; retry: boolean; accent: string };
 
   interface Props {
     state: EdgeState;
     onBackToLanding: () => void;
-    onTryDemo: () => void;
     onRetry?: () => void;
     onOpenHistory?: () => void;
   }
 
-  let { state, onBackToLanding, onTryDemo, onRetry, onOpenHistory }: Props = $props();
+  let { state, onBackToLanding, onRetry, onOpenHistory }: Props = $props();
 
   const EMPTY_COPY: EdgeCopy = {
     title: 'edge.emptyTitle',
     line: 'edge.emptyDetail',
     retry: false,
-    history: true,
     accent: '#8a8178',
   };
 
   const ERROR_COPY: Record<ErrorCode, EdgeCopy> = {
-    'auth-cancelled': { title: 'edge.authCancelled', retry: true, history: false, accent: '#a4492f' },
+    'auth-cancelled': { title: 'edge.authCancelled', retry: true, accent: '#a4492f' },
     'auth-unavailable': {
       title: 'edge.authUnavailable',
       line: 'edge.popupHint',
       retry: true,
-      history: false,
       accent: '#7e8f99',
     },
-    network: { title: 'edge.networkError', retry: true, history: false, accent: '#5b6b7f' },
-    'no-developer-token': { title: 'edge.noToken', retry: false, history: false, accent: '#b8862f' },
+    network: { title: 'edge.networkError', retry: true, accent: '#5b6b7f' },
+    'no-developer-token': { title: 'edge.noToken', retry: false, accent: '#b8862f' },
   };
 
   const copy = $derived(state.kind === 'empty' ? EMPTY_COPY : ERROR_COPY[state.code]);
   const showRetry = $derived(copy.retry && Boolean(onRetry));
-  const showHistory = $derived(copy.history && Boolean(onOpenHistory));
   const palette = $derived(stagePalette(copy.accent));
 </script>
 
@@ -64,16 +60,13 @@
   <div class="actions">
     {#if showRetry}
       <button type="button" class="primary" onclick={onRetry}>{i18n.t('common.retry')}</button>
-      <button type="button" class="secondary" use:liquidGlass={{ variant: 'control' }} onclick={onTryDemo}>
-        <span class="secondary-label">{i18n.t('edge.tryDemo')}</span>
-      </button>
-    {:else}
-      <button type="button" class="primary" onclick={onTryDemo}>{i18n.t('edge.tryDemo')}</button>
-      {#if showHistory}
+      {#if onOpenHistory}
         <button type="button" class="secondary" use:liquidGlass={{ variant: 'control' }} onclick={onOpenHistory}>
-          <span class="secondary-label">{i18n.t('edge.openHistory')}</span>
+          <span class="secondary-label">{i18n.t('landing.importHistory')}</span>
         </button>
       {/if}
+    {:else if onOpenHistory}
+      <button type="button" class="primary" onclick={onOpenHistory}>{i18n.t('landing.importHistory')}</button>
     {/if}
     <button type="button" class="link" onclick={onBackToLanding}>{i18n.t('edge.backHome')}</button>
   </div>

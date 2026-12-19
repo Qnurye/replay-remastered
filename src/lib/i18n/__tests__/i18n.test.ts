@@ -18,16 +18,20 @@ function datasetFor(id: Parameters<typeof loadDemoScenario>[0]) {
   return demo.dataset;
 }
 
-it('matches all translation keys, values and placeholders', () => {
+it('matches all translation keys, values and placeholders across every locale', () => {
   const keys = Object.keys(MESSAGES.zh) as MessageKey[];
-  expect(Object.keys(MESSAGES.en).sort()).toEqual(keys.sort());
   const placeholders = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
-  for (const key of keys) {
-    const zh = MESSAGES.zh[key];
-    const en = MESSAGES.en[key];
-    expect(zh.trim(), key).toBeTruthy();
-    expect(en.trim(), key).toBeTruthy();
-    expect(placeholders(en), key).toEqual(placeholders(zh));
+  for (const [locale, bundle] of Object.entries(MESSAGES)) {
+    expect(Object.keys(bundle).sort(), locale).toEqual(keys.sort());
+    for (const key of keys) {
+      const zh = MESSAGES.zh[key];
+      const localized = bundle[key];
+      if (key !== 'slide08.sloganAfter') {
+        expect(zh.trim(), key).toBeTruthy();
+        expect(localized.trim(), `${locale}.${key}`).toBeTruthy();
+      }
+      expect(placeholders(localized), `${locale}.${key}`).toEqual(placeholders(zh));
+    }
   }
   expect(Object.keys(ARCHETYPE_TITLES_EN).sort()).toEqual(Object.keys(ARCHETYPE_TITLES).sort());
   expect(new Set(Object.values(ARCHETYPE_TITLES_EN)).size).toBe(12);

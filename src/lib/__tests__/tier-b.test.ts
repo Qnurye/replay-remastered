@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import { expect, it } from 'vitest';
-import { parseTierBCsvText, parseTierBFile } from '../tier-b';
+import { parsePlayHistoryImport, parseTierBCsvText, parseTierBFile } from '../tier-b';
+import { buildReportState } from '../analytics';
 
 const csv = [
   '\uFEFF"Date Played","Play Duration Milliseconds","Track Description","End Reason Type"',
@@ -65,4 +66,17 @@ it('accepts a renamed CSV inside a ZIP and rejects invalid history', async () =>
   expect((await parseTierBFile(file)).totalPlays).toBe(5);
   expect(() => parseTierBCsvText('Song Name\nsong', 'bad.csv')).toThrow();
   expect(() => parseTierBCsvText('Date Played\n2026-02-30', 'bad.csv')).toThrow();
+});
+
+it('builds a standalone ReplayDataset from an imported play history ZIP', async () => {
+  const zip = new JSZip().file('Apple Music - Play History Daily Tracks.csv', csv);
+  const file = new File([await zip.generateAsync({ type: 'arraybuffer' })], 'Apple_Media_Services.zip');
+  const imported = await parsePlayHistoryImport(file);
+  expect(imported.tierB.totalPlays).toBe(5);
+  expect(imported.dataset.source).toBe('local');
+  expect(imported.dataset.songs.length).toBe(2);
+  expect(imported.dataset.songs[0].name).toBe('Song, A');
+  expect(imported.dataset.songs[0].artwork.url).toMatch(/^data:image\/svg\+xml/);
+  const reportState = buildReportState(imported.dataset, imported.tierB);
+  expect(reportState.kind).toBe('sparse');
 });

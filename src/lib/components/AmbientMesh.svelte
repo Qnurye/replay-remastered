@@ -35,9 +35,9 @@
   const meshVars = $derived(
     [
       `--mesh-bg: ${palette.bg}`,
-      `--mesh-a: color-mix(in oklch, ${palette.accent} 34%, ${palette.bg})`,
-      `--mesh-b: color-mix(in oklch, ${palette.bg} 84%, ${palette.isDark ? '#ffffff' : '#000000'})`,
-      `--mesh-c: color-mix(in oklch, ${palette.textSecondary} 18%, ${palette.bg})`,
+      `--mesh-a: color-mix(in oklch, ${palette.sourceBg || palette.accent} 44%, ${palette.bg})`,
+      `--mesh-b: color-mix(in oklch, ${palette.accent} 32%, ${palette.bg})`,
+      `--mesh-c: color-mix(in oklch, ${palette.bg} 78%, ${palette.isDark ? '#ffffff' : '#000000'})`,
     ].join('; '),
   );
 </script>
@@ -65,15 +65,15 @@
 
   .ambient-mesh {
     position: fixed;
-    inset: 0;
+    inset: -80px;
     z-index: 0;
     contain: strict;
     pointer-events: none;
     background-color: var(--mesh-bg);
     background-image:
-      radial-gradient(circle at 18% 12%, var(--mesh-a) 0%, transparent 56%),
-      radial-gradient(circle at 86% 42%, var(--mesh-b) 0%, transparent 58%),
-      radial-gradient(circle at 28% 88%, var(--mesh-c) 0%, transparent 52%);
+      radial-gradient(ellipse 78% 58% at 22% 16%, var(--mesh-a) 0%, transparent 64%),
+      radial-gradient(ellipse 74% 62% at 84% 46%, var(--mesh-b) 0%, transparent 66%),
+      radial-gradient(ellipse 80% 54% at 32% 88%, var(--mesh-c) 0%, transparent 62%);
   }
 
   @media (prefers-reduced-motion: no-preference) {

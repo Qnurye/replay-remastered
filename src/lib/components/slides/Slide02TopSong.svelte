@@ -1,17 +1,20 @@
 <script lang="ts">
-  import type { PreviewPlayerSnapshot, ReplayReport } from '../../types';
+  import type { PreviewPlayerSnapshot, ReplayReport, SlidePalette } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
+  import { buildSlidePalette } from '../../color';
   import { heroCover } from '../../motion/ribbon-drop';
   import { liquidGlass } from '../../ui/liquid-glass';
+  import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { i18n } from '../../i18n/store.svelte';
-  import { clock, resolveSides } from './Slide05ReleaseEra.svelte';
+  import { resolveSides } from './Slide05ReleaseEra.svelte';
 
   interface Props {
     report: ReplayReport;
     player: PreviewPlayerController;
+    onTintOverride?: (palette: SlidePalette | null) => void;
   }
 
-  let { report, player }: Props = $props();
+  let { report, player, onTintOverride }: Props = $props();
 
   let snapshot = $state<PreviewPlayerSnapshot>({
     activeSongId: null,
@@ -25,24 +28,19 @@
   $effect(() => player.subscribe((next) => (snapshot = next)));
 
   const song = $derived(resolveSides(report).a);
-  const tracks = $derived(report.portrait.tracks.length ? report.portrait.tracks : report.topSongs);
-  const canPreview = $derived(report.source !== 'apple-music' || Boolean(song.previewUrl));
+  const canPreview = $derived((report.source !== 'apple-music' && report.source !== 'local') || Boolean(song.previewUrl));
   const isActive = $derived(snapshot.activeSongId === song.id);
   const isPlaying = $derived(isActive && snapshot.isPlaying);
   const progress = $derived(isActive && snapshot.duration > 0 ? Math.min(1, snapshot.currentTime / snapshot.duration) : 0);
   const halo = $derived(isPlaying ? Math.min(1, Math.max(0, snapshot.amplitude)) : 0);
 
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
-  const releaseYear = $derived(song.releaseYear > 1900 ? song.releaseYear : null);
-  const fold = (value: string | undefined) => value?.normalize('NFKC').trim().toLowerCase() ?? '';
-  const workLine = $derived.by(() => {
-    const work = song.workName?.trim();
-    return work && !fold(song.name).includes(fold(work)) ? work : null;
+
+  $effect(() => {
+    onTintOverride?.(buildSlidePalette(song.artwork));
   });
-  const movementLine = $derived.by(() => {
-    const movement = song.movementName?.trim();
-    return movement && !fold(song.name).includes(fold(movement)) ? movement : null;
-  });
+
+  $effect(() => () => onTintOverride?.(null));
 
   const tripleFirst = $derived.by(() => {
     if (report.portrait.lead.tripleFirst) return true;
@@ -59,29 +57,16 @@
   });
 
   const rankLabel = $derived(
-    song.rank === 1 ? i18n.t('slide02.topSong') : i18n.t('slide06.trackRank', { rank: song.rank }),
+    song.rank === 1
+      ? i18n.t('slide02.topSong')
+      : song.rank === 2
+        ? i18n.t('slide02.secondSong')
+        : song.rank === 3
+          ? i18n.t('slide02.thirdSong')
+          : i18n.t('slide02.nthSong', { rank: song.rank }),
   );
-  const appleMusic = $derived(i18n.t('common.appleMusic'));
-  const quoted = $derived(i18n.locale === 'zh' ? `《${song.name}》` : song.name);
-
-  const tag = $derived.by<{ label: string; value: string | null } | null>(() => {
-    if (tripleFirst) return null;
-    const others = tracks.filter((track) => track.id !== song.id);
-    const length = clock(song.durationInMillis / 1000);
-    const isShortest =
-      report.portrait.lead.shortest ||
-      (others.length > 0 && others.every((track) => track.durationInMillis > song.durationInMillis));
-    if (isShortest) return { label: i18n.t('slide02.shortest'), value: length };
-    const isLongest = others.length > 0 && others.every((track) => track.durationInMillis < song.durationInMillis);
-    if (isLongest) return { label: i18n.t('slide02.longest'), value: length };
-    const nextRank =
-      report.portrait.lead.nextArtistRank ??
-      tracks.slice(1, 10).find((track) => track.artistName === song.artistName)?.rank ??
-      null;
-    if (nextRank !== null) return { label: i18n.t('slide02.reappears', { rank: nextRank }), value: null };
-    if (releaseYear !== null) return { label: String(releaseYear), value: null };
-    return null;
-  });
+  const openAppleMusic = $derived(i18n.t('slide02.openAppleMusic'));
+  const quoted = $derived(i18n.quote(song.name));
 </script>
 
 {#snippet external()}
@@ -91,20 +76,6 @@
 {/snippet}
 
 <article class="slide">
-  <p class="masthead">
-    <a
-      class="corner-link"
-      href={song.appleMusicUrl}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={`${song.name}, ${appleMusic}`}
-      use:liquidGlass={{ variant: 'pill' }}
-    >
-      {@render external()}
-      <span>{appleMusic}</span>
-    </a>
-  </p>
-
   <div class="sleeve-row">
     <figure
       class="sleeve"
@@ -128,12 +99,7 @@
           onclick={() => player.toggle(song)}
         >
           <img src={song.artwork.url} alt="" width="340" height="340" decoding="async" />
-          <span
-            class="play-glyph"
-            class:is-playing={isPlaying}
-            aria-hidden="true"
-            use:liquidGlass={{ variant: 'pill', radius: 999, blur: 6, tint: 18, strength: 14 }}
-          ></span>
+          <CoverPlayButton playing={isPlaying} />
         </button>
       {:else}
         <span class="cover">
@@ -148,50 +114,32 @@
     <header class="title-block">
       <h1 class="title is-artist">{song.artistName}</h1>
       <ul class="pills">
-        <li class="pill">{i18n.t('slide02.tripleSong')}</li>
+        <li class="pill is-solid">{i18n.t('slide02.tripleSong')}</li>
         <li class="pill">{i18n.t('slide02.tripleAlbum')}</li>
         <li class="pill">{i18n.t('slide02.tripleArtist')}</li>
       </ul>
-      <div class="credit">
-        <p class="credit-title">{quoted}</p>
-        {#if workLine}
-          <p class="credit-line">{workLine}</p>
-        {/if}
-        {#if movementLine}
-          <p class="credit-line">{movementLine}</p>
-        {/if}
-        {#if releaseYear !== null}
-          <span class="credit-year tabular">{releaseYear}</span>
-        {/if}
-      </div>
+      <p class="credit-title">{quoted}</p>
     </header>
   {:else}
     <header class="title-block">
+      <p class="rank-kicker">{rankLabel}</p>
       <h1 class="title is-song">{song.name}</h1>
-      <ul class="pills">
-        <li class="pill is-solid">{rankLabel}</li>
-        <li class="artist">{song.artistName}</li>
-        {#if tag}
-          <li class="pill">
-            <span>{tag.label}</span>
-            {#if tag.value}
-              <span class="pill-value tabular">{tag.value}</span>
-            {/if}
-          </li>
-        {/if}
-      </ul>
+      <p class="artist">{song.artistName}</p>
     </header>
   {/if}
 
-  <div class="status" aria-live="polite">
-    {#if !canPreview}
-      <a class="listen-link" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer" use:liquidGlass={{ variant: 'pill' }}>
-        {@render external()}
-        <span>{appleMusic}</span>
-      </a>
-    {:else if isActive && snapshot.mode === 'synth'}
-      <span class="synth-tag">{i18n.t('common.demo')}</span>
-    {/if}
+  <div class="footer-action">
+    <a
+      class="listen-link"
+      href={song.appleMusicUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`${song.name}, ${openAppleMusic}`}
+      use:liquidGlass={{ variant: 'pill' }}
+    >
+      {@render external()}
+      <span>{openAppleMusic}</span>
+    </a>
   </div>
 </article>
 
@@ -199,47 +147,8 @@
   .slide {
     display: flex;
     flex-direction: column;
-    gap: 18px;
-  }
-
-  .masthead {
-    display: flex;
-    align-items: baseline;
-    justify-content: flex-end;
-    margin: 0;
-    font-family: var(--font-ui);
-    font-size: 11px;
-    letter-spacing: 0.14em;
-  }
-
-  .corner-link,
-  .listen-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 30px;
-    padding: 0 12px 0 10px;
-    border-radius: 999px;
-    background: transparent;
-    color: var(--text-primary);
-    transition:
-      color 200ms ease,
-      transform 200ms var(--ease-tactile, ease);
-  }
-
-  .corner-link:hover,
-  .listen-link:hover {
-    transform: translateY(-1px);
-  }
-
-  .corner-link:focus-visible,
-  .listen-link:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-
-  .external-arrow {
-    flex: none;
+    gap: 20px;
+    padding-top: 8px;
   }
 
   .sleeve-row {
@@ -261,6 +170,8 @@
     height: 100%;
     padding: 0;
     border: 0;
+    border-radius: 4px;
+    overflow: hidden;
     background: var(--bg-elevated);
     cursor: pointer;
     isolation: isolate;
@@ -304,47 +215,13 @@
     object-fit: cover;
   }
 
-  .play-glyph {
-    position: absolute;
-    right: 14px;
-    bottom: 14px;
-    --glass-paper: #0b0b0c;
-    --glass-ink: #ffffff;
-    width: 40px;
-    height: 40px;
-    border-radius: 50%;
-    background: transparent;
-    transition: transform 200ms var(--ease-tactile, ease);
-  }
-
-  .cover:hover .play-glyph,
-  .cover:focus-visible .play-glyph {
+  .cover:hover :global(.play-glyph),
+  .cover:focus-visible :global(.play-glyph) {
     transform: scale(1.06);
   }
 
-  .cover:active .play-glyph {
+  .cover:active :global(.play-glyph) {
     transform: scale(0.94);
-  }
-
-  .play-glyph::before {
-    content: '';
-    position: absolute;
-    z-index: 1;
-    top: 14px;
-    left: 16px;
-    border-top: 6px solid transparent;
-    border-bottom: 6px solid transparent;
-    border-left: 10px solid #fff;
-  }
-
-  .play-glyph.is-playing::before {
-    top: 14px;
-    left: 15px;
-    width: 3px;
-    height: 12px;
-    border: 0;
-    background: #fff;
-    box-shadow: 7px 0 0 #fff;
   }
 
   .hairline {
@@ -360,15 +237,24 @@
   .title-block {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
     min-width: 0;
+  }
+
+  .rank-kicker {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    color: var(--accent);
   }
 
   .title {
     margin: 0;
     font-family: var(--font-display);
     font-weight: 400;
-    line-height: 0.98;
+    line-height: 1;
     letter-spacing: -0.015em;
     overflow-wrap: anywhere;
   }
@@ -386,7 +272,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    margin: 0;
+    margin: 2px 0 0;
     padding: 0;
     list-style: none;
   }
@@ -394,15 +280,14 @@
   .pill {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
     padding: 4px 11px;
     border: 0;
     border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+    background: color-mix(in srgb, var(--text-primary) 9%, transparent);
     font-family: var(--font-ui);
     font-size: 12px;
     font-weight: 500;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.02em;
     line-height: 18px;
     white-space: nowrap;
     color: var(--text-primary);
@@ -413,75 +298,54 @@
     color: var(--bg);
   }
 
-  .pill-value {
-    font-weight: 400;
-    color: var(--text-secondary);
-  }
-
   .artist {
-    min-width: 0;
-    max-width: 100%;
-    overflow-wrap: anywhere;
-    font-size: 14px;
-    color: var(--text-secondary);
-  }
-
-  .credit {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 6px;
-    min-width: 0;
-  }
-
-  .credit p {
     margin: 0;
+    min-width: 0;
     max-width: 100%;
-    white-space: normal;
-    overflow: visible;
     overflow-wrap: anywhere;
-    text-wrap: balance;
+    font-size: 15px;
+    color: var(--text-secondary);
   }
 
   .credit-title {
+    margin: 2px 0 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
     font-family: var(--font-display);
-    font-size: clamp(18px, 5.4vw, 22px);
+    font-size: clamp(19px, 5.4vw, 23px);
     line-height: 1.25;
-    color: var(--text-primary);
-  }
-
-  .credit-line {
-    font-size: 13px;
-    line-height: 1.45;
     color: var(--text-secondary);
   }
 
-  .credit-year {
-    padding: 2px 9px;
-    border: 0;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
-    font-family: var(--font-ui);
-    font-size: 11px;
-    letter-spacing: 0.08em;
-    line-height: 18px;
-    color: var(--text-secondary);
-  }
-
-  .status {
-    min-height: 18px;
-    font-family: var(--font-ui);
-  }
-
-  .synth-tag {
-    font-size: 10px;
-    letter-spacing: 0.12em;
-    color: var(--text-muted);
+  .footer-action {
+    display: flex;
+    align-items: center;
+    padding-top: 2px;
   }
 
   .listen-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 14px 0 12px;
+    border-radius: 999px;
+    background: transparent;
+    font-family: var(--font-ui);
     font-size: 12px;
-    letter-spacing: 0.06em;
+    font-weight: 500;
+    letter-spacing: 0.03em;
+    color: var(--text-primary);
+  }
+
+  .listen-link:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .external-arrow {
+    flex: none;
   }
 
   @media (prefers-reduced-motion: reduce) {

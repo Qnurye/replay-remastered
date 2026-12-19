@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
-  import { normalizeHex } from '../../color';
+  import { buildSlidePalette, normalizeHex } from '../../color';
   import { heroCover, triggerRibbonCloneDrop } from '../../motion/ribbon-drop';
   import {
     acquireProMotionBoost,
@@ -11,7 +11,6 @@
   } from '../../motion/promotion';
   import { liquidGlass } from '../../ui/liquid-glass';
   import LiquidLensHandle from '../../ui/LiquidLensHandle.svelte';
-  import { stagePalette } from '../AmbientMesh.svelte';
   import { trackAt } from './Slide05ReleaseEra.svelte';
   import { i18n } from '../../i18n/store.svelte';
 
@@ -146,18 +145,22 @@
   const markedRanks = $derived(
     comparison?.mode === 'recency'
       ? new Set([comparison.left.song.rank, comparison.right.song.rank])
-      : new Set(boundary ? [boundary[1].rank] : []),
+      : new Set(boundary ? [boundary[0].rank, boundary[1].rank] : []),
   );
 
-  const beforeColor = $derived(normalizeHex((comparison?.left.song ?? tracks[0])?.artwork.bgColor ?? '#3a3631'));
-  const afterColor = $derived(normalizeHex((comparison?.right.song ?? tracks[0])?.artwork.bgColor ?? '#3a3631'));
+  const beforeSong = $derived(comparison?.left.song ?? tracks[0]);
+  const afterSong = $derived(comparison?.right.song ?? tracks[0]);
+  const beforeColor = $derived(normalizeHex(beforeSong?.artwork.bgColor ?? '#3a3631'));
+  const afterColor = $derived(normalizeHex(afterSong?.artwork.bgColor ?? '#3a3631'));
   const focusedSide = $derived<'before' | 'after'>(seam >= 50 ? 'before' : 'after');
+  const focusedSong = $derived(focusedSide === 'before' ? beforeSong : afterSong);
   const focusedColor = $derived(focusedSide === 'before' ? beforeColor : afterColor);
   const leftActive = $derived(focusedSide === 'before');
 
   $effect(() => {
-    const color = focusedColor;
-    untrack(() => onTintOverride?.(stagePalette(color)));
+    const song = focusedSong;
+    if (!song) return;
+    untrack(() => onTintOverride?.(buildSlidePalette(song.artwork)));
   });
 
   $effect(() => () => untrack(() => onTintOverride?.(null)));
@@ -349,7 +352,6 @@
 
 <article
   class="slide"
-  data-surface="dark"
   data-locale={i18n.locale}
   class:is-after={focusedSide === 'after'}
   style={`--glow-a: ${beforeColor}; --glow-b: ${afterColor}; --active-glow: ${focusedColor}`}
@@ -476,23 +478,46 @@
     </div>
   {/if}
 
-  <div class="ledger" aria-hidden="true">
-    {#each tracks as song (song.id)}
-      <span
-        class="notch"
-        class:is-current={isCurrent(song)}
-        class:is-boundary={markedRanks.has(song.rank)}
-        style={`background: ${normalizeHex(song.artwork.bgColor)}`}
-      ></span>
-    {/each}
-  </div>
+  <section class="ledger-card" aria-label={i18n.t('slide06.axisTitle')}>
+    <div class="ledger-head">
+      <span class="ledger-title">{i18n.t('slide06.axisTitle')}</span>
+      <span class="ledger-legend">
+        {#if currentCount > 0}
+          <span class="legend-item">
+            <span class="legend-bar is-tall" aria-hidden="true"></span>
+            <span>{i18n.t('slide06.axisCurrent', { year: report.year })}</span>
+          </span>
+          <span class="legend-item">
+            <span class="legend-bar" aria-hidden="true"></span>
+            <span>{i18n.t('slide06.axisEarlier')}</span>
+          </span>
+        {:else if comparison}
+          <span class="legend-item tabular">{comparison.right.song.releaseYear} – {comparison.left.song.releaseYear}</span>
+        {/if}
+      </span>
+    </div>
+    <div class="ledger" aria-hidden="true">
+      {#each tracks as song (song.id)}
+        <span
+          class="notch"
+          class:is-current={isCurrent(song)}
+          class:is-boundary={markedRanks.has(song.rank)}
+          style={`background: ${normalizeHex(song.artwork.bgColor)}`}
+        ></span>
+      {/each}
+    </div>
+    <div class="ledger-scale">
+      <span>{i18n.t('slide01.mostPlayed')}</span>
+      {#if comparison?.mode === 'boundary'}
+        <span class="ledger-mid tabular">{i18n.t('slide06.boundaryAt', { rank: comparison.right.song.rank })}</span>
+      {/if}
+      <span>{i18n.t('slide01.leastPlayed')}</span>
+    </div>
+  </section>
 </article>
 
 <style>
   .slide {
-    --ink: #f4efe6;
-    --ink-soft: rgba(244, 239, 230, 0.68);
-    --ink-faint: rgba(244, 239, 230, 0.4);
     --glass-ease: cubic-bezier(0.22, 1, 0.36, 1);
     position: relative;
     isolation: isolate;
@@ -501,7 +526,7 @@
     align-items: center;
     gap: 16px;
     padding-top: 4px;
-    color: var(--ink);
+    color: var(--text-primary);
   }
 
   .halo {
@@ -510,9 +535,9 @@
     z-index: -1;
     pointer-events: none;
     background:
-      radial-gradient(60% 42% at 24% 48%, color-mix(in srgb, var(--glow-a) 40%, transparent), transparent 100%),
-      radial-gradient(60% 42% at 76% 54%, color-mix(in srgb, var(--glow-b) 40%, transparent), transparent 100%);
-    opacity: 0.85;
+      radial-gradient(60% 42% at 24% 48%, color-mix(in srgb, var(--glow-a) 34%, transparent), transparent 100%),
+      radial-gradient(60% 42% at 76% 54%, color-mix(in srgb, var(--glow-b) 34%, transparent), transparent 100%);
+    opacity: 0.78;
   }
 
   .head {
@@ -528,14 +553,8 @@
     margin: 0;
     font-family: var(--font-ui);
     font-size: 12px;
-    letter-spacing: 0.16em;
-    color: var(--ink-soft);
-  }
-
-  .slide[data-locale='en'] .kicker,
-  .slide[data-locale='en'] .sub,
-  .slide[data-locale='en'] .card-tag {
-    letter-spacing: 0.03em;
+    letter-spacing: 0.08em;
+    color: var(--text-secondary);
   }
 
   .hero {
@@ -550,13 +569,13 @@
     font-family: var(--font-display);
     font-size: clamp(76px, 24vw, 104px);
     letter-spacing: -0.04em;
-    color: var(--ink);
+    color: var(--text-primary);
   }
 
   .hero-unit {
     font-family: var(--font-display);
     font-size: 28px;
-    color: var(--ink-soft);
+    color: var(--text-secondary);
   }
 
   .sub {
@@ -567,8 +586,8 @@
     margin: 2px 0 0;
     font-family: var(--font-ui);
     font-size: 12px;
-    letter-spacing: 0.06em;
-    color: var(--ink-faint);
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
   }
 
   .frame {
@@ -596,17 +615,17 @@
   }
 
   .ambient-before {
-    background: radial-gradient(closest-side, color-mix(in srgb, var(--glow-a) 70%, transparent), transparent 78%);
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--glow-a) 62%, transparent), transparent 78%);
     transform: translate3d(-6%, 0, 0);
   }
 
   .ambient-after {
-    background: radial-gradient(closest-side, color-mix(in srgb, var(--glow-b) 70%, transparent), transparent 78%);
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--glow-b) 62%, transparent), transparent 78%);
     transform: translate3d(6%, 0, 0);
   }
 
   .ambient.is-on {
-    opacity: 0.9;
+    opacity: 0.85;
   }
 
   .window {
@@ -624,7 +643,7 @@
     background: #100f0e;
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.2),
-      0 32px 72px -24px rgba(0, 0, 0, 0.85);
+      0 32px 72px -24px rgba(0, 0, 0, 0.8);
   }
 
   .window.is-static {
@@ -632,7 +651,7 @@
   }
 
   .window:focus-visible {
-    outline: 1px solid var(--ink-soft);
+    outline: 1px solid var(--text-secondary);
     outline-offset: 4px;
   }
 
@@ -711,11 +730,11 @@
   .mirror {
     position: relative;
     width: 100%;
-    height: 54px;
+    height: 48px;
     margin-top: 6px;
     overflow: hidden;
     pointer-events: none;
-    opacity: 0.45;
+    opacity: 0.4;
     -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.28), transparent 72%);
     mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.28), transparent 72%);
   }
@@ -736,7 +755,7 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 10px;
     width: min(300px, 100%);
-    margin-top: -36px;
+    margin-top: -32px;
   }
 
   .card {
@@ -745,11 +764,11 @@
     align-items: flex-start;
     gap: 2px;
     min-width: 0;
-    --glass-fill: rgba(255, 255, 255, 0.07);
+    --glass-fill: color-mix(in srgb, var(--text-primary) 7%, transparent);
     padding: 10px 12px 11px;
     border: 0;
     border-radius: 18px;
-    color: var(--ink);
+    color: var(--text-primary);
     font-family: var(--font-ui);
     text-align: left;
     cursor: pointer;
@@ -764,7 +783,7 @@
   }
 
   .card.is-active {
-    --glass-fill: rgba(255, 255, 255, 0.16);
+    --glass-fill: color-mix(in srgb, var(--text-primary) 16%, transparent);
     --glass-rim: linear-gradient(
       135deg,
       rgba(255, 255, 255, 0.72) 0%,
@@ -775,66 +794,125 @@
   }
 
   .card:focus-visible {
-    outline: 1px solid var(--ink);
+    outline: 1px solid var(--text-primary);
     outline-offset: 2px;
   }
 
   .card-tag {
     font-size: 11px;
-    letter-spacing: 0.1em;
-    color: var(--ink-soft);
+    letter-spacing: 0.04em;
+    color: var(--text-secondary);
   }
 
   .card-year {
     font-family: var(--font-display);
-    font-size: 30px;
+    font-size: 28px;
     line-height: 1.05;
     font-variant-numeric: tabular-nums;
-    color: var(--ink);
+    color: var(--text-primary);
   }
 
   .card-title {
     max-width: 100%;
     font-size: 12px;
     line-height: 1.4;
-    color: var(--ink-soft);
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
+    color: var(--text-secondary);
     overflow: hidden;
-    overflow-wrap: anywhere;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ledger-card {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  }
+
+  .ledger-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-family: var(--font-ui);
+    font-size: 11px;
+    color: var(--text-secondary);
+  }
+
+  .ledger-title {
+    font-weight: 500;
+  }
+
+  .ledger-legend {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--text-muted);
+  }
+
+  .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .legend-bar {
+    display: inline-block;
+    width: 4px;
+    height: 8px;
+    border-radius: 2px;
+    background: var(--text-muted);
+    opacity: 0.6;
+  }
+
+  .legend-bar.is-tall {
+    height: 13px;
+    background: var(--accent);
+    opacity: 1;
   }
 
   .ledger {
-    align-self: stretch;
     display: flex;
     align-items: flex-end;
-    gap: 1px;
-    height: 12px;
+    gap: 1.5px;
+    height: 24px;
+    width: 100%;
   }
 
   .notch {
-    flex: 1;
-    min-width: 0;
-    height: 6px;
+    flex: 1 1 0;
+    min-width: 1px;
+    height: 44%;
+    border-radius: 2px;
+    opacity: 0.45;
   }
 
   .notch.is-current {
-    height: 10px;
+    height: 84%;
+    opacity: 0.92;
   }
 
   .notch.is-boundary {
-    box-shadow: -2px 0 0 var(--ink);
+    height: 100%;
+    opacity: 1;
+    box-shadow: 0 0 0 1px var(--text-primary);
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .ambient,
-    .reveal,
-    .reveal .side,
-    .seam-rail,
-    .card {
-      transition: none;
-    }
+  .ledger-scale {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-family: var(--font-ui);
+    font-size: 10px;
+    color: var(--text-muted);
+  }
+
+  .ledger-mid {
+    color: var(--text-secondary);
   }
 </style>

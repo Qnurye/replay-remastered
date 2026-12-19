@@ -513,7 +513,7 @@ export function buildPortrait(
     facts: [], cues: {},
   };
   if (!tracks.length) return portrait;
-  const copy = locale === 'en' ? buildPortraitCopyEn : buildPortraitCopy;
+  const copy = locale === 'zh' || locale === 'zh-TW' ? buildPortraitCopy : buildPortraitCopyEn;
   const { title, aside, cues, facts } = copy(portrait, dataset.year, slides ?? visibleSlides(portrait, !!albums.length), tierB);
   return { ...portrait, verdict: { ...portrait.verdict, title, aside }, cues, facts };
 }

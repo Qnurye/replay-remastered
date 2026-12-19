@@ -11,18 +11,30 @@
     errorMessage: string | null;
     onClose: () => void;
     onSelectFile: (file: File) => void;
-    onLoadSampleCsv: () => void;
     onClearTierB: () => void;
   }
 
-  let { open, existing, isParsing, errorMessage, onClose, onSelectFile, onLoadSampleCsv, onClearTierB }: Props =
-    $props();
+  let { open, existing, isParsing, errorMessage, onClose, onSelectFile, onClearTierB }: Props = $props();
 
   const ACCEPT = '.zip,.csv,application/zip,text/csv';
 
+  let step = $state<'guide' | 'upload'>('guide');
   let isDragging = $state(false);
 
-  const steps = $derived([i18n.t('tierB.step1'), i18n.t('tierB.step2')]);
+  $effect(() => {
+    if (open) {
+      step = existing ? 'upload' : 'guide';
+      isDragging = false;
+    }
+  });
+
+  const guideSteps = $derived([
+    i18n.t('tierB.guideStep1'),
+    i18n.t('tierB.guideStep2'),
+    i18n.t('tierB.guideStep3'),
+    i18n.t('tierB.guideStep4'),
+  ]);
+
   const stats = $derived(
     existing
       ? [
@@ -76,51 +88,82 @@
 <div class="tier-b-palette">
   <NativeSheet {open} title={i18n.t('tierB.title')} tint={74} blur={16} {onClose}>
     <div class="tier-b-flow" {@attach trackPress}>
-      <ol class="steps">
-        {#each steps as step, index (index)}
-          <li>
-            <span class="step-index" aria-hidden="true">{index + 1}</span>
-            <span class="step-text">{step}</span>
-          </li>
-        {/each}
-      </ol>
+      {#if step === 'guide'}
+        <p class="lead">{i18n.t('tierB.guideSubtitle')}</p>
 
-      {#if existing}
-        <section class="existing" aria-label={existing.sourceFileName}>
-          <p class="existing-file">{existing.sourceFileName}</p>
-          <dl class="stats">
-            {#each stats as stat (stat.label)}
-              <div class="stat">
-                <dt>{stat.label}</dt>
-                <dd>{stat.value}</dd>
-              </div>
-            {/each}
-          </dl>
-        </section>
-      {/if}
+        <ol class="steps">
+          {#each guideSteps as item, index (index)}
+            <li>
+              <span class="step-index" aria-hidden="true">{index + 1}</span>
+              <span class="step-text">{item}</span>
+            </li>
+          {/each}
+        </ol>
 
-      {#if errorMessage}
-        <p class="error" role="alert">{errorMessage}</p>
-      {/if}
+        <p class="privacy">{i18n.t('tierB.guidePrivacy')}</p>
 
-      <div class="actions">
-        <label class="choose" class:is-dragging={isDragging} class:is-busy={isParsing} {@attach dropTarget}>
-          <input type="file" accept={ACCEPT} disabled={isParsing} onchange={handleInput} />
-          <span>{i18n.t(isParsing ? 'tierB.parsing' : 'tierB.chooseFile')}</span>
-        </label>
-        <button
-          type="button"
-          class="sample"
-          disabled={isParsing}
-          use:liquidGlass={{ variant: 'control' }}
-          onclick={onLoadSampleCsv}
-        >
-          <span class="sample-label">{i18n.t('tierB.loadSample')}</span>
-        </button>
+        <div class="actions">
+          <button type="button" class="primary-btn" onclick={() => (step = 'upload')}>
+            {i18n.t('tierB.gotIt')}
+          </button>
+        </div>
+      {:else}
         {#if existing}
-          <button type="button" class="clear" disabled={isParsing} onclick={onClearTierB}>{i18n.t('tierB.clear')}</button>
+          <section class="existing" aria-label={existing.sourceFileName}>
+            <p class="existing-file">{existing.sourceFileName}</p>
+            <dl class="stats">
+              {#each stats as stat (stat.label)}
+                <div class="stat">
+                  <dt>{stat.label}</dt>
+                  <dd>{stat.value}</dd>
+                </div>
+              {/each}
+            </dl>
+          </section>
         {/if}
-      </div>
+
+        <label class="dropzone" class:is-dragging={isDragging} class:is-busy={isParsing} {@attach dropTarget}>
+          <input type="file" accept={ACCEPT} disabled={isParsing} onchange={handleInput} />
+          <span class="drop-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="26" height="26">
+              <path
+                d="M12 15V5m0 0l-4 4m4-4l4 4M4 15.5v2A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5v-2"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.65"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+          <span class="drop-title">
+            {isParsing ? i18n.t('tierB.parsing') : isDragging ? i18n.t('tierB.dropActive') : i18n.t('tierB.dropTitle')}
+          </span>
+          <span class="drop-hint">{i18n.t('tierB.dropHint')}</span>
+          <span class="drop-cta">{i18n.t('tierB.chooseFile')}</span>
+        </label>
+
+        {#if errorMessage}
+          <p class="error" role="alert">{errorMessage}</p>
+        {/if}
+
+        <div class="footer-links">
+          <button
+            type="button"
+            class="guide-back"
+            disabled={isParsing}
+            use:liquidGlass={{ variant: 'pill' }}
+            onclick={() => (step = 'guide')}
+          >
+            <span>{i18n.t('tierB.backToGuide')}</span>
+          </button>
+          {#if existing}
+            <button type="button" class="clear" disabled={isParsing} onclick={onClearTierB}>
+              {i18n.t('tierB.clear')}
+            </button>
+          {/if}
+        </div>
+      {/if}
     </div>
   </NativeSheet>
 </div>
@@ -139,9 +182,16 @@
   .tier-b-flow {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 14px;
     padding-top: 2px;
     font-family: var(--font-ui);
+  }
+
+  .lead {
+    margin: 0 2px;
+    font-size: 14px;
+    line-height: 1.55;
+    color: var(--text-secondary);
   }
 
   .steps {
@@ -183,7 +233,7 @@
     height: 22px;
     margin-top: -1px;
     border-radius: 50%;
-    background: color-mix(in srgb, var(--text-primary) 12%, transparent);
+    background: color-mix(in srgb, var(--text-primary) 14%, transparent);
     font-size: 12px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
@@ -193,6 +243,13 @@
   .step-text {
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+
+  .privacy {
+    margin: 0 4px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-muted);
   }
 
   .existing {
@@ -232,6 +289,88 @@
     color: var(--text-primary);
   }
 
+  .dropzone {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 196px;
+    padding: 24px 20px;
+    border: 1.5px dashed color-mix(in srgb, var(--text-primary) 26%, transparent);
+    border-radius: 22px;
+    background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+    text-align: center;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      background-color 180ms ease,
+      border-color 180ms ease,
+      transform 220ms var(--ease-tactile);
+  }
+
+  .dropzone input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .dropzone:hover:not(.is-busy),
+  .dropzone.is-dragging {
+    border-color: color-mix(in srgb, var(--text-primary) 68%, transparent);
+    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  }
+
+  .dropzone.is-dragging {
+    transform: scale(1.015);
+  }
+
+  .dropzone:has(input:focus-visible) {
+    outline: 2px solid var(--text-primary);
+    outline-offset: 3px;
+  }
+
+  .dropzone.is-busy {
+    opacity: 0.65;
+    cursor: progress;
+  }
+
+  .drop-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+    color: var(--text-primary);
+  }
+
+  .drop-title {
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--text-primary);
+  }
+
+  .drop-hint {
+    max-width: 280px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-muted);
+  }
+
+  .drop-cta {
+    margin-top: 4px;
+    padding: 8px 18px;
+    border-radius: 999px;
+    background: var(--text-primary);
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--bg);
+  }
+
   .error {
     margin: 0;
     padding: 11px 14px;
@@ -248,86 +387,58 @@
     gap: 8px;
   }
 
-  .choose,
-  .sample {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+  .primary-btn {
     min-height: 50px;
-    padding: 0 16px;
+    padding: 0 18px;
     border: 0;
     border-radius: 999px;
+    background: var(--text-primary);
+    color: var(--bg);
     font-family: var(--font-ui);
     font-size: 16px;
     font-weight: 500;
-    letter-spacing: 0.02em;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition:
-      opacity 180ms ease,
-      background-color 180ms ease,
-      transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+    transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
   }
 
-  .choose {
-    background: var(--text-primary);
-    color: var(--bg);
-  }
-
-  .choose input {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  .choose.is-dragging,
-  .choose:hover:not(.is-busy) {
-    background: #ffffff;
-  }
-
-  .choose:has(input:focus-visible) {
-    outline: 2px solid var(--text-primary);
-    outline-offset: 3px;
-  }
-
-  .choose:active:not(.is-busy),
-  .sample:active:not(:disabled) {
+  .primary-btn:active {
     transform: scale(0.97);
     transition-duration: 90ms;
   }
 
-  .choose.is-busy {
-    cursor: progress;
-    opacity: 0.6;
-  }
-
-  .sample {
-    --glass-press-scale: 1.047, 1.073;
-    background: transparent;
-    color: var(--text-primary);
-  }
-
-  .sample:focus-visible {
+  .primary-btn:focus-visible {
     outline: 2px solid var(--text-primary);
     outline-offset: 3px;
   }
 
-  .sample:disabled {
-    opacity: 0.55;
-    cursor: progress;
+  .footer-links {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .guide-back {
+    min-height: 36px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    color: var(--text-secondary);
+    cursor: pointer;
   }
 
   .clear {
-    align-self: center;
-    min-height: 44px;
-    padding: 0 16px;
+    min-height: 36px;
+    padding: 0 12px;
     border: 0;
     background: none;
     font-family: var(--font-ui);
-    font-size: 15px;
+    font-size: 13px;
     color: #ff8a7a;
     cursor: pointer;
   }
@@ -338,7 +449,8 @@
     outline: none;
   }
 
-  .clear:disabled {
+  .clear:disabled,
+  .guide-back:disabled {
     opacity: 0.55;
     cursor: progress;
   }

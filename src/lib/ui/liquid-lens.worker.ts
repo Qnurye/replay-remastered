@@ -81,7 +81,7 @@ type Layout = Settings & { width: number; height: number; dpr: number; reducedCh
 type Message = LensInput | { type: 'layout'; layout: Layout; canvas?: OffscreenCanvas; labelBitmap?: ImageBitmap };
 
 export function connectLens(canvas: HTMLCanvasElement, makeWorker: () => Worker,
-  settings: () => Settings, show: (active: boolean) => void, rasterize?: (dpr: number) => ImageBitmap) {
+  settings: () => Settings, show: (active: boolean) => void, rasterize?: (dpr: number) => ImageBitmap | undefined) {
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const transparency = matchMedia('(prefers-reduced-transparency: reduce)');
   const scheme = matchMedia('(prefers-color-scheme: dark)');
@@ -105,13 +105,17 @@ export function connectLens(canvas: HTMLCanvasElement, makeWorker: () => Worker,
     }
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
-    if (!width || !height) return;
+    const host = canvas.parentElement;
+    if (!width || !height || (host && (!host.clientWidth || !host.clientHeight))) return;
+    const minPadding = config.mode === 'handle' ? 28 : 48;
+    if (width <= minPadding || height <= minPadding) return;
     try {
       const layout = { ...config, width, height, dpr: devicePixelRatio, reducedChroma: transparency.matches };
       const key = JSON.stringify(layout);
       if (key === lastLayout) return;
-      lastLayout = key;
       const labelBitmap = rasterize?.(layout.dpr);
+      if (rasterize && !labelBitmap) return;
+      lastLayout = key;
       const transfer: Transferable[] = labelBitmap ? [labelBitmap] : [];
       let surface: OffscreenCanvas | undefined;
       if (!worker) {

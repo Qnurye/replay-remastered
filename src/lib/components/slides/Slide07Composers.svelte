@@ -10,18 +10,19 @@
 </script>
 
 <script lang="ts">
-  import type { PortraitComposerAlbum, RankedSong, ReplayReport } from '../../types';
+  import type { PortraitComposerAlbum, RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { observeReducedMotion } from '../../motion/transition';
   import { acquireProMotionBoost } from '../../motion/promotion';
-  import { normalizeHex } from '../../color';
+  import { buildSlidePalette, normalizeHex } from '../../color';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
   import { trackAt } from './Slide05ReleaseEra.svelte';
 
   interface Props {
     report: ReplayReport;
+    onTintOverride?: (palette: SlidePalette | null) => void;
   }
 
-  let { report }: Props = $props();
+  let { report, onTintOverride }: Props = $props();
 
   const FOLD_DELAY = 480;
   const MORPH_MS = 760;
@@ -43,8 +44,10 @@
 
   let reducedMotion = $state(false);
   let view = $state<'performers' | 'credit'>('performers');
+  let introFolded = $state(false);
   let userChose = $state(false);
   let focusName = $state<string | null>(null);
+  let detailTab = $state<'tracks' | 'performers' | null>(null);
 
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
 
@@ -111,19 +114,30 @@
   const bloom = $derived(normalizeHex(focus?.albums[0]?.bgColor ?? focus?.songs[0]?.artwork.bgColor ?? '#8a7f72'));
 
   $effect(() => {
-    void focusName;
-    if (userChose) return;
+    const artwork = focus?.songs[0]?.artwork;
+    if (artwork) onTintOverride?.(buildSlidePalette(artwork));
+  });
+
+  $effect(() => () => onTintOverride?.(null));
+
+  $effect(() => {
+    if (introFolded || userChose) return;
     if (reducedMotion) {
       view = 'credit';
+      introFolded = true;
       return;
     }
     view = 'performers';
-    const timer = setTimeout(() => (view = 'credit'), FOLD_DELAY);
+    const timer = setTimeout(() => {
+      if (!userChose) view = 'credit';
+      introFolded = true;
+    }, FOLD_DELAY);
     return () => clearTimeout(timer);
   });
 
   $effect(() => {
     void view;
+    if (view !== 'credit') detailTab = null;
     if (reducedMotion) return;
     const release = acquireProMotionBoost();
     const timer = setTimeout(release, MORPH_MS);
@@ -135,37 +149,45 @@
 
   function show(next: 'performers' | 'credit') {
     userChose = true;
+    introFolded = true;
     view = next;
   }
 
   function pick(credit: Credit) {
     if (credit.name === focus?.name) return;
-    userChose = false;
+    userChose = true;
+    introFolded = true;
     focusName = credit.name;
+    detailTab = null;
   }
 
-  const albumTitle = (name: string) => (i18n.locale === 'zh' ? `《${name}》` : name);
+  function toggleDetail(tab: 'tracks' | 'performers', event: MouseEvent) {
+    event.stopPropagation();
+    detailTab = detailTab === tab ? null : tab;
+  }
+
+  const albumTitle = (name: string) => i18n.quote(name);
 
   const albumLine = (credit: Credit, limit: number) =>
     credit.albums
       .slice(0, limit)
       .map((album) => albumTitle(album.albumName))
-      .join(i18n.locale === 'zh' ? ' ' : ', ');
+      .join(i18n.isZh ? ' ' : ', ');
+
+  const pad = (rank: number) => String(rank).padStart(2, '0');
 </script>
 
 <article class="slide">
-  <p class="kicker">{i18n.t('slide07.kicker')}</p>
+  <header class="head">
+    <h1 class="slogan">{i18n.t('slide07.kicker')}</h1>
+  </header>
 
   {#if focus}
     {#key focus.name}
-      <button
-        type="button"
+      <div
         class="liner"
         class:is-credit={view === 'credit'}
-        aria-label={`${focus.name}, ${i18n.t(view === 'credit' ? 'slide07.byPerformer' : 'slide07.byComposer')}`}
-        data-interactive
         style={`--bloom: ${bloom}`}
-        onclick={() => show(view === 'credit' ? 'performers' : 'credit')}
       >
         {#each slices as slice, index (slice.name)}
           <span class="slice" style={`--i: ${index}; --n: ${slices.length}`}>
@@ -176,15 +198,75 @@
           </span>
         {/each}
         <span class="meridian" aria-hidden="true"></span>
-        <span class="credit-name">
+        <div class="credit-name">
           <span class="credit-value">{focus.name}</span>
-          <span class="credit-pills">
-            <span class="credit-pill tabular">{countLabel('slide07.songs', { count: focus.songs.length })}</span>
-            <span class="credit-pill tabular">{countLabel('slide07.performers', { count: focus.artists.length })}</span>
-          </span>
-        </span>
-      </button>
+          <div class="credit-pills">
+            <button
+              type="button"
+              class="credit-pill tabular"
+              class:is-selected={detailTab === 'tracks'}
+              aria-expanded={detailTab === 'tracks'}
+              onclick={(event) => toggleDetail('tracks', event)}
+            >
+              <span>{countLabel('slide07.songs', { count: focus.songs.length })}</span>
+              <span class="pill-caret" class:is-open={detailTab === 'tracks'} aria-hidden="true"></span>
+            </button>
+            <button
+              type="button"
+              class="credit-pill tabular"
+              class:is-selected={detailTab === 'performers'}
+              aria-expanded={detailTab === 'performers'}
+              onclick={(event) => toggleDetail('performers', event)}
+            >
+              <span>{countLabel('slide07.performers', { count: focus.artists.length })}</span>
+              <span class="pill-caret" class:is-open={detailTab === 'performers'} aria-hidden="true"></span>
+            </button>
+          </div>
+        </div>
+      </div>
     {/key}
+
+    {#if view === 'credit' && detailTab}
+      <section class="detail-drawer" aria-label={i18n.t(detailTab === 'tracks' ? 'slide07.tracksTitle' : 'slide07.performersTitle')}>
+        <p class="detail-title">
+          {i18n.t(detailTab === 'tracks' ? 'slide07.tracksTitle' : 'slide07.performersTitle')}
+        </p>
+        {#if detailTab === 'tracks'}
+          <ol class="detail-list">
+            {#each focus.songs as song (song.id)}
+              <li>
+                <a class="detail-row" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
+                  <img class="detail-art" src={song.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
+                  <span class="detail-copy">
+                    <span class="detail-name">{song.name}</span>
+                    <span class="detail-meta">{song.artistName}</span>
+                  </span>
+                  <span class="detail-badge tabular">#{pad(song.rank)}</span>
+                </a>
+              </li>
+            {/each}
+          </ol>
+        {:else}
+          <ul class="detail-list">
+            {#each focus.artists as artist (artist.name)}
+              {@const sample = artist.songs[0]}
+              <li class="detail-row is-static">
+                {#if sample}
+                  <img class="detail-art" src={sample.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
+                {/if}
+                <span class="detail-copy">
+                  <span class="detail-name">{artist.name}</span>
+                  {#if sample}
+                    <span class="detail-meta">{sample.name}</span>
+                  {/if}
+                </span>
+                <span class="detail-badge tabular">{countLabel('slide07.songs', { count: artist.songs.length })}</span>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </section>
+    {/if}
 
     <div class="switch">
       <LiquidLensSegmented
@@ -208,7 +290,6 @@
             class:is-active={active}
             aria-pressed={active}
             aria-label={`${credit.name}, ${countLabel('slide07.songs', { count: credit.songs.length })}`}
-            data-interactive
             onclick={() => pick(credit)}
           >
             <span class="who">
@@ -242,15 +323,23 @@
   .slide {
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: 16px;
   }
 
-  .kicker {
+  .head {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .slogan {
     margin: 0;
-    font-family: var(--font-ui);
-    font-size: 12px;
-    letter-spacing: 0.1em;
-    color: var(--text-secondary);
+    font-family: var(--font-display);
+    font-weight: 400;
+    font-size: clamp(22px, 6.2vw, 28px);
+    line-height: 1.24;
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
+    text-wrap: balance;
   }
 
   .liner {
@@ -258,19 +347,10 @@
     isolation: isolate;
     display: block;
     width: 100%;
-    height: 240px;
-    padding: 0;
-    border: 0;
+    height: 224px;
     border-radius: 20px;
     overflow: hidden;
-    background: transparent;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  .liner:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 4px;
+    background: color-mix(in srgb, var(--text-primary) 5%, transparent);
   }
 
   .slice {
@@ -359,10 +439,10 @@
     color: var(--text-primary);
     opacity: 0;
     transform: scale(0.86);
+    pointer-events: none;
     transition:
       opacity 220ms ease,
       transform 220ms ease;
-    pointer-events: none;
   }
 
   .credit-name::before {
@@ -370,13 +450,13 @@
     position: absolute;
     inset: 0;
     z-index: -1;
-    background: radial-gradient(closest-side, color-mix(in srgb, var(--bloom) 26%, transparent), transparent);
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--bloom) 28%, transparent), transparent);
   }
 
   .credit-value {
     max-width: 100%;
     font-family: var(--font-display);
-    font-size: clamp(36px, 10.5vw, 50px);
+    font-size: clamp(34px, 10vw, 48px);
     line-height: 1.04;
     letter-spacing: -0.01em;
     overflow-wrap: anywhere;
@@ -391,23 +471,133 @@
   }
 
   .credit-pill {
-    padding: 6px 13px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 14px;
     border: 0;
     border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 9%, transparent);
+    background: color-mix(in srgb, var(--text-primary) 12%, transparent);
     font-family: var(--font-ui);
     font-size: 12px;
-    letter-spacing: 0.04em;
+    font-weight: 500;
+    letter-spacing: 0.03em;
     color: var(--text-primary);
     white-space: nowrap;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 160ms ease, color 160ms ease, transform 140ms ease;
+  }
+
+  .credit-pill:hover {
+    background: color-mix(in srgb, var(--text-primary) 18%, transparent);
+  }
+
+  .credit-pill.is-selected {
+    background: var(--text-primary);
+    color: var(--bg);
+  }
+
+  .pill-caret {
+    width: 6px;
+    height: 6px;
+    border-right: 1.3px solid currentColor;
+    border-bottom: 1.3px solid currentColor;
+    transform: translateY(-2px) rotate(45deg);
+    transition: transform 180ms var(--ease-editorial);
+  }
+
+  .pill-caret.is-open {
+    transform: translateY(1px) rotate(225deg);
   }
 
   .liner.is-credit .credit-name {
     opacity: 1;
     transform: scale(1);
+    pointer-events: auto;
     transition:
       opacity 400ms var(--ease-editorial) 280ms,
       transform 400ms cubic-bezier(0.16, 1, 0.3, 1) 280ms;
+  }
+
+  .detail-drawer {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+    max-height: 240px;
+    overflow-y: auto;
+  }
+
+  .detail-title {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+  }
+
+  .detail-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .detail-row {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    padding: 5px 4px;
+    border-radius: 10px;
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+  }
+
+  a.detail-row:hover {
+    background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  }
+
+  .detail-art {
+    width: 34px;
+    height: 34px;
+    border-radius: 6px;
+    object-fit: cover;
+  }
+
+  .detail-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .detail-name {
+    font-size: 13px;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .detail-meta {
+    font-size: 11px;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .detail-badge {
+    font-size: 11px;
+    color: var(--text-secondary);
+    white-space: nowrap;
   }
 
   @keyframes slice-in {

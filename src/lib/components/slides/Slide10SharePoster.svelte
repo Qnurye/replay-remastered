@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { PosterVariant, ReplayReport } from '../../types';
+  import type { PosterVariant, ReplayReport, SlidePalette } from '../../types';
+  import { buildSlidePalette } from '../../color';
   import { tiltCard } from '../../motion/transition';
   import { POSTER_HEIGHT, POSTER_WIDTH, posterSides, posterText, renderSharePoster } from '../../poster/render-poster';
   import { downloadPosterPng, sharePosterPng } from '../../poster/share';
@@ -11,9 +12,10 @@
     report: ReplayReport;
     onRestart?: () => void;
     onBackToLanding?: () => void;
+    onTintOverride?: (palette: SlidePalette | null) => void;
   }
 
-  let { report, onRestart, onBackToLanding }: Props = $props();
+  let { report, onRestart, onBackToLanding, onTintOverride }: Props = $props();
   const editions = $derived<Array<{ value: PosterVariant; label: string }>>([
     { value: 'a-front', label: i18n.t('slide10.aFront') },
     { value: 'b-front', label: i18n.t('slide10.bFront') },
@@ -22,6 +24,13 @@
   let variant = $state<PosterVariant>('a-front');
   const sides = $derived(posterSides(report));
   const preview = $derived({ report, variant: sides.canFlip ? variant : 'a-front' } as const);
+
+  $effect(() => {
+    const frontSong = preview.variant === 'b-front' && sides.b ? sides.b : sides.a;
+    onTintOverride?.(buildSlidePalette(frontSong.artwork));
+  });
+
+  $effect(() => () => onTintOverride?.(null));
   const description = $derived(posterText([
     report.year, report.portrait.verdict.title || report.identity.label,
     sides.a.name, sides.a.artistName, sides.b?.name, sides.b?.artistName,

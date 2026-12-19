@@ -18,6 +18,9 @@ const FINE_POINTER_QUERY = '(hover: hover) and (pointer: fine)';
 export const INTERACTIVE_SELECTOR =
   'a, button, input, select, textarea, label, summary, [data-interactive], [role="dialog"], dialog';
 
+const SWIPE_BLOCKER_SELECTOR =
+  'input, select, textarea, [data-interactive], [role="slider"], [role="dialog"], dialog';
+
 const CLAIM_DISTANCE = 8;
 const HORIZONTAL_BIAS = 1.2;
 const SCRUB_SPAN = 0.68;
@@ -61,15 +64,23 @@ function isControlInside(candidate: Element | null, root: HTMLElement) {
   return Boolean(candidate && candidate !== root && root.contains(candidate));
 }
 
-function startsInsideControl(event: PointerEvent, root: HTMLElement) {
+function startsInsideSelector(event: PointerEvent, root: HTMLElement, selector: string) {
   if (event.defaultPrevented) return true;
   const origin = event.target instanceof Element ? event.target : null;
-  if (isControlInside(origin?.closest(INTERACTIVE_SELECTOR) ?? null, root)) return true;
+  if (isControlInside(origin?.closest(selector) ?? null, root)) return true;
   for (const target of event.composedPath()) {
     if (target === root) return false;
-    if (target instanceof Element && target.matches(INTERACTIVE_SELECTOR)) return true;
+    if (target instanceof Element && target.matches(selector)) return true;
   }
   return false;
+}
+
+function startsInsideControl(event: PointerEvent, root: HTMLElement) {
+  return startsInsideSelector(event, root, INTERACTIVE_SELECTOR);
+}
+
+function startsInsideSwipeBlocker(event: PointerEvent, root: HTMLElement) {
+  return startsInsideSelector(event, root, SWIPE_BLOCKER_SELECTOR);
 }
 
 interface GestureTrack {
@@ -110,8 +121,17 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
     return elapsed > 0 ? (last.dx - first.dx) / elapsed : 0;
   };
 
+  let suppressClickUntil = 0;
+
+  const onClickCapture = (event: MouseEvent) => {
+    if (performance.now() < suppressClickUntil) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+
   const onPointerDown = (event: PointerEvent) => {
-    if (startsInsideControl(event, node)) {
+    if (startsInsideSwipeBlocker(event, node)) {
       abandon();
       return;
     }
@@ -162,6 +182,7 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
     if (node.hasPointerCapture(event.pointerId)) node.releasePointerCapture(event.pointerId);
 
     if (finished.claimed) {
+      suppressClickUntil = performance.now() + 260;
       finished.samples.push({ t: event.timeStamp, dx });
       const velocity = releaseVelocity(finished.samples);
       const direction: -1 | 1 = dx < 0 ? 1 : -1;
@@ -198,6 +219,7 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
     abandon();
   };
 
+  node.addEventListener('click', onClickCapture, true);
   node.addEventListener('pointerdown', onPointerDown);
   node.addEventListener('pointermove', onPointerMove);
   node.addEventListener('pointerup', onPointerUp);
@@ -211,6 +233,7 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
     },
     destroy() {
       abandon();
+      node.removeEventListener('click', onClickCapture, true);
       node.removeEventListener('pointerdown', onPointerDown);
       node.removeEventListener('pointermove', onPointerMove);
       node.removeEventListener('pointerup', onPointerUp);
