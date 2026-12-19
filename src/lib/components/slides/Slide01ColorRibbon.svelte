@@ -12,6 +12,7 @@
     type ScrollControllerSample,
   } from '../../motion/promotion';
   import { liquidGlass } from '../../ui/liquid-glass';
+  import NowPlayingCard from '../../ui/NowPlayingCard.svelte';
   import { i18n } from '../../i18n/store.svelte';
   import type { MessageKey } from '../../i18n';
 
@@ -62,7 +63,6 @@
   let crateCtrlEl = $state<HTMLElement>();
   let rail = $state<HTMLElement>();
   let paletteEl = $state<HTMLElement>();
-  let scrubberEl = $state<HTMLElement>();
   let stageWidth = $state(390);
   let displayPos = $state(0);
   let interacted = $state(false);
@@ -72,9 +72,6 @@
   let restIndex = $state(0);
   let paletteHovered = $state(false);
   let palettePinned = $state(false);
-  let scrubbing = $state(false);
-  let scrubRatio = $state(0);
-  let pendingScrub = $state<{ songId: string; ratio: number } | null>(null);
   let snapshot = $state<PreviewPlayerSnapshot>({
     activeSongId: null,
     isPlaying: false,
@@ -86,7 +83,6 @@
   let controller: ScrollControllerHandle | null = null;
   let drag: Drag | null = null;
   let railPointer: number | null = null;
-  let scrubPointer: number | null = null;
   let goal = 0;
   let frame = 0;
   let velocity = 0;
@@ -166,27 +162,6 @@
     return picked;
   });
   const canPreview = $derived(canPreviewSong(active?.song));
-  const isTrackActive = $derived(Boolean(active && snapshot.activeSongId === active.song.id));
-  const isPlaying = $derived(isTrackActive && snapshot.isPlaying);
-  const effectiveDuration = $derived(isTrackActive && snapshot.duration > 0 ? snapshot.duration : PREVIEW_SECONDS);
-  const playbackProgress = $derived(
-    isTrackActive && effectiveDuration > 0 ? Math.min(1, Math.max(0, snapshot.currentTime / effectiveDuration)) : 0,
-  );
-  const displayedProgress = $derived.by(() => {
-    if (scrubbing) return scrubRatio;
-    if (pendingScrub && active && pendingScrub.songId === active.song.id) return pendingScrub.ratio;
-    return playbackProgress;
-  });
-  const displayedElapsed = $derived(
-    scrubbing || (pendingScrub && active && pendingScrub.songId === active.song.id)
-      ? displayedProgress * effectiveDuration
-      : isTrackActive
-        ? Math.min(effectiveDuration, Math.max(0, snapshot.currentTime))
-        : 0,
-  );
-  const totalClockSeconds = $derived(Math.max(1, Math.round(effectiveDuration)));
-  const elapsedClockSeconds = $derived(Math.min(totalClockSeconds, Math.max(0, Math.floor(displayedElapsed))));
-  const remainingClockSeconds = $derived(Math.max(0, totalClockSeconds - elapsedClockSeconds));
 
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
 
@@ -579,102 +554,6 @@
     }
   }
 
-  function toggleActivePreview() {
-    if (!active || !canPreview) return;
-    void player?.toggle(active.song);
-  }
-
-  function clampUnit(value: number) {
-    return Math.min(1, Math.max(0, value));
-  }
-
-  function scrubberRatioAt(clientX: number) {
-    const bounds = scrubberEl?.getBoundingClientRect();
-    if (!bounds || bounds.width <= 0) return 0;
-    return clampUnit((clientX - bounds.left) / bounds.width);
-  }
-
-  async function commitScrub(ratio: number) {
-    if (!player || !active || !canPreview) return;
-    const song = active.song;
-    const duration = snapshot.activeSongId === song.id && snapshot.duration > 0 ? snapshot.duration : PREVIEW_SECONDS;
-    const targetSeconds = ratio * duration;
-    if (snapshot.activeSongId !== song.id) {
-      pendingScrub = { songId: song.id, ratio };
-      try {
-        await player.toggle(song);
-        if (snapshot.activeSongId === song.id) {
-          const activeDuration = snapshot.duration > 0 ? snapshot.duration : PREVIEW_SECONDS;
-          player.seek(ratio * activeDuration);
-        }
-      } finally {
-        if (pendingScrub?.songId === song.id) pendingScrub = null;
-      }
-      return;
-    }
-    player.seek(targetSeconds);
-  }
-
-  function scrubberDown(event: PointerEvent) {
-    event.stopPropagation();
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-    if (!canPreview || !active || !player) return;
-    scrubPointer = event.pointerId;
-    scrubbing = true;
-    scrubRatio = scrubberRatioAt(event.clientX);
-    scrubberEl?.setPointerCapture(event.pointerId);
-  }
-
-  function scrubberMove(event: PointerEvent) {
-    if (scrubPointer !== event.pointerId) return;
-    event.stopPropagation();
-    scrubRatio = scrubberRatioAt(event.clientX);
-  }
-
-  function scrubberUp(event: PointerEvent) {
-    if (scrubPointer !== event.pointerId) return;
-    event.stopPropagation();
-    const ratio = scrubberRatioAt(event.clientX);
-    scrubRatio = ratio;
-    scrubPointer = null;
-    if (scrubberEl?.hasPointerCapture(event.pointerId)) {
-      scrubberEl.releasePointerCapture(event.pointerId);
-    }
-    void commitScrub(ratio);
-    scrubbing = false;
-  }
-
-  function scrubberCancel(event: PointerEvent) {
-    if (scrubPointer !== event.pointerId) return;
-    event.stopPropagation();
-    scrubPointer = null;
-    scrubbing = false;
-    if (scrubberEl?.hasPointerCapture(event.pointerId)) {
-      scrubberEl.releasePointerCapture(event.pointerId);
-    }
-  }
-
-  function scrubberKey(event: KeyboardEvent) {
-    if (!canPreview || !active || !player) return;
-    const step = 5;
-    let nextTime: number | null = null;
-    if (event.key === 'ArrowRight') nextTime = Math.min(effectiveDuration, displayedElapsed + step);
-    else if (event.key === 'ArrowLeft') nextTime = Math.max(0, displayedElapsed - step);
-    else if (event.key === 'Home') nextTime = 0;
-    else if (event.key === 'End') nextTime = Math.max(0, effectiveDuration - 0.1);
-    if (nextTime === null) return;
-    event.preventDefault();
-    event.stopPropagation();
-    void commitScrub(effectiveDuration > 0 ? clampUnit(nextTime / effectiveDuration) : 0);
-  }
-
-  function formatClock(totalSeconds: number) {
-    const whole = Math.max(0, Math.floor(totalSeconds));
-    const mins = Math.floor(whole / 60);
-    const secs = whole % 60;
-    return `${mins}:${String(secs).padStart(2, '0')}`;
-  }
-
   const pad = (rank: number) => String(rank).padStart(2, '0');
 </script>
 
@@ -805,107 +684,16 @@
   </div>
 
   {#if active}
-    <div class="readout" class:is-playing={isPlaying} use:liquidGlass={{ variant: 'card', radius: 22 }}>
-      <div class="readout-info">
-        <div class="readout-head">
-          <span class="readout-rank tabular">#{pad(active.song.rank)}</span>
-          <span class="readout-title">{active.song.name}</span>
-        </div>
-        <p class="readout-sub">
-          <span class="readout-artist">{active.song.artistName}</span>
-          {#if active.song.albumName && active.song.albumName !== active.song.name}
-            <span class="readout-album">{active.song.albumName}</span>
-          {/if}
-          {#if active.song.releaseYear > 1900}
-            <span class="readout-year tabular">{active.song.releaseYear}</span>
-          {/if}
-        </p>
-      </div>
-
-      <div class="scrubber-block" class:is-scrubbing={scrubbing} data-interactive>
-        <div
-          bind:this={scrubberEl}
-          class="scrubber"
-          class:is-scrubbing={scrubbing}
-          class:is-disabled={!canPreview}
-          role="slider"
-          tabindex={canPreview ? 0 : -1}
-          aria-label={i18n.t('slide02.play')}
-          aria-valuemin={0}
-          aria-valuemax={totalClockSeconds}
-          aria-valuenow={elapsedClockSeconds}
-          aria-valuetext={`${formatClock(elapsedClockSeconds)} / ${formatClock(totalClockSeconds)}`}
-          aria-disabled={!canPreview}
-          data-interactive
-          onpointerdown={scrubberDown}
-          onpointermove={scrubberMove}
-          onpointerup={scrubberUp}
-          onpointercancel={scrubberCancel}
-          onkeydown={scrubberKey}
-        >
-          <span class="scrubber-track" aria-hidden="true">
-            <span class="scrubber-fill" style={`width: ${(displayedProgress * 100).toFixed(3)}%`}></span>
-          </span>
-        </div>
-        <div class="scrubber-times tabular" aria-hidden="true">
-          <span>{formatClock(elapsedClockSeconds)}</span>
-          <span>-{formatClock(remainingClockSeconds)}</span>
-        </div>
-      </div>
-
-      <div class="readout-controls" data-interactive>
-        <button
-          type="button"
-          class="ctrl-btn"
-          aria-label={i18n.t('slide01.prev')}
-          disabled={center <= 0}
-          data-interactive
-          onpointerdown={stopPointer}
-          onclick={() => stepTrack(-1)}
-        >
-          <svg viewBox="0 0 28 20" width="28" height="20" aria-hidden="true">
-            <path d="M 3.6 9.11 L 12.4 3.52 Q 14.0 2.5 14.0 4.3 V 15.7 Q 14.0 17.5 12.4 16.48 L 3.6 10.89 Q 2.0 10 3.6 9.11 Z" fill="currentColor" />
-            <path d="M 14.8 9.11 L 23.6 3.52 Q 25.2 2.5 25.2 4.3 V 15.7 Q 25.2 17.5 23.6 16.48 L 14.8 10.89 Q 13.2 10 14.8 9.11 Z" fill="currentColor" />
-          </svg>
-        </button>
-        <button
-          type="button"
-          class="ctrl-btn is-play"
-          class:is-active={isPlaying}
-          aria-label={i18n.t(isPlaying ? 'slide02.pause' : 'slide02.play')}
-          aria-pressed={isPlaying}
-          disabled={!canPreview}
-          data-interactive
-          onpointerdown={stopPointer}
-          onclick={toggleActivePreview}
-        >
-          {#if isPlaying}
-            <svg viewBox="0 0 28 28" width="34" height="34" aria-hidden="true">
-              <rect x="6" y="4.2" width="5.8" height="19.6" rx="2.4" fill="currentColor" />
-              <rect x="16.2" y="4.2" width="5.8" height="19.6" rx="2.4" fill="currentColor" />
-            </svg>
-          {:else}
-            <svg viewBox="0 0 28 28" width="34" height="34" aria-hidden="true">
-              <path d="M 6.5 6.2 Q 6.5 3.5 8.8 4.86 L 21.8 12.58 Q 24.2 14 21.8 15.42 L 8.8 23.14 Q 6.5 24.5 6.5 21.8 Z" fill="currentColor" />
-            </svg>
-          {/if}
-        </button>
-        <button
-          type="button"
-          class="ctrl-btn"
-          aria-label={i18n.t('slide01.next')}
-          disabled={center >= last}
-          data-interactive
-          onpointerdown={stopPointer}
-          onclick={() => stepTrack(1)}
-        >
-          <svg viewBox="0 0 28 20" width="28" height="20" aria-hidden="true">
-            <path d="M 13.2 9.11 L 4.4 3.52 Q 2.8 2.5 2.8 4.3 V 15.7 Q 2.8 17.5 4.4 16.48 L 13.2 10.89 Q 14.8 10 13.2 9.11 Z" fill="currentColor" />
-            <path d="M 24.4 9.11 L 15.6 3.52 Q 14.0 2.5 14.0 4.3 V 15.7 Q 14.0 17.5 15.6 16.48 L 24.4 10.89 Q 26.0 10 24.4 9.11 Z" fill="currentColor" />
-          </svg>
-        </button>
-      </div>
-    </div>
+    <NowPlayingCard
+      song={active.song}
+      {player}
+      {snapshot}
+      {canPreview}
+      hasPrevious={center > 0}
+      hasNext={center < last}
+      {reducedMotion}
+      onStep={stepTrack}
+    />
   {/if}
 
   <div class="rail-block" class:is-scrubbing={railActive}>
@@ -1269,222 +1057,6 @@
     transform: translateX(calc(var(--peek) * 30%)) rotate(calc(var(--peek) * 40deg));
   }
 
-  .readout {
-    position: relative;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 14px 16px 10px;
-    border-radius: 22px;
-    min-width: 0;
-    --glass-fill: color-mix(in srgb, var(--text-primary) 7%, transparent);
-    --glass-filter: blur(22px) saturate(160%);
-  }
-
-  .readout-info {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 0;
-  }
-
-  .readout-head {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    min-width: 0;
-  }
-
-  .readout-rank {
-    flex: none;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    color: var(--accent);
-  }
-
-  .readout-title {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-family: var(--font-display);
-    font-size: 19px;
-    line-height: 1.24;
-    color: var(--text-primary);
-  }
-
-  .readout-sub {
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
-    margin: 0;
-    min-width: 0;
-    font-family: var(--font-ui);
-    font-size: 13px;
-    line-height: 1.3;
-    color: var(--text-secondary);
-    white-space: nowrap;
-    overflow: hidden;
-  }
-
-  .readout-artist {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-weight: 500;
-    color: var(--text-secondary);
-  }
-
-  .readout-album {
-    flex: 0 2 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    color: var(--text-muted);
-  }
-
-  .readout-year {
-    flex: none;
-    font-size: 12px;
-    color: var(--text-muted);
-    opacity: 0.78;
-  }
-
-  .scrubber-block {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-  }
-
-  .scrubber {
-    position: relative;
-    display: flex;
-    align-items: center;
-    height: 18px;
-    cursor: pointer;
-    touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  .scrubber.is-disabled {
-    opacity: 0.45;
-    cursor: default;
-  }
-
-  .scrubber:focus-visible {
-    outline: none;
-  }
-
-  .scrubber:focus-visible .scrubber-track {
-    box-shadow: 0 0 0 2px var(--accent);
-  }
-
-  .scrubber-track {
-    position: relative;
-    width: 100%;
-    height: 6px;
-    border-radius: 999px;
-    overflow: hidden;
-    background: color-mix(in srgb, var(--text-primary) 18%, transparent);
-    transition:
-      height 200ms cubic-bezier(0.22, 1, 0.36, 1),
-      background 180ms ease;
-  }
-
-  .scrubber.is-scrubbing .scrubber-track {
-    height: 10px;
-    background: color-mix(in srgb, var(--text-primary) 24%, transparent);
-  }
-
-  .scrubber-fill {
-    display: block;
-    height: 100%;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 78%, transparent);
-    transition: background 180ms ease;
-    pointer-events: none;
-  }
-
-  .readout.is-playing .scrubber-fill,
-  .scrubber.is-scrubbing .scrubber-fill {
-    background: var(--text-primary);
-  }
-
-  .scrubber-times {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    font-weight: 500;
-    line-height: 1.2;
-    letter-spacing: 0.02em;
-    color: var(--text-muted);
-    transition: color 180ms ease;
-    pointer-events: none;
-  }
-
-  .scrubber-block.is-scrubbing .scrubber-times {
-    color: var(--text-secondary);
-  }
-
-  .readout-controls {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 36px;
-    padding-top: 2px;
-  }
-
-  .ctrl-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 46px;
-    height: 46px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-    color: var(--text-primary);
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-    transition:
-      transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-      background 160ms ease,
-      opacity 160ms ease;
-  }
-
-  .ctrl-btn.is-play {
-    width: 52px;
-    height: 52px;
-  }
-
-  .ctrl-btn:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--text-primary) 9%, transparent);
-  }
-
-  .ctrl-btn:active:not(:disabled) {
-    transform: scale(0.88);
-    transition-duration: 90ms;
-  }
-
-  .ctrl-btn:disabled {
-    opacity: 0.28;
-    cursor: default;
-  }
-
-  .ctrl-btn:focus-visible {
-    outline: 1.5px solid var(--accent);
-    outline-offset: 2px;
-  }
-
   .rail-block {
     display: flex;
     flex-direction: column;
@@ -1603,31 +1175,13 @@
     .mood {
       font-size: clamp(34px, 10vw, 44px);
     }
-
-    .readout {
-      gap: 7px;
-      padding: 11px 14px 8px;
-    }
-
-    .ctrl-btn {
-      width: 44px;
-      height: 44px;
-    }
-
-    .ctrl-btn.is-play {
-      width: 46px;
-      height: 46px;
-    }
   }
 
   @media (prefers-reduced-motion: reduce) {
     .swatch-strip,
     .swatch-dot,
     .swatch-cover,
-    .scrubber-track,
-    .scrubber-fill,
-    .scrubber-times,
-    .ctrl-btn {
+    .spotlight {
       transition: none;
     }
   }
