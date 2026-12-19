@@ -59,6 +59,7 @@
   const VELOCITY_WINDOW_MS = 90;
   const AFTER_DROP_DELAY = 260;
   const AFTER_DROP_DURATION = 980;
+  const SPAN_BIN_COUNT = 24;
 
   let windowEl = $state<HTMLElement>();
   let afterDropEl = $state<HTMLElement>();
@@ -73,9 +74,16 @@
 
   const split = $derived(report.portrait.split);
   const tracks = $derived(report.portrait.tracks.length ? report.portrait.tracks : report.topSongs);
+  const effectiveYear = (song: RankedSong) => report.portrait.age.effectiveYears[song.rank]?.year ?? song.releaseYear;
   const isCurrent = (song: RankedSong) => song.releaseYear === report.year;
-  const dated = $derived(tracks.filter((song) => song.releaseYear > 0 && song.releaseYear <= report.year));
-  const currentCount = $derived(split.current.length || dated.filter(isCurrent).length);
+  const released = $derived(tracks.filter((song) => song.releaseYear > 1900 && song.releaseYear <= report.year));
+  const dated = $derived(
+    tracks.filter((song) => {
+      const year = effectiveYear(song);
+      return year > 0 && year <= report.year;
+    }),
+  );
+  const currentCount = $derived(split.current.length || released.filter(isCurrent).length);
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
 
   const boundary = $derived.by<[RankedSong, RankedSong] | null>(() => {
@@ -85,8 +93,8 @@
       const right = trackAt(report, pair[1]);
       if (left && right) return [left, right];
     }
-    for (let index = 1; index < dated.length; index += 1) {
-      if (isCurrent(dated[index]) !== isCurrent(dated[index - 1])) return [dated[index - 1], dated[index]];
+    for (let index = 1; index < released.length; index += 1) {
+      if (isCurrent(released[index]) !== isCurrent(released[index - 1])) return [released[index - 1], released[index]];
     }
     return null;
   });
@@ -96,11 +104,28 @@
 
   const newest = $derived(
     trackAt(report, split.newestRank) ??
-      pick((song, best) => song.releaseYear > best.releaseYear || (song.releaseYear === best.releaseYear && song.rank < best.rank)),
+      pick((song, best) => {
+        const songYear = effectiveYear(song);
+        const bestYear = effectiveYear(best);
+        return songYear > bestYear || (songYear === bestYear && song.rank < best.rank);
+      }),
   );
   const oldest = $derived(
     trackAt(report, split.oldestRank) ??
-      pick((song, best) => song.releaseYear < best.releaseYear || (song.releaseYear === best.releaseYear && song.rank < best.rank)),
+      pick((song, best) => {
+        const songYear = effectiveYear(song);
+        const bestYear = effectiveYear(best);
+        return songYear < bestYear || (songYear === bestYear && song.rank < best.rank);
+      }),
+  );
+  const newestYear = $derived(newest ? effectiveYear(newest) : null);
+  const oldestYear = $derived(oldest ? effectiveYear(oldest) : null);
+  const span = $derived(
+    split.yearSpan !== null
+      ? Math.max(0, split.yearSpan)
+      : newestYear !== null && oldestYear !== null
+        ? Math.max(0, newestYear - oldestYear)
+        : 0,
   );
 
   const comparison = $derived.by<Comparison | null>(() => {
@@ -123,29 +148,53 @@
   });
 
   const header = $derived.by<Header>(() => {
-    const share = (): Header => ({
-      kicker: i18n.t('slide06.kickerCurrent', { year: report.year }),
-      hero: String(dated.length ? Math.round((currentCount / dated.length) * 100) : 0),
-      unit: i18n.t('slide06.unitPercent'),
-      sub: [
-        i18n.t('slide06.newCount', { count: currentCount }),
-        ...(comparison?.mode === 'boundary' ? [i18n.t('slide06.boundaryAt', { rank: comparison.right.song.rank })] : []),
-      ],
-    });
-    if (comparison?.mode === 'boundary' || currentCount > 0) return share();
-    const span = newest && oldest ? Math.max(0, newest.releaseYear - oldest.releaseYear) : 0;
+    if (comparison?.mode === 'boundary' || currentCount > 0) {
+      return {
+        kicker: i18n.t('slide06.kickerCurrent', { year: report.year }),
+        hero: String(released.length ? Math.round((currentCount / released.length) * 100) : 0),
+        unit: i18n.t('slide06.unitPercent'),
+        sub: [
+          i18n.t('slide06.newCount', { count: currentCount }),
+          ...(comparison?.mode === 'boundary' ? [i18n.t('slide06.boundaryAt', { rank: comparison.right.song.rank })] : []),
+          ...(oldestYear !== null && newestYear !== null && span > 1
+            ? [i18n.t('slide06.spanRange', { from: oldestYear, to: newestYear })]
+            : []),
+        ],
+      };
+    }
     return {
       kicker: i18n.t('slide06.kickerSpan'),
       hero: String(span),
       unit: i18n.t('slide06.unitYears'),
-      sub: newest && oldest ? [`${oldest.releaseYear} – ${newest.releaseYear}`] : null,
+      sub: oldestYear !== null && newestYear !== null ? [i18n.t('slide06.spanRange', { from: oldestYear, to: newestYear })] : null,
     };
   });
 
-  const markedRanks = $derived(
-    comparison?.mode === 'recency'
-      ? new Set([comparison.left.song.rank, comparison.right.song.rank])
-      : new Set(boundary ? [boundary[0].rank, boundary[1].rank] : []),
+  const boundaryDividerPercent = $derived.by(() => {
+    if (comparison?.mode !== 'boundary' || !tracks.length) return null;
+    const rightIndex = tracks.findIndex((song) => song.rank === comparison.right.song.rank);
+    if (rightIndex <= 0) return null;
+    return (rightIndex / tracks.length) * 100;
+  });
+
+  const spanBins = $derived.by(() => {
+    if (oldestYear === null || newestYear === null || span <= 0 || !dated.length) return [];
+    const counts = Array.from({ length: SPAN_BIN_COUNT }, () => 0);
+    for (const song of dated) {
+      const ratio = (effectiveYear(song) - oldestYear) / span;
+      const index = Math.min(SPAN_BIN_COUNT - 1, Math.max(0, Math.floor(ratio * SPAN_BIN_COUNT)));
+      counts[index] += 1;
+    }
+    const max = Math.max(1, ...counts);
+    return counts.map((count, index) => ({
+      index,
+      count,
+      height: count ? Math.max(26, Math.round(Math.sqrt(count / max) * 100)) : 0,
+    }));
+  });
+
+  const spanMidYear = $derived(
+    oldestYear !== null && newestYear !== null && span >= 10 ? Math.round((oldestYear + newestYear) / 2) : null,
   );
 
   const beforeSong = $derived(comparison?.left.song ?? tracks[0]);
@@ -214,7 +263,7 @@
     };
   });
 
-  const paneLabel = (pane: Pane) => `${pane.tag}, ${pane.song.releaseYear}, ${pane.song.name}`;
+  const paneLabel = (pane: Pane) => `${pane.tag}, ${effectiveYear(pane.song)}, ${pane.song.name}`;
 
   function clampSeam(value: number) {
     return Math.min(SEAM_MAX, Math.max(SEAM_MIN, value));
@@ -442,7 +491,7 @@
         use:liquidGlass={{ variant: 'card', radius: 16, tint: 22, blur: 8 }}
       >
         <span class="card-tag tabular">{left.tag}</span>
-        <span class="card-year tabular">{left.song.releaseYear}</span>
+        <span class="card-year tabular">{effectiveYear(left.song)}</span>
         <span class="card-title">{left.song.name}</span>
       </button>
       <button
@@ -456,7 +505,7 @@
         use:liquidGlass={{ variant: 'card', radius: 16, tint: 22, blur: 8 }}
       >
         <span class="card-tag tabular">{right.tag}</span>
-        <span class="card-year tabular">{right.song.releaseYear}</span>
+        <span class="card-year tabular">{effectiveYear(right.song)}</span>
         <span class="card-title">{right.song.name}</span>
       </button>
     </div>
@@ -491,28 +540,65 @@
             <span class="legend-bar" aria-hidden="true"></span>
             <span>{i18n.t('slide06.axisEarlier')}</span>
           </span>
-        {:else if comparison}
-          <span class="legend-item tabular">{comparison.right.song.releaseYear} – {comparison.left.song.releaseYear}</span>
+        {:else if oldestYear !== null && newestYear !== null}
+          <span class="legend-item tabular">{i18n.t('slide06.spanRange', { from: oldestYear, to: newestYear })}</span>
         {/if}
       </span>
     </div>
-    <div class="ledger" aria-hidden="true">
-      {#each tracks as song (song.id)}
-        <span
-          class="notch"
-          class:is-current={isCurrent(song)}
-          class:is-boundary={markedRanks.has(song.rank)}
-          style={`background: ${normalizeHex(song.artwork.bgColor)}`}
-        ></span>
-      {/each}
-    </div>
-    <div class="ledger-scale">
-      <span>{i18n.t('slide01.mostPlayed')}</span>
-      {#if comparison?.mode === 'boundary'}
-        <span class="ledger-mid tabular">{i18n.t('slide06.boundaryAt', { rank: comparison.right.song.rank })}</span>
+
+    {#if currentCount > 0}
+      <div class="rank-strip" aria-hidden="true">
+        {#each tracks as song (song.id)}
+          <span class="rank-tick" class:is-current={isCurrent(song)}></span>
+        {/each}
+        {#if boundaryDividerPercent !== null}
+          <span class="boundary-divider" style={`left: ${boundaryDividerPercent.toFixed(2)}%`}>
+            <span class="boundary-dot"></span>
+          </span>
+        {/if}
+      </div>
+      <div class="ledger-scale">
+        <span>{i18n.t('slide01.mostPlayed')}</span>
+        {#if comparison?.mode === 'boundary'}
+          <span class="ledger-mid tabular">{i18n.t('slide06.boundaryAt', { rank: comparison.right.song.rank })}</span>
+        {/if}
+        <span>{i18n.t('slide01.leastPlayed')}</span>
+      </div>
+    {:else}
+      <div class="span-timeline" aria-hidden="true">
+        <span class="span-rail"></span>
+        {#if spanBins.length}
+          <div class="span-bars">
+            {#each spanBins as bin (bin.index)}
+              <span class="span-bin">
+                {#if bin.count > 0}
+                  <span class="span-bar" style={`height: ${bin.height}%`}></span>
+                {/if}
+              </span>
+            {/each}
+          </div>
+          <span
+            class="span-pin is-oldest"
+            class:is-focused={comparison?.mode === 'recency' && !leftActive}
+          ></span>
+          <span
+            class="span-pin is-newest"
+            class:is-focused={comparison?.mode === 'recency' && leftActive}
+          ></span>
+        {:else}
+          <span class="span-pin is-single is-focused"></span>
+        {/if}
+      </div>
+      {#if oldestYear !== null && newestYear !== null}
+        <div class="ledger-scale tabular">
+          <span>{oldestYear}</span>
+          {#if spanMidYear !== null}
+            <span class="ledger-mid">{spanMidYear}</span>
+          {/if}
+          <span>{newestYear}</span>
+        </div>
       {/if}
-      <span>{i18n.t('slide01.leastPlayed')}</span>
-    </div>
+    {/if}
   </section>
 </article>
 
@@ -545,15 +631,17 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 2px;
+    gap: 4px;
     text-align: center;
   }
 
   .kicker {
     margin: 0;
     font-family: var(--font-ui);
-    font-size: 12px;
-    letter-spacing: 0.08em;
+    font-size: clamp(14px, 3.8vw, 16px);
+    font-weight: 500;
+    line-height: 1.4;
+    letter-spacing: 0.01em;
     color: var(--text-secondary);
   }
 
@@ -562,7 +650,7 @@
     align-items: baseline;
     gap: 6px;
     margin: 0;
-    line-height: 1;
+    line-height: 0.98;
   }
 
   .hero-number {
@@ -583,10 +671,11 @@
     flex-wrap: wrap;
     justify-content: center;
     gap: 4px 12px;
-    margin: 2px 0 0;
+    margin: 4px 0 0;
     font-family: var(--font-ui);
-    font-size: 12px;
-    letter-spacing: 0.04em;
+    font-size: 13px;
+    line-height: 1.4;
+    letter-spacing: 0.02em;
     color: var(--text-muted);
   }
 
@@ -865,41 +954,140 @@
     width: 4px;
     height: 8px;
     border-radius: 2px;
-    background: var(--text-muted);
-    opacity: 0.6;
+    background: var(--text-primary);
+    opacity: 0.24;
   }
 
   .legend-bar.is-tall {
     height: 13px;
-    background: var(--accent);
-    opacity: 1;
-  }
-
-  .ledger {
-    display: flex;
-    align-items: flex-end;
-    gap: 1.5px;
-    height: 24px;
-    width: 100%;
-  }
-
-  .notch {
-    flex: 1 1 0;
-    min-width: 1px;
-    height: 44%;
-    border-radius: 2px;
-    opacity: 0.45;
-  }
-
-  .notch.is-current {
-    height: 84%;
+    background: var(--text-primary);
     opacity: 0.92;
   }
 
-  .notch.is-boundary {
+  .rank-strip {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    gap: 1.5px;
+    height: 28px;
+    width: 100%;
+    padding-top: 4px;
+  }
+
+  .rank-tick {
+    flex: 1 1 0;
+    min-width: 1px;
+    height: 36%;
+    border-radius: 1.5px;
+    background: var(--text-primary);
+    opacity: 0.22;
+  }
+
+  .rank-tick.is-current {
+    height: 84%;
+    border-radius: 2px;
+    opacity: 0.92;
+  }
+
+  .boundary-divider {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    margin-left: -1px;
+    border-radius: 999px;
+    background: var(--accent);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 55%, transparent);
+    pointer-events: none;
+  }
+
+  .boundary-dot {
+    position: absolute;
+    top: -2px;
+    left: 50%;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    transform: translateX(-50%);
+    background: var(--accent);
+    box-shadow: 0 0 0 1.5px var(--bg);
+  }
+
+  .span-timeline {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    height: 32px;
+    width: 100%;
+    padding: 4px 5px 5px;
+    box-sizing: border-box;
+  }
+
+  .span-rail {
+    position: absolute;
+    left: 5px;
+    right: 5px;
+    bottom: 5px;
+    height: 2px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--text-primary) 18%, transparent);
+  }
+
+  .span-bars {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    gap: 3px;
+    width: 100%;
     height: 100%;
-    opacity: 1;
-    box-shadow: 0 0 0 1px var(--text-primary);
+  }
+
+  .span-bin {
+    flex: 1 1 0;
+    display: flex;
+    align-items: flex-end;
+    height: 100%;
+  }
+
+  .span-bar {
+    width: 100%;
+    border-radius: 3px 3px 1px 1px;
+    background: color-mix(in srgb, var(--text-primary) 54%, transparent);
+  }
+
+  .span-pin {
+    position: absolute;
+    bottom: 1px;
+    width: 10px;
+    height: 10px;
+    border-radius: 999px;
+    background: var(--text-primary);
+    box-shadow: 0 0 0 2px var(--bg);
+    transition:
+      transform 220ms var(--ease-tactile),
+      background-color 220ms ease;
+  }
+
+  .span-pin.is-oldest {
+    left: 0;
+  }
+
+  .span-pin.is-newest {
+    right: 0;
+  }
+
+  .span-pin.is-single {
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .span-pin.is-focused {
+    background: var(--accent);
+    transform: scale(1.25);
+  }
+
+  .span-pin.is-single.is-focused {
+    transform: translateX(-50%) scale(1.25);
   }
 
   .ledger-scale {

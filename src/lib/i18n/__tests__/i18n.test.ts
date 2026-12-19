@@ -77,7 +77,7 @@ it.each(['curator-2026', 'classical-archivist', 'singles-chaser'] as const)('loc
     const labels = computePosterLayout(report, variant).blocks.filter(block => block.kind === 'text').map(block => block.text);
     english(labels);
     expect(labels.at(-1)).toBe(`Replay, Rewritten  ${report.year}  Demo`);
-    expect(labels).toContain(`Listening Age ${portrait.age.listeningAge}`);
+    expect(labels).toEqual(expect.arrayContaining(['Listening Age', `${portrait.age.listeningAge} yrs`]));
   }
 });
 

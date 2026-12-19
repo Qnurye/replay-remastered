@@ -453,6 +453,16 @@ it('reads composition years from catalog numbers and titles, recording years fro
   const cases: Array<[Partial<ReplayDataset['songs'][number]>, ReturnType<typeof resolveEffectiveYear>]> = [
     [{ name: 'Prelude in C Major, BWV 846', releaseYear: 2015 }, { year: 1722, source: 'composition', workLabel: 'BWV 846' }],
     [{ name: 'Brandenburg Concerto No. 3', composerName: 'J. S. Bach', releaseYear: 2015 }, { year: 1721, source: 'composition', workLabel: 'BWV 1046–1051' }],
+    [{ name: 'String Quartet No. 14 in D Minor, D. 810', releaseYear: 1990 }, { year: 1824, source: 'composition', workLabel: 'D. 810' }],
+    [{ name: 'Death and the Maiden', releaseYear: 2002 }, { year: 1824, source: 'composition', workLabel: 'D. 810' }],
+    [{ name: '死神与少女', releaseYear: 2008 }, { year: 1824, source: 'composition', workLabel: 'D. 810' }],
+    [{ name: 'String Quintet in C Major, D. 956', composerName: 'Franz Schubert', releaseYear: 1995 }, { year: 1828, source: 'composition', workLabel: 'D. 956' }],
+    [{ name: 'Piano Sonata in B-Flat Major, D. 960', releaseYear: 1988 }, { year: 1828, source: 'composition', workLabel: 'D. 960' }],
+    [{ name: 'Winterreise, D. 911: I. Gute Nacht', releaseYear: 1992 }, { year: 1827, source: 'composition', workLabel: 'D. 911' }],
+    [{ name: 'Piano Sonata No. 32 in C Minor, Op. 111', composerName: 'Ludwig van Beethoven', releaseYear: 2012 }, { year: 1822, source: 'composition', workLabel: 'Op. 111' }],
+    [{ name: 'Piano Sonata No. 14 in C-Sharp Minor, Op. 27 No. 2', composerName: 'Ludwig van Beethoven', releaseYear: 2012 }, { year: 1801, source: 'composition', workLabel: 'Op. 27' }],
+    [{ name: 'Nocturne in E-Flat Major, Op. 9 No. 2', composerName: 'Frédéric Chopin', releaseYear: 2006 }, { year: 1832, source: 'composition', workLabel: 'Op. 9' }],
+    [{ name: 'Carnaval, Op. 9', composerName: 'Robert Schumann', releaseYear: 2006 }, { year: 1840, source: 'composition', workLabel: 'Robert Schumann' }],
     [{ name: 'Gymnopédie No. 1', releaseYear: 2009 }, { year: 1890, source: 'composition', workLabel: 'Erik Satie' }],
     [{ name: 'Clair de lune', composerName: 'Claude Debussy', releaseYear: 2017 }, { year: 1890, source: 'composition', workLabel: 'Suite bergamasque' }],
     [{ name: 'Für Elise', composerName: 'Ludwig van Beethoven', releaseYear: 2019 }, { year: 1808, source: 'composition', workLabel: 'Ludwig van Beethoven' }],
@@ -466,6 +476,54 @@ it('reads composition years from catalog numbers and titles, recording years fro
     [{ name: 'Untitled', releaseYear: 0 }, null],
   ];
   for (const [overrides, expected] of cases) expect(resolveEffectiveYear(song(overrides), year), overrides.name).toEqual(expected);
+});
+
+it('computes composition-year span across Bach BWV 988, Schubert D. 810, and a 2026 track', () => {
+  const data = dataset('edge-sparse');
+  const template = data.songs[0];
+  data.year = 2026;
+  data.songs = [
+    {
+      ...template,
+      rank: 1,
+      id: 'bach-bwv-988',
+      name: 'Goldberg Variations, BWV 988: Aria',
+      artistName: 'Glenn Gould',
+      albumName: 'Bach: The Goldberg Variations, BWV 988',
+      composerName: 'Johann Sebastian Bach',
+      releaseYear: 1956,
+      genreNames: ['古典音乐'],
+    },
+    {
+      ...template,
+      rank: 2,
+      id: 'schubert-d-810',
+      name: 'String Quartet No. 14 in D Minor, D. 810 "Death and the Maiden": I. Allegro',
+      artistName: 'Takács Quartet',
+      albumName: 'Schubert: String Quartet No. 14, D. 810',
+      composerName: 'Franz Schubert',
+      releaseYear: 2006,
+      genreNames: ['古典音乐'],
+    },
+    {
+      ...template,
+      rank: 3,
+      id: 'modern-2026',
+      name: 'Glass Horizon',
+      artistName: 'Modern Ensemble',
+      albumName: 'Glass Horizon',
+      composerName: 'Modern Ensemble',
+      releaseYear: 2026,
+      genreNames: ['流行'],
+    },
+  ];
+  const { portrait } = reportFor(data);
+  expect(portrait.age.effectiveYears[1]).toEqual({ year: 1741, source: 'composition', workLabel: 'BWV 988' });
+  expect(portrait.age.effectiveYears[2]).toEqual({ year: 1824, source: 'composition', workLabel: 'D. 810' });
+  expect(portrait.age.effectiveYears[3]).toEqual({ year: 2026, source: 'release' });
+  expect(portrait.split.oldestRank).toBe(1);
+  expect(portrait.split.newestRank).toBe(3);
+  expect(portrait.split.yearSpan).toBe(285);
 });
 
 it('summarizes the whole-year cover palette instead of a neighbor contrast', () => {

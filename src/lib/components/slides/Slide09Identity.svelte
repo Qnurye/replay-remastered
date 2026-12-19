@@ -220,7 +220,7 @@
 
 <article class="slide">
   <header class="persona">
-    <p class="kicker">{i18n.t('slide09.kicker', { year: report.year })}</p>
+    <p class="kicker">{i18n.t('slide09.kicker')}</p>
     <h1 class="title">{title}</h1>
     <p class="slogan">{i18n.t('slide09.slogan')}</p>
     {#if !chips.length}
@@ -314,10 +314,6 @@
         </span>
       {/if}
     </div>
-
-    {#if sideB}
-      <p class="tap-hint">{i18n.t('slide09.tapHint')}</p>
-    {/if}
 
     <div class="readout" aria-live="polite">
       <p class="readout-title">
@@ -568,13 +564,6 @@
     letter-spacing: 0.04em;
     line-height: 1.3;
     color: #fff;
-  }
-
-  .tap-hint {
-    margin: -2px 0 0;
-    font-family: var(--font-ui);
-    font-size: 11px;
-    color: var(--text-muted);
   }
 
   .readout {

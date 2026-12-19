@@ -48,6 +48,32 @@ function rankLabel(rank: number) {
   return '#' + String(rank).padStart(2, '0');
 }
 
+function resolveTrackYear(report: ReplayReport, song: RankedSong): number | null {
+  const effective = report.portrait.age.effectiveYears[song.rank]?.year;
+  if (typeof effective === 'number' && effective > 0 && effective <= report.year) return effective;
+  return song.releaseYear > 1900 && song.releaseYear <= report.year ? song.releaseYear : null;
+}
+
+function resolveYearSpan(report: ReplayReport, a: RankedSong, b: RankedSong | undefined) {
+  const { tracks, split } = report.portrait;
+  const dated = new Map<number, number>();
+  const record = (song: RankedSong | undefined) => {
+    if (!song || dated.has(song.rank)) return;
+    const year = resolveTrackYear(report, song);
+    if (year !== null) dated.set(song.rank, year);
+  };
+  if (split.oldestRank !== null) record(tracks.find(track => track.rank === split.oldestRank));
+  if (split.newestRank !== null) record(tracks.find(track => track.rank === split.newestRank));
+  record(a);
+  record(b);
+  for (const song of tracks) record(song);
+  if (dated.size < 2) return null;
+  const years = Array.from(dated.values());
+  const from = Math.min(...years);
+  const to = Math.max(...years);
+  return { from, to, span: to - from };
+}
+
 export function computePosterLayout(report: ReplayReport, variant: PosterVariant = 'a-front', requestedLocale?: Locale): PosterLayout {
   const locale = requestedLocale ?? getLocale();
   const demoTag = t('poster.demoTag', undefined, locale);
@@ -61,16 +87,35 @@ export function computePosterLayout(report: ReplayReport, variant: PosterVariant
   const left = 72;
   const width = 856;
 
-  function text(value: string, x: number, y: number, width: number, size: number,
-    family = body, color = textPrimary, align: CanvasTextAlign = 'left', lines = 1) {
+  function text(
+    value: string,
+    x: number,
+    y: number,
+    boxWidth: number,
+    size: number,
+    family = body,
+    color = textPrimary,
+    align: CanvasTextAlign = 'left',
+    lines = 1,
+    weight = '',
+  ) {
+    const prefix = weight ? `${weight} ` : '';
     blocks.push({
-      kind: 'text', text: posterText(value), x, y, width, height: Math.ceil(size * 1.2) * lines,
-      font: `${size}px ${family}`, color, align, lines,
+      kind: 'text',
+      text: posterText(value),
+      x,
+      y,
+      width: boxWidth,
+      height: Math.ceil(size * 1.2) * lines,
+      font: `${prefix}${size}px ${family}`,
+      color,
+      align,
+      lines,
     });
   }
 
-  function rule(y: number) {
-    blocks.push({ kind: 'rule', x: left, y, width, height: 2 });
+  function rule(y: number, x = left, ruleWidth = width, ruleHeight = 1) {
+    blocks.push({ kind: 'rule', x, y, width: ruleWidth, height: ruleHeight });
   }
 
   function cover(song: RankedSong, x: number, y: number, size: number, tucked: boolean) {
@@ -78,50 +123,94 @@ export function computePosterLayout(report: ReplayReport, variant: PosterVariant
   }
 
   blocks.push({
-    kind: 'spectrum', colors: report.colorRibbon.map(stop => stop.hex),
-    x: 960, y: 72, width: 48, height: 1788,
+    kind: 'spectrum',
+    colors: report.colorRibbon.map(stop => stop.hex),
+    x: 960,
+    y: 72,
+    width: 48,
+    height: 1776,
   });
-  text(String(report.year), left, 96, 240, 42, mono);
-  if (demo) {
-    blocks.push({ kind: 'frame', x: 820, y: 96, width: 108, height: 52 });
-    text(demoTag, 820, 104, 108, 30, body, textSecondary, 'center');
-  }
-  text(posterText(verdict.title) || report.identity.label, left, 184, width, locale === 'en' ? 74 : 100, display);
 
-  cover(front, 72, 360, 760, false);
-  if (canFlip && back) cover(back, 616, 832, 324, true);
+  text(String(report.year), left, 80, 240, 44, mono, textPrimary, 'left', 1, '600');
+  if (demo) {
+    blocks.push({ kind: 'frame', x: 812, y: 82, width: 116, height: 48 });
+    text(demoTag, 812, 88, 116, 28, body, textSecondary, 'center');
+  } else {
+    text('REPLAY, REWRITTEN', 428, 92, 500, 24, mono, textSecondary, 'right');
+  }
+
+  rule(144);
+
+  const latinTitle = locale === 'en' || locale === 'fr' || locale === 'es';
+  text(posterText(verdict.title) || report.identity.label, left, 176, width, latinTitle ? 68 : 92, display);
+
+  cover(front, 72, 340, 740, false);
+  if (canFlip && back) cover(back, 604, 824, 324, true);
 
   function track(song: RankedSong, side: 'A' | 'B', y: number) {
     rule(y);
-    text(side, left, y + 14, 132, 84, display);
-    text(rankLabel(song.rank), left, y + 121, 132, 34, mono, textSecondary);
-    text(song.name, 232, y + 6, 696, 50, body, textPrimary, 'left', 2);
-    text(song.artistName, 232, y + 128, 696, 32, body, textSecondary);
+    text(side, left, y + 20, 112, 76, display);
+    text(rankLabel(song.rank), left, y + 120, 112, 28, mono, textSecondary);
+    const trackYear = resolveTrackYear(report, song);
+    const detailWidth = trackYear !== null ? 580 : 724;
+    text(song.name, 204, y + 16, detailWidth, 42, body, textPrimary, 'left', 2);
+    text(song.artistName, 204, y + 122, detailWidth, 28, body, textSecondary);
+    if (trackYear !== null) {
+      text(String(trackYear), 800, y + 24, 128, 34, mono, textSecondary, 'right');
+    }
   }
 
-  track(a, 'A', 1190);
+  track(a, 'A', 1188);
   if (b) track(b, 'B', 1380);
 
-  const metrics: string[] = [];
-  if (age.listeningAge !== null) metrics.push(t('poster.age', { age: age.listeningAge }, locale));
-  const yearOf = (song: RankedSong) => age.effectiveYears[song.rank]?.year
-    ?? (song.releaseYear > 1900 && song.releaseYear <= report.year ? song.releaseYear : null);
-  const yearA = yearOf(a);
-  const yearB = b ? yearOf(b) : null;
-  if (yearA !== null && yearB !== null) metrics.push(yearA === yearB ? t('poster.sameYear', { year: yearA }, locale) : `${yearA} × ${yearB}`);
-  if (metrics.length) {
-    rule(1600);
-    text(metrics[0], left, 1644, metrics.length === 1 ? width : 480, 40);
-    if (metrics[1]) text(metrics[1], 560, 1644, 368, 40, body, textPrimary, 'right');
+  const ageStat = age.listeningAge !== null
+    ? {
+      label: t('poster.ageLabel', undefined, locale),
+      value: t('poster.ageValue', { age: age.listeningAge }, locale),
+    }
+    : null;
+  const spanRange = resolveYearSpan(report, a, b);
+  const spanStat = spanRange !== null
+    ? {
+      label: t('poster.spanLabel', undefined, locale),
+      value: spanRange.span === 0
+        ? t('poster.sameYear', { year: spanRange.from }, locale)
+        : t('poster.spanValue', { from: spanRange.from, to: spanRange.to, span: spanRange.span }, locale),
+    }
+    : null;
+
+  if (ageStat || spanStat) {
+    rule(1584);
+    if (ageStat && spanStat) {
+      text(ageStat.label, left, 1612, 320, 24, body, textSecondary);
+      text(ageStat.value, left, 1650, 320, 56, display, textPrimary, 'left', 1, '600');
+      rule(1616, 416, 1, 102);
+      text(spanStat.label, 444, 1612, 484, 24, body, textSecondary);
+      text(spanStat.value, 444, 1662, 484, 38, body, textPrimary, 'left', 1, '600');
+    } else if (ageStat) {
+      text(ageStat.label, left, 1612, width, 24, body, textSecondary);
+      text(ageStat.value, left, 1650, width, 56, display, textPrimary, 'left', 1, '600');
+    } else if (spanStat) {
+      text(spanStat.label, left, 1612, width, 24, body, textSecondary);
+      text(spanStat.value, left, 1662, width, 38, body, textPrimary, 'left', 1, '600');
+    }
   }
 
-  rule(1790);
+  rule(1776);
   const footer = demo && locale === 'zh' && requestedLocale === undefined
     ? 'Replay, Rewritten · 与 Apple 无关 · 示例'
     : ['Replay, Rewritten', report.year, demo && demoTag].filter(Boolean).join('  ');
   blocks.push({
-    kind: 'text', text: footer, x: left, y: 1816, width, height: 36,
-    font: `30px ${body}`, color: textSecondary, align: 'left', lines: 1,
+    kind: 'text',
+    text: footer,
+    x: left,
+    y: 1808,
+    width,
+    height: 34,
+    font: `26px ${body}`,
+    color: textSecondary,
+    align: 'left',
+    lines: 1,
   });
   return { width: POSTER_WIDTH, height: POSTER_HEIGHT, palette, blocks };
 }
@@ -200,9 +289,34 @@ function resetCanvas(canvas: HTMLCanvasElement, layout: PosterLayout) {
   return ctx;
 }
 
+function hasPathApi(ctx: CanvasRenderingContext2D) {
+  return typeof ctx.save === 'function'
+    && typeof ctx.restore === 'function'
+    && typeof ctx.beginPath === 'function'
+    && typeof ctx.clip === 'function'
+    && typeof ctx.fill === 'function'
+    && typeof ctx.stroke === 'function';
+}
+
+function traceRoundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, radius: number) {
+  const r = Math.min(radius, width / 2, height / 2);
+  ctx.beginPath();
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, width, height, r);
+  } else {
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + width, y, x + width, y + height, r);
+    ctx.arcTo(x + width, y + height, x, y + height, r);
+    ctx.arcTo(x, y + height, x, y, r);
+    ctx.arcTo(x, y, x + width, y, r);
+    ctx.closePath();
+  }
+}
+
 function paintPoster(canvas: HTMLCanvasElement, layout: PosterLayout, images: Map<number, HTMLImageElement | null>) {
   const ctx = resetCanvas(canvas, layout);
   const { palette } = layout;
+  const rich = hasPathApi(ctx);
   ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, layout.width, layout.height);
   ctx.textBaseline = 'middle';
@@ -229,10 +343,38 @@ function paintPoster(canvas: HTMLCanvasElement, layout: PosterLayout, images: Ma
         break;
       case 'frame':
         ctx.strokeStyle = palette.textSecondary;
-        ctx.strokeRect(x + 1, y + 1, width - 2, height - 2);
+        if (rich) {
+          ctx.save();
+          ctx.lineWidth = 1.5;
+          traceRoundedRect(ctx, x + 1, y + 1, width - 2, height - 2, 12);
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          ctx.strokeRect(x + 1, y + 1, width - 2, height - 2);
+        }
         break;
       case 'cover': {
-        if (block.tucked) {
+        const radius = 16;
+        if (rich) {
+          const pad = block.tucked ? 8 : 0;
+          const frameRadius = block.tucked ? radius + 6 : radius;
+          const drawShadow = (blur: number, offsetY: number, alpha: number) => {
+            ctx.save();
+            ctx.shadowBlur = blur;
+            ctx.shadowOffsetX = 0;
+            ctx.shadowOffsetY = offsetY;
+            ctx.shadowColor = `rgba(0, 0, 0, ${alpha})`;
+            ctx.fillStyle = palette.bg;
+            traceRoundedRect(ctx, x - pad, y - pad, width + pad * 2, height + pad * 2, frameRadius);
+            ctx.fill();
+            ctx.restore();
+          };
+          drawShadow(block.tucked ? 34 : 42, block.tucked ? 14 : 18, palette.isDark ? 0.36 : 0.2);
+          drawShadow(block.tucked ? 12 : 14, block.tucked ? 4 : 6, palette.isDark ? 0.24 : 0.12);
+          ctx.save();
+          traceRoundedRect(ctx, x, y, width, height, radius);
+          ctx.clip();
+        } else if (block.tucked) {
           ctx.shadowBlur = 20;
           ctx.shadowOffsetY = 6;
           ctx.shadowColor = 'rgba(0,0,0,0.25)';
@@ -252,17 +394,41 @@ function paintPoster(canvas: HTMLCanvasElement, layout: PosterLayout, images: Ma
           ctx.textAlign = 'center';
           ctx.fillText(rankLabel(block.rank), x + width / 2, y + height / 2, width);
         }
-        ctx.strokeStyle = palette.border;
-        ctx.strokeRect(x + 1, y + 1, width - 2, height - 2);
+        if (rich) {
+          ctx.restore();
+          ctx.save();
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = palette.border;
+          traceRoundedRect(ctx, x + 0.75, y + 0.75, width - 1.5, height - 1.5, radius);
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          ctx.strokeStyle = palette.border;
+          ctx.strokeRect(x + 1, y + 1, width - 2, height - 2);
+        }
         break;
       }
       case 'spectrum': {
         const step = height / Math.max(1, block.colors.length);
+        if (rich) {
+          ctx.save();
+          traceRoundedRect(ctx, x, y, width, height, width / 2);
+          ctx.clip();
+        }
         block.colors.forEach((color, index) => {
           const start = Math.round(index * step);
           ctx.fillStyle = color;
           ctx.fillRect(x, y + start, width, Math.round((index + 1) * step) - start);
         });
+        if (rich) {
+          ctx.restore();
+          ctx.save();
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = palette.border;
+          traceRoundedRect(ctx, x + 0.5, y + 0.5, width - 1, height - 1, width / 2);
+          ctx.stroke();
+          ctx.restore();
+        }
         break;
       }
     }

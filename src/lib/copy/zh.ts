@@ -152,23 +152,26 @@ function ageCue({ age, sides }: Portrait, b?: Track) {
 function splitCue({ split, age }: Portrait, song: SongAt, year: number) {
   const { boundary, current, earlier, newestRank, oldestRank, yearSpan } = split;
   const released = current.length + earlier.length;
-  if (!released) return cue('上榜的歌缺少发行年份，分不出新旧。', null, age.dated);
+  if (!released && !age.dated.length) return cue('上榜的歌缺少发行年份，分不出新旧。', null, age.dated);
   const newest = newestRank === null ? null : song(newestRank);
   const oldest = oldestRank === null ? null : song(oldestRank);
+  const effectiveYear = (track: Track) => age.effectiveYears[track.rank]?.year ?? track.releaseYear;
   const span = newest && oldest ? [newest.rank, oldest.rank] : [];
   if (!current.length) {
+    const newestYear = newest ? effectiveYear(newest) : oldest ? effectiveYear(oldest) : null;
     if (!newest || !oldest || !yearSpan) {
-      return cue(`你今年听的歌都发行于 ${newest?.releaseYear ?? oldest?.releaseYear} 年。`, null, span);
+      return cue(`你今年听的歌都发行于 ${newestYear} 年。`, null, span);
     }
-    return cue(`你今年听的最新一首歌发行于 ${newest.releaseYear} 年，离最老那首隔了 ${yearSpan} 年。`,
-      `最新 #${newest.rank}（${newest.releaseYear}） · 最老 #${oldest.rank}（${oldest.releaseYear}）`, span);
+    const oldestYear = effectiveYear(oldest);
+    return cue(`你今年听的最新一首歌发行于 ${newestYear} 年，离最老那首隔了 ${yearSpan} 年。`,
+      `最新 #${newest.rank}（${newestYear}） · 最老 #${oldest.rank}（${oldestYear}）`, span);
   }
   const line = `今年榜单里 ${year} 年新歌占 ${Math.round((current.length / released) * 100)}%（${current.length} 首）。`;
   if (boundary) {
     const right = song(boundary[1]);
     return cue(line, `第 ${right.rank} 名起出现${right.releaseYear === year ? ` ${year} 年新歌` : '往年旧歌'}`, boundary);
   }
-  const proof = earlier.length && oldest ? `最老 #${oldest.rank}（${oldest.releaseYear}）` : null;
+  const proof = earlier.length && oldest ? `最老 #${oldest.rank}（${effectiveYear(oldest)}）` : null;
   return cue(line, proof, current);
 }
 

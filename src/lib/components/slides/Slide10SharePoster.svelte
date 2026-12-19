@@ -12,10 +12,11 @@
     report: ReplayReport;
     onRestart?: () => void;
     onBackToLanding?: () => void;
+    onOpenTierB?: () => void;
     onTintOverride?: (palette: SlidePalette | null) => void;
   }
 
-  let { report, onRestart, onBackToLanding, onTintOverride }: Props = $props();
+  let { report, onRestart, onBackToLanding, onOpenTierB, onTintOverride }: Props = $props();
   const editions = $derived<Array<{ value: PosterVariant; label: string }>>([
     { value: 'a-front', label: i18n.t('slide10.aFront') },
     { value: 'b-front', label: i18n.t('slide10.bFront') },
@@ -118,7 +119,11 @@
 
   <div class="navigation" data-interactive>
     <button type="button" data-interactive onclick={onRestart}>{i18n.t('slide10.rewatch')}</button>
-    <button type="button" data-interactive onclick={onBackToLanding}>{i18n.t('common.home')}</button>
+    {#if !report.tierB && onOpenTierB}
+      <button type="button" data-interactive onclick={onOpenTierB}>{i18n.t('slide10.richerReport')}</button>
+    {:else}
+      <button type="button" data-interactive onclick={onBackToLanding}>{i18n.t('common.home')}</button>
+    {/if}
   </div>
 </section>
 

@@ -84,7 +84,7 @@
     onDisconnectAppleMusic,
   }: Props = $props();
 
-  const PLAYER_SLIDES: SlideId[] = ['top-song', 'top-songs', 'artists-albums', 'release-era'];
+  const PLAYER_SLIDES: SlideId[] = ['color-ribbon', 'top-song', 'top-songs', 'artists-albums', 'release-era'];
   const COMMIT_MS = 440;
   const SCRUB_TRAVEL = 68;
   const EXIT_TRAVEL = 40;
@@ -98,7 +98,7 @@
   let dragProgress = $state(0);
   let dragging = $state(false);
   let releaseOffset = 0;
-  let tintOverride = $state<SlidePalette | null>(null);
+  let tintOverride = $state<{ slide: SlideId; palette: SlidePalette } | null>(null);
   let factsOpen = $state(false);
   let menuOpen = $state(false);
   let chaptersOpen = $state(false);
@@ -178,7 +178,9 @@
   }
 
   const activePalette = $derived(paletteFor(activeSlide));
-  const effectivePalette = $derived(tintOverride ?? activePalette);
+  const effectivePalette = $derived(
+    tintOverride && tintOverride.slide === activeSlide ? tintOverride.palette : activePalette,
+  );
   const cssVars = $derived(paletteToCssVars(effectivePalette));
 
   const threadGradient = $derived.by(() => {
@@ -363,7 +365,10 @@
     goTo(index);
   }
 
-  const setTint: TintHandler = (palette) => (tintOverride = palette);
+  function setTintFor(slide: SlideId, palette: SlidePalette | null) {
+    if (slide !== activeSlide) return;
+    tintOverride = palette ? { slide, palette } : null;
+  }
   const openFacts = () => void showFacts();
   const pad = (value: number) => String(value).padStart(2, '0');
 </script>
@@ -416,16 +421,18 @@
       {@const ActiveSlideComponent = slideComponents[activeSlide]}
       <div class="slide-frame" style={frameStyle} in:enterSlide out:exitSlide>
         {#if ActiveSlideComponent}
-          {#if activeSlide === 'top-song' || activeSlide === 'top-songs' || activeSlide === 'artists-albums'}
-            <ActiveSlideComponent {report} {player} onTintOverride={setTint} />
-          {:else if activeSlide === 'release-era'}
-            <ActiveSlideComponent {report} {player} onOpenFacts={openFacts} onTintOverride={setTint} />
-          {:else if activeSlide === 'identity'}
-            <ActiveSlideComponent {report} onOpenFacts={openFacts} onTintOverride={setTint} />
-          {:else if activeSlide === 'share-poster'}
-            <ActiveSlideComponent {report} onRestart={() => goTo(0)} {onBackToLanding} onTintOverride={setTint} />
+          {@const slideId = activeSlide}
+          {@const onTintOverride = (palette: SlidePalette | null) => setTintFor(slideId, palette)}
+          {#if slideId === 'color-ribbon' || slideId === 'top-song' || slideId === 'top-songs' || slideId === 'artists-albums'}
+            <ActiveSlideComponent {report} {player} {onTintOverride} />
+          {:else if slideId === 'release-era'}
+            <ActiveSlideComponent {report} {player} onOpenFacts={openFacts} {onTintOverride} />
+          {:else if slideId === 'identity'}
+            <ActiveSlideComponent {report} onOpenFacts={openFacts} {onTintOverride} />
+          {:else if slideId === 'share-poster'}
+            <ActiveSlideComponent {report} onRestart={() => goTo(0)} {onBackToLanding} onOpenTierB={openTierB} {onTintOverride} />
           {:else}
-            <ActiveSlideComponent {report} onTintOverride={setTint} />
+            <ActiveSlideComponent {report} {onTintOverride} />
           {/if}
         {/if}
       </div>

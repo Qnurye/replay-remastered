@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
+  import type { PreviewPlayerSnapshot, RankedSong, ReplayReport, SlidePalette } from '../../types';
+  import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette, hexToRgb, normalizeHex, rgbToHsl } from '../../color';
   import { observeReducedMotion } from '../../motion/transition';
   import { heroCover } from '../../motion/ribbon-drop';
@@ -16,10 +17,11 @@
 
   interface Props {
     report: ReplayReport;
+    player?: PreviewPlayerController;
     onTintOverride?: (palette: SlidePalette | null) => void;
   }
 
-  let { report, onTintOverride }: Props = $props();
+  let { report, player, onTintOverride }: Props = $props();
 
   const PX_PER_RECORD = 38;
   const CLAIM_PX = 5;
@@ -42,6 +44,12 @@
     valid: boolean;
   }
 
+  interface PaletteSwatch {
+    index: number;
+    hex: string;
+    song: RankedSong;
+  }
+
   interface Drag {
     pointerId: number;
     startX: number;
@@ -53,6 +61,7 @@
 
   let crateCtrlEl = $state<HTMLElement>();
   let rail = $state<HTMLElement>();
+  let paletteEl = $state<HTMLElement>();
   let stageWidth = $state(390);
   let displayPos = $state(0);
   let interacted = $state(false);
@@ -60,6 +69,16 @@
   let dragging = $state(false);
   let railActive = $state(false);
   let restIndex = $state(0);
+  let paletteHovered = $state(false);
+  let palettePinned = $state(false);
+  let snapshot = $state<PreviewPlayerSnapshot>({
+    activeSongId: null,
+    isPlaying: false,
+    currentTime: 0,
+    duration: 30,
+    mode: 'idle',
+    amplitude: 0,
+  });
   let controller: ScrollControllerHandle | null = null;
   let drag: Drag | null = null;
   let railPointer: number | null = null;
@@ -127,17 +146,48 @@
   };
 
   const words = $derived(MOOD_KEYS[mood].map((key) => i18n.t(key)));
-  const subtitle = $derived(i18n.t('slide01.sub'));
-  const paletteSwatches = $derived.by(() => {
-    const picked: string[] = [];
-    const step = Math.max(1, Math.floor(stripes.length / 5));
-    for (let i = 0; i < stripes.length && picked.length < 5; i += step) {
-      picked.push(stripes[i].hex);
+  const paletteExpanded = $derived(paletteHovered || palettePinned);
+  const paletteSwatches = $derived.by<PaletteSwatch[]>(() => {
+    if (!stripes.length) return [];
+    if (stripes.length <= 5) {
+      return stripes.map((stripe, index) => ({ index, hex: stripe.hex, song: stripe.song }));
+    }
+    const picked: PaletteSwatch[] = [];
+    for (let slot = 0; slot < 5; slot += 1) {
+      const index = Math.round((slot / 4) * (stripes.length - 1));
+      const stripe = stripes[index];
+      picked.push({ index, hex: stripe.hex, song: stripe.song });
     }
     return picked;
   });
+  const canPreview = $derived(
+    Boolean(
+      player &&
+        active?.song &&
+        ((report.source !== 'apple-music' && report.source !== 'local') || Boolean(active.song.previewUrl)),
+    ),
+  );
+  const isTrackActive = $derived(Boolean(active && snapshot.activeSongId === active.song.id));
+  const isPlaying = $derived(isTrackActive && snapshot.isPlaying);
+  const playbackProgress = $derived(
+    isTrackActive && snapshot.duration > 0 ? Math.min(1, Math.max(0, snapshot.currentTime / snapshot.duration)) : 0,
+  );
 
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
+
+  $effect(() => player?.subscribe((next) => (snapshot = next)));
+
+  $effect(() => {
+    if (!palettePinned) return;
+    const collapseOnOutside = (event: PointerEvent) => {
+      if (paletteEl && event.target instanceof Node && !paletteEl.contains(event.target)) {
+        palettePinned = false;
+        paletteHovered = false;
+      }
+    };
+    document.addEventListener('pointerdown', collapseOnOutside, true);
+    return () => document.removeEventListener('pointerdown', collapseOnOutside, true);
+  });
 
   $effect(() => {
     const focusStripe = railActive || dragging ? active : stripes[Math.min(last, Math.max(0, restIndex))];
@@ -441,25 +491,123 @@
     return `transform: translate3d(${translateX.toFixed(2)}px, 0, ${translateZ.toFixed(2)}px) rotateY(${rotateY.toFixed(2)}deg) scale(${scale.toFixed(4)}); z-index: ${zIndex}; opacity: ${fade.toFixed(3)}; --shade: ${shade.toFixed(3)}; --peek: ${peek.toFixed(3)}; --lit: ${lit.toFixed(3)}`;
   }
 
+  function stopPointer(event: PointerEvent) {
+    event.stopPropagation();
+  }
+
+  function handlePaletteEnter(event: PointerEvent) {
+    if (event.pointerType === 'mouse') paletteHovered = true;
+  }
+
+  function handlePaletteLeave(event: PointerEvent) {
+    if (event.pointerType === 'mouse') {
+      paletteHovered = false;
+      palettePinned = false;
+    }
+  }
+
+  function handlePaletteFocusOut(event: FocusEvent) {
+    if (!paletteEl?.contains(event.relatedTarget as Node | null)) {
+      palettePinned = false;
+      paletteHovered = false;
+    }
+  }
+
+  function handlePaletteKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && paletteExpanded) {
+      event.preventDefault();
+      event.stopPropagation();
+      palettePinned = false;
+      paletteHovered = false;
+    }
+  }
+
+  function openPalette(event: MouseEvent) {
+    event.stopPropagation();
+    palettePinned = true;
+    if (event.detail === 0) {
+      queueMicrotask(() => {
+        paletteEl?.querySelector<HTMLButtonElement>('.swatch-dot')?.focus();
+      });
+    }
+  }
+
+  function handleSwatchClick(event: MouseEvent, swatch: PaletteSwatch) {
+    event.stopPropagation();
+    if (!paletteExpanded) {
+      palettePinned = true;
+      return;
+    }
+    browse(swatch.index);
+    palettePinned = false;
+  }
+
+  function toggleActivePreview() {
+    if (!active || !canPreview) return;
+    void player?.toggle(active.song);
+  }
+
   const pad = (rank: number) => String(rank).padStart(2, '0');
 </script>
 
 <article class="slide" data-locale={i18n.locale}>
   <header class="copy">
-    <h1 class="mood" aria-label={`${words[0]} ${words[1]}, ${subtitle}`}>
-      <span class="mood-word">{words[0]}</span>
-      <span class="mood-word is-second">{words[1]}</span>
-    </h1>
-    <div class="mood-meta">
-      <p class="sub">{subtitle}</p>
-      <div class="mood-chips">
-        <span class="chip tabular">{i18n.t('slide01.tracksCount', { count: stripes.length })}</span>
-        <span class="swatch-strip" aria-hidden="true">
-          {#each paletteSwatches as hex, index (index)}
-            <span class="swatch-dot" style={`background: ${hex}`}></span>
+    <div class="copy-row">
+      <h1 class="mood" aria-label={`${words[0]} ${words[1]}`}>
+        <span class="mood-word">{words[0]}</span>
+        <span class="mood-word is-second">{words[1]}</span>
+      </h1>
+      {#if paletteSwatches.length}
+        <div
+          bind:this={paletteEl}
+          class="swatch-strip"
+          class:is-expanded={paletteExpanded}
+          role="toolbar"
+          tabindex="-1"
+          aria-label={i18n.t('slide01.paletteAria')}
+          data-interactive
+          onpointerenter={handlePaletteEnter}
+          onpointerleave={handlePaletteLeave}
+          onfocusout={handlePaletteFocusOut}
+          onkeydown={handlePaletteKeydown}
+        >
+          {#if !paletteExpanded}
+            <button
+              type="button"
+              class="swatch-trigger"
+              aria-label={i18n.t('slide01.paletteAria')}
+              aria-expanded="false"
+              data-interactive
+              onpointerdown={stopPointer}
+              onclick={openPalette}
+            ></button>
+          {/if}
+          {#each paletteSwatches as swatch (swatch.song.id)}
+            <button
+              type="button"
+              class="swatch-dot"
+              class:is-current={swatch.index === center}
+              style={`background: ${swatch.hex}`}
+              tabindex={paletteExpanded ? 0 : -1}
+              aria-label={`#${swatch.song.rank} ${swatch.song.name}, ${swatch.song.artistName}`}
+              aria-current={swatch.index === center ? 'true' : undefined}
+              data-interactive
+              onpointerdown={stopPointer}
+              onclick={(event) => handleSwatchClick(event, swatch)}
+            >
+              <img
+                class="swatch-cover"
+                src={swatch.song.artwork.url}
+                alt=""
+                width="34"
+                height="34"
+                decoding="async"
+                draggable="false"
+              />
+            </button>
           {/each}
-        </span>
-      </div>
+        </div>
+      {/if}
     </div>
   </header>
 
@@ -529,23 +677,84 @@
   </div>
 
   {#if active}
-    <div class="readout" use:liquidGlass={{ variant: 'card', radius: 18 }}>
-      <div class="readout-head">
-        <span class="readout-dot" style={`background: ${active.hex}`} aria-hidden="true"></span>
-        <span class="readout-rank tabular">#{pad(active.song.rank)}</span>
-        <span class="readout-title">{active.song.name}</span>
+    <div class="readout" class:is-playing={isPlaying} use:liquidGlass={{ variant: 'card', radius: 18 }}>
+      <div class="readout-info">
+        <div class="readout-head">
+          <span class="readout-rank tabular">#{pad(active.song.rank)}</span>
+          <span class="readout-title">{active.song.name}</span>
+        </div>
+        <p class="readout-sub">
+          <span>{active.song.artistName}</span>
+          {#if active.song.albumName && active.song.albumName !== active.song.name}
+            <span class="sep" aria-hidden="true">·</span>
+            <span class="readout-album">{active.song.albumName}</span>
+          {/if}
+          {#if active.song.releaseYear > 1900}
+            <span class="sep" aria-hidden="true">·</span>
+            <span class="tabular">{active.song.releaseYear}</span>
+          {/if}
+        </p>
       </div>
-      <p class="readout-sub">
-        <span>{active.song.artistName}</span>
-        {#if active.song.albumName && active.song.albumName !== active.song.name}
-          <span class="sep" aria-hidden="true">·</span>
-          <span class="readout-album">{active.song.albumName}</span>
-        {/if}
-        {#if active.song.releaseYear > 1900}
-          <span class="sep" aria-hidden="true">·</span>
-          <span class="tabular">{active.song.releaseYear}</span>
-        {/if}
-      </p>
+      <div class="readout-controls" data-interactive>
+        <button
+          type="button"
+          class="ctrl-btn"
+          aria-label={i18n.t('slide01.prev')}
+          disabled={center <= 0}
+          data-interactive
+          onpointerdown={stopPointer}
+          onclick={() => browse(center - 1)}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <rect x="2.75" y="3.5" width="1.6" height="9" rx="0.8" fill="currentColor" />
+            <path d="M5.4 8.43a.5.5 0 0 1 0-.86l6.58-3.88a.5.5 0 0 1 .75.43v7.76a.5.5 0 0 1-.75.43L5.4 8.43Z" fill="currentColor" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="ctrl-btn is-play"
+          class:is-active={isPlaying}
+          aria-label={i18n.t(isPlaying ? 'slide02.pause' : 'slide02.play')}
+          aria-pressed={isPlaying}
+          disabled={!canPreview}
+          data-interactive
+          onpointerdown={stopPointer}
+          onclick={toggleActivePreview}
+        >
+          {#if isPlaying}
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <rect x="4" y="3.2" width="2.8" height="9.6" rx="0.95" fill="currentColor" />
+              <rect x="9.2" y="3.2" width="2.8" height="9.6" rx="0.95" fill="currentColor" />
+            </svg>
+          {:else}
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <path d="M4.6 3.55a.65.65 0 0 1 .98-.56l7.52 4.45a.65.65 0 0 1 0 1.12l-7.52 4.45a.65.65 0 0 1-.98-.56V3.55Z" fill="currentColor" />
+            </svg>
+          {/if}
+        </button>
+        <button
+          type="button"
+          class="ctrl-btn"
+          aria-label={i18n.t('slide01.next')}
+          disabled={center >= last}
+          data-interactive
+          onpointerdown={stopPointer}
+          onclick={() => browse(center + 1)}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path d="M10.6 7.57a.5.5 0 0 1 0 .86l-6.58 3.88a.5.5 0 0 1-.75-.43V4.12a.5.5 0 0 1 .75-.43l6.58 3.88Z" fill="currentColor" />
+            <rect x="11.65" y="3.5" width="1.6" height="9" rx="0.8" fill="currentColor" />
+          </svg>
+        </button>
+      </div>
+      {#if isTrackActive}
+        <span
+          class="readout-progress"
+          class:is-playing={isPlaying}
+          style={`transform: scaleX(${playbackProgress.toFixed(4)})`}
+          aria-hidden="true"
+        ></span>
+      {/if}
     </div>
   {/if}
 
@@ -596,8 +805,15 @@
   .copy {
     display: flex;
     flex-direction: column;
-    gap: clamp(6px, 1.2svh, 10px);
     container-type: inline-size;
+  }
+
+  .copy-row {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
   }
 
   .mood {
@@ -632,55 +848,135 @@
     word-spacing: normal;
   }
 
-  .mood-meta {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-
-  .sub {
-    margin: 0;
-    font-family: var(--font-ui);
-    font-size: 12px;
-    letter-spacing: 0.08em;
-    color: var(--text-muted);
-  }
-
-  .mood-chips {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .chip {
-    padding: 3px 9px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
-    font-family: var(--font-ui);
-    font-size: 11px;
-    color: var(--text-secondary);
-  }
-
   .swatch-strip {
+    position: absolute;
+    right: 0;
+    bottom: 4px;
+    z-index: 12;
     display: inline-flex;
     align-items: center;
-    padding: 3px 5px;
+    padding: 6px 8px;
     border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+    background: color-mix(in srgb, var(--text-primary) 9%, transparent);
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 10%, transparent),
+      0 2px 10px -4px rgba(0, 0, 0, 0.24);
+    backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      padding 420ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-radius 420ms cubic-bezier(0.22, 1, 0.36, 1),
+      background 300ms ease,
+      box-shadow 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .swatch-trigger {
+    position: absolute;
+    inset: -8px;
+    z-index: 4;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .swatch-trigger:focus-visible {
+    outline: 1.5px solid var(--accent);
+    outline-offset: -4px;
+  }
+
+  .swatch-strip.is-expanded {
+    padding: 6px;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--bg) 68%, color-mix(in srgb, var(--text-primary) 14%, transparent));
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.22),
+      inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 16%, transparent),
+      0 14px 32px -10px rgba(0, 0, 0, 0.48);
   }
 
   .swatch-dot {
-    width: 9px;
-    height: 9px;
+    position: relative;
+    z-index: 1;
+    flex: none;
+    width: 11px;
+    height: 11px;
+    padding: 0;
+    border: 0;
     border-radius: 50%;
-    margin-left: -2px;
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--bg) 70%, transparent);
+    margin-left: -3px;
+    overflow: hidden;
+    cursor: pointer;
+    box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--bg) 78%, transparent);
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      width 420ms cubic-bezier(0.22, 1, 0.36, 1),
+      height 420ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-radius 420ms cubic-bezier(0.22, 1, 0.36, 1),
+      margin-left 420ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 320ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .swatch-dot:first-child {
     margin-left: 0;
+  }
+
+  .swatch-dot:focus-visible {
+    outline: 1.5px solid var(--accent);
+    outline-offset: 2px;
+    z-index: 3;
+  }
+
+  .swatch-strip.is-expanded .swatch-dot {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    margin-left: 6px;
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.2),
+      0 4px 12px -3px rgba(0, 0, 0, 0.42);
+  }
+
+  .swatch-strip.is-expanded .swatch-dot:first-child {
+    margin-left: 0;
+  }
+
+  .swatch-strip.is-expanded .swatch-dot.is-current {
+    box-shadow:
+      0 0 0 2px var(--accent),
+      0 4px 12px -3px rgba(0, 0, 0, 0.42);
+  }
+
+  .swatch-strip.is-expanded .swatch-dot:hover {
+    transform: translateY(-2px) scale(1.08);
+    z-index: 2;
+  }
+
+  .swatch-strip.is-expanded .swatch-dot:active {
+    transform: scale(0.94);
+  }
+
+  .swatch-cover {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0;
+    transform: scale(0.72);
+    pointer-events: none;
+    transition:
+      opacity 260ms ease,
+      transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .swatch-strip.is-expanded .swatch-cover {
+    opacity: 1;
+    transform: scale(1);
   }
 
   .crate {
@@ -824,30 +1120,32 @@
   }
 
   .readout {
+    position: relative;
+    overflow: hidden;
     display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 11px 14px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 11px 12px 11px 14px;
     border-radius: 18px;
     min-width: 0;
     --glass-fill: color-mix(in srgb, var(--text-primary) 7%, transparent);
     --glass-filter: blur(22px) saturate(160%);
   }
 
+  .readout-info {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    flex: 1;
+  }
+
   .readout-head {
     display: flex;
     align-items: baseline;
-    gap: 8px;
+    gap: 7px;
     min-width: 0;
-  }
-
-  .readout-dot {
-    align-self: center;
-    flex: none;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
   }
 
   .readout-rank {
@@ -874,7 +1172,6 @@
     align-items: center;
     gap: 6px;
     margin: 0;
-    padding-left: 16px;
     min-width: 0;
     font-family: var(--font-ui);
     font-size: 12px;
@@ -894,6 +1191,86 @@
   .sep {
     flex: none;
     opacity: 0.45;
+  }
+
+  .readout-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+  }
+
+  .ctrl-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-primary);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+      background 160ms ease,
+      color 160ms ease,
+      opacity 160ms ease;
+  }
+
+  .ctrl-btn:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  }
+
+  .ctrl-btn:active:not(:disabled) {
+    transform: scale(0.9);
+  }
+
+  .ctrl-btn:disabled {
+    opacity: 0.28;
+    cursor: default;
+  }
+
+  .ctrl-btn:focus-visible {
+    outline: 1.5px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  .ctrl-btn.is-play {
+    width: 34px;
+    height: 34px;
+    background: color-mix(in srgb, var(--text-primary) 12%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 12%, transparent);
+  }
+
+  .ctrl-btn.is-play:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--text-primary) 18%, transparent);
+  }
+
+  .ctrl-btn.is-play.is-active {
+    background: var(--text-primary);
+    color: var(--bg);
+    box-shadow: none;
+  }
+
+  .readout-progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+    height: 2px;
+    background: var(--accent);
+    transform-origin: left center;
+    opacity: 0.45;
+    pointer-events: none;
+    transition: opacity 200ms ease;
+  }
+
+  .readout-progress.is-playing {
+    opacity: 0.92;
   }
 
   .rail-block {
@@ -1013,6 +1390,15 @@
   @media (max-height: 700px) {
     .mood {
       font-size: clamp(34px, 10vw, 44px);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .swatch-strip,
+    .swatch-dot,
+    .swatch-cover,
+    .ctrl-btn {
+      transition: none;
     }
   }
 </style>

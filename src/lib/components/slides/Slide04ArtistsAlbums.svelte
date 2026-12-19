@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { PreviewPlayerSnapshot, RankedAlbum, RankedArtist, RankedSong, ReplayReport, SlidePalette } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { heroCover } from '../../motion/ribbon-drop';
-  import { liquidGlass } from '../../ui/liquid-glass';
+  import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { trackAt } from './Slide05ReleaseEra.svelte';
   import { i18n } from '../../i18n/store.svelte';
@@ -14,19 +15,58 @@
     onTintOverride?: (palette: SlidePalette | null) => void;
   }
 
+  interface Pose {
+    x: number;
+    y: number;
+    z: number;
+    rotY: number;
+    rotZ: number;
+    scale: number;
+    opacity: number;
+    shade: number;
+    lit: number;
+  }
+
+  interface DragState {
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startPos: number;
+    claimed: boolean;
+    tappedIndex: number | null;
+    samples: Array<{ t: number; pos: number }>;
+  }
+
   let { report, player, onTintOverride }: Props = $props();
 
-  const PX_PER_RECORD = 44;
+  const PX_PER_RECORD = 42;
   const DRAG_SLOP = 10;
   const VISIBLE_RADIUS = 5;
+  const MAX_STACK_BACK = 14;
+  const PERSPECTIVE = 780;
+  const STACK_FRONT_Z = 24;
+  const VELOCITY_WINDOW_MS = 90;
+  const FRICTION_MS = 190;
+  const MAX_FLING = 6;
+  const EDGE_RESISTANCE = 0.3;
+  const SUBSTEP_MS = 4;
+  const MORPH_OMEGA = 0.0155;
+  const MORPH_DAMPING = 0.86;
+  const HOVER_OMEGA = 0.019;
+  const HOVER_DAMPING = 0.92;
+  const POS_OMEGA = 0.02;
+  const POS_DAMPING = 0.84;
 
   let expanded = $state<'artists' | 'albums' | null>(null);
   let selection = $state<{ kind: 'album'; id: string } | { kind: 'artist'; id: string } | null>(null);
   let fanHover = $state(false);
   let crateMode = $state(false);
-  let cratePos = $state(0);
   let crateDragging = $state(false);
   let stageWidth = $state(360);
+  let reducedMotion = $state(prefersReducedMotion());
+  let morph = $state(0);
+  let hoverMorph = $state(0);
+  let displayPos = $state(0);
   let snapshot = $state<PreviewPlayerSnapshot>({
     activeSongId: null,
     isPlaying: false,
@@ -36,12 +76,24 @@
     amplitude: 0,
   });
 
-  let drag: { pointerId: number; startX: number; startY: number; startPos: number; claimed: boolean } | null = null;
-  let shelfNode = $state<HTMLElement>();
+  let stageViewportNode = $state<HTMLElement>();
+  let readoutNode = $state<HTMLElement>();
+  let drag: DragState | null = null;
+  let morphTarget = 0;
+  let morphVel = 0;
+  let hoverTarget = 0;
+  let hoverVel = 0;
+  let posTarget = 0;
+  let posVel = 0;
+  let rafId = 0;
+  let lastFrameTime = 0;
 
   $effect(() => player?.subscribe((next) => (snapshot = next)));
+  $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
 
   const canonical = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+  const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+  const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
   const albums = $derived(report.artistsAndAlbums.albums);
   const artists = $derived(report.artistsAndAlbums.artists);
   const tracks = $derived(report.portrait.tracks.length ? report.portrait.tracks : report.topSongs);
@@ -108,8 +160,9 @@
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
 
   const crateLast = $derived(Math.max(0, spines.length - 1));
-  const crateCenter = $derived(Math.min(crateLast, Math.max(0, Math.round(cratePos))));
-  const focusedTrack = $derived<RankedSong | undefined>(spines[crateCenter] ?? spines[0]);
+  const crateCenter = $derived(Math.min(crateLast, Math.max(0, Math.round(displayPos))));
+  const activeIndex = $derived(crateMode ? crateCenter : 0);
+  const focusedTrack = $derived<RankedSong | undefined>(spines[activeIndex] ?? spines[0]);
 
   const heroArtwork = $derived(
     crateMode && focusedTrack
@@ -143,69 +196,358 @@
       ? Math.min(1, snapshot.currentTime / snapshot.duration)
       : 0;
 
-  const sleeveSize = $derived(Math.min(196, Math.round(stageWidth * 0.54)));
-  const visibleIndices = $derived.by(() => {
-    const indices: number[] = [];
-    for (let i = Math.max(0, crateCenter - VISIBLE_RADIUS); i <= Math.min(crateLast, crateCenter + VISIBLE_RADIUS); i += 1) {
-      indices.push(i);
+  const sleeveSize = $derived(Math.min(204, Math.round(stageWidth * 0.55)));
+  const fanCount = $derived(Math.min(Math.max(0, spines.length - 1), MAX_STACK_BACK));
+  const stackPeek = $derived.by(() => {
+    if (fanCount === 0) return 0;
+    const rest = Math.min(58, Math.round(stageWidth * 0.145), 14 + fanCount * 7);
+    const hovered = Math.min(92, Math.round(stageWidth * 0.23), 24 + fanCount * 11);
+    return lerp(rest, hovered, hoverMorph);
+  });
+  const stackShift = $derived(fanCount > 0 ? -stackPeek * 0.5 : 0);
+  const stackFrontScale = PERSPECTIVE / (PERSPECTIVE - STACK_FRONT_Z);
+  const stackFrontRightEdge = $derived((stackShift + sleeveSize * 0.5) * stackFrontScale);
+  const stackRightEdge = $derived(stackFrontRightEdge + stackPeek);
+  const stackOverlayOpacity = $derived(clamp01(1 - morph * 2.2));
+  const captionStackOpacity = $derived(clamp01(1 - morph * 1.8));
+  const captionReadoutOpacity = $derived(clamp01((morph - 0.18) * 1.5));
+
+  const renderedIndices = $derived.by(() => {
+    if (spines.length === 0) return [] as number[];
+    const indices = new Set<number>();
+    if (morph < 0.995) {
+      const stackEnd = Math.min(crateLast, MAX_STACK_BACK);
+      for (let i = 0; i <= stackEnd; i += 1) {
+        indices.add(i);
+      }
     }
-    return indices;
+    if (morph > 0.005) {
+      const start = Math.max(0, crateCenter - VISIBLE_RADIUS);
+      const end = Math.min(crateLast, crateCenter + VISIBLE_RADIUS);
+      for (let i = start; i <= end; i += 1) {
+        indices.add(i);
+      }
+    }
+    return Array.from(indices).sort((a, b) => a - b);
   });
 
   $effect(() => {
     if (heroArtwork) onTintOverride?.(buildSlidePalette(heroArtwork));
   });
 
-  $effect(() => () => onTintOverride?.(null));
+  $effect(() => {
+    const nextMorphTarget = crateMode && spines.length > 1 ? 1 : 0;
+    const nextHoverTarget = !crateMode && fanHover && spines.length > 1 ? 1 : 0;
+    const reduced = reducedMotion;
+    untrack(() => {
+      morphTarget = nextMorphTarget;
+      hoverTarget = nextHoverTarget;
+      if (reduced || prefersReducedMotion()) snapSprings();
+      else scheduleSpring();
+    });
+  });
+
+  $effect(() => {
+    if (!crateMode) return;
+    const handleOutside = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && (stageViewportNode?.contains(target) || readoutNode?.contains(target))) {
+        return;
+      }
+      collapseCrate();
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        collapseCrate();
+        return;
+      }
+      const nextIndex =
+        event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? crateLast
+            : event.key === 'ArrowRight'
+              ? Math.round(posTarget) + 1
+              : event.key === 'ArrowLeft'
+                ? Math.round(posTarget) - 1
+                : null;
+      if (nextIndex === null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      aimCrate(nextIndex);
+    };
+    window.addEventListener('pointerdown', handleOutside, true);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', handleOutside, true);
+      window.removeEventListener('keydown', handleKeyDown, true);
+    };
+  });
+
+  $effect(() => () => {
+    stopSpring();
+    onTintOverride?.(null);
+  });
+
+  function clampCrate(value: number) {
+    return Math.min(crateLast, Math.max(0, value));
+  }
+
+  function resistCrate(value: number) {
+    if (value < 0) return value * EDGE_RESISTANCE;
+    if (value > crateLast) return crateLast + (value - crateLast) * EDGE_RESISTANCE;
+    return value;
+  }
+
+  function stepSpring(
+    value: number,
+    velocity: number,
+    target: number,
+    omega: number,
+    damping: number,
+    elapsed: number,
+  ): [number, number] {
+    let next = value;
+    let vel = velocity;
+    for (let step = 0; step < elapsed; step += SUBSTEP_MS) {
+      const dt = Math.min(SUBSTEP_MS, elapsed - step);
+      const accel = omega * omega * (target - next) - 2 * damping * omega * vel;
+      vel += accel * dt;
+      next += vel * dt;
+    }
+    return [next, vel];
+  }
+
+  function stopSpring() {
+    cancelAnimationFrame(rafId);
+    rafId = 0;
+  }
+
+  function snapSprings() {
+    stopSpring();
+    morph = morphTarget;
+    morphVel = 0;
+    hoverMorph = hoverTarget;
+    hoverVel = 0;
+    if (!crateDragging) {
+      displayPos = posTarget;
+      posVel = 0;
+    }
+    if (!crateMode && morph === 0) {
+      displayPos = 0;
+      posTarget = 0;
+      posVel = 0;
+    }
+  }
+
+  function tick(now: number) {
+    const elapsed = Math.min(48, Math.max(1, now - lastFrameTime));
+    lastFrameTime = now;
+    let active = false;
+
+    const [nextMorph, nextMorphVel] = stepSpring(morph, morphVel, morphTarget, MORPH_OMEGA, MORPH_DAMPING, elapsed);
+    if (Math.abs(nextMorph - morphTarget) < 0.0008 && Math.abs(nextMorphVel) < 0.0001) {
+      morph = morphTarget;
+      morphVel = 0;
+    } else {
+      morph = nextMorph;
+      morphVel = nextMorphVel;
+      active = true;
+    }
+
+    const [nextHover, nextHoverVel] = stepSpring(hoverMorph, hoverVel, hoverTarget, HOVER_OMEGA, HOVER_DAMPING, elapsed);
+    if (Math.abs(nextHover - hoverTarget) < 0.0008 && Math.abs(nextHoverVel) < 0.0001) {
+      hoverMorph = hoverTarget;
+      hoverVel = 0;
+    } else {
+      hoverMorph = nextHover;
+      hoverVel = nextHoverVel;
+      active = true;
+    }
+
+    if (!crateDragging) {
+      const [nextPos, nextPosVel] = stepSpring(displayPos, posVel, posTarget, POS_OMEGA, POS_DAMPING, elapsed);
+      if (Math.abs(nextPos - posTarget) < 0.001 && Math.abs(nextPosVel) < 0.00015) {
+        displayPos = posTarget;
+        posVel = 0;
+      } else {
+        displayPos = nextPos;
+        posVel = nextPosVel;
+        active = true;
+      }
+    }
+
+    if (!crateMode && morph === 0 && displayPos !== 0 && !crateDragging) {
+      displayPos = 0;
+      posTarget = 0;
+      posVel = 0;
+    }
+
+    if (active) {
+      rafId = requestAnimationFrame(tick);
+    } else {
+      rafId = 0;
+    }
+  }
+
+  function scheduleSpring() {
+    if (reducedMotion || prefersReducedMotion()) {
+      snapSprings();
+      return;
+    }
+    if (rafId) return;
+    lastFrameTime = performance.now();
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function jumpCrate(index: number) {
+    const clamped = clampCrate(index);
+    posTarget = clamped;
+    displayPos = clamped;
+    posVel = 0;
+  }
+
+  function aimCrate(index: number) {
+    posTarget = clampCrate(index);
+    scheduleSpring();
+  }
+
+  function openCrate(index: number) {
+    if (spines.length <= 1) return;
+    fanHover = false;
+    jumpCrate(index);
+    crateMode = true;
+  }
+
+  function collapseCrate() {
+    crateMode = false;
+    fanHover = false;
+  }
 
   function selectAlbum(album: RankedAlbum) {
     selection = { kind: 'album', id: album.id };
-    cratePos = 0;
+    crateMode = false;
     fanHover = false;
+    jumpCrate(0);
   }
 
   function selectArtist(artist: RankedArtist) {
     selection = { kind: 'artist', id: artist.id };
-    cratePos = 0;
+    crateMode = false;
     fanHover = false;
+    jumpCrate(0);
   }
 
   function toggle(panel: 'artists' | 'albums') {
     expanded = expanded === panel ? null : panel;
   }
 
-  function clampCrate(value: number) {
-    return Math.min(crateLast, Math.max(0, value));
+  function stackPose(index: number): Pose {
+    if (index === 0 || fanCount === 0) {
+      return {
+        x: stackShift,
+        y: 0,
+        z: STACK_FRONT_Z,
+        rotY: 0,
+        rotZ: 0,
+        scale: 1,
+        opacity: 1,
+        shade: 0,
+        lit: 1,
+      };
+    }
+    const clampedIndex = Math.min(index, fanCount);
+    const t = clampedIndex / fanCount;
+    const minPeek = Math.min(12, stackPeek * 0.36);
+    const desiredPeek = fanCount > 1 ? lerp(minPeek, stackPeek, (clampedIndex - 1) / (fanCount - 1)) : stackPeek;
+    const z = -10 - clampedIndex * 4.5;
+    const scale = 0.96 - t * 0.06;
+    const rotY = -(4 + t * (8 + hoverMorph * 7));
+    const rotZ = t * (2 + hoverMorph * 3.6);
+    const zScale = PERSPECTIVE / (PERSPECTIVE - z);
+    const projectedHalfWidth = sleeveSize * 0.5 * scale * Math.cos((rotY * Math.PI) / 180);
+    const x = (stackFrontRightEdge + desiredPeek) / zScale - projectedHalfWidth;
+    const y = -t * hoverMorph * 4;
+    const visibleInStack = index <= MAX_STACK_BACK;
+    return {
+      x,
+      y,
+      z: visibleInStack ? z : z - 12,
+      rotY,
+      rotZ,
+      scale,
+      opacity: visibleInStack ? 1 : 0,
+      shade: 0.14 + t * 0.34,
+      lit: 0,
+    };
   }
 
-  function placement(index: number) {
-    const offset = index - cratePos;
+  function cratePose(index: number): Pose {
+    const offset = index - displayPos;
     const abs = Math.abs(offset);
     const side = Math.sign(offset);
     const near = Math.min(1, abs);
     const far = Math.max(0, abs - 1);
-    const translateX = side * (near * 134 + far * 40 + Math.sin(near * Math.PI) * 14);
-    const translateZ = abs < 1 ? (1 - abs) * 28 - abs * 56 : -56 - far * 16;
-    const rotateY = -side * near * 48;
-    const scale = abs < 1 ? 1 - abs * 0.14 : Math.max(0.72, 0.86 - far * 0.04);
-    const zIndex = 100 - Math.round(abs * 12);
-    const shade = Math.min(0.65, near * 0.34 + far * 0.06);
-    const fade = Math.max(0, Math.min(1, VISIBLE_RADIUS + 0.5 - abs));
-    const lit = Math.max(0, 1 - abs * 1.15);
-    return `transform: translate3d(${translateX.toFixed(2)}px, 0, ${translateZ.toFixed(2)}px) rotateY(${rotateY.toFixed(2)}deg) scale(${scale.toFixed(4)}); z-index: ${zIndex}; opacity: ${fade.toFixed(3)}; --shade: ${shade.toFixed(3)}; --lit: ${lit.toFixed(3)}`;
+    return {
+      x: side * (near * 136 + far * 42 + Math.sin(near * Math.PI) * 16),
+      y: 0,
+      z: abs < 1 ? (1 - abs) * 30 - abs * 58 : -58 - far * 16,
+      rotY: -side * near * 50,
+      rotZ: 0,
+      scale: abs < 1 ? 1 - abs * 0.14 : Math.max(0.72, 0.86 - far * 0.04),
+      opacity: clamp01(VISIBLE_RADIUS + 0.5 - abs),
+      shade: Math.min(0.66, near * 0.35 + far * 0.06),
+      lit: Math.max(0, 1 - abs * 1.15),
+    };
+  }
+
+  function recordStyle(index: number) {
+    const stack = stackPose(index);
+    const crate = cratePose(index);
+    const x = lerp(stack.x, crate.x, morph);
+    const y = lerp(stack.y, crate.y, morph);
+    const z = lerp(stack.z, crate.z, morph);
+    const rotY = lerp(stack.rotY, crate.rotY, morph);
+    const rotZ = lerp(stack.rotZ, crate.rotZ, morph);
+    const scale = lerp(stack.scale, crate.scale, morph);
+    const opacity = clamp01(lerp(stack.opacity, crate.opacity, morph));
+    const shade = clamp01(lerp(stack.shade, crate.shade, morph));
+    const lit = clamp01(lerp(stack.lit, crate.lit, morph));
+    const zIndex = Math.round(120 + z);
+    const pointerEvents = opacity > 0.06 ? 'auto' : 'none';
+    return `transform: translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, ${z.toFixed(2)}px) rotateY(${rotY.toFixed(2)}deg) rotateZ(${rotZ.toFixed(2)}deg) scale(${scale.toFixed(4)}); z-index: ${zIndex}; opacity: ${opacity.toFixed(3)}; pointer-events: ${pointerEvents}; --shade: ${shade.toFixed(3)}; --lit: ${lit.toFixed(3)}`;
+  }
+
+  function releaseVelocity(samples: DragState['samples']) {
+    const latest = samples[samples.length - 1];
+    const first = samples.find((sample) => latest.t - sample.t <= VELOCITY_WINDOW_MS) ?? latest;
+    const elapsed = latest.t - first.t;
+    return elapsed > 0 ? (latest.pos - first.pos) / elapsed : 0;
+  }
+
+  function readTappedIndex(target: EventTarget | null) {
+    const recordEl = target instanceof Element ? target.closest<HTMLElement>('[data-record-index]') : null;
+    if (!recordEl) return null;
+    const parsed = Number(recordEl.dataset.recordIndex);
+    return Number.isFinite(parsed) ? parsed : null;
   }
 
   function stageDown(event: PointerEvent) {
     if (spines.length <= 1) return;
-    if ((event.target as Element | null)?.closest('button.play-glyph')) return;
+    if (event.target instanceof Element && event.target.closest('button.play-glyph, button.count-chip')) return;
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const startPos = crateMode ? displayPos : 0;
     drag = {
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
-      startPos: crateMode ? cratePos : 0,
+      startPos,
       claimed: false,
+      tappedIndex: readTappedIndex(event.target),
+      samples: [{ t: event.timeStamp, pos: startPos }],
     };
   }
 
@@ -221,36 +563,56 @@
       }
       drag.claimed = true;
       drag.startX = event.clientX;
+      fanHover = false;
       crateMode = true;
       crateDragging = true;
-      shelfNode?.setPointerCapture(event.pointerId);
+      stageViewportNode?.setPointerCapture(event.pointerId);
     }
     event.preventDefault();
-    cratePos = clampCrate(drag.startPos - (event.clientX - drag.startX) / PX_PER_RECORD);
+    const next = resistCrate(drag.startPos - (event.clientX - drag.startX) / PX_PER_RECORD);
+    drag.samples.push({ t: event.timeStamp, pos: next });
+    if (drag.samples.length > 16) drag.samples.shift();
+    displayPos = next;
+    posTarget = next;
+    posVel = 0;
   }
 
   function stageUp(event: PointerEvent) {
     if (!drag || event.pointerId !== drag.pointerId) return;
-    const claimed = drag.claimed;
+    const finished = drag;
     drag = null;
-    if (shelfNode?.hasPointerCapture(event.pointerId)) shelfNode.releasePointerCapture(event.pointerId);
+    if (stageViewportNode?.hasPointerCapture(event.pointerId)) stageViewportNode.releasePointerCapture(event.pointerId);
     crateDragging = false;
-    if (claimed) {
-      cratePos = clampCrate(Math.round(cratePos));
+    if (finished.claimed) {
+      finished.samples.push({ t: event.timeStamp, pos: displayPos });
+      const fling = Math.max(-MAX_FLING, Math.min(MAX_FLING, releaseVelocity(finished.samples) * FRICTION_MS));
+      aimCrate(Math.round(displayPos + fling));
+      return;
+    }
+    if (!crateMode) {
+      openCrate(finished.tappedIndex ?? 0);
+      return;
+    }
+    if (finished.tappedIndex !== null && finished.tappedIndex !== crateCenter) {
+      aimCrate(finished.tappedIndex);
+      return;
+    }
+    if (finished.tappedIndex === null && stageViewportNode) {
+      const bounds = stageViewportNode.getBoundingClientRect();
+      const offset = event.clientX - (bounds.left + bounds.width / 2);
+      if (Math.abs(offset) > sleeveSize / 2) {
+        aimCrate(crateCenter + Math.sign(offset));
+      }
     }
   }
 
   function stageCancel(event: PointerEvent) {
     if (!drag || event.pointerId !== drag.pointerId) return;
+    const claimed = drag.claimed;
     drag = null;
     crateDragging = false;
-    if (shelfNode?.hasPointerCapture(event.pointerId)) shelfNode.releasePointerCapture(event.pointerId);
-    cratePos = clampCrate(Math.round(cratePos));
-  }
-
-  function handleFanTap(index: number) {
-    cratePos = clampCrate(index);
-    crateMode = true;
+    if (stageViewportNode?.hasPointerCapture(event.pointerId)) stageViewportNode.releasePointerCapture(event.pointerId);
+    if (claimed) aimCrate(Math.round(displayPos));
   }
 
   const pad = (rank: number) => String(rank).padStart(2, '0');
@@ -278,144 +640,126 @@
 
   {#if heroArtwork}
     <figure class="stage" bind:clientWidth={stageWidth}>
-      {#if crateMode && spines.length > 0}
-        <div
-          bind:this={shelfNode}
-          class="crate"
-          class:is-dragging={crateDragging}
-          role="group"
-          aria-label={heroTitle}
-          style={`--sleeve: ${sleeveSize}px`}
-          data-interactive
-          onpointerdown={stageDown}
-          onpointermove={stageMove}
-          onpointerup={stageUp}
-          onpointercancel={stageCancel}
-        >
-          <div class="crate-row">
-            {#each visibleIndices as index (spines[index].id)}
+      <div
+        bind:this={stageViewportNode}
+        class="stage-viewport"
+        class:is-interactive={spines.length > 1}
+        class:is-expanded={crateMode}
+        class:is-dragging={crateDragging}
+        role="group"
+        aria-label={heroTitle}
+        style={`--sleeve: ${sleeveSize}px; --spotlight: ${normalizeHex(heroArtwork.bgColor)}`}
+        data-interactive={spines.length > 1 ? '' : undefined}
+        onpointerenter={(event) => {
+          if (event.pointerType === 'mouse' && !crateMode && spines.length > 1) fanHover = true;
+        }}
+        onpointerleave={() => (fanHover = false)}
+        onpointerdown={stageDown}
+        onpointermove={stageMove}
+        onpointerup={stageUp}
+        onpointercancel={stageCancel}
+      >
+        <div class="spotlight" style={`opacity: ${(0.35 + morph * 0.65).toFixed(3)}`} aria-hidden="true"></div>
+        <div class="bin" aria-hidden="true"></div>
+
+        <div class="crate-row">
+          {#if spines.length > 0}
+            {#each renderedIndices as index (spines[index].id)}
               {@const song = spines[index]}
-              {@const isCenter = index === crateCenter}
-              <div class="crate-record" style={placement(index)}>
+              {@const isFocused = index === activeIndex}
+              <div
+                class="crate-record"
+                class:is-focused={isFocused}
+                data-record-index={index}
+                style={recordStyle(index)}
+              >
                 <span class="crate-shadow" aria-hidden="true"></span>
-                <span class="crate-sleeve" style={`background: ${normalizeHex(song.artwork.bgColor)}`}>
-                  <img src={song.artwork.url} alt="" width={sleeveSize} height={sleeveSize} decoding="async" draggable="false" />
-                  <span class="crate-shade"></span>
-                  {#if isCenter && canPreviewTrack(song)}
-                    <CoverPlayButton
-                      interactive
-                      playing={isTrackPlaying(song)}
-                      ariaLabel={`${i18n.t(isTrackPlaying(song) ? 'slide02.pause' : 'slide02.play')} ${song.name}`}
-                      onToggle={() => player?.toggle(song)}
-                    />
-                    <span class="hairline" style={`transform: scaleX(${trackProgress(song)})`} aria-hidden="true"></span>
-                  {/if}
-                </span>
+                {#if isFocused}
+                  <span
+                    class="crate-sleeve"
+                    style={`background: ${normalizeHex(song.artwork.bgColor)}`}
+                    use:heroCover={{
+                      key: song.artwork.url,
+                      artworkUrl: song.artwork.url,
+                      rank: song.rank,
+                      total: ribbonTotal,
+                      hex: song.artwork.bgColor,
+                    }}
+                  >
+                    <img src={song.artwork.url} alt={index === 0 ? heroTitle : ''} width={sleeveSize} height={sleeveSize} decoding="async" draggable="false" />
+                    <span class="crate-shade" aria-hidden="true"></span>
+                    {#if canPreviewTrack(song)}
+                      <CoverPlayButton
+                        interactive
+                        playing={isTrackPlaying(song)}
+                        ariaLabel={`${i18n.t(isTrackPlaying(song) ? 'slide02.pause' : 'slide02.play')} ${song.name}`}
+                        onToggle={() => player?.toggle(song)}
+                      />
+                      <span class="hairline" style={`transform: scaleX(${trackProgress(song)})`} aria-hidden="true"></span>
+                    {/if}
+                  </span>
+                {:else}
+                  <span class="crate-sleeve" style={`background: ${normalizeHex(song.artwork.bgColor)}`}>
+                    <img src={song.artwork.url} alt="" width={sleeveSize} height={sleeveSize} decoding="async" draggable="false" />
+                    <span class="crate-shade" aria-hidden="true"></span>
+                  </span>
+                {/if}
               </div>
             {/each}
-          </div>
-        </div>
-
-        {#if focusedTrack}
-          <div class="crate-readout">
-            <p class="crate-track">
-              <span class="crate-rank tabular">#{pad(focusedTrack.rank)}</span>
-              <span class="crate-name">{focusedTrack.name}</span>
-            </p>
-            <div class="crate-sub">
-              <span>{focusedTrack.artistName}</span>
-              <button
-                type="button"
-                class="collapse-btn"
-                data-interactive
-                use:liquidGlass={{ variant: 'pill' }}
-                onclick={() => (crateMode = false)}
+          {:else}
+            <div class="crate-record is-focused" style={recordStyle(0)}>
+              <span class="crate-shadow" aria-hidden="true"></span>
+              <span
+                class="crate-sleeve"
+                style={`background: ${normalizeHex(heroArtwork.bgColor)}`}
+                use:heroCover={{
+                  key: heroArtwork.url,
+                  artworkUrl: heroArtwork.url,
+                  rank: 1,
+                  total: ribbonTotal,
+                  hex: heroArtwork.bgColor,
+                }}
               >
-                <span>{i18n.t('slide04.collapseCrate')}</span>
-              </button>
-            </div>
-          </div>
-        {/if}
-      {:else}
-        <div
-          bind:this={shelfNode}
-          class="shelf"
-          class:has-fan={spines.length > 0}
-          class:is-fanned={fanHover}
-          class:has-loose={!!outlier}
-          role="group"
-          aria-label={heroTitle}
-          data-interactive={spines.length > 1 ? '' : undefined}
-          onpointerenter={() => (fanHover = true)}
-          onpointerleave={() => (fanHover = false)}
-          onpointerdown={stageDown}
-          onpointermove={stageMove}
-          onpointerup={stageUp}
-          onpointercancel={stageCancel}
-        >
-          {#if spines.length > 0}
-            <div class="fan" aria-label={heroTitle}>
-              {#each spines.slice(0, 18) as song, index (song.id)}
-                <button
-                  type="button"
-                  class="spine"
-                  aria-label={`#${song.rank} ${song.name}`}
-                  style={`--at: ${(index * (spines.slice(0, 18).length > 1 ? 1 / (spines.slice(0, 18).length - 1) : 0)).toFixed(4)}; --layer: ${spines.length - index}; --tone: ${normalizeHex(song.artwork.bgColor)}`}
-                  onclick={() => handleFanTap(index)}
-                ></button>
-              {/each}
-              <button
-                type="button"
-                class="count-chip tabular"
-                onclick={() => (crateMode = true)}
-              >
-                {spines.length}
-              </button>
+                <img src={heroArtwork.url} alt={heroTitle} width={sleeveSize} height={sleeveSize} decoding="async" draggable="false" />
+                <span class="crate-shade" aria-hidden="true"></span>
+              </span>
             </div>
           {/if}
-          <span class="jacket">
-            <img
-              class="sleeve"
-              src={heroArtwork.url}
-              alt={heroTitle}
-              width="268"
-              height="268"
-              decoding="async"
-              draggable="false"
-              use:heroCover={{
-                key: heroArtwork.url,
-                artworkUrl: heroArtwork.url,
-                rank: spines[0]?.rank ?? 1,
-                total: ribbonTotal,
-                hex: heroArtwork.bgColor,
-              }}
-            />
-            {#if canPreviewTrack(focusedTrack)}
-              <CoverPlayButton
-                interactive
-                playing={isTrackPlaying(focusedTrack)}
-                ariaLabel={`${i18n.t(isTrackPlaying(focusedTrack) ? 'slide02.pause' : 'slide02.play')} ${focusedTrack?.name ?? ''}`}
-                onToggle={() => focusedTrack && player?.toggle(focusedTrack)}
-              />
-              <span class="hairline" style={`transform: scaleX(${trackProgress(focusedTrack)})`} aria-hidden="true"></span>
-            {/if}
+        </div>
+
+        {#if spines.length > 1 && stackOverlayOpacity > 0.01}
+          <button
+            type="button"
+            class="count-chip tabular"
+            style={`transform: translate3d(${(stackRightEdge - 14).toFixed(2)}px, 0, 0) scale(${(0.84 + stackOverlayOpacity * 0.16).toFixed(3)}); opacity: ${stackOverlayOpacity.toFixed(3)}; pointer-events: ${crateMode ? 'none' : 'auto'}`}
+            aria-label={`${spines.length}${countUnit ? ` ${countUnit}` : ''}`}
+            onclick={(event) => {
+              event.stopPropagation();
+              openCrate(0);
+            }}
+          >
+            {spines.length}
+          </button>
+        {/if}
+
+        {#if outlier && stackOverlayOpacity > 0.01}
+          <span
+            class="loose"
+            style={`transform: translate3d(${(stackRightEdge + 12).toFixed(2)}px, 0, 0); opacity: ${stackOverlayOpacity.toFixed(3)}`}
+            aria-hidden="true"
+          >
+            <span class="loose-spine" style={`--tone: ${normalizeHex(outlier.artwork.bgColor)}`}></span>
+            <span class="loose-rank tabular">#{outlier.rank}</span>
           </span>
-          {#if outlier}
-            <span class="loose" aria-hidden="true">
-              <span class="spine is-loose" style={`--tone: ${normalizeHex(outlier.artwork.bgColor)}`}></span>
-              <span class="loose-rank tabular">#{outlier.rank}</span>
-            </span>
-          {/if}
-        </div>
-
-        {#if spines.length > 1 && fanHover && focusedTrack}
-          <div class="fan-preview">
-            <span class="crate-rank tabular">#{pad(focusedTrack.rank)}</span>
-            <span class="fan-preview-name">{focusedTrack.name}</span>
-          </div>
         {/if}
+      </div>
 
-        <figcaption class="caption">
+      <figcaption class="caption-slot">
+        <div
+          class="caption-layer caption"
+          style={`opacity: ${captionStackOpacity.toFixed(3)}; transform: translate3d(0, ${(-morph * 5).toFixed(2)}px, 0); pointer-events: ${crateMode ? 'none' : 'auto'}`}
+          aria-hidden={crateMode}
+        >
           <span class="caption-title">{heroTitle}</span>
           <span class="caption-meta">
             {#if heroMetaArtist}
@@ -425,11 +769,23 @@
               <span class="label-pill">{heroRecordLabel}</span>
             {/if}
           </span>
-          {#if spines.length > 1}
-            <span class="drag-hint">{i18n.t('slide04.dragHint')}</span>
-          {/if}
-        </figcaption>
-      {/if}
+        </div>
+
+        {#if focusedTrack}
+          <div
+            bind:this={readoutNode}
+            class="caption-layer crate-readout"
+            style={`opacity: ${captionReadoutOpacity.toFixed(3)}; transform: translate3d(0, ${((1 - morph) * 5).toFixed(2)}px, 0); pointer-events: ${crateMode ? 'auto' : 'none'}`}
+            aria-hidden={!crateMode}
+          >
+            <p class="crate-track">
+              <span class="crate-rank tabular">#{pad(focusedTrack.rank)}</span>
+              <span class="crate-name">{focusedTrack.name}</span>
+            </p>
+            <p class="crate-sub">{focusedTrack.artistName}</p>
+          </div>
+        {/if}
+      </figcaption>
     </figure>
   {/if}
 
@@ -555,193 +911,12 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
     margin: 0;
     width: 100%;
   }
 
-  .shelf {
-    --peek: 0px;
-    --loose: 0px;
-    --cover: min(264px, 68vw, calc(100vw - 56px - var(--peek) - var(--loose)));
-    position: relative;
-    display: flex;
-    align-items: center;
-    width: calc(var(--cover) + var(--peek) + var(--loose));
-    height: var(--cover);
-    touch-action: pan-y;
-    user-select: none;
-    -webkit-user-select: none;
-    cursor: grab;
-  }
-
-  .shelf.has-fan {
-    --peek: min(56px, 14vw);
-  }
-
-  .shelf.has-fan.is-fanned {
-    --peek: min(92px, 23vw);
-  }
-
-  .shelf.has-loose {
-    --loose: 20px;
-  }
-
-  .jacket {
-    position: relative;
-    z-index: 2;
-    flex: none;
-    width: var(--cover);
-    height: var(--cover);
-    border-radius: 3px;
-    overflow: hidden;
-    box-shadow:
-      0 0 0 1px rgba(0, 0, 0, 0.4),
-      2px 0 0 rgba(255, 255, 255, 0.05),
-      10px 0 18px -8px rgba(0, 0, 0, 0.65),
-      0 32px 54px -24px rgba(0, 0, 0, 0.72),
-      0 14px 22px -12px rgba(0, 0, 0, 0.45);
-  }
-
-  .jacket::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background:
-      linear-gradient(135deg, rgba(255, 255, 255, 0.18), transparent 32%),
-      linear-gradient(90deg, rgba(0, 0, 0, 0.22), transparent 4%, transparent 96%, rgba(0, 0, 0, 0.18));
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.28),
-      inset 1px 0 0 rgba(255, 255, 255, 0.16),
-      inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-    pointer-events: none;
-  }
-
-  .sleeve {
-    display: block;
-    width: 100%;
-    height: 100%;
-    border-radius: inherit;
-    object-fit: cover;
-  }
-
-  .hairline {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 4;
-    height: 2px;
-    background: var(--accent);
-    transform-origin: left center;
-    pointer-events: none;
-  }
-
-  .fan {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: calc(var(--cover) - 14px);
-    width: calc(var(--peek) + 14px);
-    z-index: 1;
-    transition: width 280ms var(--ease-editorial);
-  }
-
-  .spine {
-    position: absolute;
-    top: 3%;
-    bottom: 3%;
-    left: calc(var(--at) * (var(--peek) - 8px));
-    z-index: var(--layer);
-    width: 24px;
-    padding: 0;
-    border: 0;
-    border-radius: 0 2px 2px 0;
-    background:
-      repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 4px),
-      linear-gradient(90deg, rgba(0, 0, 0, 0.35), transparent 30%, rgba(255, 255, 255, 0.22) 78%, rgba(0, 0, 0, 0.3)),
-      var(--tone);
-    box-shadow:
-      1px 0 0 rgba(0, 0, 0, 0.45),
-      inset -1px 0 0 rgba(255, 255, 255, 0.28),
-      3px 0 6px -2px rgba(0, 0, 0, 0.4);
-    transform: rotate(calc(var(--at) * 2.5deg));
-    transform-origin: 0 100%;
-    cursor: pointer;
-    transition: left 280ms var(--ease-editorial), transform 280ms var(--ease-editorial);
-  }
-
-  .shelf.is-fanned .spine {
-    transform: rotate(calc(var(--at) * 6.5deg)) translateY(calc(var(--at) * -4px));
-  }
-
-  .count-chip {
-    position: absolute;
-    top: 10px;
-    right: -6px;
-    z-index: 200;
-    min-width: 28px;
-    padding: 3px 8px;
-    border: 0;
-    border-radius: 999px;
-    background: var(--text-primary);
-    box-shadow: 0 4px 10px -4px rgba(0, 0, 0, 0.6);
-    font-family: var(--font-ui);
-    font-size: 11px;
-    font-weight: 600;
-    line-height: 16px;
-    text-align: center;
-    color: var(--bg);
-    cursor: pointer;
-  }
-
-  .loose {
-    position: absolute;
-    top: 3%;
-    bottom: 3%;
-    right: 0;
-    width: 8px;
-  }
-
-  .spine.is-loose {
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: 8px;
-    transform: rotate(-3deg);
-    cursor: default;
-  }
-
-  .loose-rank {
-    position: absolute;
-    top: calc(100% + 8px);
-    left: 50%;
-    transform: translateX(-50%);
-    font-size: 10px;
-    color: var(--text-muted);
-  }
-
-  .fan-preview {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    max-width: 100%;
-    padding: 4px 10px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
-    font-family: var(--font-ui);
-    font-size: 12px;
-    color: var(--text-primary);
-  }
-
-  .fan-preview-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .crate {
+  .stage-viewport {
     position: relative;
     width: calc(100% + 48px);
     height: calc(var(--sleeve) + 56px);
@@ -750,14 +925,46 @@
     overflow-y: visible;
     perspective: 780px;
     perspective-origin: 50% 42%;
-    cursor: grab;
     touch-action: pan-y;
     user-select: none;
     -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
 
-  .crate.is-dragging {
+  .stage-viewport.is-interactive {
+    cursor: pointer;
+  }
+
+  .stage-viewport.is-expanded {
+    cursor: grab;
+  }
+
+  .stage-viewport.is-dragging {
     cursor: grabbing;
+  }
+
+  .spotlight {
+    position: absolute;
+    left: 50%;
+    top: 46%;
+    width: calc(var(--sleeve) * 1.45);
+    height: calc(var(--sleeve) * 1.1);
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--spotlight) 34%, transparent), transparent 74%);
+    pointer-events: none;
+    transition: background 380ms var(--ease-color);
+  }
+
+  .bin {
+    position: absolute;
+    left: 16%;
+    right: 16%;
+    bottom: 14px;
+    height: 20px;
+    border-radius: 50%;
+    background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.28) 0%, transparent 72%);
+    pointer-events: none;
   }
 
   .crate-row {
@@ -768,12 +975,20 @@
 
   .crate-record {
     position: absolute;
-    top: 14px;
+    top: 16px;
     left: calc(50% - var(--sleeve) / 2);
     width: var(--sleeve);
     height: var(--sleeve);
     transform-style: preserve-3d;
-    will-change: transform;
+    will-change: transform, opacity;
+  }
+
+  .stage-viewport.is-interactive .crate-record {
+    cursor: pointer;
+  }
+
+  .stage-viewport.is-expanded .crate-record.is-focused {
+    cursor: inherit;
   }
 
   .crate-shadow {
@@ -781,7 +996,9 @@
     inset: 2px;
     border-radius: 3px;
     opacity: var(--lit, 0);
-    box-shadow: 0 24px 32px -12px rgba(0, 0, 0, 0.7), 0 8px 14px -6px rgba(0, 0, 0, 0.4);
+    box-shadow:
+      0 26px 36px -14px rgba(0, 0, 0, 0.72),
+      0 10px 18px -6px rgba(0, 0, 0, 0.44);
     pointer-events: none;
   }
 
@@ -790,7 +1007,24 @@
     inset: 0;
     overflow: hidden;
     border-radius: 3px;
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+    box-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.42),
+      2px 0 6px -2px rgba(0, 0, 0, 0.45);
+  }
+
+  .crate-sleeve::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background:
+      linear-gradient(135deg, rgba(255, 255, 255, 0.16), transparent 34%),
+      linear-gradient(90deg, rgba(0, 0, 0, 0.2), transparent 5%, transparent 94%, rgba(255, 255, 255, 0.16) 98%, rgba(0, 0, 0, 0.28));
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.24),
+      inset -1px 0 0 rgba(255, 255, 255, 0.18),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+    pointer-events: none;
   }
 
   .crate-sleeve img {
@@ -805,17 +1039,99 @@
     position: absolute;
     inset: 0;
     background: #000;
-    opacity: var(--shade);
+    opacity: var(--shade, 0);
     pointer-events: none;
   }
 
-  .crate-readout {
+  .hairline {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 4;
+    height: 2px;
+    background: var(--accent);
+    transform-origin: left center;
+    pointer-events: none;
+  }
+
+  .count-chip {
+    position: absolute;
+    top: 24px;
+    left: 50%;
+    z-index: 220;
+    min-width: 28px;
+    padding: 3px 8px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--text-primary);
+    box-shadow: 0 4px 10px -4px rgba(0, 0, 0, 0.6);
+    font-family: var(--font-ui);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 16px;
+    text-align: center;
+    color: var(--bg);
+    cursor: pointer;
+    will-change: transform, opacity;
+  }
+
+  .loose {
+    position: absolute;
+    top: 24px;
+    left: 50%;
+    z-index: 40;
+    width: 8px;
+    height: calc(var(--sleeve) * 0.92);
+    pointer-events: none;
+    will-change: transform, opacity;
+  }
+
+  .loose-spine {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 0 2px 2px 0;
+    background:
+      repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 4px),
+      linear-gradient(90deg, rgba(0, 0, 0, 0.35), transparent 30%, rgba(255, 255, 255, 0.22) 78%, rgba(0, 0, 0, 0.3)),
+      var(--tone);
+    box-shadow:
+      1px 0 0 rgba(0, 0, 0, 0.45),
+      inset -1px 0 0 rgba(255, 255, 255, 0.28),
+      3px 0 6px -2px rgba(0, 0, 0, 0.4);
+    transform: rotate(-3deg);
+    transform-origin: 0 100%;
+  }
+
+  .loose-rank {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 10px;
+    color: var(--text-muted);
+  }
+
+  .caption-slot {
+    display: grid;
+    width: 100%;
+    min-height: 54px;
+    align-items: center;
+    justify-items: center;
+  }
+
+  .caption-layer {
+    grid-area: 1 / 1;
     display: flex;
     flex-direction: column;
     align-items: center;
+    justify-content: center;
     gap: 6px;
     width: 100%;
+    max-width: 100%;
     text-align: center;
+    will-change: opacity, transform;
   }
 
   .crate-track {
@@ -845,33 +1161,10 @@
   }
 
   .crate-sub {
-    display: flex;
-    align-items: center;
-    gap: 10px;
+    margin: 0;
     font-family: var(--font-ui);
     font-size: 12px;
     color: var(--text-secondary);
-  }
-
-  .collapse-btn {
-    min-height: 26px;
-    padding: 0 11px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    font-family: var(--font-ui);
-    font-size: 11px;
-    color: var(--text-primary);
-    cursor: pointer;
-  }
-
-  .caption {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    max-width: 100%;
-    text-align: center;
   }
 
   .caption-title {
@@ -910,12 +1203,6 @@
     letter-spacing: 0.04em;
     line-height: 18px;
     overflow-wrap: anywhere;
-    color: var(--text-muted);
-  }
-
-  .drag-hint {
-    font-family: var(--font-ui);
-    font-size: 11px;
     color: var(--text-muted);
   }
 
@@ -1073,8 +1360,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .chevron,
-    .fan,
-    .spine {
+    .spotlight {
       transition: none;
     }
   }

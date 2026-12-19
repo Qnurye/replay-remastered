@@ -228,9 +228,9 @@ function timeline(tracks: RankedSong[], year: number): Pick<Portrait, 'age' | 's
     }
   }
   const pick = (better: (left: RankedSong, right: RankedSong) => boolean) =>
-    released.reduce<RankedSong | null>((best, song) => !best || better(song, best) ? song : best, null);
-  const newest = pick((left, right) => left.releaseYear > right.releaseYear);
-  const oldest = pick((left, right) => left.releaseYear < right.releaseYear);
+    dated.reduce<RankedSong | null>((best, song) => !best || better(song, best) ? song : best, null);
+  const newest = pick((left, right) => effective(left)! > effective(right)!);
+  const oldest = pick((left, right) => effective(left)! < effective(right)!);
   return {
     age: {
       dated: dated.map(rankOf), meanYear, birthYear, recordingAge, listeningAge, bMinusBirth,
@@ -246,7 +246,7 @@ function timeline(tracks: RankedSong[], year: number): Pick<Portrait, 'age' | 's
       current, earlier, boundary,
       stance: !released.length ? null : ratio <= 0.15 ? 'archival' : ratio >= 0.35 ? 'fresh' : 'balanced',
       newestRank: newest?.rank ?? null, oldestRank: oldest?.rank ?? null,
-      yearSpan: newest && oldest ? newest.releaseYear - oldest.releaseYear : null,
+      yearSpan: newest && oldest ? effective(newest)! - effective(oldest)! : null,
     },
   };
 }

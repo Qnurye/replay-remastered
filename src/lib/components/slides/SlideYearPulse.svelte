@@ -169,8 +169,7 @@
 
 <article class="slide">
   <header class="hero">
-    <h1 class="hero-title">{i18n.t('pulse.kicker', { year: report.year })}</h1>
-    <p class="hero-slogan">{i18n.t('pulse.slogan')}</p>
+    <h1 class="hero-title">{i18n.t('pulse.kicker')}</h1>
   </header>
 
   {#if showMonths}
@@ -526,15 +525,6 @@
     flex-direction: column;
     gap: 8px;
     padding: 2px 4px 6px;
-  }
-
-  .hero-slogan {
-    margin: 0;
-    font-family: var(--font-ui);
-    font-size: 14px;
-    line-height: 1.5;
-    color: var(--text-secondary);
-    text-wrap: balance;
   }
 
   .hero-title {

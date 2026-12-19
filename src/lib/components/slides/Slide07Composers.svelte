@@ -112,6 +112,7 @@
   const slices = $derived(focus ? focus.artists.slice(0, 3).map((artist) => ({ name: artist.name, song: artist.songs[0] })) : []);
 
   const bloom = $derived(normalizeHex(focus?.albums[0]?.bgColor ?? focus?.songs[0]?.artwork.bgColor ?? '#8a7f72'));
+  const useCornerQuotes = $derived(i18n.locale === 'zh' || i18n.locale === 'zh-TW' || i18n.locale === 'ja');
 
   $effect(() => {
     const artwork = focus?.songs[0]?.artwork;
@@ -199,7 +200,15 @@
         {/each}
         <span class="meridian" aria-hidden="true"></span>
         <div class="credit-name">
-          <span class="credit-value">{focus.name}</span>
+          <span class="credit-value" class:has-quotes={useCornerQuotes}>
+            {#if useCornerQuotes}
+              <span class="credit-quote is-open" aria-hidden="true">「</span>
+            {/if}
+            <span class="credit-label">{focus.name}</span>
+            {#if useCornerQuotes}
+              <span class="credit-quote is-close" aria-hidden="true">」</span>
+            {/if}
+          </span>
           <div class="credit-pills">
             <button
               type="button"
@@ -454,13 +463,44 @@
   }
 
   .credit-value {
+    position: relative;
+    display: inline-block;
     max-width: 100%;
+    box-sizing: border-box;
     font-family: var(--font-display);
     font-size: clamp(34px, 10vw, 48px);
     line-height: 1.04;
     letter-spacing: -0.01em;
     overflow-wrap: anywhere;
     text-wrap: balance;
+  }
+
+  .credit-value.has-quotes {
+    padding: 6px 28px;
+  }
+
+  .credit-label {
+    display: inline;
+  }
+
+  .credit-quote {
+    position: absolute;
+    font-family: var(--font-display);
+    font-size: 0.62em;
+    line-height: 1;
+    color: color-mix(in srgb, var(--text-primary) 42%, transparent);
+    pointer-events: none;
+    user-select: none;
+  }
+
+  .credit-quote.is-open {
+    top: -2px;
+    left: 0;
+  }
+
+  .credit-quote.is-close {
+    right: 0;
+    bottom: -4px;
   }
 
   .credit-pills {

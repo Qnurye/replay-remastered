@@ -132,11 +132,16 @@
         type="button"
         class="primary"
         disabled={isLoading}
+        aria-label={isLoading ? i18n.t(appleConnected ? 'landing.loading' : 'landing.connecting') : primaryLabel}
         onpointerenter={() => onWarmReport?.()}
         onfocus={() => onWarmReport?.()}
         onclick={onConnectAppleMusic}
       >
-        {isLoading ? i18n.t(appleConnected ? 'landing.loading' : 'landing.connecting') : primaryLabel}
+        {#if isLoading}
+          <span class="spinner" aria-hidden="true"></span>
+        {:else}
+          {primaryLabel}
+        {/if}
       </button>
       <button
         type="button"
@@ -412,8 +417,26 @@
   }
 
   .primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     background: var(--text-primary);
     color: #11100f;
+  }
+
+  .spinner {
+    width: 20px;
+    height: 20px;
+    border: 2px solid color-mix(in srgb, currentColor 24%, transparent);
+    border-top-color: currentColor;
+    border-radius: 50%;
+    animation: landing-spin 720ms linear infinite;
+  }
+
+  @keyframes landing-spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
 
   .secondary {

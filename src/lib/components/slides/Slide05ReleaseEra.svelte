@@ -168,6 +168,12 @@
   });
   const activeYear = $derived(peekYear ?? homeYear);
   const activeBucket = $derived<ReleaseYearBucket | undefined>(buckets.find((bucket) => bucket.year === activeYear));
+  const activeBucketTracks = $derived.by(() => {
+    if (!activeBucket) return [];
+    const source = report.portrait.tracks.length ? report.portrait.tracks : report.topSongs;
+    const matched = source.filter((song) => song.releaseYear === activeBucket.year);
+    return matched.length ? matched : [activeBucket.topSong];
+  });
   const railTotal = $derived(buckets.reduce((sum, bucket) => sum + bucket.count, 0) || 1);
   const pageBg = $derived(normalizeHex(front.artwork.bgColor || report.releaseEra.palette.bg));
   const pageIsDark = $derived(relativeLuminance(pageBg) < 0.18);
@@ -290,17 +296,6 @@
     void player.toggle(song);
   }
 
-  function activateFront() {
-    if (canPreview(front)) listen(front);
-    else shuffle(-1);
-  }
-
-  function faceKey(face: Face, event: MouseEvent) {
-    if (event.detail !== 0) return;
-    if (face === activeFace) activateFront();
-    else show(face);
-  }
-
   function peekDown(event: PointerEvent) {
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
@@ -314,6 +309,7 @@
   function stageDown(event: PointerEvent) {
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if ((event.target as Element | null)?.closest('button.play-glyph')) return;
     if (!stage || swapping) return;
     const hit = (event.target as Element | null)?.closest<HTMLElement>('[data-face]');
     const face = hit?.dataset.face === 'b' ? 'b' : hit?.dataset.face === 'a' ? 'a' : null;
@@ -322,6 +318,7 @@
       shuffle(-1);
       return;
     }
+    if (!sideB) return;
     stage.setPointerCapture(event.pointerId);
     press = {
       pointerId: event.pointerId,
@@ -358,7 +355,8 @@
     const dx = event.clientX - finished.startX;
     const dy = event.clientY - finished.startY;
     if (!dragging && Math.hypot(dx, dy) < DRAG_SLOP) {
-      activateFront();
+      dragging = false;
+      dragX = 0;
       return;
     }
     finished.samples.push({ t: event.timeStamp, x: event.clientX });
@@ -510,61 +508,67 @@
         hex: front.artwork.bgColor,
       }}
     >
-      <button
-        type="button"
+      <div
+        role="group"
         class="face"
         class:is-front={activeFace === 'a'}
+        class:is-draggable={Boolean(sideB)}
         class:is-back={activeFace !== 'a'}
         class:is-playing={activePreview?.id === sideA.id && snapshot.isPlaying}
         data-face="a"
-        aria-label={activeFace === 'a' && canPreview(sideA)
-          ? `${i18n.t(activePreview?.id === sideA.id && snapshot.isPlaying ? 'slide05.pause' : 'slide05.listen')} ${tagA} ${quote(sideA)}, ${sideA.artistName}`
-          : `${tagA} ${quote(sideA)}, ${sideA.artistName}`}
+        aria-label={`${tagA} ${quote(sideA)}, ${sideA.artistName}`}
         aria-current={activeFace === 'a'}
         style={`transform: ${faceTransform('a')}`}
-        onclick={(event) => faceKey('a', event)}
       >
         <span class="body">
           <img src={sideA.artwork.url} alt="" width="248" height="248" decoding="async" draggable="false" />
           <span class="gloss" aria-hidden="true"></span>
           <span class="badge">{tagA}</span>
           {#if activeFace === 'a' && canPreview(sideA)}
-            <CoverPlayButton playing={activePreview?.id === sideA.id && snapshot.isPlaying} />
+            <CoverPlayButton
+              playing={activePreview?.id === sideA.id && snapshot.isPlaying}
+              interactive={true}
+              ariaLabel={`${i18n.t(activePreview?.id === sideA.id && snapshot.isPlaying ? 'slide05.pause' : 'slide05.listen')} ${tagA} ${quote(sideA)}, ${sideA.artistName}`}
+              onToggle={() => listen(sideA)}
+            />
           {/if}
           {#if activePreview?.id === sideA.id}
             <span class="hairline" style={`transform: scaleX(${previewProgress})`} aria-hidden="true"></span>
           {/if}
           <span class="dim" aria-hidden="true"></span>
         </span>
-      </button>
+      </div>
       {#if sideB}
-        <button
-          type="button"
+        <div
+          role="group"
           class="face"
           class:is-front={activeFace === 'b'}
+          class:is-draggable={true}
           class:is-back={activeFace !== 'b'}
           class:is-playing={activePreview?.id === sideB.id && snapshot.isPlaying}
           data-face="b"
-          aria-label={activeFace === 'b' && canPreview(sideB)
-            ? `${i18n.t(activePreview?.id === sideB.id && snapshot.isPlaying ? 'slide05.pause' : 'slide05.listen')} ${tagB} ${quote(sideB)}, ${sideB.artistName}`
-            : `${tagB} ${quote(sideB)}, ${sideB.artistName}`}
+          aria-label={`${tagB} ${quote(sideB)}, ${sideB.artistName}`}
           aria-current={activeFace === 'b'}
           style={`transform: ${faceTransform('b')}`}
-          onclick={(event) => faceKey('b', event)}
         >
           <span class="body">
             <img src={sideB.artwork.url} alt="" width="248" height="248" decoding="async" draggable="false" />
             <span class="gloss" aria-hidden="true"></span>
             <span class="badge">{tagB}</span>
             {#if activeFace === 'b' && canPreview(sideB)}
-              <CoverPlayButton playing={activePreview?.id === sideB.id && snapshot.isPlaying} />
+              <CoverPlayButton
+                playing={activePreview?.id === sideB.id && snapshot.isPlaying}
+                interactive={true}
+                ariaLabel={`${i18n.t(activePreview?.id === sideB.id && snapshot.isPlaying ? 'slide05.pause' : 'slide05.listen')} ${tagB} ${quote(sideB)}, ${sideB.artistName}`}
+                onToggle={() => listen(sideB)}
+              />
             {/if}
             {#if activePreview?.id === sideB.id}
               <span class="hairline" style={`transform: scaleX(${previewProgress})`} aria-hidden="true"></span>
             {/if}
             <span class="dim" aria-hidden="true"></span>
           </span>
-        </button>
+        </div>
         {#if !swapping}
           <button
             type="button"
@@ -652,10 +656,17 @@
         <div class="year-readout" use:liquidGlass={{ variant: 'card', radius: 16 }}>
           <div class="year-top">
             <span class="year-number tabular">{i18n.t('slide05.yearLabel', { year: activeBucket.year })}</span>
-            <span class="year-count tabular">{i18n.t('slide05.songsCount', { count: activeBucket.count })}</span>
             <span class="year-artist">{activeBucket.topSong.artistName}</span>
           </div>
-          <p class="year-song">{activeBucket.topSong.name}</p>
+          <p class="year-album">{activeBucket.topSong.albumName || activeBucket.topSong.name}</p>
+          <ul class="year-tracks" data-interactive onpointerdown={stop} onwheel={stop}>
+            {#each activeBucketTracks as song (song.id)}
+              <li class="year-track">
+                <span class="year-track-rank tabular">#{String(song.rank).padStart(2, '0')}</span>
+                <span class="year-track-title">{song.name}</span>
+              </li>
+            {/each}
+          </ul>
         </div>
       {/if}
     </section>
@@ -775,11 +786,9 @@
   .face {
     position: absolute;
     inset: 0;
-    padding: 0;
-    border: 0;
     border-radius: 4px;
     background: var(--bg-elevated);
-    cursor: pointer;
+    cursor: default;
     transform-origin: 50% 60%;
     will-change: transform;
     backface-visibility: hidden;
@@ -803,19 +812,15 @@
 
   .face.is-front {
     z-index: 3;
+  }
+
+  .face.is-front.is-draggable {
     cursor: grab;
-  }
-
-  .face.is-front:hover :global(.play-glyph) {
-    transform: scale(1.06);
-  }
-
-  .face.is-front:active :global(.play-glyph) {
-    transform: scale(0.94);
   }
 
   .face.is-back {
     z-index: 1;
+    cursor: pointer;
   }
 
   .face.is-back::after {
@@ -1119,8 +1124,8 @@
   .year-readout {
     display: flex;
     flex-direction: column;
-    gap: 5px;
-    padding: 10px 14px;
+    gap: 8px;
+    padding: 14px 16px;
     border-radius: 16px;
     --glass-fill: color-mix(in srgb, var(--text-primary) 7%, transparent);
     --glass-filter: blur(20px) saturate(150%);
@@ -1128,8 +1133,9 @@
 
   .year-top {
     display: flex;
-    align-items: center;
-    gap: 8px;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
     min-width: 0;
     font-family: var(--font-ui);
     font-size: 12px;
@@ -1141,31 +1147,56 @@
     color: var(--text-primary);
   }
 
-  .year-count {
-    flex: none;
-    padding: 1px 8px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
-    font-size: 11px;
-    color: var(--text-secondary);
-  }
-
   .year-artist {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .year-album {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 16px;
+    line-height: 1.38;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+  }
+
+  .year-tracks {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 2px 0 0;
+    padding: 10px 4px 2px 0;
+    border-top: 1px solid color-mix(in srgb, var(--text-primary) 12%, transparent);
+    list-style: none;
+    max-height: 156px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+  }
+
+  .year-track {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    min-width: 0;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
+  .year-track-rank {
+    flex: none;
+    font-family: var(--font-mono);
+    font-size: 11px;
     color: var(--text-muted);
   }
 
-  .year-song {
-    margin: 0;
-    font-size: 14px;
-    line-height: 1.35;
-    color: var(--text-primary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .year-track-title {
+    min-width: 0;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
   }
 
   @media (prefers-reduced-motion: reduce) {
