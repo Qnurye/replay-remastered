@@ -2,6 +2,10 @@ name = "am-rereplayed"
 main = "src/index.ts"
 compatibility_date = "2025-01-01"
 
+routes = [
+  { pattern = "replay.qnury.es", custom_domain = true }
+]
+
 [assets]
 directory = "../dist"
 not_found_handling = "single-page-application"
