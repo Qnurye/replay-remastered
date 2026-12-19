@@ -373,7 +373,7 @@ it('repaints a tainted canvas with exportable solid covers', async () => {
 });
 
 describe('PNG export', () => {
-  const fileName = 'replay-rewritten-2026-a-front.png';
+  const fileName = 'replay-rewritten-2026-rank-01.png';
   const title = 'Replay, Rewritten';
   const canvas = {
     toBlob(callback: BlobCallback, type: string) {

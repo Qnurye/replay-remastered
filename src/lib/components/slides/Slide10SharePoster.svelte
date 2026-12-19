@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import type { ReportAction } from '../../metrics';
   import { calendarReminder } from '../../reminder';
   import type { PosterVariant, ReplayReport, SlidePalette } from '../../types';
@@ -56,9 +56,9 @@
 
   let variant = $state<PosterVariant>('a-front');
   const preview = $derived({ report, variant: sides.canFlip ? variant : 'a-front' } as const);
+  const frontSong = $derived(preview.variant === 'b-front' && sides.b ? sides.b : sides.a);
 
   $effect(() => {
-    const frontSong = preview.variant === 'b-front' && sides.b ? sides.b : sides.a;
     onTintOverride?.(buildSlidePalette(frontSong.artwork));
   });
 
@@ -69,7 +69,10 @@
   let serial = 0;
   const current = $derived(prints.at(-1));
   const drawn = $derived(current !== undefined && (phases[current.id] === 'quick' || phases[current.id] === 'drawn'));
-  let readyCanvas = $state<HTMLCanvasElement>();
+  let readyPrint = $state.raw<{ canvas: HTMLCanvasElement; png: Blob | null }>();
+  let viewer: HTMLDialogElement;
+  let imageUrl = $state<string>();
+  onDestroy(releaseImage);
   let exporting = $state(false);
   let status = $state<'idle' | 'busy' | 'failed'>('idle');
   const statusText = $derived(
@@ -86,7 +89,7 @@
     const print = { id: ++serial, report: source, variant: chosen, locale, ...posterSilhouette(source, chosen, locale) };
     phases[print.id] = 'pending';
     prints = [...prints, print];
-    readyCanvas = undefined;
+    readyPrint = undefined;
     if (!exporting) status = 'idle';
   }
 
@@ -104,12 +107,13 @@
       const reveal = setTimeout(() => {
         if (latest() && phases[print.id] === 'pending') phases[print.id] = 'skeleton';
       }, REVEAL_DELAY);
-      renderSharePoster(canvas, print.report, print.variant, print.locale).then(() => {
+      renderSharePoster(canvas, print.report, print.variant, print.locale).then(async () => {
         if (!latest()) return;
         clearTimeout(reveal);
         phases[print.id] = phases[print.id] === 'skeleton' ? 'drawn' : 'quick';
-        readyCanvas = canvas;
         setTimeout(() => retire(print.id), CROSSFADE);
+        const png = await canvasToPngBlob(canvas).catch(() => null);
+        if (latest()) readyPrint = { canvas, png };
       }).catch(() => {
         if (latest()) status = 'failed';
       });
@@ -125,6 +129,17 @@
     if (next && !exporting) variant = next.value;
   }
 
+  function enlarge() {
+    if (!readyPrint?.png || viewer.open) return;
+    imageUrl = URL.createObjectURL(readyPrint.png);
+    viewer.showModal();
+  }
+
+  function releaseImage() {
+    if (imageUrl) URL.revokeObjectURL(imageUrl);
+    imageUrl = undefined;
+  }
+
   function remind() {
     const file = new Blob([calendarReminder(i18n.locale)], { type: 'text/calendar;charset=utf-8' });
     downloadBlob(file, 'replay-2027.ics');
@@ -132,14 +147,14 @@
   }
 
   async function exportPoster(action: 'download' | 'share') {
-    if (!readyCanvas || exporting) return;
-    const canvas = readyCanvas;
-    const fileName = `replay-rewritten-${report.year}-${preview.variant}.png`;
+    if (!readyPrint || exporting) return;
+    const print = readyPrint;
+    const fileName = `replay-rewritten-${report.year}-rank-${String(frontSong.rank).padStart(2, '0')}.png`;
     exporting = true;
     status = 'idle';
     const slow = setTimeout(() => (status = 'busy'), REVEAL_DELAY);
     try {
-      const blob = await canvasToPngBlob(canvas);
+      const blob = print.png ?? await canvasToPngBlob(print.canvas);
       clearTimeout(slow);
       status = 'idle';
       const result = action === 'share'
@@ -149,7 +164,7 @@
       if (result.method === 'download') onReportAction('poster_save');
     } catch {
       clearTimeout(slow);
-      if (canvas === readyCanvas) status = 'failed';
+      if (print === readyPrint) status = 'failed';
     } finally {
       exporting = false;
     }
@@ -162,8 +177,8 @@
   {/if}
 
   <div class="preview">
-    <div class="print" use:tiltCard={{ maxDeg: 4 }} data-interactive aria-busy={!drawn}>
-      <div class="stack" style:background-color={prints[0]?.palette.bg}>
+    <div class="proof" use:tiltCard={{ maxDeg: 4 }} data-interactive>
+      <div class="print" aria-busy={!drawn} style:background-color={prints[0]?.palette.bg}>
         {#each prints as print (print.id)}
           {@const phase = phases[print.id]}
           <div class="sheet" data-phase={phase} aria-hidden={print !== current} style:background-color={print.palette.bg}>
@@ -174,8 +189,25 @@
           </div>
         {/each}
       </div>
+      <button class="enlarge" type="button" aria-label={i18n.t('slide10.enlarge')} aria-haspopup="dialog" disabled={!readyPrint?.png} onclick={enlarge}>
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
     </div>
   </div>
+
+  <dialog bind:this={viewer} aria-label={i18n.t('slide10.enlarge')} onclose={releaseImage}>
+    <button class="dismiss" type="button" aria-label={i18n.t('common.close')} onclick={() => viewer.close()}>
+      <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+        <circle cx="18" cy="18" r="18" fill="white" fill-opacity=".14" />
+        <path d="M12 12l12 12m0-12L12 24" stroke="white" stroke-width="1.8" stroke-linecap="round" />
+      </svg>
+    </button>
+    {#if imageUrl}
+      <img src={imageUrl} width={POSTER_WIDTH} height={POSTER_HEIGHT} alt={current?.description ?? ''} />
+    {/if}
+  </dialog>
 
   {#if demo}
     <button type="button" class="make-mine" data-interactive onclick={onConnectAppleMusic}>
@@ -184,14 +216,14 @@
   {/if}
 
   <div class="actions" data-interactive>
-    <button type="button" data-interactive disabled={!readyCanvas || exporting} onclick={() => exportPoster('download')}>
+    <button type="button" data-interactive disabled={!readyPrint || exporting} onclick={() => exportPoster('download')}>
       {i18n.t('slide10.save')}
     </button>
     <button
       type="button"
       class="share"
       data-interactive
-      disabled={!readyCanvas || exporting}
+      disabled={!readyPrint || exporting}
       onclick={() => exportPoster('share')}
       use:liquidGlass={{ variant: 'control' }}
     >
@@ -270,7 +302,7 @@
     margin-block: clamp(10px, 2dvh, 22px);
   }
 
-  .print {
+  .proof {
     position: relative;
     width: min(100cqw, 56.25cqh);
     aspect-ratio: 9 / 16;
@@ -280,7 +312,91 @@
     transition: transform var(--dur-micro) var(--ease-tactile);
   }
 
-  .stack {
+  .enlarge {
+    position: absolute;
+    inset: 0;
+    padding: 0;
+    border-radius: inherit;
+    cursor: zoom-in;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .enlarge svg {
+    display: none;
+  }
+
+  @container (min-aspect-ratio: 2/3) {
+    .enlarge:enabled svg {
+      display: block;
+      position: absolute;
+      bottom: 2px;
+      left: calc(100% + 8px);
+    }
+  }
+
+  dialog {
+    box-sizing: border-box;
+    width: 100%;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    padding: calc(48px + env(safe-area-inset-top)) env(safe-area-inset-right) calc(8px + env(safe-area-inset-bottom)) env(safe-area-inset-left);
+    margin: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  dialog[open] {
+    display: grid;
+    place-items: center;
+    container-type: size;
+  }
+
+  dialog::backdrop {
+    background: rgb(0 0 0 / 92%);
+  }
+
+  .dismiss {
+    position: absolute;
+    inset: 0;
+    cursor: zoom-out;
+  }
+
+  .dismiss svg {
+    position: absolute;
+    right: calc(10px + env(safe-area-inset-right));
+    top: calc(6px + env(safe-area-inset-top));
+  }
+
+  .dismiss:focus-visible {
+    outline: none;
+  }
+
+  .dismiss:focus-visible svg {
+    outline: 2px solid white;
+    border-radius: 50%;
+  }
+
+  dialog img {
+    position: relative;
+    display: block;
+    width: min(100cqw, 56.25cqh, 1080px);
+    height: auto;
+    -webkit-touch-callout: default;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    dialog[open] img {
+      animation: enlarge-print 240ms var(--ease-editorial);
+    }
+  }
+
+  @keyframes enlarge-print {
+    from { opacity: 0; transform: scale(.92); }
+    to { opacity: 1; transform: scale(1); }
+  }
+
+  .print {
     position: absolute;
     inset: 0;
     clip-path: inset(0 round 14px);
@@ -321,7 +437,7 @@
   }
 
   @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-    .print::after {
+    .proof::after {
       content: '';
       position: absolute;
       inset: 0;
@@ -334,7 +450,7 @@
       transition: opacity var(--dur-micro);
     }
 
-    .print:hover::after {
+    .proof:hover::after {
       opacity: 1;
     }
   }
@@ -410,5 +526,45 @@
 
   .remind svg {
     flex-shrink: 0;
+  }
+
+  @media (min-width: 425px) and (max-height: 500px) {
+    .poster {
+      height: max(184px, calc(100dvh - 124px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+      display: grid;
+      grid-template-columns: 34% 1fr;
+      grid-template-rows: repeat(5, auto);
+      gap: 6px 14px;
+      align-content: center;
+      justify-items: center;
+    }
+
+    .preview {
+      grid-area: 1 / 1 / -1;
+      height: 100%;
+      margin-block: 0;
+    }
+
+    .enlarge svg, .enlarge:enabled svg, p:empty {
+      display: none;
+    }
+
+    .poster :global(.lens-opt) {
+      padding-inline: 7px;
+    }
+
+    .actions {
+      gap: 6px;
+    }
+
+    .make-mine {
+      margin: 0;
+      font-size: 15px;
+    }
+
+    .navigation button {
+      padding-inline: 5px;
+      font-size: 12px;
+    }
   }
 </style>
