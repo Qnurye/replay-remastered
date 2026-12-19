@@ -5,7 +5,9 @@ import {
   artworkThumb,
   fitsFan,
   layoutReveal,
+  layoutWave,
   locate,
+  mergePoses,
   revealRise,
   smoothstep,
   spansOf,
@@ -44,7 +46,7 @@ export interface CoverRevealOptions {
 
 export interface RevealGhost {
   ratio: number;
-  open: number;
+  strength: number;
 }
 
 type Spring = ReturnType<typeof createSpring>;
@@ -72,12 +74,23 @@ const PRESS_SINK = -0.06;
 const IDLE_MS = 240;
 const HOVER_SLOP = 10;
 const SELECTABLE_WEIGHT = 0.5;
+const EXTENT_WEIGHT = 0.25;
+const EXTENT_PRESENCE = 0.3;
 const ANCHORS = { start: 0, center: 0.5, end: 1 } as const;
 
-const ghosts = new WeakMap<HTMLElement, (ghost: RevealGhost | null) => void>();
+interface GhostControl {
+  haunt: (ghost: RevealGhost | null) => void;
+  extent: () => RevealBox | null;
+}
+
+const ghosts = new WeakMap<HTMLElement, GhostControl>();
 
 export function ghostReveal(node: HTMLElement, ghost: RevealGhost | null) {
-  ghosts.get(node)?.(ghost);
+  ghosts.get(node)?.haunt(ghost);
+}
+
+export function revealExtent(node: HTMLElement): RevealBox | null {
+  return ghosts.get(node)?.extent() ?? null;
 }
 
 const toBox = (rect: DOMRect): RevealBox => ({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom });
@@ -127,6 +140,7 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
   let insideReveal = false;
   let accent = '';
   let engaged = false;
+  let ghost: RevealGhost | null = null;
   let leaveTimer: ReturnType<typeof setTimeout> | null = null;
   const open = createSpring(0);
   const focus = createSpring(0.5);
@@ -207,13 +221,21 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
     }, LEAVE_GRACE_MS);
   }
 
-  function haunt(ghost: RevealGhost | null) {
-    if (engaged || controlled()) return;
-    const shown = ghost && !options.disabled && !reduced ? ghost : null;
-    if (shown) settle(focus, Math.min(1, Math.max(0, shown.ratio)));
-    settle(open, shown ? Math.min(1, Math.max(0, shown.open)) : 0);
-    tracking = false;
+  function haunt(next: RevealGhost | null) {
+    if (controlled()) return;
+    ghost = next && next.strength > 0 && !options.disabled && !reduced ? next : null;
     schedule();
+  }
+
+  function extent(): RevealBox | null {
+    const shown = poses.filter((pose) => pose.weight >= EXTENT_WEIGHT && pose.presence >= EXTENT_PRESENCE);
+    if (!shown.length) return null;
+    return {
+      left: Math.min(...shown.map((pose) => pose.x)),
+      right: Math.max(...shown.map((pose) => pose.x + pose.width)),
+      top: Math.min(...shown.map((pose) => pose.y)),
+      bottom: Math.max(...shown.map((pose) => pose.y + pose.height)),
+    };
   }
 
   function aim(clientX: number) {
@@ -499,16 +521,24 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
     const anchor = ANCHORS[options.anchor ?? 'center'];
     const ratio = mode === 'fan' || controlled() ? anchor : focus.value;
     const width = frame.strip.right - frame.strip.left;
-    poses = layoutReveal(frame, {
+    const shape = { direction: direction(), lift: options.lift ?? 10, cellRadius: options.cellRadius ?? 3 };
+    const dock = layoutReveal(frame, {
       ...settings,
+      ...shape,
       open: Math.max(0, open.value),
       focus: frame.strip.left + ratio * width,
       mode,
-      direction: direction(),
-      lift: options.lift ?? 10,
       reach: options.reach ?? 4,
-      cellRadius: options.cellRadius ?? 3,
     });
+    const wave = ghost
+      ? layoutWave(frame, {
+          ...settings,
+          ...shape,
+          crest: frame.strip.left + Math.min(1, Math.max(0, ghost.ratio)) * width,
+          strength: Math.min(1, ghost.strength),
+        })
+      : [];
+    poses = mergePoses(dock, wave);
     const hot = hotIndex(mode, frame);
     const selectable = Boolean(options.onSelect) && open.target === 1;
     const live = new Set<number>();
@@ -578,7 +608,7 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
   window.addEventListener('resize', onScroll, { passive: true });
 
   setReach();
-  ghosts.set(node, haunt);
+  ghosts.set(node, { haunt, extent });
   if (controlled()) setOpen(Boolean(options.open));
 
   return {
@@ -588,6 +618,7 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
       setReach();
       if (!sameItems(next.items, previous.items)) resetTiles();
       if (next.disabled && !previous.disabled) {
+        ghost = null;
         hovering = false;
         endPress();
         setOpen(false);

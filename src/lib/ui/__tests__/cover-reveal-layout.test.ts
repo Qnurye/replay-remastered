@@ -3,10 +3,14 @@ import {
   artworkThumb,
   fitsFan,
   layoutReveal,
+  layoutWave,
+  mergePoses,
   revealRise,
   uniformCells,
+  waveSlots,
   type RevealFrame,
   type RevealSettings,
+  type WaveSettings,
 } from '../cover-reveal-layout';
 
 const strip = { left: 16, right: 374, top: 0, bottom: 3 };
@@ -21,6 +25,18 @@ const dock = (overrides: Partial<RevealSettings> = {}): RevealSettings => ({
   gap: 6,
   lift: 12,
   reach: 4.5,
+  cellRadius: 0,
+  margin: 10,
+  ...overrides,
+});
+
+const sweep = (overrides: Partial<WaveSettings> = {}): WaveSettings => ({
+  crest: 195,
+  strength: 1,
+  direction: 'down',
+  size: 44,
+  gap: 6,
+  lift: 12,
   cellRadius: 0,
   margin: 10,
   ...overrides,
@@ -110,5 +126,58 @@ describe('cover reveal layout', () => {
       'https://is1-ssl.mzstatic.com/image/thumb/a/b/120x120bb.jpg',
     );
     expect(artworkThumb('data:image/svg+xml,abc', 120)).toBe('data:image/svg+xml,abc');
+  });
+
+  it('spaces the wave covers one cover apart so none overlap', () => {
+    const slots = waveSlots(thread, sweep());
+    expect(slots.length).toBe(7);
+    const centers = slots.map((index) => (thread.cells[index].left + thread.cells[index].right) / 2);
+    centers.slice(1).forEach((center, index) => expect(center - centers[index]).toBeGreaterThanOrEqual(44 + 6 - 4));
+  });
+
+  it('grows each wave cover out of its own chip, in place', () => {
+    const slots = waveSlots(thread, sweep());
+    const index = slots[3];
+    const cell = thread.cells[index];
+    const center = (cell.left + cell.right) / 2;
+    const [faint] = layoutWave(thread, sweep({ crest: center, strength: 0.003 }));
+    expect(faint.index).toBe(index);
+    expect(faint.x).toBeCloseTo(cell.left, 0);
+    expect(faint.y).toBeCloseTo(cell.top, 0);
+    const full = layoutWave(thread, sweep({ crest: center })).find((pose) => pose.index === index)!;
+    expect(full.width).toBeCloseTo(44, 1);
+    expect(full.x + full.width / 2).toBeCloseTo(center, 1);
+    expect(full.y).toBeCloseTo(strip.bottom + 12, 1);
+  });
+
+  it('lifts the covers around the crest like a swell: full under it, smaller beside it, flat far away', () => {
+    const slots = waveSlots(thread, sweep());
+    const centerOf = (index: number) => (thread.cells[index].left + thread.cells[index].right) / 2;
+    const poses = layoutWave(thread, sweep({ crest: centerOf(slots[3]) }));
+    const weightOf = (index: number) => poses.find((pose) => pose.index === index)?.weight ?? 0;
+    expect(weightOf(slots[3])).toBeCloseTo(1, 3);
+    expect(weightOf(slots[2])).toBeGreaterThan(0.3);
+    expect(weightOf(slots[2])).toBeLessThan(0.7);
+    expect(weightOf(slots[0])).toBe(0);
+    expect(weightOf(slots[6])).toBe(0);
+  });
+
+  it('keeps the first wave cover inside the screen at full size', () => {
+    const [first] = layoutWave(thread, sweep({ crest: strip.left }));
+    expect(first.weight).toBeGreaterThan(0.8);
+    expect(first.x).toBeGreaterThanOrEqual(10 - 0.01);
+  });
+
+  it('merges the real hover with the wave, keeping the larger pose for each cover', () => {
+    const dockPoses = layoutReveal(thread, dock({ open: 0.4 }));
+    const wavePoses = layoutWave(thread, sweep());
+    const merged = mergePoses(dockPoses, wavePoses);
+    const indices = merged.map((pose) => pose.index);
+    expect(new Set(indices).size).toBe(indices.length);
+    for (const pose of merged) {
+      const fromDock = dockPoses.find((other) => other.index === pose.index)?.weight ?? 0;
+      const fromWave = wavePoses.find((other) => other.index === pose.index)?.weight ?? 0;
+      expect(pose.weight).toBe(Math.max(fromDock, fromWave));
+    }
   });
 });

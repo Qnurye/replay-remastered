@@ -19,8 +19,8 @@
   import AmbientMesh from './AmbientMesh.svelte';
   import NativeSheet, { trackPress } from './NativeSheet.svelte';
   import { liquidGlass } from '../ui/liquid-glass';
-  import { coverReveal, ghostReveal, type RevealItem } from '../ui/cover-reveal';
-  import { playThreadWave, wavePeek, type ThreadWaveHandle, type WaveCrest } from '../motion/thread-wave';
+  import { coverReveal, ghostReveal, revealExtent, type RevealItem } from '../ui/cover-reveal';
+  import { playThreadWave, type ThreadWaveHandle, type WaveCrest } from '../motion/thread-wave';
   import LanguagePicker from '../ui/LanguagePicker.svelte';
   import Slide01ColorRibbon from './slides/Slide01ColorRibbon.svelte';
 
@@ -95,6 +95,7 @@
   const BOOST_TAIL_MS = 120;
   const WAVE_DELAY_MS = 900;
   const WAVE_PULSE_GAP_MS = 400;
+  const YIELD_MARGIN_PX = 8;
   const DEFAULT_THEME_COLOR = '#11100f';
 
   let activeIndex = $state(0);
@@ -120,6 +121,7 @@
     const unsubscribe = subscribeRibbonPulse((event) => {
       const id = ++serial;
       lastPulseAt = performance.now();
+      waveHandle?.release();
       pulses.push({ id, ...event });
       const timer = setTimeout(() => {
         pulses = pulses.filter((pulse) => pulse.id !== id);
@@ -203,6 +205,8 @@
   let threadEngaged = $state(false);
   let threadNode = $state<HTMLElement | null>(null);
   let waving = $state(false);
+  let chromeLeft = $state<HTMLElement | null>(null);
+  let chromeYield = $state(false);
   let wavePlayed = false;
   let waveHandle: ThreadWaveHandle | null = null;
 
@@ -213,11 +217,24 @@
     waveHandle?.release();
   }
 
+  function yieldChrome(covers: { left: number; right: number; bottom: number } | null) {
+    const chrome = chromeLeft?.getBoundingClientRect();
+    const next = Boolean(
+      covers &&
+        chrome &&
+        covers.bottom > chrome.top &&
+        covers.right > chrome.left - YIELD_MARGIN_PX &&
+        covers.left < chrome.right + YIELD_MARGIN_PX,
+    );
+    if (next !== chromeYield) chromeYield = next;
+  }
+
   function runWave(surface: HTMLElement) {
     const peek = (crest: WaveCrest | null) => {
       if (!threadNode) return;
-      const open = crest ? wavePeek(crest) : 0;
-      ghostReveal(threadNode, open > 0 && crest ? { ratio: crest.ratio, open } : null);
+      const live = crest && crest.strength > 0 ? crest : null;
+      ghostReveal(threadNode, live);
+      yieldChrome(live && !threadEngaged ? revealExtent(threadNode) : null);
     };
     const handle = playThreadWave(surface, { onCrest: peek, onEnd: () => (waving = false) });
     waveHandle = handle;
@@ -481,7 +498,7 @@
   </div>
 
   <header class="chrome">
-    <div class="chrome-left">
+    <div class="chrome-left" class:is-yielding={chromeYield} bind:this={chromeLeft}>
       <span class="year tabular">{report.year}</span>
       {#if report.source === 'local'}
         <span class="badge">{i18n.t('common.localSource')}</span>
@@ -831,6 +848,11 @@
     gap: 8px;
     min-width: 0;
     pointer-events: auto;
+    transition: opacity 240ms ease;
+  }
+
+  .chrome-left.is-yielding {
+    opacity: 0;
   }
 
   .year {

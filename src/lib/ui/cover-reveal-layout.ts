@@ -43,6 +43,7 @@ const SETTLED_WEIGHT = 0.02;
 const SETTLED_PRESENCE = 0.2;
 const RISE_SPAN = 0.7;
 const COVER_RADIUS_SHARE = 0.16;
+const WAVE_REACH_SLOTS = 2;
 
 export const unit = (value: number) => Math.min(1, Math.max(0, value));
 
@@ -96,6 +97,77 @@ export function revealWeights(spans: Array<[number, number]>, settings: Pick<Rev
   return spans.map((_, index) => settings.open * dockProfile((index - center) / settings.reach));
 }
 
+type ShapeSettings = Pick<RevealSettings, 'size' | 'lift' | 'cellRadius' | 'direction'>;
+
+function growPose(index: number, cell: RevealBox, strip: RevealBox, settings: ShapeSettings, weight: number, centerX: number, presence: number): RevealPose {
+  const cellWidth = cell.right - cell.left;
+  const cellHeight = cell.bottom - cell.top;
+  const width = mix(cellWidth, settings.size, weight);
+  const height = mix(cellHeight, settings.size, weight);
+  const rise = 1 - (1 - unit(weight / RISE_SPAN)) ** 2;
+  const y =
+    settings.direction === 'up'
+      ? mix(cell.bottom, strip.top - settings.lift, rise) - height
+      : mix(cell.top, strip.bottom + settings.lift, rise);
+  const cellHalf = Math.min(cellWidth, cellHeight) / 2;
+  const roundness = cellHalf > 0 ? Math.min(settings.cellRadius, cellHalf) / cellHalf : 0;
+  const half = Math.min(width, height) / 2;
+  const radius = Math.min(mix(roundness * half, settings.size * COVER_RADIUS_SHARE, unit(weight)), half);
+  return { index, weight, presence, x: centerX - width / 2, y, width, height, radius };
+}
+
+export interface WaveSettings extends ShapeSettings {
+  crest: number;
+  strength: number;
+  gap: number;
+  margin: number;
+}
+
+export function waveSlots(frame: RevealFrame, settings: Pick<WaveSettings, 'size' | 'gap' | 'margin'>) {
+  const { cells, strip, bounds } = frame;
+  if (!cells.length) return [];
+  const room = Math.min(strip.right, bounds.right - settings.margin) - Math.max(strip.left, bounds.left + settings.margin);
+  const count = Math.max(1, Math.min(cells.length, Math.floor((room + settings.gap) / (settings.size + settings.gap))));
+  const spans = spansOf(cells);
+  const width = strip.right - strip.left;
+  const slots: number[] = [];
+  for (let slot = 0; slot < count; slot += 1) {
+    const index = locate(spans, strip.left + ((slot + 0.5) / count) * width).index;
+    if (slots[slots.length - 1] !== index) slots.push(index);
+  }
+  return slots;
+}
+
+export function layoutWave(frame: RevealFrame, settings: WaveSettings): RevealPose[] {
+  const { cells, strip, bounds } = frame;
+  if (!cells.length || settings.strength <= 0) return [];
+  const slots = waveSlots(frame, settings);
+  const reach = (WAVE_REACH_SLOTS * (strip.right - strip.left)) / slots.length;
+  const floor = bounds.left + settings.margin + settings.size / 2;
+  const ceiling = bounds.right - settings.margin - settings.size / 2;
+  const poses: RevealPose[] = [];
+  for (const index of slots) {
+    const cell = cells[index];
+    const center = (cell.left + cell.right) / 2;
+    const weight = settings.strength * dockProfile((center - settings.crest) / reach);
+    if (weight < VISIBLE_WEIGHT) continue;
+    const settled = Math.min(ceiling, Math.max(floor, center));
+    poses.push(growPose(index, cell, strip, settings, weight, mix(center, settled, unit(weight)), 1));
+  }
+  return poses;
+}
+
+export function mergePoses(primary: RevealPose[], secondary: RevealPose[]) {
+  if (!secondary.length) return primary;
+  if (!primary.length) return secondary;
+  const merged = new Map(primary.map((pose) => [pose.index, pose]));
+  for (const pose of secondary) {
+    const current = merged.get(pose.index);
+    if (!current || pose.weight > current.weight) merged.set(pose.index, pose);
+  }
+  return [...merged.values()].sort((a, b) => a.index - b.index);
+}
+
 export function layoutReveal(frame: RevealFrame, settings: RevealSettings): RevealPose[] {
   const { cells, strip, bounds } = frame;
   if (!cells.length || settings.open <= 0) return [];
@@ -119,23 +191,10 @@ export function layoutReveal(frame: RevealFrame, settings: RevealSettings): Reve
     if (weight < VISIBLE_WEIGHT) continue;
     const cell = cells[index];
     const [spanStart, spanEnd] = spans[index];
-    const cellWidth = cell.right - cell.left;
-    const cellHeight = cell.bottom - cell.top;
     const drift = (cell.left + cell.right) / 2 - (spanStart + spanEnd) / 2;
     const centerX = origin + starts[index] + widths[index] / 2 + (1 - unit(weight)) * drift;
-    const width = mix(cellWidth, settings.size, weight);
-    const height = mix(cellHeight, settings.size, weight);
-    const rise = 1 - (1 - unit(weight / RISE_SPAN)) ** 2;
-    const y =
-      settings.direction === 'up'
-        ? mix(cell.bottom, strip.top - settings.lift, rise) - height
-        : mix(cell.top, strip.bottom + settings.lift, rise);
-    const cellHalf = Math.min(cellWidth, cellHeight) / 2;
-    const roundness = cellHalf > 0 ? Math.min(settings.cellRadius, cellHalf) / cellHalf : 0;
-    const half = Math.min(width, height) / 2;
-    const radius = Math.min(mix(roundness * half, settings.size * COVER_RADIUS_SHARE, unit(weight)), half);
     const presence = settings.mode === 'fan' ? 1 : weight / settings.open;
-    poses.push({ index, weight, presence, x: centerX - width / 2, y, width, height, radius });
+    poses.push(growPose(index, cell, strip, settings, weight, centerX, presence));
   }
 
   const settled = poses.filter((pose) => pose.weight >= SETTLED_WEIGHT && pose.presence >= SETTLED_PRESENCE);
