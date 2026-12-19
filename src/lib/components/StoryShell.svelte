@@ -195,6 +195,7 @@
   const threadProgress = $derived(lastIndex > 0 ? currentIndex / lastIndex : 1);
   const showChromaticThread = $derived(activeSlide !== 'color-ribbon' && threadGradient !== null);
   const threadCovers = $derived<RevealItem[]>(report.colorRibbon.map((stop) => ({ hex: stop.hex, artwork: stop.artworkUrl })));
+  let threadEngaged = $state(false);
 
   const frameStyle = $derived(
     dragging
@@ -383,21 +384,33 @@
   <div
     class="thread"
     class:is-revealable={showChromaticThread}
+    class:is-engaged={threadEngaged}
     role="progressbar"
     aria-label={i18n.t('common.chapters')}
     aria-valuemin={1}
     aria-valuemax={slides.length}
     aria-valuenow={currentIndex + 1}
     {@attach registerRibbonTrack}
-    use:coverReveal={{ items: threadCovers, direction: 'down', size: 44, reach: 4.5, lift: 12, cellRadius: 0, disabled: !showChromaticThread }}
+    use:coverReveal={{
+      items: threadCovers,
+      direction: 'down',
+      size: 44,
+      reach: 4.5,
+      lift: 12,
+      cellRadius: 0,
+      disabled: !showChromaticThread,
+      onEngage: (engaged) => (threadEngaged = engaged),
+    }}
   >
-    {#if showChromaticThread}
-      <span class="thread-ribbon" style={`background: ${threadGradient}`}></span>
-      <span class="thread-veil" style={`left: ${(threadProgress * 100).toFixed(2)}%`}></span>
-      <span class="thread-marker" style={`left: clamp(5px, ${(threadProgress * 100).toFixed(2)}%, calc(100% - 5px))`}></span>
-    {:else}
-      <span class="thread-line" style={`transform: scaleX(${((currentIndex + 1) / slides.length).toFixed(4)})`}></span>
-    {/if}
+    <span class="thread-bar">
+      {#if showChromaticThread}
+        <span class="thread-ribbon" style={`background: ${threadGradient}`}></span>
+        <span class="thread-veil" style={`left: ${(threadProgress * 100).toFixed(2)}%`}></span>
+        <span class="thread-marker" style={`left: clamp(5px, ${(threadProgress * 100).toFixed(2)}%, calc(100% - 5px))`}></span>
+      {:else}
+        <span class="thread-line" style={`transform: scaleX(${((currentIndex + 1) / slides.length).toFixed(4)})`}></span>
+      {/if}
+    </span>
     {#each pulses as pulse (pulse.id)}
       <span
         class="thread-pulse"
@@ -598,7 +611,19 @@
     z-index: 6;
     height: 3px;
     overflow: visible;
+  }
+
+  .thread.is-engaged {
+    z-index: 9;
+  }
+
+  .thread-bar {
+    position: absolute;
+    inset: 0;
     background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+    transform: scaleY(calc(1 + var(--reveal-engage, 0) * 1.6667));
+    transform-origin: 50% 0;
+    pointer-events: none;
   }
 
   .thread.is-revealable {
@@ -612,13 +637,17 @@
     top: 0;
     left: 0;
     right: 0;
-    height: 16px;
+    height: 20px;
   }
 
   @media (pointer: coarse) {
     .thread.is-revealable::after {
-      height: 26px;
+      height: 32px;
     }
+  }
+
+  .thread.is-revealable.is-engaged::after {
+    height: calc(100% + var(--reveal-reach, 56px) + 28px);
   }
 
   .thread-pulse {
@@ -695,7 +724,7 @@
   .chrome {
     position: sticky;
     top: 3px;
-    z-index: 5;
+    z-index: 7;
     display: flex;
     align-items: center;
     justify-content: space-between;
