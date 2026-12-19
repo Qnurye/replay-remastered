@@ -42,6 +42,11 @@ export interface CoverRevealOptions {
   disabled?: boolean;
 }
 
+export interface RevealGhost {
+  ratio: number;
+  open: number;
+}
+
 type Spring = ReturnType<typeof createSpring>;
 
 interface Tile {
@@ -68,6 +73,12 @@ const IDLE_MS = 240;
 const HOVER_SLOP = 10;
 const SELECTABLE_WEIGHT = 0.5;
 const ANCHORS = { start: 0, center: 0.5, end: 1 } as const;
+
+const ghosts = new WeakMap<HTMLElement, (ghost: RevealGhost | null) => void>();
+
+export function ghostReveal(node: HTMLElement, ghost: RevealGhost | null) {
+  ghosts.get(node)?.(ghost);
+}
 
 const toBox = (rect: DOMRect): RevealBox => ({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom });
 
@@ -194,6 +205,15 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
       leaveTimer = null;
       if (!hovering && pressId === null) setOpen(false);
     }, LEAVE_GRACE_MS);
+  }
+
+  function haunt(ghost: RevealGhost | null) {
+    if (engaged || controlled()) return;
+    const shown = ghost && !options.disabled && !reduced ? ghost : null;
+    if (shown) settle(focus, Math.min(1, Math.max(0, shown.ratio)));
+    settle(open, shown ? Math.min(1, Math.max(0, shown.open)) : 0);
+    tracking = false;
+    schedule();
   }
 
   function aim(clientX: number) {
@@ -558,6 +578,7 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
   window.addEventListener('resize', onScroll, { passive: true });
 
   setReach();
+  ghosts.set(node, haunt);
   if (controlled()) setOpen(Boolean(options.open));
 
   return {
@@ -584,6 +605,7 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
       unboost();
       endPress();
       stopReduced();
+      ghosts.delete(node);
       if (globalBound) {
         window.removeEventListener('pointermove', onGlobalMove, true);
         document.removeEventListener('pointerdown', onGlobalDown, true);

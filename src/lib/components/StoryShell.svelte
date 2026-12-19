@@ -19,7 +19,8 @@
   import AmbientMesh from './AmbientMesh.svelte';
   import NativeSheet, { trackPress } from './NativeSheet.svelte';
   import { liquidGlass } from '../ui/liquid-glass';
-  import { coverReveal, type RevealItem } from '../ui/cover-reveal';
+  import { coverReveal, ghostReveal, type RevealItem } from '../ui/cover-reveal';
+  import { playThreadWave, wavePeek, type ThreadWaveHandle, type WaveCrest } from '../motion/thread-wave';
   import LanguagePicker from '../ui/LanguagePicker.svelte';
   import Slide01ColorRibbon from './slides/Slide01ColorRibbon.svelte';
 
@@ -92,6 +93,8 @@
   const ENTER_TRAVEL = 14;
   const PULSE_MS = 900;
   const BOOST_TAIL_MS = 120;
+  const WAVE_DELAY_MS = 900;
+  const WAVE_PULSE_GAP_MS = 400;
   const DEFAULT_THEME_COLOR = '#11100f';
 
   let activeIndex = $state(0);
@@ -106,6 +109,7 @@
   let reducedMotion = $state(false);
   let pulses = $state<(RibbonPulseEvent & { id: number })[]>([]);
   let navigation = 0;
+  let lastPulseAt = -Infinity;
   let turnBoost: { release: () => void; timer: ReturnType<typeof setTimeout> } | null = null;
 
   $effect(() => observeReducedMotion((value) => (reducedMotion = value)));
@@ -115,6 +119,7 @@
     const timers = new Set<ReturnType<typeof setTimeout>>();
     const unsubscribe = subscribeRibbonPulse((event) => {
       const id = ++serial;
+      lastPulseAt = performance.now();
       pulses.push({ id, ...event });
       const timer = setTimeout(() => {
         pulses = pulses.filter((pulse) => pulse.id !== id);
@@ -196,6 +201,50 @@
   const showChromaticThread = $derived(activeSlide !== 'color-ribbon' && threadGradient !== null);
   const threadCovers = $derived<RevealItem[]>(report.colorRibbon.map((stop) => ({ hex: stop.hex, artwork: stop.artworkUrl })));
   let threadEngaged = $state(false);
+  let threadNode = $state<HTMLElement | null>(null);
+  let waving = $state(false);
+  let wavePlayed = false;
+  let waveHandle: ThreadWaveHandle | null = null;
+
+  function engageThread(engaged: boolean) {
+    threadEngaged = engaged;
+    if (!engaged) return;
+    wavePlayed = true;
+    waveHandle?.release();
+  }
+
+  function runWave(surface: HTMLElement) {
+    const peek = (crest: WaveCrest | null) => {
+      if (!threadNode) return;
+      const open = crest ? wavePeek(crest) : 0;
+      ghostReveal(threadNode, open > 0 && crest ? { ratio: crest.ratio, open } : null);
+    };
+    const handle = playThreadWave(surface, { onCrest: peek, onEnd: () => (waving = false) });
+    waveHandle = handle;
+    return () => {
+      handle.stop();
+      peek(null);
+      if (waveHandle === handle) waveHandle = null;
+    };
+  }
+
+  $effect(() => {
+    if (!showChromaticThread || reducedMotion || threadEngaged || wavePlayed) return;
+    let timer = setTimeout(function begin() {
+      const quiet = performance.now() - lastPulseAt;
+      if (quiet < WAVE_PULSE_GAP_MS) {
+        timer = setTimeout(begin, WAVE_PULSE_GAP_MS - quiet);
+        return;
+      }
+      wavePlayed = true;
+      waving = true;
+    }, WAVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  });
+
+  $effect(() => {
+    if (!showChromaticThread || reducedMotion) waving = false;
+  });
 
   const frameStyle = $derived(
     dragging
@@ -222,6 +271,8 @@
     void reportIdentity;
     activeIndex = 0;
     tintOverride = null;
+    wavePlayed = false;
+    waving = false;
   });
 
   $effect(() => () => {
@@ -399,18 +450,27 @@
       lift: 12,
       cellRadius: 0,
       disabled: !showChromaticThread,
-      onEngage: (engaged) => (threadEngaged = engaged),
+      onEngage: engageThread,
     }}
+    bind:this={threadNode}
   >
+    {#snippet threadFill()}
+      <span class="thread-ribbon" style={`background: ${threadGradient}`}></span>
+      <span class="thread-veil" style={`left: ${(threadProgress * 100).toFixed(2)}%`}></span>
+      <span class="thread-marker" style={`left: clamp(5px, ${(threadProgress * 100).toFixed(2)}%, calc(100% - 5px))`}></span>
+    {/snippet}
     <span class="thread-bar">
       {#if showChromaticThread}
-        <span class="thread-ribbon" style={`background: ${threadGradient}`}></span>
-        <span class="thread-veil" style={`left: ${(threadProgress * 100).toFixed(2)}%`}></span>
-        <span class="thread-marker" style={`left: clamp(5px, ${(threadProgress * 100).toFixed(2)}%, calc(100% - 5px))`}></span>
+        {@render threadFill()}
       {:else}
         <span class="thread-line" style={`transform: scaleX(${((currentIndex + 1) / slides.length).toFixed(4)})`}></span>
       {/if}
     </span>
+    {#if waving && showChromaticThread}
+      <span class="thread-wave" aria-hidden="true" {@attach runWave}>
+        {@render threadFill()}
+      </span>
+    {/if}
     {#each pulses as pulse (pulse.id)}
       <span
         class="thread-pulse"
@@ -624,6 +684,35 @@
     transform: scaleY(calc(1 + var(--reveal-engage, 0) * 1.6667));
     transform-origin: 50% 0;
     pointer-events: none;
+  }
+
+  .thread-wave {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 1;
+    height: 12px;
+    clip-path: inset(0 0 calc(100% - 3px) 0);
+    pointer-events: none;
+  }
+
+  .thread-wave::after {
+    --glint: calc(var(--wave-lift, 0) * 0.26);
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      to right,
+      transparent calc(var(--wave-x, -200px) - var(--wave-spread, 20px) * 3),
+      rgb(255 255 255 / calc(var(--glint) * 0.135)) calc(var(--wave-x, -200px) - var(--wave-spread, 20px) * 2),
+      rgb(255 255 255 / calc(var(--glint) * 0.607)) calc(var(--wave-x, -200px) - var(--wave-spread, 20px)),
+      rgb(255 255 255 / var(--glint)) var(--wave-x, -200px),
+      rgb(255 255 255 / calc(var(--glint) * 0.607)) calc(var(--wave-x, -200px) + var(--wave-spread, 20px)),
+      rgb(255 255 255 / calc(var(--glint) * 0.135)) calc(var(--wave-x, -200px) + var(--wave-spread, 20px) * 2),
+      transparent calc(var(--wave-x, -200px) + var(--wave-spread, 20px) * 3)
+    );
+    mix-blend-mode: screen;
   }
 
   .thread.is-revealable {
