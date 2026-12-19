@@ -179,9 +179,16 @@ function loadCover(url: string): Promise<HTMLImageElement | null> {
 async function loadFonts(blocks: PosterBlock[]) {
   if (typeof document === 'undefined' || !document.fonts) return;
   const fonts = document.fonts;
-  await Promise.allSettled(blocks.flatMap(block =>
-    block.kind === 'text' ? [fonts.load?.(block.font, block.text)] : [],
-  ));
+  const seen = new Set<string>();
+  const loads: Promise<FontFace[]>[] = [];
+  if (typeof fonts.load === 'function') {
+    for (const block of blocks) {
+      if (block.kind !== 'text' || seen.has(block.font)) continue;
+      seen.add(block.font);
+      loads.push(fonts.load(block.font, block.text));
+    }
+  }
+  if (loads.length) await Promise.allSettled(loads);
   await fonts.ready;
 }
 

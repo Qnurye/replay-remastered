@@ -1,9 +1,10 @@
 <script lang="ts">
+  import type { Component } from 'svelte';
   import type { TierBEnrichment } from '../types';
   import { i18n } from '../i18n/store.svelte';
-  import { observeReducedMotion, tiltCard } from '../motion/transition';
+  import { observeReducedMotion, tiltCard } from '../motion/reduced-motion';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
-  import NativeSheet, { trackPress } from './NativeSheet.svelte';
+  import { trackPress } from '../ui/track-press';
   import { liquidGlass } from '../ui/liquid-glass';
   import LanguagePicker from '../ui/LanguagePicker.svelte';
 
@@ -11,6 +12,7 @@
     isLoading: boolean;
     onConnectAppleMusic: () => void;
     onOpenTierB: () => void;
+    onWarmReport?: () => void;
     tierB?: TierBEnrichment | null;
     appleConnected?: boolean;
     onDisconnectAppleMusic?: () => void;
@@ -20,6 +22,7 @@
     isLoading,
     onConnectAppleMusic,
     onOpenTierB,
+    onWarmReport,
     tierB = null,
     appleConnected = false,
     onDisconnectAppleMusic,
@@ -31,7 +34,15 @@
   const SPECTRUM = ['#d9a066', '#b86a4c', '#7b8c9f', '#6b8572', '#a87d99', '#d9a066'];
 
   let menuOpen = $state(false);
+  let SheetComponent = $state.raw<Component<any> | null>(null);
   let reducedMotion = $state(false);
+
+  async function openMenu() {
+    if (!SheetComponent) {
+      SheetComponent = (await import('./NativeSheet.svelte')).default;
+    }
+    menuOpen = true;
+  }
 
   $effect(() => observeReducedMotion((value) => (reducedMotion = value)));
 
@@ -95,7 +106,7 @@
       aria-haspopup="dialog"
       aria-expanded={menuOpen}
       use:liquidGlass={{ variant: 'pill' }}
-      onclick={() => (menuOpen = true)}
+      onclick={() => void openMenu()}
     >
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
         <path d="M5 9h14M5 15h14" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
@@ -117,7 +128,14 @@
 
   <div class="controls">
     <div class="actions">
-      <button type="button" class="primary" disabled={isLoading} onclick={onConnectAppleMusic}>
+      <button
+        type="button"
+        class="primary"
+        disabled={isLoading}
+        onpointerenter={() => onWarmReport?.()}
+        onfocus={() => onWarmReport?.()}
+        onclick={onConnectAppleMusic}
+      >
         {isLoading ? i18n.t(appleConnected ? 'landing.loading' : 'landing.connecting') : primaryLabel}
       </button>
       <button
@@ -125,6 +143,8 @@
         class="secondary"
         disabled={isLoading}
         use:liquidGlass={{ variant: 'control' }}
+        onpointerenter={() => onWarmReport?.()}
+        onfocus={() => onWarmReport?.()}
         onclick={onOpenTierB}
       >
         <span class="secondary-label">{i18n.t('landing.importHistory')}</span>
@@ -151,8 +171,9 @@
   </svg>
 {/snippet}
 
+{#if SheetComponent}
 <div class="sheet-palette">
-  <NativeSheet open={menuOpen} title={i18n.t('common.menu')} tint={68} blur={14} onClose={() => (menuOpen = false)}>
+  <SheetComponent open={menuOpen} title={i18n.t('common.menu')} tint={68} blur={14} onClose={() => (menuOpen = false)}>
     <div class="group">
       <LanguagePicker />
     </div>
@@ -183,8 +204,9 @@
         </li>
       </ul>
     {/if}
-  </NativeSheet>
+  </SheetComponent>
 </div>
+{/if}
 
 <style>
   .landing,

@@ -101,4 +101,39 @@ describe('worker /token and /artwork-proxy', () => {
     );
     expect(res.status).toBe(403);
   });
+
+  it('allows single-label preview origins matching https://*- patterns and rejects spoofs', async () => {
+    const { pem } = await createEphemeralTestKey();
+    const env: WorkerEnv = {
+      ALLOWED_ORIGINS: 'https://replay.qnury.es,https://*-am-rereplayed.qnurye.workers.dev',
+      APPLE_TEAM_ID: 'H85ZAMH38N',
+      MUSICKIT_KEY_ID: 'H4YTKRV6SU',
+      MUSICKIT_MEDIA_ID: 'media.com.qnurye.replayweb',
+      MUSICKIT_PRIVATE_KEY: pem,
+    };
+
+    const previewRes = await worker.fetch(
+      new Request('https://pr-12-am-rereplayed.qnurye.workers.dev/token', {
+        headers: { Origin: 'https://pr-12-am-rereplayed.qnurye.workers.dev' },
+      }),
+      env,
+    );
+    expect(previewRes.status).toBe(200);
+    expect(previewRes.headers.get('Access-Control-Allow-Origin')).toBe('https://pr-12-am-rereplayed.qnurye.workers.dev');
+
+    for (const badOrigin of [
+      'https://evil.pr-12-am-rereplayed.qnurye.workers.dev',
+      'http://pr-12-am-rereplayed.qnurye.workers.dev',
+      'https://-am-rereplayed.qnurye.workers.dev',
+      'https://evil.example',
+    ]) {
+      const blocked = await worker.fetch(
+        new Request('https://pr-12-am-rereplayed.qnurye.workers.dev/token', {
+          headers: { Origin: badOrigin },
+        }),
+        env,
+      );
+      expect(blocked.status).toBe(403);
+    }
+  });
 });

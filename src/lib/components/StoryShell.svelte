@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick, type Component } from 'svelte';
+  import '../styles/fonts-mono.css';
   import { expoOut } from 'svelte/easing';
   import type { TransitionConfig } from 'svelte/transition';
   import type { ReplayReport, SlideId, SlidePalette } from '../types';
@@ -16,21 +17,10 @@
     type RibbonPulseEvent,
   } from '../motion/ribbon-drop';
   import AmbientMesh from './AmbientMesh.svelte';
-  import FactsSheet from './FactsSheet.svelte';
   import NativeSheet, { trackPress } from './NativeSheet.svelte';
   import { liquidGlass } from '../ui/liquid-glass';
   import LanguagePicker from '../ui/LanguagePicker.svelte';
   import Slide01ColorRibbon from './slides/Slide01ColorRibbon.svelte';
-  import Slide02TopSong from './slides/Slide02TopSong.svelte';
-  import Slide03TopSongs from './slides/Slide03TopSongs.svelte';
-  import Slide04ArtistsAlbums from './slides/Slide04ArtistsAlbums.svelte';
-  import Slide05ReleaseEra from './slides/Slide05ReleaseEra.svelte';
-  import Slide06NewVsOld from './slides/Slide06NewVsOld.svelte';
-  import Slide07Composers from './slides/Slide07Composers.svelte';
-  import Slide08GenreMap from './slides/Slide08GenreMap.svelte';
-  import Slide09Identity from './slides/Slide09Identity.svelte';
-  import Slide10SharePoster from './slides/Slide10SharePoster.svelte';
-  import SlideYearPulse from './slides/SlideYearPulse.svelte';
 
   interface Props {
     report: ReplayReport;
@@ -45,31 +35,43 @@
 
   type TintHandler = (palette: SlidePalette | null) => void;
   type TintSlideProps = { report: ReplayReport; onTintOverride?: TintHandler };
-  type PlayerTintSlideProps = {
-    report: ReplayReport;
-    player: PreviewPlayerController;
-    onTintOverride?: TintHandler;
-    onOpenFacts?: () => void;
-  };
-  type FactsTintSlideProps = { report: ReplayReport; onOpenFacts?: () => void; onTintOverride?: TintHandler };
-  type PosterSlideProps = {
-    report: ReplayReport;
-    onRestart?: () => void;
-    onBackToLanding?: () => void;
-    onTintOverride?: TintHandler;
+  const ColorRibbonSlide = Slide01ColorRibbon as Component<TintSlideProps>;
+
+  const SLIDE_LOADERS: Partial<Record<SlideId, () => Promise<{ default: Component<any> }>>> = {
+    'top-song': () => import('./slides/Slide02TopSong.svelte'),
+    'top-songs': () => import('./slides/Slide03TopSongs.svelte'),
+    'artists-albums': () => import('./slides/Slide04ArtistsAlbums.svelte'),
+    'release-era': () => import('./slides/Slide05ReleaseEra.svelte'),
+    'new-vs-old': () => import('./slides/Slide06NewVsOld.svelte'),
+    composers: () => import('./slides/Slide07Composers.svelte'),
+    'genre-map': () => import('./slides/Slide08GenreMap.svelte'),
+    'year-pulse': () => import('./slides/SlideYearPulse.svelte'),
+    identity: () => import('./slides/Slide09Identity.svelte'),
+    'share-poster': () => import('./slides/Slide10SharePoster.svelte'),
   };
 
-  const ColorRibbonSlide = Slide01ColorRibbon as Component<TintSlideProps>;
-  const TopSongSlide = Slide02TopSong as Component<PlayerTintSlideProps>;
-  const TopSongsSlide = Slide03TopSongs as Component<PlayerTintSlideProps>;
-  const ArtistsAlbumsSlide = Slide04ArtistsAlbums as Component<PlayerTintSlideProps>;
-  const MusicAgeSlide = Slide05ReleaseEra as Component<PlayerTintSlideProps>;
-  const NewVsOldSlide = Slide06NewVsOld as Component<TintSlideProps>;
-  const ComposersSlide = Slide07Composers as Component<TintSlideProps>;
-  const GenreMapSlide = Slide08GenreMap as Component<TintSlideProps>;
-  const YearPulseSlide = SlideYearPulse as Component<TintSlideProps>;
-  const IdentitySlide = Slide09Identity as Component<FactsTintSlideProps>;
-  const SharePosterSlide = Slide10SharePoster as Component<PosterSlideProps>;
+  let slideComponents = $state.raw<Partial<Record<SlideId, Component<any>>>>({
+    'color-ribbon': ColorRibbonSlide,
+  });
+  let FactsSheetComponent = $state.raw<Component<any> | null>(null);
+  const pendingSlides = new Set<SlideId>();
+
+  function preloadSlide(slide: SlideId | undefined) {
+    if (!slide || slideComponents[slide] || pendingSlides.has(slide)) return;
+    const loader = SLIDE_LOADERS[slide];
+    if (!loader) return;
+    pendingSlides.add(slide);
+    void loader().then((mod) => {
+      slideComponents = { ...slideComponents, [slide]: mod.default };
+    });
+  }
+
+  async function showFacts() {
+    if (!FactsSheetComponent) {
+      FactsSheetComponent = (await import('./FactsSheet.svelte')).default;
+    }
+    factsOpen = true;
+  }
 
   let {
     report,
@@ -197,6 +199,21 @@
   );
 
   $effect(() => {
+    preloadSlide(slides[currentIndex]);
+    preloadSlide(slides[currentIndex + 1]);
+    preloadSlide(slides[currentIndex + 2]);
+    preloadSlide(slides[currentIndex - 1]);
+  });
+
+  $effect(() => {
+    const queue = slides.slice();
+    const frame = requestAnimationFrame(() => {
+      for (const slide of queue) preloadSlide(slide);
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+
+  $effect(() => {
     void reportIdentity;
     activeIndex = 0;
     tintOverride = null;
@@ -254,7 +271,9 @@
         if (turn === navigation) runCoverTransition(outgoing);
       }),
     );
-    window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
+    if (window.scrollY > 0) {
+      window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
+    }
   }
 
   const step = (delta: -1 | 1) => goTo(currentIndex + delta);
@@ -331,7 +350,7 @@
 
   function openFactsFromMenu() {
     menuOpen = false;
-    factsOpen = true;
+    void showFacts();
   }
 
   function backHome() {
@@ -345,7 +364,7 @@
   }
 
   const setTint: TintHandler = (palette) => (tintOverride = palette);
-  const openFacts = () => (factsOpen = true);
+  const openFacts = () => void showFacts();
   const pad = (value: number) => String(value).padStart(2, '0');
 </script>
 
@@ -394,29 +413,20 @@
 
   <main class="canvas" aria-label={activeLabel} {@attach stageGestures}>
     {#key activeSlide}
+      {@const ActiveSlideComponent = slideComponents[activeSlide]}
       <div class="slide-frame" style={frameStyle} in:enterSlide out:exitSlide>
-        {#if activeSlide === 'color-ribbon'}
-          <ColorRibbonSlide {report} onTintOverride={setTint} />
-        {:else if activeSlide === 'top-song'}
-          <TopSongSlide {report} {player} onTintOverride={setTint} />
-        {:else if activeSlide === 'top-songs'}
-          <TopSongsSlide {report} {player} onTintOverride={setTint} />
-        {:else if activeSlide === 'artists-albums'}
-          <ArtistsAlbumsSlide {report} {player} onTintOverride={setTint} />
-        {:else if activeSlide === 'release-era'}
-          <MusicAgeSlide {report} {player} onOpenFacts={openFacts} onTintOverride={setTint} />
-        {:else if activeSlide === 'new-vs-old'}
-          <NewVsOldSlide {report} onTintOverride={setTint} />
-        {:else if activeSlide === 'composers'}
-          <ComposersSlide {report} onTintOverride={setTint} />
-        {:else if activeSlide === 'genre-map'}
-          <GenreMapSlide {report} onTintOverride={setTint} />
-        {:else if activeSlide === 'year-pulse'}
-          <YearPulseSlide {report} onTintOverride={setTint} />
-        {:else if activeSlide === 'identity'}
-          <IdentitySlide {report} onOpenFacts={openFacts} onTintOverride={setTint} />
-        {:else if activeSlide === 'share-poster'}
-          <SharePosterSlide {report} onRestart={() => goTo(0)} {onBackToLanding} onTintOverride={setTint} />
+        {#if ActiveSlideComponent}
+          {#if activeSlide === 'top-song' || activeSlide === 'top-songs' || activeSlide === 'artists-albums'}
+            <ActiveSlideComponent {report} {player} onTintOverride={setTint} />
+          {:else if activeSlide === 'release-era'}
+            <ActiveSlideComponent {report} {player} onOpenFacts={openFacts} onTintOverride={setTint} />
+          {:else if activeSlide === 'identity'}
+            <ActiveSlideComponent {report} onOpenFacts={openFacts} onTintOverride={setTint} />
+          {:else if activeSlide === 'share-poster'}
+            <ActiveSlideComponent {report} onRestart={() => goTo(0)} {onBackToLanding} onTintOverride={setTint} />
+          {:else}
+            <ActiveSlideComponent {report} onTintOverride={setTint} />
+          {/if}
         {/if}
       </div>
     {/key}
@@ -538,13 +548,15 @@
   </svg>
 {/snippet}
 
-<FactsSheet
-  open={factsOpen}
-  sections={report.portrait.facts}
-  tierB={report.tierB}
-  onClose={() => (factsOpen = false)}
-  onOpenTierB={openTierB}
-/>
+{#if FactsSheetComponent}
+  <FactsSheetComponent
+    open={factsOpen}
+    sections={report.portrait.facts}
+    tierB={report.tierB}
+    onClose={() => (factsOpen = false)}
+    onOpenTierB={openTierB}
+  />
+{/if}
 
 <style>
   .stage {

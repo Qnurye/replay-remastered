@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { attachScrollController, type ScrollControllerHandle } from '../motion/promotion';
-  import { prefersReducedMotion } from '../motion/transition';
-  import { connectLens } from './liquid-lens.worker';
+  import type { ScrollControllerHandle } from '../motion/promotion';
+  import { prefersReducedMotion } from '../motion/reduced-motion';
+  import { connectLens } from './liquid-lens-client';
   import {
     createDockSimulation,
     pressDock,
@@ -35,7 +35,7 @@
   let canvas: HTMLCanvasElement;
   let active = $state(false);
   let lens = $state.raw<ReturnType<typeof connectLens>>();
-  let controller: ScrollControllerHandle;
+  let controller: ScrollControllerHandle | undefined;
   let pointer: number | undefined;
   let origin = 0;
   let extent = 1;
@@ -275,6 +275,7 @@
   }
 
   onMount(() => {
+    let destroyed = false;
     lens = connectLens(
       canvas,
       () => new Worker(new URL('./liquid-lens.worker.ts', import.meta.url), { type: 'module' }),
@@ -306,30 +307,33 @@
     track.addEventListener('pointercancel', finish);
     track.addEventListener('lostpointercapture', finish);
     for (const name of touches) track.addEventListener(name, contain, { passive: true });
-    controller = attachScrollController(track, {
-      mode: 'trackpad',
-      axis: 'both',
-      itemCount: count,
-      initialIndex: activeIndex,
-      itemExtent: (track.clientWidth - 6) / count,
-      rubberBand: true,
-      snap: true,
-      dprScale: true,
-      onSample(sample) {
-        if (pointer === undefined || !sample.pressed || !(sample.dx || sample.dy)) return;
-        touchX += sample.dx;
-        touchY += sample.dy;
-        lens?.input({ type: 'move', x: touchX, y: touchY, time: sample.timestamp });
-        const dock = ensureDomDock();
-        if (dock && !active && dock.pressed) {
-          targetDock(dock, continuousIndex(touchX), true);
-          pullDock(dock, touchX, touchY);
-          startDomLoop();
-        }
-      },
+    void import('../motion/promotion').then(({ attachScrollController }) => {
+      if (destroyed) return;
+      controller = attachScrollController(track, {
+        mode: 'trackpad',
+        axis: 'both',
+        itemCount: count,
+        initialIndex: activeIndex,
+        itemExtent: (track.clientWidth - 6) / count,
+        rubberBand: true,
+        snap: true,
+        dprScale: true,
+        onSample(sample) {
+          if (pointer === undefined || !sample.pressed || !(sample.dx || sample.dy)) return;
+          touchX += sample.dx;
+          touchY += sample.dy;
+          lens?.input({ type: 'move', x: touchX, y: touchY, time: sample.timestamp });
+          const dock = ensureDomDock();
+          if (dock && !active && dock.pressed) {
+            targetDock(dock, continuousIndex(touchX), true);
+            pullDock(dock, touchX, touchY);
+            startDomLoop();
+          }
+        },
+      });
     });
     const resize = new ResizeObserver(() => {
-      controller.update({ itemExtent: (track.clientWidth - 6) / count });
+      controller?.update({ itemExtent: (track.clientWidth - 6) / count });
       lens?.update();
       if (!active && domDock && !domDock.pressed) {
         domDock = null;
@@ -339,9 +343,10 @@
     });
     resize.observe(track);
     return () => {
+      destroyed = true;
       stopDomLoop();
       resize.disconnect();
-      controller.destroy();
+      controller?.destroy();
       lens?.destroy();
       track.removeEventListener('pointerdown', down);
       track.removeEventListener('pointermove', move);
