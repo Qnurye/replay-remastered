@@ -22,7 +22,13 @@
   let { song, player, snapshot, canPreview, hasPrevious, hasNext, reducedMotion, onStep }: Props = $props();
 
   type Control = 'back' | 'play' | 'forward';
+  type Line = 'title' | 'subtitle';
   type MotionKey = 'grow' | 'reachStart' | 'reachEnd' | 'pause' | 'back' | 'forward' | `press-${Control}` | `hover-${Control}`;
+
+  interface LineFit {
+    overflow: boolean;
+    distance: number;
+  }
 
   interface Scrub {
     pointerId: number;
@@ -47,6 +53,13 @@
   const KEY_STEP_SECONDS = 5;
   const HOVER_HALO = 0.55;
   const INTENT_TIMEOUT_MS = 2400;
+  const LINES: readonly Line[] = ['title', 'subtitle'];
+  const MARQUEE_HOLD_MS = 2500;
+  const MARQUEE_PX_PER_SECOND = 30;
+  const MARQUEE_GAP_PX = 40;
+  const META_IN_MS = 200;
+  const META_IN_DELAY_MS = 60;
+  const META_OUT_MS = 120;
 
   let zoneEl = $state<HTMLElement>();
   let trackEl = $state<HTMLElement>();
@@ -56,6 +69,11 @@
   let pendingScrub = $state<{ songId: string; ratio: number } | null>(null);
   let intent = $state.raw<{ from: string | null } | null>(null);
   let intentTimer: ReturnType<typeof setTimeout> | undefined;
+  let fits = $state<Record<Line, LineFit>>({
+    title: { overflow: false, distance: 0 },
+    subtitle: { overflow: false, distance: 0 },
+  });
+  let runs = $state<Record<Line, HTMLElement | null>>({ title: null, subtitle: null });
 
   const isTrackActive = $derived(snapshot.activeSongId === song.id);
   const isPlaying = $derived(isTrackActive && snapshot.isPlaying);
@@ -160,6 +178,62 @@
     rig.destroy();
     clearTimeout(intentTimer);
   });
+
+  $effect(() => {
+    const owner = song.id;
+    if (reducedMotion || typeof document === 'undefined') return;
+    const moving = LINES.flatMap((line) => {
+      const run = runs[line];
+      const { overflow, distance } = fits[line];
+      return overflow && run ? [{ run, distance, travel: (distance / MARQUEE_PX_PER_SECOND) * 1000 }] : [];
+    });
+    if (!moving.length) return;
+    const cycle = MARQUEE_HOLD_MS + Math.max(...moving.map((line) => line.travel));
+    const start = document.timeline.currentTime;
+    const animations = moving.map(({ run, distance, travel }) => {
+      const animation = run.animate(
+        [
+          { transform: 'translate3d(0, 0, 0)', offset: 0 },
+          { transform: 'translate3d(0, 0, 0)', offset: MARQUEE_HOLD_MS / cycle },
+          { transform: `translate3d(${-distance}px, 0, 0)`, offset: (MARQUEE_HOLD_MS + travel) / cycle },
+          { transform: `translate3d(${-distance}px, 0, 0)`, offset: 1 },
+        ],
+        { duration: cycle, iterations: Infinity },
+      );
+      if (start !== null) animation.startTime = start;
+      return animation;
+    });
+    return () => {
+      const halt = () => animations.forEach((animation) => animation.cancel());
+      if (untrack(() => song.id) === owner) halt();
+      else setTimeout(halt, META_OUT_MS + 40);
+    };
+  });
+
+  function fitLine(line: Line) {
+    return (viewport: HTMLElement) => {
+      const owner = untrack(() => song.id);
+      const copy = viewport.querySelector<HTMLElement>('.copy');
+      if (!copy || typeof ResizeObserver === 'undefined') return;
+      const sizes = { available: 0, content: 0 };
+      const observer = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          if (entry.target === viewport) sizes.available = entry.contentRect.width;
+          else sizes.content = entry.contentRect.width;
+        }
+        if (untrack(() => song.id) !== owner || sizes.available <= 0) return;
+        const overflow = sizes.content > sizes.available + 0.5;
+        const distance = overflow ? sizes.content + MARQUEE_GAP_PX : 0;
+        const current = untrack(() => fits[line]);
+        if (current.overflow !== overflow || Math.abs(current.distance - distance) > 0.25) {
+          fits[line] = { overflow, distance };
+        }
+      });
+      observer.observe(viewport);
+      observer.observe(copy);
+      return () => observer.disconnect();
+    };
+  }
 
   function expect(from: string | null) {
     const held = { from };
@@ -336,11 +410,20 @@
     {#key song.id}
       <div
         class="meta"
-        in:fade={{ duration: reducedMotion ? 0 : 200, delay: reducedMotion ? 0 : 60 }}
-        out:fade={{ duration: reducedMotion ? 0 : 120 }}
+        in:fade={{ duration: reducedMotion ? 0 : META_IN_MS, delay: reducedMotion ? 0 : META_IN_DELAY_MS }}
+        out:fade={{ duration: reducedMotion ? 0 : META_OUT_MS }}
       >
-        <p class="title">{song.name}</p>
-        <p class="subtitle">{subtitle}</p>
+        {#each LINES as line (line)}
+          {@const text = line === 'title' ? song.name : subtitle}
+          <p class="line is-{line}" class:is-overflowing={fits[line].overflow} {@attach fitLine(line)}>
+            <span class="run" style:column-gap={`${MARQUEE_GAP_PX}px`} bind:this={runs[line]}>
+              <span class="copy">{text}</span>
+              {#if fits[line].overflow && !reducedMotion}
+                <span class="copy" aria-hidden="true">{text}</span>
+              {/if}
+            </span>
+          </p>
+        {/each}
       </div>
     {/key}
   </div>
@@ -432,21 +515,54 @@
     min-width: 0;
   }
 
-  .title,
-  .subtitle {
-    margin: 0;
+  .line {
+    --np-line: 22px;
+    --np-fade: 12px;
+    --np-ink: 3px;
+    display: block;
+    box-sizing: border-box;
+    height: calc(var(--np-line) + var(--np-ink) * 2);
+    margin: calc(var(--np-ink) * -1) 0 calc(var(--np-ink) * -1) calc(var(--np-fade) * -1);
+    padding: var(--np-ink) 0 var(--np-ink) var(--np-fade);
+    overflow: hidden;
     font-size: 18px;
-    line-height: 1.24;
+    line-height: var(--np-line);
     letter-spacing: -0.012em;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
   }
 
-  .title {
+  .line.is-overflowing {
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 var(--np-fade),
+      #000 calc(100% - var(--np-fade)),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 var(--np-fade),
+      #000 calc(100% - var(--np-fade)),
+      transparent 100%
+    );
+  }
+
+  .run {
+    display: flex;
+    width: max-content;
+  }
+
+  .copy {
+    flex: none;
+  }
+
+  .line.is-title {
     font-weight: 600;
     color: var(--text-primary);
   }
 
-  .subtitle {
+  .line.is-subtitle {
     font-weight: 400;
     color: var(--np-secondary);
   }
@@ -599,8 +715,8 @@
       padding: 12px 16px 2px;
     }
 
-    .title,
-    .subtitle {
+    .line {
+      --np-line: 20px;
       font-size: 16px;
     }
 
