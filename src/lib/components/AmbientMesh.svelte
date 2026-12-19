@@ -25,6 +25,9 @@
 </script>
 
 <script lang="ts">
+  import { untrack } from 'svelte';
+  import { hexToRgb, normalizeHex } from '../color';
+
   interface Props {
     palette: SlidePalette;
     reducedMotion?: boolean;
@@ -32,57 +35,87 @@
 
   let { palette, reducedMotion }: Props = $props();
 
-  const meshVars = $derived(
-    [
-      `--mesh-bg: ${palette.bg}`,
-      `--mesh-a: color-mix(in oklch, ${palette.accent} 34%, ${palette.bg})`,
-      `--mesh-b: color-mix(in oklch, ${palette.bg} 84%, ${palette.isDark ? '#ffffff' : '#000000'})`,
-      `--mesh-c: color-mix(in oklch, ${palette.textSecondary} 18%, ${palette.bg})`,
-    ].join('; '),
-  );
+  function mixHex(first: string, second: string, ratio: number): string {
+    const a = hexToRgb(normalizeHex(first));
+    const b = hexToRgb(normalizeHex(second));
+    const t = Math.min(1, Math.max(0, ratio));
+    const r = Math.round(a.r * t + b.r * (1 - t));
+    const g = Math.round(a.g * t + b.g * (1 - t));
+    const bl = Math.round(a.b * t + b.b * (1 - t));
+    return `#${((1 << 24) | (r << 16) | (g << 8) | bl).toString(16).slice(1)}`;
+  }
+
+  function buildGradientStyle(target: SlidePalette): string {
+    const bg = normalizeHex(target.bg, '#11100f');
+    const a = mixHex(target.sourceBg || target.accent, bg, 0.44);
+    const b = mixHex(target.accent, bg, 0.32);
+    const c = mixHex(bg, target.isDark ? '#ffffff' : '#000000', 0.78);
+    return `background-color: ${bg}; background-image: radial-gradient(ellipse 78% 58% at 22% 16%, ${a} 0%, transparent 64%), radial-gradient(ellipse 74% 62% at 84% 46%, ${b} 0%, transparent 66%), radial-gradient(ellipse 80% 54% at 32% 88%, ${c} 0%, transparent 62%);`;
+  }
+
+  const nextStyle = $derived(buildGradientStyle(palette));
+
+  let baseStyle = $state(untrack(() => buildGradientStyle(palette)));
+  let topStyle = $state(untrack(() => buildGradientStyle(palette)));
+  let topVisible = $state(false);
+  let lastCommitted = untrack(() => buildGradientStyle(palette));
+
+  $effect(() => {
+    const target = nextStyle;
+    if (target === lastCommitted) return;
+    lastCommitted = target;
+    if (reducedMotion) {
+      baseStyle = target;
+      topStyle = target;
+      topVisible = false;
+      return;
+    }
+    if (topVisible) {
+      baseStyle = target;
+      topVisible = false;
+    } else {
+      topStyle = target;
+      topVisible = true;
+    }
+  });
 </script>
 
-<div class="ambient-mesh" class:reduced={reducedMotion} style={meshVars} aria-hidden="true"></div>
+<div class="ambient-mesh" class:reduced={reducedMotion} aria-hidden="true">
+  <div class="mesh-layer" style={baseStyle}></div>
+  <div class="mesh-layer mesh-top" class:is-visible={topVisible} style={topStyle}></div>
+</div>
 
 <style>
-  @property --mesh-a {
-    syntax: '<color>';
-    inherits: false;
-    initial-value: transparent;
-  }
-
-  @property --mesh-b {
-    syntax: '<color>';
-    inherits: false;
-    initial-value: transparent;
-  }
-
-  @property --mesh-c {
-    syntax: '<color>';
-    inherits: false;
-    initial-value: transparent;
-  }
-
   .ambient-mesh {
     position: fixed;
-    inset: 0;
+    inset: -80px;
     z-index: 0;
     contain: strict;
     pointer-events: none;
-    background-color: var(--mesh-bg);
-    background-image:
-      radial-gradient(circle at 18% 12%, var(--mesh-a) 0%, transparent 56%),
-      radial-gradient(circle at 86% 42%, var(--mesh-b) 0%, transparent 58%),
-      radial-gradient(circle at 28% 88%, var(--mesh-c) 0%, transparent 52%);
   }
 
-  @media (prefers-reduced-motion: no-preference) {
-    .ambient-mesh:not(.reduced) {
-      transition:
-        background-color 520ms var(--ease-color),
-        --mesh-a 520ms var(--ease-color),
-        --mesh-b 520ms var(--ease-color),
-        --mesh-c 520ms var(--ease-color);
+  .mesh-layer {
+    position: absolute;
+    inset: 0;
+    will-change: opacity;
+  }
+
+  .mesh-top {
+    opacity: 0;
+    transition: opacity 520ms var(--ease-color);
+  }
+
+  .mesh-top.is-visible {
+    opacity: 1;
+  }
+
+  .ambient-mesh.reduced .mesh-top {
+    transition: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mesh-top {
+      transition: none;
     }
   }
 </style>

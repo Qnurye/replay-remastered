@@ -1,28 +1,29 @@
 <script lang="ts">
-  import type { PortraitArchetypeKey, PortraitFocusPole, PortraitFormatPole, PortraitStance, RankedSong, ReplayReport } from '../../types';
+  import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { ARCHETYPE_TITLES } from '../../copy/zh';
+  import { buildSlidePalette, normalizeHex } from '../../color';
+  import { listeningArchetype } from '../../portrait';
   import { heroCover } from '../../motion/ribbon-drop';
+  import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
   import { liquidGlass } from '../../ui/liquid-glass';
   import { i18n } from '../../i18n/store.svelte';
-  import type { MessageKey } from '../../i18n';
   import { resolveSides } from './Slide05ReleaseEra.svelte';
   import { countLabel } from './Slide07Composers.svelte';
 
   interface Props {
     report: ReplayReport;
     onOpenFacts?: () => void;
+    onTintOverride?: (palette: SlidePalette | null) => void;
   }
 
-  let { report }: Props = $props();
+  let { report, onTintOverride }: Props = $props();
 
-  const VAGUE = /碰个面|最暗的那格|最亮的那格|接通了/;
-  const FORMAT_KEYS: Record<PortraitFormatPole, MessageKey> = { album: 'slide09.formatAlbum', single: 'slide09.formatSingle' };
-  const STANCE_KEYS: Record<PortraitStance, MessageKey> = {
-    archival: 'slide09.stanceArchival',
-    balanced: 'slide09.stanceBalanced',
-    fresh: 'slide09.stanceFresh',
-  };
-  const FOCUS_KEYS: Record<PortraitFocusPole, MessageKey> = { loyal: 'slide09.focusLoyal', open: 'slide09.focusOpen' };
+  const SPLIT_MS = 200;
+  const SETTLE_MS = 260;
+  const REVEAL_MS = 1000;
+  const SPLIT_SHIFT = 50;
+  const DRAG_SLOP = 8;
+  const SWAP_DISTANCE = 44;
   const VERBOSE_TAIL =
     /\s*[(\[（【][^()\[\]（）【】]*(?:recording|recorded|remaster|version|edition|live|mono|stereo|mix|take|录音|版|重制|现场)[^()\[\]（）【】]*[)\]）】]\s*$/i;
   const DASH_TAIL = /\s+[-–—]\s+(?:\d{4}\s+)?(?:remaster(?:ed)?|live|mono|stereo|single version|radio edit)\b.*$/i;
@@ -38,57 +39,55 @@
   }
 
   let flipped = $state(false);
+  let phase = $state<'split' | 'settle' | null>(null);
+  let swapDir = $state<-1 | 1>(-1);
+  let vinylTurn = $state(0);
+  let dragX = $state(0);
+  let dragging = $state(false);
+  let reducedMotion = $state(prefersReducedMotion());
+  let airborne = $state(false);
+  let opened = $state(prefersReducedMotion());
+  let revealing = $state(false);
+  let recordStage = $state<HTMLElement>();
+  let press: { pointerId: number; startX: number; startY: number } | null = null;
+  let timers: ReturnType<typeof setTimeout>[] = [];
+
+  $effect(() => observeReducedMotion((value) => (reducedMotion = value)));
+  $effect(() => () => {
+    timers.forEach(clearTimeout);
+    onTintOverride?.(null);
+  });
+
+  $effect(() => {
+    let settle = 0;
+    const frame = requestAnimationFrame(() => {
+      settle = requestAnimationFrame(() => {
+        if (!airborne) openRecord();
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      cancelAnimationFrame(settle);
+    };
+  });
 
   const sides = $derived(resolveSides(report));
   const sideA = $derived(sides.a);
   const sideB = $derived(sides.b);
   const shown = $derived(flipped && sideB ? sideB : sideA);
-  const hidden = $derived(flipped ? sideA : sideB);
-  const tracks = $derived(report.portrait.tracks.length ? report.portrait.tracks : report.topSongs);
   const verdict = $derived(report.portrait.verdict);
 
-  const formatRatio = $derived(verdict.format.base ? verdict.format.ratio : report.artistsAndAlbums.overlapRatio);
-  const stance = $derived<PortraitStance>(report.portrait.split.stance ?? report.newVsOld.stance);
-  const focusRatio = $derived.by(() => {
-    if (verdict.focus.base) return verdict.focus.ratio;
-    const counts = new Map<string, number>();
-    for (const song of tracks) {
-      const key = song.artistName.trim().toLowerCase();
-      if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    const top = [...counts.values()].sort((a, b) => b - a).slice(0, 5);
-    return tracks.length ? top.reduce((sum, count) => sum + count, 0) / tracks.length : 0;
+  $effect(() => {
+    onTintOverride?.(buildSlidePalette(shown.artwork));
   });
-  const focusPct = $derived(Math.round(focusRatio * 100));
 
-  const archetypeKey = $derived.by<PortraitArchetypeKey | null>(() => {
-    if (verdict.archetypeKey) return verdict.archetypeKey;
-    if (report.summaryCounts.songs < 10) return null;
-    const format: PortraitFormatPole = formatRatio >= 0.45 ? 'album' : 'single';
-    const focus: PortraitFocusPole = focusRatio >= 0.35 ? 'loyal' : 'open';
-    return `${format}-${stance}-${focus}`;
-  });
+  const archetype = $derived(listeningArchetype(report));
+  const portraitLine = $derived(i18n.t(`slide09.portrait.${archetype}`));
 
   const title = $derived.by(() => {
     if (verdict.title.trim()) return verdict.title;
-    if (archetypeKey && i18n.locale === 'zh') return ARCHETYPE_TITLES[archetypeKey];
-    return i18n.locale === 'zh' ? `《${compactTitle(sideA.name)}》` : compactTitle(sideA.name);
-  });
-
-  const aside = $derived.by<string[]>(() => {
-    if (verdict.aside.trim() && !VAGUE.test(verdict.aside)) return [verdict.aside];
-    const format: PortraitFormatPole = formatRatio >= 0.45 ? 'album' : 'single';
-    return [i18n.t(FORMAT_KEYS[format]), i18n.t(STANCE_KEYS[stance]), `${i18n.t('slide09.focusLabel')} ${focusPct}%`];
-  });
-
-  const chips = $derived.by(() => {
-    if (!archetypeKey) return [];
-    const [format, era, focus] = archetypeKey.split('-') as [PortraitFormatPole, PortraitStance, PortraitFocusPole];
-    return [
-      { id: 'format', type: i18n.t('slide09.formatLabel'), value: i18n.t(FORMAT_KEYS[format]) },
-      { id: 'stance', type: i18n.t('slide09.stanceLabel'), value: i18n.t(STANCE_KEYS[era]) },
-      { id: 'focus', type: i18n.t('slide09.focusLabel'), value: i18n.t(FOCUS_KEYS[focus]) },
-    ];
+    if (i18n.isZh) return ARCHETYPE_TITLES[archetype];
+    return i18n.quote(compactTitle(sideA.name));
   });
 
   const yearOf = (song: RankedSong) => report.portrait.age.effectiveYears[song.rank]?.year ?? song.releaseYear;
@@ -105,85 +104,213 @@
   );
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
 
-  const holdPage = (event: PointerEvent) => event.stopPropagation();
+  function later(ms: number, run: () => void) {
+    const id = setTimeout(() => {
+      timers = timers.filter((entry) => entry !== id);
+      run();
+    }, ms);
+    timers.push(id);
+  }
+
+  function openRecord() {
+    airborne = false;
+    if (opened) return;
+    opened = true;
+    if (reducedMotion) return;
+    revealing = true;
+    later(REVEAL_MS, () => {
+      revealing = false;
+    });
+  }
+
+  function trackLanding(state: 'pending' | 'landed') {
+    if (state === 'landed') openRecord();
+    else if (!opened) airborne = true;
+  }
+
+  function flipRecord(direction: -1 | 1 = -1) {
+    if (!sideB || !opened || phase !== null) return;
+    dragging = false;
+    dragX = 0;
+    revealing = false;
+    vinylTurn += direction * 180;
+    if (reducedMotion) {
+      flipped = !flipped;
+      return;
+    }
+    swapDir = direction;
+    phase = 'split';
+    later(SPLIT_MS, () => {
+      flipped = !flipped;
+      phase = 'settle';
+      later(SETTLE_MS, () => {
+        phase = null;
+      });
+    });
+  }
+
+  function sleeveTransform(face: 'a' | 'b') {
+    const isFront = (face === 'b') === flipped;
+    if (!isFront && !opened) return 'translate3d(0px, 0px, 0) scale(0.9) rotate(0deg)';
+    if (phase === 'split') {
+      const shift = isFront ? swapDir * SPLIT_SHIFT : -swapDir * SPLIT_SHIFT;
+      return isFront
+        ? `translate3d(${shift}%, 4px, 0) scale(0.93) rotate(${swapDir * 4}deg)`
+        : `translate3d(${shift}%, -4px, 0) scale(0.96) rotate(${-swapDir * 2.5}deg)`;
+    }
+    if (!isFront) return 'translate3d(-24px, 6px, 0) scale(0.9) rotate(-2.8deg)';
+    if (!dragX) return 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)';
+    const turn = Math.max(-6, Math.min(6, dragX * 0.04));
+    return `translate3d(${dragX.toFixed(1)}px, 0px, 0) scale(1) rotate(${turn.toFixed(2)}deg)`;
+  }
+
+  const vinylTransform = $derived(
+    opened ? `translate3d(0%, 0, 0) rotate(${vinylTurn}deg)` : 'translate3d(-28%, 0, 0) rotate(-32deg)',
+  );
+
+  function recordDown(event: PointerEvent) {
+    if (!sideB) return;
+    event.stopPropagation();
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    recordStage?.setPointerCapture(event.pointerId);
+    press = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY };
+  }
+
+  function recordMove(event: PointerEvent) {
+    if (!press || press.pointerId !== event.pointerId || !opened || phase !== null) return;
+    const dx = event.clientX - press.startX;
+    if (!dragging && Math.abs(dx) < DRAG_SLOP) return;
+    dragging = true;
+    dragX = dx;
+  }
+
+  function recordUp(event: PointerEvent) {
+    if (!press || press.pointerId !== event.pointerId) return;
+    event.stopPropagation();
+    const dx = event.clientX - press.startX;
+    const dy = event.clientY - press.startY;
+    press = null;
+    if (recordStage?.hasPointerCapture(event.pointerId)) recordStage.releasePointerCapture(event.pointerId);
+    if (!dragging && Math.hypot(dx, dy) < DRAG_SLOP) {
+      flipRecord(-1);
+      return;
+    }
+    if (Math.abs(dx) >= SWAP_DISTANCE) {
+      flipRecord(dx < 0 ? -1 : 1);
+      return;
+    }
+    dragging = false;
+    dragX = 0;
+  }
+
+  function recordCancel(event: PointerEvent) {
+    if (press?.pointerId !== event.pointerId) return;
+    press = null;
+    dragging = false;
+    dragX = 0;
+  }
+
+  function recordKey(event: MouseEvent) {
+    if (event.detail === 0) flipRecord(-1);
+  }
 </script>
 
 <article class="slide">
   <header class="persona">
-    <p class="kicker">{i18n.t('slide09.kicker', { year: report.year })}</p>
+    <p class="kicker">{i18n.t('slide09.kicker')}</p>
     <h1 class="title">{title}</h1>
-    {#if !chips.length}
-      <p class="aside">
-        {#each aside as part, index (index)}
-          <span>{part}</span>
-        {/each}
-      </p>
-    {/if}
-    {#if chips.length}
-      <ul class="chips" aria-label={i18n.t('chapter.identity')}>
-        {#each chips as chip (chip.id)}
-          <li class="chip">
-            <span class="chip-type">{chip.type}</span>
-            <span class="chip-value">{chip.value}</span>
-          </li>
-        {/each}
-      </ul>
-    {/if}
+    <p class="portrait">{portraitLine}</p>
   </header>
 
   <section class="record" aria-label={i18n.t('slide09.doubleSide')}>
     <p class="section-label">{i18n.t('slide09.doubleSide')}</p>
+
     <div class="sleeve-row">
       {#if sideB}
         <button
+          bind:this={recordStage}
           type="button"
-          class="sleeve"
-          class:is-flipped={flipped}
+          class="deck"
+          class:is-airborne={airborne}
+          class:is-tucked={!opened}
+          class:is-revealing={revealing}
+          class:is-dragging={dragging}
+          class:is-split={phase === 'split'}
+          class:is-settle={phase === 'settle'}
           aria-pressed={flipped}
           aria-label={`${activeLabel}: ${shown.name}, ${i18n.t('slide09.flip')}`}
           data-interactive
-          onpointerdown={holdPage}
-          onclick={() => (flipped = !flipped)}
-          use:heroCover={{
-            key: shown.artwork.url,
-            artworkUrl: shown.artwork.url,
-            rank: shown.rank,
-            total: ribbonTotal,
-            hex: shown.artwork.bgColor,
-          }}
+          onpointerdown={recordDown}
+          onpointermove={recordMove}
+          onpointerup={recordUp}
+          onpointercancel={recordCancel}
+          onclick={recordKey}
         >
-          {#if hidden}
-            <span class="edge" aria-hidden="true">
-              <img src={hidden.artwork.url} alt="" decoding="async" />
-            </span>
-          {/if}
-          <span class="card" aria-hidden="true">
-            <span class="face face-a">
-              <img src={sideA.artwork.url} alt="" width="220" height="220" decoding="async" />
-              <span class="mark tabular">{i18n.t('slide09.sideAMark', { rank: sideA.rank })}</span>
-            </span>
-            <span class="face face-b">
-              <img src={sideB.artwork.url} alt="" width="220" height="220" decoding="async" />
-              <span class="mark tabular">{i18n.t('slide09.sideBMark', { rank: sideB.rank })}</span>
-            </span>
+          <span class="vinyl-disc" style={`transform: ${vinylTransform}`} aria-hidden="true">
+            <span class="vinyl-label" style={`background-color: ${normalizeHex(shown.artwork.bgColor)}`}></span>
+          </span>
+          <span
+            class="sleeve-card"
+            class:is-front={!flipped}
+            class:is-back={flipped}
+            style={`transform: ${sleeveTransform('a')}`}
+            use:heroCover={{
+              key: sideA.artwork.url,
+              artworkUrl: sideA.artwork.url,
+              rank: sideA.rank,
+              total: ribbonTotal,
+              hex: sideA.artwork.bgColor,
+              disabled: flipped,
+              onLanding: trackLanding,
+            }}
+          >
+            <img src={sideA.artwork.url} alt="" width="212" height="212" decoding="async" draggable="false" />
+            <span class="mark tabular">{i18n.t('slide09.sideAMark', { rank: sideA.rank })}</span>
+            <span class="dim" aria-hidden="true"></span>
+          </span>
+          <span
+            class="sleeve-card"
+            class:is-front={flipped}
+            class:is-back={!flipped}
+            style={`transform: ${sleeveTransform('b')}`}
+            use:heroCover={{
+              key: sideB.artwork.url,
+              artworkUrl: sideB.artwork.url,
+              rank: sideB.rank,
+              total: ribbonTotal,
+              hex: sideB.artwork.bgColor,
+              disabled: !flipped,
+              onLanding: trackLanding,
+            }}
+          >
+            <img src={sideB.artwork.url} alt="" width="212" height="212" decoding="async" draggable="false" />
+            <span class="mark tabular">{i18n.t('slide09.sideBMark', { rank: sideB.rank })}</span>
+            <span class="dim" aria-hidden="true"></span>
           </span>
         </button>
       {:else}
         <span
-          class="sleeve is-solo"
-          use:heroCover={{
-            key: shown.artwork.url,
-            artworkUrl: shown.artwork.url,
-            rank: shown.rank,
-            total: ribbonTotal,
-            hex: shown.artwork.bgColor,
-          }}
+          class="deck is-solo"
+          class:is-airborne={airborne}
+          class:is-tucked={!opened}
+          class:is-revealing={revealing}
         >
-          <span class="card">
-            <span class="face face-a">
-              <img src={sideA.artwork.url} alt={sideA.name} width="220" height="220" decoding="async" />
-              <span class="mark tabular">{i18n.t('slide09.sideAMark', { rank: sideA.rank })}</span>
-            </span>
+          <span class="vinyl-disc" style={`transform: ${vinylTransform}`} aria-hidden="true">
+            <span class="vinyl-label" style={`background-color: ${normalizeHex(sideA.artwork.bgColor)}`}></span>
+          </span>
+          <span
+            class="sleeve-card is-front"
+            use:heroCover={{
+              key: sideA.artwork.url,
+              artworkUrl: sideA.artwork.url,
+              rank: sideA.rank,
+              total: ribbonTotal,
+              hex: sideA.artwork.bgColor,
+              onLanding: trackLanding,
+            }}
+          >
+            <img src={sideA.artwork.url} alt={sideA.name} width="212" height="212" decoding="async" />
+            <span class="mark tabular">{i18n.t('slide09.sideAMark', { rank: sideA.rank })}</span>
           </span>
         </span>
       {/if}
@@ -199,24 +326,9 @@
         {#if shownYear > 0}
           <span class="readout-year">{shownYear}</span>
         {/if}
-        {#if sideB}
-          <button
-            type="button"
-            class="flip"
-            aria-label={i18n.t('slide09.flip')}
-            data-interactive
-            onpointerdown={holdPage}
-            onclick={() => (flipped = !flipped)}
-            use:liquidGlass={{ variant: 'pill' }}
-          >
-            <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-              <path d="M3 6.5A5 5 0 0 1 12.2 4.3M13 9.5A5 5 0 0 1 3.8 11.7M12.6 1.8v2.9H9.7M3.4 14.2v-2.9h2.9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-            <span>{i18n.t('slide09.flip')}</span>
-          </button>
-        {/if}
       </p>
     </div>
+
     {#if span}
       <p
         class="span tabular"
@@ -234,13 +346,13 @@
   .slide {
     display: flex;
     flex-direction: column;
-    gap: 34px;
+    gap: 26px;
   }
 
   .persona {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
   }
 
   .kicker,
@@ -248,7 +360,7 @@
     margin: 0;
     font-family: var(--font-ui);
     font-size: 12px;
-    letter-spacing: 0.1em;
+    letter-spacing: 0.08em;
     color: var(--text-secondary);
   }
 
@@ -257,137 +369,168 @@
     font-family: var(--font-display);
     font-weight: 400;
     font-size: clamp(34px, 10vw, 46px);
-    line-height: 1.1;
+    line-height: 1.08;
     letter-spacing: -0.01em;
+    text-wrap: balance;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    line-break: strict;
   }
 
-  .aside {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px 12px;
-    margin: 0;
-    font-size: 15px;
-    line-height: 1.55;
-    color: var(--text-secondary);
-  }
-
-  .chips {
-    list-style: none;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+  .portrait {
     margin: 6px 0 0;
-    padding: 0;
-  }
-
-  .chip {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 6px;
-    padding: 6px 12px;
-    border: 0;
-    border-radius: 999px;
-    font-family: var(--font-ui);
-    font-size: 12px;
-    background: color-mix(in srgb, var(--text-primary) 7%, transparent);
-  }
-
-  .chip-type {
-    color: var(--text-muted);
-  }
-
-  .chip-value {
+    max-width: 30em;
+    font-family: var(--font-display);
+    font-weight: 400;
+    font-size: clamp(20px, 5.6vw, 25px);
+    line-height: 1.42;
+    letter-spacing: -0.005em;
     color: var(--text-primary);
+    text-wrap: balance;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    line-break: strict;
   }
 
   .record {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 14px;
+    gap: 12px;
     text-align: center;
   }
 
   .section-label {
-    align-self: flex-start;
+    align-self: stretch;
+    text-align: left;
   }
 
   .sleeve-row {
     display: flex;
     justify-content: center;
-    padding: 4px 8px 0 0;
+    padding: 8px 34px 4px 18px;
   }
 
-  .sleeve {
+  .deck {
+    --record-spring: linear(0, 0.004 0.9%, 0.023 2.3%, 0.066 4%, 0.133 6%, 0.22 8.1%, 0.323 10.5%, 0.434 13%, 0.546 15.7%, 0.652 18.5%, 0.747 21.5%, 0.828 24.5%, 0.894 27.7%, 0.945 31%, 0.981 34.4%, 1.004 37.9%, 1.018 41.5%, 1.024 45.2%, 1.025 48.9%, 1.023 52.8%, 1.019 56.7%, 1.015 60.7%, 1.01 64.8%, 1.007 68.9%, 1.004 73.2%, 1.002 77.5%, 1.001 81.8%, 1 86.3%, 0.999 90.8%, 0.999 95.4%, 1);
     position: relative;
+    isolation: isolate;
     display: block;
-    width: 220px;
-    height: 220px;
+    width: 212px;
+    height: 212px;
     padding: 0;
     border: 0;
     background: none;
-    cursor: pointer;
-    perspective: 1100px;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
   }
 
-  .sleeve.is-solo {
+  .deck.is-dragging {
+    cursor: grabbing;
+  }
+
+  .deck.is-solo {
     cursor: default;
   }
 
-  .sleeve:focus-visible {
+  .deck:focus-visible {
     outline: 2px solid var(--accent);
-    outline-offset: 6px;
+    outline-offset: 8px;
   }
 
-  .edge {
+  .vinyl-disc {
     position: absolute;
-    inset: 0;
-    transform: translateX(8px);
-    overflow: hidden;
-  }
-
-  .edge::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.2);
+    top: 4%;
+    left: 26%;
+    z-index: 0;
+    width: 92%;
+    height: 92%;
+    border-radius: 50%;
     pointer-events: none;
+    background:
+      radial-gradient(circle, transparent 0 22%, #0e0e0e 22.5% 24%, transparent 24.5%),
+      conic-gradient(from 190deg, rgba(255, 255, 255, 0.08), transparent 22%, rgba(255, 255, 255, 0.05) 48%, transparent 74%, rgba(255, 255, 255, 0.07) 92%, transparent),
+      repeating-radial-gradient(circle, #171717 0 1.5px, #0b0b0b 1.5px 3px);
+    box-shadow: 0 18px 34px -14px rgba(0, 0, 0, 0.72);
+    will-change: transform;
+    transition: transform 620ms var(--ease-editorial);
   }
 
-  .edge img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
+  .vinyl-label {
+    position: absolute;
+    inset: 34.45%;
+    border-radius: 50%;
+    background-image: radial-gradient(circle closest-side, #111 0 18%, transparent 19.5%);
+    transition: background-color 420ms var(--ease-color);
   }
 
-  .card {
+  .deck.is-airborne .vinyl-disc,
+  .deck.is-airborne .sleeve-card.is-back {
+    visibility: hidden;
+  }
+
+  .deck.is-revealing .vinyl-disc {
+    transition: transform 900ms var(--record-spring);
+  }
+
+  .deck.is-revealing .sleeve-card.is-back {
+    transition: transform 900ms var(--record-spring) 90ms;
+  }
+
+  .sleeve-card {
     position: absolute;
     inset: 0;
-    transform-style: preserve-3d;
-    transition: transform 720ms var(--ease-editorial);
+    overflow: hidden;
+    border-radius: 4px;
+    background: var(--bg-elevated);
+    box-shadow: 0 24px 48px -22px rgba(0, 0, 0, 0.68);
+    transform-origin: 50% 60%;
+    will-change: transform;
+    transition: transform 380ms var(--ease-tactile);
   }
 
-  .sleeve.is-flipped .card {
-    transform: rotateY(180deg);
+  .deck.is-dragging .sleeve-card.is-front {
+    transition: none;
   }
 
-  .face {
-    position: absolute;
-    inset: 0;
-    backface-visibility: hidden;
-    -webkit-backface-visibility: hidden;
-    box-shadow: 0 26px 52px -26px rgba(0, 0, 0, 0.6);
+  .deck.is-split .sleeve-card {
+    transition: transform 200ms cubic-bezier(0.33, 0, 0.2, 1);
   }
 
-  .face img {
+  .deck.is-settle .sleeve-card {
+    transition: transform 260ms cubic-bezier(0.45, 0, 0.15, 1);
+  }
+
+  .sleeve-card.is-front {
+    z-index: 3;
+  }
+
+  .sleeve-card.is-back {
+    z-index: 1;
+  }
+
+  .sleeve-card img {
     display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
+    pointer-events: none;
   }
 
-  .face-b {
-    transform: rotateY(180deg);
+  .dim {
+    position: absolute;
+    inset: 0;
+    background: #0b0a09;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 280ms ease;
+  }
+
+  .sleeve-card.is-back .dim {
+    opacity: 0.34;
   }
 
   .mark {
@@ -396,12 +539,21 @@
     top: 8px;
     padding: 3px 9px;
     border-radius: 999px;
-    background: rgba(17, 16, 15, 0.62);
+    background: rgba(17, 16, 15, 0.68);
     font-family: var(--font-ui);
     font-size: 11px;
     letter-spacing: 0.04em;
     line-height: 1.3;
     color: #fff;
+    transition: opacity 260ms ease;
+  }
+
+  .deck.is-tucked .mark {
+    opacity: 0;
+  }
+
+  .deck.is-revealing .mark {
+    transition: opacity 360ms ease 160ms;
   }
 
   .readout {
@@ -411,7 +563,6 @@
     gap: 3px;
     width: 100%;
     min-width: 0;
-    margin-top: 4px;
   }
 
   .readout p {
@@ -474,33 +625,6 @@
     flex: none;
   }
 
-  .flip {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    min-height: 26px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    font: inherit;
-    font-weight: 500;
-    letter-spacing: 0.06em;
-    color: var(--text-primary);
-    cursor: pointer;
-    transition: transform 200ms var(--ease-tactile, ease);
-  }
-
-  .flip:active {
-    transform: scale(0.95);
-  }
-
-  .flip:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-
   .span {
     display: inline-flex;
     align-items: center;
@@ -531,7 +655,10 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .card {
+    .sleeve-card,
+    .vinyl-disc,
+    .deck.is-revealing .vinyl-disc,
+    .deck.is-revealing .sleeve-card.is-back {
       transition: none;
     }
   }

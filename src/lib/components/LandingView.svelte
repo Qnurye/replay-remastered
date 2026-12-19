@@ -1,64 +1,38 @@
 <script lang="ts">
   import type { Component } from 'svelte';
-  import type { DemoScenarioId, DemoScenarioMeta } from '../types';
-  import type { Locale, MessageKey } from '../i18n';
+  import type { TierBEnrichment } from '../types';
   import { i18n } from '../i18n/store.svelte';
   import { observeReducedMotion, tiltCard } from '../motion/reduced-motion';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
   import { trackPress } from '../ui/track-press';
   import { liquidGlass } from '../ui/liquid-glass';
-  import LiquidLensSegmented from '../ui/LiquidLensSegmented.svelte';
+  import LanguagePicker from '../ui/LanguagePicker.svelte';
 
   interface Props {
-    scenarios: DemoScenarioMeta[];
-    selectedScenarioId: DemoScenarioId;
-    liveAuthConfigured: boolean;
     isLoading: boolean;
-    previewCoverUrl?: string;
-    previewTitle?: string;
-    previewRibbon?: string[];
-    onSelectPreviewPersona?: (id: DemoScenarioId) => void;
-    onStartDemo: (id: DemoScenarioId) => void;
     onConnectAppleMusic: () => void;
     onOpenTierB: () => void;
     onWarmReport?: () => void;
-    tierBLoaded?: boolean;
+    tierB?: TierBEnrichment | null;
     appleConnected?: boolean;
     onDisconnectAppleMusic?: () => void;
   }
 
   let {
-    scenarios,
-    selectedScenarioId,
-    liveAuthConfigured,
     isLoading,
-    previewCoverUrl,
-    previewTitle,
-    previewRibbon,
-    onSelectPreviewPersona,
-    onStartDemo,
     onConnectAppleMusic,
     onOpenTierB,
     onWarmReport,
-    tierBLoaded = false,
+    tierB = null,
     appleConnected = false,
     onDisconnectAppleMusic,
   }: Props = $props();
 
-  const LANDING_THEME_COLOR = '#0f0e0d';
-  const TITLE_LIMIT: Record<Locale, number> = { zh: 14, en: 22 };
+  const LANDING_THEME_COLOR = '#11100f';
+  const ACCENT = '#d9a066';
   const RIBBON_BANDS = 40;
-  const PERSONA_KEYS: Partial<Record<DemoScenarioId, MessageKey>> = {
-    'curator-2026': 'landing.personaCurator',
-    'classical-archivist': 'landing.personaClassical',
-    'singles-chaser': 'landing.personaSingles',
-  };
-  const LOCALES: { value: Locale; key: MessageKey }[] = [
-    { value: 'zh', key: 'common.langZh' },
-    { value: 'en', key: 'common.langEn' },
-  ];
+  const SPECTRUM = ['#d9a066', '#b86a4c', '#7b8c9f', '#6b8572', '#a87d99', '#d9a066'];
 
-  let pickedPersonaId = $state<DemoScenarioId | null>(null);
   let menuOpen = $state(false);
   let SheetComponent = $state.raw<Component<any> | null>(null);
   let reducedMotion = $state(false);
@@ -74,40 +48,18 @@
 
   $effect(() => {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', LANDING_THEME_COLOR);
+    document.documentElement.style.setProperty('--bg', LANDING_THEME_COLOR);
+    document.documentElement.style.backgroundColor = LANDING_THEME_COLOR;
+    document.body.style.backgroundColor = LANDING_THEME_COLOR;
   });
 
-  const personas = $derived(scenarios.filter((scenario) => scenario.category === 'persona'));
-  const activePersonaId = $derived(
-    pickedPersonaId ??
-      (personas.some((persona) => persona.id === selectedScenarioId) ? selectedScenarioId : personas[0]?.id) ??
-      selectedScenarioId,
-  );
-  const activePersona = $derived(personas.find((persona) => persona.id === activePersonaId));
-  const personaOptions = $derived(
-    personas.map((persona) => ({ value: persona.id, label: personaLabel(persona), dot: persona.accentHex })),
-  );
-  const accent = $derived(activePersona?.accentHex ?? '#d9a066');
-  const meshPalette = $derived(stagePalette(accent));
-  const previewMatches = $derived(activePersonaId === selectedScenarioId);
-  const coverUrl = $derived(previewMatches ? previewCoverUrl : undefined);
-
-  const question = $derived.by(() => {
-    const title = previewMatches ? previewTitle?.trim() : undefined;
-    const text =
-      title && [...title].length <= TITLE_LIMIT[i18n.locale]
-        ? i18n.t('landing.questionWithTitle', { title })
-        : i18n.t('landing.questionFallback');
-    return text.replace(/(\p{L})-(\p{L})/gu, '$1\u2011$2');
-  });
+  const meshPalette = $derived(stagePalette(ACCENT));
 
   const ribbon = $derived.by(() => {
-    if (previewMatches && previewRibbon && previewRibbon.length > 0) return previewRibbon;
-    const neighbours = personas.map((persona) => persona.accentHex).filter((hex) => hex !== accent);
-    const spectrum = [accent, ...neighbours, accent];
     return Array.from({ length: RIBBON_BANDS }, (_, index) => {
-      const position = (index / (RIBBON_BANDS - 1)) * (spectrum.length - 1);
-      const from = spectrum[Math.floor(position)];
-      const to = spectrum[Math.min(spectrum.length - 1, Math.ceil(position))];
+      const position = (index / (RIBBON_BANDS - 1)) * (SPECTRUM.length - 1);
+      const from = SPECTRUM[Math.floor(position)];
+      const to = SPECTRUM[Math.min(SPECTRUM.length - 1, Math.ceil(position))];
       const blend = Math.round((position % 1) * 100);
       const shade = Math.round(10 + 34 * Math.abs(Math.sin(index * 1.7)));
       return `color-mix(in oklch, color-mix(in oklch, ${to} ${blend}%, ${from}), #11100f ${shade}%)`;
@@ -120,34 +72,16 @@
       .join(', ')})`,
   );
 
-  const rememberedLogin = $derived(liveAuthConfigured && appleConnected);
-  const primary = $derived(
-    liveAuthConfigured
-      ? { label: i18n.t(rememberedLogin ? 'landing.openMine' : 'landing.connect'), run: onConnectAppleMusic }
-      : { label: i18n.t('landing.openDemo'), run: () => onStartDemo(activePersonaId) },
+  const question = $derived(i18n.t('landing.questionFallback').replace(/(\p{L})-(\p{L})/gu, '$1\u2011$2'));
+  const primaryLabel = $derived(i18n.t(appleConnected ? 'landing.openMine' : 'landing.connect'));
+  const historyHint = $derived(
+    tierB
+      ? i18n.t('tierB.menuHintLoaded', {
+          plays: i18n.number(tierB.totalPlays),
+          minutes: i18n.number(Math.round(tierB.totalMinutes)),
+        })
+      : i18n.t('tierB.menuHintEmpty'),
   );
-  const secondary = $derived(
-    liveAuthConfigured
-      ? { label: i18n.t('landing.tryDemo'), run: () => onStartDemo(activePersonaId) }
-      : { label: i18n.t('landing.connect'), run: onConnectAppleMusic },
-  );
-
-  function personaLabel(persona: DemoScenarioMeta) {
-    const key = PERSONA_KEYS[persona.id];
-    return key ? i18n.t(key) : persona.title;
-  }
-
-  function pickPersona(value: string) {
-    const persona = personas.find((candidate) => candidate.id === value);
-    if (!persona) return;
-    pickedPersonaId = persona.id;
-    onSelectPreviewPersona?.(persona.id);
-  }
-
-  function pickFromMenu(id: DemoScenarioId) {
-    menuOpen = false;
-    onStartDemo(id);
-  }
 
   function openTierB() {
     menuOpen = false;
@@ -174,7 +108,7 @@
       use:liquidGlass={{ variant: 'pill' }}
       onclick={() => void openMenu()}
     >
-      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
         <path d="M5 9h14M5 15h14" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
       </svg>
     </button>
@@ -182,41 +116,32 @@
 
   <div class="sleeve-wrap">
     <div class="sleeve-ribbon" class:is-still={reducedMotion} style={`background: ${ribbonGradient}`} aria-hidden="true"></div>
-    <figure class="sleeve" style={`--sleeve-accent: ${accent}`} use:tiltCard={{ maxDeg: 4, disabled: reducedMotion }}>
-      {#if coverUrl}
-        <img class="cover" src={coverUrl} alt={previewTitle ?? ''} />
-      {:else}
-        <div class="vinyl" aria-hidden="true">
-          <span class="vinyl-label"></span>
-        </div>
-      {/if}
+    <figure class="sleeve" style={`--sleeve-accent: ${ACCENT}`} use:tiltCard={{ maxDeg: 4, disabled: reducedMotion }}>
+      <div class="vinyl" aria-hidden="true">
+        <span class="vinyl-label"></span>
+      </div>
       <span class="gloss" aria-hidden="true"></span>
     </figure>
   </div>
 
-  <h1 class="question" lang={i18n.locale === 'zh' ? 'zh-CN' : 'en'}>{question}</h1>
+  <h1 class="question" lang={i18n.meta.htmlLang}>{question}</h1>
 
   <div class="controls">
-    {#if personas.length > 0}
-      <LiquidLensSegmented
-        options={personaOptions}
-        value={activePersonaId}
-        ariaLabel={i18n.t('landing.selectPersona')}
-        onChange={pickPersona}
-        compact
-      />
-    {/if}
-
     <div class="actions">
       <button
         type="button"
         class="primary"
         disabled={isLoading}
+        aria-label={isLoading ? i18n.t(appleConnected ? 'landing.loading' : 'landing.connecting') : primaryLabel}
         onpointerenter={() => onWarmReport?.()}
         onfocus={() => onWarmReport?.()}
-        onclick={primary.run}
+        onclick={onConnectAppleMusic}
       >
-        {isLoading ? i18n.t(rememberedLogin ? 'landing.loading' : 'landing.connecting') : primary.label}
+        {#if isLoading}
+          <span class="spinner" aria-hidden="true"></span>
+        {:else}
+          {primaryLabel}
+        {/if}
       </button>
       <button
         type="button"
@@ -225,13 +150,13 @@
         use:liquidGlass={{ variant: 'control' }}
         onpointerenter={() => onWarmReport?.()}
         onfocus={() => onWarmReport?.()}
-        onclick={secondary.run}
+        onclick={onOpenTierB}
       >
-        <span class="secondary-label">{secondary.label}</span>
+        <span class="secondary-label">{i18n.t('landing.importHistory')}</span>
       </button>
     </div>
 
-    {#if rememberedLogin}
+    {#if appleConnected}
       <p class="session" role="status">
         <span class="session-dot" aria-hidden="true"></span>
         <span class="session-text">{i18n.t('common.sessionSaved')}</span>
@@ -254,47 +179,22 @@
 {#if SheetComponent}
 <div class="sheet-palette">
   <SheetComponent open={menuOpen} title={i18n.t('common.menu')} tint={68} blur={14} onClose={() => (menuOpen = false)}>
-    <ul class="group">
-      <li class="row">
-        <span class="row-title">{i18n.t('common.language')}</span>
-        <div class="locale-switch" role="radiogroup" aria-label={i18n.t('common.language')} style={`--locale-index: ${i18n.locale === 'zh' ? 0 : 1}`}>
-          <span class="locale-thumb" aria-hidden="true"></span>
-          {#each LOCALES as option (option.value)}
-            <button
-              type="button"
-              role="radio"
-              class="locale-option"
-              lang={option.value === 'zh' ? 'zh-CN' : 'en'}
-              aria-checked={i18n.locale === option.value}
-              onclick={() => i18n.setLocale(option.value)}
-            >
-              {i18n.t(option.key)}
-            </button>
-          {/each}
-        </div>
-      </li>
-    </ul>
-
-    {#if personas.length > 0}
-      <h3 class="group-title">{i18n.t('common.demoPersonas')}</h3>
-      <ul class="group">
-        {#each personas as persona (persona.id)}
-          <li>
-            <button type="button" class="option" disabled={isLoading} onclick={() => pickFromMenu(persona.id)}>
-              <span class="pill-dot" style={`background: ${persona.accentHex}`} aria-hidden="true"></span>
-              <span class="option-title">{personaLabel(persona)}</span>
-              {@render chevron()}
-            </button>
-          </li>
-        {/each}
-      </ul>
-    {/if}
+    <div class="group">
+      <LanguagePicker />
+    </div>
 
     <ul class="group group-spaced">
       <li>
-        <button type="button" class="option" disabled={isLoading} onclick={openTierB}>
-          <span class="option-title">{i18n.t('common.localHistory')}</span>
-          <span class="option-value">{i18n.t(tierBLoaded ? 'common.loaded' : 'common.import')}</span>
+        <button type="button" class="option option-stack" disabled={isLoading} onclick={openTierB}>
+          <span class="option-copy">
+            <span class="option-top">
+              <span class="option-title">{i18n.t('common.localHistory')}</span>
+              <span class="option-value" class:is-loaded={Boolean(tierB)}>
+                {i18n.t(tierB ? 'common.loaded' : 'common.import')}
+              </span>
+            </span>
+            <span class="option-sub">{historyHint}</span>
+          </span>
           {@render chevron()}
         </button>
       </li>
@@ -335,11 +235,11 @@
     max-width: var(--stage-max-width);
     min-height: 100dvh;
     margin: 0 auto;
-    padding: calc(env(safe-area-inset-top) + 4px) clamp(16px, 5vw, 24px) calc(env(safe-area-inset-bottom) + clamp(14px, 3dvh, 24px));
+    padding: calc(env(safe-area-inset-top) + 4px) clamp(16px, 5vw, 24px) calc(env(safe-area-inset-bottom) + clamp(18px, 3.5dvh, 28px));
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: clamp(14px, 3dvh, 24px);
+    gap: clamp(16px, 3.2dvh, 26px);
     overflow-x: clip;
     color: var(--text-primary);
   }
@@ -361,18 +261,18 @@
   }
 
   .icon-button {
-    --glass-press-scale: 1.12;
+    --glass-press-scale: 1.1;
     position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 40px;
-    height: 40px;
+    width: 36px;
+    height: 36px;
     padding: 0;
     border: 0;
     border-radius: 50%;
     background: none;
-    color: var(--text-primary);
+    color: var(--text-secondary);
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
   }
@@ -383,13 +283,13 @@
   }
 
   .sleeve-wrap {
-    --sleeve-size: min(280px, 68vw, 36dvh);
+    --sleeve-size: min(280px, 68vw, 38dvh);
 
     position: relative;
     flex-shrink: 0;
     width: calc(var(--sleeve-size) + 16px);
     height: var(--sleeve-size);
-    margin-top: clamp(0px, 2dvh, 24px);
+    margin-top: clamp(8px, 4dvh, 36px);
   }
 
   .sleeve-ribbon {
@@ -429,19 +329,12 @@
     height: var(--sleeve-size);
     margin: 0;
     overflow: hidden;
-    border-radius: 3px;
+    border-radius: 4px;
     background: #191715;
     box-shadow:
       0 1px 0 rgba(255, 255, 255, 0.06) inset,
       0 30px 70px -30px rgba(0, 0, 0, 0.8);
     transition: transform 320ms var(--ease-tactile);
-  }
-
-  .cover {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
   }
 
   .vinyl {
@@ -452,7 +345,6 @@
     background:
       radial-gradient(circle at 30% 25%, color-mix(in oklch, var(--sleeve-accent) 55%, transparent), transparent 60%),
       linear-gradient(135deg, color-mix(in oklch, var(--sleeve-accent) 70%, #11100f), #11100f 85%);
-    transition: background 680ms var(--ease-color);
   }
 
   .vinyl::before {
@@ -473,7 +365,6 @@
     aspect-ratio: 1;
     border-radius: 50%;
     background: radial-gradient(circle, #11100f 0 6%, var(--sleeve-accent) 7% 100%);
-    transition: background 680ms var(--ease-color);
   }
 
   .gloss {
@@ -489,7 +380,7 @@
     font-family: var(--font-display);
     font-weight: 400;
     font-size: clamp(22px, min(6.4vw, 3.6dvh), 28px);
-    line-height: 1.3;
+    line-height: 1.32;
     text-align: center;
     text-wrap: balance;
   }
@@ -502,29 +393,22 @@
     gap: clamp(10px, 2dvh, 16px);
   }
 
-  .pill-dot {
-    flex-shrink: 0;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-  }
-
   .actions {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
   }
 
   .primary,
   .secondary {
     position: relative;
-    min-height: 50px;
+    min-height: 52px;
     border: 0;
     border-radius: 999px;
     font-family: var(--font-ui);
     font-size: 16px;
     font-weight: 500;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.015em;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     transition:
@@ -533,8 +417,26 @@
   }
 
   .primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     background: var(--text-primary);
     color: #11100f;
+  }
+
+  .spinner {
+    width: 20px;
+    height: 20px;
+    border: 2px solid color-mix(in srgb, currentColor 24%, transparent);
+    border-top-color: currentColor;
+    border-radius: 50%;
+    animation: landing-spin 720ms linear infinite;
+  }
+
+  @keyframes landing-spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
 
   .secondary {
@@ -608,14 +510,6 @@
     cursor: progress;
   }
 
-  .group-title {
-    margin: 18px 16px 7px;
-    font-size: 12px;
-    font-weight: 500;
-    letter-spacing: 0.04em;
-    color: var(--text-muted);
-  }
-
   .group {
     list-style: none;
     margin: 0;
@@ -626,94 +520,11 @@
   }
 
   .group-spaced {
-    margin-top: 22px;
+    margin-top: 16px;
   }
 
   .group li {
     position: relative;
-  }
-
-  .row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    min-height: 52px;
-    padding: 8px 8px 8px 16px;
-    font-family: var(--font-ui);
-  }
-
-  .row-title {
-    min-width: 0;
-    font-size: 15px;
-    color: var(--text-primary);
-  }
-
-  .locale-switch {
-    position: relative;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    flex-shrink: 0;
-    width: 168px;
-    height: 34px;
-    padding: 2px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
-  }
-
-  .locale-thumb {
-    position: absolute;
-    top: 2px;
-    bottom: 2px;
-    left: 2px;
-    width: calc(50% - 2px);
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 22%, #2a2724);
-    box-shadow:
-      0 0 0 0.5px rgba(255, 255, 255, 0.1) inset,
-      0 3px 8px rgba(0, 0, 0, 0.28);
-    transform: translate3d(calc(var(--locale-index) * 100%), 0, 0);
-    transition: transform 320ms cubic-bezier(0.32, 0.72, 0, 1);
-  }
-
-  .locale-option {
-    position: relative;
-    z-index: 1;
-    min-width: 0;
-    padding: 0 8px;
-    border: 0;
-    border-radius: 999px;
-    background: none;
-    font-family: var(--font-ui);
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--text-secondary);
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-    transition: color 200ms ease;
-  }
-
-  .locale-option[aria-checked='true'] {
-    color: var(--text-primary);
-  }
-
-  .locale-option:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
-    outline-offset: -2px;
-  }
-
-  .group li + li::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 16px;
-    right: 0;
-    z-index: 1;
-    height: 1px;
-    background: color-mix(in srgb, var(--text-primary) 14%, transparent);
-    transform: scaleY(0.5);
-    transform-origin: top;
-    pointer-events: none;
   }
 
   .option {
@@ -722,7 +533,7 @@
     gap: 12px;
     width: 100%;
     min-height: 50px;
-    padding: 10px 16px;
+    padding: 12px 16px;
     border: 0;
     background: transparent;
     text-align: left;
@@ -748,6 +559,21 @@
     cursor: progress;
   }
 
+  .option-copy {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .option-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
   .option-title {
     flex: 1;
     min-width: 0;
@@ -758,10 +584,20 @@
     white-space: nowrap;
   }
 
+  .option-sub {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-muted);
+  }
+
   .option-value {
     flex-shrink: 0;
-    font-size: 14px;
+    font-size: 13px;
     color: var(--text-muted);
+  }
+
+  .option-value.is-loaded {
+    color: #7fc79a;
   }
 
   .option-destructive .option-title {
@@ -773,12 +609,6 @@
     flex-shrink: 0;
     margin-left: -4px;
     color: color-mix(in srgb, var(--text-primary) 36%, transparent);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .locale-thumb {
-      transition: none;
-    }
   }
 
   @media (prefers-reduced-motion: reduce) {

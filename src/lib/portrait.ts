@@ -4,8 +4,9 @@ import { hexToRgb, rgbToHsl } from './color';
 import { resolveEffectiveYear } from './composition-era';
 import { buildPortraitCopy } from './copy/zh';
 import type {
-  ExtendedAppleData, Portrait, PortraitAxisValue, PortraitComposerAlbum, PortraitCraft, PortraitEffectiveYear, PortraitPulse,
-  RankedAlbum, RankedArtist, RankedSong, ReplayDataset, SlideId, TierBEnrichment,
+  ExtendedAppleData, Portrait, PortraitArchetypeKey, PortraitAxisValue, PortraitComposerAlbum, PortraitCraft, PortraitEffectiveYear,
+  PortraitFocusPole, PortraitFormatPole, PortraitPulse, RankedAlbum, RankedArtist, RankedSong, ReplayDataset, ReplayReport, SlideId,
+  TierBEnrichment,
 } from './types';
 
 const byRank = (a: { rank: number }, b: { rank: number }) => a.rank - b.rank;
@@ -228,9 +229,9 @@ function timeline(tracks: RankedSong[], year: number): Pick<Portrait, 'age' | 's
     }
   }
   const pick = (better: (left: RankedSong, right: RankedSong) => boolean) =>
-    released.reduce<RankedSong | null>((best, song) => !best || better(song, best) ? song : best, null);
-  const newest = pick((left, right) => left.releaseYear > right.releaseYear);
-  const oldest = pick((left, right) => left.releaseYear < right.releaseYear);
+    dated.reduce<RankedSong | null>((best, song) => !best || better(song, best) ? song : best, null);
+  const newest = pick((left, right) => effective(left)! > effective(right)!);
+  const oldest = pick((left, right) => effective(left)! < effective(right)!);
   return {
     age: {
       dated: dated.map(rankOf), meanYear, birthYear, recordingAge, listeningAge, bMinusBirth,
@@ -246,7 +247,7 @@ function timeline(tracks: RankedSong[], year: number): Pick<Portrait, 'age' | 's
       current, earlier, boundary,
       stance: !released.length ? null : ratio <= 0.15 ? 'archival' : ratio >= 0.35 ? 'fresh' : 'balanced',
       newestRank: newest?.rank ?? null, oldestRank: oldest?.rank ?? null,
-      yearSpan: newest && oldest ? newest.releaseYear - oldest.releaseYear : null,
+      yearSpan: newest && oldest ? effective(newest)! - effective(oldest)! : null,
     },
   };
 }
@@ -455,6 +456,9 @@ function axis(hits: number, base: number, complete: boolean, small: boolean): Po
   };
 }
 
+const formatPole = (ratio: number): PortraitFormatPole => (ratio >= 0.45 ? 'album' : 'single');
+const focusPole = (ratio: number): PortraitFocusPole => (ratio >= 0.35 ? 'loyal' : 'open');
+
 function verdictFor(
   tracks: RankedSong[], overlap: Portrait['overlap'], split: Portrait['split'], frontSize: number, albumCount: number,
 ): Portrait['verdict'] {
@@ -474,14 +478,28 @@ function verdictFor(
   const format = axis(overlap.hits.length, eligible, comparable, small);
   const recency = axis(split.current.length, dated, dated >= 0.6 * tracks.length, small || dated < 5);
   const focus = axis(top.reduce((sum, group) => sum + group.ranks.length, 0), valid, valid >= 0.8 * tracks.length, small);
-  const formatPole = format.ratio >= 0.45 ? 'album' : 'single';
-  const focusPole = focus.ratio >= 0.35 ? 'loyal' : 'open';
   return {
     format, recency, focus, focusNames: top.map(group => group.name),
     archetypeKey: format.reason || recency.reason || focus.reason || !split.stance
-      ? null : `${formatPole}-${split.stance}-${focusPole}`,
+      ? null : `${formatPole(format.ratio)}-${split.stance}-${focusPole(focus.ratio)}`,
     title: '', aside: '',
   };
+}
+
+export function listeningArchetype(report: ReplayReport): PortraitArchetypeKey {
+  const { verdict, split, tracks } = report.portrait;
+  if (verdict.archetypeKey) return verdict.archetypeKey;
+  const format = verdict.format.base ? verdict.format.ratio : report.artistsAndAlbums.overlapRatio;
+  const stance = split.stance ?? report.newVsOld.stance;
+  if (verdict.focus.base) return `${formatPole(format)}-${stance}-${focusPole(verdict.focus.ratio)}`;
+  const songs = tracks.length ? tracks : report.topSongs;
+  const counts = new Map<string, number>();
+  for (const song of songs) {
+    const key = song.artistName.trim().toLowerCase();
+    if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const top = [...counts.values()].sort((a, b) => b - a).slice(0, 5).reduce((sum, count) => sum + count, 0);
+  return `${formatPole(format)}-${stance}-${focusPole(songs.length ? top / songs.length : 0)}`;
 }
 
 export function composerCoverage(credits: Portrait['credits']) {
@@ -532,7 +550,7 @@ export function buildPortrait(
     facts: [], cues: {},
   };
   if (!tracks.length) return portrait;
-  const copy = locale === 'en' ? buildPortraitCopyEn : buildPortraitCopy;
+  const copy = locale === 'zh' || locale === 'zh-TW' ? buildPortraitCopy : buildPortraitCopyEn;
   const { title, aside, cues, facts } = copy(portrait, dataset.year, slides ?? visibleSlides(portrait, !!albums.length), tierB);
   return { ...portrait, verdict: { ...portrait.verdict, title, aside }, cues, facts };
 }

@@ -15,7 +15,6 @@
 
   const CARD_LIMIT = 6;
   const OTHER_KEY = '__other__';
-  const LONG_NAME = 11;
 
   interface Genre {
     key: string;
@@ -69,9 +68,7 @@
   const total = $derived(Math.max(tracks.length, counted, 1));
   const percent = (count: number) => Math.round((count / total) * 100);
   const selected = $derived(genres.find((genre) => genre.key === selectedKey) ?? null);
-
   const lead = $derived<Genre | undefined>(allGenres[0]);
-  const leadIsLong = $derived((lead?.name.length ?? 0) > LONG_NAME);
 
   const island = $derived.by(() => {
     const found = report.portrait.territories.island;
@@ -82,7 +79,7 @@
   const islandTrack = $derived(island ? (trackAt(report, island.rank) ?? tracks.find((song) => song.rank === island.rank) ?? null) : null);
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
 
-  const songTitle = (name: string) => (i18n.locale === 'zh' ? `《${name}》` : name);
+  const songTitle = (name: string) => i18n.quote(name);
 
   const coversOf = (genre: Genre) => {
     const seen = new Set<string>();
@@ -97,11 +94,14 @@
   };
 
   function choose(genre: Genre) {
-    const next = selectedKey === genre.key ? null : genre.key;
-    selectedKey = next;
-    const first = genre.songs[0];
-    onTintOverride?.(next && first ? buildSlidePalette(first.artwork) : null);
+    selectedKey = selectedKey === genre.key ? null : genre.key;
   }
+
+  $effect(() => {
+    const focusGenre = selected ?? lead;
+    const first = focusGenre?.songs[0];
+    if (first) onTintOverride?.(buildSlidePalette(first.artwork));
+  });
 
   $effect(() => () => onTintOverride?.(null));
 </script>
@@ -114,25 +114,22 @@
 
 <article class="slide">
   <header class="hero">
-    <p class="kicker">{i18n.t('slide08.kicker')}</p>
     {#if lead}
-      <h1 class="hero-genre" class:is-long={leadIsLong}>{lead.name}</h1>
-      <div class="hero-figure">
-        <p class="hero-share tabular">
-          <span class="hero-number">{percent(lead.count)}</span><span class="hero-unit">%</span>
-        </p>
-        <p class="hero-meta tabular">
-          <span>{countLabel('slide08.genresCount', { count: allGenres.length })}</span>
-          <span>{countLabel('slide08.songsCount', { count: total })}</span>
-        </p>
-      </div>
+      <h1 class="slogan">
+        <span class="slogan-soft">{i18n.t('slide08.sloganBefore')}</span>
+        <span class="slogan-em">{lead.name}</span><span class="slogan-soft">{i18n.t('slide08.sloganMid')}</span>
+        <span class="slogan-pct tabular">{percent(lead.count)}%</span>
+        {#if i18n.t('slide08.sloganAfter')}
+          <span class="slogan-soft">{i18n.t('slide08.sloganAfter')}</span>
+        {/if}
+      </h1>
     {:else}
       <h1 class="hero-empty">{i18n.t('slide08.empty')}</h1>
     {/if}
   </header>
 
   {#if genres.length}
-    <div class="bar" role="group" aria-label={i18n.t('chapter.genre-map')} data-interactive>
+    <div class="bar" role="group" aria-label={i18n.t('chapter.genre-map')}>
       {#each genres as genre (genre.key)}
         <button
           type="button"
@@ -155,7 +152,6 @@
             type="button"
             class="card"
             aria-expanded={open}
-            data-interactive
             onclick={() => choose(genre)}
           >
             <span class="facts">
@@ -184,7 +180,7 @@
             <ol class="strip" aria-label={genre.name}>
               {#each genre.songs.slice(0, 3) as song (song.id)}
                 <li>
-                  <a href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer" data-interactive>
+                  <a href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
                     <img src={song.artwork.url} alt="" width="40" height="40" loading="lazy" decoding="async" />
                     <span class="track">
                       <span class="track-name">{song.name}</span>
@@ -210,7 +206,7 @@
   {#if island && islandTrack}
     <section class="island" aria-label={i18n.t('slide08.loneTrack', { genre: island.name })}>
       <p class="island-label">{i18n.t('slide08.loneTrack', { genre: island.name })}</p>
-      <a class="island-body" href={islandTrack.appleMusicUrl} target="_blank" rel="noopener noreferrer" data-interactive>
+      <a class="island-body" href={islandTrack.appleMusicUrl} target="_blank" rel="noopener noreferrer">
         <img
           class="island-cover"
           src={islandTrack.artwork.url}
@@ -251,29 +247,29 @@
     min-width: 0;
   }
 
-  .kicker {
+  .slogan {
     margin: 0;
-    font-family: var(--font-ui);
-    font-size: 12px;
-    letter-spacing: 0.12em;
-    color: var(--text-secondary);
-  }
-
-  .hero-genre {
-    margin: 2px 0 0;
     font-family: var(--font-display);
     font-weight: 400;
-    font-size: clamp(50px, 16vw, 68px);
-    line-height: 0.98;
-    letter-spacing: -0.02em;
+    font-size: clamp(26px, 7.6vw, 34px);
+    line-height: 1.24;
+    letter-spacing: -0.015em;
     color: var(--text-primary);
-    overflow-wrap: anywhere;
     text-wrap: balance;
   }
 
-  .hero-genre.is-long {
-    font-size: clamp(36px, 11vw, 48px);
-    line-height: 1.04;
+  .slogan-soft {
+    color: var(--text-secondary);
+  }
+
+  .slogan-em {
+    color: var(--text-primary);
+    font-size: 1.18em;
+  }
+
+  .slogan-pct {
+    color: var(--accent);
+    font-size: 1.22em;
   }
 
   .hero-empty {
@@ -282,46 +278,6 @@
     font-weight: 400;
     font-size: 30px;
     line-height: 1.15;
-    color: var(--text-secondary);
-  }
-
-  .hero-figure {
-    display: flex;
-    align-items: flex-end;
-    gap: 16px;
-    min-width: 0;
-  }
-
-  .hero-share {
-    display: flex;
-    align-items: baseline;
-    margin: 0;
-    line-height: 1;
-    color: var(--text-primary);
-  }
-
-  .hero-number {
-    font-family: var(--font-display);
-    font-size: clamp(54px, 17vw, 72px);
-    letter-spacing: -0.04em;
-  }
-
-  .hero-unit {
-    margin-left: 2px;
-    font-family: var(--font-display);
-    font-size: 28px;
-    color: var(--text-secondary);
-  }
-
-  .hero-meta {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin: 0 0 8px;
-    font-family: var(--font-ui);
-    font-size: 12px;
-    letter-spacing: 0.04em;
-    line-height: 1.4;
     color: var(--text-secondary);
   }
 

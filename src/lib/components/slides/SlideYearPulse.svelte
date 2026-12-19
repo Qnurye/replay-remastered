@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { MonthlyHighlight, RankedSong, ReplayReport } from '../../types';
-  import { normalizeHex } from '../../color';
+  import type { MonthlyHighlight, RankedSong, ReplayReport, SlidePalette } from '../../types';
+  import { buildSlidePalette, normalizeHex } from '../../color';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
   import { liquidGlass } from '../../ui/liquid-glass';
   import { i18n } from '../../i18n/store.svelte';
@@ -9,9 +9,10 @@
 
   interface Props {
     report: ReplayReport;
+    onTintOverride?: (palette: SlidePalette | null) => void;
   }
 
-  let { report }: Props = $props();
+  let { report, onTintOverride }: Props = $props();
 
   const RETURNING_ARTIST_LIMIT = 4;
   const ROTATION_LIMIT = 4;
@@ -20,7 +21,12 @@
   const ORIGIN_LIMIT = 4;
   const QUALITY_LABELS: Record<Locale, Record<'hires' | 'lossless' | 'atmos', string>> = {
     zh: { hires: '高解析度无损', lossless: '无损', atmos: '杜比全景声' },
+    'zh-TW': { hires: '高解析度無損', lossless: '無損', atmos: '杜比全景聲' },
     en: { hires: 'Hi-Res Lossless', lossless: 'Lossless', atmos: 'Dolby Atmos' },
+    ja: { hires: 'ハイレゾロスレス', lossless: 'ロスレス', atmos: 'ドルビーアトモス' },
+    ko: { hires: '고해상도 무손실', lossless: '무손실', atmos: 'Dolby Atmos' },
+    fr: { hires: 'Lossless Haute Résolution', lossless: 'Lossless', atmos: 'Dolby Atmos' },
+    es: { hires: 'Lossless de alta resolución', lossless: 'Lossless', atmos: 'Dolby Atmos' },
   };
 
   const canonical = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -54,7 +60,8 @@
   });
   const regionNames = $derived.by(() => {
     try {
-      return new Intl.DisplayNames([i18n.locale === 'zh' ? 'zh-Hans' : 'en'], { type: 'region' });
+      const tag = i18n.locale === 'zh' ? 'zh-Hans' : i18n.locale === 'zh-TW' ? 'zh-Hant' : i18n.meta.htmlLang;
+      return new Intl.DisplayNames([tag], { type: 'region' });
     } catch {
       return null;
     }
@@ -67,7 +74,7 @@
       return fallback;
     }
   };
-  const songTitle = (name: string) => (i18n.locale === 'zh' ? `《${name}》` : name);
+  const songTitle = (name: string) => i18n.quote(name);
   const chronicle = $derived(
     craft.multiYear.length >= 2
       ? [...craft.multiYear]
@@ -88,6 +95,13 @@
   const activeMonth = $derived<MonthlyHighlight | undefined>(
     months.find((entry) => entry.month === (pickedMonth ?? defaultMonth)),
   );
+
+  $effect(() => {
+    const artwork = activeMonth?.topSong?.artwork;
+    if (artwork) onTintOverride?.(buildSlidePalette(artwork));
+  });
+
+  $effect(() => () => onTintOverride?.(null));
 
   function annualMatch(song: MonthlyHighlight['topSong']): RankedSong | null {
     if (!song) return null;
@@ -155,7 +169,7 @@
 
 <article class="slide">
   <header class="hero">
-    <h1 class="hero-title">{i18n.t('pulse.kicker', { year: report.year })}</h1>
+    <h1 class="hero-title">{i18n.t('pulse.kicker')}</h1>
   </header>
 
   {#if showMonths}
@@ -507,6 +521,9 @@
   }
 
   .hero {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
     padding: 2px 4px 6px;
   }
 

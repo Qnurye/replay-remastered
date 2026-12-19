@@ -53,24 +53,28 @@
 
 <script lang="ts">
   import { tick } from 'svelte';
-  import type { PreviewPlayerSnapshot, ReleaseYearBucket } from '../../types';
+  import type { PreviewPlayerSnapshot, ReleaseYearBucket, SlidePalette } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
-  import { normalizeHex, relativeLuminance } from '../../color';
-  import { observeReducedMotion } from '../../motion/transition';
-  import { heroCover, triggerRibbonDrop } from '../../motion/ribbon-drop';
+  import { buildSlidePalette, normalizeHex, relativeLuminance } from '../../color';
+  import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
+  import { heroCover } from '../../motion/ribbon-drop';
   import { acquireProMotionBoost } from '../../motion/promotion';
   import { liquidGlass } from '../../ui/liquid-glass';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
+  import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
+  import { coverReveal, type RevealItem } from '../../ui/cover-reveal';
   import { i18n } from '../../i18n/store.svelte';
 
   type Face = 'a' | 'b';
   type Side = -1 | 1;
-  type Phase = 'split' | 'settle';
+  type Phase = 'split' | 'settle' | 'arrive';
+  type SplitPose = { lift: number; scale: number; turn: number };
 
   interface Props {
     report: ReplayReport;
     player?: PreviewPlayerController;
     onOpenFacts?: () => void;
+    onTintOverride?: (palette: SlidePalette | null) => void;
   }
 
   interface Press {
@@ -81,15 +85,17 @@
     samples: Array<{ t: number; x: number }>;
   }
 
-  let { report, player, onOpenFacts }: Props = $props();
+  let { report, player, onOpenFacts, onTintOverride }: Props = $props();
 
   const START_AGE = 18;
   const ROLL_MS = 1100;
-  const PAUSE_MS = 260;
   const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
-  const SPLIT_MS = 210;
-  const SETTLE_MS = 270;
-  const SPLIT_SHIFT = 50;
+  const ARRIVE_MS = 480;
+  const SPLIT_SHIFT = 0.5;
+  const SPLIT_MARGIN = 16;
+  const FACE_PIVOT = 0.6;
+  const SPLIT_OUT: SplitPose = { lift: 4, scale: 0.92, turn: 3.5 };
+  const SPLIT_IN: SplitPose = { lift: -4, scale: 0.97, turn: -2 };
   const SWAP_DISTANCE = 52;
   const DRAG_SLOP = 6;
   const FLICK_DISTANCE = 18;
@@ -99,20 +105,27 @@
   const REST_FRONT = 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)';
   const REST_BACK = 'translate3d(-32px, 6px, 0) scale(0.9) rotate(-2.5deg)';
 
-  let reducedMotion = $state(false);
+  let reducedMotion = $state(prefersReducedMotion());
+  let airborne = $state(false);
+  let opened = $state(prefersReducedMotion());
+  let revealing = $state(false);
+  let settled = $state(prefersReducedMotion());
   let shownAge = $state(START_AGE);
-  let settled = $state(false);
-  let introDone = $state(false);
   let frontFace = $state<Face>('a');
   let swapping = $state<null | 'to-a' | 'to-b'>(null);
   let phase = $state<Phase | null>(null);
   let swapDirection = $state<Side>(-1);
+  let split = $state({ shift: 0, fit: 1 });
   let dragX = $state(0);
   let dragging = $state(false);
   let peekYear = $state<number | null>(null);
+  let railActive = $state(false);
   let rail = $state<HTMLElement>();
   let stage = $state<HTMLElement>();
-  let bodyB = $state<HTMLElement>();
+  let sleeve = $state<HTMLElement>();
+  let trackListEl = $state<HTMLElement>();
+  let canScrollUp = $state(false);
+  let canScrollDown = $state(false);
   let snapshot = $state<PreviewPlayerSnapshot>({
     activeSongId: null,
     isPlaying: false,
@@ -127,9 +140,26 @@
 
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
   $effect(() => player?.subscribe((next) => (snapshot = next)));
-  $effect(() => () => timers.forEach(clearTimeout));
+  $effect(() => () => {
+    timers.forEach(clearTimeout);
+    onTintOverride?.(null);
+  });
   $effect(() => (swapping ? acquireProMotionBoost() : undefined));
   $effect(() => (dragging ? acquireProMotionBoost() : undefined));
+  $effect(() => (revealing ? acquireProMotionBoost() : undefined));
+
+  $effect(() => {
+    let settle = 0;
+    const frame = requestAnimationFrame(() => {
+      settle = requestAnimationFrame(() => {
+        if (!airborne) openSleeve();
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      cancelAnimationFrame(settle);
+    };
+  });
 
   const sides = $derived(resolveSides(report));
   const sideA = $derived(sides.a);
@@ -137,12 +167,14 @@
   const age = $derived(sides.listeningAge);
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
   const activeFace = $derived<Face>(frontFace === 'b' && sideB ? 'b' : 'a');
+  const tucked = $derived(Boolean(sideB) && !opened);
+  const waiting = $derived(Boolean(sideB) && !settled);
   const front = $derived(activeFace === 'b' && sideB ? sideB : sideA);
   const tagA = $derived(sideA.rank === 1 ? i18n.t('slide05.topOne') : i18n.t('slide06.trackRank', { rank: sideA.rank }));
   const tagB = $derived(sideB ? i18n.t('slide05.sideB', { rank: sideB.rank }) : '');
   const ageUnit = $derived(i18n.t('slide05.ageUnit'));
   const toggleAria = $derived(i18n.t('slide05.toggleAria'));
-  const quote = (song: RankedSong) => (i18n.locale === 'zh' ? `《${song.name}》` : song.name);
+  const quote = (song: RankedSong) => i18n.quote(song.name);
   const faceOptions = $derived(
     sideB
       ? [
@@ -160,12 +192,50 @@
   const frontTag = $derived(activeFace === 'b' && sideB ? tagB : tagA);
 
   const buckets = $derived(report.releaseEra.buckets);
-  const homeYear = $derived(front.releaseYear);
+  const homeYear = $derived.by(() => {
+    if (!buckets.length) return front.releaseYear;
+    if (buckets.some((bucket) => bucket.year === front.releaseYear)) return front.releaseYear;
+    return [...buckets].sort((x, y) => Math.abs(x.year - front.releaseYear) - Math.abs(y.year - front.releaseYear))[0].year;
+  });
   const activeYear = $derived(peekYear ?? homeYear);
   const activeBucket = $derived<ReleaseYearBucket | undefined>(buckets.find((bucket) => bucket.year === activeYear));
+  const activeBucketTracks = $derived.by(() => {
+    if (!activeBucket) return [];
+    const source = report.portrait.tracks.length ? report.portrait.tracks : report.topSongs;
+    const matched = source.filter((song) => song.releaseYear === activeBucket.year);
+    return matched.length ? matched : [activeBucket.topSong];
+  });
   const railTotal = $derived(buckets.reduce((sum, bucket) => sum + bucket.count, 0) || 1);
-  const pageBg = $derived(normalizeHex(report.releaseEra.palette.bg));
+  const pageBg = $derived(normalizeHex(front.artwork.bgColor || report.releaseEra.palette.bg));
   const pageIsDark = $derived(relativeLuminance(pageBg) < 0.18);
+  const cellTones = $derived(buckets.map((bucket) => ensureBarContrast(normalizeHex(bucket.topSong.artwork.bgColor), pageBg)));
+  const yearCovers = $derived<RevealItem[]>(
+    buckets.map((bucket, index) => ({ hex: cellTones[index], artwork: bucket.topSong.artwork.url })),
+  );
+
+  const activeShare = $derived.by(() => {
+    if (!buckets.length) return 0;
+    let cursor = 0;
+    for (const bucket of buckets) {
+      if (bucket.year === activeYear) return (cursor + bucket.count / 2) / railTotal;
+      cursor += bucket.count;
+    }
+    return 0;
+  });
+
+  const axisTicks = $derived.by(() => {
+    if (buckets.length < 2) return [];
+    const first = buckets[0].year;
+    const last = buckets[buckets.length - 1].year;
+    if (buckets.length === 2 || last - first < 4) return [first, last];
+    const mid = buckets[Math.floor(buckets.length / 2)].year;
+    return mid !== first && mid !== last ? [first, mid, last] : [first, last];
+  });
+
+  $effect(() => {
+    const focusArtwork = peekYear !== null && activeBucket ? activeBucket.topSong.artwork : front.artwork;
+    onTintOverride?.(buildSlidePalette(focusArtwork));
+  });
 
   function ensureBarContrast(cellHex: string, bgHex: string) {
     if (Math.abs(relativeLuminance(cellHex) - relativeLuminance(bgHex)) >= 0.14) return cellHex;
@@ -173,13 +243,15 @@
     return `color-mix(in oklch, ${cellHex} 62%, ${bgIsDark ? '#ffffff' : '#11100f'})`;
   }
 
+  const canPreview = (song: RankedSong) =>
+    Boolean(player && ((report.source !== 'apple-music' && report.source !== 'local') || Boolean(song.previewUrl)));
+
   const activePreview = $derived(
     snapshot.activeSongId === sideA.id ? sideA : sideB && snapshot.activeSongId === sideB.id ? sideB : null,
   );
   const previewProgress = $derived(
     activePreview && snapshot.duration > 0 ? Math.min(1, snapshot.currentTime / snapshot.duration) : 0,
   );
-  const frontPlaying = $derived(activePreview?.id === front.id && snapshot.isPlaying);
 
   const columnCount = $derived(age === null ? 1 : age >= 100 ? 3 : age >= 10 ? 2 : 1);
   const digitColumns = $derived.by(() => {
@@ -202,15 +274,30 @@
 
   function splitPose(outgoing: boolean, direction: Side) {
     const side = outgoing ? direction : -direction;
-    return outgoing
-      ? `translate3d(${side * SPLIT_SHIFT}%, 4px, 0) scale(0.92) rotate(${side * 3.5}deg)`
-      : `translate3d(${side * SPLIT_SHIFT}%, -4px, 0) scale(0.97) rotate(${side * -2}deg)`;
+    const pose = outgoing ? SPLIT_OUT : SPLIT_IN;
+    return `translate3d(${(side * split.shift).toFixed(1)}px, ${pose.lift}px, 0) scale(${(pose.scale * split.fit).toFixed(3)}) rotate(${side * pose.turn}deg)`;
+  }
+
+  function poseReach(pose: SplitPose, width: number) {
+    const turn = (Math.abs(pose.turn) * Math.PI) / 180;
+    return pose.scale * width * (Math.cos(turn) / 2 + FACE_PIVOT * Math.sin(turn));
+  }
+
+  function measureSplit() {
+    if (!sleeve) return { shift: 0, fit: 1 };
+    const box = sleeve.getBoundingClientRect();
+    const center = box.left + box.width / 2;
+    const edge = Math.min(center, document.documentElement.clientWidth - center) - SPLIT_MARGIN;
+    const shift = box.width * SPLIT_SHIFT;
+    const reach = Math.max(poseReach(SPLIT_OUT, box.width), poseReach(SPLIT_IN, box.width));
+    const fit = clamp(edge / (shift + reach), 0, 1);
+    return { shift: shift * fit, fit };
   }
 
   function faceTransform(face: Face) {
     const isFront = face === activeFace;
+    if (!isFront && tucked) return REST_FRONT;
     if (phase === 'split') return splitPose(isFront, swapDirection);
-    if (face === 'b' && !introDone) return REST_FRONT;
     if (!isFront) return REST_BACK;
     if (!dragX) return REST_FRONT;
     const turn = clamp(dragX * 0.035, -MAX_DRAG_TURN, MAX_DRAG_TURN);
@@ -225,59 +312,75 @@
     timers.push(timer);
   }
 
+  function openSleeve() {
+    airborne = false;
+    if (opened) return;
+    opened = true;
+    if (reducedMotion || !sideB) {
+      settled = true;
+      return;
+    }
+    revealing = true;
+    afterTransform('back', () => {
+      revealing = false;
+      settled = true;
+    });
+  }
+
+  function trackLanding(state: 'pending' | 'landed') {
+    if (state === 'landed') openSleeve();
+    else if (!opened) airborne = true;
+  }
+
+  async function afterTransform(scope: 'face' | 'back', run: () => void) {
+    await tick();
+    const faces = Array.from(stage?.querySelectorAll<HTMLElement>(scope === 'back' ? '.face.is-back' : '.face') ?? []);
+    const moves = faces
+      .flatMap((face) => face.getAnimations())
+      .filter((move) => move instanceof CSSTransition && move.transitionProperty === 'transform');
+    await Promise.allSettled(moves.map((move) => move.finished));
+    run();
+  }
+
   function shuffle(direction: Side = -1) {
-    if (!sideB || swapping) return;
-    introDone = true;
+    if (!sideB || !opened || swapping) return;
     const target = other(activeFace);
     dragging = false;
+    peekYear = null;
+    revealing = false;
+    settled = true;
     if (reducedMotion) {
       dragX = 0;
       frontFace = target;
       return;
     }
     swapDirection = direction;
+    split = measureSplit();
     swapping = target === 'a' ? 'to-a' : 'to-b';
     phase = 'split';
     dragX = 0;
-    later(SPLIT_MS, () => {
+    afterTransform('face', () => {
       frontFace = target;
       phase = 'settle';
-      later(SETTLE_MS, () => {
-        phase = null;
+      afterTransform('face', () => {
         swapping = null;
+        phase = 'arrive';
+        later(ARRIVE_MS, () => {
+          if (phase === 'arrive') phase = null;
+        });
       });
     });
   }
 
-  async function reveal() {
-    if (!sideB || introDone) return;
-    introDone = true;
-    frontFace = 'b';
-    await tick();
-    if (bodyB && sideB) {
-      triggerRibbonDrop(bodyB, { rank: sideB.rank, total: ribbonTotal, hex: sideB.artwork.bgColor });
-    }
-  }
-
   function show(face: Face) {
+    peekYear = null;
     if (face === activeFace) return;
     shuffle(-1);
   }
 
   function listen(song: RankedSong | null) {
-    if (!song || !player) return;
+    if (!song || !player || !canPreview(song)) return;
     void player.toggle(song);
-  }
-
-  function activateFront() {
-    if (player) listen(front);
-    else shuffle(-1);
-  }
-
-  function faceKey(face: Face, event: MouseEvent) {
-    if (event.detail !== 0) return;
-    if (face === activeFace) activateFront();
-    else show(face);
   }
 
   function peekDown(event: PointerEvent) {
@@ -293,14 +396,16 @@
   function stageDown(event: PointerEvent) {
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
-    if (!stage || swapping) return;
+    if ((event.target as Element | null)?.closest('button.play-glyph')) return;
+    if (!stage || swapping || !opened) return;
     const hit = (event.target as Element | null)?.closest<HTMLElement>('[data-face]');
     const face = hit?.dataset.face === 'b' ? 'b' : hit?.dataset.face === 'a' ? 'a' : null;
-    if (!face || (face === 'b' && (!sideB || !introDone))) return;
+    if (!face || (face === 'b' && !sideB)) return;
     if (face !== activeFace) {
       shuffle(-1);
       return;
     }
+    if (!sideB) return;
     stage.setPointerCapture(event.pointerId);
     press = {
       pointerId: event.pointerId,
@@ -312,7 +417,7 @@
   }
 
   function stageMove(event: PointerEvent) {
-    if (!press || press.pointerId !== event.pointerId || swapping) return;
+    if (!press || press.pointerId !== event.pointerId || swapping || !opened) return;
     const dx = event.clientX - press.startX;
     press.samples.push({ t: event.timeStamp, x: event.clientX });
     if (press.samples.length > 12) press.samples.shift();
@@ -337,7 +442,8 @@
     const dx = event.clientX - finished.startX;
     const dy = event.clientY - finished.startY;
     if (!dragging && Math.hypot(dx, dy) < DRAG_SLOP) {
-      activateFront();
+      dragging = false;
+      dragX = 0;
       return;
     }
     finished.samples.push({ t: event.timeStamp, x: event.clientX });
@@ -361,40 +467,27 @@
 
   $effect(() => {
     const target = age;
-    if (target === null) {
-      settled = true;
-      return;
-    }
+    if (target === null) return;
     if (reducedMotion) {
       shownAge = target;
-      settled = true;
       return;
     }
     const from = Math.min(START_AGE, target);
     const started = performance.now();
-    settled = false;
     let frame = requestAnimationFrame(function roll(now) {
       const t = Math.min(1, (now - started) / ROLL_MS);
       shownAge = from + (target - from) * (1 - (1 - t) ** 3);
       if (t < 1) frame = requestAnimationFrame(roll);
-      else {
-        shownAge = target;
-        settled = true;
-      }
+      else shownAge = target;
     });
     return () => cancelAnimationFrame(frame);
-  });
-
-  $effect(() => {
-    if (!settled || introDone || !sideB) return;
-    const timer = setTimeout(() => void reveal(), reducedMotion ? 0 : PAUSE_MS);
-    return () => clearTimeout(timer);
   });
 
   function yearAt(event: PointerEvent) {
     if (!rail || !buckets.length) return;
     const bounds = rail.getBoundingClientRect();
-    const target = ((event.clientX - bounds.left) / bounds.width) * railTotal;
+    const ratio = clamp((event.clientX - bounds.left) / bounds.width, 0, 1);
+    const target = ratio * railTotal;
     let cursor = 0;
     for (const bucket of buckets) {
       cursor += bucket.count;
@@ -408,12 +501,19 @@
 
   function railDown(event: PointerEvent) {
     event.stopPropagation();
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    railActive = true;
     rail?.setPointerCapture(event.pointerId);
     yearAt(event);
   }
 
   function railMove(event: PointerEvent) {
     if (rail?.hasPointerCapture(event.pointerId)) yearAt(event);
+  }
+
+  function railUp(event: PointerEvent) {
+    if (rail?.hasPointerCapture(event.pointerId)) rail.releasePointerCapture(event.pointerId);
+    railActive = false;
   }
 
   function railKey(event: KeyboardEvent) {
@@ -425,6 +525,38 @@
     const next = buckets[Math.min(buckets.length - 1, Math.max(0, index + step))];
     if (next) peekYear = next.year;
   }
+
+  function syncTrackScroll() {
+    if (!trackListEl) {
+      canScrollUp = false;
+      canScrollDown = false;
+      return;
+    }
+    const { scrollTop, scrollHeight, clientHeight } = trackListEl;
+    canScrollUp = scrollTop > 2;
+    canScrollDown = scrollTop + clientHeight < scrollHeight - 2;
+  }
+
+  $effect(() => {
+    void activeYear;
+    if (trackListEl) trackListEl.scrollTop = 0;
+  });
+
+  $effect(() => {
+    void activeYear;
+    void activeBucketTracks;
+    const el = trackListEl;
+    if (!el) {
+      canScrollUp = false;
+      canScrollDown = false;
+      return;
+    }
+    syncTrackScroll();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(syncTrackScroll);
+    observer.observe(el);
+    return () => observer.disconnect();
+  });
 
   const stop = (event: Event) => event.stopPropagation();
 </script>
@@ -460,12 +592,28 @@
     {/if}
   </button>
 
+  {#if sideB}
+    <div class="controls" class:is-waiting={waiting} role="group" aria-label={toggleAria} data-interactive onpointerdown={stop}>
+      <LiquidLensSegmented
+        options={faceOptions}
+        value={activeFace}
+        ariaLabel={toggleAria}
+        onChange={(value) => show(value as Face)}
+      />
+    </div>
+  {/if}
+
   <div
     bind:this={stage}
     class="sleeve-stage"
+    class:is-airborne={tucked && airborne}
+    class:is-tucked={tucked}
+    class:is-revealing={revealing}
+    class:is-waiting={waiting}
     class:is-dragging={dragging}
     class:is-split={phase === 'split'}
     class:is-settle={phase === 'settle'}
+    class:is-arriving={phase === 'arrive'}
     data-interactive
     role="group"
     aria-label={toggleAria}
@@ -474,67 +622,87 @@
     onpointerup={stageUp}
     onpointercancel={stageCancel}
   >
-    <div
-      class="sleeve"
-      use:heroCover={{
-        key: front.artwork.url,
-        artworkUrl: front.artwork.url,
-        rank: front.rank,
-        total: ribbonTotal,
-        hex: front.artwork.bgColor,
-      }}
-    >
-      <button
-        type="button"
+    <div class="sleeve" bind:this={sleeve}>
+      <div
+        role="group"
         class="face"
         class:is-front={activeFace === 'a'}
+        class:is-draggable={Boolean(sideB)}
         class:is-back={activeFace !== 'a'}
         class:is-playing={activePreview?.id === sideA.id && snapshot.isPlaying}
         data-face="a"
-        aria-label={activeFace === 'a' && player
-          ? `${i18n.t('slide05.listen')} ${tagA} ${quote(sideA)}, ${sideA.artistName}`
-          : `${tagA} ${quote(sideA)}, ${sideA.artistName}`}
+        aria-label={`${tagA} ${quote(sideA)}, ${sideA.artistName}`}
         aria-current={activeFace === 'a'}
         style={`transform: ${faceTransform('a')}`}
-        onclick={(event) => faceKey('a', event)}
+        use:heroCover={{
+          key: sideA.artwork.url,
+          artworkUrl: sideA.artwork.url,
+          rank: sideA.rank,
+          total: ribbonTotal,
+          hex: sideA.artwork.bgColor,
+          disabled: activeFace !== 'a',
+          onLanding: trackLanding,
+        }}
       >
         <span class="body">
-          <img src={sideA.artwork.url} alt="" width="260" height="260" decoding="async" draggable="false" />
+          <img src={sideA.artwork.url} alt="" width="248" height="248" decoding="async" draggable="false" />
           <span class="gloss" aria-hidden="true"></span>
           <span class="badge">{tagA}</span>
+          {#if activeFace === 'a' && canPreview(sideA)}
+            <CoverPlayButton
+              playing={activePreview?.id === sideA.id && snapshot.isPlaying}
+              interactive={true}
+              ariaLabel={`${i18n.t(activePreview?.id === sideA.id && snapshot.isPlaying ? 'slide05.pause' : 'slide05.listen')} ${tagA} ${quote(sideA)}, ${sideA.artistName}`}
+              onToggle={() => listen(sideA)}
+            />
+          {/if}
           {#if activePreview?.id === sideA.id}
             <span class="hairline" style={`transform: scaleX(${previewProgress})`} aria-hidden="true"></span>
           {/if}
           <span class="dim" aria-hidden="true"></span>
         </span>
-      </button>
+      </div>
       {#if sideB}
-        <button
-          type="button"
+        <div
+          role="group"
           class="face"
           class:is-front={activeFace === 'b'}
+          class:is-draggable={true}
           class:is-back={activeFace !== 'b'}
-          class:is-waiting={!introDone}
           class:is-playing={activePreview?.id === sideB.id && snapshot.isPlaying}
           data-face="b"
-          aria-label={activeFace === 'b' && player
-            ? `${i18n.t('slide05.listen')} ${tagB} ${quote(sideB)}, ${sideB.artistName}`
-            : `${tagB} ${quote(sideB)}, ${sideB.artistName}`}
+          aria-label={`${tagB} ${quote(sideB)}, ${sideB.artistName}`}
           aria-current={activeFace === 'b'}
           style={`transform: ${faceTransform('b')}`}
-          onclick={(event) => faceKey('b', event)}
+          use:heroCover={{
+            key: sideB.artwork.url,
+            artworkUrl: sideB.artwork.url,
+            rank: sideB.rank,
+            total: ribbonTotal,
+            hex: sideB.artwork.bgColor,
+            disabled: activeFace !== 'b',
+            onLanding: trackLanding,
+          }}
         >
-          <span bind:this={bodyB} class="body">
-            <img src={sideB.artwork.url} alt="" width="260" height="260" decoding="async" draggable="false" />
+          <span class="body">
+            <img src={sideB.artwork.url} alt="" width="248" height="248" decoding="async" draggable="false" />
             <span class="gloss" aria-hidden="true"></span>
             <span class="badge">{tagB}</span>
+            {#if activeFace === 'b' && canPreview(sideB)}
+              <CoverPlayButton
+                playing={activePreview?.id === sideB.id && snapshot.isPlaying}
+                interactive={true}
+                ariaLabel={`${i18n.t(activePreview?.id === sideB.id && snapshot.isPlaying ? 'slide05.pause' : 'slide05.listen')} ${tagB} ${quote(sideB)}, ${sideB.artistName}`}
+                onToggle={() => listen(sideB)}
+              />
+            {/if}
             {#if activePreview?.id === sideB.id}
               <span class="hairline" style={`transform: scaleX(${previewProgress})`} aria-hidden="true"></span>
             {/if}
             <span class="dim" aria-hidden="true"></span>
           </span>
-        </button>
-        {#if introDone && !swapping}
+        </div>
+        {#if !swapping}
           <button
             type="button"
             class="peek-hit"
@@ -561,39 +729,16 @@
     </p>
   </div>
 
-  <div class="controls" role="group" aria-label={toggleAria} data-interactive onpointerdown={stop}>
-    {#if sideB}
-      <LiquidLensSegmented
-        options={faceOptions}
-        value={activeFace}
-        ariaLabel={toggleAria}
-        onChange={(value) => show(value as Face)}
-      />
-    {/if}
-    {#if player}
-      <button
-        type="button"
-        class="pill-listen"
-        aria-pressed={frontPlaying}
-        onclick={() => listen(front)}
-        use:liquidGlass={{ variant: 'pill' }}
-      >
-        <span class="pill">{i18n.t(frontPlaying ? 'slide05.pause' : 'slide05.listen')}</span>
-      </button>
-      {#if activePreview && snapshot.mode === 'synth'}
-        <span class="synth-tag">{i18n.t('common.demo')}</span>
-      {/if}
-    {/if}
-  </div>
-
   {#if buckets.length > 1}
     <section class="years" class:is-dark-page={pageIsDark}>
+      <p class="timeline-label">{i18n.t('slide05.timelineTitle')}</p>
       <div
         bind:this={rail}
         class="rail"
+        class:is-active={railActive}
         role="slider"
         tabindex="0"
-        aria-label={i18n.t('slide06.kickerSpan')}
+        aria-label={i18n.t('slide05.timelineTitle')}
         aria-valuemin={buckets[0].year}
         aria-valuemax={buckets[buckets.length - 1].year}
         aria-valuenow={activeYear}
@@ -603,42 +748,72 @@
         data-interactive
         onpointerdown={railDown}
         onpointermove={railMove}
+        onpointerup={railUp}
+        onpointercancel={railUp}
         onkeydown={railKey}
+        use:coverReveal={{ items: yearCovers, cells: '.year-cell', size: 46, reach: 3.2, lift: 12, cellRadius: 4 }}
       >
-        {#each buckets as bucket (bucket.year)}
+        <div class="rail-bars">
+          {#each buckets as bucket, index (bucket.year)}
+            <span
+              class="year-cell"
+              class:is-active={bucket.year === activeYear}
+              class:is-home={bucket.year === homeYear}
+              style={`flex-grow: ${bucket.count}; background: ${cellTones[index]}`}
+            ></span>
+          {/each}
+        </div>
+        <span class="thumb-track" style={`transform: translate3d(${(activeShare * 100).toFixed(3)}%, 0, 0)`}>
+          {#if railActive && activeBucket}
+            <span class="thumb-loupe tabular" use:liquidGlass={{ variant: 'pill' }}>
+              <span>{activeBucket.year}</span>
+            </span>
+          {/if}
           <span
-            class="year-cell"
-            class:is-active={bucket.year === activeYear}
-            class:is-home={bucket.year === homeYear}
-            style={`flex-grow: ${bucket.count}; background: ${ensureBarContrast(normalizeHex(bucket.topSong.artwork.bgColor), pageBg)}`}
-          ></span>
+            class="thumb"
+            class:is-pressed={railActive}
+            style={`--thumb: ${normalizeHex(activeBucket?.topSong.artwork.bgColor ?? front.artwork.bgColor)}`}
+            use:liquidGlass={{ variant: 'pill' }}
+          >
+            <span class="thumb-core"></span>
+          </span>
+        </span>
+      </div>
+
+      <div class="axis-ticks tabular" aria-hidden="true">
+        {#each axisTicks as tickYear (tickYear)}
+          <span>{tickYear}</span>
         {/each}
       </div>
-      <div class="year-readout">
-        {#if activeBucket}
-          <p>
+
+      {#if activeBucket}
+        <div class="year-readout" use:liquidGlass={{ variant: 'card', radius: 16 }}>
+          <div class="year-top">
             <span class="year-number tabular">{i18n.t('slide05.yearLabel', { year: activeBucket.year })}</span>
-            {#if activeBucket.count > 1}
-              <span class="year-count tabular">{i18n.t('slide05.songsCount', { count: activeBucket.count })}</span>
-            {/if}
-            <span>{activeBucket.topSong.name}</span>
-          </p>
-        {/if}
-        {#if peekYear !== null && peekYear !== homeYear}
-          <button
-            type="button"
-            class="text-button"
-            data-interactive
-            onpointerdown={stop}
-            onclick={() => (peekYear = null)}
-          >
-            <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
-              <path d="M2.2 6a3.8 3.8 0 1 0 1.1-2.7M2.2 1.6v2h2" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-            <span class="tabular">{i18n.t('slide05.yearLabel', { year: homeYear })}</span>
-          </button>
-        {/if}
-      </div>
+            <span class="year-artist">{activeBucket.topSong.artistName}</span>
+          </div>
+          <p class="year-album">{activeBucket.topSong.albumName || activeBucket.topSong.name}</p>
+          <div class="year-tracks-wrap">
+            <ul
+              bind:this={trackListEl}
+              class="year-tracks"
+              class:fade-top={canScrollUp}
+              class:fade-bottom={canScrollDown}
+              data-interactive
+              onpointerdown={stop}
+              onwheel={stop}
+              onscroll={syncTrackScroll}
+            >
+              {#each activeBucketTracks as song (song.id)}
+                <li class="year-track">
+                  <span class="year-track-rank tabular">#{String(song.rank).padStart(2, '0')}</span>
+                  <span class="year-track-title">{song.name}</span>
+                </li>
+              {/each}
+            </ul>
+          </div>
+        </div>
+      {/if}
     </section>
   {/if}
 </article>
@@ -649,7 +824,7 @@
     flex-direction: column;
     align-items: center;
     gap: 14px;
-    padding-top: 4px;
+    padding-top: 2px;
   }
 
   .age {
@@ -672,13 +847,8 @@
   .kicker {
     font-family: var(--font-ui);
     font-size: 12px;
-    letter-spacing: 0.16em;
+    letter-spacing: 0.1em;
     color: var(--text-secondary);
-  }
-
-  .slide[data-locale='en'] .kicker,
-  .slide[data-locale='en'] .basis {
-    letter-spacing: 0.04em;
   }
 
   .reading {
@@ -690,7 +860,7 @@
   .numeral {
     display: inline-flex;
     font-family: var(--font-display);
-    font-size: 108px;
+    font-size: clamp(84px, 24vw, 104px);
     line-height: 1;
     letter-spacing: -0.04em;
   }
@@ -722,22 +892,36 @@
 
   .unit {
     font-family: var(--font-display);
-    font-size: 30px;
+    font-size: 28px;
     color: var(--text-secondary);
   }
 
   .basis {
     font-family: var(--font-ui);
     font-size: 12px;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.04em;
     color: var(--text-muted);
   }
 
+  .controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-ui);
+    transition: opacity 320ms ease;
+  }
+
+  .controls.is-waiting {
+    opacity: 0;
+    pointer-events: none;
+  }
+
   .sleeve-stage {
+    --record-spring: linear(0, 0.005 1.3%, 0.028 3.2%, 0.074 5.5%, 0.142 8%, 0.226 10.7%, 0.323 13.5%, 0.425 16.5%, 0.528 19.6%, 0.625 22.9%, 0.714 26.2%, 0.792 29.7%, 0.858 33.2%, 0.911 36.9%, 0.952 40.6%, 0.982 44.4%, 1.003 48.3%, 1.016 52.3%, 1.023 56.3%, 1.025 60.4%, 1.025 64.6%, 1.022 68.8%, 1.019 73.1%, 1.015 77.4%, 1.011 81.8%, 1.008 86.3%, 1.005 90.8%, 1.003 95.4%, 1);
     display: flex;
     justify-content: center;
     width: 100%;
-    padding: 6px 0 10px;
+    padding: 4px 0 8px;
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
@@ -747,17 +931,16 @@
 
   .sleeve {
     position: relative;
-    width: min(260px, 66vw);
+    width: min(248px, 64vw);
     aspect-ratio: 1;
   }
 
   .face {
     position: absolute;
     inset: 0;
-    padding: 0;
-    border: 0;
+    border-radius: 4px;
     background: var(--bg-elevated);
-    cursor: pointer;
+    cursor: default;
     transform-origin: 50% 60%;
     will-change: transform;
     backface-visibility: hidden;
@@ -774,27 +957,26 @@
     position: absolute;
     inset: 0;
     z-index: -1;
+    border-radius: inherit;
     pointer-events: none;
     box-shadow: 0 22px 44px -18px rgba(0, 0, 0, 0.62);
   }
 
   .face.is-front {
     z-index: 3;
+  }
+
+  .face.is-front.is-draggable {
     cursor: grab;
   }
 
   .face.is-back {
     z-index: 1;
+    cursor: pointer;
   }
 
   .face.is-back::after {
     box-shadow: 0 14px 28px -18px rgba(0, 0, 0, 0.6);
-  }
-
-  .face.is-waiting {
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
   }
 
   .sleeve-stage.is-dragging .face.is-front {
@@ -812,11 +994,23 @@
     transition: transform 270ms cubic-bezier(0.45, 0, 0.15, 1);
   }
 
+  .sleeve-stage.is-airborne .face.is-back {
+    visibility: hidden;
+  }
+
+  .sleeve-stage.is-revealing .face.is-back {
+    transition:
+      transform 700ms var(--record-spring),
+      opacity 200ms ease,
+      visibility 0s linear 0s;
+  }
+
   .body {
     position: absolute;
     inset: 0;
     display: block;
     overflow: hidden;
+    border-radius: inherit;
   }
 
   .body img {
@@ -865,14 +1059,52 @@
     position: absolute;
     left: 10px;
     top: 10px;
-    padding: 3px 8px;
-    border-radius: 3px;
-    background: rgba(17, 16, 15, 0.66);
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(17, 16, 15, 0.68);
     font-family: var(--font-ui);
     font-size: 11px;
     line-height: 1.3;
     letter-spacing: 0.04em;
     color: #fff;
+    transition: opacity 300ms ease;
+  }
+
+  .face :global(.play-glyph) {
+    transition:
+      opacity 300ms ease,
+      transform 200ms var(--ease-tactile);
+  }
+
+  .sleeve-stage.is-tucked .face.is-front .badge,
+  .sleeve-stage.is-waiting .face.is-back .badge {
+    opacity: 0;
+  }
+
+  .sleeve-stage.is-tucked .face.is-front :global(.play-glyph),
+  .sleeve-stage.is-split .face :global(.play-glyph),
+  .sleeve-stage.is-settle .face :global(.play-glyph) {
+    opacity: 0;
+    transform: scale(0.8);
+    pointer-events: none;
+  }
+
+  .sleeve-stage.is-split .face :global(.play-glyph) {
+    transition:
+      opacity 120ms ease,
+      transform 120ms ease;
+  }
+
+  .sleeve-stage.is-revealing .face.is-front .badge,
+  .sleeve-stage.is-revealing .face.is-front :global(.play-glyph),
+  .sleeve-stage.is-arriving .face.is-front :global(.play-glyph) {
+    transition:
+      opacity 360ms ease var(--arrive-delay, 0ms),
+      transform 480ms var(--record-spring) var(--arrive-delay, 0ms);
+  }
+
+  .sleeve-stage.is-revealing {
+    --arrive-delay: 160ms;
   }
 
   .hairline {
@@ -880,6 +1112,7 @@
     left: 0;
     right: 0;
     bottom: 0;
+    z-index: 4;
     height: 2px;
     background: var(--accent);
     transform-origin: left center;
@@ -898,11 +1131,6 @@
     cursor: pointer;
     touch-action: none;
     -webkit-tap-highlight-color: transparent;
-  }
-
-  .peek-hit:focus-visible {
-    outline: 1px solid var(--accent);
-    outline-offset: -2px;
   }
 
   .readout {
@@ -930,7 +1158,7 @@
     flex: none;
     font-family: var(--font-ui);
     font-size: 11px;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.04em;
     color: var(--accent);
   }
 
@@ -961,117 +1189,38 @@
     color: var(--text-muted);
   }
 
-  .controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    min-height: 30px;
-    font-family: var(--font-ui);
-  }
-
-  .pill-listen {
-    display: inline-flex;
-    align-items: center;
-    padding: 3px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-  }
-
-  .pill-listen {
-    cursor: pointer;
-    font: inherit;
-    transition: transform 200ms var(--ease-tactile, ease);
-  }
-
-  .pill-listen:active {
-    transform: scale(0.96);
-  }
-
-  .pill {
-    display: inline-flex;
-    align-items: center;
-    min-height: 28px;
-    padding: 0 14px;
-    border: 0;
-    border-radius: 999px;
-    background: none;
-    font-size: 12px;
-    font-weight: 500;
-    letter-spacing: 0.04em;
-    color: var(--text-primary);
-    cursor: pointer;
-    transition:
-      background-color 200ms ease,
-      color 200ms ease;
-  }
-
-  .pill-listen[aria-pressed='true'] .pill {
-    color: var(--bg);
-  }
-
-  .pill-listen[aria-pressed='true'] .pill {
-    background-color: var(--text-primary);
-  }
-
-  .pill:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
-  }
-
-  .pill-listen:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-
-  .synth-tag {
-    font-size: 10px;
-    letter-spacing: 0.1em;
-    color: var(--text-muted);
-  }
-
-  .text-button {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 5px;
-    min-height: 26px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
-    font-size: 12px;
-    letter-spacing: 0.04em;
-    color: var(--text-secondary);
-    cursor: pointer;
-  }
-
-  .text-button:hover,
-  .text-button:focus-visible {
-    color: var(--text-primary);
-    outline: none;
-  }
-
   .years {
     width: 100%;
     display: flex;
     flex-direction: column;
     gap: 8px;
+    padding-top: 4px;
+  }
+
+  .timeline-label {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
   }
 
   .rail {
-    display: flex;
-    align-items: flex-end;
-    gap: 2px;
-    height: 28px;
+    position: relative;
+    height: 30px;
     padding: 3px;
     border-radius: 10px;
     background: color-mix(in srgb, var(--text-primary) 10%, var(--bg));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 28%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 22%, transparent);
     cursor: ew-resize;
-    touch-action: pan-y;
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 200ms var(--ease-glass-settle);
+  }
+
+  .rail.is-active {
+    transform: scaleY(1.12);
+    transition: transform 110ms var(--ease-glass-rise);
   }
 
   .rail:focus-visible {
@@ -1079,85 +1228,224 @@
     outline-offset: 4px;
   }
 
+  .rail-bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    width: 100%;
+    height: 100%;
+  }
+
   .year-cell {
     flex-basis: 0;
     min-width: 2px;
-    height: 22px;
+    height: 100%;
     border-radius: 4px;
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
-    transform: scaleY(0.7273);
+    transform: scaleY(0.72);
     transform-origin: 50% 100%;
-    transition: transform 180ms var(--ease-tactile);
+    transition: transform 160ms var(--ease-tactile);
   }
 
   .is-dark-page .year-cell {
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
   }
 
   .year-cell.is-home {
-    transform: scaleY(0.8182);
+    transform: scaleY(0.84);
   }
 
   .year-cell.is-active {
     transform: scaleY(1);
     box-shadow:
-      inset 0 0 0 1px rgba(0, 0, 0, 0.18),
-      0 0 0 1.5px var(--text-primary),
-      0 0 10px color-mix(in srgb, var(--text-primary) 45%, transparent);
+      inset 0 0 0 1px rgba(255, 255, 255, 0.26),
+      0 0 0 1.5px var(--text-primary);
   }
 
-  .is-dark-page .year-cell.is-active {
-    box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.22),
-      0 0 0 1.5px var(--text-primary),
-      0 0 10px color-mix(in srgb, var(--text-primary) 45%, transparent);
+  .thumb-track {
+    position: absolute;
+    inset: -5px 3px;
+    pointer-events: none;
+    will-change: transform;
   }
 
-  .year-count {
-    flex: none;
+  .thumb-loupe {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 0;
+    transform: translate3d(-50%, calc(var(--reveal-rise, 0px) * -1), 0);
+    display: inline-flex;
+    align-items: center;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 999px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+  }
+
+  .thumb {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -10px;
+    display: flex;
+    box-sizing: border-box;
+    width: 20px;
+    padding: 4px 5px;
+    border-radius: 999px;
+    pointer-events: none;
+    transform-origin: center;
+    transition: transform var(--dur-glass-settle) var(--ease-glass-settle);
+  }
+
+  .thumb.is-pressed {
+    transform: scale(1.34, 1.22);
+    transition: transform var(--dur-glass-rise) var(--ease-glass-rise);
+  }
+
+  .thumb-core {
+    flex: 1;
+    border-radius: 999px;
+    background: var(--thumb);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6);
+  }
+
+  .axis-ticks {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-muted);
+    padding: 0 2px;
   }
 
   .year-readout {
     display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    min-height: 26px;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px 16px;
+    border-radius: 16px;
+    --glass-fill: color-mix(in srgb, var(--text-primary) 7%, transparent);
+    --glass-filter: blur(20px) saturate(150%);
   }
 
-  .year-readout p {
+  .year-top {
     display: flex;
-    gap: 10px;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
     min-width: 0;
-    margin: 0;
+    font-family: var(--font-ui);
     font-size: 12px;
-    color: var(--text-secondary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .year-number {
     flex: none;
+    font-weight: 600;
     color: var(--text-primary);
   }
 
-  .year-readout p span:last-child {
+  .year-artist {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .year-album {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 16px;
+    line-height: 1.38;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+  }
+
+  .year-tracks-wrap {
+    margin-top: 2px;
+    border-top: 1px solid color-mix(in srgb, var(--text-primary) 12%, transparent);
+  }
+
+  .year-tracks {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 10px 0 4px;
+    list-style: none;
+    max-height: 172px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .year-tracks::-webkit-scrollbar {
+    display: none;
+  }
+
+  .year-tracks.fade-top {
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 100%);
+  }
+
+  .year-tracks.fade-bottom {
+    -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 22px), transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 22px), transparent 100%);
+  }
+
+  .year-tracks.fade-top.fade-bottom {
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      transparent 0,
+      #000 16px,
+      #000 calc(100% - 22px),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      transparent 0,
+      #000 16px,
+      #000 calc(100% - 22px),
+      transparent 100%
+    );
+  }
+
+  .year-track {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    min-width: 0;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
+  .year-track-rank {
+    flex: none;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .year-track-title {
+    min-width: 0;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
   }
 
   @media (prefers-reduced-motion: reduce) {
     .face,
     .dim,
-    .pill,
-    .pill-listen,
     .year-cell,
     .digit-window,
     .digit-reel,
     .sleeve-stage.is-split .face,
-    .sleeve-stage.is-settle .face {
+    .sleeve-stage.is-settle .face,
+    .sleeve-stage.is-revealing .face.is-back {
       transition: none;
     }
   }

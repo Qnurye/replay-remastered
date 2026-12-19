@@ -15,6 +15,7 @@ export interface HeroCoverOptions {
   total: number;
   hex?: string;
   disabled?: boolean;
+  onLanding?: (state: 'pending' | 'landed') => void;
 }
 
 export interface RibbonPulseEvent {
@@ -130,6 +131,7 @@ function cancelActiveClones() {
 function floatingCover(rect: DOMRect, { artworkUrl, hex }: Pick<HeroCoverOptions, 'artworkUrl' | 'hex'>) {
   const clone = document.createElement('div');
   clone.setAttribute('aria-hidden', 'true');
+  clone.setAttribute('data-ribbon-flight', '');
   Object.assign(clone.style, {
     position: 'fixed',
     left: `${rect.left}px`,
@@ -153,12 +155,23 @@ function floatingCover(rect: DOMRect, { artworkUrl, hex }: Pick<HeroCoverOptions
   return clone;
 }
 
+function landingSignal(node: HTMLElement) {
+  heroNodes.get(node)?.onLanding?.('pending');
+  let settled = false;
+  return () => {
+    if (settled) return;
+    settled = true;
+    heroNodes.get(node)?.onLanding?.('landed');
+  };
+}
+
 function animateCover(
   clone: HTMLElement,
   nodes: (HTMLElement | null)[],
   frames: Keyframe[],
   timing: KeyframeAnimationOptions,
   onFinish?: () => void,
+  onRestore?: () => void,
 ) {
   const animation = clone.animate(frames, { fill: 'forwards', ...timing });
   const visibility = new Map<HTMLElement, string>();
@@ -174,6 +187,7 @@ function animateCover(
     animation.oncancel = null;
     clone.remove();
     for (const [node, value] of visibility) node.style.visibility = value;
+    onRestore?.();
   }
 
   function cancel() {
@@ -269,6 +283,8 @@ export function runCoverTransition(outgoing: OutgoingHeroSnapshot | null): void 
       [outgoingNode, incoming.node],
       glideFrames(outgoing.rect, target),
       { duration: 620, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      undefined,
+      landingSignal(incoming.node),
     );
     return;
   }
@@ -293,23 +309,34 @@ export function runCoverTransition(outgoing: OutgoingHeroSnapshot | null): void 
 
   const visibility = node.style.visibility;
   node.style.visibility = 'hidden';
+  const landed = landingSignal(node);
   const timer = setTimeout(() => {
-    cancelDraw();
+    release();
     const current = heroNodes.get(node);
-    if (!node.isConnected || !current || current.disabled || current.key !== options.key || prefersReducedMotion()) return;
+    if (!node.isConnected || !current || current.disabled || current.key !== options.key || prefersReducedMotion()) {
+      landed();
+      return;
+    }
     origin.pulse();
     animateCover(
       floatingCover(target, options),
       [node],
       drawFrames(origin.dx, origin.dy),
       { duration: drawDuration, easing: drawEasing },
+      undefined,
+      landed,
     );
   }, outgoing ? 120 : 60);
 
-  function cancelDraw() {
+  function release() {
     clearTimeout(timer);
     activeClones.delete(cancelDraw);
     node.style.visibility = visibility;
+  }
+
+  function cancelDraw() {
+    release();
+    landed();
   }
 
   activeClones.add(cancelDraw);

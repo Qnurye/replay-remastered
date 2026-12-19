@@ -255,7 +255,7 @@ export interface ReplayDataset {
   expectedYear: number;
   period: 'year' | 'month';
   storefront: string;
-  source: 'apple-music' | 'demo';
+  source: 'apple-music' | 'demo' | 'local';
   personaId?: string;
   personaLabel?: string;
   songs: RankedSong[];
@@ -544,7 +544,7 @@ export interface ReplayReport {
   year: number;
   expectedYear: number;
   isOutdatedYear: boolean;
-  source: 'apple-music' | 'demo';
+  source: 'apple-music' | 'demo' | 'local';
   personaLabel?: string;
   summaryCounts: {
     songs: number;

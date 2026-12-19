@@ -204,6 +204,40 @@ it('scales dial geometry, reads fractional motion and settles only after release
   expect(onSettle).toHaveBeenCalledOnce();
 });
 
+it('settles a dial only once it rests on the stop it was sent to', () => {
+  const { host, node, touch } = browser();
+  const onSettle = vi.fn();
+  const dial = attachScrollController(node, { mode: 'dial', itemCount: 5, itemExtent: 20, onSettle });
+  const scroll = host.children[0].children[0];
+  vi.advanceTimersByTime(200);
+  onSettle.mockClear();
+  const stalled = vi.fn();
+  scroll.scrollTo = stalled;
+  dial.scrollToIndex(3);
+  vi.advanceTimersByTime(400);
+  expect(onSettle).not.toHaveBeenCalled();
+  expect(stalled.mock.calls.length).toBeGreaterThan(1);
+  expect(stalled).toHaveBeenLastCalledWith({ left: 180, top: 0, behavior: 'smooth' });
+  scroll.scrollLeft = 90;
+  vi.advanceTimersByTime(400);
+  expect(onSettle).not.toHaveBeenCalled();
+  scroll.scrollLeft = 180;
+  vi.advanceTimersByTime(200);
+  expect(onSettle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ index: 3 }));
+  onSettle.mockClear();
+  stalled.mockClear();
+  touch('touchstart', 40);
+  touch('touchend', 40);
+  scroll.scrollLeft = 75;
+  vi.advanceTimersByTime(400);
+  expect(onSettle).not.toHaveBeenCalled();
+  expect(stalled).not.toHaveBeenCalled();
+  scroll.scrollLeft = 60;
+  vi.advanceTimersByTime(200);
+  expect(onSettle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ index: 1 }));
+  dial.destroy();
+});
+
 it('supports trackball mouse drags, taps and wheel movement on both axes', () => {
   const { host, node, win } = browser();
   const onTap = vi.fn();

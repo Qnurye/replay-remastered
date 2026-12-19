@@ -12,6 +12,7 @@ interface Work {
   year: number;
   composer: string;
   test: (text: string) => boolean;
+  strictComposer?: boolean;
 }
 
 const COMPOSERS: Composer[] = [
@@ -71,9 +72,22 @@ const MATCHERS = COMPOSERS.map(composer => ({
 }));
 
 const BACH = 'Johann Sebastian Bach';
+const SCHUBERT = 'Franz Schubert';
+const BEETHOVEN = 'Ludwig van Beethoven';
+const CHOPIN = 'Frédéric Chopin';
 
 function bwv(text: string) {
-  const match = /(?<![A-Za-z])BWV\.?\s*(\d{1,4})/iu.exec(text);
+  const match = /(?<![A-Za-z])BWV\.?\s*(\d{1,4})(?!\d)/iu.exec(text);
+  return match ? Number(match[1]) : null;
+}
+
+function deutsch(text: string) {
+  const match = /(?<![A-Za-z])D\.?\s*(\d{1,4})(?!\d)/iu.exec(text);
+  return match ? Number(match[1]) : null;
+}
+
+function opus(text: string) {
+  const match = /(?<![A-Za-z])Op\.?\s*(\d{1,3})(?!\d)/iu.exec(text);
   return match ? Number(match[1]) : null;
 }
 
@@ -90,12 +104,37 @@ function catalog(range: [number, number], words: RegExp, fallback: string) {
   };
 }
 
+function schubertWork(number: number, words?: RegExp) {
+  return {
+    composer: SCHUBERT,
+    test: (text: string) => deutsch(text) === number || Boolean(words?.test(text)),
+    label: () => `D. ${number}`,
+  };
+}
+
+function opusWork(composer: string, number: number, year: number): Work {
+  return {
+    year,
+    composer,
+    strictComposer: true,
+    test: text => opus(text) === number,
+    label: () => `Op. ${number}`,
+  };
+}
+
 const WORKS: Work[] = [
   { year: 1741, composer: BACH, ...catalog([988, 988], /Goldberg|哥德堡/iu, 'BWV 988') },
   { year: 1722, composer: BACH, ...catalog([846, 893], /Well-Tempered Clavier|Wohltemperierte|平均律/iu, 'BWV 846–893') },
   { year: 1720, composer: BACH, ...catalog([1007, 1012], /Cello Suite|无伴奏大提琴组曲/iu, 'BWV 1007–1012') },
   { year: 1721, composer: BACH, ...catalog([1046, 1051], /Brandenburg|勃兰登堡/iu, 'BWV 1046–1051') },
   { year: 1725, composer: BACH, test: text => bwv(text) !== null, label: text => `BWV ${bwv(text)}` },
+  { year: 1824, ...schubertWork(810, /Death and the Maiden|死神与少女/iu) },
+  { year: 1827, ...schubertWork(911, /Winterreise|冬之旅/iu) },
+  { year: 1828, ...schubertWork(956) },
+  { year: 1828, ...schubertWork(960) },
+  opusWork(BEETHOVEN, 111, 1822),
+  opusWork(BEETHOVEN, 27, 1801),
+  opusWork(CHOPIN, 9, 1832),
   { year: 1890, composer: 'Erik Satie', test: text => /Gnossienne|Gymnopedie/iu.test(text), label: () => 'Erik Satie' },
   { year: 1890, composer: 'Claude Debussy', test: text => /Clair de lune|Suite bergamasque/iu.test(text), label: () => 'Suite bergamasque' },
 ];
@@ -112,17 +151,27 @@ function namedComposer(song: RankedSong) {
 
 function compositionYear(song: RankedSong): PortraitEffectiveYear | null {
   const credited = creditedComposer(song);
+  const named = namedComposer(song);
+  const hasComposerCredit = Boolean(fold(song.composerName));
   const title = fold(song.name);
   const album = fold(song.albumName);
+  const fitsTitle = (work: Work) =>
+    work.strictComposer
+      ? credited
+        ? credited.label === work.composer
+        : !hasComposerCredit && (!named || named.label === work.composer)
+      : !credited || credited.label === work.composer;
+  const fitsAlbum = (work: Work) =>
+    credited
+      ? credited.label === work.composer
+      : !hasComposerCredit && (!work.strictComposer || !named || named.label === work.composer);
   for (const work of WORKS) {
-    const fitsCredit = !credited || credited.label === work.composer;
-    if (work.test(title) && fitsCredit) return { year: work.year, source: 'composition', workLabel: work.label(title) };
+    if (work.test(title) && fitsTitle(work)) return { year: work.year, source: 'composition', workLabel: work.label(title) };
   }
   for (const work of WORKS) {
-    const fitsCredit = credited ? credited.label === work.composer : !fold(song.composerName);
-    if (work.test(album) && fitsCredit) return { year: work.year, source: 'composition', workLabel: work.label(album) };
+    if (work.test(album) && fitsAlbum(work)) return { year: work.year, source: 'composition', workLabel: work.label(album) };
   }
-  const composer = credited ?? (fold(song.composerName) ? null : namedComposer(song));
+  const composer = credited ?? (hasComposerCredit ? null : named);
   return composer ? { year: composer.year, source: 'composition', workLabel: composer.label } : null;
 }
 

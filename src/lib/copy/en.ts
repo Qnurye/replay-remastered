@@ -95,11 +95,12 @@ function ageCue({ age, sides }: Portrait, b?: Track) {
     `Average year ${birthYear}${basis === 'composition' ? ', counting composition dates' : ''}`, ranks, reveal);
 }
 
-function splitCue({ split }: Portrait, song: SongAt, year: number) {
+function splitCue({ split, age }: Portrait, song: SongAt, year: number) {
   const { current, earlier, newestRank, oldestRank, boundary, yearSpan } = split;
   if (newestRank === null || oldestRank === null) return cue('No release dates to compare.', null, []);
+  const effectiveYear = (track: Track) => age.effectiveYears[track.rank]?.year ?? track.releaseYear;
   if (!current.length) {
-    const newest = song(newestRank).releaseYear;
+    const newest = effectiveYear(song(newestRank));
     return cue(yearSpan ? `Even your newest track dates to ${newest}.` : `Every dated track came out in ${newest}.`,
       yearSpan ? `${count(yearSpan, 'year')} between oldest and newest` : null, [newestRank, oldestRank]);
   }

@@ -1,19 +1,16 @@
 <script lang="ts">
   import { onDestroy, onMount, type Component } from 'svelte';
   import type {
-    DemoScenarioId,
     ReplayDataset,
     ReportState,
     TierBEnrichment,
   } from './lib/types';
   import type { PreviewPlayerController } from './lib/audio/preview-player';
-  import type { Locale, MessageKey } from './lib/i18n';
+  import type { MessageKey } from './lib/i18n';
   import { i18n } from './lib/i18n/store.svelte';
-  import { DEMO_SCENARIOS, getLandingPreview } from './lib/demo/meta';
   import LandingView from './lib/components/LandingView.svelte';
 
   const EXPECTED_YEAR = 2026;
-  const DEFAULT_SCENARIO: DemoScenarioId = 'curator-2026';
   const SESSION_KEY = 'replay-rewritten:apple-music-session:v1';
   const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
   const ERROR_TITLE_KEYS: Record<ErrorCode, MessageKey> = {
@@ -21,10 +18,6 @@
     'auth-unavailable': 'edge.authUnavailable',
     network: 'edge.networkError',
     'no-developer-token': 'edge.noToken',
-  };
-  const TIER_B_FAILURE: Record<Locale, string> = {
-    zh: '无法读取这个文件，请选择播放历史 ZIP 或 CSV。',
-    en: 'This file couldn’t be read. Choose a play history ZIP or CSV.',
   };
 
   type ErrorCode = Extract<ReportState, { kind: 'error' }>['code'];
@@ -56,8 +49,6 @@
   }
 
   let view = $state<'landing' | 'report'>('landing');
-  let selectedScenarioId = $state<DemoScenarioId>(DEFAULT_SCENARIO);
-  let activeScenarioId = $state<DemoScenarioId | null>(null);
   let activeDataset = $state<ReplayDataset | null>(null);
   let forcedErrorState = $state<Extract<ReportState, { kind: 'error' }> | null>(null);
   let tierB = $state<TierBEnrichment | null>(null);
@@ -98,7 +89,6 @@
 
   function warmReport() {
     void ensureReportDeps();
-    void import('./lib/demo/datasets');
   }
 
   async function ensureEdgeStateView() {
@@ -114,10 +104,10 @@
     tierBOpen = true;
   }
 
-  const tierBError = $derived(tierBFailed ? TIER_B_FAILURE[i18n.locale] : null);
+  const tierBError = $derived(tierBFailed ? i18n.t('tierB.parseError') : null);
 
   $effect(() => {
-    document.documentElement.lang = i18n.locale === 'zh' ? 'zh-CN' : 'en';
+    document.documentElement.lang = i18n.meta.htmlLang;
   });
 
   onMount(() => {
@@ -133,8 +123,6 @@
       });
     }
   });
-
-  const previewScenario = $derived(getLandingPreview(selectedScenarioId));
 
   const reportState = $derived.by<ReportState | null>(() => {
     void i18n.locale;
@@ -152,33 +140,6 @@
       void ensureEdgeStateView();
     }
   });
-
-  async function startDemo(id: DemoScenarioId) {
-    player?.stop();
-    selectedScenarioId = id;
-    activeScenarioId = id;
-    forcedErrorState = null;
-
-    const [datasetsMod] = await Promise.all([import('./lib/demo/datasets'), ensureReportDeps()]);
-    const loaded = datasetsMod.loadDemoScenario(id);
-    if (loaded.kind === 'error') {
-      activeDataset = null;
-      await ensureEdgeStateView();
-      forcedErrorState = {
-        kind: 'error',
-        code: loaded.code,
-        message: loaded.message,
-        detail: loaded.detail,
-      };
-    } else {
-      activeDataset = loaded.dataset;
-      if (!loaded.dataset.songs.length) {
-        await ensureEdgeStateView();
-      }
-    }
-
-    view = 'report';
-  }
 
   function errorState(code: ErrorCode): Extract<ReportState, { kind: 'error' }> {
     return {
@@ -205,7 +166,6 @@
 
   async function connectAppleMusic(forceReauth = false) {
     player?.stop();
-    activeScenarioId = null;
 
     if (!availability.configured) {
       activeDataset = null;
@@ -263,10 +223,6 @@
   }
 
   function retryEdgeState() {
-    if (activeScenarioId) {
-      void startDemo(activeScenarioId);
-      return;
-    }
     void connectAppleMusic();
   }
 
@@ -274,26 +230,16 @@
     isParsingTierB = true;
     tierBFailed = false;
     try {
-      const { parseTierBFile } = await import('./lib/tier-b');
-      tierB = await parseTierBFile(file);
-    } catch {
-      tierBFailed = true;
-    } finally {
-      isParsingTierB = false;
-    }
-  }
-
-  async function handleLoadSampleTierB() {
-    isParsingTierB = true;
-    tierBFailed = false;
-    try {
-      const scenarioId = activeScenarioId ?? selectedScenarioId;
-      const [{ generateSampleTierBCsv }, { parseTierBCsvText }] = await Promise.all([
-        import('./lib/demo/datasets'),
-        import('./lib/tier-b-csv'),
-      ]);
-      const csv = generateSampleTierBCsv(scenarioId);
-      tierB = parseTierBCsvText(csv, `sample-${scenarioId}-play-history.csv`);
+      const [{ parsePlayHistoryImport }] = await Promise.all([import('./lib/tier-b'), ensureReportDeps()]);
+      const imported = await parsePlayHistoryImport(file);
+      tierB = imported.tierB;
+      if (!activeDataset || activeDataset.source === 'local' || view === 'landing' || forcedErrorState) {
+        activeDataset = imported.dataset;
+        if (!imported.dataset.songs.length) await ensureEdgeStateView();
+        forcedErrorState = null;
+        view = 'report';
+        tierBOpen = false;
+      }
     } catch {
       tierBFailed = true;
     } finally {
@@ -304,6 +250,11 @@
   function handleClearTierB() {
     tierB = null;
     tierBFailed = false;
+    if (activeDataset?.source === 'local') {
+      player?.stop();
+      activeDataset = null;
+      view = 'landing';
+    }
   }
 
   onDestroy(() => {
@@ -314,19 +265,11 @@
 
 {#if view === 'landing' || !reportState}
   <LandingView
-    scenarios={DEMO_SCENARIOS}
-    {selectedScenarioId}
-    liveAuthConfigured={availability.configured}
     {isLoading}
-    previewCoverUrl={previewScenario.coverUrl}
-    previewTitle={previewScenario.title}
-    previewRibbon={previewScenario.ribbon}
-    onSelectPreviewPersona={(id) => (selectedScenarioId = id)}
-    onStartDemo={(id) => void startDemo(id)}
     onConnectAppleMusic={() => void connectAppleMusic()}
     onOpenTierB={() => void openTierBModal()}
     onWarmReport={warmReport}
-    tierBLoaded={tierB !== null}
+    {tierB}
     {appleConnected}
     onDisconnectAppleMusic={() => void handleDisconnectAppleMusic()}
   />
@@ -335,10 +278,7 @@
     report={reportState.report}
     warning={reportState.kind === 'ready' ? reportState.warning : undefined}
     sparseNotice={reportState.kind === 'sparse' ? reportState.message : undefined}
-    scenarios={DEMO_SCENARIOS}
-    currentScenarioId={activeScenarioId}
     {player}
-    onSelectScenario={(id: DemoScenarioId) => void startDemo(id)}
     onBackToLanding={backToLanding}
     onOpenTierB={() => void openTierBModal()}
     {appleConnected}
@@ -348,7 +288,6 @@
   <EdgeStateViewComponent
     state={reportState}
     onBackToLanding={backToLanding}
-    onTryDemo={() => void startDemo(DEFAULT_SCENARIO)}
     onRetry={retryEdgeState}
     onOpenHistory={() => void openTierBModal()}
   />
@@ -362,7 +301,6 @@
     errorMessage={tierBError}
     onClose={() => (tierBOpen = false)}
     onSelectFile={(file: File) => void handleSelectTierBFile(file)}
-    onLoadSampleCsv={() => void handleLoadSampleTierB()}
     onClearTierB={handleClearTierB}
   />
 {/if}

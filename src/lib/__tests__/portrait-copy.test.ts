@@ -5,7 +5,9 @@ import { createPreviewPlayer } from '../audio/preview-player';
 import { sanitizeDisplayText } from '../copy/zh';
 import { loadDemoScenario } from '../demo/datasets';
 import { resolveEffectiveYear } from '../composition-era';
-import { buildPortrait } from '../portrait';
+import { buildPortrait, listeningArchetype } from '../portrait';
+import { setLocale, t } from '../i18n';
+import { MESSAGES } from '../i18n/messages';
 import type { DemoScenarioId, PreviewPlayerSnapshot, ReplayDataset, TierBEnrichment } from '../types';
 
 function dataset(id: DemoScenarioId = 'curator-2026') {
@@ -129,6 +131,51 @@ it('keeps the three personas distinct in every shared chapter', () => {
   expect(singles.portrait.cues['artists-albums']).toMatchObject({
     line: '年度前 50 首单曲里，只有 1 首来自你的年度前十专辑。', proof: '单曲 #46《Afterimage》',
   });
+});
+
+it.each([
+  ['curator-2026', 'album-balanced-open', {
+    zh: '你偏爱完整听完一张专辑，新歌旧作都不错过，在许多艺人之间来回游走。',
+    en: 'You play albums start to finish, move freely between new and old, and roam across a wide range of artists.',
+    ja: 'アルバムは通しで聴き、新旧を問わず楽しみ、幅広い顔ぶれを行き来します。',
+  }],
+  ['classical-archivist', 'album-archival-loyal', {
+    zh: '你偏爱完整听完一张专辑，钟情旧作，心里只装着那几位艺人。',
+    en: 'You play albums start to finish, favor older records, and keep coming back to the same few artists.',
+    ja: 'アルバムは通しで聴き、旧譜を愛し、いつもの顔ぶれに戻ります。',
+  }],
+  ['singles-chaser', 'single-fresh-open', {
+    zh: '你习惯一首一首地挑歌，总在追新歌，也不断遇见新的艺人。',
+    en: 'You pick songs one at a time, chase new releases, and keep finding new artists along the way.',
+    ja: '一曲ずつ選んで聴き、新曲をいち早く追いかけ、新しい出会いも絶えません。',
+  }],
+] as const)('folds the listening portrait of %s into one sentence', (id, archetype, sentences) => {
+  const report = reportFor(dataset(id));
+  expect(listeningArchetype(report)).toBe(archetype);
+  try {
+    for (const [locale, sentence] of Object.entries(sentences)) {
+      setLocale(locale as keyof typeof sentences);
+      expect(t(`slide09.portrait.${listeningArchetype(report)}`)).toBe(sentence);
+    }
+  } finally {
+    setLocale('zh');
+  }
+});
+
+it('derives a portrait sentence when the verdict withholds an archetype', () => {
+  const report = reportFor(dataset('edge-sparse'));
+  expect(report.portrait.verdict.archetypeKey).toBeNull();
+  expect(t(`slide09.portrait.${listeningArchetype(report)}`)).toMatch(/^你.+。$/);
+});
+
+it('writes every portrait combination as one distinct sentence in every locale', () => {
+  for (const [locale, bundle] of Object.entries(MESSAGES)) {
+    const lines = Object.entries(bundle).filter(([key]) => key.startsWith('slide09.portrait.')).map(([, line]) => line);
+    expect(lines, locale).toHaveLength(12);
+    expect(new Set(lines).size, locale).toBe(12);
+    for (const line of lines) expect(line, `${locale} ${line}`).toMatch(/^[^。.!?！？]+[。.]$/);
+    expect(Object.keys(bundle).some(key => /^slide09\.(slogan|doubleSideDesc|tapHint|format|stance|focus)/.test(key)), locale).toBe(false);
+  }
 });
 
 describe('recording and catalog portraits', () => {
@@ -453,6 +500,16 @@ it('reads composition years from catalog numbers and titles, recording years fro
   const cases: Array<[Partial<ReplayDataset['songs'][number]>, ReturnType<typeof resolveEffectiveYear>]> = [
     [{ name: 'Prelude in C Major, BWV 846', releaseYear: 2015 }, { year: 1722, source: 'composition', workLabel: 'BWV 846' }],
     [{ name: 'Brandenburg Concerto No. 3', composerName: 'J. S. Bach', releaseYear: 2015 }, { year: 1721, source: 'composition', workLabel: 'BWV 1046–1051' }],
+    [{ name: 'String Quartet No. 14 in D Minor, D. 810', releaseYear: 1990 }, { year: 1824, source: 'composition', workLabel: 'D. 810' }],
+    [{ name: 'Death and the Maiden', releaseYear: 2002 }, { year: 1824, source: 'composition', workLabel: 'D. 810' }],
+    [{ name: '死神与少女', releaseYear: 2008 }, { year: 1824, source: 'composition', workLabel: 'D. 810' }],
+    [{ name: 'String Quintet in C Major, D. 956', composerName: 'Franz Schubert', releaseYear: 1995 }, { year: 1828, source: 'composition', workLabel: 'D. 956' }],
+    [{ name: 'Piano Sonata in B-Flat Major, D. 960', releaseYear: 1988 }, { year: 1828, source: 'composition', workLabel: 'D. 960' }],
+    [{ name: 'Winterreise, D. 911: I. Gute Nacht', releaseYear: 1992 }, { year: 1827, source: 'composition', workLabel: 'D. 911' }],
+    [{ name: 'Piano Sonata No. 32 in C Minor, Op. 111', composerName: 'Ludwig van Beethoven', releaseYear: 2012 }, { year: 1822, source: 'composition', workLabel: 'Op. 111' }],
+    [{ name: 'Piano Sonata No. 14 in C-Sharp Minor, Op. 27 No. 2', composerName: 'Ludwig van Beethoven', releaseYear: 2012 }, { year: 1801, source: 'composition', workLabel: 'Op. 27' }],
+    [{ name: 'Nocturne in E-Flat Major, Op. 9 No. 2', composerName: 'Frédéric Chopin', releaseYear: 2006 }, { year: 1832, source: 'composition', workLabel: 'Op. 9' }],
+    [{ name: 'Carnaval, Op. 9', composerName: 'Robert Schumann', releaseYear: 2006 }, { year: 1840, source: 'composition', workLabel: 'Robert Schumann' }],
     [{ name: 'Gymnopédie No. 1', releaseYear: 2009 }, { year: 1890, source: 'composition', workLabel: 'Erik Satie' }],
     [{ name: 'Clair de lune', composerName: 'Claude Debussy', releaseYear: 2017 }, { year: 1890, source: 'composition', workLabel: 'Suite bergamasque' }],
     [{ name: 'Für Elise', composerName: 'Ludwig van Beethoven', releaseYear: 2019 }, { year: 1808, source: 'composition', workLabel: 'Ludwig van Beethoven' }],
@@ -466,6 +523,54 @@ it('reads composition years from catalog numbers and titles, recording years fro
     [{ name: 'Untitled', releaseYear: 0 }, null],
   ];
   for (const [overrides, expected] of cases) expect(resolveEffectiveYear(song(overrides), year), overrides.name).toEqual(expected);
+});
+
+it('computes composition-year span across Bach BWV 988, Schubert D. 810, and a 2026 track', () => {
+  const data = dataset('edge-sparse');
+  const template = data.songs[0];
+  data.year = 2026;
+  data.songs = [
+    {
+      ...template,
+      rank: 1,
+      id: 'bach-bwv-988',
+      name: 'Goldberg Variations, BWV 988: Aria',
+      artistName: 'Glenn Gould',
+      albumName: 'Bach: The Goldberg Variations, BWV 988',
+      composerName: 'Johann Sebastian Bach',
+      releaseYear: 1956,
+      genreNames: ['古典音乐'],
+    },
+    {
+      ...template,
+      rank: 2,
+      id: 'schubert-d-810',
+      name: 'String Quartet No. 14 in D Minor, D. 810 "Death and the Maiden": I. Allegro',
+      artistName: 'Takács Quartet',
+      albumName: 'Schubert: String Quartet No. 14, D. 810',
+      composerName: 'Franz Schubert',
+      releaseYear: 2006,
+      genreNames: ['古典音乐'],
+    },
+    {
+      ...template,
+      rank: 3,
+      id: 'modern-2026',
+      name: 'Glass Horizon',
+      artistName: 'Modern Ensemble',
+      albumName: 'Glass Horizon',
+      composerName: 'Modern Ensemble',
+      releaseYear: 2026,
+      genreNames: ['流行'],
+    },
+  ];
+  const { portrait } = reportFor(data);
+  expect(portrait.age.effectiveYears[1]).toEqual({ year: 1741, source: 'composition', workLabel: 'BWV 988' });
+  expect(portrait.age.effectiveYears[2]).toEqual({ year: 1824, source: 'composition', workLabel: 'D. 810' });
+  expect(portrait.age.effectiveYears[3]).toEqual({ year: 2026, source: 'release' });
+  expect(portrait.split.oldestRank).toBe(1);
+  expect(portrait.split.newestRank).toBe(3);
+  expect(portrait.split.yearSpan).toBe(285);
 });
 
 it('summarizes the whole-year cover palette instead of a neighbor contrast', () => {

@@ -1,17 +1,38 @@
-import { MESSAGES, type Locale, type MessageKey } from './messages';
+import { LOCALE_LIST, MESSAGES, type Locale, type LocaleMeta, type MessageKey } from './messages';
 
-export type { Locale, MessageKey };
+export { LOCALE_LIST };
+export type { Locale, LocaleMeta, MessageKey };
 
 const STORAGE_KEY = 'replay-rewritten:locale:v1';
+const VALID_LOCALES = new Set<string>(LOCALE_LIST.map((item) => item.value));
+const LOCALE_META = new Map<Locale, LocaleMeta>(LOCALE_LIST.map((item) => [item.value, item]));
+
+export function isLocale(value: string | null | undefined): value is Locale {
+  return Boolean(value && VALID_LOCALES.has(value));
+}
+
+export function getLocaleMeta(locale: Locale = currentLocale): LocaleMeta {
+  return LOCALE_META.get(locale) ?? LOCALE_LIST[0];
+}
+
+export function isZhLocale(locale: Locale = currentLocale): boolean {
+  return locale === 'zh' || locale === 'zh-TW';
+}
 
 export function detectLocale(): Locale {
   if (typeof window !== 'undefined') {
     try {
       const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (saved === 'zh' || saved === 'en') return saved;
+      if (isLocale(saved)) return saved;
     } catch {}
     const lang = window.navigator?.language?.toLowerCase() ?? '';
-    if (lang && !lang.startsWith('zh')) return 'en';
+    if (lang.startsWith('zh-tw') || lang.startsWith('zh-hk') || lang.startsWith('zh-hant')) return 'zh-TW';
+    if (lang.startsWith('zh')) return 'zh';
+    if (lang.startsWith('ja')) return 'ja';
+    if (lang.startsWith('ko')) return 'ko';
+    if (lang.startsWith('fr')) return 'fr';
+    if (lang.startsWith('es')) return 'es';
+    if (lang) return 'en';
   }
   return 'zh';
 }
@@ -25,7 +46,7 @@ export function getLocale(): Locale {
 
 function updateDocument(next: Locale) {
   if (typeof document !== 'undefined') {
-    document.documentElement.lang = next === 'zh' ? 'zh-CN' : 'en';
+    document.documentElement.lang = getLocaleMeta(next).htmlLang;
     document.title = MESSAGES[next]['app.title'];
   }
 }
@@ -51,7 +72,7 @@ export function subscribeLocale(listener: (locale: Locale) => void): () => void 
 }
 
 export function t(key: MessageKey, params?: Record<string, string | number>, locale: Locale = currentLocale): string {
-  const template: string = MESSAGES[locale][key] ?? MESSAGES.zh[key] ?? key;
+  const template: string = MESSAGES[locale][key] ?? MESSAGES.en[key] ?? MESSAGES.zh[key] ?? key;
   if (!params) return template;
   return template.replace(/\{(\w+)\}/g, (_, token: string) =>
     token in params ? String(params[token]) : `{${token}}`,
@@ -59,11 +80,11 @@ export function t(key: MessageKey, params?: Record<string, string | number>, loc
 }
 
 export function formatNumber(value: number, locale: Locale = currentLocale): string {
-  return new Intl.NumberFormat(locale === 'zh' ? 'zh-CN' : 'en-US').format(value);
+  return new Intl.NumberFormat(getLocaleMeta(locale).intl).format(value);
 }
 
 export function formatPercent(value: number, locale: Locale = currentLocale): string {
-  return new Intl.NumberFormat(locale === 'zh' ? 'zh-CN' : 'en-US', {
+  return new Intl.NumberFormat(getLocaleMeta(locale).intl, {
     style: 'percent',
     maximumFractionDigits: 1,
   }).format(value);
@@ -73,7 +94,17 @@ const EN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep'
 
 export function formatMonth(month: number, locale: Locale = currentLocale): string {
   const index = Math.max(1, Math.min(12, Math.round(month)));
-  return locale === 'zh' ? `${index} 月` : EN_MONTHS[index - 1];
+  if (locale === 'zh' || locale === 'zh-TW') return `${index} 月`;
+  if (locale === 'ja') return `${index}月`;
+  if (locale === 'ko') return `${index}월`;
+  if (locale === 'en') return EN_MONTHS[index - 1];
+  try {
+    return new Intl.DateTimeFormat(getLocaleMeta(locale).intl, { month: 'short', timeZone: 'UTC' }).format(
+      new Date(Date.UTC(2026, index - 1, 1)),
+    );
+  } catch {
+    return EN_MONTHS[index - 1];
+  }
 }
 
 const regions = new Map<Locale, Intl.DisplayNames>();
@@ -83,8 +114,13 @@ export function formatCountryName(code: string, locale: Locale = currentLocale):
   if (!/^[A-Z]{2}$/.test(region)) return code;
   let names = regions.get(locale);
   if (!names) {
-    names = new Intl.DisplayNames([locale === 'zh' ? 'zh-Hans' : 'en'], { type: 'region' });
+    const tag = locale === 'zh' ? 'zh-Hans' : locale === 'zh-TW' ? 'zh-Hant' : getLocaleMeta(locale).htmlLang;
+    names = new Intl.DisplayNames([tag], { type: 'region' });
     regions.set(locale, names);
   }
   return names.of(region) ?? region;
+}
+
+export function quoteTitle(title: string, locale: Locale = currentLocale): string {
+  return getLocaleMeta(locale).usesBookQuotes ? `《${title}》` : title;
 }
