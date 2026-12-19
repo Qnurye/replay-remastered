@@ -198,7 +198,7 @@ export function computePosterLayout(report: ReplayReport, variant: PosterVariant
 
   rule(1776);
   const footer = demo && locale === 'zh' && requestedLocale === undefined
-    ? 'Replay, Rewritten · 与 Apple 无关 · 示例'
+    ? 'Replay, Rewritten  与 Apple 无关  示例'
     : ['Replay, Rewritten', report.year, demo && demoTag].filter(Boolean).join('  ');
   blocks.push({
     kind: 'text',

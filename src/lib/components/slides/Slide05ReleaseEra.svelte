@@ -111,6 +111,9 @@
   let railActive = $state(false);
   let rail = $state<HTMLElement>();
   let stage = $state<HTMLElement>();
+  let trackListEl = $state<HTMLElement>();
+  let canScrollUp = $state(false);
+  let canScrollDown = $state(false);
   let snapshot = $state<PreviewPlayerSnapshot>({
     activeSongId: null,
     isPlaying: false,
@@ -439,6 +442,38 @@
     if (next) peekYear = next.year;
   }
 
+  function syncTrackScroll() {
+    if (!trackListEl) {
+      canScrollUp = false;
+      canScrollDown = false;
+      return;
+    }
+    const { scrollTop, scrollHeight, clientHeight } = trackListEl;
+    canScrollUp = scrollTop > 2;
+    canScrollDown = scrollTop + clientHeight < scrollHeight - 2;
+  }
+
+  $effect(() => {
+    void activeYear;
+    if (trackListEl) trackListEl.scrollTop = 0;
+  });
+
+  $effect(() => {
+    void activeYear;
+    void activeBucketTracks;
+    const el = trackListEl;
+    if (!el) {
+      canScrollUp = false;
+      canScrollDown = false;
+      return;
+    }
+    syncTrackScroll();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(syncTrackScroll);
+    observer.observe(el);
+    return () => observer.disconnect();
+  });
+
   const stop = (event: Event) => event.stopPropagation();
 </script>
 
@@ -659,14 +694,25 @@
             <span class="year-artist">{activeBucket.topSong.artistName}</span>
           </div>
           <p class="year-album">{activeBucket.topSong.albumName || activeBucket.topSong.name}</p>
-          <ul class="year-tracks" data-interactive onpointerdown={stop} onwheel={stop}>
-            {#each activeBucketTracks as song (song.id)}
-              <li class="year-track">
-                <span class="year-track-rank tabular">#{String(song.rank).padStart(2, '0')}</span>
-                <span class="year-track-title">{song.name}</span>
-              </li>
-            {/each}
-          </ul>
+          <div class="year-tracks-wrap">
+            <ul
+              bind:this={trackListEl}
+              class="year-tracks"
+              class:fade-top={canScrollUp}
+              class:fade-bottom={canScrollDown}
+              data-interactive
+              onpointerdown={stop}
+              onwheel={stop}
+              onscroll={syncTrackScroll}
+            >
+              {#each activeBucketTracks as song (song.id)}
+                <li class="year-track">
+                  <span class="year-track-rank tabular">#{String(song.rank).padStart(2, '0')}</span>
+                  <span class="year-track-title">{song.name}</span>
+                </li>
+              {/each}
+            </ul>
+          </div>
         </div>
       {/if}
     </section>
@@ -1162,18 +1208,55 @@
     overflow-wrap: anywhere;
   }
 
+  .year-tracks-wrap {
+    margin-top: 2px;
+    border-top: 1px solid color-mix(in srgb, var(--text-primary) 12%, transparent);
+  }
+
   .year-tracks {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    margin: 2px 0 0;
-    padding: 10px 4px 2px 0;
-    border-top: 1px solid color-mix(in srgb, var(--text-primary) 12%, transparent);
+    gap: 8px;
+    margin: 0;
+    padding: 10px 0 4px;
     list-style: none;
-    max-height: 156px;
+    max-height: 172px;
     overflow-y: auto;
     overscroll-behavior: contain;
     touch-action: pan-y;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .year-tracks::-webkit-scrollbar {
+    display: none;
+  }
+
+  .year-tracks.fade-top {
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 100%);
+  }
+
+  .year-tracks.fade-bottom {
+    -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 22px), transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 22px), transparent 100%);
+  }
+
+  .year-tracks.fade-top.fade-bottom {
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      transparent 0,
+      #000 16px,
+      #000 calc(100% - 22px),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      transparent 0,
+      #000 16px,
+      #000 calc(100% - 22px),
+      transparent 100%
+    );
   }
 
   .year-track {

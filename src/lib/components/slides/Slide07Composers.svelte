@@ -569,6 +569,12 @@
     background: color-mix(in srgb, var(--text-primary) 8%, transparent);
     max-height: 240px;
     overflow-y: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .detail-drawer::-webkit-scrollbar {
+    display: none;
   }
 
   .detail-title {

@@ -105,7 +105,7 @@ describe.each(['a-front', 'b-front'] as const)('%s poster', variant => {
     expect(text).toEqual(expect.arrayContaining([
       '2026', '唱片架的两面', '示例', 'Feather', 'Blurred', '2005', '2014',
       '音乐年龄', '30 岁', '作品跨度',
-      'Replay, Rewritten · 与 Apple 无关 · 示例',
+      'Replay, Rewritten  与 Apple 无关  示例',
     ]));
     expect(text.join(' ')).not.toContain('×');
     for (const block of blocks) {
@@ -152,7 +152,7 @@ describe.each(['a-front', 'b-front'] as const)('%s poster', variant => {
     const printed = ctx.fillText.mock.calls.map(([value]) => value);
     expect(printed.includes('#03')).toBe(mode !== 'solo');
     expect(printed.includes('作品跨度')).toBe(mode !== 'solo');
-    expect(printed.includes('2016–2023 · 7 年')).toBe(mode !== 'solo');
+    expect(printed.includes('2016–2023（7 年）')).toBe(mode !== 'solo');
     expect(printed.join('')).not.toMatch(/null|NaN|×/);
   });
 });
@@ -184,13 +184,13 @@ it('prints composition years on track rows and clear labeled age and era span st
   };
   const printed = labels(report);
   expect(printed).toEqual(expect.arrayContaining([
-    '1741', '1824', '音乐年龄', '208 岁', '作品跨度', '1741–2026 · 285 年',
+    '1741', '1824', '音乐年龄', '208 岁', '作品跨度', '1741–2026（285 年）',
   ]));
   expect(printed.join('')).not.toMatch(/×|发行年/);
 
   const englishPrinted = labels(report, 'en');
   expect(englishPrinted).toEqual(expect.arrayContaining([
-    '1741', '1824', 'Listening Age', '208 yrs', 'Era Span', '1741–2026 · 285 yrs',
+    '1741', '1824', 'Listening Age', '208 yrs', 'Era Span', '1741–2026, 285 yrs',
   ]));
 
   report.portrait.tracks.forEach(track => track.releaseYear = 0);
