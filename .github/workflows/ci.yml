@@ -40,5 +40,4 @@ jobs:
         run: pnpm run build
 
       - name: Validate Worker bundle
-        working-directory: worker
-        run: npx wrangler@4 deploy --dry-run
+        run: pnpm exec wrangler deploy --dry-run --config worker/wrangler.toml
