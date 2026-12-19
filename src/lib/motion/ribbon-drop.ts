@@ -131,6 +131,7 @@ function cancelActiveClones() {
 function floatingCover(rect: DOMRect, { artworkUrl, hex }: Pick<HeroCoverOptions, 'artworkUrl' | 'hex'>) {
   const clone = document.createElement('div');
   clone.setAttribute('aria-hidden', 'true');
+  clone.setAttribute('data-ribbon-flight', '');
   Object.assign(clone.style, {
     position: 'fixed',
     left: `${rect.left}px`,

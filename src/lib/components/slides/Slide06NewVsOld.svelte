@@ -104,7 +104,6 @@
   const SLOT_CLOSE: SpringTuning = { dampingRatio: 0.9, response: 0.42 };
   const THUMB_RADIUS = 6;
   const REFLECTION_WATCH_MS = 2400;
-  const RIBBON_CLONE_LAYER = '35';
 
   let windowEl = $state<HTMLElement>();
   let afterDropEl = $state<HTMLElement>();
@@ -873,12 +872,8 @@
 
   function flyingCovers() {
     const urls = comparison ? [comparison.left.song.artwork.url, comparison.right.song.artwork.url] : [];
-    const ribbon = Array.from(document.body.children).filter(
-      (element): element is HTMLElement =>
-        element instanceof HTMLElement &&
-        element.style.position === 'fixed' &&
-        element.style.zIndex === RIBBON_CLONE_LAYER &&
-        urls.includes(element.querySelector('img')?.getAttribute('src') ?? ''),
+    const ribbon = Array.from(document.querySelectorAll<HTMLElement>('[data-ribbon-flight]')).filter((element) =>
+      urls.includes(element.querySelector('img')?.getAttribute('src') ?? ''),
     );
     for (const element of ownFlights) if (!element.isConnected) ownFlights.delete(element);
     return [...ribbon, ...ownFlights];
