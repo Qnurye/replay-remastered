@@ -1123,51 +1123,51 @@
         {@attach autoHeight()}
         onoutroend={() => (retainedInspect = null)}
       >
-      <div class="axis-reveal-body">
-        {#if shownInspect}
-          <div
-            class="axis-albums"
-            role="region"
-            aria-label={shownInspect.label}
-            data-interactive
-            onpointerdown={stop}
-            onwheel={stop}
-          >
-            <div class="axis-albums-head tabular">
-              <span class="axis-albums-range">{shownInspect.label}</span>
-              <span class="axis-albums-count">{i18n.t('slide05.songsCount', { count: shownInspect.songCount })}</span>
-            </div>
-            <ul
-              bind:this={albumListEl}
-              class="axis-albums-list"
-              class:is-scrollable={shownInspect.albums.length > 3}
+        <div class="axis-reveal-body">
+          {#if shownInspect}
+            <div
+              class="axis-albums"
+              role="region"
+              aria-label={shownInspect.label}
               data-interactive
               onpointerdown={stop}
               onwheel={stop}
             >
-              {#each shownInspect.albums as album (album.id)}
-                <li data-album-id={album.id}>
-                  <button
-                    type="button"
-                    class="axis-album"
-                    class:is-selected={selectedAlbumId === album.id}
-                    aria-pressed={selectedAlbumId === album.id}
-                    data-interactive
-                    onclick={(event) => selectAlbum(album, event)}
-                  >
-                    <img class="axis-album-art" src={album.artwork.url} alt="" decoding="async" loading="lazy" />
-                    <span class="axis-album-copy">
-                      <span class="axis-album-name">{album.albumName}</span>
-                      <span class="axis-album-artist">{album.artistName}</span>
-                    </span>
-                    <span class="axis-album-year tabular">{album.year > 0 ? album.year : `#${album.rank}`}</span>
-                  </button>
-                </li>
-              {/each}
-            </ul>
-          </div>
-        {/if}
-      </div>
+              <div class="axis-albums-head tabular">
+                <span class="axis-albums-range">{shownInspect.label}</span>
+                <span class="axis-albums-count">{i18n.t('slide05.songsCount', { count: shownInspect.songCount })}</span>
+              </div>
+              <ul
+                bind:this={albumListEl}
+                class="axis-albums-list"
+                class:is-scrollable={shownInspect.albums.length > 3}
+                data-interactive
+                onpointerdown={stop}
+                onwheel={stop}
+              >
+                {#each shownInspect.albums as album (album.id)}
+                  <li data-album-id={album.id}>
+                    <button
+                      type="button"
+                      class="axis-album"
+                      class:is-selected={selectedAlbumId === album.id}
+                      aria-pressed={selectedAlbumId === album.id}
+                      data-interactive
+                      onclick={(event) => selectAlbum(album, event)}
+                    >
+                      <img class="axis-album-art" src={album.artwork.url} alt="" decoding="async" loading="lazy" />
+                      <span class="axis-album-copy">
+                        <span class="axis-album-name">{album.albumName}</span>
+                        <span class="axis-album-artist">{album.artistName}</span>
+                      </span>
+                      <span class="axis-album-year tabular">{album.year > 0 ? album.year : `#${album.rank}`}</span>
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+            </div>
+          {/if}
+        </div>
       </div>
     {/if}
   </section>
