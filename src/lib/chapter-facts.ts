@@ -2,6 +2,7 @@ import { monthCoverage, reportCoverage } from './coverage';
 import { albumMinimum, artistMinimum, datedMinimum, titleTrackMinimum } from './eligibility';
 import { formatPercent, t, type Locale } from './i18n';
 import { methods } from './i18n/methods';
+import { shelfAlbums } from './poster/albums';
 import type { FactsSheetRow, FactsSheetSection, ReplayReport, SlideId } from './types';
 
 export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Locale): FactsSheetSection {
@@ -88,10 +89,13 @@ export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Local
       row(copy.focus, share(verdict.focus.hits, verdict.focus.base), verdict.focusNames.join(' · '));
       break;
     }
-    case 'share-poster':
+    case 'share-poster': {
+      const featured = tracks.filter(song => song.rank === sides.a || song.rank === sides.b);
+      const shelf = shelfAlbums(report, featured);
       row(title, ranks, copy.side);
-      row(label('color-ribbon'), chart, source === 'demo' ? copy.generated : copy.privatePoster);
+      row(copy.shelf, String(shelf.length), source === 'apple-music' ? copy.covers : copy.localCovers);
       break;
+    }
   }
   const coverage = reportCoverage(report, locale);
   const details = source === 'local' ? [copy.file, copy.localOrder]

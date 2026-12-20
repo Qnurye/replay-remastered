@@ -46,7 +46,11 @@ describe('chart dates', () => {
     const apple = buildReplayReport({ ...data, source: 'apple-music' });
     expect(monthCoverage(apple, 'en')).toBe('Jan–Dec');
     expect(reportCoverage(apple, 'zh').range).toBe('截止日未提供');
-    expect(posterHead(apple)).toContain('Apple Music · 截止日未提供');
+    expect(posterHead(apple)).toEqual(['2026', 'Replay, Rewritten']);
+    const poster = chapterFacts(apple, 'share-poster', 'zh');
+    expect(poster.rows[1].detail).toContain('封面可能带有歌名或艺人名');
+    expect(poster.rows.at(-1)?.value).toBe('截止日未提供');
+    expect(chapterFacts(demo, 'share-poster', 'zh').rows[1].detail).toContain('本机绘制');
     expect(chapterFacts(apple, 'year-pulse', 'zh').rows[0].value).toBe('1 月–12 月');
     expect(chapterFacts(apple, 'color-ribbon', 'zh').rows.at(-1)?.detail).toContain('重新取榜');
   });

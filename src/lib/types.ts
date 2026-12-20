@@ -123,6 +123,7 @@ export interface MusicSummaryResponse {
 export interface ResolvedArtwork {
   url: string;
   urlTemplate?: string;
+  isPlaceholder?: boolean;
   hasSourceBg?: boolean;
   bgColor: string;
   textColor1: string;

@@ -31,14 +31,14 @@ export function reportCoverage(report: ReplayReport, locale: Locale) {
   const label = (key: Parameters<typeof t>[0]) => t(key, undefined, locale);
   if (report.source === 'demo') {
     const range = monthCoverage(report, locale) || label('coverage.sample');
-    return { source: label('common.demo'), range, imprint: range };
+    return { source: label('common.demo'), range, imprint: label('poster.demoTag') };
   }
   const local = localDates(report, locale);
   if (report.source === 'local') {
     const range = local ?? label('coverage.unknown');
-    return { source: label('common.localSource'), range, imprint: `${label('coverage.local')} · ${range}` };
+    return { source: label('common.localSource'), range, imprint: local ? `${label('coverage.local')} · ${range}` : '' };
   }
   const source = local ? `Apple + ${label('coverage.local')}` : label('common.appleMusic');
   const range = local ?? label('coverage.unknown');
-  return { source, range, imprint: `${source} · ${range}` };
+  return { source, range, imprint: local ? `${source} · ${range}` : '' };
 }

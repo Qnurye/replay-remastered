@@ -424,6 +424,7 @@ function resolveArtwork(art?: AppleMusicArtwork): ResolvedArtwork {
   return {
     url: url || plainSleeve(bgColor),
     urlTemplate: art?.url,
+    isPlaceholder: !url,
     hasSourceBg,
     bgColor,
     textColor1: normalizeHex(art?.textColor1, '#f4efe8'),

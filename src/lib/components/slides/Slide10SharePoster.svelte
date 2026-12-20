@@ -5,6 +5,7 @@
   import type { PosterVariant, ReplayReport, SlidePalette } from '../../types';
   import type { Locale } from '../../i18n';
   import { buildSlidePalette } from '../../color';
+  import { createImageLoader } from '../../poster/images';
   import { tiltCard } from '../../motion/transition';
   import {
     POSTER_HEIGHT,
@@ -66,6 +67,7 @@
 
   let prints = $state.raw<PosterPrint[]>([]);
   let phases = $state<Record<number, PrintPhase>>({});
+  const loadImage = createImageLoader();
   let serial = 0;
   const current = $derived(prints.at(-1));
   const drawn = $derived(current !== undefined && (phases[current.id] === 'quick' || phases[current.id] === 'drawn'));
@@ -107,7 +109,7 @@
       const reveal = setTimeout(() => {
         if (latest() && phases[print.id] === 'pending') phases[print.id] = 'skeleton';
       }, REVEAL_DELAY);
-      renderSharePoster(canvas, print.report, print.variant, print.locale).then(async clippedText => {
+      renderSharePoster(canvas, print.report, print.variant, print.locale, loadImage).then(async clippedText => {
         if (!latest()) return;
         clearTimeout(reveal);
         phases[print.id] = phases[print.id] === 'skeleton' ? 'drawn' : 'quick';

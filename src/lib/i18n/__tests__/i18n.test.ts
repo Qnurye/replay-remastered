@@ -100,7 +100,8 @@ it.each(['curator-2026', 'classical-archivist', 'singles-chaser'] as const)('loc
     const labels = computePosterLayout(report, variant).blocks.filter(block => block.kind === 'text').map(block => block.text);
     english(labels);
     expect(labels).toContain('Demo');
-    expect(labels.slice(-2)).toEqual(['replay.qnury.es/26', 'Not affiliated with Apple']);
+    expect(labels.at(-1)).toBe('replay.qnury.es/26');
+    expect(labels).not.toContain('Not affiliated with Apple');
     expect(labels).toEqual(expect.arrayContaining(['Listening Age', `${portrait.age.listeningAge} yrs`]));
   }
 });
@@ -112,10 +113,9 @@ it('uses an explicit locale without changing the active locale', () => {
   expect(state.message).not.toMatch(cjk);
   const report = buildReplayReport(dataset, undefined, 'en');
   expect(report.identity).toEqual(state.report.identity);
-  const footer = computePosterLayout(report, 'a-front', 'zh').blocks.at(-1);
-  expect(footer).toMatchObject({ text: '与 Apple 无关' });
+  expect(computePosterLayout(report, 'a-front', 'zh').blocks).toContainEqual(expect.objectContaining({ text: '年度最常听' }));
   report.source = 'apple-music';
-  expect(computePosterLayout(report, 'a-front', 'en').blocks.at(-1)).toMatchObject({ text: 'Not affiliated with Apple' });
+  expect(computePosterLayout(report, 'a-front', 'en').blocks).toContainEqual(expect.objectContaining({ text: 'Most played this year' }));
   expect(getLocale()).toBe('zh');
   setLocale('en');
   const old = buildReportState(datasetFor('edge-outdated-year'));

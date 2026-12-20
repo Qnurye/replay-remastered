@@ -9,7 +9,7 @@
   {#if measuring}
     <p>{i18n.t('landing.counts')}</p>
   {/if}
-  <p>{i18n.t('poster.independent')}</p>
+  <p>{i18n.t('privacy.independent')}</p>
   <p lang="en">Apple and Apple Music are trademarks of Apple Inc., registered in the U.S. and other countries.</p>
 </div>
 

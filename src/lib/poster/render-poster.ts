@@ -3,13 +3,16 @@ import { listenerTitles } from '../i18n/listener-titles';
 import { buildSlidePalette } from '../color';
 import { reportCoverage } from '../coverage';
 import { printSleeve, rankLabel, type Sleeve } from '../pressing';
+import { featuredArtwork, sameCover, shelfAlbums, thumbnail } from './albums';
+import { createImageLoader, type PosterImages } from './images';
 import { POSTER_ADDRESS } from '../season';
-import type { PosterVariant, RankedSong, ReplayReport, ResolvedArtwork, SlidePalette } from '../types';
+import type { PosterVariant, RankedSong, ReplayReport, SlidePalette } from '../types';
 
 export const POSTER_WIDTH = 1080;
 export const POSTER_HEIGHT = 1920;
 
 const display = '"Ogg", "Instrument Serif", "YanSong", "Songti SC", "Noto Serif SC", Georgia, serif';
+const signature = '"Instrument Serif", Georgia, serif';
 const body = '"Inter", "YouHei", "Noto Sans SC", sans-serif';
 const mono = '"IBM Plex Mono", "IBM Plex Sans", monospace';
 
@@ -29,10 +32,8 @@ interface TextStyle {
 
 type PosterBlock = Box & (
   | { kind: 'text'; text: string; style: TextStyle; color: string; align: CanvasTextAlign }
-  | { kind: 'cover'; artwork: ResolvedArtwork; rank: number; tucked: boolean }
-  | { kind: 'sleeve'; sleeve: Sleeve; tucked: boolean }
-  | { kind: 'spectrum'; colors: string[] }
-  | { kind: 'rule' | 'frame' }
+  | { kind: 'cover'; url: string; sleeve: Sleeve; tucked: boolean }
+  | { kind: 'album'; url: string }
 );
 
 type TextBlock = Extract<PosterBlock, { kind: 'text' }>;
@@ -61,7 +62,7 @@ export function posterSides(report: ReplayReport) {
   const a = tracks.find(track => track.rank === sides.a) ?? report.topSong;
   const b = tracks.find(track => track.rank === sides.b);
   const bByAge = !!b && sides.match !== 'rank' && report.portrait.age.listeningAge !== null;
-  return { a, b, bByAge, canFlip: !!b && (report.source !== 'demo' || a.artwork.url !== b.artwork.url) };
+  return { a, b, bByAge, canFlip: !!b && !sameCover(report, a, b) };
 }
 
 function resolveTrackYear(report: ReplayReport, song: RankedSong): number | null {
@@ -95,9 +96,9 @@ export function computePosterLayout(
   variant: PosterVariant = 'a-front',
   requestedLocale?: Locale,
   measure: CanvasRenderingContext2D | null = null,
+  images?: PosterImages,
 ): PosterLayout {
   const locale = requestedLocale ?? getLocale();
-  const demoTag = t('poster.demoTag', undefined, locale);
   const blocks: PosterBlock[] = [];
   const { a, b, bByAge, canFlip } = posterSides(report);
   const [front, back] = canFlip && b && variant === 'b-front' ? [b, a] : [a, b];
@@ -106,8 +107,12 @@ export function computePosterLayout(
   const { age, verdict } = report.portrait;
   const demo = report.source === 'demo';
   const colors = report.colorRibbon.map(stop => stop.hex);
+  const shelf = shelfAlbums(report, b ? [a, b] : [a])
+    .map(album => thumbnail(album.artwork))
+    .filter(url => !images || images.get(url));
   const left = 72;
-  const width = 856;
+  const right = shelf.length ? 824 : POSTER_WIDTH - left;
+  const width = right - left;
 
   function text(
     value: string,
@@ -137,127 +142,91 @@ export function computePosterLayout(
     return block;
   }
 
-  function rule(y: number, x = left, ruleWidth = width, ruleHeight = 1) {
-    blocks.push({ kind: 'rule', x, y, width: ruleWidth, height: ruleHeight });
-  }
-
   function cover(song: RankedSong, x: number, y: number, size: number, tucked: boolean) {
-    const box = { x, y, width: size, height: size, tucked };
-    if (demo) {
-      blocks.push({ kind: 'cover', artwork: song.artwork, rank: song.rank, ...box });
-    } else {
-      const sleeve: Sleeve = {
-        year: report.year, rank: song.rank, side: song === a ? 'A' : 'B',
-        colors, label: buildSlidePalette(song.artwork).sourceBg,
-      };
-      blocks.push({ kind: 'sleeve', sleeve, ...box });
-    }
+    const sleeve: Sleeve = {
+      year: report.year, rank: song.rank, side: song === a ? 'A' : 'B',
+      colors, label: buildSlidePalette(song.artwork).sourceBg,
+    };
+    blocks.push({
+      kind: 'cover', x, y, width: size, height: size, tucked, sleeve,
+      url: featuredArtwork(report, song)?.url ?? '',
+    });
   }
 
-  blocks.push({
-    kind: 'spectrum',
-    colors,
-    x: 960,
-    y: 72,
-    width: 48,
-    height: 1776,
+  const thumbnailSize = 136;
+  const pitch = thumbnailSize + 12;
+  const top = Math.min(330, (POSTER_HEIGHT - thumbnailSize - (shelf.length - 1) * pitch) / 2);
+  shelf.forEach((url, index) => {
+    blocks.push({
+      kind: 'album', url, x: POSTER_WIDTH - left - thumbnailSize, y: top + index * pitch,
+      width: thumbnailSize, height: thumbnailSize,
+    });
   });
 
-  text(String(report.year), left, 80, 120, 44, mono, textPrimary, 'left', 1, '600');
-  text(reportCoverage(report, locale).imprint, 214, 87, demo ? 285 : 427, 31, body, textPrimary, 'left', 1, '500', 21);
-  if (demo) {
-    text('REPLAY, REWRITTEN', 512, 92, 270, 24, mono, textSecondary, 'right');
-    blocks.push({ kind: 'frame', x: 812, y: 82, width: 116, height: 48 });
-    text(demoTag, 812, 88, 116, 28, body, textSecondary, 'center');
-  } else {
-    text('REPLAY, REWRITTEN', 658, 92, 270, 24, mono, textSecondary, 'right');
-  }
-
-  rule(144);
+  const { imprint } = reportCoverage(report, locale);
+  text(String(report.year), left, 72, 126, 46, mono, textPrimary, 'left', 1, '500');
+  if (imprint) text(imprint, left + 144, 73, width - 444, 25, body, textSecondary, 'left', 2, '500', 20);
+  text('Replay, Rewritten', right - 280, 72, 280, 46, signature, textPrimary, 'right', 1, 'italic', 26);
 
   const title = verdict.archetypeKey
     ? listenerTitles[locale][verdict.archetypeKey]
     : demo ? posterText(verdict.title) || report.identity.label : t('poster.personalTitle', undefined, locale);
-  text(title, left, 176, width, /[a-zA-Z]/.test(title) ? 80 : 92, display, textPrimary, 'left', 1, '', 50);
+  text(title, left, 156, width, 101, display, textPrimary, 'left', 1, '', 46);
 
-  cover(front, 72, 340, 740, false);
-  if (canFlip && back) cover(back, 604, 824, 324, true);
+  const size = shelf.length ? 660 : 716;
+  const coverLeft = left + Math.round((width - size - 92) / 2);
+  const coverTop = shelf.length ? 348 : 324;
+  cover(front, coverLeft, coverTop, size, false);
+  if (canFlip && back) cover(back, coverLeft + size - 218, 776, 310, true);
+
+  const invitation = t(b ? 'poster.exchange' : 'poster.exchangeSolo', undefined, locale);
+  text(invitation, left, demo ? 1128 : 1156, width, 66, display, textPrimary, 'left', 1, '', 36);
 
   function track(song: RankedSong, role: string, y: number) {
-    rule(y);
-    const trackYear = resolveTrackYear(report, song);
-    text(role, left, y + 18, trackYear !== null ? 700 : width, 26, body, textSecondary, 'left', 1, '500');
-    if (trackYear !== null) {
-      text(String(trackYear), 800, y + 16, 128, 30, mono, textSecondary, 'right');
+    const year = resolveTrackYear(report, song);
+    const rank = rankLabel(song.rank);
+    if (!demo) {
+      text(rank, left, y, 148, 50, mono, textPrimary, 'left', 1, '500');
+      text(role, left + 162, y + 9, width - (year ? 292 : 162), 36, body, textPrimary, 'left', 1, '', 25);
+      if (year) text(String(year), right - 116, y + 9, 116, 36, mono, textSecondary, 'right');
+      return;
     }
-    const title = text(song.name, left, y + 56, width, 42, body, textPrimary, 'left', 2, '', 28);
+    text(rank, left, y, 90, 30, mono, textPrimary, 'left', 1, '500');
+    text(role, left + 100, y + 2, width - 216, 26, body, textSecondary, 'left', 1, '500', 20);
+    if (year) text(String(year), right - 112, y, 112, 30, mono, textSecondary, 'right');
+    const title = text(song.name, left, y + 42, width, 42, body, textPrimary, 'left', 2, '', 26);
     if (measure) {
       const { lines, leading } = setText(measure, title);
       title.height = lines.length * leading;
     }
-    const artist = text(song.artistName, left, title.y + title.height + 4, width, 28, body, textSecondary, 'left', 2, '', 22);
-    artist.height = Math.min(artist.height, y + 204 - artist.y);
+    const artist = text(song.artistName, left, title.y + title.height + 4, width, 28, body, textSecondary, 'left', 2, '', 21);
+    artist.height = Math.min(artist.height, y + 196 - artist.y);
     if (measure) {
       const { lines, leading } = setText(measure, artist);
       artist.height = lines.length * leading;
     }
   }
 
-  const first = t('poster.mostPlayed', undefined, locale);
-  const second = t(bByAge ? 'poster.ageSong' : 'poster.alsoPlayed', undefined, locale);
-  if (demo) {
-    track(a, first, 1180);
-    if (b) track(b, second, 1392);
-  } else {
-    function rankRow(song: RankedSong, role: string, y: number) {
-      rule(y);
-      text(rankLabel(song.rank), left, y + 33, 125, 38, mono, textPrimary, 'left', 1, '500');
-      text(role, 222, y + 35, 556, 36, body, textPrimary, 'left', 1, '', 26);
-      const year = resolveTrackYear(report, song);
-      if (year) text(String(year), 800, y + 35, 128, 36, mono, textSecondary, 'right');
-    }
-    const question = b ? t('poster.guess', { rank: b.rank }, locale) : t('poster.guessSolo', undefined, locale);
-    text(question, left, 1174, width, 64, display, textPrimary, 'left', 2, '', 36);
-    rankRow(a, first, b ? 1340 : 1410);
-    if (b) rankRow(b, second, 1470);
+  track(a, t('poster.mostPlayed', undefined, locale), demo ? 1244 : b ? 1302 : 1340);
+  if (b) track(b, t(bByAge ? 'poster.ageSong' : 'poster.alsoPlayed', undefined, locale), demo ? 1444 : 1412);
+
+  const years = resolveYearSpan(report, a, b);
+  const statsTop = demo ? 1652 : 1582;
+  const hasAge = age.listeningAge !== null;
+  if (age.listeningAge !== null) {
+    text(t('poster.ageLabel', undefined, locale), left, statsTop, 294, 27, body, textSecondary);
+    text(t('poster.ageValue', { age: age.listeningAge }, locale), left, statsTop + 39, 294, 54, display, textPrimary, 'left', 1, '500', 40);
+  }
+  if (years) {
+    const x = hasAge ? left + 310 : left;
+    const span = years.span === 0
+      ? t('poster.sameYear', { year: years.from }, locale)
+      : t('poster.spanValue', years, locale);
+    text(t('poster.spanLabel', undefined, locale), x, statsTop, right - x, 27, body, textSecondary);
+    text(span, x, statsTop + 50, right - x, 36, body, textPrimary, 'left', 1, '500', 25);
   }
 
-  const ageStat = age.listeningAge !== null
-    ? {
-      label: t('poster.ageLabel', undefined, locale),
-      value: t('poster.ageValue', { age: age.listeningAge }, locale),
-    }
-    : null;
-  const spanRange = resolveYearSpan(report, a, b);
-  const spanStat = spanRange !== null
-    ? {
-      label: t('poster.spanLabel', undefined, locale),
-      value: spanRange.span === 0
-        ? t('poster.sameYear', { year: spanRange.from }, locale)
-        : t('poster.spanValue', { from: spanRange.from, to: spanRange.to, span: spanRange.span }, locale),
-    }
-    : null;
-
-  if (ageStat || spanStat) {
-    rule(1604);
-    if (ageStat && spanStat) {
-      text(ageStat.label, left, 1630, 320, 24, body, textSecondary);
-      text(ageStat.value, left, 1666, 320, 56, display, textPrimary, 'left', 1, '600');
-      rule(1634, 416, 1, 100);
-      text(spanStat.label, 444, 1630, 484, 24, body, textSecondary);
-      text(spanStat.value, 444, 1678, 484, 38, body, textPrimary, 'left', 1, '600', 30);
-    } else if (ageStat) {
-      text(ageStat.label, left, 1630, width, 24, body, textSecondary);
-      text(ageStat.value, left, 1666, width, 56, display, textPrimary, 'left', 1, '600');
-    } else if (spanStat) {
-      text(spanStat.label, left, 1630, width, 24, body, textSecondary);
-      text(spanStat.value, left, 1678, width, 38, body, textPrimary, 'left', 1, '600');
-    }
-  }
-
-  rule(1776);
-  text(POSTER_ADDRESS, left, 1792, 524, 48, mono, textPrimary, 'left', 1, '500', 42);
-  text(t('poster.independent', undefined, locale), 614, 1803, 314, 30, body, textSecondary, 'right', 1, '', 20);
+  text(POSTER_ADDRESS, left, 1792, width, 44, mono, textPrimary, 'left', 1, '500');
   return { width: POSTER_WIDTH, height: POSTER_HEIGHT, palette, blocks };
 }
 
@@ -303,7 +272,6 @@ function fitLines(ctx: CanvasRenderingContext2D, value: string, width: number, l
   }
   return { lines, clipped };
 }
-
 
 function fontOf({ weight, family }: TextStyle, size: number) {
   return `${weight ? `${weight} ` : ''}${size}px ${family}`;
@@ -359,37 +327,16 @@ function silhouetteOf(layout: PosterLayout, ctx: CanvasRenderingContext2D | null
         });
         break;
       }
-      case 'rule':
-        shapes.push({ x, y, width: Math.max(2, width), height: Math.max(2, height), radius: 0 });
-        break;
-      case 'sleeve':
       case 'cover':
-        if (block.tucked) shapes.push({ x: x - 8, y: y - 8, width: width + 16, height: height + 16, radius: 22, cutout: true });
-        shapes.push({ x, y, width, height, radius: 16 });
+        if (block.tucked) shapes.push({ x: x - 6, y: y - 6, width: width + 12, height: height + 12, radius: 12, cutout: true });
+        shapes.push({ x, y, width, height, radius: 8 });
         break;
-      case 'spectrum':
-        shapes.push({ x, y, width, height, radius: width / 2 });
+      case 'album':
+        shapes.push({ x, y, width, height, radius: 4 });
         break;
     }
   }
   return shapes;
-}
-
-function loadCover(url: string): Promise<HTMLImageElement | null> {
-  if (!url || typeof Image === 'undefined') return Promise.resolve(null);
-  return new Promise<HTMLImageElement | null>(resolve => {
-    const image = new Image();
-    function finish(result: HTMLImageElement | null) {
-      clearTimeout(timer);
-      image.onload = image.onerror = null;
-      resolve(result);
-    }
-    const timer = setTimeout(() => finish(null), 8000);
-    image.crossOrigin = 'anonymous';
-    image.onload = () => finish(image);
-    image.onerror = () => finish(null);
-    image.src = url;
-  }).catch(() => null);
 }
 
 async function loadFonts(blocks: PosterBlock[]) {
@@ -422,6 +369,7 @@ function hasPathApi(ctx: CanvasRenderingContext2D) {
   return typeof ctx.save === 'function'
     && typeof ctx.restore === 'function'
     && typeof ctx.beginPath === 'function'
+    && typeof ctx.arc === 'function'
     && typeof ctx.clip === 'function'
     && typeof ctx.fill === 'function'
     && typeof ctx.stroke === 'function';
@@ -442,20 +390,102 @@ function traceRoundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w
   }
 }
 
-function paintPoster(canvas: HTMLCanvasElement, layout: PosterLayout, images: Map<number, HTMLImageElement | null>) {
+type CoverBlock = Extract<PosterBlock, { kind: 'album' | 'cover' }>;
+
+function record(ctx: CanvasRenderingContext2D, cover: CoverBlock) {
+  const r = cover.width * 0.482;
+  const cx = cover.x + cover.width + 92 - r;
+  const cy = cover.y + cover.height / 2;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = '#131313';
+  ctx.shadowColor = 'rgba(0,0,0,0.32)';
+  ctx.shadowOffsetY = 12;
+  ctx.shadowBlur = 24;
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  if (typeof ctx.createConicGradient === 'function') {
+    const gloss = ctx.createConicGradient(-1.1, cx, cy);
+    for (const [offset, color] of [
+      [0, '#111113'], [0.06, '#1a191e'], [0.115, '#525359'], [0.16, '#242328'],
+      [0.22, '#111113'], [0.262, '#343438'], [0.29, '#262629'], [0.37, '#111113'], [1, '#111113'],
+    ] as const) gloss.addColorStop(offset, color);
+    ctx.fillStyle = gloss;
+    ctx.fill();
+  }
+  for (let i = 2; i < 100; i += 3) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r - i, -1.1, 1.1);
+    ctx.lineWidth = i === 2 ? 1.8 : 1;
+    ctx.strokeStyle = i === 2 ? 'rgba(255,255,255,.27)' : i % 6 === 2 ? 'rgba(0,0,0,.45)' : 'rgba(255,255,255,.14)';
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function paintCover(ctx: CanvasRenderingContext2D, block: CoverBlock, palette: SlidePalette, image?: HTMLImageElement | null) {
+  const { x, y, width, height } = block;
+  const thumbnail = block.kind === 'album';
+  const tucked = !thumbnail && block.tucked;
+  const radius = thumbnail ? 4 : 8;
+  const rich = hasPathApi(ctx);
+  if (rich) {
+    if (!thumbnail && !tucked) record(ctx, block);
+    ctx.save();
+    if (tucked && typeof ctx.rotate === 'function') {
+      ctx.translate(x + width / 2, y + height / 2);
+      ctx.rotate(0.056);
+      ctx.translate(-x - width / 2, -y - height / 2);
+    }
+    ctx.fillStyle = palette.bg;
+    traceRoundedRect(ctx, x, y, width, height, radius);
+    ctx.shadowBlur = thumbnail ? 10 : tucked ? 32 : 45;
+    ctx.shadowOffsetY = thumbnail ? 4 : 17;
+    ctx.shadowColor = palette.isDark ? 'rgba(0,0,0,.46)' : 'rgba(0,0,0,.27)';
+    ctx.fill();
+    ctx.shadowBlur = thumbnail ? 2 : 9;
+    ctx.shadowOffsetY = thumbnail ? 1 : 4;
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.clip();
+  }
+  if (image) {
+    ctx.drawImage(image, x, y, width, height);
+  } else if (!thumbnail) {
+    if (rich) {
+      printSleeve(ctx, block.sleeve, x, y, width);
+    } else {
+      ctx.fillStyle = palette.bgElevated;
+      ctx.fillRect(x, y, width, height);
+      ctx.font = `${Math.round(width * 0.25)}px ${display}`;
+      ctx.fillStyle = palette.textPrimary;
+      ctx.textAlign = 'center';
+      ctx.fillText(rankLabel(block.sleeve.rank), x + width / 2, y + height / 2, width);
+    }
+  }
+  if (rich) {
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    traceRoundedRect(ctx, x, y, width, height, radius);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function paintPoster(canvas: HTMLCanvasElement, layout: PosterLayout, images: PosterImages) {
   const ctx = resetCanvas(canvas, layout);
   const clippedText: string[] = [];
   const { palette } = layout;
-  const rich = hasPathApi(ctx);
   ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, layout.width, layout.height);
   ctx.textBaseline = 'middle';
   ctx.lineWidth = 2;
 
   for (const block of layout.blocks) {
-    const { x, y, width, height } = block;
     switch (block.kind) {
       case 'text': {
+        const { width } = block;
         ctx.fillStyle = block.color;
         ctx.textAlign = block.align;
         const { lines, centers, anchor, clipped } = setText(ctx, block);
@@ -463,105 +493,10 @@ function paintPoster(canvas: HTMLCanvasElement, layout: PosterLayout, images: Ma
         lines.forEach((line, index) => ctx.fillText(line, anchor, centers[index], width));
         break;
       }
-      case 'rule':
-        ctx.fillStyle = palette.border;
-        ctx.fillRect(x, y, width, height);
+      case 'cover':
+      case 'album':
+        paintCover(ctx, block, palette, images.get(block.url));
         break;
-      case 'frame':
-        ctx.strokeStyle = palette.textSecondary;
-        if (rich) {
-          ctx.save();
-          ctx.lineWidth = 1.5;
-          traceRoundedRect(ctx, x + 1, y + 1, width - 2, height - 2, 12);
-          ctx.stroke();
-          ctx.restore();
-        } else {
-          ctx.strokeRect(x + 1, y + 1, width - 2, height - 2);
-        }
-        break;
-      case 'sleeve':
-      case 'cover': {
-        const radius = 16;
-        if (rich) {
-          const pad = block.tucked ? 8 : 0;
-          const frameRadius = block.tucked ? radius + 6 : radius;
-          const drawShadow = (blur: number, offsetY: number, alpha: number) => {
-            ctx.save();
-            ctx.shadowBlur = blur;
-            ctx.shadowOffsetX = 0;
-            ctx.shadowOffsetY = offsetY;
-            ctx.shadowColor = `rgba(0, 0, 0, ${alpha})`;
-            ctx.fillStyle = palette.bg;
-            traceRoundedRect(ctx, x - pad, y - pad, width + pad * 2, height + pad * 2, frameRadius);
-            ctx.fill();
-            ctx.restore();
-          };
-          drawShadow(block.tucked ? 34 : 42, block.tucked ? 14 : 18, palette.isDark ? 0.36 : 0.2);
-          drawShadow(block.tucked ? 12 : 14, block.tucked ? 4 : 6, palette.isDark ? 0.24 : 0.12);
-          ctx.save();
-          traceRoundedRect(ctx, x, y, width, height, radius);
-          ctx.clip();
-        } else if (block.tucked) {
-          ctx.shadowBlur = 20;
-          ctx.shadowOffsetY = 6;
-          ctx.shadowColor = 'rgba(0,0,0,0.25)';
-          ctx.fillStyle = palette.bg;
-          ctx.fillRect(x - 8, y - 8, width + 16, height + 16);
-          ctx.shadowColor = 'transparent';
-        }
-        if (block.kind === 'sleeve') {
-          printSleeve(ctx, block.sleeve, x, y, width);
-        } else {
-          const image = images.get(block.rank);
-          if (image) {
-            ctx.drawImage(image, x, y, width, height);
-          } else {
-            const fallback = buildSlidePalette(block.artwork);
-            ctx.fillStyle = fallback.sourceBg;
-            ctx.fillRect(x, y, width, height);
-            ctx.font = `${Math.round(width * 0.36)}px ${display}`;
-            ctx.fillStyle = fallback.isDark ? '#ffffff' : '#000000';
-            ctx.textAlign = 'center';
-            ctx.fillText(rankLabel(block.rank), x + width / 2, y + height / 2, width);
-          }
-        }
-        if (rich) {
-          ctx.restore();
-          ctx.save();
-          ctx.lineWidth = 1.5;
-          ctx.strokeStyle = palette.border;
-          traceRoundedRect(ctx, x + 0.75, y + 0.75, width - 1.5, height - 1.5, radius);
-          ctx.stroke();
-          ctx.restore();
-        } else {
-          ctx.strokeStyle = palette.border;
-          ctx.strokeRect(x + 1, y + 1, width - 2, height - 2);
-        }
-        break;
-      }
-      case 'spectrum': {
-        const step = height / Math.max(1, block.colors.length);
-        if (rich) {
-          ctx.save();
-          traceRoundedRect(ctx, x, y, width, height, width / 2);
-          ctx.clip();
-        }
-        block.colors.forEach((color, index) => {
-          const start = Math.round(index * step);
-          ctx.fillStyle = color;
-          ctx.fillRect(x, y + start, width, Math.round((index + 1) * step) - start);
-        });
-        if (rich) {
-          ctx.restore();
-          ctx.save();
-          ctx.lineWidth = 1;
-          ctx.strokeStyle = palette.border;
-          traceRoundedRect(ctx, x + 0.5, y + 0.5, width - 1, height - 1, width / 2);
-          ctx.stroke();
-          ctx.restore();
-        }
-        break;
-      }
     }
   }
   return { ctx, clippedText };
@@ -572,24 +507,31 @@ export async function renderSharePoster(
   report: ReplayReport,
   variant: PosterVariant = 'a-front',
   locale: Locale = getLocale(),
+  loadImage = createImageLoader(),
 ): Promise<string[]> {
   const draft = computePosterLayout(report, variant, locale);
-  const covers = draft.blocks.filter(block => block.kind === 'cover');
-  const [entries] = await Promise.all([
-    Promise.all(covers.map(async block => [block.rank, await loadCover(block.artwork.url)] as const)),
-    loadFonts(draft.blocks),
-  ]);
-  const layout = computePosterLayout(report, variant, locale, canvas.getContext('2d'));
-  const freshCanvas = () => canvas.ownerDocument?.createElement('canvas') ?? canvas;
-  let surface = entries.some(([, image]) => !image) ? freshCanvas() : canvas;
-  let print;
-  try {
-    print = paintPoster(surface, layout, new Map(entries));
-    print.ctx.getImageData?.(0, 0, 1, 1);
-  } catch {
-    surface = freshCanvas();
-    print = paintPoster(surface, layout, new Map());
+  const images: PosterImages = new Map();
+  async function load(block: CoverBlock) {
+    if (!block.url) return;
+    const image = await loadImage(block.url, block.kind === 'album', report.source);
+    images.set(block.url, image);
   }
-  if (surface !== canvas) resetCanvas(canvas, layout).drawImage(surface, 0, 0);
-  return print.clippedText;
+  await Promise.all([
+    loadFonts(draft.blocks),
+    ...draft.blocks.filter(block => block.kind === 'cover').map(load),
+    ...draft.blocks.filter(block => block.kind === 'album').map(load),
+  ]);
+  const ctx = canvas.getContext('2d');
+  const layout = computePosterLayout(report, variant, locale, ctx, images);
+  try {
+    const print = paintPoster(canvas, layout, images);
+    print.ctx.getImageData?.(0, 0, 1, 1);
+    return print.clippedText;
+  } catch {
+    const clean = canvas.ownerDocument?.createElement('canvas') ?? canvas;
+    const fallback = computePosterLayout(report, variant, locale, ctx, new Map());
+    const print = paintPoster(clean, fallback, new Map());
+    if (clean !== canvas) resetCanvas(canvas, fallback).drawImage(clean, 0, 0);
+    return print.clippedText;
+  }
 }
