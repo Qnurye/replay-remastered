@@ -17,7 +17,7 @@
   import { loadFactsSheet, warmReportOverlays } from '../preload';
   import { posterEdition } from '../poster/edition';
   import { DEFAULT_THEME_COLOR, syncThemeColor } from '../theme-color';
-  import { attachStageGestures, observeReducedMotion } from '../motion/transition';
+  import { attachStageGestures, observeReducedMotion, pageScrollsVertically } from '../motion/transition';
   import {
     captureOutgoingHero,
     registerRibbonTrack,
@@ -143,6 +143,7 @@
   let lastLoadedSlide: SlideId = 'color-ribbon';
   let direction = $state<-1 | 1>(1);
   let dragProgress = $state(0);
+  let slideFitsViewport = $state(false);
   let dragging = $state(false);
   let releaseOffset = 0;
   let tintOverride = $state<{ slide: SlideId; identity: string; palette: SlidePalette } | null>(null);
@@ -382,16 +383,28 @@
         if (turn === navigation) runCoverTransition(outgoing);
       }),
     );
-    if (window.scrollY > 0) {
-      window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
-    }
   }
+
+  function measureSlide() {
+    slideFitsViewport = !pageScrollsVertically();
+  }
+
+  $effect(() => {
+    void activeSlide;
+    if (window.scrollY !== 0) window.scrollTo({ top: 0, behavior: 'instant' });
+    const frame = requestAnimationFrame(measureSlide);
+    return () => cancelAnimationFrame(frame);
+  });
 
   const step = (delta: -1 | 1, method: Navigation) => goTo(currentIndex + delta, method);
   const canStep = (delta: -1 | 1) => (delta === 1 ? currentIndex < lastIndex : currentIndex > 0);
 
   function stageGestures(node: HTMLElement) {
+    const observer = new ResizeObserver(measureSlide);
+    observer.observe(node);
+    if (node.parentElement) observer.observe(node.parentElement);
     const gesture = attachStageGestures(node, {
+      isVerticallyScrollable: () => !slideFitsViewport,
       canStep,
       isBlocked: () => overlayOpen,
       onProgress: (progress) => {
@@ -405,7 +418,10 @@
       },
       onTapEdge: (delta) => step(delta, 'edge'),
     });
-    return gesture.destroy;
+    return () => {
+      observer.disconnect();
+      gesture.destroy();
+    };
   }
 
   function enterSlide(_node: Element): TransitionConfig {
@@ -486,11 +502,11 @@
   const pad = (value: number) => String(value).padStart(2, '0');
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
+<svelte:window onresize={measureSlide} onkeydown={handleKeydown} />
 
 <AmbientMesh palette={effectivePalette} {reducedMotion} />
 
-<div class="stage" data-surface={effectivePalette.isDark ? 'dark' : 'light'} data-vibe={vibe} data-reveal-bounds style={cssVars} {@attach trackPress}>
+<div class="stage" data-scroll-lock={slideFitsViewport && !overlayOpen} data-surface={effectivePalette.isDark ? 'dark' : 'light'} data-vibe={vibe} data-reveal-bounds style={cssVars} {@attach trackPress}>
   <div
     class="thread"
     data-gesture="thread"
@@ -556,10 +572,9 @@
       use:liquidGlass={{ variant: 'pill' }}
       onclick={openFacts}
     >
-      <svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-        <circle cx="10" cy="10" r="8.5" stroke="currentColor" stroke-width="1.4" />
-        <circle cx="10" cy="6.1" r="1" fill="currentColor" />
-        <path d="M10 9v5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <path d="M6.5 6.7a3.5 3.5 0 1 1 5.3 3c-1.2.7-1.8 1.2-1.8 2.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+        <circle cx="10" cy="15.8" r="1.1" fill="currentColor" />
       </svg>
     </button>
   </header>
@@ -571,7 +586,7 @@
   <main class="canvas" aria-label={activeLabel} onerrorcapture={replaceUnavailableCover} {@attach stageGestures}>
     {#key activeSlide}
       {@const ActiveSlideComponent = slideComponents[activeSlide]}
-      <div class="slide-frame" style={frameStyle} in:enterSlide out:exitSlide>
+      <div class="slide-frame" style={frameStyle} in:enterSlide out:exitSlide onintroend={measureSlide}>
         {#if ActiveSlideComponent}
           {@const slideId = activeSlide}
           {@const onTintOverride = setTintFor(slideId)}
@@ -927,6 +942,12 @@
     text-overflow: ellipsis;
   }
 
+  .method,
+  .dock-pill,
+  .dock-menu {
+    --glass-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 10%, transparent);
+  }
+
   .method {
     --glass-press-scale: 1.1;
     position: relative;
@@ -934,8 +955,8 @@
     justify-content: center;
     align-items: center;
     flex: none;
-    width: 36px;
-    height: 36px;
+    width: 38px;
+    height: 38px;
     padding: 0;
     border: 0;
     border-radius: 50%;
@@ -976,12 +997,21 @@
     color: var(--text-secondary);
   }
 
+  :global(html):has(.stage[data-scroll-lock='true']) {
+    overscroll-behavior-y: none;
+    overflow-y: hidden;
+  }
+
+  .stage[data-scroll-lock='true'] .canvas {
+    touch-action: pinch-zoom;
+    overscroll-behavior-y: none;
+  }
+
   .canvas {
     position: relative;
     flex: 1;
     display: grid;
-    overflow-x: hidden;
-    overflow-y: visible;
+    overflow-x: clip;
     touch-action: pan-y pinch-zoom;
   }
 
@@ -1020,7 +1050,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 10px clamp(16px, 5vw, 24px) max(12px, env(safe-area-inset-bottom));
+    padding: 8px clamp(16px, 5vw, 24px) max(8px, env(safe-area-inset-bottom));
     pointer-events: none;
   }
 
@@ -1053,9 +1083,9 @@
   }
 
   .dock-pill {
-    gap: 6px;
-    height: 34px;
-    padding: 0 12px 0 11px;
+    gap: 8px;
+    height: 44px;
+    padding: 0 16px;
     border-radius: 999px;
     font-family: var(--font-mono);
     font-size: 12px;
@@ -1069,7 +1099,7 @@
   .dock-count {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: 4px;
   }
 
   .dock-current {
@@ -1088,8 +1118,8 @@
 
   .dock-menu {
     --glass-press-scale: 1.1;
-    width: 34px;
-    height: 34px;
+    width: 44px;
+    height: 44px;
     border-radius: 50%;
   }
 

@@ -6,6 +6,7 @@ export interface ScrubHandlers {
   onCancel?: () => void;
   onTapEdge?: (direction: -1 | 1) => void;
   canStep: (direction: -1 | 1) => boolean;
+  isVerticallyScrollable?: () => boolean;
   isBlocked?: () => boolean;
 }
 
@@ -16,7 +17,10 @@ const SWIPE_BLOCKER_SELECTOR =
   'input, select, textarea, [data-interactive], [role="slider"], [role="dialog"], dialog';
 
 const CLAIM_DISTANCE = 8;
-const HORIZONTAL_BIAS = 1.2;
+const SCROLL_SLOP = 10;
+const HORIZONTAL_BIAS = 1.35;
+const MOMENTUM_BIAS = 1.85;
+const MOMENTUM_MS = 140;
 const SCRUB_SPAN = 0.68;
 const COMMIT_DISTANCE = 48;
 const FLICK_DISTANCE = 18;
@@ -38,7 +42,7 @@ function isControlInside(candidate: Element | null, root: HTMLElement) {
   return Boolean(candidate && candidate !== root && root.contains(candidate));
 }
 
-function startsInsideSelector(event: PointerEvent, root: HTMLElement, selector: string) {
+function startsInsideSelector(event: Event, root: HTMLElement, selector: string) {
   if (event.defaultPrevented) return true;
   const origin = event.target instanceof Element ? event.target : null;
   if (isControlInside(origin?.closest(selector) ?? null, root)) return true;
@@ -49,20 +53,37 @@ function startsInsideSelector(event: PointerEvent, root: HTMLElement, selector: 
   return false;
 }
 
-function startsInsideControl(event: PointerEvent, root: HTMLElement) {
+function startsInsideControl(event: Event, root: HTMLElement) {
   return startsInsideSelector(event, root, INTERACTIVE_SELECTOR);
 }
 
-function startsInsideSwipeBlocker(event: PointerEvent, root: HTMLElement) {
+function startsInsideSwipeBlocker(event: Event, root: HTMLElement) {
   return startsInsideSelector(event, root, SWIPE_BLOCKER_SELECTOR);
 }
 
+export function pageScrollsVertically() {
+  return document.documentElement.scrollHeight > window.innerHeight + 2;
+}
+
+function startsInsideScroller(event: Event, root: HTMLElement) {
+  for (const element of event.composedPath()) {
+    if (element instanceof Element && element.scrollHeight > element.clientHeight + 1) {
+      const { overflowY } = getComputedStyle(element);
+      if (overflowY === 'auto' || overflowY === 'scroll') return true;
+    }
+    if (element === root) break;
+  }
+  return false;
+}
+
 interface GestureTrack {
-  pointerId: number;
+  pointerId?: number;
+  touchId?: number;
+  scrollable: boolean;
+  axis: 'x' | 'y' | null;
   startX: number;
   startY: number;
   width: number;
-  claimed: boolean;
   samples: Array<{ t: number; dx: number }>;
 }
 
@@ -77,12 +98,21 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
     return raw !== 0 && !current.canStep(direction) ? raw * BLOCKED_RESISTANCE : raw;
   };
 
+  let lastScrollAt = -Infinity;
+  const onScroll = () => {
+    lastScrollAt = performance.now();
+  };
+
+  const release = ({ pointerId }: GestureTrack) => {
+    if (pointerId !== undefined && node.hasPointerCapture(pointerId)) node.releasePointerCapture(pointerId);
+  };
+
   const abandon = () => {
     if (!track) return;
-    const wasClaimed = track.claimed;
-    if (node.hasPointerCapture(track.pointerId)) node.releasePointerCapture(track.pointerId);
+    const previous = track;
     track = null;
-    if (wasClaimed) {
+    release(previous);
+    if (previous.axis === 'x') {
       current.onProgress?.(0);
       current.onCancel?.();
     }
@@ -104,58 +134,53 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
     }
   };
 
-  const onPointerDown = (event: PointerEvent) => {
-    if (startsInsideSwipeBlocker(event, node)) {
-      abandon();
-      return;
-    }
-    if (event.isPrimary) activePointers.clear();
-    activePointers.add(event.pointerId);
-    if (activePointers.size > 1) {
-      abandon();
-      return;
-    }
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-    if (current.isBlocked?.()) return;
-    if (event.clientX < SYSTEM_EDGE || event.clientX > window.innerWidth - SYSTEM_EDGE) return;
+  const start = (event: Event, point: PointerEvent | Touch, pointerId?: number, touchId?: number) => {
+    if (current.isBlocked?.() || startsInsideSwipeBlocker(event, node)) return;
+    if (point.clientX < SYSTEM_EDGE || point.clientX > window.innerWidth - SYSTEM_EDGE) return;
     track = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
+      pointerId,
+      touchId,
+      startX: point.clientX,
+      startY: point.clientY,
       width: node.getBoundingClientRect().width || window.innerWidth,
-      claimed: false,
+      scrollable: (current.isVerticallyScrollable ?? pageScrollsVertically)() || startsInsideScroller(event, node),
+      axis: null,
       samples: [{ t: event.timeStamp, dx: 0 }],
     };
   };
 
-  const onPointerMove = (event: PointerEvent) => {
-    if (!track || event.pointerId !== track.pointerId) return;
-    const dx = event.clientX - track.startX;
-    const dy = event.clientY - track.startY;
-    if (!track.claimed) {
-      if (Math.hypot(dx, dy) < CLAIM_DISTANCE) return;
-      if (Math.abs(dx) <= HORIZONTAL_BIAS * Math.abs(dy)) {
-        track = null;
+  const move = (gesture: GestureTrack, point: PointerEvent | Touch, event: PointerEvent | TouchEvent) => {
+    if (gesture.axis === 'y') return;
+    const dx = point.clientX - gesture.startX;
+    const dy = point.clientY - gesture.startY;
+    if (!gesture.axis) {
+      if (gesture.scrollable) {
+        if (Math.hypot(dx, dy) < SCROLL_SLOP) return;
+        const bias = performance.now() - lastScrollAt < MOMENTUM_MS ? MOMENTUM_BIAS : HORIZONTAL_BIAS;
+        if (Math.abs(dx) <= Math.abs(dy) * bias || (gesture.touchId !== undefined && !event.cancelable)) {
+          gesture.axis = 'y';
+          return;
+        }
+      } else if (Math.abs(dx) < CLAIM_DISTANCE) {
+        if (gesture.touchId !== undefined && event.cancelable) event.preventDefault();
         return;
       }
-      track.claimed = true;
-      node.setPointerCapture(event.pointerId);
+      gesture.axis = 'x';
+      if (gesture.pointerId !== undefined) node.setPointerCapture(gesture.pointerId);
     }
-    track.samples.push({ t: event.timeStamp, dx });
-    if (track.samples.length > 12) track.samples.shift();
-    current.onProgress?.(progressFor(dx, track.width));
+    if (gesture.touchId !== undefined && event.cancelable) event.preventDefault();
+    gesture.samples.push({ t: event.timeStamp, dx });
+    if (gesture.samples.length > 12) gesture.samples.shift();
+    current.onProgress?.(progressFor(dx, gesture.width));
   };
 
-  const onPointerUp = (event: PointerEvent) => {
-    activePointers.delete(event.pointerId);
-    if (!track || event.pointerId !== track.pointerId) return;
-    const finished = track;
-    const dx = event.clientX - finished.startX;
-    const dy = event.clientY - finished.startY;
+  const finish = (finished: GestureTrack, point: PointerEvent | Touch, event: Event) => {
     track = null;
-    if (node.hasPointerCapture(event.pointerId)) node.releasePointerCapture(event.pointerId);
-
-    if (finished.claimed) {
+    release(finished);
+    if (finished.axis === 'y') return;
+    const dx = point.clientX - finished.startX;
+    const dy = point.clientY - finished.startY;
+    if (finished.axis === 'x') {
       suppressClickUntil = performance.now() + 260;
       finished.samples.push({ t: event.timeStamp, dx });
       const velocity = releaseVelocity(finished.samples);
@@ -174,9 +199,52 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
     if (startsInsideControl(event, node)) return;
     if (window.getSelection()?.toString()) return;
     const bounds = node.getBoundingClientRect();
-    const share = (event.clientX - bounds.left) / bounds.width;
+    const share = (point.clientX - bounds.left) / bounds.width;
     const direction: -1 | 1 | null = share < EDGE_TAP_SHARE ? -1 : share > 1 - EDGE_TAP_SHARE ? 1 : null;
     if (direction !== null && current.canStep(direction)) current.onTapEdge?.(direction);
+  };
+
+  const onPointerDown = (event: PointerEvent) => {
+    if (event.isPrimary) activePointers.clear();
+    activePointers.add(event.pointerId);
+    if (activePointers.size > 1 || !event.isPrimary) return abandon();
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    abandon();
+    start(event, event, event.pointerId);
+  };
+
+  const onPointerMove = (event: PointerEvent) => {
+    if (track && track.pointerId === event.pointerId && track.touchId === undefined) move(track, event, event);
+  };
+
+  const onPointerUp = (event: PointerEvent) => {
+    activePointers.delete(event.pointerId);
+    if (!track || track.pointerId !== event.pointerId) return;
+    if (track.touchId === undefined) finish(track, event, event);
+    else track.pointerId = undefined;
+  };
+
+  const onTouchStart = (event: TouchEvent) => {
+    if (event.touches.length !== 1) return abandon();
+    const touch = event.touches[0];
+    if (track && track.pointerId !== undefined) {
+      if (startsInsideSwipeBlocker(event, node)) return abandon();
+      track.touchId = touch.identifier;
+    } else {
+      start(event, touch, undefined, touch.identifier);
+    }
+  };
+
+  const onTouchMove = (event: TouchEvent) => {
+    if (event.touches.length !== 1) return abandon();
+    const touch = event.touches[0];
+    if (track && track.touchId === touch.identifier) move(track, touch, event);
+  };
+
+  const onTouchEnd = (event: TouchEvent) => {
+    if (!track || track.touchId === undefined) return;
+    const touch = event.changedTouches[0];
+    if (touch?.identifier === track.touchId) finish(track, touch, event);
   };
 
   const onPointerCancel = (event: PointerEvent) => {
@@ -185,7 +253,7 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
   };
 
   const onLostCapture = (event: PointerEvent) => {
-    if (event.target === node && track?.claimed && event.pointerId === track.pointerId) abandon();
+    if (event.target === node && track?.axis === 'x' && event.pointerId === track.pointerId) abandon();
   };
 
   const onBlur = () => {
@@ -194,6 +262,11 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
   };
 
   node.addEventListener('click', onClickCapture, true);
+  node.addEventListener('touchstart', onTouchStart, { passive: false });
+  node.addEventListener('touchmove', onTouchMove, { passive: false });
+  node.addEventListener('touchend', onTouchEnd, { passive: false });
+  node.addEventListener('touchcancel', abandon, { passive: false });
+  window.addEventListener('scroll', onScroll, { passive: true, capture: true });
   node.addEventListener('pointerdown', onPointerDown);
   node.addEventListener('pointermove', onPointerMove);
   node.addEventListener('pointerup', onPointerUp);
@@ -208,6 +281,11 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
     destroy() {
       abandon();
       node.removeEventListener('click', onClickCapture, true);
+      node.removeEventListener('touchstart', onTouchStart);
+      node.removeEventListener('touchmove', onTouchMove);
+      node.removeEventListener('touchend', onTouchEnd);
+      node.removeEventListener('touchcancel', abandon);
+      window.removeEventListener('scroll', onScroll, true);
       node.removeEventListener('pointerdown', onPointerDown);
       node.removeEventListener('pointermove', onPointerMove);
       node.removeEventListener('pointerup', onPointerUp);
