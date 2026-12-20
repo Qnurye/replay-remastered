@@ -390,7 +390,7 @@
   .sleeve-row {
     display: flex;
     justify-content: center;
-    padding: 8px 34px 4px 18px;
+    padding: 8px 48px 4px 18px;
   }
 
   .deck {
@@ -429,7 +429,7 @@
   .vinyl-sheen {
     position: absolute;
     top: 4%;
-    left: 26%;
+    left: 33%;
     z-index: 0;
     width: 92%;
     height: 92%;
@@ -478,17 +478,17 @@
   .engraving {
     position: absolute;
     top: 50%;
-    left: 90%;
+    left: 88%;
     writing-mode: vertical-rl;
     transform: translate(-50%, -50%);
     font-family: var(--font-ui);
-    font-size: 9px;
+    font-size: 9.5px;
     font-weight: 600;
     line-height: 1;
-    letter-spacing: 0.18em;
+    letter-spacing: 0.16em;
     text-transform: uppercase;
     white-space: nowrap;
-    color: #ece2c8;
+    color: #f0e6ce;
     text-shadow:
       0 -0.5px 0 rgba(0, 0, 0, 0.75),
       0 0.5px 0 rgba(255, 255, 255, 0.16);
@@ -497,7 +497,7 @@
   }
 
   .engraving.is-shown {
-    opacity: 0.84;
+    opacity: 0.92;
   }
 
   .deck.is-tucked .engraving {

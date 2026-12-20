@@ -345,7 +345,7 @@
 
   footer {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     justify-content: center;
     gap: 6px;
@@ -357,10 +357,11 @@
     position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
+    min-width: 0;
     max-width: 100%;
-    min-height: 34px;
-    padding: 6px 10px 6px 11px;
+    min-height: 32px;
+    padding: 5px 8px 5px 9px;
     border: 0.5px solid color-mix(in srgb, var(--text-primary) calc(15% + var(--lift) * 9%), transparent);
     border-radius: 999px;
     background-color: color-mix(in srgb, var(--text-primary) calc(6% + var(--lift) * 4%), transparent);
@@ -368,10 +369,10 @@
     backdrop-filter: blur(14px) saturate(150%);
     color: color-mix(in srgb, var(--text-secondary), var(--text-primary) calc(var(--lift) * 100%));
     font-family: var(--font-ui);
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 500;
     line-height: 1.3;
-    letter-spacing: 0.01em;
+    letter-spacing: 0.005em;
     white-space: nowrap;
     text-align: center;
     cursor: pointer;
@@ -524,18 +525,19 @@
     position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    min-height: 34px;
+    gap: 4px;
+    min-width: 0;
+    min-height: 32px;
     margin-top: 0;
-    padding: 6px 11px 6px 9px;
+    padding: 5px 9px 5px 8px;
     border: 0.5px solid color-mix(in srgb, var(--tone) calc(30% + var(--armed) * 14%), transparent);
     border-radius: 999px;
     background-color: color-mix(in srgb, var(--tone) calc(9% + var(--armed) * 5%), transparent);
     color: color-mix(in srgb, var(--text-secondary), var(--text-primary) calc(var(--armed) * 100%));
     font-family: var(--font-ui);
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 500;
-    letter-spacing: 0.01em;
+    letter-spacing: 0.005em;
     white-space: nowrap;
     -webkit-tap-highlight-color: transparent;
     transition:
@@ -702,6 +704,27 @@
     flex-shrink: 0;
     margin-left: -4px;
     color: color-mix(in srgb, var(--text-primary) 36%, transparent);
+  }
+
+  @media (min-width: 440px) {
+    footer {
+      gap: 8px;
+    }
+
+    .privacy,
+    .session-chip {
+      min-height: 34px;
+      font-size: 12px;
+      gap: 6px;
+    }
+
+    .privacy {
+      padding: 6px 10px 6px 11px;
+    }
+
+    .session-chip {
+      padding: 6px 11px 6px 9px;
+    }
   }
 
   @media (max-height: 630px) {
