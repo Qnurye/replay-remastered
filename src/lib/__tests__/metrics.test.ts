@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { count, startVisit } from '../count';
 import { fetchMusicSummaries } from '../api/apple-music';
+import { authorizeAppleMusic, clearInMemoryMusicTokens, musicKitFailure, prepareMusicKit } from '../api/musickit';
 import { loadDemoScenario } from '../demo/datasets';
-import { apiFailure, referralFor, reportCounter, type Metric } from '../metrics';
+import { apiFailure, beginConnection, connectionFailures, referralFor, reportCounter, reportResult, type Metric } from '../metrics';
 import { linkedSample, SITE_ORIGIN } from '../season';
 
 afterEach(() => {
+  clearInMemoryMusicTokens();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
@@ -32,15 +35,52 @@ it.each([
   expect(referralFor(value)).toBe(expected);
 });
 
-it('counts arrival at the poster once per current, nonempty personal report', () => {
+it.each([
+  [0, 'under-2s'], [1999, 'under-2s'], [2000, '2-5s'], [5000, '5-10s'], [10000, '10-30s'], [30000, '30s-plus'],
+] as const)('keeps demo context and sends only the duration bucket at %i ms', (elapsed, bucket) => {
+  const send = vi.fn();
+  vi.spyOn(performance, 'now').mockReturnValueOnce(80).mockReturnValueOnce(80 + elapsed);
+  const finish = beginConnection(send, 'classical');
+  finish('success');
+  finish('network');
+  expect(send.mock.calls).toEqual([
+    [{ event: 'connect_click', demo_variant: 'classical' }],
+    [{ event: 'connect_result', result: 'success', demo_variant: 'classical', report_duration: bucket }],
+  ]);
+});
+
+it.each(connectionFailures)('finishes %s once, without an elapsed time or a stale sample', result => {
+  const send = vi.fn();
+  const finish = beginConnection(send);
+  finish(result);
+  finish('success');
+  expect(send.mock.calls).toEqual([[{ event: 'connect_click' }], [{ event: 'connect_result', result }]]);
+});
+
+it.each([
+  ['no-developer-token: HTTP 503', 'no-developer-token'],
+  ['auth-unavailable: user denied permission', 'auth-cancelled'],
+  ['auth-cancelled: user closed window', 'auth-cancelled'],
+  ['Popup blocked', 'auth-unavailable'],
+  ['MusicKit configuration failed', 'auth-unavailable'],
+  ['Failed to fetch', 'network'],
+])('reduces %s to the same connection result used by the UI', (message, expected) => {
+  expect(musicKitFailure(new Error(message))).toBe(expected);
+});
+
+it('counts first views and B-side switches only once per current, nonempty personal report', () => {
   const sample = loadDemoScenario('curator-2026');
   if (sample.kind !== 'dataset') throw new Error('Missing fixture');
   const send = vi.fn();
   const live = { ...sample.dataset, source: 'apple-music' } as const;
+  expect(reportResult({ ...live, songs: [] })).toBe('empty');
+  expect(reportResult({ ...live, year: 2024 })).toBe('outdated-year');
+  expect(reportResult({ ...live, songs: live.songs.slice(0, 1) })).toBe('success');
   for (const dataset of [sample.dataset, { ...live, year: 2024 }, { ...live, songs: [] }]) {
     const record = reportCounter(dataset, send);
     record('report_ready');
     record('report_end');
+    record('poster_flip');
     record('poster_save');
     record('poster_share');
   }
@@ -48,15 +88,25 @@ it('counts arrival at the poster once per current, nonempty personal report', ()
   for (const source of ['apple-music', 'local'] as const) {
     const record = reportCounter({ ...live, source }, send);
     record('report_ready');
+    record('report_ready');
     record('report_end');
+    record('poster_flip');
     record('report_end');
+    record('poster_flip');
+    record('poster_save');
     record('poster_save');
     record('poster_share');
+    record({ event: 'poster_export_error', stage: 'share' });
     expect(send.mock.calls.map(([metric]) => metric)).toEqual(
-      ['report_ready', 'report_end', 'poster_save', 'poster_share'].map(event => ({ event, source })),
+      [
+        ...['report_ready', 'report_end', 'poster_flip', 'poster_save', 'poster_save', 'poster_share'].map(event => ({ event, source })),
+        { event: 'poster_export_error', stage: 'share', source },
+      ],
     );
     send.mockClear();
   }
+  reportCounter(sample.dataset, send)({ event: 'poster_export_error', stage: 'render' });
+  expect(send.mock.calls).toEqual([[{ event: 'client_error', issue: 'poster-render' }]]);
 });
 
 function browser(origin = SITE_ORIGIN, hash = '') {
@@ -69,6 +119,22 @@ function browser(origin = SITE_ORIGIN, hash = '') {
 }
 
 describe('browser counters', () => {
+  it('reports each startup issue once per page across preloads and retries, preserving separate export failures', () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetch);
+    vi.stubEnv('VITE_ENABLE_COUNTERS', 'true');
+    browser();
+    for (const issue of ['module-load', 'musickit-init', 'poster-share'] as const) {
+      count({ event: 'client_error', issue });
+      count({ event: 'client_error', issue });
+    }
+    startVisit();
+    count({ event: 'client_error', issue: 'module-load' });
+    expect(fetch.mock.calls.map(([, init]) => JSON.parse(init.body).issue)).toEqual([
+      'module-load', 'musickit-init', 'poster-share', 'poster-share', 'module-load',
+    ]);
+  });
+
   it('stays silent without opt-in, on previews, or with privacy signals', () => {
     const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
     vi.stubGlobal('fetch', fetch);
@@ -84,7 +150,29 @@ describe('browser counters', () => {
     count(event);
     vi.stubGlobal('navigator', { globalPrivacyControl: true });
     count(event);
+    count({ event: 'client_error', issue: 'module-load' });
+    beginConnection(count, 'crate')('success');
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('counts a shared MusicKit initialization failure once without treating denied access as a fault', async () => {
+    const requests: object[] = [];
+    vi.stubEnv('VITE_ENABLE_COUNTERS', 'true');
+    browser();
+    const configure = vi.fn()
+      .mockRejectedValueOnce(new Error('private path and credentials'))
+      .mockResolvedValue({ authorize: async () => { throw new Error('access denied'); } });
+    Object.assign(window, { MusicKit: { configure } });
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (url === '/token') return Response.json({ token: 'private-developer-token' });
+      requests.push(JSON.parse(String(init.body)));
+      return new Response(null, { status: 204 });
+    });
+    const attempts = await Promise.allSettled([prepareMusicKit('/token'), authorizeAppleMusic('/token')]);
+    expect(attempts.map(item => item.status)).toEqual(['rejected', 'rejected']);
+    expect(configure).toHaveBeenCalledOnce();
+    await expect(authorizeAppleMusic('/token')).rejects.toThrow('denied');
+    expect(requests).toEqual([{ event: 'client_error', issue: 'musickit-init', locale: 'zh', ref: 'github' }]);
   });
 
   it('keeps only the coarse referral, omits credentials and survives a blocked endpoint', () => {

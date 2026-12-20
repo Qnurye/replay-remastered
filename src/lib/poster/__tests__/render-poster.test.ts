@@ -461,6 +461,16 @@ describe('PNG export', () => {
     const failed = { toBlob: (callback: BlobCallback) => callback(null) } as HTMLCanvasElement;
     await expect(canvasToPngBlob(failed)).rejects.toThrow();
   });
+
+  it('distinguishes a failed fallback download from a native sharing failure without exposing the file name', async () => {
+    const share = vi.fn().mockRejectedValue(new Error('sensitive message'));
+    const canShare = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+    vi.stubGlobal('navigator', { share, canShare });
+    vi.stubGlobal('document', { createElement: () => { throw new Error('private file'); } });
+    expect(await sharePosterBlob(await png(), fileName, title)).toEqual({ method: 'failed', stage: 'download' });
+    expect(await sharePosterBlob(await png(), fileName, title)).toEqual({ method: 'failed', stage: 'share' });
+    expect(share).toHaveBeenCalledOnce();
+  });
 });
 
 it('replaces the song-derived short-chart title even in the canvas description', async () => {

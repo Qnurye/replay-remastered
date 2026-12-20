@@ -5,13 +5,17 @@ export const SITE_ORIGIN = 'https://replay.qnury.es';
 export const POSTER_PATH = '/26';
 export const POSTER_ADDRESS = new URL(SITE_ORIGIN).host + POSTER_PATH;
 
-const samples = new Map<string, DemoScenarioId>([
-  ['crate', 'curator-2026'],
-  ['classical', 'classical-archivist'],
-  ['singles', 'singles-chaser'],
-]);
+export const sampleVariants = {
+  'curator-2026': 'crate',
+  'classical-archivist': 'classical',
+  'singles-chaser': 'singles',
+} as const satisfies Partial<Record<DemoScenarioId, string>>;
+
+export type SampleId = keyof typeof sampleVariants;
+export type DemoVariant = typeof sampleVariants[SampleId];
+const sampleIds = Object.keys(sampleVariants) as SampleId[];
 
 export function linkedSample(search: string) {
   const keys = new URLSearchParams(search).getAll('demo');
-  return keys.length === 1 ? samples.get(keys[0]) : undefined;
+  return keys.length === 1 ? sampleIds.find(id => sampleVariants[id] === keys[0]) : undefined;
 }

@@ -116,7 +116,11 @@
         const png = await canvasToPngBlob(canvas).catch(() => null);
         if (latest()) readyPrint = { canvas, png, clippedText };
       }).catch(() => {
-        if (latest()) status = 'failed';
+        if (!latest()) return;
+        clearTimeout(reveal);
+        phases[print.id] = 'skeleton';
+        status = 'failed';
+        onReportAction({ event: 'poster_export_error', stage: 'render' });
       });
       return () => {
         live = false;
@@ -127,7 +131,9 @@
 
   function chooseEdition(value: string) {
     const next = editions.find((edition) => edition.value === value);
-    if (next && !exporting) variant = next.value;
+    if (!next || exporting || !sides.canFlip || next.value === variant) return;
+    variant = next.value;
+    if (variant === 'b-front') onReportAction('poster_flip');
   }
 
   function enlarge() {
@@ -157,8 +163,13 @@
         : downloadPosterBlob(blob, fileName);
       if (result.method === 'web-share') onReportAction('poster_share');
       if (result.method === 'download') onReportAction('poster_save');
+      if (result.method === 'failed') {
+        onReportAction({ event: 'poster_export_error', stage: result.stage });
+        if (print === readyPrint) status = 'failed';
+      }
     } catch {
       clearTimeout(slow);
+      onReportAction({ event: 'poster_export_error', stage: 'render' });
       if (print === readyPrint) status = 'failed';
     } finally {
       exporting = false;

@@ -1,9 +1,8 @@
 import { posterText } from './render-poster';
 
-export interface ShareResult {
-  method: 'web-share' | 'download' | 'cancelled';
-  fileName: string;
-}
+export type ShareResult =
+  | { method: 'web-share' | 'download' | 'cancelled'; fileName: string }
+  | { method: 'failed'; stage: 'download' | 'share' };
 
 export async function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => {
@@ -37,22 +36,25 @@ function downloadBlob(blob: Blob, fileName: string): ShareResult {
 }
 
 export function downloadPosterBlob(blob: Blob, fileName: string): ShareResult {
-  return downloadBlob(blob, posterText(fileName));
+  try {
+    return downloadBlob(blob, posterText(fileName));
+  } catch {
+    return { method: 'failed', stage: 'download' };
+  }
 }
 
 export async function sharePosterBlob(blob: Blob, name: string, title: string): Promise<ShareResult> {
   const fileName = posterText(name);
-  if (!canNativeShareFiles()) return downloadBlob(blob, fileName);
-
-  const files = [new File([blob], fileName, { type: 'image/png' })];
-  if (!navigator.canShare({ files })) return downloadBlob(blob, fileName);
+  if (!canNativeShareFiles()) return downloadPosterBlob(blob, fileName);
   try {
+    const files = [new File([blob], fileName, { type: 'image/png' })];
+    if (!navigator.canShare({ files })) return downloadPosterBlob(blob, fileName);
     await navigator.share({ files, title: posterText(title) });
     return { method: 'web-share', fileName };
   } catch (error) {
     if (error && typeof error === 'object' && 'name' in error && error.name === 'AbortError') {
       return { method: 'cancelled', fileName };
     }
-    throw error;
+    return { method: 'failed', stage: 'share' };
   }
 }

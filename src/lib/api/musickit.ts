@@ -1,3 +1,5 @@
+import { count } from '../count';
+
 export interface MusicKitSession {
   musicUserToken: string;
   developerToken: string;
@@ -64,6 +66,14 @@ export function describeMusicKitError(error: unknown): string {
     }
   }
   return 'MusicKit 授权未返回有效结果';
+}
+
+export function musicKitFailure(error: unknown) {
+  const message = describeMusicKitError(error);
+  if (/no-developer-token/i.test(message)) return 'no-developer-token';
+  if (/cancel|abort|denied|closed|拒绝|取消/i.test(message)) return 'auth-cancelled';
+  if (/auth-unavailable|musickit|popup|configure|unavailable|授权失败|不可用/i.test(message)) return 'auth-unavailable';
+  return 'network';
 }
 
 function loadMusicKit(): Promise<MusicKitStatic> {
@@ -157,6 +167,9 @@ export async function prepareMusicKit(
     const next = { endpoint: tokenEndpoint, ...developer, instance };
     if (preparing?.promise === promise) prepared = next;
     return next;
+  }).catch(error => {
+    count({ event: 'client_error', issue: 'musickit-init' });
+    throw error;
   }).finally(() => {
     if (preparing?.promise === promise) preparing = undefined;
   });
