@@ -497,7 +497,7 @@
     </div>
   {/if}
 
-  <section class="lineup" aria-label={runtimeLabel}>
+  <section class="lineup" aria-label={runtimeLabel} use:liquidGlass={{ variant: 'card', radius: 20, tint: 18, blur: 8 }}>
     {#if packing}
       <header class="lineup-head">
         <span class="lineup-label">{runtimeLabel}</span>
@@ -689,7 +689,6 @@
     gap: 10px;
     padding: 18px 12px 12px;
     border-radius: 16px;
-    background: transparent;
   }
 
   .replay {
@@ -962,10 +961,8 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding: 6px;
+    padding: 8px;
     border-radius: 20px;
-    background: color-mix(in srgb, var(--text-primary) 4%, transparent);
-    box-shadow: 0 22px 40px -32px rgba(0, 0, 0, 0.55);
   }
 
   .lineup-head {
@@ -973,7 +970,7 @@
     align-items: baseline;
     justify-content: space-between;
     gap: 12px;
-    padding: 8px 36px 6px 12px;
+    padding: 6px 34px 6px 10px;
   }
 
   .lineup-label {
@@ -1006,7 +1003,7 @@
     grid-template-columns: minmax(0, 1fr) 28px;
     align-items: center;
     gap: 4px;
-    border-radius: 10px;
+    border-radius: 12px;
     transition: background-color var(--dur-micro) ease, opacity var(--dur-micro) ease;
   }
 

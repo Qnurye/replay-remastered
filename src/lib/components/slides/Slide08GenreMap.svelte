@@ -3,6 +3,7 @@
   import { buildSlidePalette, hexToRgb, hslToHex, normalizeHex, relativeLuminance, rgbToHsl } from '../../color';
   import { reveal } from '../../motion/auto-height';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
+  import { liquidGlass } from '../../ui/liquid-glass';
   import { i18n } from '../../i18n/store.svelte';
   import { trackAt } from './Slide05ReleaseEra.svelte';
   import { countLabel } from './Slide07Composers.svelte';
@@ -386,7 +387,12 @@
       {#each genres as genre (genre.key)}
         {@const covers = coversOf(genre)}
         {@const open = selected?.key === genre.key}
-        <li class="genre" class:is-open={open} class:is-dim={selected !== null && !open}>
+        <li
+          class="genre"
+          class:is-open={open}
+          class:is-dim={selected !== null && !open}
+          use:liquidGlass={{ variant: 'card', radius: 18, tint: 18, blur: 8 }}
+        >
           <button
             data-action="genre-select"
             type="button"
@@ -441,7 +447,11 @@
   {/if}
 
   {#if island && islandTrack}
-    <section class="island" aria-label={i18n.t('slide08.loneTrack', { genre: island.name })}>
+    <section
+      class="island"
+      aria-label={i18n.t('slide08.loneTrack', { genre: island.name })}
+      use:liquidGlass={{ variant: 'card', radius: 18, tint: 18, blur: 8 }}
+    >
       <p class="island-label">{i18n.t('slide08.loneTrack', { genre: island.name })}</p>
       <a data-action="song-link" class="island-body" href={islandTrack.appleMusicUrl} target="_blank" rel="noopener noreferrer">
         <img
@@ -654,29 +664,33 @@
     list-style: none;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
     margin: 0;
     padding: 0;
   }
 
   .genre {
     border: 0;
-    border-radius: 16px;
-    background: color-mix(in srgb, var(--text-primary) 5.5%, transparent);
+    border-radius: 18px;
     overflow: hidden;
-    transition:
-      opacity var(--dur-micro) ease,
-      background-color var(--dur-micro) ease;
+    transition: opacity var(--dur-micro) ease;
   }
 
   .genre.is-open {
-    background: rgba(255, 255, 255, 0.11);
-    box-shadow: 0 10px 28px -14px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.08);
+    --glass-fill: color-mix(in srgb, var(--lg-card-tone) 68%, color-mix(in srgb, var(--text-primary) 18%, transparent));
+    --glass-rim:
+      linear-gradient(
+        135deg,
+        color-mix(in srgb, var(--lg-tint-edge) 54%, transparent) 0%,
+        transparent 38%,
+        transparent 62%,
+        color-mix(in srgb, var(--lg-tint-edge) 38%, transparent) 100%
+      ),
+      var(--lg-card-rim);
   }
 
   :global([data-surface='light']) .genre.is-open {
-    background: rgba(255, 255, 255, 0.42);
-    box-shadow: 0 10px 28px -14px rgba(0, 0, 0, 0.18), 0 1px 3px rgba(0, 0, 0, 0.05);
+    --glass-fill: rgba(255, 255, 255, 0.56);
   }
 
   .genre.is-dim {
@@ -880,8 +894,7 @@
     gap: 4px;
     padding: 12px 12px 6px 16px;
     border: 0;
-    border-radius: 16px;
-    background: color-mix(in srgb, var(--text-primary) 5.5%, transparent);
+    border-radius: 18px;
   }
 
   .island-label {

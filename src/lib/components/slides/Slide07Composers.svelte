@@ -15,6 +15,7 @@
   import { acquireProMotionBoost } from '../../motion/promotion';
   import { autoHeight, reveal, swapIn, swapOut } from '../../motion/auto-height';
   import { buildSlidePalette, normalizeHex } from '../../color';
+  import { liquidGlass } from '../../ui/liquid-glass';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
   import { trackAt } from './Slide05ReleaseEra.svelte';
 
@@ -347,6 +348,16 @@
         </div>
       </div>
 
+      <div class="switch">
+        <LiquidLensSegmented
+          bar="composers"
+          options={viewOptions}
+          value={view}
+          ariaLabel={i18n.t('slide07.switchAria')}
+          onChange={(value) => show(value as 'performers' | 'credit')}
+        />
+      </div>
+
       {#if expanded}
         <div class="detail-shell" transition:reveal>
           <div {@attach autoHeight()}>
@@ -357,12 +368,13 @@
                   aria-label={i18n.t(detailTab === 'tracks' ? 'slide07.tracksTitle' : 'slide07.performersTitle')}
                   in:swapIn
                   out:swapOut
+                  use:liquidGlass={{ variant: 'card', radius: 18, tint: 18, blur: 8 }}
                 >
                   <p class="detail-title">
                     {i18n.t(detailTab === 'tracks' ? 'slide07.tracksTitle' : 'slide07.performersTitle')}
                   </p>
                   {#if detailTab === 'tracks'}
-                    <ol class="detail-list">
+                    <ol class="detail-list" class:is-scrollable={focus.songs.length > 4}>
                       {#each focus.songs as song (song.id)}
                         <li>
                           <a data-action="song-link" class="detail-row" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
@@ -377,7 +389,7 @@
                       {/each}
                     </ol>
                   {:else}
-                    <ul class="detail-list">
+                    <ul class="detail-list" class:is-scrollable={focus.artists.length > 4}>
                       {#each focus.artists as artist (artist.name)}
                         {@const sample = artist.songs[0]}
                         <li class="detail-row is-static">
@@ -402,16 +414,6 @@
         </div>
       {/if}
     </div>
-
-    <div class="switch">
-      <LiquidLensSegmented
-        bar="composers"
-        options={viewOptions}
-        value={view}
-        ariaLabel={i18n.t('slide07.switchAria')}
-        onChange={(value) => show(value as 'performers' | 'credit')}
-      />
-    </div>
   {/if}
 
   {#if credits.length}
@@ -428,6 +430,7 @@
             aria-pressed={active}
             aria-label={`${credit.name}, ${countLabel('slide07.songs', { count: credit.songs.length })}`}
             onclick={() => pick(credit)}
+            use:liquidGlass={{ variant: 'card', radius: 18, tint: 18, blur: 8 }}
           >
             <span class="who">
               <span class="who-name">{credit.name}</span>
@@ -702,9 +705,7 @@
   }
 
   .detail-shell {
-    margin-top: 16px;
-    border-radius: 16px;
-    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+    margin-top: 14px;
   }
 
   .detail-content {
@@ -715,14 +716,7 @@
     display: grid;
     gap: 8px;
     padding: 12px 14px;
-    max-height: 240px;
-    overflow-y: auto;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-  }
-
-  .detail-drawer::-webkit-scrollbar {
-    display: none;
+    border-radius: 18px;
   }
 
   .detail-title {
@@ -741,6 +735,21 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
+    max-height: 204px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .detail-list.is-scrollable {
+    padding-bottom: 14px;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 18px), transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 18px), transparent 100%);
+  }
+
+  .detail-list::-webkit-scrollbar {
+    display: none;
   }
 
   .detail-row {
@@ -802,6 +811,7 @@
   .switch {
     display: flex;
     justify-content: center;
+    margin-top: 16px;
     font-family: var(--font-ui);
   }
 
@@ -809,12 +819,13 @@
     list-style: none;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
     margin: 0;
     padding: 0;
   }
 
   .row {
+    --glass-press-scale: 1.015;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto clamp(74px, 22vw, 112px);
     align-items: center;
@@ -823,18 +834,12 @@
     min-height: 62px;
     padding: 10px 12px 10px 16px;
     border: 0;
-    border-radius: 16px;
-    background: color-mix(in srgb, var(--text-primary) 5.5%, transparent);
+    border-radius: 18px;
     color: var(--text-primary);
     font-family: var(--font-ui);
     text-align: left;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition: background-color var(--dur-micro) ease;
-  }
-
-  .row:hover {
-    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
   }
 
   .row:focus-visible {
@@ -843,13 +848,20 @@
   }
 
   .row.is-active {
-    background: rgba(255, 255, 255, 0.11);
-    box-shadow: 0 10px 28px -14px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.08);
+    --glass-fill: color-mix(in srgb, var(--lg-card-tone) 68%, color-mix(in srgb, var(--text-primary) 18%, transparent));
+    --glass-rim:
+      linear-gradient(
+        135deg,
+        color-mix(in srgb, var(--lg-tint-edge) 54%, transparent) 0%,
+        transparent 38%,
+        transparent 62%,
+        color-mix(in srgb, var(--lg-tint-edge) 38%, transparent) 100%
+      ),
+      var(--lg-card-rim);
   }
 
   :global([data-surface='light']) .row.is-active {
-    background: rgba(255, 255, 255, 0.42);
-    box-shadow: 0 10px 28px -14px rgba(0, 0, 0, 0.18), 0 1px 3px rgba(0, 0, 0, 0.05);
+    --glass-fill: rgba(255, 255, 255, 0.56);
   }
 
   .who {
@@ -964,20 +976,20 @@
 
   @media (min-width: 720px) {
     .slide {
-      grid-template-rows: 1fr auto 1fr;
+      grid-template-rows: auto 1fr;
     }
 
     .head {
       align-self: end;
     }
 
-    .roster {
-      grid-area: 1 / 2 / 4 / 3;
-      align-self: center;
+    .spotlight {
+      align-self: start;
     }
 
-    .switch {
-      align-self: start;
+    .roster {
+      grid-area: 1 / 2 / 3 / 3;
+      align-self: center;
     }
   }
 </style>

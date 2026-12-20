@@ -6,6 +6,7 @@
   import { heroCover } from '../../motion/ribbon-drop';
   import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
   import { autoHeight, reveal, swapIn, swapOut } from '../../motion/auto-height';
+  import { liquidGlass } from '../../ui/liquid-glass';
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { trackAt } from './Slide05ReleaseEra.svelte';
   import { i18n } from '../../i18n/store.svelte';
@@ -821,7 +822,7 @@
 
   <div class="leaders">
     {#if artists.length}
-      <div class="leader">
+      <div class="leader" use:liquidGlass={{ variant: 'card', radius: 18, tint: 18, blur: 8 }}>
         <button data-action="artists-toggle" type="button" class="leader-row" aria-expanded={expanded === 'artists'} onclick={() => toggle('artists')}>
           <span class="leader-body">
             <span class="leader-label">{i18n.t('slide04.topArtist')}</span>
@@ -856,7 +857,7 @@
       </div>
     {/if}
     {#if albums.length}
-      <div class="leader">
+      <div class="leader" use:liquidGlass={{ variant: 'card', radius: 18, tint: 18, blur: 8 }}>
         <button data-action="albums-toggle" type="button" class="leader-row" aria-expanded={expanded === 'albums'} onclick={() => toggle('albums')}>
           <span class="leader-body">
             <span class="leader-label">{i18n.t('slide04.topAlbum')}</span>
@@ -1328,7 +1329,7 @@
   .leaders {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
     width: 100%;
     min-width: 0;
   }
@@ -1338,8 +1339,7 @@
     width: 100%;
     min-width: 0;
     border: 0;
-    border-radius: 16px;
-    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+    border-radius: 18px;
   }
 
   .leader-row {

@@ -393,10 +393,6 @@
                 {/if}
               </span>
             </p>
-            {#if gliding}
-              <span class="lip is-start" aria-hidden="true"></span>
-              <span class="lip is-end" aria-hidden="true"></span>
-            {/if}
           </div>
         {/each}
       </div>
@@ -492,8 +488,6 @@
     --np-secondary: color-mix(in srgb, var(--text-primary) 56%, transparent);
     --np-track: color-mix(in srgb, var(--text-primary) 18%, transparent);
     --np-halo: color-mix(in srgb, var(--text-primary) 13%, transparent);
-    --glass-fill: color-mix(in srgb, var(--text-primary) 7%, transparent);
-    --glass-filter: blur(22px) saturate(160%);
     --np-inset: 18px;
     --np-lip: 8px;
     --np-bleed: calc(var(--np-inset) - var(--np-lip));
@@ -588,29 +582,6 @@
     );
     -webkit-mask-image: var(--np-mask);
     mask-image: var(--np-mask);
-  }
-
-  .lip {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    width: var(--np-bleed);
-    background: var(--lg-lip-sheen);
-    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 30%, #000 70%, transparent);
-    mask-image: linear-gradient(to bottom, transparent, #000 30%, #000 70%, transparent);
-    mix-blend-mode: screen;
-    opacity: 0.8;
-    pointer-events: none;
-  }
-
-  .lip.is-start {
-    left: 0;
-  }
-
-  .lip.is-end {
-    right: calc(var(--np-bleed) + var(--np-tail));
-    width: var(--np-tail-fade);
-    transform: scaleX(-1);
   }
 
   .run {
@@ -777,12 +748,6 @@
   .control:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
-  }
-
-  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-    .lip {
-      display: none;
-    }
   }
 
   @media (max-height: 700px) {

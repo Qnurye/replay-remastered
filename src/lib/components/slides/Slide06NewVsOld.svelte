@@ -1325,6 +1325,7 @@
               data-interactive
               onpointerdown={stop}
               onwheel={stop}
+              use:liquidGlass={{ variant: 'card', radius: 18, tint: 20, blur: 8 }}
             >
               <div class="axis-albums-head tabular">
                 <span class="axis-albums-range">{shownInspect.label}</span>
@@ -1624,7 +1625,6 @@
     align-items: flex-start;
     gap: 2px;
     min-width: 0;
-    --glass-fill: color-mix(in srgb, var(--text-primary) 7%, transparent);
     padding: 10px 12px 11px;
     border: 0;
     border-radius: 18px;
@@ -1635,22 +1635,20 @@
     -webkit-tap-highlight-color: transparent;
     transition:
       background-color 240ms ease,
-      transform 240ms var(--ease-tactile);
-  }
-
-  .card:active {
-    transform: scale(0.97);
+      transform var(--dur-glass-settle) var(--ease-glass-settle);
   }
 
   .card.is-active {
-    --glass-fill: color-mix(in srgb, var(--text-primary) 16%, transparent);
-    --glass-rim: linear-gradient(
-      135deg,
-      rgba(255, 255, 255, 0.72) 0%,
-      rgba(255, 255, 255, 0.18) 36%,
-      rgba(255, 255, 255, 0.12) 64%,
-      rgba(255, 255, 255, 0.48) 100%
-    );
+    --glass-fill: color-mix(in srgb, var(--lg-card-tone) 68%, color-mix(in srgb, var(--text-primary) 22%, transparent));
+    --glass-rim:
+      linear-gradient(
+        135deg,
+        color-mix(in srgb, var(--lg-tint-edge) 58%, transparent) 0%,
+        transparent 38%,
+        transparent 62%,
+        color-mix(in srgb, var(--lg-tint-edge) 42%, transparent) 100%
+      ),
+      var(--lg-card-rim);
   }
 
   .card:focus-visible {
@@ -1974,9 +1972,8 @@
     flex-direction: column;
     gap: 6px;
     margin-top: 4px;
-    padding: 10px 6px 6px;
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+    padding: 10px 8px 8px;
+    border-radius: 18px;
   }
 
   .axis-albums-head {

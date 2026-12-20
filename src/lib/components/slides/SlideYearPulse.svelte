@@ -244,7 +244,7 @@
 
         {#if activeMonth}
           {#key activeMonth.month}
-            <div class="readout" aria-live="polite">
+            <div class="readout" aria-live="polite" use:liquidGlass={{ variant: 'card', radius: 18, tint: 18, blur: 8 }}>
               {#if activeMonth.topSong}
                 {@const song = activeMonth.topSong}
                 <img
@@ -312,13 +312,13 @@
           {@render summary('pulse-library', i18n.t('pulse.libraryTitle'), `${signals.libraryAvailable ? signals.inLibraryRanks.length : signals.lovedRanks.length} / ${totalTracks}`)}
           <dl class="stats">
             {#if signals.ratingsAvailable}
-              <div class="stat">
+              <div class="stat" use:liquidGlass={{ variant: 'card', radius: 18, tint: 18, blur: 8 }}>
                 <dt class="type">{i18n.t('pulse.loved')}</dt>
                 <dd class="stat-value tabular">{signals.lovedRanks.length}<span class="stat-of">/ {totalTracks}</span></dd>
               </div>
             {/if}
             {#if signals.libraryAvailable}
-              <div class="stat">
+              <div class="stat" use:liquidGlass={{ variant: 'card', radius: 18, tint: 18, blur: 8 }}>
                 <dt class="type">{i18n.t('pulse.inLibrary')}</dt>
                 <dd class="stat-value tabular">{signals.inLibraryRanks.length}<span class="stat-of">/ {totalTracks}</span></dd>
               </div>
@@ -333,6 +333,7 @@
               rel="noopener noreferrer"
               data-interactive
               onpointerdown={stop}
+              use:liquidGlass={{ variant: 'card', radius: 18, tint: 18, blur: 8 }}
             >
               <img
                 class="thumb"
@@ -359,17 +360,17 @@
         <details class="block" open={firstDetail === 'previous'}>
           {@render summary('pulse-previous', i18n.t('pulse.vsPrevTitle', { year: previous.year }), i18n.t('slide05.songsCount', { count: previous.returningSongRanks.length }))}
           <dl class="stats">
-            <div class="stat">
+            <div class="stat" use:liquidGlass={{ variant: 'card', radius: 18, tint: 18, blur: 8 }}>
               <dt class="type">{i18n.t('pulse.returningSongs')}</dt>
               <dd class="stat-value tabular">{previous.returningSongRanks.length}</dd>
             </div>
-            <div class="stat">
+            <div class="stat" use:liquidGlass={{ variant: 'card', radius: 18, tint: 18, blur: 8 }}>
               <dt class="type">{i18n.t('pulse.returningArtists')}</dt>
               <dd class="stat-value tabular">{previous.returningArtists.length}</dd>
             </div>
           </dl>
           {#if returningArtists.length}
-            <div class="familiar">
+            <div class="familiar" use:liquidGlass={{ variant: 'card', radius: 18, tint: 18, blur: 8 }}>
               <span class="type">{i18n.t('pulse.familiar')}</span>
               <ul class="pills">
                 {#each returningArtists as name (name)}
@@ -379,7 +380,7 @@
             </div>
           {/if}
           {#if previous.highestNewArtist}
-            <p class="newcomer">
+            <p class="newcomer" use:liquidGlass={{ variant: 'card', radius: 18, tint: 18, blur: 8 }}>
               <span class="type">{i18n.t('pulse.highestNewArtist')}</span>
               <span class="newcomer-name">{previous.highestNewArtist}</span>
             </p>
@@ -526,7 +527,6 @@
     --card-raised: rgba(255, 255, 255, 0.11);
     --hairline: color-mix(in srgb, var(--text-primary) 10%, transparent);
     --chip-fill: color-mix(in srgb, var(--text-primary) 8%, transparent);
-    --inset-fill: color-mix(in srgb, var(--text-primary) 5%, transparent);
     --press-fill: color-mix(in srgb, var(--text-primary) 5%, transparent);
     display: flex;
     flex-direction: column;
@@ -717,7 +717,9 @@
 
   .month.is-active {
     background: var(--card-raised);
-    box-shadow: 0 6px 16px -8px rgba(0, 0, 0, 0.32);
+    box-shadow:
+      inset 0 0.5px 0 rgba(255, 255, 255, 0.22),
+      0 2px 6px -2px rgba(0, 0, 0, 0.22);
   }
 
   .month-cover {
@@ -756,7 +758,6 @@
     gap: 12px;
     padding: 10px;
     border-radius: 18px;
-    background: var(--inset-fill);
     animation: reveal 260ms var(--ease-editorial);
   }
 
@@ -777,7 +778,7 @@
     height: 56px;
     border-radius: 8px;
     object-fit: cover;
-    box-shadow: 0 10px 22px -12px rgba(0, 0, 0, 0.55);
+    box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.4);
   }
 
   .readout-text,
@@ -814,6 +815,7 @@
   .readout-link {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 5px;
     min-height: 34px;
     padding: 0 12px 0 10px;
@@ -870,7 +872,6 @@
     min-width: 0;
     padding: 12px 14px;
     border-radius: 18px;
-    background: var(--inset-fill);
   }
 
   .stat-value {
@@ -904,7 +905,7 @@
     transition: background-color var(--dur-micro) ease;
   }
 
-  .row:active {
+  .row:not(.highlight):active {
     background: var(--press-fill);
   }
 
@@ -914,14 +915,10 @@
   }
 
   .highlight {
+    --glass-press-scale: 1.015;
     margin-inline: 0;
     padding: 10px 12px;
     border-radius: 18px;
-    background: var(--inset-fill);
-  }
-
-  .highlight:active {
-    background: color-mix(in srgb, var(--text-primary) 9%, transparent);
   }
 
   .thumb {
@@ -955,7 +952,6 @@
     gap: 8px;
     padding: 12px 14px;
     border-radius: 18px;
-    background: var(--inset-fill);
   }
 
   .pills {
@@ -986,7 +982,6 @@
     margin: 0;
     padding: 12px 14px;
     border-radius: 18px;
-    background: var(--inset-fill);
     overflow-wrap: anywhere;
   }
 
