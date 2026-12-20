@@ -69,7 +69,7 @@
   const archetype = $derived(verdict.archetypeKey);
   const total = $derived(report.portrait.tracks.length);
   const portraitLine = $derived(archetype
-    ? i18n.t(`slide09.portrait.${archetype}`, { artist: verdict.focusNames[0] })
+    ? verdict.aside
     : total < titleTrackMinimum
       ? i18n.t('coverage.trackGap', { count: total, n: titleTrackMinimum - total })
       : i18n.t('coverage.partial'));

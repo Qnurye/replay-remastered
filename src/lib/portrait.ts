@@ -463,6 +463,7 @@ const focusPole = (ratio: number): PortraitFocusPole => (ratio >= 0.35 ? 'loyal'
 
 function verdictFor(
   tracks: RankedSong[], overlap: Portrait['overlap'], split: Portrait['split'], frontSize: number, albumCount: number,
+  year: number, locale: Locale,
 ): Portrait['verdict'] {
   const artists = new Map<string, Group>();
   let valid = 0;
@@ -480,11 +481,31 @@ function verdictFor(
   const format = axis(overlap.hits.length, eligible, comparable, small);
   const recency = axis(split.current.length, dated, dated >= datedMinimum(tracks.length), small);
   const focus = axis(top.reduce((sum, group) => sum + group.ranks.length, 0), valid, valid >= artistMinimum(tracks.length), small);
+  const medium = formatPole(format.ratio);
+  const spread = focusPole(focus.ratio);
+  const archetypeKey: Portrait['verdict']['archetypeKey'] = format.reason || recency.reason || focus.reason || !split.stance
+    ? null : `${medium}-${split.stance}-${spread}`;
+
+  function detail() {
+    if (split.stance === 'fresh') {
+      return t(dated === tracks.length ? 'slide09.recent' : 'slide09.dated', { total: dated, count: recency.hits, year }, locale);
+    }
+    if (medium === 'album' && albumCount > 1 && format.hits > 1 && eligible === frontSize) {
+      return t('slide09.albums', { total: frontSize, count: format.hits, albums: albumCount }, locale);
+    }
+    if (split.stance === 'archival' && dated === tracks.length) {
+      return t('slide09.earlier', { total: dated, count: split.earlier.length, year }, locale);
+    }
+    if (spread === 'loyal' && top[0]?.ranks.length > 1) {
+      return t('slide09.lead', { artist: top[0].name, count: top[0].ranks.length }, locale);
+    }
+    return t('slide09.artists', { total: valid, count: artists.size }, locale);
+  }
+
   return {
-    format, recency, focus, focusNames: top.map(group => group.name),
-    archetypeKey: format.reason || recency.reason || focus.reason || !split.stance
-      ? null : `${formatPole(format.ratio)}-${split.stance}-${focusPole(focus.ratio)}`,
-    title: '', aside: '',
+    format, recency, focus, focusNames: top.map(group => group.name), archetypeKey,
+    title: archetypeKey ? listenerTitles[locale][archetypeKey] : '',
+    aside: archetypeKey ? detail() : '',
   };
 }
 
@@ -532,15 +553,12 @@ export function buildPortrait(
     credits: composerCredits(tracks),
     pulse: pulseProfile(tracks, artists, dataset.extended),
     craft: craftProfile(tracks, rankedAlbums, locale, dataset.extended),
-    verdict: verdictFor(tracks, overlap, split, front.length, albums.length),
+    verdict: verdictFor(tracks, overlap, split, front.length, albums.length, dataset.year, locale),
     facts: [], cues: {},
   };
   if (!tracks.length) return portrait;
   const copy = locale === 'zh' || locale === 'zh-TW' ? buildPortraitCopy : buildPortraitCopyEn;
   const { title: fallback, aside, cues, facts } = copy(portrait, dataset.year, slides ?? visibleSlides(portrait, !!albums.length), tierB);
-  const { archetypeKey } = portrait.verdict;
-  const title = archetypeKey
-    ? listenerTitles[locale][archetypeKey]
-    : locale === 'zh' || locale === 'en' ? fallback : t('poster.personalTitle', undefined, locale);
+  const title = portrait.verdict.title || (locale === 'zh' || locale === 'en' ? fallback : t('poster.personalTitle', undefined, locale));
   return { ...portrait, verdict: { ...portrait.verdict, title, aside }, cues, facts };
 }

@@ -13,8 +13,8 @@ export const listenerTitles = {
     'single-archival-open': '旧歌拾遗人',
     'single-balanced-loyal': '熟人点歌台',
     'single-balanced-open': '跨年歌单选曲人',
-    'single-fresh-loyal': '本命新歌雷达',
-    'single-fresh-open': '冲浪耳朵',
+    'single-fresh-loyal': '新歌里的老熟人',
+    'single-fresh-open': '新歌榜常客',
   },
   'zh-TW': {
     'album-archival-loyal': '老唱片的長住客',
@@ -27,8 +27,8 @@ export const listenerTitles = {
     'single-archival-open': '老歌拾遺人',
     'single-balanced-loyal': '熟客點歌台',
     'single-balanced-open': '跨年歌單選曲人',
-    'single-fresh-loyal': '本命新歌雷達',
-    'single-fresh-open': '衝浪耳朵',
+    'single-fresh-loyal': '新歌裡的老熟人',
+    'single-fresh-open': '新歌榜常客',
   },
   en: {
     'album-archival-loyal': 'Vinyl Lifer',

@@ -243,20 +243,6 @@ function pulseCue({ tracks, pulse, craft }: Portrait, year: number) {
   return cue('从月度榜单到最近常听，这是你这一年的延伸记录。', `${year} 年单曲榜 ${tracks.length} 首`, []);
 }
 
-function relationship({ verdict, tracks }: Portrait, year: number) {
-  const a = tracks[0];
-  const { archetypeKey, recency, focus } = verdict;
-  if (!archetypeKey) return `今年上榜 ${tracks.length} 首单曲，听得最多的是《${a.name}》。`;
-  const [format, stance, spread] = archetypeKey.split('-');
-  const artistCount = new Set(tracks.map(song => song.artistName.normalize('NFKC').trim().toLowerCase()).filter(Boolean)).size;
-  const habit = format === 'album' ? '单曲榜与专辑榜多有重合' : '你的单曲分布在不同唱片里';
-  const era = stance === 'archival' ? '偏爱经典旧作'
-    : stance === 'fresh' ? `${year} 年新歌占了 ${Math.round(recency.ratio * 100)}%` : '新歌旧作都有';
-  const reach = spread === 'loyal' ? `前五组艺人占有署名单曲的 ${Math.round(focus.ratio * 100)}%`
-    : stance === 'fresh' ? `榜上有 ${artistCount} 组艺人` : '常听的艺人分布很广';
-  return `${habit}，${era}，${reach}。`;
-}
-
 function ageFormula({ birthYear, recordingAge, listeningAge, basis, compositionMatchedCount }: Portrait['age'], year: number) {
   if (recordingAge === null || listeningAge === null) return '有效年份不足，不推算年龄';
   const raw = recordingAge + 18;
@@ -370,8 +356,8 @@ export function buildPortraitCopy(portrait: Portrait, year: number, slides: Slid
   const a = song(sides.a);
   const b = sides.b === null ? undefined : song(sides.b);
   const ranks = b ? [a.rank, b.rank] : [a.rank];
-  const title = verdict.archetypeKey ? ARCHETYPE_TITLES[verdict.archetypeKey] : sanitizeDisplayText(`《${a.name}》的选曲人`);
-  const aside = sanitizeDisplayText(relationship(portrait, year));
+  const title = verdict.title || sanitizeDisplayText(`《${a.name}》的选曲人`);
+  const aside = sanitizeDisplayText(verdict.aside || `上榜的 ${tracks.length} 首歌里，你听得最多的是《${a.name}》。`);
   const posterLine = !b ? `年度单曲第一名《${a.name}》，独占这张海报。`
     : a.name.length + b.name.length > 32 ? `年度单曲第一名和第 ${b.rank} 名，印在同一张海报上。`
     : `年度单曲第一名《${a.name}》，背面是第 ${b.rank} 名《${b.name}》。`;

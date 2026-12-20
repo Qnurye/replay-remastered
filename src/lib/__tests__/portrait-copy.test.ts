@@ -6,8 +6,7 @@ import { sanitizeDisplayText } from '../copy/zh';
 import { loadDemoScenario } from '../demo/datasets';
 import { resolveEffectiveYear } from '../composition-era';
 import { buildPortrait } from '../portrait';
-import { setLocale, t } from '../i18n';
-import { MESSAGES } from '../i18n/messages';
+import { LOCALE_LIST } from '../i18n';
 import type { DemoScenarioId, PreviewPlayerSnapshot, ReplayDataset, TierBEnrichment } from '../types';
 
 function dataset(id: DemoScenarioId = 'curator-2026') {
@@ -25,7 +24,7 @@ function reportFor(data: ReplayDataset, tierB?: TierBEnrichment) {
 const cases = [
   ['curator-2026', 2013.79, 2014, 30, 91, 'Looped', '唱片架的两面', 38, 22, 32],
   ['classical-archivist', 1939.36, 1939, 105, 63, 'Piano Sonata No. 8 in B-Flat Major, Op. 84: II. Andante sognando', '旧唱片的长期租客', 49, 8, 42],
-  ['singles-chaser', 2024.48, 2024, 20, 20, 'Lego Ring', '冲浪耳朵', 1, 52, 15],
+  ['singles-chaser', 2024.48, 2024, 20, 20, 'Lego Ring', '新歌榜常客', 1, 52, 15],
   ['edge-sparse', 2020 + 1 / 3, 2020, 24, 3, '采石', '《泥河》的选曲人', 5, 0, 6],
   ['edge-outdated-year', 2011.5, 2012, 30, 13, 'Looped', '旧唱片的长期租客', 30, 0, 20],
 ] as const;
@@ -90,9 +89,9 @@ it('keeps the three personas distinct in every shared chapter', () => {
     { label: '资料库收录状态', value: '前 100 首中已收录 76 首' },
     { label: '近期常听', value: '4 首' },
   ]);
-  expect(curator.portrait.verdict.aside).toBe('单曲榜与专辑榜多有重合，新歌旧作都有，常听的艺人分布很广。');
-  expect(classical.portrait.verdict.aside).toBe('单曲榜与专辑榜多有重合，偏爱经典旧作，前五组艺人占有署名单曲的 42%。');
-  expect(singles.portrait.verdict.aside).toBe('你的单曲分布在不同唱片里，2026 年新歌占了 52%，榜上有 70 组艺人。');
+  expect(curator.portrait.verdict.aside).toBe('你最常听的 10 张专辑里，有 38 首歌进了单曲榜前 50 名。');
+  expect(classical.portrait.verdict.aside).toBe('你最常听的 10 张专辑里，有 49 首歌进了单曲榜前 50 名。');
+  expect(singles.portrait.verdict.aside).toBe('上榜的 100 首歌里，52 首发行于 2026 年。');
   expect(singles.portrait.age.peers).toHaveLength(15);
   expect(singles.slides).not.toContain('composers');
   expect(classical.portrait.cues.composers).toMatchObject({
@@ -133,48 +132,31 @@ it('keeps the three personas distinct in every shared chapter', () => {
   });
 });
 
-it.each([
-  ['curator-2026', 'album-balanced-open', {
-    zh: '你架上的唱片新旧都有，顺着歌名找回去，能翻出一长串艺人。',
-    en: 'Trace your songs back to their albums and you’ll find old records, new releases and a long list of artists.',
-    ja: '曲からアルバムをたどると、新譜も旧譜も、たくさんの顔ぶれが並びます。',
-  }],
-  ['classical-archivist', 'album-archival-loyal', {
-    zh: '同一张老唱片里，你喜欢的往往不止一首，翻着翻着，又看见了 Víkingur Ólafsson。',
-    en: 'Older records gave you whole clusters of songs, and there’s Víkingur Ólafsson again.',
-    ja: '旧譜から何曲も並ぶあなたのランキング、また Víkingur Ólafsson の名前に出会います。',
-  }],
-  ['singles-chaser', 'single-fresh-open', {
-    zh: '你的单曲榜像一间新歌试听室，几乎每换一首就能听见另一个人。',
-    en: 'Your chart feels like a listening booth for new releases, with another artist just a track away.',
-    ja: '新曲の試聴室のように、曲が変わるたびにいろいろな声が聞こえます。',
-  }],
-] as const)('folds the listening portrait of %s into one sentence', (id, archetype, sentences) => {
-  const report = reportFor(dataset(id));
-  expect(report.portrait.verdict.archetypeKey).toBe(archetype);
-  try {
-    for (const [locale, sentence] of Object.entries(sentences)) {
-      setLocale(locale as keyof typeof sentences);
-      expect(t(`slide09.portrait.${archetype}`, { artist: report.portrait.verdict.focusNames[0] })).toBe(sentence);
-    }
-  } finally {
-    setLocale('zh');
+it.each(LOCALE_LIST)('uses the same chart evidence on the identity page and in the $value report', ({ value }) => {
+  for (const [scenario, figures] of [
+    ['curator-2026', [10, 38, 50]],
+    ['classical-archivist', [10, 49, 50]],
+    ['singles-chaser', [100, 52, 2026]],
+  ] as const) {
+    const portrait = buildPortrait(dataset(scenario), undefined, undefined, value);
+    expect(portrait.cues.identity?.proof).toBe(portrait.verdict.aside);
+    for (const figure of figures) expect(portrait.verdict.aside).toContain(String(figure));
+    expect(portrait.verdict.aside).not.toMatch(/[{}]|undefined|NaN/);
   }
+});
+
+it('recomputes the headline numbers and distinguishes missing release dates', () => {
+  const data = dataset('singles-chaser');
+  const newSong = data.songs.find(song => song.releaseYear === data.year)!;
+  newSong.releaseYear = 0;
+  expect(buildPortrait(data, undefined, undefined, 'zh').verdict.aside).toBe('能查到发行年份的有 99 首，其中 51 首发行于 2026 年。');
+  newSong.releaseYear = data.year - 1;
+  expect(buildPortrait(data, undefined, undefined, 'zh').verdict.aside).toBe('上榜的 100 首歌里，51 首发行于 2026 年。');
 });
 
 it('withholds a portrait when the sample is too small', () => {
   const report = reportFor(dataset('edge-sparse'));
   expect(report.portrait.verdict.archetypeKey).toBeNull();
-});
-
-it('writes every portrait combination as one distinct sentence in every locale', () => {
-  for (const [locale, bundle] of Object.entries(MESSAGES)) {
-    const lines = Object.entries(bundle).filter(([key]) => key.startsWith('slide09.portrait.')).map(([, line]) => line);
-    expect(lines, locale).toHaveLength(12);
-    expect(new Set(lines).size, locale).toBe(12);
-    for (const line of lines) expect(line, `${locale} ${line}`).toMatch(/^[^。.!?！？]+[。.]$/);
-    expect(Object.keys(bundle).some(key => /^slide09\.(slogan|doubleSideDesc|tapHint|format|stance|focus)/.test(key)), locale).toBe(false);
-  }
 });
 
 describe('recording and catalog portraits', () => {

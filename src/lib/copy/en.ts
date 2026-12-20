@@ -230,12 +230,8 @@ export function buildPortraitCopyEn(portrait: Portrait, year: number, slides: Sl
   const a = song(sides.a);
   const b = sides.b === null ? undefined : song(sides.b);
   const ranks = b ? [a.rank, b.rank] : [a.rank];
-  const key = verdict.archetypeKey;
-  const title = key ? ARCHETYPE_TITLES_EN[key] : sanitizeDisplayText(`“${a.name}” on Repeat`);
-  const format = key?.startsWith('album') ? 'albums' : 'singles';
-  const era = portrait.split.stance === 'archival' ? 'older records' : portrait.split.stance === 'fresh' ? 'new releases' : 'a mix of eras';
-  const aside = key ? `You favor ${format} and ${era}. Your top five artists account for ${percent(verdict.focus.ratio)} of credited tracks.`
-    : sanitizeDisplayText(`“${a.name}” led your chart of ${count(tracks.length, 'song')}.`);
+  const title = verdict.title || sanitizeDisplayText(`“${a.name}” on Repeat`);
+  const aside = sanitizeDisplayText(verdict.aside || `“${a.name}” led your chart of ${count(tracks.length, 'song')}.`);
   const chapters: Record<SlideId, () => PortraitCue> = {
     'color-ribbon': () => colorCue(portrait),
     'top-song': () => leadCue(portrait, year),
