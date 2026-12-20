@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick, type Component } from 'svelte';
+  import { onMount, tick, untrack, type Component } from 'svelte';
   import '../styles/fonts-mono.css';
   import '../styles/liquid-lens-segmented.css';
   import { expoOut } from 'svelte/easing';
@@ -585,10 +585,10 @@
 
   <main class="canvas" aria-label={activeLabel} onerrorcapture={replaceUnavailableCover} {@attach stageGestures}>
     {#key activeSlide}
-      {@const ActiveSlideComponent = slideComponents[activeSlide]}
+      {@const slideId = untrack(() => activeSlide)}
+      {@const ActiveSlideComponent = slideComponents[slideId]}
       <div class="slide-frame" style={frameStyle} in:enterSlide out:exitSlide onintroend={measureSlide}>
         {#if ActiveSlideComponent}
-          {@const slideId = activeSlide}
           {@const onTintOverride = setTintFor(slideId)}
           {#if slideId === 'color-ribbon' || slideId === 'top-song' || slideId === 'top-songs' || slideId === 'artists-albums'}
             <ActiveSlideComponent {report} {player} {onTintOverride} />
