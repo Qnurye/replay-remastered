@@ -497,34 +497,41 @@
     </div>
   {/if}
 
-  {#if packing}
-    <p class="tracks-head">{runtimeLabel} · <span class="tabular">{runtime}</span></p>
-  {/if}
+  <section class="lineup" aria-label={runtimeLabel}>
+    {#if packing}
+      <header class="lineup-head">
+        <span class="lineup-label">{runtimeLabel}</span>
+        {#if runtime}
+          <span class="lineup-runtime tabular">{runtime}</span>
+        {/if}
+      </header>
+    {/if}
 
-  <ol class="tracks">
-    {#each songs as song, index (song.id)}
-      <li bind:this={rowNodes[song.id]} class:is-active={index === activeIndex} class:is-launched={launched[song.id]}>
-        <button data-action="song-select" type="button" class="row" aria-current={index === activeIndex ? 'true' : undefined} onclick={() => focus(index)}>
-          <span class="rank tabular">{pad(song.rank)}</span>
-          <span class="name" class:is-long={song.name.length > 38}>{song.name}</span>
-          <span class="artist">{song.artistName}</span>
-          <span class="length tabular">{seconds(song)}</span>
-        </button>
-        <a data-action="song-link" class="external" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`${song.name}, ${appleMusic}`}>
-          <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
-            <path d="M3.5 2.5h6v6M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.1" />
-          </svg>
-        </a>
-      </li>
-    {/each}
-  </ol>
+    <ol class="tracks">
+      {#each songs as song, index (song.id)}
+        <li bind:this={rowNodes[song.id]} class:is-active={index === activeIndex} class:is-launched={launched[song.id]}>
+          <button data-action="song-select" type="button" class="row" aria-current={index === activeIndex ? 'true' : undefined} onclick={() => focus(index)}>
+            <span class="rank tabular">{pad(song.rank)}</span>
+            <span class="name" class:is-long={song.name.length > 38}>{song.name}</span>
+            <span class="artist">{song.artistName}</span>
+            <span class="length tabular">{seconds(song)}</span>
+          </button>
+          <a data-action="song-link" class="external" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`${song.name}, ${appleMusic}`}>
+            <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+              <path d="M3.5 2.5h6v6M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.1" />
+            </svg>
+          </a>
+        </li>
+      {/each}
+    </ol>
+  </section>
 </article>
 
 <style>
   .slide {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 22px;
   }
 
   .hero {
@@ -638,9 +645,7 @@
   }
 
   .story-bridge {
-    margin-top: 6px;
-    padding-top: 6px;
-    border-top: 1px solid var(--border);
+    margin-top: 12px;
   }
 
   .duration {
@@ -953,12 +958,38 @@
     transform: scaleY(1.12);
   }
 
-  .tracks-head {
-    margin: 0;
+  .lineup {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px;
+    border-radius: 20px;
+    background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+    box-shadow: 0 22px 40px -32px rgba(0, 0, 0, 0.55);
+  }
+
+  .lineup-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 36px 6px 12px;
+  }
+
+  .lineup-label {
     font-family: var(--font-ui);
     font-size: 11px;
+    font-weight: 500;
     letter-spacing: 0.08em;
     color: var(--text-muted);
+  }
+
+  .lineup-runtime {
+    font-family: var(--font-ui);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--text-primary);
   }
 
   .tracks {
@@ -981,6 +1012,12 @@
 
   .tracks li.is-active {
     background: color-mix(in srgb, var(--text-primary) 9%, transparent);
+  }
+
+  @media (hover: hover) {
+    .tracks li:not(.is-active):hover {
+      background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+    }
   }
 
   .tracks li.is-launched {
@@ -1123,7 +1160,7 @@
       align-self: end;
     }
 
-    .tracks {
+    .lineup {
       grid-area: 1 / 2 / 4 / 3;
       align-self: center;
     }

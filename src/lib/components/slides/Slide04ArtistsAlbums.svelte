@@ -16,7 +16,17 @@
     onTintOverride?: (palette: SlidePalette | null) => void;
   }
 
-  interface Pose {
+  interface Shadow {
+    cast: number;
+    castX: number;
+    castY: number;
+    blur: number;
+    floor: number;
+    reach: number;
+    skew: number;
+  }
+
+  interface Pose extends Shadow {
     x: number;
     y: number;
     z: number;
@@ -25,7 +35,6 @@
     scale: number;
     opacity: number;
     shade: number;
-    lit: number;
   }
 
   interface DragState {
@@ -150,7 +159,6 @@
     selectedArtist ? selectedArtist.name : selectedAlbum ? i18n.quote(selectedAlbum.name) : '',
   );
   const heroMetaArtist = $derived(selectedArtist ? '' : selectedAlbum?.artistName ?? '');
-  const heroRecordLabel = $derived(selectedArtist ? '' : selectedAlbum?.recordLabel ?? '');
   const kicker = $derived(
     selectedArtist
       ? i18n.t('slide04.artistKicker', { base: eligibleCount })
@@ -418,6 +426,31 @@
     expanded = expanded === panel ? null : panel;
   }
 
+  function stackShadow(depth: number): Shadow {
+    const reach = 1 - depth * 0.45;
+    return {
+      cast: 1 - depth * 0.35,
+      castX: (3 + hoverMorph * 5) * reach,
+      castY: (6 + hoverMorph * 6) * reach,
+      blur: (12 + hoverMorph * 10) * reach,
+      floor: 1 - depth * 0.55,
+      reach: (12 + hoverMorph * 6) * reach,
+      skew: 14 + hoverMorph * 10,
+    };
+  }
+
+  function crateShadow(side: number, near: number, far: number): Shadow {
+    return {
+      cast: clamp01(1 - near * 0.3 - far * 0.12),
+      castX: side * near * 8,
+      castY: 16 - near * 6,
+      blur: 26 - near * 10,
+      floor: clamp01(1 - near * 0.35 - far * 0.15),
+      reach: 18 - near * 6,
+      skew: side * near * 16,
+    };
+  }
+
   function stackPose(index: number): Pose {
     if (index === 0 || fanCount === 0) {
       return {
@@ -429,7 +462,7 @@
         scale: 1,
         opacity: 1,
         shade: 0,
-        lit: 1,
+        ...stackShadow(0),
       };
     }
     const clampedIndex = Math.min(index, fanCount);
@@ -454,7 +487,7 @@
       scale,
       opacity: visibleInStack ? 1 : 0,
       shade: 0.14 + t * 0.34,
-      lit: 0,
+      ...stackShadow(t),
     };
   }
 
@@ -473,25 +506,30 @@
       scale: abs < 1 ? 1 - abs * 0.14 : Math.max(0.72, 0.86 - far * 0.04),
       opacity: clamp01(VISIBLE_RADIUS + 0.5 - abs),
       shade: Math.min(0.66, near * 0.35 + far * 0.06),
-      lit: Math.max(0, 1 - abs * 1.15),
+      ...crateShadow(side, near, far),
     };
   }
 
   function recordStyle(index: number) {
     const stack = stackPose(index);
     const crate = cratePose(index);
-    const x = lerp(stack.x, crate.x, morph);
-    const y = lerp(stack.y, crate.y, morph);
-    const z = lerp(stack.z, crate.z, morph);
-    const rotY = lerp(stack.rotY, crate.rotY, morph);
-    const rotZ = lerp(stack.rotZ, crate.rotZ, morph);
-    const scale = lerp(stack.scale, crate.scale, morph);
-    const opacity = clamp01(lerp(stack.opacity, crate.opacity, morph));
-    const shade = clamp01(lerp(stack.shade, crate.shade, morph));
-    const lit = clamp01(lerp(stack.lit, crate.lit, morph));
-    const zIndex = Math.round(120 + z);
-    const pointerEvents = opacity > 0.06 ? 'auto' : 'none';
-    return `transform: translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, ${z.toFixed(2)}px) rotateY(${rotY.toFixed(2)}deg) rotateZ(${rotZ.toFixed(2)}deg) scale(${scale.toFixed(4)}); z-index: ${zIndex}; opacity: ${opacity.toFixed(3)}; pointer-events: ${pointerEvents}; --shade: ${shade.toFixed(3)}; --lit: ${lit.toFixed(3)}`;
+    const at = (key: keyof Pose) => lerp(stack[key], crate[key], morph);
+    const z = at('z');
+    const opacity = clamp01(at('opacity'));
+    return [
+      `transform: translate3d(${at('x').toFixed(2)}px, ${at('y').toFixed(2)}px, ${z.toFixed(2)}px) rotateY(${at('rotY').toFixed(2)}deg) rotateZ(${at('rotZ').toFixed(2)}deg) scale(${at('scale').toFixed(4)})`,
+      `z-index: ${Math.round(120 + z)}`,
+      `opacity: ${opacity.toFixed(3)}`,
+      `pointer-events: ${opacity > 0.06 ? 'auto' : 'none'}`,
+      `--shade: ${clamp01(at('shade')).toFixed(3)}`,
+      `--cast: ${clamp01(at('cast')).toFixed(3)}`,
+      `--cast-x: ${at('castX').toFixed(2)}`,
+      `--cast-y: ${at('castY').toFixed(2)}`,
+      `--cast-blur: ${at('blur').toFixed(2)}`,
+      `--floor: ${clamp01(at('floor')).toFixed(3)}`,
+      `--floor-reach: ${at('reach').toFixed(2)}`,
+      `--floor-skew: ${at('skew').toFixed(2)}`,
+    ].join('; ');
   }
 
   function releaseVelocity(samples: DragState['samples']) {
@@ -643,7 +681,6 @@
         onpointercancel={stageCancel}
       >
         <div class="spotlight" style={`opacity: ${(0.35 + morph * 0.65).toFixed(3)}`} aria-hidden="true"></div>
-        <div class="bin" aria-hidden="true"></div>
 
         <div class="crate-row">
           {#if spines.length > 0}
@@ -656,6 +693,7 @@
                 data-record-index={index}
                 style={recordStyle(index)}
               >
+                <span class="crate-floor" aria-hidden="true"></span>
                 <span class="crate-shadow" aria-hidden="true"></span>
                 {#if isFocused}
                   <span
@@ -691,6 +729,7 @@
             {/each}
           {:else}
             <div class="crate-record is-focused" style={recordStyle(0)}>
+              <span class="crate-floor" aria-hidden="true"></span>
               <span class="crate-shadow" aria-hidden="true"></span>
               <span
                 class="crate-sleeve"
@@ -746,17 +785,12 @@
             style={`opacity: ${captionStackOpacity.toFixed(3)}; transform: translate3d(0, ${(-morph * 5).toFixed(2)}px, 0); pointer-events: ${crateMode ? 'none' : 'auto'}`}
             aria-hidden={crateMode}
           >
-            {#key `${heroTitle}\u0000${heroMetaArtist}\u0000${heroRecordLabel}`}
+            {#key `${heroTitle}\u0000${heroMetaArtist}`}
               <div class="caption-body" in:swapIn out:swapOut>
                 <span class="caption-title">{heroTitle}</span>
-                <span class="caption-meta">
-                  {#if heroMetaArtist}
-                    <span class="caption-artist">{heroMetaArtist}</span>
-                  {/if}
-                  {#if heroRecordLabel}
-                    <span class="label-pill">{heroRecordLabel}</span>
-                  {/if}
-                </span>
+                {#if heroMetaArtist}
+                  <span class="caption-artist">{heroMetaArtist}</span>
+                {/if}
               </div>
             {/key}
           </div>
@@ -994,17 +1028,6 @@
     transition: background 380ms var(--ease-color);
   }
 
-  .bin {
-    position: absolute;
-    left: 16%;
-    right: 16%;
-    bottom: 14px;
-    height: 20px;
-    border-radius: 50%;
-    background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.28) 0%, transparent 72%);
-    pointer-events: none;
-  }
-
   .crate-row {
     position: absolute;
     inset: 0;
@@ -1029,14 +1052,38 @@
     cursor: inherit;
   }
 
+  .crate-floor {
+    position: absolute;
+    left: 2px;
+    right: 2px;
+    top: calc(100% - 1px);
+    height: calc(var(--floor-reach, 12) * 1px);
+    opacity: var(--floor, 0);
+    background: linear-gradient(
+      180deg,
+      rgba(0, 0, 0, 0.5) 0,
+      rgba(0, 0, 0, 0.26) 2px,
+      rgba(0, 0, 0, 0.1) 45%,
+      transparent
+    );
+    transform: skewX(calc(var(--floor-skew, 0) * 1deg));
+    transform-origin: 50% 0;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+    pointer-events: none;
+  }
+
   .crate-shadow {
     position: absolute;
-    inset: 2px;
+    inset: 0;
     border-radius: 3px;
-    opacity: var(--lit, 0);
+    opacity: var(--cast, 0);
     box-shadow:
-      0 26px 36px -14px rgba(0, 0, 0, 0.72),
-      0 10px 18px -6px rgba(0, 0, 0, 0.44);
+      0 0.5px 1px rgba(0, 0, 0, 0.55),
+      0 1.5px 3px -1px rgba(0, 0, 0, 0.42),
+      calc(var(--cast-x, 0) * 0.4px) calc(var(--cast-y, 0) * 0.4px) calc(var(--cast-blur, 0) * 0.4px) rgba(0, 0, 0, 0.3),
+      calc(var(--cast-x, 0) * 1px) calc(var(--cast-y, 0) * 1px) calc(var(--cast-blur, 0) * 1px) -2px rgba(0, 0, 0, 0.36),
+      calc(var(--cast-x, 0) * 2px) calc(var(--cast-y, 0) * 2px) calc(var(--cast-blur, 0) * 2px) -6px rgba(0, 0, 0, 0.2);
     pointer-events: none;
   }
 
@@ -1045,9 +1092,7 @@
     inset: 0;
     overflow: hidden;
     border-radius: 3px;
-    box-shadow:
-      0 0 0 1px rgba(0, 0, 0, 0.42),
-      2px 0 6px -2px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.42);
   }
 
   .crate-sleeve::after {
@@ -1268,17 +1313,6 @@
     color: var(--text-primary);
   }
 
-  .caption-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 6px 8px;
-    width: 100%;
-    max-width: 100%;
-    min-width: 0;
-  }
-
   .caption-artist {
     max-width: 100%;
     min-width: 0;
@@ -1289,22 +1323,6 @@
     word-break: normal;
     text-wrap: pretty;
     color: var(--text-secondary);
-  }
-
-  .label-pill {
-    max-width: 100%;
-    padding: 2px 10px;
-    border: 0;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
-    font-family: var(--font-ui);
-    font-size: 11px;
-    letter-spacing: 0.04em;
-    line-height: 1.45;
-    overflow-wrap: break-word;
-    word-break: normal;
-    text-wrap: pretty;
-    color: var(--text-muted);
   }
 
   .leaders {
@@ -1394,11 +1412,10 @@
     width: 100%;
     min-width: 0;
     margin: 0;
-    padding: 6px 10px 8px;
-    border-top: 1px solid color-mix(in srgb, var(--text-primary) 10%, transparent);
+    padding: 0 8px 10px;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 4px;
   }
 
   .list li {
@@ -1414,6 +1431,12 @@
 
   .list li.is-selected {
     background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  }
+
+  @media (hover: hover) {
+    .list li:not(.is-selected):hover {
+      background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+    }
   }
 
   .item-btn {

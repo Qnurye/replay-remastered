@@ -37,11 +37,14 @@
 
 <script lang="ts">
   import { tick } from 'svelte';
+  import { cubicIn, quintOut } from 'svelte/easing';
+  import type { TransitionConfig } from 'svelte/transition';
   import { datedMinimum } from '../../eligibility';
   import type { PreviewPlayerSnapshot, ReleaseYearBucket, SlidePalette } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette, normalizeHex, relativeLuminance } from '../../color';
   import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
+  import { autoHeight } from '../../motion/auto-height';
   import { heroCover } from '../../motion/ribbon-drop';
   import { acquireProMotionBoost } from '../../motion/promotion';
   import { liquidGlass } from '../../ui/liquid-glass';
@@ -49,8 +52,9 @@
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { coverReveal, type RevealItem } from '../../ui/cover-reveal';
   import { i18n } from '../../i18n/store.svelte';
+  import { eraExplain, type EraFace } from '../../i18n/era-explain';
 
-  type Face = 'a' | 'b';
+  type Face = EraFace;
   type Side = -1 | 1;
   type Phase = 'split' | 'settle' | 'arrive';
   type SplitPose = { lift: number; scale: number; turn: number };
@@ -89,6 +93,12 @@
   const MAX_DRAG_TURN = 6;
   const REST_FRONT = 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)';
   const REST_BACK = 'translate3d(-32px, 6px, 0) scale(0.9) rotate(-2.5deg)';
+  const FLAP_TILT = 82;
+  const FLAP_OUT_MS = 220;
+  const FLAP_IN_DELAY_MS = 150;
+  const FLAP_IN_MS = 560;
+  const RAIL_GAP = 2;
+  const SCRUB_SLOP = 3;
 
   let reducedMotion = $state(prefersReducedMotion());
   let airborne = $state(false);
@@ -105,6 +115,7 @@
   let dragging = $state(false);
   let peekYear = $state<number | null>(null);
   let railActive = $state(false);
+  let scrubbing = $state(false);
   let rail = $state<HTMLElement>();
   let stage = $state<HTMLElement>();
   let sleeve = $state<HTMLElement>();
@@ -121,6 +132,7 @@
   });
 
   let press: Press | null = null;
+  let railStartX = 0;
   let timers: ReturnType<typeof setTimeout>[] = [];
 
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
@@ -158,7 +170,7 @@
   const tucked = $derived(Boolean(sideB) && !opened);
   const waiting = $derived(Boolean(sideB) && !settled);
   const front = $derived(activeFace === 'b' && sideB ? sideB : sideA);
-  const tagA = $derived(sideA.rank === 1 ? i18n.t('slide05.topOne') : i18n.t('slide06.trackRank', { rank: sideA.rank }));
+  const tagA = $derived(i18n.t('slide05.topOne'));
   const tagB = $derived(sideB ? i18n.t('slide05.sideB', { rank: sideB.rank }) : '');
   const ageUnit = $derived(i18n.t('slide05.ageUnit'));
   const toggleAria = $derived(i18n.t('slide05.toggleAria'));
@@ -177,7 +189,12 @@
   }
 
   const frontYear = $derived(effectiveYear(front));
-  const frontTag = $derived(activeFace === 'b' && sideB ? tagB : tagA);
+  const frontComposed = $derived(report.portrait.age.effectiveYears[front.rank]?.source === 'composition');
+  const explanation = $derived(
+    sides.birthYear !== null && frontYear > 0
+      ? eraExplain(i18n.locale, activeFace, frontComposed ? 'composition' : 'release', front.name, frontYear)
+      : '',
+  );
 
   const buckets = $derived(report.releaseEra.buckets);
   const homeYear = $derived.by(() => {
@@ -201,15 +218,17 @@
     buckets.map((bucket, index) => ({ hex: cellTones[index], artwork: bucket.topSong.artwork.url })),
   );
 
-  const activeShare = $derived.by(() => {
-    if (!buckets.length) return 0;
+  const activeSpan = $derived.by(() => {
     let cursor = 0;
-    for (const bucket of buckets) {
-      if (bucket.year === activeYear) return (cursor + bucket.count / 2) / railTotal;
+    for (const [index, bucket] of buckets.entries()) {
+      if (bucket.year === activeYear) return { index, start: cursor / railTotal, size: bucket.count / railTotal };
       cursor += bucket.count;
     }
-    return 0;
+    return null;
   });
+  const railGaps = $derived(Math.max(0, buckets.length - 1) * RAIL_GAP);
+  const railOffset = (share: number, slots: number) =>
+    `calc((100% - ${railGaps}px) * ${share.toFixed(5)} + ${slots * RAIL_GAP}px)`;
 
   const axisTicks = $derived.by(() => {
     if (buckets.length < 2) return [];
@@ -290,6 +309,27 @@
     if (!dragX) return REST_FRONT;
     const turn = clamp(dragX * 0.035, -MAX_DRAG_TURN, MAX_DRAG_TURN);
     return `translate3d(${dragX.toFixed(1)}px, ${(-Math.min(6, Math.abs(dragX) * 0.04)).toFixed(2)}px, 0) scale(1) rotate(${turn.toFixed(2)}deg)`;
+  }
+
+  function flapOut(_node: Element): TransitionConfig {
+    if (reducedMotion) return { duration: 0 };
+    return {
+      duration: FLAP_OUT_MS,
+      easing: cubicIn,
+      css: (t, u) =>
+        `transform: perspective(640px) rotateX(${(u * FLAP_TILT).toFixed(2)}deg); opacity: ${t.toFixed(3)}; filter: brightness(${(1 - u * 0.55).toFixed(3)})`,
+    };
+  }
+
+  function flapIn(_node: Element): TransitionConfig {
+    if (reducedMotion) return { duration: 0 };
+    return {
+      delay: FLAP_IN_DELAY_MS,
+      duration: FLAP_IN_MS,
+      easing: quintOut,
+      css: (t, u) =>
+        `transform: perspective(640px) rotateX(${(-u * FLAP_TILT).toFixed(2)}deg); opacity: ${Math.min(1, t * 2.5).toFixed(3)}; --flap-light: ${Math.sin(Math.min(1, t * 1.4) * Math.PI).toFixed(3)}`,
+    };
   }
 
   function later(ms: number, run: () => void) {
@@ -493,17 +533,22 @@
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     railActive = true;
+    scrubbing = false;
+    railStartX = event.clientX;
     rail?.setPointerCapture(event.pointerId);
     yearAt(event);
   }
 
   function railMove(event: PointerEvent) {
-    if (rail?.hasPointerCapture(event.pointerId)) yearAt(event);
+    if (!rail?.hasPointerCapture(event.pointerId)) return;
+    if (Math.abs(event.clientX - railStartX) > SCRUB_SLOP) scrubbing = true;
+    yearAt(event);
   }
 
   function railUp(event: PointerEvent) {
     if (rail?.hasPointerCapture(event.pointerId)) rail.releasePointerCapture(event.pointerId);
     railActive = false;
+    scrubbing = false;
   }
 
   function railKey(event: KeyboardEvent) {
@@ -552,36 +597,47 @@
 </script>
 
 <article class="slide" data-locale={i18n.locale}>
-  <button
-    data-action="age-facts"
-    type="button"
-    class="age"
-    aria-label={age === null ? ageGap : `${i18n.t('slide05.kicker')} ${age} ${ageUnit}`}
-    onclick={() => onOpenFacts?.()}
-  >
-    <span class="kicker">{i18n.t('slide05.kicker')}</span>
-    {#if age === null}
-      <span class="basis">{ageGap}</span>
-    {:else}
-      <span class="reading">
-        <span class="numeral tabular" aria-hidden="true">
-          {#each digitColumns as column, index (index)}
-            <span class="digit-window" class:is-lead={column.lead}>
-              <span class="digit-reel" style={`transform: translate3d(0, ${-column.position}em, 0)`}>
-                {#each DIGITS as digit, slot (slot)}
-                  <span class="digit">{digit}</span>
-                {/each}
+  <header class="age-block">
+    <button
+      data-action="age-facts"
+      type="button"
+      class="age"
+      aria-label={age === null ? ageGap : `${i18n.t('slide05.kicker')} ${age} ${ageUnit}`}
+      onclick={() => onOpenFacts?.()}
+    >
+      <span class="kicker">{i18n.t('slide05.kicker')}</span>
+      {#if age === null}
+        <span class="basis">{ageGap}</span>
+      {:else}
+        <span class="reading">
+          <span class="numeral tabular" aria-hidden="true">
+            {#each digitColumns as column, index (index)}
+              <span class="digit-window" class:is-lead={column.lead}>
+                <span class="digit-reel" style={`transform: translate3d(0, ${-column.position}em, 0)`}>
+                  {#each DIGITS as digit, slot (slot)}
+                    <span class="digit">{digit}</span>
+                  {/each}
+                </span>
               </span>
-            </span>
-          {/each}
+            {/each}
+          </span>
+          <span class="unit">{ageUnit}</span>
         </span>
-        <span class="unit">{ageUnit}</span>
-      </span>
+      {/if}
+      {#if sides.birthYear !== null}
+        <span class="basis tabular">{i18n.t('slide05.avgYear', { year: sides.birthYear })}</span>
+      {/if}
+    </button>
+    {#if explanation}
+      <div class="explain-slot" {@attach autoHeight()}>
+        <p class="explain-host">
+          {#key explanation}
+            <span class="explain" in:flapIn out:flapOut>{explanation}</span>
+          {/key}
+        </p>
+      </div>
     {/if}
-    {#if sides.birthYear !== null}
-      <span class="basis tabular">{i18n.t('slide05.avgYear', { year: sides.birthYear })}</span>
-    {/if}
-  </button>
+  </header>
 
   {#if sideB}
     <div class="controls" class:is-waiting={waiting} role="group" aria-label={toggleAria} data-interactive onpointerdown={stop}>
@@ -642,7 +698,6 @@
           <span class="body">
             <img src={sideA.artwork.url} alt="" width="248" height="248" decoding="async" draggable="false" />
             <span class="gloss" aria-hidden="true"></span>
-            <span class="badge">{tagA}</span>
             {#if activeFace === 'a' && canPreview(sideA)}
               <CoverPlayButton
                 playing={activePreview?.id === sideA.id && snapshot.isPlaying}
@@ -682,7 +737,6 @@
             <span class="body">
               <img src={sideB.artwork.url} alt="" width="248" height="248" decoding="async" draggable="false" />
               <span class="gloss" aria-hidden="true"></span>
-              <span class="badge">{tagB}</span>
               {#if activeFace === 'b' && canPreview(sideB)}
                 <CoverPlayButton
                   playing={activePreview?.id === sideB.id && snapshot.isPlaying}
@@ -713,8 +767,10 @@
     </div>
 
     <div class="readout" aria-live="polite">
+      {#if !sideB}
+        <p class="readout-tag">{tagA}</p>
+      {/if}
       <p class="readout-title">
-        <span class="readout-tag">{frontTag}</span>
         <span class="readout-name" class:is-long={front.name.length > 32}>{front.name}</span>
       </p>
       <p class="readout-meta tabular">
@@ -733,6 +789,7 @@
         bind:this={rail}
         class="rail"
         class:is-active={railActive}
+        class:is-scrubbing={scrubbing}
         role="slider"
         data-gesture="era-rail"
         tabindex="0"
@@ -760,8 +817,18 @@
               style={`flex-grow: ${bucket.count}; background: ${cellTones[index]}`}
             ></span>
           {/each}
+          {#if activeSpan}
+            <span
+              class="rail-focus"
+              style={`left: ${railOffset(activeSpan.start, activeSpan.index)}; width: ${railOffset(activeSpan.size, 0)}`}
+              aria-hidden="true"
+            ></span>
+          {/if}
         </div>
-        <span class="thumb-track" style={`transform: translate3d(${(activeShare * 100).toFixed(3)}%, 0, 0)`}>
+        <span
+          class="thumb-track"
+          style={`transform: translate3d(${activeSpan ? railOffset(activeSpan.start + activeSpan.size / 2, activeSpan.index) : '0px'}, 0, 0)`}
+        >
           {#if railActive && activeBucket}
             <span class="thumb-loupe tabular" use:liquidGlass={{ variant: 'pill' }}>
               <span>{activeBucket.year}</span>
@@ -823,6 +890,59 @@
     align-items: center;
     gap: 14px;
     padding-top: 2px;
+  }
+
+  .age-block {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .explain-slot {
+    display: block;
+    width: 100%;
+    max-width: 34em;
+    min-width: 0;
+  }
+
+  .explain-host {
+    display: grid;
+    margin: 0;
+    padding: 0 8px;
+  }
+
+  .explain {
+    position: relative;
+    grid-area: 1 / 1;
+    display: block;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    line-height: 1.5;
+    text-align: center;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+    color: var(--text-secondary);
+    transform-origin: 50% 50%;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+  }
+
+  .explain::after {
+    content: '';
+    position: absolute;
+    inset: -2px -6px;
+    border-radius: 6px;
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--text-primary) 14%, transparent),
+      transparent 55%,
+      color-mix(in srgb, #000 10%, transparent)
+    );
+    opacity: var(--flap-light, 0);
+    pointer-events: none;
   }
 
   .age {
@@ -1056,30 +1176,10 @@
     outline-offset: 2px;
   }
 
-  .badge {
-    position: absolute;
-    left: 10px;
-    top: 10px;
-    padding: 3px 9px;
-    border-radius: 999px;
-    background: rgba(17, 16, 15, 0.68);
-    font-family: var(--font-ui);
-    font-size: 11px;
-    line-height: 1.3;
-    letter-spacing: 0.04em;
-    color: #fff;
-    transition: opacity 300ms ease;
-  }
-
   .face :global(.play-glyph) {
     transition:
       opacity 300ms ease,
       transform 200ms var(--ease-tactile);
-  }
-
-  .sleeve-stage.is-tucked .face.is-front .badge,
-  .sleeve-stage.is-waiting .face.is-back .badge {
-    opacity: 0;
   }
 
   .sleeve-stage.is-tucked .face.is-front :global(.play-glyph),
@@ -1096,7 +1196,6 @@
       transform 120ms ease;
   }
 
-  .sleeve-stage.is-revealing .face.is-front .badge,
   .sleeve-stage.is-revealing .face.is-front :global(.play-glyph),
   .sleeve-stage.is-arriving .face.is-front :global(.play-glyph) {
     transition:
@@ -1149,22 +1248,26 @@
     align-items: baseline;
     justify-content: center;
     gap: 8px;
+    width: 100%;
     max-width: 100%;
     min-width: 0;
     margin: 0;
+    text-align: center;
     text-wrap: balance;
   }
 
-  .readout-tag {
-    flex: none;
+  .readout .readout-tag {
+    margin-bottom: 4px;
     font-family: var(--font-ui);
     font-size: 11px;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.06em;
     color: var(--accent);
   }
 
   .readout-name {
     min-width: 0;
+    max-width: 100%;
+    text-align: center;
     font-family: var(--font-display);
     font-size: 20px;
     line-height: 1.25;
@@ -1233,6 +1336,7 @@
   }
 
   .rail-bars {
+    position: relative;
     display: flex;
     align-items: flex-end;
     gap: 2px;
@@ -1246,9 +1350,14 @@
     height: 100%;
     border-radius: 4px;
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+    opacity: 0.82;
+    filter: saturate(0.88);
     transform: scaleY(0.72);
     transform-origin: 50% 100%;
-    transition: transform 160ms var(--ease-tactile);
+    transition:
+      transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 220ms ease,
+      filter 220ms ease;
   }
 
   .is-dark-page .year-cell {
@@ -1256,14 +1365,29 @@
   }
 
   .year-cell.is-home {
+    opacity: 0.92;
     transform: scaleY(0.84);
   }
 
   .year-cell.is-active {
+    opacity: 1;
+    filter: saturate(1.12) brightness(1.06);
     transform: scaleY(1);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.26);
+  }
+
+  .rail-focus {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-radius: 5px;
     box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.26),
-      0 0 0 1.5px var(--text-primary);
+      0 0 0 1.5px var(--text-primary),
+      0 0 14px -2px color-mix(in srgb, var(--text-primary) 45%, transparent);
+    pointer-events: none;
+    transition:
+      left 380ms cubic-bezier(0.22, 1, 0.36, 1),
+      width 380ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .thumb-track {
@@ -1271,6 +1395,12 @@
     inset: -5px 3px;
     pointer-events: none;
     will-change: transform;
+    transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .rail.is-scrubbing .rail-focus,
+  .rail.is-scrubbing .thumb-track {
+    transition: none;
   }
 
   .thumb-loupe {
@@ -1368,8 +1498,7 @@
   }
 
   .year-tracks-wrap {
-    margin-top: 2px;
-    border-top: 1px solid color-mix(in srgb, var(--text-primary) 12%, transparent);
+    margin-top: 6px;
   }
 
   .year-tracks {
@@ -1377,7 +1506,7 @@
     flex-direction: column;
     gap: 8px;
     margin: 0;
-    padding: 10px 0 4px;
+    padding: 2px 0 4px;
     list-style: none;
     max-height: 172px;
     overflow-y: auto;
@@ -1445,6 +1574,8 @@
     .face,
     .dim,
     .year-cell,
+    .rail-focus,
+    .thumb-track,
     .digit-window,
     .digit-reel,
     .sleeve-stage.is-split .face,
@@ -1460,7 +1591,7 @@
       grid-template-rows: auto auto 1fr;
     }
 
-    .age,
+    .age-block,
     .controls,
     .years {
       grid-column: 2;
