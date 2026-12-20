@@ -54,9 +54,13 @@ it.each(LOCALE_LIST)('has distinct listening habits and working personal details
 it('states the report benefit before giving import instructions', () => {
   expect(t('slide10.richerReport')).toBe('查看更丰富的报告');
   for (const { value: locale } of LOCALE_LIST) {
-    const details = t('coverage.button', undefined, locale);
-    expect(t('slide10.richerReport', undefined, locale)).not.toBe(t('tierB.title', undefined, locale));
-    expect(t('tierB.guideSubtitle', { details }, locale)).toContain(details);
+    const title = t('tierB.title', undefined, locale);
+    const subtitle = t('tierB.guideSubtitle', undefined, locale).trim();
+    expect(t('slide10.richerReport', undefined, locale), locale).not.toBe(title);
+    expect(subtitle, locale).toBeTruthy();
+    expect(subtitle, locale).not.toBe(title);
+    expect(subtitle, locale).not.toContain('{details}');
+    expect(t('tierB.guideStep1', undefined, locale), locale).toContain('privacy.apple.com');
   }
 });
 
