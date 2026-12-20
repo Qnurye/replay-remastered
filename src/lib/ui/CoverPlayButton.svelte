@@ -53,7 +53,7 @@
     bottom: 12px;
     z-index: 3;
     color: var(--lg-ink);
-    --glass-filter: blur(18px) saturate(185%) brightness(1.08);
+    --glass-filter: blur(18px) saturate(135%);
     --glass-shadow:
       inset 0 0.5px 0 rgba(255, 255, 255, 0.42),
       0 4px 14px rgba(0, 0, 0, 0.34);
@@ -63,7 +63,7 @@
     border: 0;
     border-radius: 50%;
     background: var(--glass-fill);
-    transition: transform 200ms var(--ease-tactile, ease);
+    transition: transform 200ms var(--ease-tactile, ease), var(--glass-color-transition);
   }
 
   .play-glyph.is-sm {

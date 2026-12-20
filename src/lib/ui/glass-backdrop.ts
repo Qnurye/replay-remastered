@@ -55,17 +55,25 @@ export function createBackdropSampler() {
       remaining *= 1 - layer.alpha;
       if (remaining < 0.01) break;
     }
-    return luma + remaining * ambient;
+    if (remaining < 1) return luma + remaining * ambient;
   }
 
-  return (node: HTMLElement, box: GlassRect, kind: BackdropKind, ambient: number, previous?: GlassTone) => {
+  return (node: HTMLElement, box: GlassRect, kind: BackdropKind, ambient: number, previous?: GlassTone): GlassBackdrop => {
     const image = kind === 'artwork' ? node.parentElement?.querySelector('img') : null;
     const probes = kind === 'surface' ? CENTER : box.width > box.height * 2 ? PILL : CIRCLE;
+    let hasContent = false;
     const samples = probes.map(([u, v]) => {
       const x = box.left + box.width * u;
       const y = box.top + box.height * v;
-      return (image && imageAt(image, x, y)) ?? behind(node, x, y, ambient);
+      const sample = (image && imageAt(image, x, y)) ?? behind(node, x, y, ambient);
+      if (sample === undefined) return ambient;
+      hasContent = true;
+      return sample;
     });
+    if (!hasContent) {
+      const tone = node.closest<HTMLElement>('[data-surface]')?.dataset.surface;
+      if (tone === 'light' || tone === 'dark') return { tone, mixed: false };
+    }
     return resolveBackdrop(samples, previous);
   };
 }

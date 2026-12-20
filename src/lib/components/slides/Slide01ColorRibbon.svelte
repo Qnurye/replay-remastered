@@ -1085,14 +1085,14 @@
     transform-origin: center;
     transition:
       transform var(--dur-glass-settle) var(--ease-glass-settle),
-      box-shadow 180ms ease;
+      var(--glass-color-transition);
   }
 
   .thumb.is-pressed {
     transform: scale(1.36, 1.24);
     transition:
       transform var(--dur-glass-rise) var(--ease-glass-rise),
-      box-shadow 100ms ease;
+      var(--glass-color-transition);
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.85),
       inset 0 0 0 1px rgba(255, 255, 255, 0.4),

@@ -24,8 +24,6 @@ export interface CrystalOpticsSpec {
   readonly edgeFalloff: number;
   readonly chromaticAberration: number;
   readonly fringeReach: number;
-  readonly interiorAlphaDark: number;
-  readonly interiorAlphaLight: number;
   readonly rimAlphaDark: number;
   readonly rimAlphaLight: number;
 }
@@ -152,8 +150,6 @@ export const CRYSTAL_OPTICS_DEFAULTS: CrystalOpticsSpec = Object.freeze({
   edgeFalloff: 2.5,
   chromaticAberration: 0.34,
   fringeReach: 6.5,
-  interiorAlphaDark: 0.44,
-  interiorAlphaLight: 0.46,
   rimAlphaDark: 0.72,
   rimAlphaLight: 0.64,
 });
@@ -456,6 +452,8 @@ vec4 crystalColor(vec2 here) {
   vec2 p = here - cardCenter;
   vec2 normal;
   float d = shapeDistance(p, halfSize, radius, normal);
+  float band = clamp(bezel, 1.0, min(halfSize.x, halfSize.y));
+  if (d <= -band) return vec4(0.0);
   float cover = clamp(0.5 - d, 0.0, 1.0);
   float hairline = glassHairline(normal, d);
   vec4 baseShadow = vec4(0.0, 0.0, 0.0, cardShadow(p, halfSize, radius) * (1.0 - cover));
@@ -463,42 +461,35 @@ vec4 crystalColor(vec2 here) {
     return over(vec4(0.0, 0.0, 0.0, hairline), baseShadow);
   }
   float within = max(-d, 0.0);
-  float band = clamp(bezel, 1.0, min(halfSize.x, halfSize.y));
-  float edge = 1.0 - clamp(within / band, 0.0, 1.0);
+  float edge = 1.0 - within / band;
   vec3 calm = mix(bgColor, sourceBg, 0.32);
-  vec3 seen = calm;
-  float fresnel = 0.0;
-  if (edge > 0.001) {
-    float curve = pow(edge, edgeFalloff);
-    fresnel = pow(edge, 2.2);
-    float basePull = band * (1.0 - edgeScale);
-    float pull = chromaticAberration > 0.001
-      ? max(basePull, min(fringeReach / (chromaticAberration * 2.0), band))
-      : basePull;
-    vec2 shiftGreen = -normal * pull * curve;
-    float spread = chromaticAberration * curve;
-    vec2 shiftRed = shiftGreen * (1.0 - spread);
-    vec2 shiftBlue = shiftGreen * (1.0 + spread);
-    vec3 middle = sampleBackdrop(p + shiftGreen);
-    vec3 refracted = middle;
-    if (spread > 0.0005) {
-      vec3 split = vec3(
-        sampleBackdrop(p + shiftRed).r,
-        middle.g,
-        sampleBackdrop(p + shiftBlue).b
-      );
-      refracted = boundedFringe(split, middle, 0.42);
-    }
-    vec3 dispersion = refracted - middle;
-    vec3 rim = mix(calm, middle, 0.32) + dispersion * 0.86;
-    seen = mix(calm, rim, pow(edge, 5.8));
+  float curve = pow(edge, edgeFalloff);
+  float basePull = band * (1.0 - edgeScale);
+  float pull = chromaticAberration > 0.001
+    ? max(basePull, min(fringeReach / (chromaticAberration * 2.0), band))
+    : basePull;
+  vec2 shiftGreen = -normal * pull * curve;
+  float spread = chromaticAberration * curve;
+  vec2 shiftRed = shiftGreen * (1.0 - spread);
+  vec2 shiftBlue = shiftGreen * (1.0 + spread);
+  vec3 middle = sampleBackdrop(p + shiftGreen);
+  vec3 refracted = middle;
+  if (spread > 0.0005) {
+    vec3 split = vec3(
+      sampleBackdrop(p + shiftRed).r,
+      middle.g,
+      sampleBackdrop(p + shiftBlue).b
+    );
+    refracted = boundedFringe(split, middle, 0.42);
   }
+  vec3 dispersion = refracted - middle;
+  vec3 rim = mix(calm, middle, 0.32) + dispersion * 0.86;
+  vec3 seen = mix(calm, rim, pow(edge, 5.8));
+  float fresnel = pow(edge, 3.8);
   vec3 toned = bodyTone(seen);
   vec3 finished = glassFinish(toned, normal, within);
-  float interiorAlpha = mix(0.46, 0.44, dark);
-  float rimAlpha = mix(0.64, 0.72, dark);
-  float bodyAlpha = mix(interiorAlpha, rimAlpha, fresnel);
-  vec4 glassLayer = vec4(finished * bodyAlpha, bodyAlpha) * cover;
+  float rimAlpha = mix(${CRYSTAL_OPTICS_DEFAULTS.rimAlphaLight}, ${CRYSTAL_OPTICS_DEFAULTS.rimAlphaDark}, dark) * fresnel;
+  vec4 glassLayer = vec4(finished * rimAlpha, rimAlpha) * cover;
   vec4 composited = over(glassLayer, baseShadow);
   return over(vec4(0.0, 0.0, 0.0, hairline), composited);
 }

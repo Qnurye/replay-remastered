@@ -41,13 +41,12 @@
 
 <style>
   .glass {
-    --veil: 26%;
+    --veil: var(--glass-clear-opacity);
     position: relative;
     display: inline-grid;
     place-items: center;
     border-radius: 999px;
     isolation: isolate;
-    color: var(--lg-ink);
     box-shadow:
       0 0 0 0.5px rgb(0 0 0 / 14%),
       0 2px 4px rgb(0 0 0 / 5%),
@@ -56,7 +55,7 @@
   }
 
   :global([data-glass-mixed]) .glass {
-    --veil: 72%;
+    --veil: 46%;
   }
 
   .optics,
@@ -72,15 +71,18 @@
     overflow: hidden;
     -webkit-backdrop-filter: blur(10px);
     backdrop-filter: blur(10px);
-    background: color-mix(in srgb, var(--lg-base) 26%, transparent);
+    background-color: color-mix(in srgb, var(--lg-base) 14%, transparent);
+    transition: background-color var(--glass-tone-fade);
   }
 
   .lens::after {
     content: '';
     border-radius: inherit;
+    color: color-mix(in srgb, var(--lg-base) var(--veil), transparent);
+    transition: color var(--glass-tone-fade);
     background:
       linear-gradient(180deg, rgb(255 255 255 / 12%), transparent 20% 80%, rgb(255 255 255 / 9%)),
-      radial-gradient(ellipse 64% 61% at center, color-mix(in srgb, var(--lg-base) var(--veil), transparent) 52%, transparent);
+      radial-gradient(ellipse 64% 61% at center, currentColor 52%, transparent);
     box-shadow:
       inset 0 1px 0 rgb(255 255 255 / 46%),
       inset 0 -0.8px 0 rgb(255 255 255 / 32%),
@@ -94,9 +96,12 @@
     height: 100%;
   }
 
+  :global([data-optics]) .ready {
+    background: transparent;
+  }
+
   :global([data-optics='backdrop']) .ready {
     backdrop-filter: var(--lens);
-    background: transparent;
   }
 
   :global([data-optics='projection']) .ready canvas {
@@ -110,7 +115,9 @@
     align-items: center;
     justify-content: center;
     gap: 9px;
+    color: var(--lg-ink);
     text-shadow: 0 1px 3px var(--lg-base);
+    transition: color var(--glass-ink-fade), text-shadow var(--glass-tone-fade);
   }
 
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {

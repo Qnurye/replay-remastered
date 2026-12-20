@@ -495,9 +495,9 @@
   .now-playing {
     --np-font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'PingFang SC', 'Hiragino Sans GB',
       'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif;
-    --np-secondary: color-mix(in srgb, var(--text-primary) 66%, transparent);
-    --np-track: color-mix(in srgb, var(--text-primary) 16%, transparent);
-    --np-halo: color-mix(in srgb, var(--text-primary) 12%, transparent);
+    --np-secondary: color-mix(in srgb, currentColor 66%, transparent);
+    --np-track: color-mix(in srgb, currentColor 16%, transparent);
+    --np-halo: color-mix(in srgb, currentColor 12%, transparent);
     --np-inset: 18px;
     --np-edge-pad: 8px;
     --np-bleed: calc(var(--np-inset) - var(--np-edge-pad));
@@ -522,7 +522,7 @@
     grid-area: 1 / 1;
     min-width: 0;
     padding: 0 22px 0 0;
-    color: var(--np-secondary);
+    color: inherit;
     background: none;
     border: 0;
     font: inherit;
@@ -530,6 +530,11 @@
     text-align: left;
     overflow-wrap: anywhere;
     cursor: pointer;
+  }
+
+  .meta-toggle span,
+  .meta-toggle svg {
+    color: var(--np-secondary);
   }
 
   .meta-toggle svg {
@@ -546,7 +551,6 @@
     display: block;
     font-size: 16px;
     font-weight: 600;
-    color: var(--text-primary);
   }
 
   .is-expanded .meta {
@@ -605,7 +609,6 @@
 
   .lane.is-title {
     font-weight: 600;
-    color: var(--text-primary);
   }
 
   .lane.is-title .line {
@@ -693,7 +696,7 @@
     position: absolute;
     inset: 0;
     border-radius: inherit;
-    background: var(--text-primary);
+    background: currentColor;
     opacity: calc(0.78 + var(--grow) * 0.22);
     transform: scaleX(var(--progress));
     transform-origin: left center;
@@ -708,7 +711,6 @@
     line-height: 1.2;
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.012em;
-    color: var(--text-primary);
     opacity: calc(0.64 + var(--grow) * 0.32);
     transform: translateY(calc(var(--grow) * 2.5px));
     pointer-events: none;
@@ -735,7 +737,7 @@
     border: 0;
     border-radius: 50%;
     background: transparent;
-    color: var(--text-primary);
+    color: inherit;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     transition: opacity 220ms ease;
@@ -751,7 +753,7 @@
     inset: 4px;
     border-radius: 50%;
     background: var(--np-halo);
-    box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--text-primary) 12%, transparent);
+    box-shadow: inset 0 0 0 0.5px var(--np-halo);
     opacity: var(--halo);
     transform: scale(var(--halo-scale));
     pointer-events: none;

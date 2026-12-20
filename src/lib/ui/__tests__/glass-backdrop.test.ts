@@ -5,9 +5,12 @@ import { artworkSampler, colorLayer } from '../glass-lighting';
 const box = { left: 0, top: 0, width: 148, height: 48 };
 const rect = { ...box, right: box.width, bottom: box.height };
 
-function surface() {
+function surface(tone?: 'light' | 'dark') {
   const icon = {};
-  const node = { contains: (element: unknown) => element === icon } as unknown as HTMLElement;
+  const node = {
+    contains: (element: unknown) => element === icon,
+    closest: () => tone ? { dataset: { surface: tone } } : null,
+  } as unknown as HTMLElement;
   return { icon, node };
 }
 
@@ -53,6 +56,21 @@ describe('glass backdrop', () => {
     const { node } = surface();
     useLayers(() => [layer('#000')]);
     expect(createBackdropSampler()(node, box, 'floating', 0.85)).toEqual({ tone: 'light', mixed: false });
+  });
+
+  it('uses the slide contrast on bare backgrounds even inside the hysteresis band', () => {
+    for (const tone of ['light', 'dark'] as const) {
+      const { node, icon } = surface(tone);
+      useLayers(() => [icon, layer('rgba(0, 0, 0, 0)')]);
+      const previous = tone === 'light' ? 'dark' : 'light';
+      expect(createBackdropSampler()(node, box, 'floating', 0.55, previous)).toEqual({ tone, mixed: false });
+    }
+  });
+
+  it('keeps local contrast and hysteresis when content crosses a light slide', () => {
+    const { node, icon } = surface('light');
+    useLayers(() => [icon, layer('#888')]);
+    expect(createBackdropSampler()(node, box, 'floating', 0.9, 'dark')).toEqual({ tone: 'dark', mixed: false });
   });
 
   it('handles local changes within a single cover without reading pixels on each frame', () => {

@@ -561,7 +561,7 @@
     border: 0;
     border-radius: 18px;
     overflow: hidden;
-    transition: opacity var(--dur-micro) ease;
+    transition: opacity var(--dur-micro) ease, var(--glass-color-transition);
   }
 
   .genre.is-open {

@@ -980,7 +980,7 @@
     -webkit-tap-highlight-color: transparent;
     transition:
       opacity 240ms ease,
-      color 180ms ease,
+      var(--glass-color-transition),
       transform var(--dur-glass-settle) var(--ease-glass-settle);
   }
 

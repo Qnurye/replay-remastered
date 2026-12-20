@@ -1489,12 +1489,12 @@
     border-radius: 999px;
     pointer-events: none;
     transform-origin: center;
-    transition: transform var(--dur-glass-settle) var(--ease-glass-settle);
+    transition: transform var(--dur-glass-settle) var(--ease-glass-settle), var(--glass-color-transition);
   }
 
   .thumb.is-pressed {
     transform: scale(1.34, 1.22);
-    transition: transform var(--dur-glass-rise) var(--ease-glass-rise);
+    transition: transform var(--dur-glass-rise) var(--ease-glass-rise), var(--glass-color-transition);
   }
 
   .thumb-core {
