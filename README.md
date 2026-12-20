@@ -1,4 +1,4 @@
-# Replay, Rewritten
+# Replay ’26 Remastered
 
 **年度第一名的背面，放哪首？**
 

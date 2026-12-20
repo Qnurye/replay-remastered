@@ -219,7 +219,7 @@ it('keeps private data out, prints masthead wordmark for non-demo, and omits mis
   report.portrait.tracks.forEach(track => track.releaseYear = 0);
   const printed = labels(report);
   expect(printed).toContain('唱片架的两面');
-  expect(printed).toContain('Replay, Rewritten');
+  expect(printed).toContain('Replay ’26 Remastered');
   expect(printed.join('')).not.toMatch(/示例|12345|分钟|private|音乐年龄|作品跨度|×|同年/);
   expect(printed).toContain('也在循环');
 });
@@ -239,7 +239,7 @@ it.each(LOCALE_LIST)('prints chart data without a share prompt in $value', ({ va
   report.source = 'apple-music';
   const copy = labels(report, locale);
   expect(copy).toEqual([
-    '2026', 'Replay, Rewritten', listenerTitles[locale]['album-balanced-open'], 'A', 'B',
+    '2026', 'Replay ’26 Remastered', listenerTitles[locale]['album-balanced-open'], 'A', 'B',
     '#01', t('poster.mostPlayed', undefined, locale), '2005',
     '#91', t('poster.ageSong', undefined, locale), '2014',
     t('poster.ageLabel', undefined, locale), t('poster.ageValue', { age: 30 }, locale),
@@ -415,8 +415,8 @@ it('repaints a tainted canvas with exportable solid covers', async () => {
 });
 
 describe('PNG export', () => {
-  const fileName = 'replay-rewritten-2026-rank-01.png';
-  const title = 'Replay, Rewritten';
+  const fileName = 'replay-remastered-2026-rank-01.png';
+  const title = 'Replay ’26 Remastered';
   const canvas = {
     toBlob(callback: BlobCallback, type: string) {
       callback(new Blob(['sample'], { type }));
