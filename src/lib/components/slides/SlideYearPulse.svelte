@@ -526,10 +526,21 @@
     --card-raised: rgba(255, 255, 255, 0.11);
     --hairline: color-mix(in srgb, var(--text-primary) 10%, transparent);
     --chip-fill: color-mix(in srgb, var(--text-primary) 8%, transparent);
+    --inset-fill: color-mix(in srgb, var(--text-primary) 5%, transparent);
+    --press-fill: color-mix(in srgb, var(--text-primary) 5%, transparent);
     display: flex;
     flex-direction: column;
     gap: 14px;
     min-width: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .slide :is(summary, button, a, .block, .row, .month, .readout-link) {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .slide :is(summary, button, a):focus:not(:focus-visible) {
+    outline: none;
   }
 
   :global([data-surface='light']) .slide {
@@ -606,14 +617,38 @@
     align-items: center;
     gap: 10px;
     min-height: 46px;
-    padding-block: 8px;
+    margin-inline: -10px;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 14px;
+    background: transparent;
+    outline: none;
     cursor: pointer;
     list-style: none;
     overflow-wrap: anywhere;
+    appearance: none;
+    -webkit-appearance: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color var(--dur-micro) ease;
+  }
+
+  summary.label:active {
+    background: var(--press-fill);
+  }
+
+  summary.label:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
 
   summary::-webkit-details-marker {
     display: none;
+  }
+
+  summary::marker {
+    content: '';
   }
 
   .hint {
@@ -671,6 +706,10 @@
     background: var(--chip-fill);
   }
 
+  .month:active {
+    background: var(--press-fill);
+  }
+
   .month:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
@@ -715,8 +754,9 @@
     grid-template-columns: 56px minmax(0, 1fr) auto;
     align-items: center;
     gap: 12px;
-    padding-top: 12px;
-    border-top: 0.5px solid var(--hairline);
+    padding: 10px;
+    border-radius: 18px;
+    background: var(--inset-fill);
     animation: reveal 260ms var(--ease-editorial);
   }
 
@@ -790,6 +830,7 @@
 
   .readout-link:active {
     transform: scale(0.95);
+    background: var(--press-fill);
   }
 
   .readout-link:focus-visible {
@@ -818,7 +859,7 @@
   .stats {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-    gap: 12px;
+    gap: 8px;
     margin: 0;
   }
 
@@ -827,6 +868,9 @@
     flex-direction: column;
     gap: 4px;
     min-width: 0;
+    padding: 12px 14px;
+    border-radius: 18px;
+    background: var(--inset-fill);
   }
 
   .stat-value {
@@ -852,20 +896,32 @@
     align-items: center;
     gap: 12px;
     min-height: 56px;
-    padding: 8px 0;
+    margin-inline: -10px;
+    padding: 8px 10px;
+    border-radius: 14px;
     color: var(--text-primary);
     -webkit-tap-highlight-color: transparent;
+    transition: background-color var(--dur-micro) ease;
+  }
+
+  .row:active {
+    background: var(--press-fill);
   }
 
   .row:focus-visible {
     outline: 2px solid var(--accent);
-    outline-offset: 2px;
-    border-radius: 10px;
+    outline-offset: -2px;
   }
 
   .highlight {
-    padding: 12px 0 0;
-    border-top: 0.5px solid var(--hairline);
+    margin-inline: 0;
+    padding: 10px 12px;
+    border-radius: 18px;
+    background: var(--inset-fill);
+  }
+
+  .highlight:active {
+    background: color-mix(in srgb, var(--text-primary) 9%, transparent);
   }
 
   .thumb {
@@ -897,8 +953,9 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding-top: 12px;
-    border-top: 0.5px solid var(--hairline);
+    padding: 12px 14px;
+    border-radius: 18px;
+    background: var(--inset-fill);
   }
 
   .pills {
@@ -927,8 +984,9 @@
     flex-direction: column;
     gap: 3px;
     margin: 0;
-    padding-top: 12px;
-    border-top: 0.5px solid var(--hairline);
+    padding: 12px 14px;
+    border-radius: 18px;
+    background: var(--inset-fill);
     overflow-wrap: anywhere;
   }
 
@@ -938,20 +996,19 @@
   }
 
   .rotation {
-    margin: -4px 0 -8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: -4px 0 -6px;
     padding: 0;
     list-style: none;
   }
 
-  .rotation li + li {
-    border-top: 0.5px solid var(--hairline);
-  }
-
-
   .labels {
     display: flex;
     flex-direction: column;
-    margin: -4px 0 -6px;
+    gap: 4px;
+    margin: -2px 0 -4px;
     padding: 0;
     list-style: none;
   }
@@ -963,10 +1020,6 @@
     gap: 12px;
     min-height: 52px;
     padding: 6px 0;
-  }
-
-  .label-row + .label-row {
-    border-top: 0.5px solid var(--hairline);
   }
 
   .label-rank {
@@ -1162,6 +1215,8 @@
     }
 
     .month,
+    .row,
+    summary.label,
     summary svg,
     .hint {
       transition: none;

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
-  import { buildSlidePalette } from '../../color';
+  import { buildSlidePalette, hexToRgb, hslToHex, normalizeHex, relativeLuminance, rgbToHsl } from '../../color';
   import { reveal } from '../../motion/auto-height';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
   import { i18n } from '../../i18n/store.svelte';
@@ -16,6 +16,22 @@
 
   const CARD_LIMIT = 6;
   const OTHER_KEY = '__other__';
+  const VIEW_WIDTH = 320;
+  const VIEW_HEIGHT = 180;
+  const FRAME_PAD = 14;
+  const CLUSTER_GAP = 1.2;
+  const SPIRAL_PITCH = 0.35;
+  const STRETCHES = [1, 1.25, 1.5, 1.8, 2.2];
+  const SETTLE_ROUNDS = [0, 60];
+  const MAX_SCALE = 13;
+  const HIT_PAD = 5;
+  const HIT_MIN = 17;
+  const LABEL_LIMIT = 3;
+  const LABEL_OFFSET = 3;
+  const LABEL_CLEARANCE = 18;
+  const LABEL_INSET = 44;
+  const CONTRAST_FLOOR = 0.18;
+  const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
   interface Genre {
     key: string;
@@ -23,6 +39,33 @@
     count: number;
     songs: RankedSong[];
     color: string;
+  }
+
+  interface Tone {
+    fill: string;
+    ringed: boolean;
+  }
+
+  interface Dot {
+    x: number;
+    y: number;
+    r: number;
+    delay: number;
+  }
+
+  interface Placement {
+    x: number;
+    y: number;
+    radius: number;
+  }
+
+  interface Cluster {
+    genre: Genre;
+    x: number;
+    y: number;
+    radius: number;
+    hit: number;
+    dots: Dot[];
   }
 
   let selectedKey = $state<string | null>(null);
@@ -59,10 +102,7 @@
     const rest = allGenres.slice(CARD_LIMIT);
     const songs = rest.flatMap((genre) => genre.songs).sort((a, b) => a.rank - b.rank);
     const count = rest.reduce((sum, genre) => sum + genre.count, 0);
-    return [
-      ...head,
-      { key: OTHER_KEY, name: i18n.t('slide08.other'), count, songs, color: 'color-mix(in srgb, var(--text-muted) 70%, transparent)' },
-    ];
+    return [...head, { key: OTHER_KEY, name: i18n.t('slide08.other'), count, songs, color: 'var(--text-muted)' }];
   });
 
   const counted = $derived(allGenres.reduce((sum, genre) => sum + genre.count, 0));
@@ -70,6 +110,17 @@
   const percent = (count: number) => Math.round((count / total) * 100);
   const selected = $derived(genres.find((genre) => genre.key === selectedKey) ?? null);
   const lead = $derived<Genre | undefined>(allGenres[0]);
+  const focusSong = $derived((selected ?? lead)?.songs[0]);
+  const palette = $derived(focusSong ? buildSlidePalette(focusSong.artwork) : null);
+
+  const tones = $derived(new Map(genres.map((genre) => [genre.key, toneFor(genre.color, palette)])));
+  const toneOf = (genre: Genre): Tone => tones.get(genre.key) ?? { fill: genre.color, ringed: false };
+
+  const clusters = $derived(constellation(genres, total));
+  const hitOrder = $derived([...clusters].sort((a, b) => b.hit - a.hit));
+  const labelled = $derived(
+    selected ? clusters.filter((cluster) => cluster.genre.key === selected.key) : clusters.slice(0, LABEL_LIMIT),
+  );
 
   const island = $derived.by(() => {
     const found = report.portrait.territories.island;
@@ -81,6 +132,164 @@
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
 
   const songTitle = (name: string) => i18n.quote(name);
+  const across = (value: number) => `${((value / VIEW_WIDTH) * 100).toFixed(3)}%`;
+  const down = (value: number) => `${((value / VIEW_HEIGHT) * 100).toFixed(3)}%`;
+  const labelAnchor = (cluster: Cluster) => {
+    const above = cluster.y + cluster.radius + LABEL_CLEARANCE > VIEW_HEIGHT;
+    const x = Math.min(VIEW_WIDTH - LABEL_INSET, Math.max(LABEL_INSET, cluster.x));
+    const y = above ? cluster.y - cluster.radius - LABEL_OFFSET : cluster.y + cluster.radius + LABEL_OFFSET;
+    return { above, left: across(x), top: down(y) };
+  };
+  const genreSummary = (genre: Genre) =>
+    `${genre.name}, ${countLabel('slide08.songsCount', { count: genre.count })}, ${percent(genre.count)}%`;
+
+  function toneFor(color: string, against: SlidePalette | null): Tone {
+    const hex = normalizeHex(color, '');
+    if (!hex || !against) return { fill: color, ringed: false };
+    const backdrop = relativeLuminance(against.bg);
+    if (Math.abs(relativeLuminance(hex) - backdrop) >= CONTRAST_FLOOR) return { fill: hex, ringed: false };
+    return { fill: separate(hex, backdrop, against.isDark), ringed: true };
+  }
+
+  function separate(hex: string, backdrop: number, lighten: boolean) {
+    const { h, s, l } = rgbToHsl(hexToRgb(hex));
+    const chroma = Math.min(1, s * 1.2 + 0.12);
+    let near = l;
+    let far = lighten ? 1 : 0;
+    let best = hslToHex({ h, s: chroma, l: far });
+    for (let step = 0; step < 14; step++) {
+      const middle = (near + far) / 2;
+      const candidate = hslToHex({ h, s: chroma, l: middle });
+      if (Math.abs(relativeLuminance(candidate) - backdrop) >= CONTRAST_FLOOR) {
+        best = candidate;
+        far = middle;
+      } else {
+        near = middle;
+      }
+    }
+    return best;
+  }
+
+  function seedOf(text: string) {
+    let hash = 2166136261;
+    for (let index = 0; index < text.length; index++) hash = Math.imul(hash ^ text.charCodeAt(index), 16777619);
+    return hash >>> 0;
+  }
+
+  function seeded(seed: number) {
+    let state = seed || 1;
+    return () => {
+      state = (state + 0x6d2b79f5) | 0;
+      let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+      mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+      return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function scatter(genre: Genre, trackTotal: number) {
+    const random = seeded(seedOf(genre.key));
+    const span = Math.max(1, trackTotal - 1);
+    return genre.songs.map((song, index) => {
+      const spread = Math.sqrt(index + 0.5) * (1 + (random() - 0.5) * 0.28);
+      const angle = index * GOLDEN_ANGLE + (random() - 0.5) * 0.8;
+      const prominence = 1 - Math.min(1, (song.rank - 1) / span);
+      return { x: Math.cos(angle) * spread, y: Math.sin(angle) * spread, r: 0.42 + 0.24 * prominence };
+    });
+  }
+
+  function arrange(radii: number[], stretch: number) {
+    const placed: Placement[] = [];
+    const fits = (x: number, y: number, radius: number) =>
+      placed.every((other) => Math.hypot(other.x - x, other.y - y) >= other.radius + radius + CLUSTER_GAP);
+    for (const radius of radii) {
+      let turn = 0;
+      let x = 0;
+      let y = 0;
+      while (!fits(x, y, radius) && turn < 2400) {
+        turn += Math.min(0.3, 0.3 / Math.max(turn * SPIRAL_PITCH, 1));
+        const reach = turn * SPIRAL_PITCH;
+        x = Math.cos(turn) * reach * stretch;
+        y = (Math.sin(turn) * reach) / stretch;
+      }
+      placed.push({ x, y, radius });
+    }
+    return placed;
+  }
+
+  function settle(placed: Placement[], rounds: number) {
+    for (let round = 0; round < rounds; round++) {
+      for (const cluster of placed) {
+        cluster.x *= 0.985;
+        cluster.y *= 0.94;
+      }
+      for (let first = 0; first < placed.length; first++) {
+        for (let second = first + 1; second < placed.length; second++) {
+          const a = placed[first];
+          const b = placed[second];
+          const distance = Math.hypot(b.x - a.x, b.y - a.y) || 0.001;
+          const overlap = a.radius + b.radius + CLUSTER_GAP - distance;
+          if (overlap <= 0) continue;
+          const pushX = ((b.x - a.x) / distance) * (overlap / 2);
+          const pushY = ((b.y - a.y) / distance) * (overlap / 2);
+          a.x -= pushX;
+          a.y -= pushY;
+          b.x += pushX;
+          b.y += pushY;
+        }
+      }
+    }
+    return placed;
+  }
+
+  function fit(centers: Placement[]) {
+    const left = Math.min(...centers.map((center) => center.x - center.radius));
+    const right = Math.max(...centers.map((center) => center.x + center.radius));
+    const top = Math.min(...centers.map((center) => center.y - center.radius));
+    const bottom = Math.max(...centers.map((center) => center.y + center.radius));
+    const scale = Math.min(
+      (VIEW_WIDTH - FRAME_PAD * 2) / (right - left),
+      (VIEW_HEIGHT - FRAME_PAD * 2) / (bottom - top),
+      MAX_SCALE,
+    );
+    return {
+      centers,
+      scale,
+      shiftX: VIEW_WIDTH / 2 - ((left + right) / 2) * scale,
+      shiftY: VIEW_HEIGHT / 2 - ((top + bottom) / 2) * scale,
+    };
+  }
+
+  function constellation(list: Genre[], trackTotal: number): Cluster[] {
+    if (!list.length) return [];
+    const shapes = list.map((genre) => {
+      const dots = scatter(genre, trackTotal);
+      const radius = Math.max(0.9, ...dots.map((dot) => Math.hypot(dot.x, dot.y) + dot.r));
+      return { genre, dots, radius };
+    });
+    const radii = shapes.map((shape) => shape.radius);
+    const { centers, scale, shiftX, shiftY } = STRETCHES.flatMap((stretch) =>
+      SETTLE_ROUNDS.map((rounds) => fit(settle(arrange(radii, stretch), rounds))),
+    ).reduce((best, next) => (next.scale > best.scale ? next : best));
+    return shapes.map((shape, order) => {
+      const center = centers[order];
+      const x = shiftX + center.x * scale;
+      const y = shiftY + center.y * scale;
+      const radius = shape.radius * scale;
+      return {
+        genre: shape.genre,
+        x,
+        y,
+        radius,
+        hit: Math.max(radius + HIT_PAD, HIT_MIN),
+        dots: shape.dots.map((dot, index) => ({
+          x: x + dot.x * scale,
+          y: y + dot.y * scale,
+          r: dot.r * scale,
+          delay: Math.min(order * 70 + index * 9, 760),
+        })),
+      };
+    });
+  }
 
   const coversOf = (genre: Genre) => {
     const seen = new Set<string>();
@@ -99,9 +308,7 @@
   }
 
   $effect(() => {
-    const focusGenre = selected ?? lead;
-    const first = focusGenre?.songs[0];
-    if (first) onTintOverride?.(buildSlidePalette(first.artwork));
+    if (palette) onTintOverride?.(palette);
   });
 
   $effect(() => () => onTintOverride?.(null));
@@ -130,17 +337,47 @@
   </header>
 
   {#if genres.length}
-    <div class="bar" role="group" aria-label={i18n.t('chapter.genre-map')}>
-      {#each genres as genre (genre.key)}
+    <div class="plot" role="group" aria-label={i18n.t('chapter.genre-map')}>
+      <svg class="plot-canvas" viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`} aria-hidden="true">
+        {#each clusters as cluster (cluster.genre.key)}
+          {@const tone = toneOf(cluster.genre)}
+          <g
+            class="cluster"
+            class:is-focus={selected?.key === cluster.genre.key}
+            class:is-dim={selected !== null && selected.key !== cluster.genre.key}
+            class:is-ringed={tone.ringed}
+            style={`--tone: ${tone.fill}`}
+          >
+            <circle class="halo" cx={cluster.x} cy={cluster.y} r={cluster.radius + 5} />
+            {#each cluster.dots as dot, index (index)}
+              <circle class="mark" cx={dot.x} cy={dot.y} r={dot.r} style={`--delay: ${dot.delay}ms`} />
+            {/each}
+          </g>
+        {/each}
+      </svg>
+
+      {#each labelled as cluster (cluster.genre.key)}
+        {@const anchor = labelAnchor(cluster)}
+        <span
+          class="cluster-label"
+          class:is-above={anchor.above}
+          style={`left: ${anchor.left}; top: ${anchor.top}`}
+          aria-hidden="true"
+        >
+          <span class="cluster-name">{cluster.genre.name}</span>
+          <span class="cluster-share tabular">{percent(cluster.genre.count)}%</span>
+        </span>
+      {/each}
+
+      {#each hitOrder as cluster (cluster.genre.key)}
         <button
           data-action="genre-key"
           type="button"
-          class="segment"
-          class:is-dim={selected !== null && selected.key !== genre.key}
-          style={`flex: ${genre.count} 1 0; background: ${genre.color}`}
-          aria-label={`${genre.name}, ${countLabel('slide08.songsCount', { count: genre.count })}, ${percent(genre.count)}%`}
-          aria-pressed={selected?.key === genre.key}
-          onclick={() => choose(genre)}
+          class="hit"
+          style={`left: ${across(cluster.x)}; top: ${down(cluster.y)}; width: ${across(cluster.hit * 2)}`}
+          aria-label={genreSummary(cluster.genre)}
+          aria-pressed={selected?.key === cluster.genre.key}
+          onclick={() => choose(cluster.genre)}
         ></button>
       {/each}
     </div>
@@ -159,15 +396,12 @@
           >
             <span class="facts">
               <span class="name-row">
-                <span class="dot" style={`background: ${genre.color}`} aria-hidden="true"></span>
+                <span class="dot" class:is-ringed={toneOf(genre).ringed} style={`--tone: ${toneOf(genre).fill}`} aria-hidden="true"></span>
                 <span class="genre-name">{genre.name}</span>
               </span>
               <span class="genre-count tabular">
                 <span>{countLabel('slide08.songsCount', { count: genre.count })}</span>
                 <span class="genre-percent">{percent(genre.count)}%</span>
-              </span>
-              <span class="meter" aria-hidden="true">
-                <span class="meter-fill" style={`width: ${Math.max(2, percent(genre.count))}%; background: ${genre.color}`}></span>
               </span>
             </span>
             <span class="stack" style={`--n: ${covers.length}`} aria-hidden="true">
@@ -253,10 +487,10 @@
   .slogan {
     margin: 0;
     font-family: var(--font-display);
-    font-weight: 400;
+    font-weight: var(--display-weight, 400);
     font-size: clamp(26px, 7.6vw, 34px);
     line-height: 1.24;
-    letter-spacing: -0.015em;
+    letter-spacing: var(--display-tracking, -0.015em);
     color: var(--text-primary);
     text-wrap: balance;
   }
@@ -284,28 +518,134 @@
     color: var(--text-secondary);
   }
 
-  .bar {
-    display: flex;
-    gap: 2px;
-    height: 12px;
-    border-radius: 999px;
+  .plot {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    border-radius: 18px;
+    background: color-mix(in srgb, var(--text-primary) 5%, transparent);
     overflow: hidden;
+    -webkit-tap-highlight-color: transparent;
   }
 
-  .segment {
-    min-width: 4px;
+  .plot-canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
     height: 100%;
-    padding: 0;
-    border: 0;
-    cursor: pointer;
+    overflow: visible;
+  }
+
+  .cluster {
     transition: opacity var(--dur-micro) ease;
   }
 
-  .segment.is-dim {
-    opacity: 0.35;
+  .cluster.is-dim {
+    opacity: 0.22;
   }
 
-  .segment:focus-visible {
+  .halo {
+    fill: color-mix(in srgb, var(--text-primary) 7%, transparent);
+    opacity: 0;
+    transform: scale(0.82);
+    transform-box: fill-box;
+    transform-origin: center;
+    transition:
+      opacity 320ms var(--ease-editorial),
+      transform 420ms var(--ease-editorial);
+  }
+
+  .cluster.is-focus .halo {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  .mark {
+    fill: var(--tone);
+    transform-box: fill-box;
+    transform-origin: center;
+    transition: fill 420ms var(--ease-color, ease);
+    animation: mark-in 560ms var(--ease-editorial) var(--delay) both;
+  }
+
+  .cluster.is-ringed .mark {
+    stroke: color-mix(in srgb, var(--text-primary) 26%, transparent);
+    stroke-width: 1px;
+    vector-effect: non-scaling-stroke;
+  }
+
+  @keyframes mark-in {
+    from {
+      opacity: 0;
+      transform: scale(0.2);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  .cluster-label {
+    position: absolute;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    max-width: 46%;
+    transform: translateX(-50%);
+    font-family: var(--font-ui);
+    font-size: 11px;
+    line-height: 1.2;
+    white-space: nowrap;
+    color: var(--text-primary);
+    text-shadow:
+      0 0 3px var(--bg),
+      0 0 6px var(--bg);
+    pointer-events: none;
+    animation: label-in 260ms var(--ease-editorial) both;
+  }
+
+  .cluster-label.is-above {
+    transform: translate(-50%, -100%);
+  }
+
+  .cluster-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .cluster-share {
+    flex: none;
+    font-size: 10px;
+    color: var(--text-secondary);
+  }
+
+  @keyframes label-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  .hit {
+    position: absolute;
+    aspect-ratio: 1;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    transform: translate(-50%, -50%);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .hit:focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  .hit:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
@@ -384,6 +724,12 @@
     width: 10px;
     height: 10px;
     border-radius: 50%;
+    background: var(--tone);
+    transition: background-color 420ms var(--ease-color, ease);
+  }
+
+  .dot.is-ringed {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-primary) 26%, transparent);
   }
 
   .genre-name {
@@ -403,23 +749,6 @@
 
   .genre-percent {
     color: var(--text-muted);
-  }
-
-  .meter {
-    position: relative;
-    display: block;
-    height: 3px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
-    overflow: hidden;
-  }
-
-  .meter-fill {
-    position: absolute;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    border-radius: 999px;
   }
 
   .stack {
@@ -455,13 +784,9 @@
     list-style: none;
     display: flex;
     flex-direction: column;
+    gap: 2px;
     margin: 0 12px 0 16px;
-    padding: 0 0 6px;
-    border-top: 0.5px solid color-mix(in srgb, var(--text-primary) 14%, transparent);
-  }
-
-  .strip li + li {
-    border-top: 0.5px solid color-mix(in srgb, var(--text-primary) 10%, transparent);
+    padding: 0 0 8px;
   }
 
   .strip a,
@@ -577,9 +902,17 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .segment,
+    .cluster,
+    .halo,
+    .mark,
+    .dot,
     .genre {
       transition: none;
+    }
+
+    .mark,
+    .cluster-label {
+      animation: none;
     }
   }
 
