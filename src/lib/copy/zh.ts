@@ -371,7 +371,7 @@ export function buildPortraitCopy(portrait: Portrait, year: number, slides: Slid
     composers: () => creditCue(portrait),
     'genre-map': () => genreCue(portrait),
     'year-pulse': () => pulseCue(portrait, year),
-    identity: () => cue(title, aside, ranks),
+    identity: () => cue(title, verdict.evidence || aside, ranks),
     'share-poster': () => cue(posterLine, title, ranks),
   };
   const cues: Portrait['cues'] = {};

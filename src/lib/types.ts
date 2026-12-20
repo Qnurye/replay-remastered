@@ -543,6 +543,8 @@ export interface Portrait {
     archetypeKey: PortraitArchetypeKey | null;
     title: string;
     aside: string;
+    evidence: string;
+    example?: FactsSheetRow;
   };
   cues: Partial<Record<SlideId, PortraitCue>>;
   facts: FactsSheetSection[];

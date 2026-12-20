@@ -127,6 +127,17 @@ it('shows the actual denominators and a reproducible age and B-side', () => {
   expect(facts('identity')[0].value).toBe(facts('artists-albums')[0].value);
 });
 
+it('shows the chart entries behind a personal reading in the identity details', () => {
+  const facts = (id: DemoScenarioId) => chapterFacts(buildReplayReport(sample(id)), 'identity', 'zh').rows;
+  expect(facts('classical-archivist')).toContainEqual({
+    label: '巴赫', value: '17 首 · 3 组演奏者', detail: 'Glenn Gould · Hilary Hahn · Yo-Yo Ma',
+  });
+  expect(facts('curator-2026')).toContainEqual({
+    label: '#1 · #2', value: '2005 · 2026', detail: 'Feather · 低潮期的光',
+  });
+  expect(facts('edge-outdated-year')).toContainEqual({ label: '丑奴儿', value: '5 首', detail: '#2 · #5 · #15 · #22 · #40' });
+});
+
 it('preserves unknown albums, colors and durations in a short import instead of manufacturing measurements', () => {
   const report = local('2026-12-31');
   expect(report.portrait.light.validRanks).toEqual([]);

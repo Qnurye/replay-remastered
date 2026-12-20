@@ -76,7 +76,7 @@
   <NativeSheet {open} title={i18n.t('tierB.title')} tint={74} blur={16} {onClose}>
     <div class="tier-b-flow" {@attach trackPress}>
       {#if step === 'guide'}
-        <p class="lead">{i18n.t('tierB.guideSubtitle')}</p>
+        <p class="lead">{i18n.t('tierB.guideSubtitle', { details: i18n.t('coverage.button') })}</p>
 
         <ol class="steps">
           {#each guideSteps as item, index (index)}

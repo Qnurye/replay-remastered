@@ -87,6 +87,7 @@ export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Local
       row(copy.catalog, overlapShare, copy.profile);
       row(releases, newShare);
       row(copy.focus, share(verdict.focus.hits, verdict.focus.base), verdict.focusNames.join(' · '));
+      if (verdict.example) rows.push(verdict.example);
       break;
     }
     case 'share-poster': {

@@ -112,9 +112,16 @@ const popTitles = {
   es: { album: 'Coleccionista de álbumes pop', single: 'Coleccionista de sencillos pop' },
 } satisfies Record<Locale, { album: string; single: string }>;
 
-export function listenerTitle(locale: Locale, key: PortraitArchetypeKey, repertoire: Portrait['repertoire']) {
+export function listenerType(key: PortraitArchetypeKey, repertoire: Portrait['repertoire']) {
   if (repertoire === 'recent-pop' && key.includes('-archival-')) {
-    return popTitles[locale][key.startsWith('album-') ? 'album' : 'single'];
+    return key.startsWith('album-') ? 'album-pop' : 'single-pop';
   }
-  return listenerTitles[locale][key];
+  return key;
+}
+
+export function listenerTitle(locale: Locale, key: PortraitArchetypeKey, repertoire: Portrait['repertoire']) {
+  const type = listenerType(key, repertoire);
+  if (type === 'album-pop') return popTitles[locale].album;
+  if (type === 'single-pop') return popTitles[locale].single;
+  return listenerTitles[locale][type];
 }

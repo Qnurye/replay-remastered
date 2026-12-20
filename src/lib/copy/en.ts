@@ -242,7 +242,7 @@ export function buildPortraitCopyEn(portrait: Portrait, year: number, slides: Sl
     composers: () => creditCue(portrait),
     'genre-map': () => genreCue(portrait),
     'year-pulse': () => pulseCue(portrait),
-    identity: () => cue(title, aside, ranks),
+    identity: () => cue(title, verdict.evidence || aside, ranks),
     'share-poster': () => cue(b ? `Flip your #1 over for #${b.rank}.` : 'Your #1 gets the whole poster.', title, ranks),
   };
   const cues: Portrait['cues'] = {};

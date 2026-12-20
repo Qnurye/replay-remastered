@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildReplayReport } from '../../analytics';
 import { loadDemoScenario } from '../../demo/datasets';
 import { LOCALE_LIST } from '../../i18n';
+import { listenerNotes } from '../../i18n/listener-notes';
 import type { DemoScenarioId } from '../../types';
 import { posterEdition, posterPalette, type PosterEdition } from '../edition';
 import { computePosterLayout, posterSides } from '../render-poster';
@@ -76,6 +77,7 @@ it.each(['流行音乐', '流行樂', '華語流行', '粤语流行', 'K-Pop', '
     expect(posterEdition(report)).toBe('modern');
     expect(report.identity.label).toBe(locale === 'zh' ? '流行单曲派' : 'Pop Singles Collector');
     expect(report.portrait.verdict.title).toBe(report.identity.label);
+    expect(report.identity.subtitle).toBe(listenerNotes[locale]['single-pop']);
     const text = computePosterLayout(report, 'a-front', locale).blocks.flatMap(block => block.kind === 'text' ? [block.text] : []);
     expect(text).toContain(report.identity.label);
   }
@@ -92,6 +94,7 @@ it.each(LOCALE_LIST)('gives recent pop albums a consistent title in $value witho
   expect(split.current).toHaveLength(0);
   expect(verdict.archetypeKey).toBe('album-archival-open');
   expect(verdict.title).toMatch(/pop|流行|ポップ|팝/i);
+  expect(report.identity.subtitle).toBe(listenerNotes[locale]['album-pop']);
   const copy = computePosterLayout(report, 'b-front', locale).blocks.flatMap(block => block.kind === 'text' ? [block.text] : []);
   expect(copy).toContain(verdict.title);
 });

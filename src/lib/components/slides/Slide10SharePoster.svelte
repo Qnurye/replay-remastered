@@ -238,7 +238,9 @@
   <div class="navigation" data-interactive>
     <button type="button" data-interactive onclick={onRestart}>{i18n.t('slide10.rewatch')}</button>
     {#if !report.tierB && onOpenTierB}
-      <button type="button" data-interactive onclick={onOpenTierB}>{i18n.t('tierB.title')}</button>
+      <button type="button" data-interactive aria-haspopup="dialog" onclick={onOpenTierB}>
+        {i18n.t('slide10.richerReport')}
+      </button>
     {:else}
       <button type="button" data-interactive onclick={onBackToLanding}>{i18n.t('common.home')}</button>
     {/if}

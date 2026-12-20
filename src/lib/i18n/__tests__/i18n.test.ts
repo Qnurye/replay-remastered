@@ -6,6 +6,7 @@ import { loadDemoScenario } from '../../demo/datasets';
 import { computePosterLayout } from '../../poster/render-poster';
 import { LOCALE_LIST, detectLocale, formatCountryName, getLocale, setLocale, t } from '../index';
 import { MESSAGES, type MessageKey } from '../messages';
+import { listenerNotes } from '../listener-notes';
 import { listenerTitles } from '../listener-titles';
 
 afterEach(() => {
@@ -36,6 +37,27 @@ it('matches all translation keys, values and placeholders across every locale', 
   }
   expect(Object.keys(ARCHETYPE_TITLES_EN).sort()).toEqual(Object.keys(ARCHETYPE_TITLES).sort());
   expect(new Set(Object.values(ARCHETYPE_TITLES_EN)).size).toBe(12);
+});
+
+it.each(LOCALE_LIST)('has distinct listening habits and working personal details in $value', ({ value: locale }) => {
+  const notes = listenerNotes[locale];
+  const descriptions = Object.values(notes).filter(note => typeof note === 'string');
+  expect(new Set(descriptions).size).toBe(14);
+  expect(descriptions.every(note => note.trim() && !/[{}]/.test(note))).toBe(true);
+  expect(notes.versions('Example Composer')).toContain('Example Composer');
+  expect(notes.gap('Example Album')).toContain('Example Album');
+  expect(notes.champion('Example Track', 1992)).toContain('Example Track');
+  expect(notes.champion('Example Track', 1992)).toContain('1992');
+  expect(notes.catalog('Example Artist')).toContain('Example Artist');
+});
+
+it('states the report benefit before giving import instructions', () => {
+  expect(t('slide10.richerReport')).toBe('查看更丰富的报告');
+  for (const { value: locale } of LOCALE_LIST) {
+    const details = t('coverage.button', undefined, locale);
+    expect(t('slide10.richerReport', undefined, locale)).not.toBe(t('tierB.title', undefined, locale));
+    expect(t('tierB.guideSubtitle', { details }, locale)).toContain(details);
+  }
 });
 
 it.each(LOCALE_LIST)('keeps titles, chart notices and poster text in $value', ({ value: locale }) => {
