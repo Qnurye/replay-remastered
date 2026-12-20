@@ -41,7 +41,7 @@
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette, normalizeHex, relativeLuminance } from '../../color';
   import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
-  import { flapRuns, settledFlap, splitFlap, type FlapRun } from '../../motion/split-flap';
+  import { flapRuns, splitFlap } from '../../motion/split-flap';
   import { heroCover } from '../../motion/ribbon-drop';
   import { acquireProMotionBoost } from '../../motion/promotion';
   import { liquidGlass } from '../../ui/liquid-glass';
@@ -193,25 +193,13 @@
   }
 
   const frontYear = $derived(effectiveYear(front));
-  const explanationA = $derived(explainFor('a', sideA));
-  const explanationB = $derived(explainFor('b', sideB));
-  const explanation = $derived(chosenFace === 'b' ? explanationB : explanationA);
-  const explainSizers = $derived(
-    [explanationA, explanationB].filter(Boolean).map((text) => flapRuns(settledFlap(text, i18n.locale))),
+  const explanations = $derived({ a: explainFor('a', sideA), b: explainFor('b', sideB) });
+  const boards = $derived(
+    (['a', 'b'] as const).filter((face) => explanations[face]).map((face) => ({
+      face,
+      runs: flapRuns(splitFlap(explanations[other(face)], explanations[face], { locale: i18n.locale })),
+    })),
   );
-
-  let flapText = '';
-  let board = $state.raw<FlapRun[]>([]);
-
-  $effect.pre(() => {
-    const next = explanation;
-    const locale = i18n.locale;
-    const cells = !reducedMotion && flapText && flapText !== next
-      ? splitFlap(flapText, next, { locale })
-      : settledFlap(next, locale);
-    board = flapRuns(cells);
-    flapText = next;
-  });
 
   const buckets = $derived(report.releaseEra.buckets);
   const homeYear = $derived.by(() => {
@@ -597,8 +585,6 @@
   const stop = (event: Event) => event.stopPropagation();
 </script>
 
-{#snippet flapLine(runs: FlapRun[])}{#each runs as run (run.index)}{#if run.kind === 'space'}{run.char}{:else}{#if run.wrap}<wbr />{/if}<span class="run">{#each run.cells as cell (cell.index)}{#key cell.char}<span class="cell" class:is-flipping={cell.flip} style:--flap-delay={cell.flip ? `${cell.delay}ms` : null}>{cell.char}</span>{/key}{/each}</span>{/if}{/each}{/snippet}
-
 <article class="slide" data-locale={i18n.locale}>
   <header class="age-block">
     <button
@@ -631,14 +617,34 @@
         <span class="basis tabular">{i18n.t('slide05.avgYear', { year: sides.birthYear })}</span>
       {/if}
     </button>
-    {#if explainSizers.length}
+    {#if boards.length}
       <div class="explain-slot">
         <p class="explain-host">
-          <span class="sr-only">{explanation}</span>
-          {#each explainSizers as runs, index (index)}
-            <span class="explain is-sizer" aria-hidden="true">{@render flapLine(runs)}</span>
+          <span class="sr-only">{explanations[chosenFace]}</span>
+          {#each boards as board (board.face)}
+            <span
+              class="explain"
+              class:is-live={chosenFace === board.face}
+              class:is-switching={phase !== null}
+              aria-hidden="true"
+            >
+              {#each board.runs as run (run.index)}
+                {#if run.kind === 'space'}
+                  {run.char}
+                {:else}
+                  {#if run.wrap}<wbr />{/if}<span class="run">
+                    {#each run.cells as cell (cell.index)}
+                      <span
+                        class="cell"
+                        class:is-flipping={cell.flip}
+                        style:--flap-delay={cell.flip ? `${cell.delay}ms` : null}
+                      >{cell.char}</span>
+                    {/each}
+                  </span>
+                {/if}
+              {/each}
+            </span>
           {/each}
-          <span class="explain is-live" aria-hidden="true">{@render flapLine(board)}</span>
         </p>
       </div>
     {/if}
@@ -939,7 +945,7 @@
     overflow: visible;
   }
 
-  .explain.is-sizer {
+  .explain:not(.is-live) {
     visibility: hidden;
     pointer-events: none;
   }
@@ -971,7 +977,7 @@
     perspective: 420px;
   }
 
-  .cell.is-flipping {
+  .is-live.is-switching .cell.is-flipping {
     animation: char-flap 220ms cubic-bezier(0.22, 1, 0.36, 1) var(--flap-delay) backwards;
   }
 
@@ -1620,7 +1626,7 @@
       transition: none;
     }
 
-    .cell.is-flipping {
+    .is-live.is-switching .cell.is-flipping {
       animation: none;
     }
   }
