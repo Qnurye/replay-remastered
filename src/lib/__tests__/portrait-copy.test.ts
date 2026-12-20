@@ -91,7 +91,7 @@ it('keeps the three personas distinct in every shared chapter', () => {
     { label: '近期常听', value: '4 首' },
   ]);
   expect(curator.identity.subtitle).toBe('今年的新歌想在你这儿拿第一，得先赢过 2005 年的《Feather》。');
-  expect(classical.identity.subtitle).toBe('聊到巴赫，你大概会接着问「你听的是谁的版本？」');
+  expect(classical.identity.subtitle).toBe('和朋友聊到巴赫，你可能会问你听的哪个版本');
   expect(singles.identity.subtitle).toBe('朋友问你最近有什么好听的，你大概很难只发一首。');
   expect(curator.portrait.cues.identity?.proof).toBe('你最常听的 10 张专辑里，有 38 首歌进了单曲榜前 50 名。');
   expect(classical.portrait.cues.identity?.proof).toBe('你最常听的 10 张专辑里，有 49 首歌进了单曲榜前 50 名。');
@@ -170,11 +170,11 @@ it('finds different details for two listeners with the same title', () => {
   for (const song of other.songs) {
     song.composerName = song.composerName === 'Johann Sebastian Bach' ? 'Claude Debussy' : undefined;
   }
-  expect(reportFor(other).identity.subtitle).toContain('德彪西');
+  expect(reportFor(other).identity.subtitle).toBe('和朋友聊到德彪西，你可能会问你听的哪个版本');
   for (const song of other.songs) {
     if (song.artistName !== 'Glenn Gould') song.composerName = undefined;
   }
-  expect(reportFor(other).identity.subtitle).not.toContain('谁的版本');
+  expect(reportFor(other).identity.subtitle).not.toContain('哪个版本');
 });
 
 it('lets the chart leader set the bar only when a new song finishes second', () => {

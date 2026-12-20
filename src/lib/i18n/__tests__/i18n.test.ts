@@ -39,6 +39,18 @@ it('matches all translation keys, values and placeholders across every locale', 
   expect(new Set(Object.values(ARCHETYPE_TITLES_EN)).size).toBe(12);
 });
 
+it.each(LOCALE_LIST)('keeps play and most played labels independent of counts and ranks in $value', ({ value: locale }) => {
+  expect(t('slide03.runtime', undefined, locale)).not.toMatch(/[{}]/);
+  expect(t('slide05.topOne', undefined, locale)).not.toMatch(/[0-9#]/);
+  expect(t('slide05.avgYear', { year: 1992 }, locale)).toContain('1992');
+});
+
+it('spaces Latin composer names and keeps the Chinese version question unquoted', () => {
+  expect(listenerNotes.zh.versions('Bach')).toBe('和朋友聊到 Bach，你可能会问你听的哪个版本');
+  expect(listenerNotes['zh-TW'].versions('Bach')).toBe('和朋友聊到 Bach，你可能會問你聽的哪個版本');
+  expect(listenerNotes['zh-TW'].versions('巴赫')).toBe('和朋友聊到巴赫，你可能會問你聽的哪個版本');
+});
+
 it.each(LOCALE_LIST)('has distinct listening habits and working personal details in $value', ({ value: locale }) => {
   const notes = listenerNotes[locale];
   const descriptions = Object.values(notes).filter(note => typeof note === 'string');
