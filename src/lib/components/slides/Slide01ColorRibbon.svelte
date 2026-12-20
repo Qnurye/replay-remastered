@@ -69,7 +69,6 @@
   let stageWidth = $state(390);
   let stageHeight = $state(844);
   let displayPos = $state(0);
-  let interacted = $state(false);
   let reducedMotion = $state(false);
   let dragging = $state(false);
   let railActive = $state(false);
@@ -93,7 +92,7 @@
   let targetPos = 0;
   let lastTime = 0;
   let releaseBoost: (() => void) | null = null;
-  let tintedRank: number | null = null;
+  let tintedSong: RankedSong | null | undefined;
 
   const sleeve = $derived(viewportWidth >= 720
     ? Math.max(SLEEVE_MIN, Math.min(272, Math.round(stageWidth * 0.66), stageHeight - 230))
@@ -162,11 +161,10 @@
 
   $effect(() => {
     const focusStripe = railActive || dragging ? active : stripes[Math.min(last, Math.max(0, restIndex))];
-    if (!interacted && !focusStripe) return;
-    const rank = focusStripe?.song.rank ?? null;
-    if (rank === tintedRank) return;
-    tintedRank = rank;
-    onTintOverride?.(focusStripe ? buildSlidePalette(focusStripe.song.artwork) : null);
+    const song = focusStripe?.song ?? null;
+    if (song === tintedSong) return;
+    tintedSong = song;
+    onTintOverride?.(song ? buildSlidePalette(song.artwork) : null);
   });
 
   $effect(() => {
@@ -273,7 +271,6 @@
   }
 
   function glide(index: number) {
-    interacted = true;
     goal = clamp(Math.round(index));
     if (controller) controller.scrollToIndex(goal, !reducedMotion);
     else settleAt(goal);
@@ -302,7 +299,6 @@
     if (ownsLocalGesture()) return;
     const live = sample.pressed || sample.coasting;
     if (live) {
-      interacted = true;
       jump(sample.index);
     } else {
       aim(sample.index);
@@ -373,7 +369,6 @@
       }
       drag.claimed = true;
       drag.startX = event.clientX;
-      interacted = true;
       dragging = true;
       crateCtrlEl?.setPointerCapture(event.pointerId);
     }
@@ -417,7 +412,6 @@
   function railDown(event: PointerEvent) {
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
-    interacted = true;
     dragging = true;
     railActive = true;
     railPointer = event.pointerId;

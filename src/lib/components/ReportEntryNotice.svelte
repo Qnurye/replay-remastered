@@ -1,0 +1,281 @@
+<script lang="ts" module>
+  const STORAGE_KEY = 'replay-remastered:entry-notice:v1';
+
+  let dismissedThisPage = false;
+
+  export function entryNoticeDue(): boolean {
+    if (dismissedThisPage) return false;
+    try {
+      return sessionStorage.getItem(STORAGE_KEY) === null;
+    } catch {
+      return true;
+    }
+  }
+
+  function rememberDismissal() {
+    dismissedThisPage = true;
+    try {
+      sessionStorage.setItem(STORAGE_KEY, '1');
+    } catch {}
+  }
+</script>
+
+<script lang="ts">
+  import type { TransitionConfig } from 'svelte/transition';
+  import { reportEntry } from '../i18n/report-entry';
+  import { i18n } from '../i18n/store.svelte';
+  import { interactions } from '../interactions';
+  import { observeReducedMotion } from '../motion/reduced-motion';
+  import { lockScroll } from '../motion/scroll-lock';
+  import { sheetEase } from '../motion/sheet-physics';
+  import { dialogFocus } from '../motion/transition';
+  import { liquidGlass } from '../ui/liquid-glass';
+
+  interface Props {
+    open: boolean;
+    onDismiss: () => void;
+  }
+
+  type FullscreenRoot = HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+
+  let { open, onDismiss }: Props = $props();
+
+  const uid = $props.id();
+  const copy = $derived(reportEntry[i18n.locale]);
+  let reducedMotion = $state(false);
+
+  $effect(() => observeReducedMotion((value) => (reducedMotion = value)));
+
+  $effect(() => {
+    if (open) return interactions()?.overlay('entry-notice');
+  });
+
+  $effect(() => {
+    if (open) return lockScroll();
+  });
+
+  function dismiss() {
+    rememberDismissal();
+    onDismiss();
+  }
+
+  function requestFullscreen(): boolean {
+    const root = document.documentElement as FullscreenRoot;
+    try {
+      if (root.requestFullscreen) {
+        void root.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+        return true;
+      }
+      if (root.webkitRequestFullscreen) {
+        void Promise.resolve(root.webkitRequestFullscreen()).catch(() => {});
+        return true;
+      }
+    } catch {
+      return false;
+    }
+    return false;
+  }
+
+  function enterFullscreen() {
+    const entered = requestFullscreen();
+    dismiss();
+    if (!entered) requestAnimationFrame(() => window.scrollTo({ top: 1, behavior: reducedMotion ? 'auto' : 'smooth' }));
+  }
+
+  function handleKeydown(event: KeyboardEvent) {
+    if (!open || event.key !== 'Escape') return;
+    event.preventDefault();
+    dismiss();
+  }
+
+  function veil(_node: Element): TransitionConfig {
+    return { duration: reducedMotion ? 0 : 320, easing: sheetEase, css: (t) => `opacity: ${t}` };
+  }
+
+  function lift(_node: Element): TransitionConfig {
+    return {
+      duration: reducedMotion ? 0 : 460,
+      easing: sheetEase,
+      css: (t, u) => `opacity: ${t}; transform: translate3d(0, ${(u * 16).toFixed(2)}px, 0) scale(${(0.96 + t * 0.04).toFixed(4)})`,
+    };
+  }
+</script>
+
+<svelte:window onkeydown={handleKeydown} />
+
+{#if open}
+  <div class="entry" transition:veil>
+    <div class="entry-backdrop" aria-hidden="true"></div>
+    <div
+      class="entry-card"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="{uid}-title"
+      aria-describedby="{uid}-body"
+      tabindex="-1"
+      transition:lift
+      {@attach dialogFocus}
+    >
+      <div class="entry-glass" aria-hidden="true" use:liquidGlass={{ variant: 'card', radius: 28, tint: 64, blur: 16 }}></div>
+      <svg class="entry-icon" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+        <circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.7" />
+        <path
+          d="M12 2.75v2.5M12 18.75v2.5M2.75 12h2.5M18.75 12h2.5M5.46 5.46l1.77 1.77M16.77 16.77l1.77 1.77M5.46 18.54l1.77-1.77M16.77 7.23l1.77-1.77"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          stroke-linecap="round"
+        />
+      </svg>
+      <h2 class="entry-title" id="{uid}-title">{copy.title}</h2>
+      <div class="entry-body" id="{uid}-body">
+        <p class="entry-warning">{copy.warning}</p>
+        <p class="entry-hint">{copy.fullscreen}</p>
+      </div>
+      <div class="entry-actions">
+        <button data-action="entry-fullscreen" type="button" class="entry-primary" onclick={enterFullscreen}>
+          {copy.enter}
+        </button>
+        <button data-action="entry-continue" type="button" class="entry-secondary" onclick={dismiss}>
+          {copy.skip}
+        </button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .entry {
+    position: fixed;
+    inset: 0;
+    z-index: 45;
+    display: grid;
+    place-items: center;
+    padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
+    overscroll-behavior: contain;
+    touch-action: none;
+  }
+
+  .entry-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(6, 5, 5, 0.56);
+  }
+
+  :global([data-surface='light']) .entry-backdrop {
+    background: rgba(18, 16, 14, 0.32);
+  }
+
+  .entry-card {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    justify-items: center;
+    width: min(100%, 340px);
+    padding: 28px 22px 16px;
+    border-radius: 28px;
+    box-shadow: var(--lg-sheet-elevation);
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+    text-align: center;
+    outline: none;
+  }
+
+  .entry-glass {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+  }
+
+  .entry-icon {
+    margin-bottom: 14px;
+    color: var(--text-primary);
+  }
+
+  .entry-title {
+    margin: 0 0 10px;
+    font-family: var(--font-display);
+    font-style: italic;
+    font-size: 24px;
+    font-weight: 400;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+  }
+
+  .entry-body {
+    display: grid;
+    gap: 6px;
+    margin-bottom: 22px;
+  }
+
+  .entry-body p {
+    margin: 0;
+    font-size: 14.5px;
+    line-height: 1.55;
+    text-wrap: pretty;
+  }
+
+  .entry-warning {
+    color: var(--text-primary);
+  }
+
+  .entry-hint {
+    color: var(--text-secondary);
+  }
+
+  .entry-actions {
+    display: grid;
+    gap: 4px;
+    width: 100%;
+  }
+
+  .entry-primary,
+  .entry-secondary {
+    min-height: 48px;
+    padding: 0 18px;
+    border: 0;
+    border-radius: 999px;
+    font-family: var(--font-ui);
+    font-size: 15px;
+    font-weight: 500;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      opacity 180ms ease;
+  }
+
+  .entry-primary {
+    background: var(--text-primary);
+    color: var(--bg);
+  }
+
+  .entry-secondary {
+    background: transparent;
+    color: var(--text-secondary);
+  }
+
+  .entry-primary:active,
+  .entry-secondary:active {
+    transform: scale(0.97);
+    transition-duration: 90ms;
+  }
+
+  .entry-secondary:hover {
+    color: var(--text-primary);
+  }
+
+  .entry-primary:focus-visible,
+  .entry-secondary:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .entry-primary,
+    .entry-secondary {
+      transition: none;
+    }
+  }
+</style>

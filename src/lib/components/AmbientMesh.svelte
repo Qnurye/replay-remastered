@@ -50,7 +50,7 @@
     const a = mixHex(target.sourceBg || target.accent, bg, 0.44);
     const b = mixHex(target.accent, bg, 0.32);
     const c = mixHex(bg, target.isDark ? '#ffffff' : '#000000', 0.78);
-    return `background-color: ${bg}; background-image: radial-gradient(ellipse 78% 58% at 22% 16%, ${a} 0%, transparent 64%), radial-gradient(ellipse 74% 62% at 84% 46%, ${b} 0%, transparent 66%), radial-gradient(ellipse 80% 54% at 32% 88%, ${c} 0%, transparent 62%);`;
+    return `background-color: ${bg}; background-image: linear-gradient(to bottom, transparent 54%, ${bg} 82%), radial-gradient(ellipse 78% 58% at 22% 16%, ${a} 0%, transparent 64%), radial-gradient(ellipse 74% 62% at 84% 46%, ${b} 0%, transparent 66%), radial-gradient(ellipse 80% 48% at 30% 70%, ${c} 0%, transparent 62%);`;
   }
 
   const nextStyle = $derived(buildGradientStyle(palette));
@@ -88,7 +88,7 @@
 <style>
   .ambient-mesh {
     position: fixed;
-    inset: -80px;
+    inset: -120px;
     z-index: 0;
     contain: strict;
     pointer-events: none;

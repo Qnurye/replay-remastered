@@ -13,9 +13,10 @@
   import type { PreviewPlayerController } from '../audio/preview-player';
   import { i18n } from '../i18n/store.svelte';
   import { buildSlidePalette, paletteToCssVars, plainSleeve } from '../color';
-  import { reportCoverage } from '../coverage';
   import { acquireProMotionBoost } from '../motion/promotion';
-  import { loadFactsSheet, scheduleWarm } from '../preload';
+  import { loadFactsSheet, warmReportOverlays } from '../preload';
+  import { posterEdition } from '../poster/edition';
+  import { DEFAULT_THEME_COLOR, scheduleThemeColorRefresh, syncThemeColor } from '../theme-color';
   import { attachStageGestures, observeReducedMotion } from '../motion/transition';
   import {
     captureOutgoingHero,
@@ -26,6 +27,7 @@
   } from '../motion/ribbon-drop';
   import AmbientMesh from './AmbientMesh.svelte';
   import NativeSheet, { trackPress } from './NativeSheet.svelte';
+  import ReportEntryNotice, { entryNoticeDue } from './ReportEntryNotice.svelte';
   import { liquidGlass } from '../ui/liquid-glass';
   import { coverReveal, ghostReveal, revealExtent, type RevealItem } from '../ui/cover-reveal';
   import { playThreadWave, type ThreadWaveHandle, type WaveCrest } from '../motion/thread-wave';
@@ -120,9 +122,11 @@
 
   onMount(() => onReportAction('report_ready'));
 
-  onMount(() => scheduleWarm(() => {
-    void loadFactsSheet().then((module) => (FactsSheetComponent ??= module.default), () => {});
-  }));
+  onMount(() => {
+    void warmReportOverlays().then((module) => {
+      if (module) FactsSheetComponent ??= module.default;
+    });
+  });
 
   const PLAYER_SLIDES: SlideId[] = ['color-ribbon', 'top-song', 'top-songs', 'artists-albums', 'release-era'];
   const COMMIT_MS = 440;
@@ -134,7 +138,6 @@
   const WAVE_DELAY_MS = 900;
   const WAVE_PULSE_GAP_MS = 400;
   const YIELD_MARGIN_PX = 8;
-  const DEFAULT_THEME_COLOR = '#11100f';
 
   let activeIndex = $state(0);
   let lastLoadedSlide: SlideId = 'color-ribbon';
@@ -142,8 +145,9 @@
   let dragProgress = $state(0);
   let dragging = $state(false);
   let releaseOffset = 0;
-  let tintOverride = $state<{ slide: SlideId; palette: SlidePalette } | null>(null);
+  let tintOverride = $state<{ slide: SlideId; identity: string; palette: SlidePalette } | null>(null);
   let factsOpen = $state(false);
+  let entryOpen = $state(entryNoticeDue());
   let menuOpen = $state(false);
   let chaptersOpen = $state(false);
   let reducedMotion = $state(false);
@@ -192,10 +196,10 @@
     if (report.source === 'demo' && activeSlide === 'share-poster') onPrepareAppleMusic();
   });
   const notice = $derived(warning?.message ?? sparseNotice);
-  const overlayOpen = $derived(factsOpen || menuOpen || chaptersOpen);
+  const overlayOpen = $derived(factsOpen || menuOpen || chaptersOpen || entryOpen);
   const reportIdentity = $derived(`${report.source}:${report.year}:${report.summaryCounts.songs}`);
   const activeLabel = $derived(chapterLabel(activeSlide));
-  const coverage = $derived(reportCoverage(report, i18n.locale));
+  const vibe = $derived(posterEdition(report) === 'modern' ? 'bold' : 'editorial');
 
   function chapterLabel(slide: SlideId) {
     return i18n.t(`chapter.${slide}`);
@@ -203,8 +207,10 @@
 
   function paletteFor(slide: SlideId): SlidePalette {
     switch (slide) {
-      case 'color-ribbon':
-        return report.masterPalette;
+      case 'color-ribbon': {
+        const artwork = report.portrait.tracks[0]?.artwork;
+        return artwork ? buildSlidePalette(artwork) : report.masterPalette;
+      }
       case 'top-song':
         return report.topSong.palette;
       case 'top-songs':
@@ -232,7 +238,9 @@
 
   const activePalette = $derived(paletteFor(activeSlide));
   const effectivePalette = $derived(
-    tintOverride && tintOverride.slide === activeSlide ? tintOverride.palette : activePalette,
+    tintOverride && tintOverride.slide === activeSlide && tintOverride.identity === reportIdentity
+      ? tintOverride.palette
+      : activePalette,
   );
   const cssVars = $derived(paletteToCssVars(effectivePalette));
 
@@ -318,22 +326,13 @@
   $effect(() => {
     preloadSlide(slides[currentIndex]);
     preloadSlide(slides[currentIndex + 1]);
-    preloadSlide(slides[currentIndex + 2]);
     preloadSlide(slides[currentIndex - 1]);
-  });
-
-  $effect(() => {
-    const queue = slides.slice();
-    const frame = requestAnimationFrame(() => {
-      for (const slide of queue) preloadSlide(slide);
-    });
-    return () => cancelAnimationFrame(frame);
+    for (const slide of slides) preloadSlide(slide);
   });
 
   $effect(() => {
     void reportIdentity;
     activeIndex = 0;
-    tintOverride = null;
     wavePlayed = false;
     waving = false;
   });
@@ -344,20 +343,17 @@
     releaseTurnBoost();
   });
 
-  $effect(() => setThemeColor(effectivePalette.bg));
+  $effect(() => {
+    const { bg, isDark } = effectivePalette;
+    syncThemeColor(bg, isDark);
+    return scheduleThemeColorRefresh(bg, isDark);
+  });
 
-  $effect(() => () => setThemeColor(DEFAULT_THEME_COLOR));
+  $effect(() => () => syncThemeColor(DEFAULT_THEME_COLOR, true));
 
   $effect(() => {
     if (dragging) return acquireProMotionBoost();
   });
-
-  function setThemeColor(color: string) {
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color);
-    document.documentElement.style.setProperty('--bg', color);
-    document.documentElement.style.backgroundColor = color;
-    document.body.style.backgroundColor = color;
-  }
 
   function releaseTurnBoost() {
     if (!turnBoost) return;
@@ -486,7 +482,7 @@
 
   function setTintFor(slide: SlideId, palette: SlidePalette | null) {
     if (slide !== activeSlide) return;
-    tintOverride = palette ? { slide, palette } : null;
+    tintOverride = palette ? { slide, identity: reportIdentity, palette } : null;
   }
   const openFacts = () => void showFacts();
   const pad = (value: number) => String(value).padStart(2, '0');
@@ -496,7 +492,7 @@
 
 <AmbientMesh palette={effectivePalette} {reducedMotion} />
 
-<div class="stage" data-surface={effectivePalette.isDark ? 'dark' : 'light'} data-reveal-bounds style={cssVars} {@attach trackPress}>
+<div class="stage" data-surface={effectivePalette.isDark ? 'dark' : 'light'} data-vibe={vibe} data-reveal-bounds style={cssVars} {@attach trackPress}>
   <div
     class="thread"
     data-gesture="thread"
@@ -548,11 +544,7 @@
 
   <header class="chrome">
     <div class="chrome-left" class:is-yielding={chromeYield} bind:this={chromeLeft}>
-      <span class="year tabular">{report.year}</span>
-      <span class="badge">{coverage.source}</span>
-      {#if currentIndex === 0}
-        <span class="range">{coverage.range}</span>
-      {/if}
+      <span class="wordmark">{i18n.t('app.title')}</span>
     </div>
     <button
       data-action="facts-open"
@@ -563,6 +555,7 @@
       aria-label={`${i18n.t('coverage.button')} · ${activeLabel}`}
       aria-haspopup="dialog"
       data-interactive
+      use:liquidGlass={{ variant: 'pill' }}
       onclick={openFacts}
     >
       <svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true">
@@ -570,7 +563,6 @@
         <circle cx="10" cy="6.1" r="1" fill="currentColor" />
         <path d="M10 9v5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
       </svg>
-      <span>{i18n.t('coverage.button')}</span>
     </button>
   </header>
 
@@ -712,6 +704,8 @@
       {/if}
     </ul>
   </NativeSheet>
+
+  <ReportEntryNotice open={entryOpen} onDismiss={() => (entryOpen = false)} />
 </div>
 
 {#snippet chevron()}
@@ -922,27 +916,50 @@
     transition: opacity 240ms ease;
   }
 
+  .wordmark {
+    overflow: hidden;
+    padding-inline-end: 0.08em;
+    font-family: var(--font-display);
+    font-style: italic;
+    font-size: 19px;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
   .method {
+    --glass-press-scale: 1.1;
+    position: relative;
     display: inline-flex;
     justify-content: center;
     align-items: center;
-    gap: 5px;
     flex: none;
-    min-width: 44px;
-    min-height: 44px;
-    margin: 0 -6px 0 0;
-    padding: 0 6px;
+    width: 36px;
+    height: 36px;
+    padding: 0;
     border: 0;
+    border-radius: 50%;
     background: none;
-    font: 500 12px/1.2 var(--font-ui);
     color: var(--text-secondary);
     cursor: pointer;
     pointer-events: auto;
-    transition: opacity 240ms ease;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      opacity 240ms ease,
+      color 180ms ease,
+      transform var(--dur-glass-settle) var(--ease-glass-settle);
   }
 
-  .method:hover, .method:focus-visible {
+  .method:hover,
+  .method:focus-visible {
     color: var(--text-primary);
+  }
+
+  .method:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
+    outline-offset: 2px;
   }
 
   .is-yielding {
@@ -950,49 +967,11 @@
     pointer-events: none;
   }
 
-  @media (max-width: 380px) {
-    .chrome-left:has(.range) + .method span {
-      display: none;
-    }
-    .chrome-left:has(.range) + .method {
-      margin-right: -12px;
-    }
-  }
-
-  .year {
-    font-size: 14px;
-    font-weight: 500;
-    letter-spacing: 0.02em;
-    color: var(--text-secondary);
-  }
-
-  .badge {
-    display: inline-flex;
-    align-items: center;
-    height: 19px;
-    padding: 0 8px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
-    font-size: 10px;
-    font-weight: 500;
-    letter-spacing: 0.04em;
-    color: var(--text-secondary);
-    white-space: nowrap;
-  }
-
-  .range {
-    font-size: 12px;
-    line-height: 1.2;
-    font-variant-numeric: tabular-nums;
-    color: var(--text-secondary);
-    text-wrap: balance;
-  }
-
   .notice {
     margin: 0 clamp(16px, 5vw, 24px);
-    padding: 8px 0;
-    border-top: 1px solid var(--border);
-    border-bottom: 1px solid var(--border);
+    padding: 8px 12px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
     font-family: var(--font-ui);
     font-size: 12px;
     line-height: 1.5;
@@ -1141,24 +1120,6 @@
 
   .group-spaced {
     margin-top: 16px;
-  }
-
-  .group li {
-    position: relative;
-  }
-
-  .group li + li::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 16px;
-    right: 0;
-    z-index: 1;
-    height: 1px;
-    background: color-mix(in srgb, var(--text-primary) 14%, transparent);
-    transform: scaleY(0.5);
-    transform-origin: top;
-    pointer-events: none;
   }
 
   .option {

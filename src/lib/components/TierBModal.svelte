@@ -244,34 +244,22 @@
   }
 
   .steps {
+    display: grid;
+    gap: 14px;
     list-style: none;
     margin: 0;
-    padding: 0 16px;
+    padding: 16px;
     border-radius: 16px;
     background: color-mix(in srgb, var(--text-primary) 6%, transparent);
   }
 
   .steps li {
-    position: relative;
     display: flex;
     align-items: flex-start;
     gap: 12px;
-    padding: 13px 0;
     font-size: 14px;
     line-height: 1.5;
     color: var(--text-primary);
-  }
-
-  .steps li + li::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 34px;
-    right: -16px;
-    height: 1px;
-    background: color-mix(in srgb, var(--text-primary) 14%, transparent);
-    transform: scaleY(0.5);
-    transform-origin: top;
   }
 
   .step-index {

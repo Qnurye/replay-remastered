@@ -36,6 +36,11 @@ export function warmLandingOverlays(onError?: WarmErrorHandler) {
   return loadTierBModal().catch(error => { onError?.(error); });
 }
 
+export function warmReportOverlays(onError?: WarmErrorHandler) {
+  void loadNativeSheet().catch(error => onError?.(error));
+  return loadFactsSheet().catch(error => { onError?.(error); });
+}
+
 export function warmImportRuntime(onError?: WarmErrorHandler) {
   void loadTierBModal().catch(error => onError?.(error));
   void loadTierBParser().catch(error => onError?.(error));

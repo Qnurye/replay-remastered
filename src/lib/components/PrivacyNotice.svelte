@@ -132,24 +132,13 @@
   }
 
   .card .note {
-    position: relative;
-    margin-top: 11px;
-    padding-top: 11px;
+    margin-top: 12px;
+    padding: 9px 12px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--text-primary) 5%, transparent);
     font-size: 12.5px;
     line-height: 1.55;
     color: var(--text-muted);
-  }
-
-  .note::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 1px;
-    background: color-mix(in srgb, var(--text-primary) 14%, transparent);
-    transform: scaleY(0.5);
-    transform-origin: top;
   }
 
   .compact {

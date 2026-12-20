@@ -4,6 +4,7 @@
   import { privacyPolicy } from '../i18n/privacy-policy';
   import { observeReducedMotion } from '../motion/reduced-motion';
   import { loadNativeSheet, scheduleWarm } from '../preload';
+  import { scheduleThemeColorRefresh, syncThemeColor } from '../theme-color';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
   import LandingSleeve from './LandingSleeve.svelte';
   import type { BlastOrigin } from './ReportLaunchStage.svelte';
@@ -57,10 +58,8 @@
   $effect(() => observeReducedMotion((value) => (reducedMotion = value)));
 
   $effect(() => {
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', LANDING_THEME_COLOR);
-    document.documentElement.style.setProperty('--bg', LANDING_THEME_COLOR);
-    document.documentElement.style.backgroundColor = LANDING_THEME_COLOR;
-    document.body.style.backgroundColor = LANDING_THEME_COLOR;
+    syncThemeColor(LANDING_THEME_COLOR, true);
+    return scheduleThemeColorRefresh(LANDING_THEME_COLOR, true);
   });
 
   const meshPalette = $derived(stagePalette(ACCENT));

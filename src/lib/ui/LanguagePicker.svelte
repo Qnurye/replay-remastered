@@ -190,15 +190,6 @@
     overflow: hidden;
   }
 
-  .lang-clip::before {
-    content: '';
-    display: block;
-    height: 1px;
-    background: color-mix(in srgb, var(--text-primary) 12%, transparent);
-    transform: scaleY(0.5);
-    transform-origin: top;
-  }
-
   .lang-list {
     --fade-top: 0px;
     --fade-bottom: 0px;

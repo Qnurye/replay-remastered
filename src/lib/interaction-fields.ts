@@ -7,6 +7,7 @@ export const reportScreens = [
 export const baseScreens = ['landing', 'loading', 'empty', 'error', ...reportScreens] as const;
 export const overlays = [
   'menu', 'privacy', 'chapters', 'facts', 'import-guide', 'import-upload', 'poster-preview', 'reload',
+  'entry-notice',
 ] as const;
 export const listenerTypes = [
   'album-archival-loyal', 'album-archival-open', 'album-balanced-loyal', 'album-balanced-open',
@@ -31,7 +32,7 @@ export const actions = [
   'credit-tracks', 'credit-performers', 'credit-select', 'genre-select', 'genre-key', 'month-select',
   'pulse-library', 'pulse-previous', 'pulse-recent', 'pulse-labels', 'pulse-origins', 'pulse-audio',
   'pulse-history', 'identity-flip', 'poster-enlarge', 'poster-close', 'poster-connect', 'poster-save',
-  'poster-share',
+  'poster-share', 'entry-fullscreen', 'entry-continue',
 ] as const;
 export const surfaces = [
   'background', 'tab-bar', 'thread', 'player-seek', 'ribbon-dial', 'ribbon-cover', 'ribbon-rail',
