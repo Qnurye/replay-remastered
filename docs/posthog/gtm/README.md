@@ -13,7 +13,7 @@
 | [听歌画像与页面版本的停留和互动](https://us.posthog.com/project/831593/insights/lXTzeiJH) | 按来源、画像和实际页面版本比较。互动指本章内容操作或成功切换 Tab，排除通用导航。停留时间只计算有计时片段的访次。示例画像来自示例数据。人均累计按有计时的持久匿名编号去重。 | [SQL](preference.sql) |
 | [不同听众能看到哪些章节，又会回看哪些](https://us.posthog.com/project/831593/insights/wYNaz6xg) | 按听歌画像比较。每个报告版本只给实际包含的章节贡献一次分母。到达率按可见报告计算，回看率按已到达报告计算。回到被弹层遮挡的页面不算回看。 | [SQL](reach.sql) |
 | [iOS Safari 和其他平台的 Tab 操作结果](https://us.posthog.com/project/831593/insights/qXLg1Hta) | 按系统、浏览器和输入方式拆分。重选、动画阻挡和取消各自计数。间隔中位数只用同一前台片段内的连续尝试。这张表不能测量屏幕刷新率。 | [SQL](tab-input.sql) |
-| [反复探索、操作受阻和后续进展](https://us.posthog.com/project/831593/insights/TAtSBR48) | 同页至少两次快速切回记作探索。非 Tab 控件一秒内邻近三连点，或 Tab 至少两次受阻，记作受阻线索。两者可同时出现。后续进展为最后一次信号后同页又成功切换、翻章或触发连接、保存、分享。这些行为不能确定情绪。 | [SQL](signals.sql) |
+| [反复探索、操作受阻和后续进展](https://us.posthog.com/project/831593/insights/TAtSBR48) | 同页两次快速切回视为反复探索。非 Tab 控件一秒内邻近三连点，或 Tab 两次受阻，是受阻线索。另列重选至少三次且从未切换的访次。进展指最后一次信号后本次页面加载内切换成功、翻章或触发连接、保存、分享。行为不能确定情绪。 | [SQL](signals.sql) |
 | [不同渠道的阅读深度和海报意图](https://us.posthog.com/project/831593/insights/4bdvSxbY) | 每份报告单独计算实际到达的不同章节占本报告可用章节的比例。只比较有章节清单的报告。海报意图包含点击保存、分享或从示例连接 Apple Music。 | [SQL](channels.sql) |
 | [各页面的按钮、外链和展开项](https://us.posthog.com/project/831593/insights/eJ2K5Xzv) | 按页面和动作统计触发次数。重复使用指同一次页面访问中触发相同动作至少两次。Tab 操作单独统计。下载和分享按钮只代表意图，成功与否另看结果事件。 | [SQL](controls.sql) |
 | [从哪些章节往返，怎么翻页](https://us.posthog.com/project/831593/insights/yl3iUpGE) | 按实际章节名统计用户发起的跳转，目录操作归回打开目录前的章节。按键、边缘轻点、滑动、选章和重看分开。重复跳转按同一报告内相同方向和方式计算。 | [SQL](journey.sql) |

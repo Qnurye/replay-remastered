@@ -11,6 +11,21 @@ export type LensSettings =
 export type LensLayout = LensSettings & { width: number; height: number; dpr: number; reducedChroma: boolean };
 export type LensMessage = LensInput | { type: 'layout'; layout: LensLayout; canvas?: OffscreenCanvas; labelBitmap?: ImageBitmap };
 
+export function segmentPress(
+  options: readonly { value: string }[],
+  button: Pick<HTMLButtonElement, 'value' | 'offsetWidth'> | null,
+  width: number,
+  x: number,
+) {
+  const count = Math.max(1, options.length);
+  const slot = Math.max(1, (width - 6) / count);
+  if (button) {
+    const hit = options.findIndex(option => option.value === button.value);
+    if (hit >= 0) return { index: hit, extent: button.offsetWidth || slot };
+  }
+  return { index: Math.max(0, Math.min(count - 1, Math.floor((x - 3) / slot))), extent: slot };
+}
+
 export function connectLens(
   canvas: HTMLCanvasElement,
   makeWorker: () => Worker,

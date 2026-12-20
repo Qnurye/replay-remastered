@@ -5,7 +5,7 @@
   import type { TabBar, TabValue } from '../interaction-fields';
   import type { ScrollControllerHandle } from '../motion/promotion';
   import { prefersReducedMotion } from '../motion/reduced-motion';
-  import { connectLens } from './liquid-lens-client';
+  import { connectLens, segmentPress } from './liquid-lens-client';
   import {
     createDockSimulation,
     pressDock,
@@ -28,9 +28,10 @@
     ariaLabel: string;
     onChange: (value: string) => Exclude<TabOutcome, 'cancelled'>;
     compact?: boolean;
+    revealed?: boolean;
   }
 
-  let { bar, options, value, ariaLabel, onChange, compact = false }: Props = $props();
+  let { bar, options, value, ariaLabel, onChange, compact = false, revealed = true }: Props = $props();
 
   const activeIndex = $derived(Math.max(0, options.findIndex((item) => item.value === value)));
   const count = $derived(Math.max(1, options.length));
@@ -51,6 +52,11 @@
   let preview = $state<number>();
   let suppressClick = false;
   let isPressed = $state(false);
+  let inViewport = $state(false);
+
+  $effect(() => {
+    if (revealed && inViewport) interactions()?.tabVisible(bar);
+  });
 
   let domDock: ReturnType<typeof createDockSimulation> | null = null;
   let domRaf = 0;
@@ -195,8 +201,10 @@
     const position = point(event);
     touchX = origin = position.x;
     touchY = position.y;
-    extent = Math.max(1, (track.clientWidth - 6) / count);
-    pressedIndex = Math.max(0, Math.min(count - 1, Math.floor((origin - 3) / extent)));
+    const button = event.target instanceof Element ? event.target.closest('button') : null;
+    const press = segmentPress(options, button, track.clientWidth, origin);
+    extent = press.extent;
+    pressedIndex = press.index;
     dragged = suppressClick = false;
     lens?.input({ type: 'down', ...position, index: pressedIndex });
     const dock = ensureDomDock();
@@ -289,7 +297,7 @@
   onMount(() => {
     let destroyed = false;
     const exposure = interactions() && new IntersectionObserver(([entry]) => {
-      if (!destroyed && entry.isIntersecting) interactions()?.tabVisible(bar);
+      if (!destroyed) inViewport = entry.isIntersecting;
     });
     exposure?.observe(track);
     lens = connectLens(
@@ -417,6 +425,7 @@
     <button
       data-gesture="tab-bar"
       type="button"
+      value={option.value}
       class="lens-opt"
       aria-pressed={option.value === value}
       class:highlight={(preview ?? activeIndex) === index}
@@ -433,167 +442,3 @@
     </button>
   {/each}
 </div>
-
-<style>
-  .lens-seg {
-    position: relative;
-    touch-action: none;
-    user-select: none;
-    display: inline-grid;
-    grid-auto-flow: column;
-    grid-auto-columns: 1fr;
-    padding: 3px;
-    border-radius: 999px;
-    transform-origin: center;
-    --glass-fill: rgba(255, 255, 255, 0.12);
-    --glass-filter: blur(32px) saturate(195%) brightness(1.12);
-    --glass-rim: linear-gradient(
-      145deg,
-      rgba(255, 255, 255, 0.56) 0%,
-      rgba(255, 255, 255, 0.1) 28%,
-      rgba(255, 255, 255, 0.08) 72%,
-      rgba(255, 255, 255, 0.36) 100%
-    );
-    --glass-shadow:
-      inset 0 0.5px 0 rgba(255, 255, 255, 0.32),
-      0 2px 8px rgba(0, 0, 0, 0.16),
-      0 10px 24px -8px rgba(0, 0, 0, 0.32);
-  }
-
-  :global([data-surface='light']) .lens-seg {
-    --glass-fill: rgba(255, 255, 255, 0.62);
-    --glass-filter: blur(30px) saturate(190%) brightness(1.04);
-    --glass-rim: linear-gradient(
-      145deg,
-      rgba(255, 255, 255, 0.96) 0%,
-      rgba(255, 255, 255, 0.28) 32%,
-      rgba(255, 255, 255, 0.24) 70%,
-      rgba(255, 255, 255, 0.78) 100%
-    );
-    --glass-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.9),
-      0 2px 8px rgba(0, 0, 0, 0.06),
-      0 10px 24px -10px rgba(0, 0, 0, 0.12);
-  }
-
-  .lens-seg .lens-canvas {
-    position: absolute;
-    inset: -24px;
-    width: calc(100% + 48px);
-    height: calc(100% + 48px);
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  .active .lens-canvas {
-    opacity: 1;
-  }
-
-  .active .lens-opt,
-  .active .seg-thumb,
-  .active .seg-glow {
-    opacity: 0;
-  }
-
-  .seg-glow {
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
-    background: radial-gradient(
-      110px circle at var(--glow-x, 50%) 50%,
-      color-mix(in srgb, var(--accent, #fff) 22%, rgba(255, 255, 255, 0.22)),
-      transparent 72%
-    );
-    opacity: var(--glow-alpha, 0);
-  }
-
-  .seg-thumb {
-    position: absolute;
-    inset: 3px auto 3px 3px;
-    width: calc((100% - 6px) / var(--seg-count, 2));
-    border-radius: 999px;
-    background: linear-gradient(165deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.14));
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.62),
-      inset 0 0 0 0.5px rgba(255, 255, 255, 0.28),
-      0 4px 12px -2px rgba(0, 0, 0, 0.26);
-    pointer-events: none;
-    will-change: transform;
-  }
-
-  .seg-thumb.is-lifted {
-    background: linear-gradient(165deg, rgba(255, 255, 255, 0.44), rgba(255, 255, 255, 0.12));
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.85),
-      inset 0 -0.5px 0 rgba(255, 255, 255, 0.3),
-      inset 0 0 0 1px rgba(255, 255, 255, 0.36),
-      0 8px 20px -4px rgba(0, 0, 0, 0.34);
-  }
-
-  :global([data-surface='light']) .seg-thumb {
-    background: linear-gradient(165deg, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.78));
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 1),
-      0 2px 6px rgba(0, 0, 0, 0.08),
-      0 6px 16px -4px rgba(0, 0, 0, 0.1);
-  }
-
-  :global([data-surface='light']) .seg-thumb.is-lifted {
-    background: linear-gradient(165deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.65));
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 1),
-      inset 0 0 0 1px rgba(255, 255, 255, 0.8),
-      0 8px 20px -4px rgba(0, 0, 0, 0.14);
-  }
-
-  .lens-opt {
-    position: relative;
-    z-index: 2;
-    transition: color 140ms ease;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: 36px;
-    padding: 0 14px;
-    border: 0;
-    background: transparent;
-    color: var(--text-secondary);
-    font: inherit;
-    font-size: 13px;
-    font-weight: 500;
-    cursor: pointer;
-    white-space: nowrap;
-  }
-
-  .lens-opt.highlight {
-    color: var(--text-primary);
-    font-weight: 600;
-  }
-
-  .active:has(.lens-opt:focus-visible) {
-    outline: 2px solid var(--accent);
-    outline-offset: 3px;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .seg-thumb,
-    .lens-opt {
-      transition: none;
-    }
-  }
-
-  .is-compact .lens-opt {
-    min-height: 32px;
-    padding: 0 11px;
-    font-size: 12px;
-  }
-
-  .lens-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    flex-shrink: 0;
-  }
-</style>

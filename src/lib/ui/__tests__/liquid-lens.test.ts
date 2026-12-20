@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createLensMachine, stepLensMachine } from '../liquid-lens.worker';
+import { segmentPress } from '../liquid-lens-client';
 
 import {
   createDockSimulation, createFlex, createLift, createSpring, pressDock, pullDock,
@@ -11,6 +12,20 @@ const tick = { type: 'tick', seconds: 1 / 120 } as const;
 const press = () => stepLensMachine(createLensMachine(4, 1), { type: 'down', x: 1.2, time: 0 });
 
 describe('liquid lens', () => {
+  it('uses the pressed button and its actual width when both options are in the first half of the track', () => {
+    const options = [{ value: 'a' }, { value: 'b' }];
+    const press = segmentPress(options, { value: 'b', offsetWidth: 92 }, 351, 130);
+    expect(press).toEqual({ index: 1, extent: 92 });
+    expect(segmentPress(options, { value: 'a', offsetWidth: 82 }, 351, 45)).toEqual({ index: 0, extent: 82 });
+  });
+
+  it('clamps presses on track padding and uses the equal-width slots without a button', () => {
+    const options = [{ value: 'a' }, { value: 'b' }];
+    expect(segmentPress(options, null, 206, -10)).toEqual({ index: 0, extent: 100 });
+    expect(segmentPress(options, null, 206, 220)).toEqual({ index: 1, extent: 100 });
+    expect(segmentPress(options, null, 206, 140)).toEqual({ index: 1, extent: 100 });
+  });
+
   it('lifts on press without moving from the selected segment', () => {
     const start = press();
     const next = stepLensMachine(start, tick);
