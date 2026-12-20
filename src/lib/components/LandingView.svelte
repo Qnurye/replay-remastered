@@ -6,6 +6,7 @@
   import { loadNativeSheet, scheduleWarm } from '../preload';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
   import LandingSleeve from './LandingSleeve.svelte';
+  import type { BlastOrigin } from './ReportLaunchStage.svelte';
   import { trackPress } from '../ui/track-press';
   import { liquidGlass } from '../ui/liquid-glass';
   import LanguagePicker from '../ui/LanguagePicker.svelte';
@@ -13,7 +14,7 @@
 
   interface Props {
     isLoading: boolean;
-    onConnectAppleMusic: () => void;
+    onConnectAppleMusic: (origin?: BlastOrigin) => void;
     onOpenTierB: () => void;
     onLoadError: (error: unknown) => void;
     onWarmReport?: () => void;
@@ -78,6 +79,16 @@
     menuOpen = false;
     onDisconnectAppleMusic?.();
   }
+
+  function handleConnect(event: MouseEvent) {
+    const rect = (event.currentTarget as HTMLButtonElement).getBoundingClientRect();
+    onConnectAppleMusic({
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2,
+      width: rect.width,
+      height: rect.height,
+    });
+  }
 </script>
 
 <AmbientMesh palette={meshPalette} {reducedMotion} />
@@ -119,7 +130,7 @@
         aria-label={isLoading ? i18n.t(appleConnected ? 'landing.loading' : 'landing.connecting') : primaryLabel}
         onpointerenter={() => onWarmReport?.()}
         onfocus={() => onWarmReport?.()}
-        onclick={onConnectAppleMusic}
+        onclick={handleConnect}
       >
         {#if isLoading}
           <span class="spinner" aria-hidden="true"></span>
@@ -459,6 +470,17 @@
     justify-content: center;
     background: var(--text-primary);
     color: #11100f;
+    box-shadow: 0 0 0 0 rgb(241 235 226 / 0%), 0 10px 26px -14px rgb(217 160 102 / 0%);
+    transition:
+      opacity 180ms ease,
+      transform 280ms cubic-bezier(0.32, 0.72, 0, 1),
+      box-shadow 260ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  @media (hover: hover) {
+    .primary:hover:not(:disabled) {
+      box-shadow: 0 0 0 1px rgb(241 235 226 / 26%), 0 14px 32px -12px rgb(217 160 102 / 34%);
+    }
   }
 
   .spinner {
@@ -483,7 +505,8 @@
   }
 
   .primary:active:not(:disabled) {
-    transform: scale(0.97);
+    transform: scale(0.955);
+    box-shadow: 0 0 0 6px rgb(241 235 226 / 20%), 0 0 28px rgb(217 160 102 / 42%);
     transition-duration: 90ms;
   }
 

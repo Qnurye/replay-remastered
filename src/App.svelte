@@ -9,6 +9,7 @@
   import type { MessageKey } from './lib/i18n';
   import { i18n } from './lib/i18n/store.svelte';
   import LandingView from './lib/components/LandingView.svelte';
+  import ReportLaunchStage, { type BlastOrigin } from './lib/components/ReportLaunchStage.svelte';
   import { linkedSample, REPORT_YEAR, sampleVariants, type DemoVariant, type SampleId } from './lib/season';
   import { count, countPage, startVisit } from './lib/count';
   import { interactions, startInteractions } from './lib/interactions';
@@ -60,8 +61,12 @@
   let forcedErrorState = $state<Extract<ReportState, { kind: 'error' }> | null>(null);
   let tierB = $state<TierBEnrichment | null>(null);
   let isLoading = $state(false);
+  let launchActive = $state(false);
+  let launchOrigin = $state<BlastOrigin | null>(null);
+  let launchMode = $state<'reveal' | 'abort'>('reveal');
   let appleConnected = $state(hasStoredAppleSession());
   let currentSample = $state<DemoVariant>();
+  const launchLabel = $derived(i18n.t(appleConnected ? 'landing.loading' : 'landing.connecting'));
 
   let tierBOpen = $state(false);
   let isParsingTierB = $state(false);
@@ -260,10 +265,13 @@
     }
   }
 
-  async function connectAppleMusic() {
+  async function connectAppleMusic(origin?: BlastOrigin) {
     if (isLoading) return;
     const connection = beginConnection(count, activeDataset?.source === 'demo' ? currentSample : undefined);
     const { finish } = connection;
+    launchOrigin = origin ?? null;
+    launchMode = 'reveal';
+    launchActive = true;
     isLoading = true;
     clearSampleLink();
     closeTierBModal();
@@ -275,6 +283,7 @@
     forcedErrorState = null;
     try {
       if (!availability.configured) {
+        launchMode = 'abort';
         if (!(await ensureEdgeStateView())) return finish('load-error');
         forcedErrorState = errorState('no-developer-token');
         view = 'report';
@@ -284,7 +293,11 @@
         loadLiveDataset(connection),
         ensureReportDeps().then(() => true).catch(error => showLoadError(error, 'report')),
       ]);
-      if (!dataset || !loaded || (!dataset.songs.length && !(await ensureEdgeStateView()))) return finish('load-error');
+      if (!dataset || !loaded || (!dataset.songs.length && !(await ensureEdgeStateView()))) {
+        launchMode = 'abort';
+        return finish('load-error');
+      }
+      if (!dataset.songs.length) launchMode = 'abort';
       await connection.measure('render_ms', () => {
         activeDataset = dataset;
         view = 'report';
@@ -292,6 +305,7 @@
       });
       finish(reportResult(dataset));
     } catch (error) {
+      launchMode = 'abort';
       const modules = await Promise.all([loadMusicKit(), import('./lib/api/apple-music')]).catch(showLoadError);
       if (!modules) return finish('load-error');
       const [mk, api] = modules;
@@ -311,6 +325,7 @@
       finish(error instanceof mk.PopupBlockedError ? 'popup-blocked' : code);
     } finally {
       isLoading = false;
+      launchActive = false;
     }
   }
 
@@ -402,7 +417,7 @@
 {#if view === 'landing' || !reportState}
   <LandingView
     {isLoading}
-    onConnectAppleMusic={() => void connectAppleMusic()}
+    onConnectAppleMusic={(origin) => void connectAppleMusic(origin)}
     onOpenTierB={() => void openTierBModal()}
     onWarmReport={warmReport}
     onLoadError={error => showLoadError(error, 'landing')}
@@ -449,6 +464,8 @@
     onClearTierB={handleClearTierB}
   />
 {/if}
+
+<ReportLaunchStage active={launchActive} origin={launchOrigin} label={launchLabel} mode={launchMode} />
 
 <dialog class="reload" bind:this={reloadNotice} aria-labelledby="reload-message" onclose={() => stopReload?.()}>
   <p id="reload-message">{i18n.t(activeDataset ? 'common.reportLoadFailed' : 'common.loadFailed')}</p>
