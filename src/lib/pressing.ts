@@ -1,3 +1,5 @@
+import { APP_TITLE } from './season';
+
 export interface Sleeve {
   year: number;
   rank: number;
@@ -31,7 +33,7 @@ export function printSleeve(ctx: CanvasRenderingContext2D, sleeve: Sleeve, x: nu
   ctx.textBaseline = 'middle';
   ctx.font = `500 31px ${mono}`;
   ctx.textAlign = 'left';
-  ctx.fillText('REPLAY, REWRITTEN', 43, 57);
+  ctx.fillText(APP_TITLE.toUpperCase(), 43, 57);
   ctx.textAlign = 'right';
   ctx.fillText(String(year), 957, 57);
   ctx.fillRect(43, 92, 914, 2.5);

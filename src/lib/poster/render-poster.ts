@@ -6,7 +6,7 @@ import { printSleeve, rankLabel, type Sleeve } from '../pressing';
 import { featuredArtwork, sameCover, shelfAlbums, thumbnail } from './albums';
 import { createImageLoader, type PosterImages } from './images';
 import { posterEdition, posterPalette, type PosterEdition } from './edition';
-import { POSTER_ADDRESS } from '../season';
+import { APP_TITLE, POSTER_ADDRESS } from '../season';
 import type { PosterVariant, RankedSong, ReplayReport, SlidePalette } from '../types';
 
 export const POSTER_WIDTH = 1080;
@@ -187,8 +187,8 @@ export function computePosterLayout(
     text(title, left, 1056, width, 111, body, textPrimary, 'left', 1, '900', 42);
   } else {
     text(String(report.year), left, 72, 126, 46, mono, textPrimary, 'left', 1, '500');
-    if (imprint) text(imprint, left + 144, 73, width - 444, 25, body, textSecondary, 'left', 2, '500', 20);
-    text('Replay, Rewritten', right - 280, 72, 280, 46, signature, textPrimary, 'right', 1, 'italic', 26);
+    if (imprint) text(imprint, left + 144, 73, width - 504, 25, body, textSecondary, 'left', 2, '500', 20);
+    text(APP_TITLE, right - 340, 72, 340, 46, signature, textPrimary, 'right', 1, 'italic', 24);
     text(title, left, programme ? 1030 : 157, width, programme ? 94 : 101, display, textPrimary, programme ? 'center' : 'left', 1, '', 46);
   }
 
@@ -265,8 +265,8 @@ export function computePosterLayout(
     text(span, x, statsTop + 50, right - x, demo ? 36 : 41, body, textPrimary, 'left', 1, modern ? '900' : '500', 25);
   }
 
-  if (modern) text('Replay, Rewritten', right - 292, 1792, 292, 44, signature, textPrimary, 'right', 1, 'italic', 28);
-  text(POSTER_ADDRESS, left, 1792, modern ? width - 316 : width, modern ? 37 : 44, mono, textPrimary, programme ? 'center' : 'left', 1, '500', 29);
+  if (modern) text(APP_TITLE, right - 340, 1792, 340, 44, signature, textPrimary, 'right', 1, 'italic', 24);
+  text(POSTER_ADDRESS, left, 1792, modern ? width - 364 : width, modern ? 37 : 44, mono, textPrimary, programme ? 'center' : 'left', 1, '500', 26);
   return { edition, width: POSTER_WIDTH, height: POSTER_HEIGHT, palette, blocks };
 }
 

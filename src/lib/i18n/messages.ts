@@ -1,3 +1,5 @@
+import { APP_TITLE } from '../season';
+
 export type Locale = 'zh' | 'zh-TW' | 'en' | 'ja' | 'ko' | 'fr' | 'es';
 
 export interface LocaleMeta {
@@ -20,7 +22,7 @@ export const LOCALE_LIST: readonly LocaleMeta[] = [
 
 export const MESSAGES = {
   zh: {
-    'app.title': 'Replay, Rewritten',
+    'app.title': APP_TITLE,
     'common.demo': '示例',
     'common.menu': '菜单',
     'common.close': '关闭',
@@ -291,7 +293,7 @@ export const MESSAGES = {
     'poster.alsoPlayed': '也在循环',
   },
   'zh-TW': {
-    'app.title': 'Replay, Rewritten',
+    'app.title': APP_TITLE,
     'common.demo': '範例',
     'common.menu': '選單',
     'common.close': '關閉',
@@ -562,7 +564,7 @@ export const MESSAGES = {
     'poster.alsoPlayed': '也在循環',
   },
   en: {
-    'app.title': 'Replay, Rewritten',
+    'app.title': APP_TITLE,
     'common.demo': 'Demo',
     'common.menu': 'Menu',
     'common.close': 'Close',
@@ -833,7 +835,7 @@ export const MESSAGES = {
     'poster.alsoPlayed': 'Also on repeat',
   },
   ja: {
-    'app.title': 'Replay, Rewritten',
+    'app.title': APP_TITLE,
     'common.demo': 'デモ',
     'common.menu': 'メニュー',
     'common.close': '閉じる',
@@ -1104,7 +1106,7 @@ export const MESSAGES = {
     'poster.alsoPlayed': '今年よく聴いたもう一曲',
   },
   ko: {
-    'app.title': 'Replay, Rewritten',
+    'app.title': APP_TITLE,
     'common.demo': '데모',
     'common.menu': '메뉴',
     'common.close': '닫기',
@@ -1375,7 +1377,7 @@ export const MESSAGES = {
     'poster.alsoPlayed': '올해 자주 들은 또 한 곡',
   },
   fr: {
-    'app.title': 'Replay, Rewritten',
+    'app.title': APP_TITLE,
     'common.demo': 'Démo',
     'common.menu': 'Menu',
     'common.close': 'Fermer',
@@ -1646,7 +1648,7 @@ export const MESSAGES = {
     'poster.alsoPlayed': 'Aussi en boucle',
   },
   es: {
-    'app.title': 'Replay, Rewritten',
+    'app.title': APP_TITLE,
     'common.demo': 'Demo',
     'common.menu': 'Menú',
     'common.close': 'Cerrar',

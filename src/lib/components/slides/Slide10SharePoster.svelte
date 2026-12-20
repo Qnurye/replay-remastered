@@ -20,6 +20,7 @@
   import { liquidGlass } from '../../ui/liquid-glass';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
   import { i18n } from '../../i18n/store.svelte';
+  import { REPORT_YEAR } from '../../season';
 
   interface Props {
     report: ReplayReport;
@@ -151,7 +152,10 @@
   async function exportPoster(action: 'download' | 'share') {
     if (!readyPrint || exporting) return;
     const print = readyPrint;
-    const fileName = `replay-rewritten-${report.year}-rank-${String(frontSong.rank).padStart(2, '0')}.png`;
+    const fileName = `replay-remastered-${report.year}-rank-${String(frontSong.rank).padStart(2, '0')}.png`;
+    const shareTitle = report.year === REPORT_YEAR
+      ? i18n.t('app.title')
+      : `${i18n.t('app.title')} · ${report.year}`;
     exporting = true;
     status = 'idle';
     const slow = setTimeout(() => (status = 'busy'), REVEAL_DELAY);
@@ -160,7 +164,7 @@
       clearTimeout(slow);
       status = 'idle';
       const result = action === 'share'
-        ? await sharePosterBlob(blob, fileName, `${i18n.t('app.title')} ${report.year}`)
+        ? await sharePosterBlob(blob, fileName, shareTitle)
         : downloadPosterBlob(blob, fileName);
       if (result.method === 'web-share') onReportAction('poster_share');
       if (result.method === 'download') onReportAction('poster_save');

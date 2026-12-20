@@ -1,6 +1,7 @@
 import { count } from '../count';
 import { diagnostics } from '../diagnostics';
 import type { AuthMethod } from '../metrics';
+import { APP_TITLE } from '../season';
 
 export interface MusicKitSession {
   musicUserToken: string;
@@ -160,7 +161,7 @@ export async function prepareMusicKit(
   const promise = Promise.all([fetchDeveloperToken(tokenEndpoint), loadMusicKit()]).then(async ([developer, kit]) => {
     const configured = await kit.configure({
       developerToken: developer.developerToken,
-      app: { name: 'Replay, Rewritten', build: '1' },
+      app: { name: APP_TITLE, build: '1' },
     });
     const instance = configured ?? kit.getInstance?.();
     if (!instance) {
