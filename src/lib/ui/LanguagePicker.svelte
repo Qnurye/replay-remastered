@@ -12,6 +12,7 @@
 
 <div class="lang-picker">
   <button
+    data-action="language-open"
     type="button"
     class="lang-trigger"
     aria-expanded={open}
@@ -30,6 +31,7 @@
         {@const selected = i18n.locale === item.value}
         <li>
           <button
+            data-action="language-select"
             type="button"
             role="radio"
             class="lang-item"

@@ -636,6 +636,7 @@
           if (event.pointerType === 'mouse' && !crateMode && spines.length > 1) fanHover = true;
         }}
         onpointerleave={() => (fanHover = false)}
+        data-gesture="crate"
         onpointerdown={stageDown}
         onpointermove={stageMove}
         onpointerup={stageUp}
@@ -711,6 +712,7 @@
 
         {#if spines.length > 1 && stackOverlayOpacity > 0.01}
           <button
+            data-action="crate-open"
             type="button"
             class="count-chip tabular"
             style={`transform: translate3d(${(stackRightEdge - 14).toFixed(2)}px, 0, 0) scale(${(0.84 + stackOverlayOpacity * 0.16).toFixed(3)}); opacity: ${stackOverlayOpacity.toFixed(3)}; pointer-events: ${crateMode ? 'none' : 'auto'}`}
@@ -786,7 +788,7 @@
   <div class="leaders">
     {#if artists.length}
       <div class="leader">
-        <button type="button" class="leader-row" aria-expanded={expanded === 'artists'} onclick={() => toggle('artists')}>
+        <button data-action="artists-toggle" type="button" class="leader-row" aria-expanded={expanded === 'artists'} onclick={() => toggle('artists')}>
           <span class="leader-body">
             <span class="leader-label">{i18n.t('slide04.topArtist')}</span>
             <span class="leader-name-slot" {@attach autoHeight()}>
@@ -804,13 +806,13 @@
             {#each artists.slice(0, 5) as artist (artist.id)}
               {@const isSelected = isArtistFocus && selectedArtist?.id === artist.id}
               <li class:is-selected={isSelected}>
-                <button type="button" class="item-btn" aria-current={isSelected ? 'true' : undefined} onclick={() => selectArtist(artist)}>
+                <button data-action="artist-select" type="button" class="item-btn" aria-current={isSelected ? 'true' : undefined} onclick={() => selectArtist(artist)}>
                   <span class="rank tabular">{pad(artist.rank)}</span>
                   <span class="item-text">
                     <span class="item-name">{artist.name}</span>
                   </span>
                 </button>
-                <a class="external" href={artist.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`${artist.name}, ${appleMusic}`}>
+                <a data-action="artist-link" class="external" href={artist.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`${artist.name}, ${appleMusic}`}>
                   {@render arrow()}
                 </a>
               </li>
@@ -821,7 +823,7 @@
     {/if}
     {#if albums.length}
       <div class="leader">
-        <button type="button" class="leader-row" aria-expanded={expanded === 'albums'} onclick={() => toggle('albums')}>
+        <button data-action="albums-toggle" type="button" class="leader-row" aria-expanded={expanded === 'albums'} onclick={() => toggle('albums')}>
           <span class="leader-body">
             <span class="leader-label">{i18n.t('slide04.topAlbum')}</span>
             <span class="leader-name-slot" {@attach autoHeight()}>
@@ -839,14 +841,14 @@
             {#each albums.slice(0, 5) as album (album.id)}
               {@const isSelected = !isArtistFocus && selectedAlbum?.id === album.id}
               <li class:is-selected={isSelected}>
-                <button type="button" class="item-btn" aria-current={isSelected ? 'true' : undefined} onclick={() => selectAlbum(album)}>
+                <button data-action="album-select" type="button" class="item-btn" aria-current={isSelected ? 'true' : undefined} onclick={() => selectAlbum(album)}>
                   <span class="rank tabular">{pad(album.rank)}</span>
                   <span class="item-text">
                     <span class="item-name">{album.name}</span>
                     <span class="item-meta">{album.artistName}</span>
                   </span>
                 </button>
-                <a class="external" href={album.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`${album.name}, ${appleMusic}`}>
+                <a data-action="album-link" class="external" href={album.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`${album.name}, ${appleMusic}`}>
                   {@render arrow()}
                 </a>
               </li>

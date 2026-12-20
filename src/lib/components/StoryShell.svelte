@@ -5,6 +5,10 @@
   import type { TransitionConfig } from 'svelte/transition';
   import type { ReplayReport, SlideId, SlidePalette } from '../types';
   import type { ReportAction } from '../metrics';
+  import type { DemoVariant } from '../season';
+  import type { Navigation } from '../engagement';
+  import { interactions } from '../interactions';
+  import { reportTracker } from '../report-engagement';
   import type { PreviewPlayerController } from '../audio/preview-player';
   import { i18n } from '../i18n/store.svelte';
   import { historyHint } from '../history-summary';
@@ -29,6 +33,7 @@
 
   interface Props {
     report: ReplayReport;
+    demoVariant?: DemoVariant;
     warning?: { kind: 'outdated-year'; reportedYear: number; expectedYear: number; message: string };
     sparseNotice?: string;
     player: PreviewPlayerController;
@@ -98,6 +103,7 @@
 
   let {
     report,
+    demoVariant,
     warning,
     sparseNotice,
     player,
@@ -167,8 +173,15 @@
   const lastIndex = $derived(slides.length - 1);
   const currentIndex = $derived(Math.min(activeIndex, lastIndex));
   const activeSlide = $derived(slides[currentIndex]);
+  const measureReport = reportTracker();
   $effect(() => {
-    if (slideComponents[activeSlide]) onReportAction({ event: 'chapter_view', chapter: currentIndex + 1 });
+    const timeline = interactions();
+    if (!slideComponents[activeSlide]) {
+      timeline?.screen({ screen: 'loading' });
+      return;
+    }
+    if (timeline) measureReport(timeline, report, currentIndex, demoVariant);
+    onReportAction({ event: 'chapter_view', chapter: currentIndex + 1 });
   });
   $effect(() => {
     if (report.source === 'demo' && activeSlide === 'share-poster') onPrepareAppleMusic();
@@ -353,9 +366,10 @@
     turnBoost = { release: acquireProMotionBoost(), timer: setTimeout(releaseTurnBoost, COMMIT_MS + BOOST_TAIL_MS) };
   }
 
-  function goTo(index: number) {
+  function goTo(index: number, method?: Navigation) {
     const target = Math.max(0, Math.min(lastIndex, index));
     if (target === currentIndex) return;
+    if (method) interactions()?.navigate(slides[target], method);
     if (slideComponents[activeSlide]) lastLoadedSlide = activeSlide;
     if (PLAYER_SLIDES.includes(activeSlide)) player.stop();
     boostTurn();
@@ -378,7 +392,7 @@
     }
   }
 
-  const step = (delta: -1 | 1) => goTo(currentIndex + delta);
+  const step = (delta: -1 | 1, method: Navigation) => goTo(currentIndex + delta, method);
   const canStep = (delta: -1 | 1) => (delta === 1 ? currentIndex < lastIndex : currentIndex > 0);
 
   function stageGestures(node: HTMLElement) {
@@ -389,12 +403,12 @@
         dragging = progress !== 0;
         dragProgress = progress;
       },
-      onCommit: step,
+      onCommit: (delta) => step(delta, 'swipe'),
       onCancel: () => {
         dragging = false;
         dragProgress = 0;
       },
-      onTapEdge: step,
+      onTapEdge: (delta) => step(delta, 'edge'),
     });
     return gesture.destroy;
   }
@@ -428,10 +442,10 @@
     if (overlayOpen || isEditableTarget(event.target)) return;
     if (document.querySelector('[aria-modal="true"], dialog[open]')) return;
     const actions: Record<string, () => void> = {
-      ArrowRight: () => step(1),
-      ArrowLeft: () => step(-1),
-      Home: () => goTo(0),
-      End: () => goTo(lastIndex),
+      ArrowRight: () => step(1, 'keyboard'),
+      ArrowLeft: () => step(-1, 'keyboard'),
+      Home: () => goTo(0, 'keyboard'),
+      End: () => goTo(lastIndex, 'keyboard'),
     };
     const action = actions[event.key];
     if (!action) return;
@@ -462,7 +476,7 @@
 
   function selectChapter(index: number) {
     chaptersOpen = false;
-    goTo(index);
+    goTo(index, 'chapters');
   }
 
   function setTintFor(slide: SlideId, palette: SlidePalette | null) {
@@ -480,6 +494,7 @@
 <div class="stage" data-surface={effectivePalette.isDark ? 'dark' : 'light'} data-reveal-bounds style={cssVars} {@attach trackPress}>
   <div
     class="thread"
+    data-gesture="thread"
     class:is-revealable={showChromaticThread}
     class:is-engaged={threadEngaged}
     role="progressbar"
@@ -535,6 +550,7 @@
       {/if}
     </div>
     <button
+      data-action="facts-open"
       type="button"
       class="method"
       class:is-yielding={helpYield}
@@ -573,7 +589,7 @@
           {:else if slideId === 'share-poster'}
             <ActiveSlideComponent
               {report}
-              onRestart={() => goTo(0)}
+              onRestart={() => goTo(0, 'restart')}
               {onBackToLanding}
               {onConnectAppleMusic}
               {onReportAction}
@@ -590,6 +606,7 @@
 
   <nav class="dock-bar" aria-label={i18n.t('common.chapters')}>
     <button
+      data-action="chapters-open"
       type="button"
       class="dock-pill tabular"
       use:liquidGlass={{ variant: 'pill' }}
@@ -609,6 +626,7 @@
     </button>
 
     <button
+      data-action="menu-open"
       type="button"
       class="dock-menu"
       aria-label={i18n.t('common.menu')}
@@ -631,11 +649,12 @@
 {/snippet}
 
 <div class="sheet-palette" data-surface={effectivePalette.isDark ? 'dark' : 'light'} style={cssVars}>
-  <NativeSheet open={chaptersOpen} title={i18n.t('common.chapters')} tint={62} blur={14} onClose={() => (chaptersOpen = false)}>
+  <NativeSheet analysisScreen="chapters" open={chaptersOpen} title={i18n.t('common.chapters')} tint={62} blur={14} onClose={() => (chaptersOpen = false)}>
     <ol class="group">
       {#each slides as slide, index (slide)}
         <li>
           <button
+            data-action="chapter-select"
             type="button"
             class="option"
             aria-current={index === currentIndex ? 'step' : undefined}
@@ -652,20 +671,20 @@
     </ol>
   </NativeSheet>
 
-  <NativeSheet open={menuOpen} title={i18n.t('common.menu')} tint={62} blur={14} onClose={() => (menuOpen = false)}>
+  <NativeSheet analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} tint={62} blur={14} onClose={() => (menuOpen = false)}>
     <div class="group">
       <LanguagePicker />
     </div>
 
     <ul class="group group-spaced">
       <li>
-        <button type="button" class="option" aria-haspopup="dialog" onclick={openFactsFromMenu}>
+        <button data-action="facts-open" type="button" class="option" aria-haspopup="dialog" onclick={openFactsFromMenu}>
           <span class="option-title">{i18n.t('common.howItWorks')}</span>
           {@render chevron()}
         </button>
       </li>
       <li>
-        <button type="button" class="option option-stack" aria-haspopup="dialog" onclick={openTierB}>
+        <button data-action="history-open" type="button" class="option option-stack" aria-haspopup="dialog" onclick={openTierB}>
           <span class="option-copy">
             <span class="option-top">
               <span class="option-title">{i18n.t('common.localHistory')}</span>
@@ -682,14 +701,14 @@
 
     <ul class="group group-spaced">
       <li>
-        <button type="button" class="option" onclick={backHome}>
+        <button data-action="home" type="button" class="option" onclick={backHome}>
           <span class="option-title">{i18n.t('common.home')}</span>
           {@render chevron()}
         </button>
       </li>
       {#if appleConnected && onDisconnectAppleMusic}
         <li>
-          <button type="button" class="option option-destructive" onclick={disconnectApple}>
+          <button data-action="sign-out" type="button" class="option option-destructive" onclick={disconnectApple}>
             <span class="option-title">{i18n.t('common.signOut')}</span>
           </button>
         </li>

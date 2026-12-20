@@ -576,6 +576,7 @@
           }}
         >
           <button
+            data-action="palette-open"
             type="button"
             class="swatch-trigger"
             aria-label={i18n.t('slide01.paletteAria')}
@@ -586,6 +587,7 @@
           ></button>
           {#each paletteSwatches as swatch, slot (swatch.song.id)}
             <button
+              data-action="swatch-select"
               type="button"
               class="swatch-dot"
               style={`background: ${swatch.hex}`}
@@ -608,6 +610,7 @@
     class="crate"
     class:is-dragging={dragging}
     role="slider"
+    data-gesture="ribbon-dial"
     tabindex="0"
     aria-label={i18n.t('chapter.color-ribbon')}
     aria-valuemin={1}
@@ -662,6 +665,7 @@
       role="presentation"
       aria-hidden="true"
       data-interactive
+      data-gesture="ribbon-cover"
       onpointerdown={surfaceDown}
       onpointermove={surfaceMove}
       onpointerup={surfaceUp}
@@ -690,6 +694,7 @@
       class:is-active={railActive}
       role="presentation"
       data-interactive
+      data-gesture="ribbon-rail"
       onpointerdown={railDown}
       onpointermove={railMove}
       onpointerup={railUp}

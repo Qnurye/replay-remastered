@@ -1,17 +1,19 @@
 import * as z from 'zod/mini';
 import { LOCALE_LIST } from './i18n/messages';
+import { interactionBatch } from './interaction-schema';
 import {
   apiFailures, apiGroups, appChunks, authMethods, campaigns, channels, components, connectionFailures,
   contents, errorKinds, exportStages, importFailures, issueTypes, mediums, referrals, reportActions, reportDurations,
 } from './metric-fields';
 import { sampleVariants } from './season';
 
+const identity = z.strictObject({
+  visitor: z.uuidv4(), session: z.uuidv7(), scope: z.enum(['browser', 'page']),
+});
 const context = {
   ref: z.enum(referrals),
   locale: z.enum(LOCALE_LIST.map(item => item.value)),
-  identity: z.optional(z.strictObject({
-    visitor: z.uuidv4(), session: z.uuidv7(), scope: z.enum(['browser', 'page']),
-  })),
+  identity: z.optional(identity),
   ipad: z.optional(z.literal(true)),
   build: z.optional(z.string().check(z.regex(/^[a-f0-9]{12}$/))),
   utm_source: z.optional(z.enum(channels)),
@@ -47,6 +49,10 @@ const file = {
 const chapter = z.int().check(z.gte(1), z.lte(11));
 
 export const counterSchema = z.union([
+  z.strictObject({ ...context, identity, ...interactionBatch }).check(z.refine(batch =>
+    batch.items.every((item, i, items) => item.elapsed_ms <= batch.sent_ms
+      && (!i || (items[i - 1].seq < item.seq && items[i - 1].elapsed_ms <= item.elapsed_ms))),
+  )),
   z.strictObject({ ...context, event: z.enum(reportActions), source }),
   z.strictObject({ ...context, event: z.literal('chapter_view'), chapter, source }),
   z.strictObject({ ...context, event: z.literal('chapter_view'), chapter, source: z.literal('demo'), demo_variant: demo }),

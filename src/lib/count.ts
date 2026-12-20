@@ -19,12 +19,17 @@ export function countPage(variant?: DemoVariant) {
   else count({ event: 'page_view', entry: campaign.ref === 'poster' ? 'poster' : 'home' });
 }
 
-export function count(metric: Metric) {
-  if (import.meta.env.VITE_ENABLE_COUNTERS !== 'true' || typeof window === 'undefined' || window.location.origin !== SITE_ORIGIN) return;
+export function canCount() {
+  if (import.meta.env.VITE_ENABLE_COUNTERS !== 'true' || typeof window === 'undefined' || window.location.origin !== SITE_ORIGIN) return false;
   if (navigator.doNotTrack === '1' || ('globalPrivacyControl' in navigator && navigator.globalPrivacyControl)) {
     forgetVisitor();
-    return;
+    return false;
   }
+  return true;
+}
+
+export function count(metric: Metric) {
+  if (!canCount()) return;
   if (metric.event === 'client_error' && (metric.issue === 'musickit-init' || metric.issue === 'module-load')) {
     const key = metric.issue + '-' + metric.component;
     if (startupIssues.has(key)) return;

@@ -1,6 +1,6 @@
 # 可选统计
 
-浏览器只请求同源的 `/c`。Cloudflare Worker 校验字段后在后台调用 [PostHog Capture API v1](https://posthog.com/docs/api/capture-v1)。没有前端分析 SDK、自动采集、用户档案或会话回放。报告、授权、文件导入、保存和分享都不等待统计服务。
+浏览器只请求同源的 `/c`。Cloudflare Worker 校验字段后在后台调用 [PostHog Capture API v1](https://posthog.com/docs/api/capture-v1)。统计由本站代码按白名单采集，没有第三方前端分析 SDK、PostHog 用户档案或会话回放。报告、授权、文件导入、保存和分享都不等待统计服务。
 
 ## 配置与停用
 
@@ -19,7 +19,7 @@
 
 ### 部署标记
 
-生产项目由 [posthog.json](../posthog.json) 指定，当前为 US Cloud 的 `831593`。在 PostHog 为 `Qnurye/am-rereplayed` 配置 [GitHub Actions 可信工作负载](https://posthog.com/docs/workload-identity/github-actions)，事件限定为 `push`，分支限定为 `refs/heads/main`，工作流限定为 `Qnurye/am-rereplayed/.github/workflows/deploy.yml@refs/heads/main`。服务账号只需 `annotation:write`，该权限也支持查询已有标记。
+生产项目由 [posthog.json](../posthog.json) 指定，当前为 US Cloud 的 `831593`。在 PostHog 为 `Qnurye/replay-remastered` 配置 [GitHub Actions 可信工作负载](https://posthog.com/docs/workload-identity/github-actions)，事件限定为 `push`，分支限定为 `refs/heads/main`，工作流限定为 `Qnurye/am-rereplayed/.github/workflows/deploy.yml@refs/heads/main`。服务账号只需 `annotation:write`，该权限也支持查询已有标记。
 
 仅在实际部署且生产端点验证通过后，独立的 `annotate-production` 任务才会使用 `contents: read` 和 `id-token: write`。脚本用 GitHub OIDC 身份[交换短期授权](https://posthog.com/docs/workload-identity/token-exchange)，按 Actions 运行链接查询已有标记，然后通过 [Annotations API](https://posthog.com/docs/api/annotations) 记录项目级标记，包含验证通过的 UTC 时间、短 SHA 和运行链接。同一 run 重新执行时跳过已有标记。手动运行、预览和仅验证构建均跳过。标记失败会在 Actions 中提示，不会回滚站点。
 
@@ -52,7 +52,7 @@
 | `utm_source` | `v2ex`、`jike`、`x`、`hn`、`github`、`sspai`、`wechat`、`xhs`、`weibo`、`reddit`、`producthunt`、`telegram` |
 | `utm_campaign` | `launch`、`launch26`、`replay-2026`、`followup`、`demo`、`poster` |
 | `utm_medium` | `social`、`community`、`referral`、`email`、`qr`、`share`、`organic`、`paid` |
-| `utm_content` | `home`、`post`、`reply`、`bio`、`crate`、`classical`、`singles`、`poster`、`a`、`b` |
+| `utm_content` | `home`、`post`、`reply`、`bio`、`crate`、`classical`、`singles`、`poster`、`a`、`b`、`smoke`（验收专用） |
 
 `ref` 优先取海报短链标记，其次取有效 `utm_source`，最后匹配来源域名及子域。无来源记为 `direct`，未识别的来源记为 `other`。社交应用有时会省略来源。
 
@@ -82,6 +82,29 @@
 - 从连接到海报用 `connect_click → report_ready → report_end`，后两步筛选 `source = apple-music`。下载与分享可分别作为后续步骤。
 - 文件导入用 `import_start → import_success`，按 `import_mode` 区分独立生成 `standalone` 和补充当前报告 `enrich`。后者不重复触发 `report_ready`。
 
+### GTM 交互实验
+
+[独立交互看板](https://us.posthog.com/project/831593/dashboard/2533974)按最近 7 天展示，日期选择器会更新所有卡片。[查询说明和 SQL](posthog/gtm/README.md)列出各项的分母和例子。示例使用示例数据的画像，不代表访客本人的听歌偏好。线上验收使用 `utm_campaign=demo&utm_content=smoke`，看板单列为「验收」，分析实验流量时可排除。旧日报继续沿用原有口径。
+
+| 事件 | 定义 |
+| --- | --- |
+| `report_exposure` | 进入一份报告时记录实际提供的章节 `available_screens`。报告的来源、画像、年份类型、历史补充状态或章节清单改变时另起版本 |
+| `screen_view` | 进入首页、加载、空榜、错误页、某一章或弹层。预加载不计，离开后重进算新访次。切回前台或关闭弹层沿用原访次 |
+| `screen_dwell` | `visible_ms` 为前台可见时间，`active_ms` 为其中的活跃时间。每条都是增量，`end_reason` 标记离开、弹层、隐藏、空闲、检查点或卸载 |
+| `screen_navigation` | 用户发起的有效章节跳转，记录目标和滑动、边缘轻点、按键、选章或重看。跳转意图与实际抵达分别计数 |
+| `ui_action` | 按钮、外链、展开项和文件选择入口的触发。仅发送固定控件名和触发方式，键盘或辅助技术触发的无指针点击归为 `keyboard` |
+| `tab_exposure` | 音乐年龄、作曲人、分享海报的分段控件进入视口或首次实际操作。每访次最多一次 |
+| `tab_interaction` | 每次轻点、拖动或键盘操作的起止选项、结果、间隔、本访次累计有效切换次数 `switch_no` 和快速切回标记 `backtrack`。自动演示不计 |
+| `gesture` | 受信任的主指针操作，按下至释放或取消记一次。包含指针类型、目标类别、持续时间、粗网格路径、路径长度、转向次数、禁用状态与连续点击标记 |
+
+匿名访客和会话沿用已有编号。`page_instance` 是每次页面加载在内存里新建的随机编号。`report_no` 和 `view_no` 分别在同一页面内区分报告版本和页面访次。报告场景附带 `source`、`listener_type`、`content_variant`、`report_kind`、`has_history` 和章节位置。画像使用展示层的类别键，样本不足时为 `unclassified`。弹层用 `parent_screen` 关联底层页面。不要把画像类别当成用户标识。
+
+离开前台、窗口失焦、打开弹层或离开页面时暂停原页面。返回后重新计时。连续 30 秒没有操作后活跃时间停止累加，下次操作才恢复。阅读、长时间听歌时可能低估活跃时长。前台计时按最长约 30 秒切片，切到后台时立即尝试发送。浏览器强制退出可能丢失尾段。查询先按 `page_instance` 和 `view_no` 合并片段，缺失计时的访问不按零秒处理。
+
+`seq` 为页面内递增序号，`elapsed_ms` 为从页面启动到事件发生的相对毫秒。`interval_ms` 为同一前台片段内两次同类操作结束之间的间隔，首次省略，上限 60000 毫秒。浏览器最多约 1.2 秒或 8 条合批，隐藏时强制清空待发送队列。Worker 逐条生成独立事件，以接收时间减去批内延迟作为事件时间，最多回拨 10 秒。跨请求有乱序可能，还原操作以序号为准。不要将传输信封 `interaction_batch` 当作 PostHog 事件。
+
+`path_grid` 的每一点为 `[横格, 纵格, 手势内毫秒]`。视口左上是 `[0, 0]`，右下是 `[15, 23]`。移动中最多每 50 毫秒采样一次，仅保留跨格变化及端点，最多 20 点，时间按 50 毫秒取整并封顶 60 秒。长路径会稀疏化，`distance_cells` 和 `direction_changes` 按稀疏化之前的采样累计。横纵两轴独立计算距离和反向次数。浏览器接管系统滚动等操作时会取消指针，轨迹只到最后一个有效采样。没有悬停、原始像素坐标、屏幕尺寸、按键值、页面文本、DOM 录像或截图。输入框、选择框、可编辑区域和私有区域不采集。控件与枚举见[允许字段](../src/lib/interaction-fields.ts)，校验见[事件定义](../src/lib/interaction-schema.ts)。
+
 ### 排查连接与导入
 
 `connect_result.result` 取 `success`（当年非空报告）、`empty`、`outdated-year`、`auth-cancelled`、`popup-blocked`、`auth-unavailable`、`no-developer-token`、`network` 或 `load-error`。`auth_method` 标记复用授权 `restored`、交互授权 `interactive` 或重新授权 `reauth`。`authorized` 表示最后一次授权步骤是否取得会话。自动重授权后的接口拉取结果见 `retry_result`。
@@ -94,7 +117,7 @@
 
 ### 隐私和故障追踪
 
-[浏览器](../src/lib/count.ts) 和 [Worker](../worker/src/counters.ts) 都检查 DNT 与 GPC。浏览器检测到任一信号时尝试清除本地统计编号。Worker 只接受同源、最多 1024 字节的 JSON，按[事件定义](../src/lib/counter-schema.ts)校验类型、枚举、UUID 和数值范围，额外字段会被拒绝。204 表示请求已处理或跳过，不保证 PostHog 已收到，实际入库以 Activity 为准。
+[浏览器](../src/lib/count.ts) 和 [Worker](../worker/src/counters.ts) 都检查 DNT 与 GPC。浏览器检测到任一信号时尝试清除本地统计编号。Worker 只接受同源 JSON。单事件上限 1024 字节，`interaction_batch` 上限 8192 字节，按[事件定义](../src/lib/counter-schema.ts)校验类型、枚举、UUID 和数值范围，额外字段会被拒绝。204 表示请求已处理或跳过，不保证 PostHog 已收到，实际入库以 Activity 为准。
 
 Worker 另建请求，设置 `process_person_profile: false` 和 `$geoip_disable: true`。不转发访客 IP 请求头、原始 User-Agent、完整 URL、登录凭据、播放记录、导入文件名、图片或报错正文。PostHog 可能记录 Worker 子请求的 [Cloudflare 固定地址](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip-in-worker-subrequests)，不能用于定位访客。
 

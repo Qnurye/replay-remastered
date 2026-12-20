@@ -53,7 +53,7 @@ const identity = {
 
 async function capture(metric) {
   const delivery = Promise.withResolvers();
-  deliveries.set(metric.event, delivery);
+  deliveries.set(metric.items?.[0].event ?? metric.event, delivery);
   const response = await runtime.dispatchFetch(`${origin}/c`, {
     method: 'POST',
     headers: {
@@ -102,7 +102,18 @@ try {
   assert.equal(exception.properties.$exception_list[0].stacktrace, undefined);
   assert.equal(exception.options.process_person_profile, false);
   assert.notEqual(metric.uuid, exception.uuid);
-  assert.deepEqual(requests, [artwork, redirect, ingest, ingest]);
+  const page_instance = crypto.randomUUID();
+  const actions = await capture({
+    event: 'interaction_batch', page_instance, sent_ms: 380,
+    items: [
+      { event: 'screen_view', screen: 'landing', seq: 1, view_no: 1, elapsed_ms: 0 },
+      { event: 'ui_action', control: 'connect', input_method: 'pointer', screen: 'landing', seq: 2, view_no: 1, elapsed_ms: 380 },
+    ],
+  });
+  assert.deepEqual(actions.map(action => action.event), ['screen_view', 'ui_action']);
+  assert.equal(actions[1].properties.page_instance, page_instance);
+  assert.equal(Date.parse(actions[1].timestamp) - Date.parse(actions[0].timestamp), 380);
+  assert.deepEqual(requests, [artwork, redirect, ingest, ingest, ingest]);
   console.log('Worker verified artwork, redirect refusal and PostHog delivery against local fixtures.');
 } finally {
   await runtime.dispose();

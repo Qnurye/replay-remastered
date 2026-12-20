@@ -133,6 +133,7 @@
     <div class="bar" role="group" aria-label={i18n.t('chapter.genre-map')}>
       {#each genres as genre (genre.key)}
         <button
+          data-action="genre-key"
           type="button"
           class="segment"
           class:is-dim={selected !== null && selected.key !== genre.key}
@@ -150,6 +151,7 @@
         {@const open = selected?.key === genre.key}
         <li class="genre" class:is-open={open} class:is-dim={selected !== null && !open}>
           <button
+            data-action="genre-select"
             type="button"
             class="card"
             aria-expanded={open}
@@ -181,7 +183,7 @@
             <ol class="strip" aria-label={genre.name} transition:reveal={{ duration: 360 }}>
               {#each genre.songs.slice(0, 3) as song (song.id)}
                 <li>
-                  <a href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
+                  <a data-action="song-link" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
                     <img src={song.artwork.url} alt="" width="40" height="40" loading="lazy" decoding="async" />
                     <span class="track">
                       <span class="track-name">{song.name}</span>
@@ -207,7 +209,7 @@
   {#if island && islandTrack}
     <section class="island" aria-label={i18n.t('slide08.loneTrack', { genre: island.name })}>
       <p class="island-label">{i18n.t('slide08.loneTrack', { genre: island.name })}</p>
-      <a class="island-body" href={islandTrack.appleMusicUrl} target="_blank" rel="noopener noreferrer">
+      <a data-action="song-link" class="island-body" href={islandTrack.appleMusicUrl} target="_blank" rel="noopener noreferrer">
         <img
           class="island-cover"
           src={islandTrack.artwork.url}

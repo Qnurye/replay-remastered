@@ -23,6 +23,7 @@
 
 {#if interactive}
   <button
+    data-action="preview-toggle"
     type="button"
     class="play-glyph is-button"
     class:is-playing={playing}

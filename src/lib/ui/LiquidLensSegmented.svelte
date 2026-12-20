@@ -1,5 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { interactions } from '../interactions';
+  import type { TabOutcome } from '../engagement';
+  import type { TabBar, TabValue } from '../interaction-fields';
   import type { ScrollControllerHandle } from '../motion/promotion';
   import { prefersReducedMotion } from '../motion/reduced-motion';
   import { connectLens } from './liquid-lens-client';
@@ -19,14 +22,15 @@
   }
 
   interface Props {
+    bar: TabBar;
     options: LiquidLensOption[];
     value: string;
     ariaLabel: string;
-    onChange: (value: string) => void;
+    onChange: (value: string) => Exclude<TabOutcome, 'cancelled'>;
     compact?: boolean;
   }
 
-  let { options, value, ariaLabel, onChange, compact = false }: Props = $props();
+  let { bar, options, value, ariaLabel, onChange, compact = false }: Props = $props();
 
   const activeIndex = $derived(Math.max(0, options.findIndex((item) => item.value === value)));
   const count = $derived(Math.max(1, options.length));
@@ -128,7 +132,15 @@
     if (frame.moving) domRaf = requestAnimationFrame(stepDomLoop);
   }
 
-  function choose(index: number) {
+  function commit(index: number, method: 'keyboard' | 'tap' | 'drag', event: Event, cancelled = false) {
+    if (!options[index]) return;
+    const from = value;
+    const to = options[index].value;
+    const outcome = cancelled ? 'cancelled' : onChange(to);
+    if (event.isTrusted) interactions()?.tab(bar, from as TabValue, to as TabValue, method, outcome);
+  }
+
+  function choose(index: number, event: MouseEvent | KeyboardEvent) {
     if (!options[index]) return;
     const cx = 3 + ((index + 0.5) * (track.clientWidth - 6)) / count;
     lens?.input({ type: 'down', x: cx, index, time: performance.now() });
@@ -140,7 +152,7 @@
       releaseDock(dock, index, false);
       startDomLoop();
     }
-    onChange(options[index].value);
+    commit(index, event.detail ? 'tap' : 'keyboard', event);
   }
 
   function keydown(event: KeyboardEvent, index: number) {
@@ -155,7 +167,7 @@
     event.stopPropagation();
     const next = keys[event.key];
     track.querySelectorAll('button')[next]?.focus();
-    choose(next);
+    choose(next, event);
   }
 
   function point(event: PointerEvent) {
@@ -226,7 +238,7 @@
       releaseDock(dock, index, dragged);
       startDomLoop();
     }
-    if (event.type === 'pointerup' && options[index]) onChange(options[index].value);
+    commit(event.type === 'pointerup' ? index : pressedIndex, dragged ? 'drag' : 'tap', event, event.type !== 'pointerup');
   }
 
   function rasterize(dpr: number) {
@@ -276,6 +288,10 @@
 
   onMount(() => {
     let destroyed = false;
+    const exposure = interactions() && new IntersectionObserver(([entry]) => {
+      if (!destroyed && entry.isIntersecting) interactions()?.tabVisible(bar);
+    });
+    exposure?.observe(track);
     lens = connectLens(
       canvas,
       () => new Worker(new URL('./liquid-lens.worker.ts', import.meta.url), { type: 'module' }),
@@ -344,6 +360,7 @@
     resize.observe(track);
     return () => {
       destroyed = true;
+      exposure?.disconnect();
       stopDomLoop();
       resize.disconnect();
       controller?.destroy();
@@ -377,6 +394,7 @@
 <div
   bind:this={track}
   class="lens-seg"
+  data-gesture="tab-bar"
   class:lg-surface={!active}
   class:lg-control={!active}
   class:active
@@ -397,13 +415,14 @@
   ></span>
   {#each options as option, index (option.value)}
     <button
+      data-gesture="tab-bar"
       type="button"
       class="lens-opt"
       aria-pressed={option.value === value}
       class:highlight={(preview ?? activeIndex) === index}
       onkeydown={(event) => keydown(event, index)}
       onclick={(event) => {
-        if (!suppressClick || event.detail === 0) choose(index);
+        if (!suppressClick || event.detail === 0) choose(index, event);
         suppressClick = false;
       }}
     >

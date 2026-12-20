@@ -73,7 +73,7 @@
 </script>
 
 <div class="tier-b-palette">
-  <NativeSheet {open} title={i18n.t('tierB.title')} tint={74} blur={16} {onClose}>
+  <NativeSheet analysisScreen={step === 'guide' ? 'import-guide' : 'import-upload'} {open} title={i18n.t('tierB.title')} tint={74} blur={16} {onClose}>
     <div class="tier-b-flow" {@attach trackPress}>
       {#if step === 'guide'}
         <p class="lead">{i18n.t('tierB.guideSubtitle', { details: i18n.t('coverage.button') })}</p>
@@ -90,7 +90,7 @@
         <p class="privacy">{i18n.t('tierB.guidePrivacy')}</p>
 
         <div class="actions">
-          <button type="button" class="primary-btn" onclick={() => (step = 'upload')}>
+          <button data-action="import-upload" type="button" class="primary-btn" onclick={() => (step = 'upload')}>
             {i18n.t('tierB.startImport')}
           </button>
         </div>
@@ -110,7 +110,7 @@
           </section>
         {/if}
 
-        <label class="dropzone" class:is-dragging={isDragging} class:is-busy={isParsing} {@attach dropTarget}>
+        <label class="dropzone" data-action="import-pick" class:is-dragging={isDragging} class:is-busy={isParsing} {@attach dropTarget}>
           <input type="file" accept={ACCEPT} disabled={isParsing} onchange={handleInput} />
           <span class="drop-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="26" height="26">
@@ -137,6 +137,7 @@
 
         <div class="footer-links">
           <button
+            data-action="import-guide"
             type="button"
             class="guide-back"
             disabled={isParsing}
@@ -146,7 +147,7 @@
             <span>{i18n.t('tierB.backToGuide')}</span>
           </button>
           {#if existing}
-            <button type="button" class="clear" disabled={isParsing} onclick={onClearTierB}>
+            <button data-action="import-clear" type="button" class="clear" disabled={isParsing} onclick={onClearTierB}>
               {i18n.t('tierB.clear')}
             </button>
           {/if}
