@@ -72,6 +72,12 @@
   let topStyle = $state(untrack(() => buildGradientStyle(palette)));
   let topVisible = $state(false);
   let lastCommitted = untrack(() => buildGradientStyle(palette));
+  let baseLayer: HTMLDivElement;
+  let topLayer: HTMLDivElement;
+
+  export function backgroundLayers() {
+    return [baseLayer, topLayer] as const;
+  }
 
   $effect(() => {
     const target = nextStyle;
@@ -94,8 +100,8 @@
 </script>
 
 <div class="ambient-mesh" class:reduced={reducedMotion} aria-hidden="true">
-  <div class="mesh-layer" style={baseStyle}></div>
-  <div class="mesh-layer mesh-top" class:is-visible={topVisible} style={topStyle} ontransitionend={finishFade}></div>
+  <div bind:this={baseLayer} class="mesh-layer" style={baseStyle}></div>
+  <div bind:this={topLayer} class="mesh-layer mesh-top" class:is-visible={topVisible} style={topStyle} ontransitionend={finishFade}></div>
 </div>
 <div class="theme-edge top" aria-hidden="true"></div>
 <div class="theme-edge bottom" aria-hidden="true"></div>

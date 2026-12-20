@@ -32,7 +32,7 @@
   import ReportEntryNotice, { entryNoticeDue } from './ReportEntryNotice.svelte';
   import DockGlass from '../ui/DockGlass.svelte';
   import { trackDock } from '../ui/dock-optics';
-  import { glassLighting, liquidGlass } from '../ui/liquid-glass';
+  import { glassLighting, liquidGlass, prioritizeFloatingGlass } from '../ui/liquid-glass';
   import { coverReveal, ghostReveal, revealExtent, type RevealItem } from '../ui/cover-reveal';
   import { playThreadWave, type ThreadWaveHandle, type WaveCrest } from '../motion/thread-wave';
   import LanguagePicker from '../ui/LanguagePicker.svelte';
@@ -258,6 +258,7 @@
   const threadCovers = $derived<RevealItem[]>(report.colorRibbon.map((stop) => ({ hex: stop.hex, artwork: stop.artworkUrl })));
   let threadEngaged = $state(false);
   let content = $state<HTMLElement>();
+  let mesh = $state<ReturnType<typeof AmbientMesh>>();
   let threadNode = $state<HTMLElement | null>(null);
   let waving = $state(false);
   let chromeLeft = $state<HTMLElement | null>(null);
@@ -347,8 +348,17 @@
   $effect(() => () => syncThemeColor(DEFAULT_THEME_COLOR, true));
 
   $effect(() => {
-    if (dragging) return acquireProMotionBoost();
+    if (dragging && !reducedMotion) return boostSlideMotion();
   });
+
+  function boostSlideMotion() {
+    const release = acquireProMotionBoost();
+    const restoreLighting = prioritizeFloatingGlass();
+    return () => {
+      release();
+      restoreLighting();
+    };
+  }
 
   function releaseTurnBoost() {
     if (!turnBoost) return;
@@ -359,7 +369,8 @@
 
   function boostTurn() {
     releaseTurnBoost();
-    turnBoost = { release: acquireProMotionBoost(), timer: setTimeout(releaseTurnBoost, COMMIT_MS + BOOST_TAIL_MS) };
+    if (reducedMotion) return;
+    turnBoost = { release: boostSlideMotion(), timer: setTimeout(releaseTurnBoost, COMMIT_MS + BOOST_TAIL_MS) };
   }
 
   function goTo(index: number, method?: Navigation) {
@@ -502,7 +513,7 @@
 
 <svelte:window onresize={measureSlide} onkeydown={handleKeydown} />
 
-<AmbientMesh palette={effectivePalette} {reducedMotion} />
+<AmbientMesh bind:this={mesh} palette={effectivePalette} {reducedMotion} />
 
 <div class="stage" data-scroll-lock={slideFitsViewport && !overlayOpen} data-surface={effectivePalette.isDark ? 'dark' : 'light'} data-vibe={vibe} data-reveal-bounds style={cssVars} {@attach trackPress} {@attach stageGestures}>
   <div
@@ -614,7 +625,7 @@
   <nav
     class="dock-bar"
     aria-label={i18n.t('common.chapters')}
-    {@attach node => content && !overlayOpen ? trackDock(node, content, effectivePalette.bg) : undefined}
+    {@attach node => content && mesh && !overlayOpen ? trackDock(node, content, mesh.backgroundLayers()) : undefined}
   >
     <button
       data-action="chapters-open"

@@ -2,6 +2,7 @@ import { roundedRectSdf } from './crystal-glass.worker';
 
 export const DOCK_HEIGHT = 48;
 export const DOCK_SCALE = 2;
+export type DockBackground = readonly [base: HTMLElement, tint: HTMLElement];
 
 export function lensMap(width: number, scale = DOCK_SCALE) {
   const w = width * scale;
@@ -45,7 +46,7 @@ export function lensSource(width: number) {
   return source;
 }
 
-export function trackDock(nav: HTMLElement, source: HTMLElement, color: string) {
+export function trackDock(nav: HTMLElement, source: HTMLElement, background: DockBackground) {
   const flat = matchMedia('(prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)');
   const native = 'chrome' in window && CSS.supports('backdrop-filter', 'url("#lens")');
   let dispose: (() => void) | undefined;
@@ -62,7 +63,7 @@ export function trackDock(nav: HTMLElement, source: HTMLElement, color: string) 
     }
     void import('./dock-projection').then(({ projectDock }) => {
       if (!mounted || flat.matches || dispose) return;
-      dispose = projectDock(nav, source, color);
+      dispose = projectDock(nav, source, background);
       if (dispose) nav.dataset.optics = 'projection';
     }).catch(() => {
       if (mounted && !dispose) delete nav.dataset.optics;

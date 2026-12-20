@@ -151,6 +151,7 @@ const LIGHT_VAR_NAMES = lightingVars(RESTING_LIGHT).map(([name]) => name);
 const surfaces = new Map<HTMLElement, LitSurface>();
 let lightFrame = 0;
 let lightStale = false;
+let slideMotions = 0;
 let lastSample = -Infinity;
 
 function lightingAllowed() {
@@ -173,15 +174,26 @@ function requestLighting(resample: boolean) {
   if (!lightFrame) lightFrame = requestAnimationFrame(paintLighting);
 }
 
+export function prioritizeFloatingGlass() {
+  if (!slideMotions) lastSample = performance.now();
+  slideMotions++;
+  if (surfaces.size) requestLighting(true);
+  return () => {
+    slideMotions--;
+    if (!slideMotions && surfaces.size) requestLighting(true);
+  };
+}
+
 function resampleLighting() {
-  const sample = lightingAllowed() ? createEmitterSampler() : null;
+  const sample = !slideMotions && lightingAllowed() ? createEmitterSampler() : null;
   const backdrop = createBackdropSampler();
   for (const [node, surface] of surfaces) {
-    if (!surface.visible || !node.isConnected) continue;
+    if (!surface.visible || !node.isConnected || (slideMotions && surface.kind !== 'floating')) continue;
     const box = node.getBoundingClientRect();
     if (!box.width || !box.height) continue;
     const ambient = ambientLuma(node);
     surface.backdrop = backdrop(node, box, surface.kind, ambient, surface.backdrop?.tone);
+    if (slideMotions) continue;
     surface.target = sample && node.classList.contains('lg-surface')
       ? computeCornerLighting(box, sample(node, box), ambient)
       : RESTING_LIGHT;
@@ -191,7 +203,7 @@ function resampleLighting() {
 function paintLighting(now: number) {
   lightFrame = 0;
   let pending = false;
-  if (lightStale) {
+  if (lightStale || slideMotions) {
     if (now - lastSample >= SAMPLE_INTERVAL_MS) {
       lightStale = false;
       lastSample = now;
@@ -201,6 +213,7 @@ function paintLighting(now: number) {
     }
   }
   for (const [node, surface] of surfaces) {
+    if (slideMotions && surface.kind !== 'floating') continue;
     const backdrop = surface.backdrop;
     if (backdrop) {
       if (node.dataset.glassTone !== backdrop.tone) node.dataset.glassTone = backdrop.tone;
@@ -216,7 +229,7 @@ function paintLighting(now: number) {
     writeLighting(node, surface.current);
     pending ||= surface.current !== surface.target;
   }
-  if (pending) lightFrame = requestAnimationFrame(paintLighting);
+  if (pending || slideMotions) lightFrame = requestAnimationFrame(paintLighting);
 }
 
 function restoreLighting(records: MutationRecord[]) {
