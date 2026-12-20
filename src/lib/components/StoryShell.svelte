@@ -28,6 +28,8 @@
   import AmbientMesh from './AmbientMesh.svelte';
   import NativeSheet, { trackPress } from './NativeSheet.svelte';
   import ReportEntryNotice, { entryNoticeDue } from './ReportEntryNotice.svelte';
+  import DockGlass from '../ui/DockGlass.svelte';
+  import { trackDock } from '../ui/dock-optics';
   import { liquidGlass } from '../ui/liquid-glass';
   import { coverReveal, ghostReveal, revealExtent, type RevealItem } from '../ui/cover-reveal';
   import { playThreadWave, type ThreadWaveHandle, type WaveCrest } from '../motion/thread-wave';
@@ -253,12 +255,12 @@
   const showChromaticThread = $derived(activeSlide !== 'color-ribbon' && threadGradient !== null);
   const threadCovers = $derived<RevealItem[]>(report.colorRibbon.map((stop) => ({ hex: stop.hex, artwork: stop.artworkUrl })));
   let threadEngaged = $state(false);
+  let content = $state<HTMLElement>();
   let threadNode = $state<HTMLElement | null>(null);
   let waving = $state(false);
   let chromeLeft = $state<HTMLElement | null>(null);
   let chromeYield = $state(false);
   let helpButton = $state<HTMLButtonElement>();
-  let helpYield = $state(false);
   let wavePlayed = false;
   let waveHandle: ThreadWaveHandle | null = null;
 
@@ -277,7 +279,7 @@
         && covers.left < bounds.right + YIELD_MARGIN_PX;
     };
     chromeYield = intersects(chromeLeft);
-    helpYield = intersects(helpButton);
+    if (intersects(helpButton)) waveHandle?.release();
   }
 
   function runWave(surface: HTMLElement) {
@@ -559,7 +561,6 @@
       data-action="facts-open"
       type="button"
       class="method"
-      class:is-yielding={helpYield}
       bind:this={helpButton}
       aria-label={`${i18n.t('coverage.button')}, ${activeLabel}`}
       aria-haspopup="dialog"
@@ -578,11 +579,11 @@
     <p class="notice" role="status">{notice}</p>
   {/if}
 
-  <main class="canvas" aria-label={activeLabel} onerrorcapture={replaceUnavailableCover} {@attach stageGestures}>
+  <main bind:this={content} class="canvas" aria-label={activeLabel} onerrorcapture={replaceUnavailableCover} {@attach stageGestures}>
     {#key activeSlide}
       {@const slideId = untrack(() => activeSlide)}
       {@const ActiveSlideComponent = slideComponents[slideId]}
-      <div class="slide-frame" style={frameStyle} in:enterSlide out:exitSlide onintroend={measureSlide}>
+      <div class="slide-frame" class:has-era={slideId === 'release-era'} style={frameStyle} in:enterSlide out:exitSlide onintroend={measureSlide}>
         {#if ActiveSlideComponent}
           {@const onTintOverride = setTintFor(slideId)}
           {#if slideId === 'color-ribbon' || slideId === 'top-song' || slideId === 'top-songs' || slideId === 'artists-albums'}
@@ -609,27 +610,34 @@
     {/key}
   </main>
 
-  <nav class="dock-bar" aria-label={i18n.t('common.chapters')}>
+  <nav
+    class="dock-bar"
+    aria-label={i18n.t('common.chapters')}
+    {@attach node => content && !overlayOpen ? trackDock(node, content, effectivePalette.bg) : undefined}
+  >
     <button
       data-action="chapters-open"
       type="button"
       class="dock-pill tabular"
-      use:liquidGlass={{ variant: 'pill' }}
       aria-haspopup="dialog"
       aria-expanded={chaptersOpen}
       aria-label={`${i18n.t('common.chapters')}, ${currentIndex + 1} / ${slides.length}, ${activeLabel}`}
       onclick={() => (chaptersOpen = true)}
     >
-      <svg class="dock-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-        <path d="M2.5 4h1M6 4h7.5M2.5 8h1M6 8h7.5M2.5 12h1M6 12h7.5" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" />
-      </svg>
-      <span class="dock-count">
-        <span class="dock-current">{pad(currentIndex + 1)}</span>
-        <span class="dock-slash" aria-hidden="true">/</span>
-        <span class="dock-total">{pad(slides.length)}</span>
-      </span>
+      <DockGlass width={148}>
+        <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
+          <path d="M2 4h.25M6 4h10M2 9h.25M6 9h10M2 14h.25M6 14h10" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
+        </svg>
+        <span class="dock-track" aria-hidden="true">
+          <span style:width={`${100 * (currentIndex + 1) / slides.length}%`}></span>
+        </span>
+        <span class="dock-count">
+          <span class="dock-current">{pad(currentIndex + 1)}</span>
+          <span class="dock-slash" aria-hidden="true">/</span>
+          <span class="dock-total">{pad(slides.length)}</span>
+        </span>
+      </DockGlass>
     </button>
-
     <button
       data-action="menu-open"
       type="button"
@@ -637,12 +645,13 @@
       aria-label={i18n.t('common.menu')}
       aria-haspopup="dialog"
       aria-expanded={menuOpen}
-      use:liquidGlass={{ variant: 'pill' }}
       onclick={() => (menuOpen = true)}
     >
-      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-        <path d="M5 9h14M5 15h14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-      </svg>
+      <DockGlass width={48}>
+        <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
+          <path d="M4 9h16M4 15h16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" />
+        </svg>
+      </DockGlass>
     </button>
   </nav>
 </div>
@@ -937,13 +946,8 @@
     text-overflow: ellipsis;
   }
 
-  .method,
-  .dock-pill,
-  .dock-menu {
-    --glass-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 10%, transparent);
-  }
-
   .method {
+    --glass-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 10%, transparent);
     --glass-press-scale: 1.1;
     position: relative;
     display: inline-flex;
@@ -1030,6 +1034,11 @@
       align-self: center;
     }
 
+    .slide-frame.has-era {
+      align-self: start;
+      padding-top: clamp(8px, 50dvh - 24rem, 14dvh);
+    }
+
     .slide-frame :global(article.slide) {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1051,71 +1060,60 @@
 
   .dock-pill,
   .dock-menu {
-    position: relative;
     display: inline-flex;
-    align-items: center;
-    justify-content: center;
     padding: 0;
     border: 0;
+    border-radius: 999px;
     background: none;
-    color: var(--text-secondary);
-    opacity: 0.84;
+    color: var(--text-primary);
     cursor: pointer;
     pointer-events: auto;
-    -webkit-tap-highlight-color: transparent;
-    transition:
-      opacity 180ms ease,
-      color 180ms ease,
-      transform var(--dur-glass-settle) var(--ease-glass-settle);
+    touch-action: manipulation;
+    transition: transform var(--dur-glass-settle) var(--ease-glass-settle);
   }
 
-  .dock-pill:hover,
-  .dock-menu:hover,
-  .dock-pill:focus-visible,
-  .dock-menu:focus-visible {
-    opacity: 1;
-    color: var(--text-primary);
+  @media (prefers-reduced-motion: no-preference) {
+    .dock-pill:active,
+    .dock-menu:active {
+      transform: scale(1.055);
+      transition: transform var(--dur-glass-rise) var(--ease-glass-rise);
+    }
+
+    .dock-track span {
+      transition: width var(--dur-chapter) var(--ease-stage);
+    }
   }
 
-  .dock-pill {
-    gap: 8px;
-    height: 44px;
-    padding: 0 16px;
+  .dock-track {
+    width: 44px;
+    height: 5px;
     border-radius: 999px;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
+    background: color-mix(in srgb, currentColor 22%, transparent);
   }
 
-  .dock-icon {
-    flex-shrink: 0;
+  .dock-track span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    min-width: 5px;
+    background: currentColor;
   }
 
   .dock-count {
     display: inline-flex;
-    align-items: center;
-    gap: 4px;
-  }
-
-  .dock-current {
-    color: var(--text-primary);
+    align-items: baseline;
+    gap: 3px;
+    font-size: 12px;
     font-weight: 500;
+    font-variant-numeric: tabular-nums;
   }
 
   .dock-slash {
-    color: var(--text-muted);
-    opacity: 0.65;
+    opacity: 0.55;
   }
 
   .dock-total {
-    color: var(--text-muted);
-  }
-
-  .dock-menu {
-    --glass-press-scale: 1.1;
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
+    opacity: 0.78;
   }
 
   .dock-pill:focus-visible,

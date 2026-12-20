@@ -326,9 +326,10 @@
 
           <div class="dock-bar">
             <div class="dock-pill">
-              <svg class="dock-icon" viewBox="0 0 16 16" width="14" height="14">
-                <path d="M2.5 4h1M6 4h7.5M2.5 8h1M6 8h7.5M2.5 12h1M6 12h7.5" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" />
+              <svg class="dock-icon" viewBox="0 0 18 18" width="18" height="18">
+                <path d="M2 4h.25M6 4h10M2 9h.25M6 9h10M2 14h.25M6 14h10" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
               </svg>
+              <span class="bone dock-track"></span>
               <span class="dock-count">
                 <span class="dock-current">01</span>
                 <span class="dock-slash">/</span>
@@ -336,8 +337,8 @@
               </span>
             </div>
             <div class="dock-menu">
-              <svg viewBox="0 0 24 24" width="18" height="18">
-                <path d="M5 9h14M5 15h14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+              <svg viewBox="0 0 24 24" width="23" height="23">
+                <path d="M4 9h16M4 15h16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" />
               </svg>
             </div>
           </div>
@@ -515,7 +516,7 @@
     min-height: 0;
     display: grid;
     overflow: hidden;
-    padding-bottom: calc(44px + max(12px, env(safe-area-inset-bottom)));
+    padding-bottom: calc(56px + max(8px, env(safe-area-inset-bottom)));
   }
 
   .slide-frame {
@@ -884,12 +885,13 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 10px var(--gutter) max(12px, env(safe-area-inset-bottom));
+    padding: 8px var(--gutter) max(8px, env(safe-area-inset-bottom));
   }
 
   .dock-pill,
   .dock-menu {
     display: inline-flex;
+    height: 48px;
     align-items: center;
     justify-content: center;
     color: rgba(255, 255, 255, 0.36);
@@ -898,9 +900,8 @@
   }
 
   .dock-pill {
-    gap: 6px;
-    height: 34px;
-    padding: 0 12px 0 11px;
+    gap: 9px;
+    width: 148px;
     border-radius: 999px;
     font-family: var(--font-mono);
     font-size: 12px;
@@ -909,6 +910,11 @@
 
   .dock-icon {
     flex-shrink: 0;
+  }
+
+  .dock-track {
+    width: 44px;
+    height: 5px;
   }
 
   .dock-count {
@@ -932,8 +938,7 @@
   }
 
   .dock-menu {
-    width: 34px;
-    height: 34px;
+    width: 48px;
     border-radius: 50%;
   }
 
