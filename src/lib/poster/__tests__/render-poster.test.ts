@@ -223,7 +223,7 @@ describe.each(['a-front', 'b-front'] as const)('%s poster', variant => {
     expect(printed.join('')).not.toMatch(/换你|猜猜/);
     expect(printed.includes('音乐年龄代表曲')).toBe(mode !== 'solo');
     expect(printed.includes('作品跨度')).toBe(mode !== 'solo');
-    expect(printed.includes('2016–2023（7 年）')).toBe(mode !== 'solo');
+    expect(printed.includes('7 年')).toBe(mode !== 'solo');
     expect(printed.join('')).not.toMatch(/null|NaN|×/);
   });
 });
@@ -262,9 +262,61 @@ it.each(LOCALE_LIST)('prints chart data without a share prompt in $value', ({ va
     '#01', t('poster.mostPlayed', undefined, locale), '2005',
     '#91', t('poster.ageSong', undefined, locale), '2014',
     t('poster.ageLabel', undefined, locale), t('poster.ageValue', { age: 30 }, locale),
-    t('poster.spanLabel', undefined, locale), t('poster.spanValue', { from: 1978, to: 2026, span: 48 }, locale),
+    t('poster.spanLabel', undefined, locale), t('poster.spanValue', { span: 48 }, locale),
     'https://', POSTER_ADDRESS,
   ]);
+});
+
+it.each(['modern', 'programme', 'gatefold', 'vinyl'])('matches age and span typography in %s', edition => {
+  const report = fixture();
+  const { portrait } = report;
+  portrait.repertoire = edition === 'programme' ? 'classical' : edition === 'modern' ? 'recent-pop' : null;
+  portrait.split.stance = edition === 'vinyl' ? 'archival' : 'balanced';
+  portrait.age.listeningAge = 208;
+  portrait.age.effectiveYears = { 1: { year: 1726, source: 'composition' } };
+  const { ctx } = mockCanvas();
+  for (const source of ['demo', 'apple-music'] as const) {
+    report.source = source;
+    for (const { value: locale } of LOCALE_LIST) {
+      const layout = computePosterLayout(report, 'a-front', locale, ctx);
+      expect(layout.edition).toBe(edition);
+      const texts = layout.blocks.filter(block => block.kind === 'text');
+      const age = texts.find(block => block.text === t('poster.ageValue', { age: 208 }, locale))!;
+      const span = texts.find(block => block.text === t('poster.spanValue', { span: 300 }, locale))!;
+      expect(span.style).toEqual(age.style);
+      expect(span.style.family).toBeTruthy();
+      expect(span.style.minSize).toBe(38);
+      expect(span.y).toBe(age.y);
+      expect(span.x - age.x - age.width).toBeGreaterThanOrEqual(16);
+      expect(span.fittedSize).toBe(age.fittedSize);
+      for (const block of [age, span]) {
+        ctx.font = `${block.fittedSize}px ${block.style.family}`;
+        expect(ctx.measureText(block.text).width).toBeLessThanOrEqual(block.width);
+      }
+    }
+  }
+});
+
+it.each(LOCALE_LIST)('aligns same-year spans and reclaims the empty age column in $value', ({ value: locale }) => {
+  const report = fixture();
+  report.source = 'apple-music';
+  report.portrait.repertoire = 'recent-pop';
+  report.portrait.age.effectiveYears = {};
+  report.portrait.tracks.forEach(track => track.releaseYear = 2026);
+  const { ctx } = mockCanvas();
+  const stats = () => computePosterLayout(report, 'a-front', locale, ctx).blocks.filter(block => block.kind === 'text');
+  const blocks = stats();
+  const age = blocks.find(block => block.text === t('poster.ageValue', { age: 30 }, locale))!;
+  const sameYear = t('poster.sameYear', { year: 2026 }, locale);
+  const span = blocks.find(block => block.text === sameYear)!;
+  expect(span.style).toEqual({ ...age.style, minSize: 32 });
+  expect(span.y).toBe(age.y);
+  ctx.font = `${span.fittedSize}px ${span.style.family}`;
+  expect(ctx.measureText(span.text).width).toBeLessThanOrEqual(span.width);
+  report.portrait.age.listeningAge = null;
+  const standalone = stats().find(block => block.text === sameYear)!;
+  expect(standalone.x).toBe(age.x);
+  expect(standalone.width).toBe(span.width + 310);
 });
 
 it('prints composition years on track rows and clear labeled age and era span stats', () => {
@@ -280,13 +332,13 @@ it('prints composition years on track rows and clear labeled age and era span st
   };
   const printed = labels(report);
   expect(printed).toEqual(expect.arrayContaining([
-    '1741', '1824', '音乐年龄', '208 岁', '作品跨度', '1741–2026（285 年）',
+    '1741', '1824', '音乐年龄', '208 岁', '作品跨度', '285 年',
   ]));
   expect(printed.join('')).not.toMatch(/×|发行年/);
 
   const englishPrinted = labels(report, 'en');
   expect(englishPrinted).toEqual(expect.arrayContaining([
-    '1741', '1824', 'Listening Age', '208 yrs', 'Era Span', '1741–2026, 285 yrs',
+    '1741', '1824', 'Listening Age', '208 yrs', 'Era Span', '285 yrs',
   ]));
 
   report.portrait.tracks.forEach(track => track.releaseYear = 0);

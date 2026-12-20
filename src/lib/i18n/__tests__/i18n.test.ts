@@ -26,6 +26,18 @@ function datasetFor(id: Parameters<typeof loadDemoScenario>[0]) {
   return demo.dataset;
 }
 
+it('formats poster spans as durations only', () => {
+  expect(Object.fromEntries(Object.entries(MESSAGES).map(([locale, bundle]) => [locale, bundle['poster.spanValue']]))).toEqual({
+    zh: '{span} 年',
+    'zh-TW': '{span} 年',
+    en: '{span} yrs',
+    ja: '{span} 年',
+    ko: '{span}년',
+    fr: '{span} ans',
+    es: '{span} años',
+  });
+});
+
 it('matches all translation keys, values and placeholders across every locale', () => {
   const keys = Object.keys(MESSAGES.zh) as MessageKey[];
   const placeholders = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();

@@ -34,7 +34,7 @@ interface TextStyle {
 }
 
 type PosterBlock = Box & (
-  | { kind: 'text'; text: string; style: TextStyle; color: string; align: CanvasTextAlign }
+  | { kind: 'text'; text: string; fittedSize?: number; style: TextStyle; color: string; align: CanvasTextAlign }
   | { kind: 'cover'; url: string; sleeve: Sleeve; tucked: boolean }
   | { kind: 'album'; url: string }
 );
@@ -252,20 +252,31 @@ export function computePosterLayout(
 
   const years = resolveYearSpan(report, a, b);
   const statsTop = demo ? 1652 : 1554;
-  const hasAge = age.listeningAge !== null;
+  const ageSize = modern ? (demo ? 78 : 96) : (demo ? 54 : 65);
+  function stat(value: string, x: number, width: number, minSize = 38) {
+    const block = text(value, x, statsTop + 39, width, ageSize, heading, textPrimary, 'left', 1, weight, minSize);
+    block.fittedSize = ageSize;
+    if (measure) block.fittedSize = setText(measure, block).size;
+    return block;
+  }
+
+  let ageBlock: TextBlock | undefined;
   if (age.listeningAge !== null) {
     text(t('poster.ageLabel', undefined, locale), left, statsTop, 294, 27, body, textSecondary);
-    const ageSize = modern ? (demo ? 78 : 96) : (demo ? 54 : 65);
-    text(t('poster.ageValue', { age: age.listeningAge }, locale), left, statsTop + 39, 294, ageSize, heading, textPrimary, 'left', 1, weight, 38);
+    ageBlock = stat(t('poster.ageValue', { age: age.listeningAge }, locale), left, 294);
   }
   if (years) {
-    const x = hasAge ? left + 310 : left;
+    const x = ageBlock ? left + 310 : left;
     const span = years.span === 0
       ? t('poster.sameYear', { year: years.from }, locale)
-      : t('poster.spanValue', years, locale);
+      : t('poster.spanValue', { span: years.span }, locale);
     text(t('poster.spanLabel', undefined, locale), x, statsTop, right - x, 27, body, textSecondary);
-    const spanSize = modern ? (demo ? 48 : 58) : (demo ? 36 : 41);
-    text(span, x, statsTop + 50, right - x, spanSize, body, textPrimary, 'left', 1, modern ? '900' : '500', 25);
+    const spanBlock = stat(span, x, right - x, years.span === 0 ? 32 : 38);
+    if (ageBlock && years.span > 0) {
+      const size = Math.min(ageBlock.fittedSize ?? ageSize, spanBlock.fittedSize ?? ageSize);
+      ageBlock.fittedSize = size;
+      spanBlock.fittedSize = size;
+    }
   }
 
   const ink = footerInk(palette);
@@ -329,11 +340,12 @@ function fontOf({ weight, family }: TextStyle, size: number) {
 
 function setText(ctx: CanvasRenderingContext2D, block: TextBlock) {
   const { style } = block;
-  for (let size = style.size; ; size = Math.max(style.minSize, size - 2)) {
+  for (let size = block.fittedSize ?? style.size; ; size = Math.max(style.minSize, size - 2)) {
     ctx.letterSpacing = `${(style.tracking ?? 0) * size / style.size}px`;
     ctx.font = fontOf(style, size);
     const leading = Math.ceil(size * 1.2);
-    const { lines, clipped } = fitLines(ctx, block.text, block.width, Math.max(1, Math.floor(block.height / leading)));
+    const limit = block.fittedSize ? 1 : Math.max(1, Math.floor(block.height / leading));
+    const { lines, clipped } = fitLines(ctx, block.text, block.width, limit);
     if (!clipped || size <= style.minSize) {
       const anchor = block.align === 'right' ? block.x + block.width : block.align === 'center' ? block.x + block.width / 2 : block.x;
       const centers = lines.map((_, index) => block.y + block.height / 2 + (index - (lines.length - 1) / 2) * leading);
