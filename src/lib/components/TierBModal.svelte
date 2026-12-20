@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fitReading } from '../ui/reading-layout';
+  import ReadingText from '../ui/ReadingText.svelte';
   import type { TransitionConfig } from 'svelte/transition';
   import type { TierBEnrichment } from '../types';
   import { historyStats } from '../history-summary';
@@ -123,24 +125,24 @@
   <NativeSheet analysisScreen={step === 'guide' ? 'import-guide' : 'import-upload'} {open} title={i18n.t('tierB.title')} tint={74} blur={16} {onClose}>
     <div class="tier-b-flow" bind:this={flow} {@attach trackPress}>
       {#if step === 'guide'}
-        <div class="tier-b-step" in:stepIn out:stepOut>
-          <p class="lead">{i18n.t('tierB.guideSubtitle')}</p>
+        <div class="tier-b-step" in:stepIn out:stepOut {@attach node => fitReading(node, i18n.locale, '.lead, .step-text, .privacy')}>
+          <p class="lead"><ReadingText text={i18n.t('tierB.guideSubtitle')} /></p>
 
           <ol class="steps">
             {#each guideSteps as item, index (index)}
               <li>
                 <span class="step-index" aria-hidden="true">{index + 1}</span>
-                <span class="step-text">{item.lead}{#if item.linked}<a
+                <span class="step-text"><ReadingText text={item.lead} />{#if item.linked}<a
                       href={PRIVACY_URL}
                       target="_blank"
                       rel="noopener noreferrer"
                       data-action="apple-privacy-link"
-                      class="step-link">{PRIVACY_HOST}</a>{/if}{item.tail}</span>
+                      class="step-link">{PRIVACY_HOST}<span aria-hidden="true">↗</span></a>{/if}<ReadingText text={item.tail} /></span>
               </li>
             {/each}
           </ol>
 
-          <p class="privacy">{i18n.t('tierB.guidePrivacy')}</p>
+          <p class="privacy"><ReadingText text={i18n.t('tierB.guidePrivacy')} /></p>
 
           <div class="actions">
             <button data-action="import-upload" type="button" class="primary-btn" onclick={() => goTo('upload')}>
@@ -182,12 +184,12 @@
             <span class="drop-title">
               {isParsing ? i18n.t('tierB.parsing') : isDragging ? i18n.t('tierB.dropActive') : i18n.t('tierB.dropTitle')}
             </span>
-            <span class="drop-hint">{i18n.t('tierB.dropHint', { year })}</span>
+            <span class="drop-hint" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{i18n.t('tierB.dropHint', { year })}</span>
             <span class="drop-cta">{i18n.t('tierB.chooseFile')}</span>
           </label>
 
           {#if errorMessage}
-            <p class="error" role="alert">{errorMessage}</p>
+            <p class="error" role="alert" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={errorMessage} /></p>
           {/if}
 
           <div class="footer-links">
@@ -278,6 +280,7 @@
   }
 
   .step-text {
+    flex: 1;
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -298,9 +301,7 @@
       background-color 180ms var(--ease-color);
   }
 
-  .step-link::after {
-    content: '\2197';
-    content: '\2197' / '';
+  .step-link span {
     display: inline-block;
     margin-left: 2px;
     font-size: 0.85em;

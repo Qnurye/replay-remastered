@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fitReading } from '../../ui/reading-layout';
+  import ReadingText from '../../ui/ReadingText.svelte';
   import { untrack } from 'svelte';
   import type { RankedSong, ReplayReport, ResolvedArtwork, SlidePalette } from '../../types';
   import { buildSlidePalette, normalizeHex } from '../../color';
@@ -1046,7 +1048,7 @@
   <span class="halo" aria-hidden="true"></span>
 
   <header class="head">
-    <p class="kicker">{header.kicker}</p>
+    <p class="kicker" {@attach node => fitReading(node, i18n.locale, '', 'caption')}><ReadingText text={header.kicker} /></p>
     <p class="hero tabular">
       <span class="hero-number">{header.hero}</span>
       <span class="hero-unit">{header.unit}</span>

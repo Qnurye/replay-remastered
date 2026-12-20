@@ -42,6 +42,8 @@
 </script>
 
 <script lang="ts">
+  import { fitReading } from '../ui/reading-layout';
+  import ReadingText from '../ui/ReadingText.svelte';
   import type { TransitionConfig } from 'svelte/transition';
   import { reportEntry } from '../i18n/report-entry';
   import { i18n } from '../i18n/store.svelte';
@@ -151,12 +153,12 @@
         />
       </svg>
       <h2 class="entry-title" id="{uid}-title">{copy.title}</h2>
-      <div class="entry-body" id="{uid}-body">
-        <p class="entry-warning">{copy.warning}</p>
+      <div class="entry-body" {@attach node => fitReading(node, i18n.locale, 'p')} id="{uid}-body">
+        <p class="entry-warning"><ReadingText text={copy.warning} /></p>
         {#if offerFullscreen}
           <p class="entry-hint">{copy.fullscreen}</p>
         {:else if showIosTip}
-          <p class="entry-hint">{copy.iosTip}</p>
+          <p class="entry-hint"><ReadingText text={copy.iosTip} /></p>
         {/if}
       </div>
       <div class="entry-actions">

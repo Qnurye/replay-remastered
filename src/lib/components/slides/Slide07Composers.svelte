@@ -15,6 +15,7 @@
   import { acquireProMotionBoost } from '../../motion/promotion';
   import { autoHeight, reveal, swapIn, swapOut } from '../../motion/auto-height';
   import { buildSlidePalette, normalizeHex } from '../../color';
+  import { fitReading } from '../../ui/reading-layout';
   import { liquidGlass } from '../../ui/liquid-glass';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
   import { trackAt } from './Slide05ReleaseEra.svelte';
@@ -316,7 +317,7 @@
             {#if useCornerQuotes}
               <span class="credit-quote is-open" aria-hidden="true">「</span>
             {/if}
-            <span class="credit-label">{focus.name}</span>
+            <span class="credit-label" {@attach node => fitReading(node, i18n.locale, '', 'title', 132)}>{focus.name}</span>
             {#if useCornerQuotes}
               <span class="credit-quote is-close" aria-hidden="true">」</span>
             {/if}
@@ -451,7 +452,7 @@
             </span>
             {#if active && credit.albums.length}
               <span class="row-albums" transition:reveal>
-                <span class="row-albums-text">{albumLine(credit, credit.albums.length)}</span>
+                <span class="row-albums-text" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{albumLine(credit, credit.albums.length)}</span>
               </span>
             {/if}
           </button>
@@ -613,7 +614,7 @@
     box-sizing: border-box;
     font-family: var(--font-display);
     font-size: clamp(34px, 10vw, 48px);
-    line-height: 1.04;
+    line-height: 1.12;
     letter-spacing: -0.01em;
     overflow-wrap: anywhere;
     text-wrap: balance;
@@ -624,7 +625,8 @@
   }
 
   .credit-label {
-    display: inline;
+    display: block;
+    font-size: var(--reading-size, inherit);
   }
 
   .credit-quote {

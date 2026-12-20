@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fitReading } from '../../ui/reading-layout';
+  import ReadingText from '../../ui/ReadingText.svelte';
   import type { PreviewPlayerSnapshot, RankedSong, ReplayReport, SlidePalette } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette, normalizeHex } from '../../color';
@@ -385,9 +387,9 @@
         role="group"
         aria-label={`${i18n.t('slide03.longestLead', { count: songs.length })} ${seconds(packing.longest)}, ${i18n.t('slide03.shortestBridge')} ${packing.fits} ${i18n.t('slide03.loopUnit')}`}
       >
-        <p class="story-line">{i18n.t('slide03.longestLead', { count: songs.length })}</p>
+        <p class="story-line" {@attach node => fitReading(node, i18n.locale, '', 'caption')}><ReadingText text={i18n.t('slide03.longestLead', { count: songs.length })} /></p>
         <p class="duration tabular">{seconds(packing.longest)}</p>
-        <p class="story-bridge">{i18n.t('slide03.shortestBridge')}</p>
+        <p class="story-bridge" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{i18n.t('slide03.shortestBridge')}</p>
         <p class="multiplier">
           <span class="times tabular">{packing.fits}</span>
           <span class="times-unit">{i18n.t('slide03.loopUnit')}</span>
@@ -396,10 +398,10 @@
     {:else}
       <div class="total">
         {#if totalSeconds === null}
-          <p class="story-line">{i18n.t('slide03.timed')}</p>
+          <p class="story-line" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{i18n.t('slide03.timed')}</p>
           <p class="duration tabular">{timedCount} / {songs.length}</p>
         {:else}
-          <p class="story-line">{runtimeLabel}</p>
+          <p class="story-line" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{runtimeLabel}</p>
           <p class="duration tabular">{runtime}</p>
         {/if}
       </div>

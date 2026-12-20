@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fitReading } from '../../ui/reading-layout';
   import type { PreviewPlayerSnapshot, ReplayReport, SlidePalette } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette } from '../../color';
@@ -112,7 +113,7 @@
   </div>
 
   {#if tripleFirst}
-    <header class="title-block">
+    <header class="title-block" {@attach node => fitReading(node, i18n.locale, '.title, .credit-title, .artist', 'title')}>
       <h1 class="title is-artist">{song.artistName}</h1>
       <ul class="pills">
         <li class="pill is-solid">{i18n.t('slide02.tripleSong')}</li>
@@ -122,7 +123,7 @@
       <p class="credit-title">{quoted}</p>
     </header>
   {:else}
-    <header class="title-block">
+    <header class="title-block" {@attach node => fitReading(node, i18n.locale, '.title, .credit-title, .artist', 'title')}>
       <p class="rank-kicker">{rankLabel}</p>
       <h1 class="title is-song">{song.name}</h1>
       <p class="artist">{song.artistName}</p>

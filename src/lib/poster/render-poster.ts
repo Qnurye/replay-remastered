@@ -1,4 +1,5 @@
 import { getLocale, t, type Locale } from '../i18n';
+import { balancedLines } from '../ui/reading-measure';
 import { listenerTitle } from '../i18n/listener-titles';
 import { buildSlidePalette } from '../color';
 import { reportCoverage } from '../coverage';
@@ -300,6 +301,10 @@ function fitLines(ctx: CanvasRenderingContext2D, value: string, width: number, l
   if (limit > 1 && boundary > 0) {
     const sentences = [value.slice(0, boundary), value.slice(boundary).trimStart()];
     if (sentences.every(fits)) return { lines: sentences, clipped: false };
+  }
+  if (limit > 1 && typeof document !== 'undefined') {
+    const lines = balancedLines(value, ctx.font, width, limit, parseFloat(ctx.letterSpacing) || 0);
+    if (lines && lines.every(fits)) return { lines, clipped: false };
   }
   const characters = Array.from(graphemes.segment(value), item => item.segment);
   const lines: string[] = [];

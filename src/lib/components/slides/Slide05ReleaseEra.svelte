@@ -44,7 +44,7 @@
   import { flapRuns, splitFlap } from '../../motion/split-flap';
   import { heroCover } from '../../motion/ribbon-drop';
   import { acquireProMotionBoost } from '../../motion/promotion';
-  import { fitReading } from '../../ui/reading-measure';
+  import { fitReading } from '../../ui/reading-layout';
   import { liquidGlass } from '../../ui/liquid-glass';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
@@ -629,7 +629,7 @@
           {#each boards as board (board.face)}
             <span
               class="explain"
-              {@attach node => fitReading(node, i18n.locale)}
+              {@attach node => fitReading(node, i18n.locale, '', 'caption')}
               class:is-live={chosenFace === board.face}
               class:is-switching={phase !== null}
               aria-hidden="true"

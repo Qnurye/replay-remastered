@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fitReading } from '../../ui/reading-layout';
   import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { buildSlidePalette, hexToRgb, hslToHex, normalizeHex, relativeLuminance, rgbToHsl } from '../../color';
   import { reveal } from '../../motion/auto-height';
@@ -193,7 +194,7 @@
         {/if}
       </h1>
     {:else}
-      <h1 class="hero-empty">{i18n.t('slide08.empty')}</h1>
+      <h1 class="hero-empty" {@attach node => fitReading(node, i18n.locale, '', 'title')}>{i18n.t('slide08.empty')}</h1>
     {/if}
   </header>
 
@@ -318,7 +319,7 @@
       aria-label={i18n.t('slide08.loneTrack', { genre: island.name })}
       use:liquidGlass={{ variant: 'card', radius: 18, tint: 18, blur: 8 }}
     >
-      <p class="island-label">{i18n.t('slide08.loneTrack', { genre: island.name })}</p>
+      <p class="island-label" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{i18n.t('slide08.loneTrack', { genre: island.name })}</p>
       <a data-action="song-link" class="island-body" href={islandTrack.appleMusicUrl} target="_blank" rel="noopener noreferrer">
         <img
           class="island-cover"

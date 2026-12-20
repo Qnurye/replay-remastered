@@ -4,6 +4,7 @@
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { animateDetails } from '../../motion/animate-details';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
+  import { fitReading } from '../../ui/reading-layout';
   import { liquidGlass } from '../../ui/liquid-glass';
   import { i18n } from '../../i18n/store.svelte';
   import type { Locale } from '../../i18n';
@@ -264,7 +265,7 @@
                 />
                 <div class="readout-text">
                   <span class="type">{i18n.t('pulse.monthTop', { month: i18n.month(activeMonth.month) })}</span>
-                  <span class="value">{songTitle(song.name)}</span>
+                  <span class="value" {@attach node => fitReading(node, i18n.locale, '', 'title')}>{songTitle(song.name)}</span>
                   <span class="meta">
                     <span class="meta-artist">{song.artistName}</span>
                     {#if activeMatch}
@@ -306,7 +307,7 @@
   </div>
 
   {#if hasDetails}
-    <div class="details">
+    <div class="details" {@attach node => fitReading(node, i18n.locale, '.row-title, .row-meta, .newcomer-name, .label-name', 'title')}>
       {#if showSignals}
         <details class="block" open={firstDetail === 'signals'}>
           {@render summary('pulse-library', i18n.t('pulse.libraryTitle'), `${signals.libraryAvailable ? signals.inLibraryRanks.length : signals.lovedRanks.length} / ${totalTracks}`)}

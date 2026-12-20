@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fitReading } from '../../ui/reading-layout';
+  import ReadingText from '../../ui/ReadingText.svelte';
   import { untrack } from 'svelte';
   import type { PreviewPlayerSnapshot, RankedAlbum, RankedArtist, RankedSong, ReplayReport, SlidePalette } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
@@ -642,7 +644,7 @@
     <div class="kicker-slot" {@attach autoHeight()}>
       <div class="swap-host">
         {#key kicker}
-          <p class="kicker" in:swapIn out:swapOut>{kicker}</p>
+          <p class="kicker" in:swapIn out:swapOut {@attach node => fitReading(node, i18n.locale, '', 'caption')}><ReadingText text={kicker} /></p>
         {/key}
       </div>
     </div>

@@ -130,6 +130,29 @@ body {
   overflow-wrap: break-word;
 }
 
+:root [data-reading]:lang(zh) {
+  line-break: strict;
+  text-rendering: auto;
+  text-autospace: no-autospace;
+  text-spacing-trim: space-all;
+  letter-spacing: var(--reading-spacing);
+}
+
+:root [data-reading='justify']:lang(zh) {
+  text-wrap: wrap;
+  text-align: justify;
+  text-align-last: start;
+}
+
+:root [data-reading='prose']:lang(zh) {
+  text-wrap: wrap;
+  text-align: start;
+}
+
+:root [data-reading='title']:lang(zh) {
+  text-wrap: balance;
+}
+
 input,
 textarea,
 [contenteditable]:not([contenteditable='false']) {

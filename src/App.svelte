@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fitReading } from './lib/ui/reading-layout';
   import { onDestroy, onMount, tick, type Component } from 'svelte';
   import type {
     ReplayDataset,
@@ -468,7 +469,7 @@
 <ReportLaunchStage active={launchActive} origin={launchOrigin} label={launchLabel} mode={launchMode} />
 
 <dialog class="reload" bind:this={reloadNotice} aria-labelledby="reload-message" onclose={() => stopReload?.()}>
-  <p id="reload-message">{i18n.t(activeDataset ? 'common.reportLoadFailed' : 'common.loadFailed')}</p>
+  <p id="reload-message" {@attach node => fitReading(node, i18n.locale)}>{i18n.t(activeDataset ? 'common.reportLoadFailed' : 'common.loadFailed')}</p>
   <form method="dialog">
     <button data-action="reload-cancel" type="submit">{i18n.t('common.close')}</button>
     <button data-action="reload-confirm" type="button" onclick={() => location.reload()}>{i18n.t('common.reload')}</button>

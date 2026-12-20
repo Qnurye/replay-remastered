@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fitReading } from '../ui/reading-layout';
+  import ReadingText from '../ui/ReadingText.svelte';
   import { onMount, tick, untrack, type Component } from 'svelte';
   import '../styles/fonts-mono.css';
   import '../styles/liquid-lens-segmented.css';
@@ -575,7 +577,7 @@
   </header>
 
   {#if notice && currentIndex === 0}
-    <p class="notice" role="status">{notice}</p>
+    <p class="notice" role="status" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={notice} /></p>
   {/if}
 
   <main bind:this={content} class="canvas" aria-label={activeLabel} onerrorcapture={replaceUnavailableCover}>

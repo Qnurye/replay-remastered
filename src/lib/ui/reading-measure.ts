@@ -1,5 +1,4 @@
-import { clearCache, layoutWithLines, prepareWithSegments, type LayoutLine } from '@chenglou/pretext';
-import { isZhLocale, type Locale } from '../i18n';
+import { layout, layoutWithLines, prepareWithSegments, type LayoutLine } from '@chenglou/pretext';
 
 type Line = Pick<LayoutLine, 'text' | 'width'>;
 
@@ -18,17 +17,17 @@ export function lineQuality(lines: readonly Line[], width: number, em: number) {
     if (gap > MAX_JUSTIFIED_GAP) justify = false;
     penalty += gap * gap * 16;
     if (/[「『《【（]$/.test(end) || /^[」』》】），。、；：！？]/.test(start)) penalty += 6;
-    if (/\d$/.test(end) && /^[年月日次首岁歲]/.test(start)) penalty += 2;
+    if (/\d$/.test(end) && /^(?:[年月日天次首岁歲张張位]|分[钟鐘])/.test(start)) penalty += 2;
   }
   const minTail = Math.min(6 * em, width * 0.3);
   penalty += Math.max(0, 1 - last.width / minTail) ** 2 * 8;
   return { penalty, justify };
 }
 
-export function prepareParagraph(text: string, font: string, em: number) {
+export function prepareParagraph(text: string, font: string, em: number, baseSpacing = 0) {
   const variants = new Map<number, ReturnType<typeof prepareWithSegments>>();
   function measure(width: number, tracking: number) {
-    const spacing = tracking * em;
+    const spacing = baseSpacing + tracking * em;
     let prepared = variants.get(tracking);
     if (!prepared) {
       prepared = prepareWithSegments(text, font, { letterSpacing: spacing });
@@ -50,67 +49,41 @@ export function prepareParagraph(text: string, font: string, em: number) {
   };
 }
 
-export function fitReading(root: HTMLElement, locale: Locale, selector?: string) {
-  if (!isZhLocale(locale) || typeof ResizeObserver === 'undefined') return;
-  const paragraphs = selector ? [...root.querySelectorAll<HTMLElement>(selector)] : [root];
-  const measures = new Map<HTMLElement, {
-    width: number;
-    font: string;
-    fit: ReturnType<typeof prepareParagraph>;
-  }>();
-  let frame = 0;
-  const updates = new Map<HTMLElement, { spacing: number; justify: boolean }>();
+export { clearCache } from '@chenglou/pretext';
 
-  function apply() {
-    frame = 0;
-    for (const [node, { spacing, justify }] of updates) {
-      node.style.letterSpacing = spacing ? `${spacing}px` : '';
-      node.style.textAlign = justify ? 'justify' : 'start';
+export function prepareTitle(text: string, font: string, em: number, spacing: number, lineHeight: number, height: number) {
+  const prepared = prepareWithSegments(text, font, { letterSpacing: spacing });
+  return (width: number) => {
+    const fits = (size: number) => {
+      const scale = size / em;
+      const rows = layout(prepared, width / scale, 1).lineCount;
+      return rows * lineHeight * scale <= height;
+    };
+    let low = Math.min(16, em);
+    let high = em;
+    if (fits(em)) low = em;
+    while (high - low > 0.5) {
+      const mid = (low + high) / 2;
+      if (fits(mid)) low = mid;
+      else high = mid;
     }
-    updates.clear();
-  }
-
-  const observer = new ResizeObserver(entries => {
-    for (const { target, contentRect } of entries) {
-      const node = target as HTMLElement;
-      const width = contentRect.width;
-      let measure = measures.get(node);
-      if (width <= 0 || measure?.width === width) continue;
-      const style = getComputedStyle(node);
-      const em = parseFloat(style.fontSize);
-      const font = [style.fontStyle, style.fontWeight, style.fontSize, style.fontFamily].join(' ');
-      if (measure?.font !== font) {
-        const copy = node.textContent?.trim() ?? '';
-        const tail = node.querySelector('[data-reading-tail]')?.textContent;
-        const text = tail ? copy.slice(0, -tail.length) + [...tail].join('\u2060') : copy;
-        measure = { width, font, fit: prepareParagraph(text, font, em) };
-        measures.set(node, measure);
-      }
-      measure.width = width;
-      const plan = measure.fit(width);
-      updates.set(node, { spacing: plan.spacing, justify: plan.justify && node.matches('p, li') });
-    }
-    if (updates.size && !frame) frame = requestAnimationFrame(apply);
-  });
-  function observe() {
-    updates.clear();
-    measures.clear();
-    observer.disconnect();
-    for (const node of paragraphs) observer.observe(node);
-  }
-  function onFonts() {
-    clearCache();
-    observe();
-  }
-  observe();
-  document.fonts.addEventListener('loadingdone', onFonts);
-  return () => {
-    cancelAnimationFrame(frame);
-    observer.disconnect();
-    document.fonts.removeEventListener('loadingdone', onFonts);
-    for (const node of paragraphs) {
-      node.style.removeProperty('letter-spacing');
-      node.style.removeProperty('text-align');
-    }
+    return { size: low, spacing: spacing * low / em, justify: false };
   };
+}
+
+export function balancedLines(text: string, font: string, width: number, limit: number, letterSpacing = 0) {
+  if (!text || width <= 0 || limit < 2) return null;
+  const prepared = prepareWithSegments(text, font, { letterSpacing });
+  const count = (size: number) => layout(prepared, size, 1).lineCount;
+  const lines = count(width);
+  if (lines < 2 || lines > limit) return null;
+  let low = width / lines;
+  let high = width;
+  while (high - low > 1) {
+    const mid = (low + high) / 2;
+    if (count(mid) > lines) low = mid;
+    else high = mid;
+  }
+  const result = layoutWithLines(prepared, high, 1).lines.map(line => line.text.trim());
+  return result.length === lines && result.every(Boolean) ? result : null;
 }

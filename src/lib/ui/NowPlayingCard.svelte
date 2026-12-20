@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fitReading } from './reading-layout';
   import { untrack } from 'svelte';
   import { fade } from 'svelte/transition';
   import type { PreviewPlayerSnapshot, RankedSong } from '../types';
@@ -417,8 +418,8 @@
         onclick={() => (expandedSong = expanded ? null : song.id)}
       >
         {#if expanded}
-          <strong>{song.name}</strong>
-          <span>{song.artistName}</span>
+          <strong {@attach node => fitReading(node, i18n.locale, '', 'title')}>{song.name}</strong>
+          <span {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{song.artistName}</span>
         {/if}
         <svg width="12" height="8" viewBox="0 0 12 8" aria-hidden="true">
           <path d="M1 1.5L6 6.5L11 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />

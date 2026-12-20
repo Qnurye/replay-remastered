@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fitReading } from '../ui/reading-layout';
   import ReadingText from '../ui/ReadingText.svelte';
   import { i18n } from '../i18n/store.svelte';
   import { privacyPolicy, privacySections, type PrivacySectionId } from '../i18n/privacy-policy';
@@ -24,7 +25,7 @@
   const sections = $derived(privacySections(i18n.locale, measuring));
 </script>
 
-<div class="policy" class:compact>
+<div class="policy" class:compact {@attach node => fitReading(node, i18n.locale, 'p, li')}>
   {#if !compact}
     <p class="lead"><ReadingText text={policy.lead} /></p>
   {/if}
@@ -42,12 +43,12 @@
       {#if section.items}
         <ul>
           {#each section.items as item (item)}
-            <li>{item}</li>
+            <li><ReadingText text={item} /></li>
           {/each}
         </ul>
       {/if}
       {#if section.note}
-        <p class="note">{section.note}</p>
+        <p class="note"><ReadingText text={section.note} /></p>
       {/if}
     </section>
   {/each}

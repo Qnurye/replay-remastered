@@ -5,7 +5,7 @@
   import ReadingText from '../ui/ReadingText.svelte';
   import { i18n } from '../i18n/store.svelte';
   import { privacyPolicy } from '../i18n/privacy-policy';
-  import { fitReading } from '../ui/reading-measure';
+  import { fitReading } from '../ui/reading-layout';
   import { liquidGlass } from '../ui/liquid-glass';
   import NativeSheet from './NativeSheet.svelte';
 
@@ -31,7 +31,7 @@
 
 <div class="facts-sheet">
   <NativeSheet analysisScreen="facts" {open} title={i18n.t('facts.title')} tint={72} blur={16} {onClose} footer={onOpenTierB ? tierBFooter : undefined}>
-    <div class="facts" {@attach node => fitReading(node, i18n.locale, 'p, li')}>
+    <div class="facts" {@attach node => fitReading(node, i18n.locale, '.summary p')}>
       <article class="summary">
         <h3 class="chapter">{chapter}</h3>
         {#each summary.paragraphs as paragraph (paragraph)}
@@ -90,13 +90,6 @@
     line-height: 1.65;
     color: var(--text-secondary);
     text-wrap: pretty;
-  }
-
-  .facts:lang(zh) :global(:is(p, li)) {
-    text-wrap: wrap;
-    text-rendering: auto;
-    text-autospace: no-autospace;
-    text-spacing-trim: space-all;
   }
 
   .summary p + p {

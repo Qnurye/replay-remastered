@@ -1,10 +1,11 @@
 <script lang="ts">
+  import ReadingText from '../../ui/ReadingText.svelte';
   import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { titleTrackMinimum } from '../../eligibility';
   import { heroCover } from '../../motion/ribbon-drop';
   import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
-  import { fitReading } from '../../ui/reading-measure';
+  import { fitReading } from '../../ui/reading-layout';
   import { i18n } from '../../i18n/store.svelte';
   import { formatRecordSpan } from '../../i18n/record-span';
   import { resolveSides } from './Slide05ReleaseEra.svelte';
@@ -215,8 +216,8 @@
 <article class="slide">
   <header class="persona">
     <p class="kicker">{i18n.t('slide09.kicker')}</p>
-    <h1 class="title">{title}</h1>
-    <p class="portrait" {@attach node => fitReading(node, i18n.locale)}>{portraitLine}</p>
+    <h1 class="title" {@attach node => fitReading(node, i18n.locale, '', 'title')}>{title}</h1>
+    <p class="portrait" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={portraitLine} /></p>
   </header>
 
   <section class="record" aria-label={i18n.t('slide09.doubleSide')}>
@@ -321,7 +322,7 @@
     </div>
 
     {#if spanNote}
-      <p class="span-note tabular">{spanNote}</p>
+      <p class="span-note tabular" {@attach node => fitReading(node, i18n.locale, '', 'caption')}><ReadingText text={spanNote} /></p>
     {/if}
   </section>
 </article>
