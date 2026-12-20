@@ -92,6 +92,11 @@
   --display-tracking: -0.025em;
 }
 
+[data-vibe='bold'] h1 {
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+}
+
 *,
 *::before,
 *::after {

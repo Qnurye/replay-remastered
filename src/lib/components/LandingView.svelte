@@ -115,7 +115,6 @@
     <LandingSleeve {reducedMotion} />
     <div class="pitch">
       <h1 class="question" lang={i18n.meta.htmlLang}>{question}</h1>
-      <p>{i18n.t('landing.record')}</p>
     </div>
   </div>
 
@@ -151,30 +150,30 @@
       </button>
     </div>
 
-    {#if appleConnected}
-      {#if onDisconnectAppleMusic}
-        <button
-          data-action="sign-out"
-          type="button"
-          class="session-chip"
-          disabled={isLoading}
-          aria-label={`${i18n.t('common.sessionSaved')} · ${i18n.t('common.signOut')}`}
-          onclick={disconnectApple}
-        >
-          {@render chain()}
-          <span class="session-labels">
-            <span class="session-label is-linked">{i18n.t('common.sessionSaved')}</span>
-            <span class="session-label is-unlinking" aria-hidden="true">{i18n.t('common.signOut')}</span>
-          </span>
-        </button>
-      {:else}
-        <span class="session-chip" role="status">
-          {@render chain()}
-          <span class="session-label">{i18n.t('common.sessionSaved')}</span>
-        </span>
-      {/if}
-    {/if}
     <footer>
+      {#if appleConnected}
+        {#if onDisconnectAppleMusic}
+          <button
+            data-action="sign-out"
+            type="button"
+            class="session-chip"
+            disabled={isLoading}
+            aria-label={`${i18n.t('common.sessionSaved')} · ${i18n.t('common.signOut')}`}
+            onclick={disconnectApple}
+          >
+            {@render chain()}
+            <span class="session-labels">
+              <span class="session-label is-linked">{i18n.t('common.sessionSaved')}</span>
+              <span class="session-label is-unlinking" aria-hidden="true">{i18n.t('common.signOut')}</span>
+            </span>
+          </button>
+        {:else}
+          <span class="session-chip" role="status">
+            {@render chain()}
+            <span class="session-label">{i18n.t('common.sessionSaved')}</span>
+          </span>
+        {/if}
+      {/if}
       <button
         data-action="privacy-open"
         type="button"
@@ -183,7 +182,7 @@
         aria-expanded={privacyOpen}
         onclick={() => void openSheet('privacy')}
       >
-        <svg class="privacy-lock" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+        <svg class="privacy-lock" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
           <g fill="none" stroke="currentColor" stroke-width="1.3">
             <rect x="3.5" y="6.8" width="9" height="7.2" rx="2" />
             <path d="M5.3 6.8V4.5a2.7 2.7 0 0 1 5.4 0v2.3" />
@@ -344,18 +343,13 @@
     white-space: pre-line;
   }
 
-  .pitch p {
-    margin: clamp(8px, 1.6dvh, 14px) 0 0;
-    color: var(--text-secondary);
-    font-size: clamp(13px, 3.5vw, 15px);
-    line-height: 1.5;
-    text-wrap: balance;
-  }
-
   footer {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     justify-content: center;
-    padding: 6px 0 2px;
+    gap: 6px;
+    padding: 8px 0 2px;
   }
 
   .privacy {
@@ -363,10 +357,10 @@
     position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 5px;
     max-width: 100%;
     min-height: 34px;
-    padding: 7px 11px 7px 12px;
+    padding: 6px 10px 6px 11px;
     border: 0.5px solid color-mix(in srgb, var(--text-primary) calc(15% + var(--lift) * 9%), transparent);
     border-radius: 999px;
     background-color: color-mix(in srgb, var(--text-primary) calc(6% + var(--lift) * 4%), transparent);
@@ -374,10 +368,11 @@
     backdrop-filter: blur(14px) saturate(150%);
     color: color-mix(in srgb, var(--text-secondary), var(--text-primary) calc(var(--lift) * 100%));
     font-family: var(--font-ui);
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 500;
     line-height: 1.3;
     letter-spacing: 0.01em;
+    white-space: nowrap;
     text-align: center;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
@@ -527,21 +522,21 @@
     --unlinked: #ff8a7a;
     --tone: color-mix(in srgb, var(--linked), var(--unlinked) calc(var(--armed) * 100%));
     position: relative;
-    align-self: center;
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 6px;
     min-height: 34px;
-    margin-top: 8px;
-    padding: 0 14px 0 11px;
+    margin-top: 0;
+    padding: 6px 11px 6px 9px;
     border: 0.5px solid color-mix(in srgb, var(--tone) calc(30% + var(--armed) * 14%), transparent);
     border-radius: 999px;
     background-color: color-mix(in srgb, var(--tone) calc(9% + var(--armed) * 5%), transparent);
     color: color-mix(in srgb, var(--text-secondary), var(--text-primary) calc(var(--armed) * 100%));
     font-family: var(--font-ui);
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 500;
     letter-spacing: 0.01em;
+    white-space: nowrap;
     -webkit-tap-highlight-color: transparent;
     transition:
       background-color 360ms var(--ease-chip),
@@ -711,7 +706,6 @@
 
   @media (max-height: 630px) {
     .primary, .secondary { min-height: 46px; }
-    .pitch p { font-size: 12px; }
   }
 
   @media (min-width: 880px) and (min-height: 580px) {
@@ -740,12 +734,11 @@
 
     .question { font-size: clamp(52px, 4.8vw, 68px); }
     .question:lang(zh) { font-size: min(3.65vw, 44px); }
-    .pitch p { font-size: 16px; }
 
     .controls {
       grid-column: 2;
       grid-row: 4;
-      width: min(100%, 362px);
+      width: min(100%, 384px);
     }
   }
 </style>
