@@ -2,7 +2,7 @@ import { normalizeHex } from './color';
 
 export const DEFAULT_THEME_COLOR = '#11100f';
 
-const REFRESH_DELAY_MS = 80;
+const REFRESH_DELAYS_MS = [80, 560];
 const ALPHA_HEX = /^#?([0-9a-f]{6})[0-9a-f]{2}$/i;
 
 export function concreteThemeColor(color: string, fallback = DEFAULT_THEME_COLOR): string {
@@ -29,16 +29,17 @@ export function syncThemeColor(color: string, isDark: boolean): string {
   }
   replaceMeta('theme-color', hex);
   replaceMeta('apple-mobile-web-app-status-bar-style', isDark ? 'black-translucent' : 'default');
+  void document.defaultView?.getComputedStyle(root).backgroundColor;
   return hex;
 }
 
 export function scheduleThemeColorRefresh(color: string, isDark: boolean): () => void {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timers: ReturnType<typeof setTimeout>[] = [];
   const frame = requestAnimationFrame(() => {
-    timer = setTimeout(() => syncThemeColor(color, isDark), REFRESH_DELAY_MS);
+    timers = REFRESH_DELAYS_MS.map((delay) => setTimeout(() => syncThemeColor(color, isDark), delay));
   });
   return () => {
     cancelAnimationFrame(frame);
-    clearTimeout(timer);
+    for (const timer of timers) clearTimeout(timer);
   };
 }

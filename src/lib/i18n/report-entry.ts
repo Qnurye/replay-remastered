@@ -6,6 +6,8 @@ export interface ReportEntryCopy {
   fullscreen: string;
   enter: string;
   skip: string;
+  start: string;
+  iosTip: string;
 }
 
 export const reportEntry: Record<Locale, ReportEntryCopy> = {
@@ -15,6 +17,8 @@ export const reportEntry: Record<Locale, ReportEntryCopy> = {
     fullscreen: '移动端全屏浏览体验更佳。',
     enter: '全屏进入',
     skip: '直接开始',
+    start: '开始观看',
+    iosTip: '可在 Safari 中隐藏工具栏，或将本页添加到主屏幕。',
   },
   'zh-TW': {
     title: '觀看提示',
@@ -22,6 +26,8 @@ export const reportEntry: Record<Locale, ReportEntryCopy> = {
     fullscreen: '行動裝置全螢幕瀏覽體驗更佳。',
     enter: '全螢幕進入',
     skip: '直接開始',
+    start: '開始觀看',
+    iosTip: '可在 Safari 隱藏工具列，或將此頁加入主畫面。',
   },
   en: {
     title: 'Before you start',
@@ -29,6 +35,8 @@ export const reportEntry: Record<Locale, ReportEntryCopy> = {
     fullscreen: 'Best in full screen on mobile.',
     enter: 'Go full screen',
     skip: 'Just start',
+    start: 'Start',
+    iosTip: 'In Safari, hide the toolbar or add this page to your Home Screen.',
   },
   ja: {
     title: 'ご覧になる前に',
@@ -36,6 +44,8 @@ export const reportEntry: Record<Locale, ReportEntryCopy> = {
     fullscreen: 'スマホでは全画面がおすすめです。',
     enter: '全画面で開く',
     skip: 'そのまま始める',
+    start: '始める',
+    iosTip: 'Safari でツールバーを隠すか、ホーム画面に追加できます。',
   },
   ko: {
     title: '시청 안내',
@@ -43,6 +53,8 @@ export const reportEntry: Record<Locale, ReportEntryCopy> = {
     fullscreen: '모바일에서는 전체 화면을 권장합니다.',
     enter: '전체 화면으로',
     skip: '바로 시작',
+    start: '시작하기',
+    iosTip: 'Safari에서 도구 막대를 가리거나 홈 화면에 추가하세요.',
   },
   fr: {
     title: 'Avant de commencer',
@@ -50,6 +62,8 @@ export const reportEntry: Record<Locale, ReportEntryCopy> = {
     fullscreen: 'Meilleur en plein écran sur mobile.',
     enter: 'Plein écran',
     skip: 'Commencer',
+    start: 'Commencer',
+    iosTip: 'Dans Safari, masquez la barre d’outils ou ajoutez la page à l’écran d’accueil.',
   },
   es: {
     title: 'Antes de empezar',
@@ -57,5 +71,7 @@ export const reportEntry: Record<Locale, ReportEntryCopy> = {
     fullscreen: 'Mejor a pantalla completa en el móvil.',
     enter: 'Pantalla completa',
     skip: 'Empezar ya',
+    start: 'Empezar',
+    iosTip: 'En Safari, oculta la barra de herramientas o añade la página a la pantalla de inicio.',
   },
 };

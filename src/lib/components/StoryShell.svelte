@@ -16,7 +16,7 @@
   import { acquireProMotionBoost } from '../motion/promotion';
   import { loadFactsSheet, warmReportOverlays } from '../preload';
   import { posterEdition } from '../poster/edition';
-  import { DEFAULT_THEME_COLOR, scheduleThemeColorRefresh, syncThemeColor } from '../theme-color';
+  import { DEFAULT_THEME_COLOR, syncThemeColor } from '../theme-color';
   import { attachStageGestures, observeReducedMotion } from '../motion/transition';
   import {
     captureOutgoingHero,
@@ -343,12 +343,6 @@
     releaseTurnBoost();
   });
 
-  $effect(() => {
-    const { bg, isDark } = effectivePalette;
-    syncThemeColor(bg, isDark);
-    return scheduleThemeColorRefresh(bg, isDark);
-  });
-
   $effect(() => () => syncThemeColor(DEFAULT_THEME_COLOR, true));
 
   $effect(() => {
@@ -480,9 +474,13 @@
     goTo(index, 'chapters');
   }
 
-  function setTintFor(slide: SlideId, palette: SlidePalette | null) {
-    if (slide !== activeSlide) return;
-    tintOverride = palette ? { slide, identity: reportIdentity, palette } : null;
+  function setTintFor(slide: SlideId): TintHandler {
+    const turn = navigation;
+    const identity = reportIdentity;
+    return (palette) => {
+      if (turn !== navigation || slide !== activeSlide || identity !== reportIdentity) return;
+      tintOverride = palette ? { slide, identity, palette } : null;
+    };
   }
   const openFacts = () => void showFacts();
   const pad = (value: number) => String(value).padStart(2, '0');
@@ -576,7 +574,7 @@
       <div class="slide-frame" style={frameStyle} in:enterSlide out:exitSlide>
         {#if ActiveSlideComponent}
           {@const slideId = activeSlide}
-          {@const onTintOverride = (palette: SlidePalette | null) => setTintFor(slideId, palette)}
+          {@const onTintOverride = setTintFor(slideId)}
           {#if slideId === 'color-ribbon' || slideId === 'top-song' || slideId === 'top-songs' || slideId === 'artists-albums'}
             <ActiveSlideComponent {report} {player} {onTintOverride} />
           {:else if slideId === 'release-era'}

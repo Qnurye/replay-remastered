@@ -28,6 +28,8 @@
   import { untrack } from 'svelte';
   import { hexToRgb, normalizeHex } from '../color';
 
+  import { concreteThemeColor, scheduleThemeColorRefresh, syncThemeColor } from '../theme-color';
+
   interface Props {
     palette: SlidePalette;
     reducedMotion?: boolean;
@@ -46,11 +48,23 @@
   }
 
   function buildGradientStyle(target: SlidePalette): string {
-    const bg = normalizeHex(target.bg, '#11100f');
+    const bg = concreteThemeColor(target.bg);
     const a = mixHex(target.sourceBg || target.accent, bg, 0.44);
     const b = mixHex(target.accent, bg, 0.32);
     const c = mixHex(bg, target.isDark ? '#ffffff' : '#000000', 0.78);
     return `background-color: ${bg}; background-image: linear-gradient(to bottom, transparent 54%, ${bg} 82%), radial-gradient(ellipse 78% 58% at 22% 16%, ${a} 0%, transparent 64%), radial-gradient(ellipse 74% 62% at 84% 46%, ${b} 0%, transparent 66%), radial-gradient(ellipse 80% 48% at 30% 70%, ${c} 0%, transparent 62%);`;
+  }
+
+  const background = $derived(concreteThemeColor(palette.bg));
+  const isDark = $derived(palette.isDark);
+
+  $effect(() => {
+    syncThemeColor(background, isDark);
+    return scheduleThemeColorRefresh(background, isDark);
+  });
+
+  function finishFade(event: TransitionEvent) {
+    if (!topVisible && event.propertyName === 'opacity') topStyle = baseStyle;
   }
 
   const nextStyle = $derived(buildGradientStyle(palette));
@@ -82,13 +96,14 @@
 
 <div class="ambient-mesh" class:reduced={reducedMotion} aria-hidden="true">
   <div class="mesh-layer" style={baseStyle}></div>
-  <div class="mesh-layer mesh-top" class:is-visible={topVisible} style={topStyle}></div>
+  <div class="mesh-layer mesh-top" class:is-visible={topVisible} style={topStyle} ontransitionend={finishFade}></div>
+  <div class="mesh-edge" style:background-color={background}></div>
 </div>
 
 <style>
   .ambient-mesh {
     position: fixed;
-    inset: -120px;
+    inset: 0;
     z-index: 0;
     contain: strict;
     pointer-events: none;
@@ -96,8 +111,18 @@
 
   .mesh-layer {
     position: absolute;
-    inset: 0;
+    inset: -120px;
     will-change: opacity;
+  }
+
+  .mesh-edge {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 4px;
+    pointer-events: none;
+    z-index: 2;
   }
 
   .mesh-top {

@@ -1,6 +1,27 @@
 <script lang="ts" module>
   const STORAGE_KEY = 'replay-remastered:entry-notice:v1';
 
+  type FullscreenRoot = Partial<Pick<HTMLElement, 'requestFullscreen'>> & { webkitRequestFullscreen?: () => Promise<void> | void };
+
+  function isImmersive() {
+    return Boolean(
+      document.fullscreenElement ||
+      (document as Document & { webkitFullscreenElement?: Element }).webkitFullscreenElement ||
+      window.matchMedia?.('(display-mode: standalone)').matches ||
+      (navigator as Navigator & { standalone?: boolean }).standalone
+    );
+  }
+
+  function isIPhoneOrIPod() {
+    return /iPhone|iPod/i.test(navigator.userAgent);
+  }
+
+  export function canRequestFullscreen(): boolean {
+    if (isImmersive() || isIPhoneOrIPod()) return false;
+    const root = document.documentElement as FullscreenRoot;
+    return Boolean((root.requestFullscreen || root.webkitRequestFullscreen) && (document.fullscreenEnabled ?? true));
+  }
+
   let dismissedThisPage = false;
 
   export function entryNoticeDue(): boolean {
@@ -36,8 +57,6 @@
     onDismiss: () => void;
   }
 
-  type FullscreenRoot = HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
-
   let { open, onDismiss }: Props = $props();
 
   const uid = $props.id();
@@ -59,27 +78,31 @@
     onDismiss();
   }
 
-  function requestFullscreen(): boolean {
+  let offerFullscreen = $state(false);
+  let showIosTip = $state(false);
+
+  $effect(() => {
+    if (!open) return;
+    function updateOptions() {
+      offerFullscreen = canRequestFullscreen();
+      showIosTip = isIPhoneOrIPod() && !isImmersive();
+    }
+    updateOptions();
+    document.addEventListener('fullscreenchange', updateOptions);
+    document.addEventListener('webkitfullscreenchange', updateOptions);
+    return () => {
+      document.removeEventListener('fullscreenchange', updateOptions);
+      document.removeEventListener('webkitfullscreenchange', updateOptions);
+    };
+  });
+
+  async function enterFullscreen() {
     const root = document.documentElement as FullscreenRoot;
     try {
-      if (root.requestFullscreen) {
-        void root.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
-        return true;
-      }
-      if (root.webkitRequestFullscreen) {
-        void Promise.resolve(root.webkitRequestFullscreen()).catch(() => {});
-        return true;
-      }
-    } catch {
-      return false;
-    }
-    return false;
-  }
-
-  function enterFullscreen() {
-    const entered = requestFullscreen();
+      if (root.requestFullscreen) await root.requestFullscreen({ navigationUI: 'hide' });
+      else await root.webkitRequestFullscreen?.();
+    } catch {}
     dismiss();
-    if (!entered) requestAnimationFrame(() => window.scrollTo({ top: 1, behavior: reducedMotion ? 'auto' : 'smooth' }));
   }
 
   function handleKeydown(event: KeyboardEvent) {
@@ -130,14 +153,20 @@
       <h2 class="entry-title" id="{uid}-title">{copy.title}</h2>
       <div class="entry-body" id="{uid}-body">
         <p class="entry-warning">{copy.warning}</p>
-        <p class="entry-hint">{copy.fullscreen}</p>
+        {#if offerFullscreen}
+          <p class="entry-hint">{copy.fullscreen}</p>
+        {:else if showIosTip}
+          <p class="entry-hint">{copy.iosTip}</p>
+        {/if}
       </div>
       <div class="entry-actions">
-        <button data-action="entry-fullscreen" type="button" class="entry-primary" onclick={enterFullscreen}>
-          {copy.enter}
-        </button>
-        <button data-action="entry-continue" type="button" class="entry-secondary" onclick={dismiss}>
-          {copy.skip}
+        {#if offerFullscreen}
+          <button data-action="entry-fullscreen" type="button" class="entry-primary" onclick={enterFullscreen}>
+            {copy.enter}
+          </button>
+        {/if}
+        <button data-action="entry-continue" type="button" class={offerFullscreen ? 'entry-secondary' : 'entry-primary'} onclick={dismiss}>
+          {offerFullscreen ? copy.skip : copy.start}
         </button>
       </div>
     </div>

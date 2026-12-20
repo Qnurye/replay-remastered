@@ -127,13 +127,21 @@ describe('scheduleThemeColorRefresh', () => {
     vi.useRealTimers();
   });
 
-  it('re-syncs once after paint', () => {
+  it('refreshes at 80ms and 560ms after the first frame', () => {
     const doc = installDocument();
     scheduleThemeColorRefresh('#224466', true);
-    vi.advanceTimersByTime(16);
+    vi.advanceTimersByTime(16 + 79);
     expect(doc.head.named('theme-color')).toHaveLength(0);
-    vi.advanceTimersByTime(80);
-    expect(doc.head.named('theme-color')[0].getAttribute('content')).toBe('#224466');
+    vi.advanceTimersByTime(1);
+    const first = doc.head.named('theme-color')[0];
+    expect(first.getAttribute('content')).toBe('#224466');
+    vi.advanceTimersByTime(479);
+    expect(doc.head.named('theme-color')[0]).toBe(first);
+    vi.advanceTimersByTime(1);
+    const second = doc.head.named('theme-color')[0];
+    expect(second).not.toBe(first);
+    expect(second.getAttribute('content')).toBe('#224466');
+    expect(vi.getTimerCount()).toBe(0);
     expect(doc.documentElement.style.colorScheme).toBe('dark');
   });
 
@@ -145,7 +153,18 @@ describe('scheduleThemeColorRefresh', () => {
     expect(doc.head.named('theme-color')).toHaveLength(0);
   });
 
-  it('cancels the deferred timer after the first frame', () => {
+  it('keeps a newer palette when cancelled between refreshes', () => {
+    const doc = installDocument();
+    const cancel = scheduleThemeColorRefresh('#224466', true);
+    vi.advanceTimersByTime(16 + 80);
+    cancel();
+    syncThemeColor('#fff', false);
+    vi.runAllTimers();
+    expect(doc.head.named('theme-color')[0].getAttribute('content')).toBe('#ffffff');
+    expect(doc.documentElement.style.colorScheme).toBe('light');
+  });
+
+  it('cancels both deferred timers after the first frame', () => {
     const doc = installDocument();
     const cancel = scheduleThemeColorRefresh('#224466', true);
     vi.advanceTimersByTime(16);
