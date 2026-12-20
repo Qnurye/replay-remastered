@@ -2,16 +2,21 @@
   import type { Component } from 'svelte';
   import type { TierBEnrichment } from '../types';
   import { i18n } from '../i18n/store.svelte';
+  import { historyHint } from '../history-summary';
   import { observeReducedMotion, tiltCard } from '../motion/reduced-motion';
+  import { printSleeve } from '../pressing';
+  import { REPORT_YEAR } from '../season';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
   import { trackPress } from '../ui/track-press';
   import { liquidGlass } from '../ui/liquid-glass';
   import LanguagePicker from '../ui/LanguagePicker.svelte';
+  import PrivacyNotice from './PrivacyNotice.svelte';
 
   interface Props {
     isLoading: boolean;
     onConnectAppleMusic: () => void;
     onOpenTierB: () => void;
+    onLoadError: () => void;
     onWarmReport?: () => void;
     tierB?: TierBEnrichment | null;
     appleConnected?: boolean;
@@ -22,6 +27,7 @@
     isLoading,
     onConnectAppleMusic,
     onOpenTierB,
+    onLoadError,
     onWarmReport,
     tierB = null,
     appleConnected = false,
@@ -30,18 +36,35 @@
 
   const LANDING_THEME_COLOR = '#11100f';
   const ACCENT = '#d9a066';
-  const RIBBON_BANDS = 40;
-  const SPECTRUM = ['#d9a066', '#b86a4c', '#7b8c9f', '#6b8572', '#a87d99', '#d9a066'];
+  const inks = [
+    '#ba492f', '#f4bd61', '#9caeaa', '#d5c1a4', '#283b45', '#d77e48', '#597562', '#f6e0ba',
+    '#81382c', '#bd9c5d', '#e36942', '#69908d', '#3d4b4d', '#e8b49b', '#e7dbbe', '#6e4943',
+  ];
+  const colors = Array.from({ length: 100 }, (_, i) => inks[(i * 7 + Math.floor(i / 9) * 3) % inks.length]);
+
+  function drawSleeve(canvas: HTMLCanvasElement) {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const paint = () => printSleeve(ctx, { rank: 1, year: REPORT_YEAR, side: 'A', colors, label: '#d96440' }, 0, 0, canvas.width);
+    paint();
+    void document.fonts.ready.then(() => {
+      if (canvas.isConnected) paint();
+    });
+  }
 
   let menuOpen = $state(false);
+  let privacyOpen = $state(false);
   let SheetComponent = $state.raw<Component<any> | null>(null);
   let reducedMotion = $state(false);
 
-  async function openMenu() {
+  async function openSheet(kind: 'menu' | 'privacy') {
     if (!SheetComponent) {
-      SheetComponent = (await import('./NativeSheet.svelte')).default;
+      const module = await import('./NativeSheet.svelte').catch(onLoadError);
+      if (!module) return;
+      SheetComponent = module.default;
     }
-    menuOpen = true;
+    menuOpen = kind === 'menu';
+    privacyOpen = kind === 'privacy';
   }
 
   $effect(() => observeReducedMotion((value) => (reducedMotion = value)));
@@ -55,33 +78,10 @@
 
   const meshPalette = $derived(stagePalette(ACCENT));
 
-  const ribbon = $derived.by(() => {
-    return Array.from({ length: RIBBON_BANDS }, (_, index) => {
-      const position = (index / (RIBBON_BANDS - 1)) * (SPECTRUM.length - 1);
-      const from = SPECTRUM[Math.floor(position)];
-      const to = SPECTRUM[Math.min(SPECTRUM.length - 1, Math.ceil(position))];
-      const blend = Math.round((position % 1) * 100);
-      const shade = Math.round(10 + 34 * Math.abs(Math.sin(index * 1.7)));
-      return `color-mix(in oklch, color-mix(in oklch, ${to} ${blend}%, ${from}), #11100f ${shade}%)`;
-    });
-  });
-
-  const ribbonGradient = $derived(
-    `linear-gradient(to bottom, ${ribbon
-      .map((color, index) => `${color} ${((index / ribbon.length) * 100).toFixed(2)}% ${(((index + 1) / ribbon.length) * 100).toFixed(2)}%`)
-      .join(', ')})`,
-  );
-
-  const question = $derived(i18n.t('landing.questionFallback').replace(/(\p{L})-(\p{L})/gu, '$1\u2011$2'));
+  const question = $derived(i18n.t('landing.questionFallback')
+    .replace(/(\p{L})-(\p{L})/gu, '$1\u2011$2')
+    .replace('，', '，\n'));
   const primaryLabel = $derived(i18n.t(appleConnected ? 'landing.openMine' : 'landing.connect'));
-  const historyHint = $derived(
-    tierB
-      ? i18n.t('tierB.menuHintLoaded', {
-          plays: i18n.number(tierB.totalPlays),
-          minutes: i18n.number(Math.round(tierB.totalMinutes)),
-        })
-      : i18n.t('tierB.menuHintEmpty'),
-  );
 
   function openTierB() {
     menuOpen = false;
@@ -106,7 +106,7 @@
       aria-haspopup="dialog"
       aria-expanded={menuOpen}
       use:liquidGlass={{ variant: 'pill' }}
-      onclick={() => void openMenu()}
+      onclick={() => void openSheet('menu')}
     >
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
         <path d="M5 9h14M5 15h14" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
@@ -114,17 +114,18 @@
     </button>
   </header>
 
-  <div class="sleeve-wrap">
-    <div class="sleeve-ribbon" class:is-still={reducedMotion} style={`background: ${ribbonGradient}`} aria-hidden="true"></div>
-    <figure class="sleeve" style={`--sleeve-accent: ${ACCENT}`} use:tiltCard={{ maxDeg: 4, disabled: reducedMotion }}>
-      <div class="vinyl" aria-hidden="true">
-        <span class="vinyl-label"></span>
+  <div class="hero">
+    <figure class="sleeve-wrap" aria-hidden="true" use:tiltCard={{ maxDeg: 6, disabled: reducedMotion }}>
+      <div class="vinyl"><span>?</span></div>
+      <div class="sleeve">
+        <canvas width="900" height="900" {@attach drawSleeve}></canvas>
       </div>
-      <span class="gloss" aria-hidden="true"></span>
     </figure>
+    <div class="pitch">
+      <h1 class="question" lang={i18n.meta.htmlLang}>{question}</h1>
+      <p>{i18n.t('landing.record')}</p>
+    </div>
   </div>
-
-  <h1 class="question" lang={i18n.meta.htmlLang}>{question}</h1>
 
   <div class="controls">
     <div class="actions">
@@ -167,6 +168,17 @@
         {/if}
       </p>
     {/if}
+    <footer>
+      <button type="button" class="privacy" aria-haspopup="dialog" onclick={() => void openSheet('privacy')}>
+        <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+          <g fill="none" stroke="currentColor" stroke-width="1.3">
+            <rect x="3.5" y="6.8" width="9" height="7.2" rx="2" />
+            <path d="M5.3 6.8V4.5a2.7 2.7 0 0 1 5.4 0v2.3" />
+          </g>
+        </svg>
+        {i18n.t('landing.private')}
+      </button>
+    </footer>
   </div>
 </section>
 
@@ -178,6 +190,10 @@
 
 {#if SheetComponent}
 <div class="sheet-palette">
+  <SheetComponent open={privacyOpen} title={i18n.t('common.methodology')} onClose={() => (privacyOpen = false)}>
+    <PrivacyNotice />
+  </SheetComponent>
+
   <SheetComponent open={menuOpen} title={i18n.t('common.menu')} tint={68} blur={14} onClose={() => (menuOpen = false)}>
     <div class="group">
       <LanguagePicker />
@@ -193,7 +209,7 @@
                 {i18n.t(tierB ? 'common.loaded' : 'common.import')}
               </span>
             </span>
-            <span class="option-sub">{historyHint}</span>
+            <span class="option-sub">{historyHint(tierB, i18n.locale)}</span>
           </span>
           {@render chevron()}
         </button>
@@ -235,11 +251,11 @@
     max-width: var(--stage-max-width);
     min-height: 100dvh;
     margin: 0 auto;
-    padding: calc(env(safe-area-inset-top) + 4px) clamp(16px, 5vw, 24px) calc(env(safe-area-inset-bottom) + clamp(18px, 3.5dvh, 28px));
+    padding: calc(env(safe-area-inset-top) + 4px) clamp(16px, 5vw, 24px) calc(env(safe-area-inset-bottom) + 4px);
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: clamp(16px, 3.2dvh, 26px);
+    gap: clamp(12px, 2.5dvh, 20px);
     overflow-x: clip;
     color: var(--text-primary);
   }
@@ -282,107 +298,158 @@
     outline-offset: 2px;
   }
 
+  .hero {
+    flex: 1;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: clamp(20px, 5.2dvh, 50px);
+  }
+
   .sleeve-wrap {
-    --sleeve-size: min(280px, 68vw, 38dvh);
-
+    --size: min(258px, 62vw, 32dvh);
     position: relative;
-    flex-shrink: 0;
-    width: calc(var(--sleeve-size) + 16px);
-    height: var(--sleeve-size);
-    margin-top: clamp(8px, 4dvh, 36px);
+    width: calc(var(--size) * 1.36);
+    height: var(--size);
+    margin: 0;
+    transition: transform 280ms var(--ease-tactile);
   }
 
-  .sleeve-ribbon {
+  .sleeve, .vinyl {
     position: absolute;
-    top: 6px;
-    bottom: 6px;
-    right: 0;
-    width: 32px;
-    border-radius: 0 3px 3px 0;
-    animation: peek 7s var(--ease-tactile) infinite;
-    transition: background 680ms var(--ease-color);
-  }
-
-  .sleeve-ribbon.is-still {
-    animation: none;
-  }
-
-  @keyframes peek {
-    0%,
-    78%,
-    100% {
-      transform: translate3d(0, 0, 0);
-    }
-    86% {
-      transform: translate3d(3px, 0, 0);
-    }
+    width: var(--size);
+    aspect-ratio: 1;
+    box-shadow: 0 24px 36px -12px rgb(0 0 0 / 60%), 0 5px 8px -2px rgb(0 0 0 / 45%);
   }
 
   .sleeve {
-    --tilt-gx: 50%;
-    --tilt-gy: 50%;
-
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: var(--sleeve-size);
-    height: var(--sleeve-size);
-    margin: 0;
+    border-radius: 1.3%;
     overflow: hidden;
-    border-radius: 4px;
-    background: #191715;
-    box-shadow:
-      0 1px 0 rgba(255, 255, 255, 0.06) inset,
-      0 30px 70px -30px rgba(0, 0, 0, 0.8);
-    transition: transform 320ms var(--ease-tactile);
+    transform: rotate(-6deg);
+    background: #f3ebd9;
+  }
+
+  .sleeve canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .sleeve::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(90deg, #402c1944, #ffffff55 1%, #0001 2%, transparent 3%),
+      radial-gradient(ellipse at var(--tilt-gx, 40%) var(--tilt-gy, 20%), #fff2, transparent 65%);
+    box-shadow: inset -1px -1px 2px #34231450, inset 1px 1px 2px #fffe;
   }
 
   .vinyl {
-    position: absolute;
-    inset: 0;
     display: grid;
     place-items: center;
-    background:
-      radial-gradient(circle at 30% 25%, color-mix(in oklch, var(--sleeve-accent) 55%, transparent), transparent 60%),
-      linear-gradient(135deg, color-mix(in oklch, var(--sleeve-accent) 70%, #11100f), #11100f 85%);
-  }
-
-  .vinyl::before {
-    content: '';
-    width: 82%;
-    aspect-ratio: 1;
+    top: 1%;
+    right: 0;
+    height: 98%;
+    width: auto;
     border-radius: 50%;
     background:
-      conic-gradient(from 210deg, rgba(255, 255, 255, 0.08), transparent 18%, rgba(255, 255, 255, 0.05) 42%, transparent 60%, rgba(255, 255, 255, 0.07) 84%, transparent),
-      repeating-radial-gradient(circle, #121110 0 2px, #1a1917 2px 3px);
-    box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.9);
-    grid-area: 1 / 1;
+      conic-gradient(from 3deg, #fff0, #fff3 16%, #fff1 21%, #fff0 25%, #fff0 38%, #fff2 44%, #fff0 54%, #fff2 75%, #fff0 84%),
+      repeating-radial-gradient(circle, #090809 0 1.5px, #262627 1.8px 2.5px);
+    border: 2px solid #131213;
+    box-shadow: inset 0 0 0 1px #fff2, 2px 12px 24px -4px #0009;
   }
 
-  .vinyl-label {
-    grid-area: 1 / 1;
-    width: 30%;
+  .vinyl span {
+    width: 36%;
     aspect-ratio: 1;
+    display: grid;
+    place-items: center;
     border-radius: 50%;
-    background: radial-gradient(circle, #11100f 0 6%, var(--sleeve-accent) 7% 100%);
+    background: #d8643e;
+    font: italic calc(var(--size) * .23) / 1 var(--font-display);
+    color: #221711;
+    box-shadow: 0 0 0 6px #111, 0 0 0 7px #fff3;
   }
 
-  .gloss {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background: radial-gradient(circle at var(--tilt-gx) var(--tilt-gy), rgba(255, 255, 255, 0.1), transparent 55%);
+  @media (prefers-reduced-motion: no-preference) {
+    .sleeve {
+      animation: uncover 1450ms var(--ease-editorial) both;
+    }
+
+    .vinyl {
+      animation: draw-record 1550ms var(--ease-editorial) both;
+      transition: translate 680ms var(--ease-editorial);
+    }
+
+    .sleeve-wrap:active .vinyl {
+      translate: 10% 0;
+    }
+  }
+
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .sleeve-wrap:hover .vinyl {
+      translate: 10% 0;
+    }
+  }
+
+  @keyframes uncover {
+    0%, 10% { transform: translateX(18%) rotate(0deg); }
+    65% { transform: translateX(-1%) rotate(-7deg); }
+    100% { transform: rotate(-6deg); }
+  }
+
+  @keyframes draw-record {
+    0%, 10% { transform: translateX(-18%) rotate(-65deg); }
+    65% { transform: translateX(2%) rotate(4deg); }
+    100% { transform: none; }
+  }
+
+  .pitch {
+    text-align: center;
   }
 
   .question {
     margin: 0;
-    max-width: 100%;
     font-family: var(--font-display);
     font-weight: 400;
-    font-size: clamp(22px, min(6.4vw, 3.6dvh), 28px);
-    line-height: 1.32;
-    text-align: center;
+    font-size: clamp(28px, min(8vw, 4.7dvh), 35px);
+    line-height: 1.16;
     text-wrap: balance;
+  }
+
+  .question:lang(zh) {
+    font-size: clamp(24px, min(7.9vw, 4.5dvh), 32px);
+    line-height: 1.32;
+    white-space: pre-line;
+  }
+
+  .pitch p {
+    margin: clamp(8px, 1.6dvh, 14px) 0 0;
+    color: var(--text-secondary);
+    font-size: clamp(13px, 3.5vw, 15px);
+    line-height: 1.5;
+    text-wrap: balance;
+  }
+
+  .privacy {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    width: 100%;
+    min-height: 40px;
+    padding: 0;
+    color: var(--text-secondary);
+    border: none;
+    background: none;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .privacy:hover,
+  .privacy:focus-visible {
+    color: var(--text-primary);
   }
 
   .controls {
@@ -390,7 +457,7 @@
     margin-top: auto;
     display: flex;
     flex-direction: column;
-    gap: clamp(10px, 2dvh, 16px);
+    gap: 6px;
   }
 
   .actions {
@@ -577,11 +644,9 @@
   .option-title {
     flex: 1;
     min-width: 0;
-    overflow: hidden;
     font-size: 15px;
     color: var(--text-primary);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .option-sub {
@@ -611,9 +676,50 @@
     color: color-mix(in srgb, var(--text-primary) 36%, transparent);
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .sleeve-ribbon {
-      animation: none;
+  @media (max-height: 630px) {
+    .sleeve-wrap { --size: min(50vw, 28dvh); }
+    .primary, .secondary { min-height: 46px; }
+    .pitch p { font-size: 12px; }
+  }
+
+  @media (min-width: 880px) and (min-height: 580px) {
+    .landing {
+      max-width: 1200px;
+      padding: 24px clamp(40px, 6vw, 80px) 48px;
+      display: grid;
+      grid-template-columns: 53% 40%;
+      grid-template-rows: auto 1fr auto auto 1fr;
+      column-gap: 7%;
+      row-gap: clamp(18px, 3.8vh, 40px);
+    }
+
+    .masthead {
+      grid-column: 1 / -1;
+    }
+
+    .wordmark { font-size: 27px; }
+    .hero { display: contents; }
+
+    .sleeve-wrap {
+      --size: min(33vw, 49vh, 398px);
+      grid-row: 2 / -1;
+      justify-self: center;
+    }
+
+    .pitch {
+      grid-column: 2;
+      grid-row: 3;
+      text-align: left;
+    }
+
+    .question { font-size: clamp(52px, 4.8vw, 68px); }
+    .question:lang(zh) { font-size: min(3.65vw, 44px); }
+    .pitch p { font-size: 16px; }
+
+    .controls {
+      grid-column: 2;
+      grid-row: 4;
+      width: min(100%, 362px);
     }
   }
 </style>

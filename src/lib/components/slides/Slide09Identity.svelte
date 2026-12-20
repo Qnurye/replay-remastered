@@ -1,8 +1,7 @@
 <script lang="ts">
   import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
-  import { ARCHETYPE_TITLES } from '../../copy/zh';
   import { buildSlidePalette, normalizeHex } from '../../color';
-  import { listeningArchetype } from '../../portrait';
+  import { titleTrackMinimum } from '../../eligibility';
   import { heroCover } from '../../motion/ribbon-drop';
   import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
   import { liquidGlass } from '../../ui/liquid-glass';
@@ -24,20 +23,6 @@
   const SPLIT_SHIFT = 50;
   const DRAG_SLOP = 8;
   const SWAP_DISTANCE = 44;
-  const VERBOSE_TAIL =
-    /\s*[(\[（【][^()\[\]（）【】]*(?:recording|recorded|remaster|version|edition|live|mono|stereo|mix|take|录音|版|重制|现场)[^()\[\]（）【】]*[)\]）】]\s*$/i;
-  const DASH_TAIL = /\s+[-–—]\s+(?:\d{4}\s+)?(?:remaster(?:ed)?|live|mono|stereo|single version|radio edit)\b.*$/i;
-
-  function compactTitle(title: string) {
-    let next = title.trim();
-    for (let pass = 0; pass < 3; pass += 1) {
-      const stripped = next.replace(VERBOSE_TAIL, '').replace(DASH_TAIL, '').trim();
-      if (!stripped || stripped === next) break;
-      next = stripped;
-    }
-    return next || title;
-  }
-
   let flipped = $state(false);
   let phase = $state<'split' | 'settle' | null>(null);
   let swapDir = $state<-1 | 1>(-1);
@@ -81,14 +66,14 @@
     onTintOverride?.(buildSlidePalette(shown.artwork));
   });
 
-  const archetype = $derived(listeningArchetype(report));
-  const portraitLine = $derived(i18n.t(`slide09.portrait.${archetype}`));
-
-  const title = $derived.by(() => {
-    if (verdict.title.trim()) return verdict.title;
-    if (i18n.isZh) return ARCHETYPE_TITLES[archetype];
-    return i18n.quote(compactTitle(sideA.name));
-  });
+  const archetype = $derived(verdict.archetypeKey);
+  const total = $derived(report.portrait.tracks.length);
+  const portraitLine = $derived(archetype
+    ? verdict.aside
+    : total < titleTrackMinimum
+      ? i18n.t('coverage.trackGap', { count: total, n: titleTrackMinimum - total })
+      : i18n.t('coverage.partial'));
+  const title = $derived(archetype ? verdict.title : i18n.t('poster.personalTitle'));
 
   const yearOf = (song: RankedSong) => report.portrait.age.effectiveYears[song.rank]?.year ?? song.releaseYear;
   const shownYear = $derived(yearOf(shown));
@@ -319,7 +304,7 @@
     <div class="readout" aria-live="polite">
       <p class="readout-title">
         <span class="rank-pill tabular">#{shown.rank}</span>
-        <span class="readout-name" title={shown.name}>{compactTitle(shown.name)}</span>
+        <span class="readout-name">{shown.name}</span>
       </p>
       <p class="readout-meta tabular">
         <span class="readout-artist">{shown.artistName}</span>
@@ -573,7 +558,7 @@
     max-width: 100%;
     min-width: 0;
     margin: 0;
-    white-space: nowrap;
+    text-wrap: balance;
   }
 
   .rank-pill {
@@ -591,16 +576,10 @@
 
   .readout p.readout-title {
     align-items: flex-start;
-    white-space: normal;
   }
 
   .readout-name {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
     min-width: 0;
-    overflow: hidden;
     overflow-wrap: anywhere;
     text-align: center;
     font-size: 15px;
@@ -617,8 +596,7 @@
 
   .readout-artist {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
   }
 
   .readout-year {
@@ -660,6 +638,12 @@
     .deck.is-revealing .vinyl-disc,
     .deck.is-revealing .sleeve-card.is-back {
       transition: none;
+    }
+  }
+
+  @media (min-width: 720px) {
+    .slide {
+      align-items: center;
     }
   }
 </style>

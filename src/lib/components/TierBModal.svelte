@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { TierBEnrichment } from '../types';
+  import { historyStats } from '../history-summary';
   import { i18n } from '../i18n/store.svelte';
   import { liquidGlass } from '../ui/liquid-glass';
   import NativeSheet, { trackPress } from './NativeSheet.svelte';
@@ -7,6 +8,7 @@
   interface Props {
     open: boolean;
     existing: TierBEnrichment | null;
+    year: number;
     isParsing: boolean;
     errorMessage: string | null;
     onClose: () => void;
@@ -14,7 +16,7 @@
     onClearTierB: () => void;
   }
 
-  let { open, existing, isParsing, errorMessage, onClose, onSelectFile, onClearTierB }: Props = $props();
+  let { open, existing, year, isParsing, errorMessage, onClose, onSelectFile, onClearTierB }: Props = $props();
 
   const ACCEPT = '.zip,.csv,application/zip,text/csv';
 
@@ -35,22 +37,7 @@
     i18n.t('tierB.guideStep4'),
   ]);
 
-  const stats = $derived(
-    existing
-      ? [
-          {
-            label: i18n.t('facts.totalMinutes'),
-            value: i18n.t('facts.minutesUnit', { value: i18n.number(Math.round(existing.totalMinutes)) }),
-          },
-          { label: i18n.t('facts.totalPlays'), value: i18n.t('facts.playsUnit', { value: i18n.number(existing.totalPlays) }) },
-          { label: i18n.t('facts.skipRate'), value: i18n.percent(existing.skipRate) },
-          {
-            label: i18n.t('facts.longestStreak'),
-            value: i18n.t('facts.daysUnit', { value: i18n.number(existing.longestStreakDays) }),
-          },
-        ]
-      : [],
-  );
+  const stats = $derived(existing ? historyStats(existing, i18n.locale) : []);
 
   function accept(file: File | undefined) {
     if (!file || isParsing) return;
@@ -89,7 +76,7 @@
   <NativeSheet {open} title={i18n.t('tierB.title')} tint={74} blur={16} {onClose}>
     <div class="tier-b-flow" {@attach trackPress}>
       {#if step === 'guide'}
-        <p class="lead">{i18n.t('tierB.guideSubtitle')}</p>
+        <p class="lead">{i18n.t('tierB.guideSubtitle', { details: i18n.t('coverage.button') })}</p>
 
         <ol class="steps">
           {#each guideSteps as item, index (index)}
@@ -111,6 +98,7 @@
         {#if existing}
           <section class="existing" aria-label={existing.sourceFileName}>
             <p class="existing-file">{existing.sourceFileName}</p>
+            <p class="date-range">{existing.firstPlayDate} – {existing.lastPlayDate}</p>
             <dl class="stats">
               {#each stats as stat (stat.label)}
                 <div class="stat">
@@ -139,7 +127,7 @@
           <span class="drop-title">
             {isParsing ? i18n.t('tierB.parsing') : isDragging ? i18n.t('tierB.dropActive') : i18n.t('tierB.dropTitle')}
           </span>
-          <span class="drop-hint">{i18n.t('tierB.dropHint')}</span>
+          <span class="drop-hint">{i18n.t('tierB.dropHint', { year })}</span>
           <span class="drop-cta">{i18n.t('tierB.chooseFile')}</span>
         </label>
 
@@ -260,12 +248,16 @@
 
   .existing-file {
     margin: 0;
-    overflow: hidden;
     font-family: var(--font-mono);
     font-size: 11px;
     color: var(--text-muted);
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
+  }
+
+  .date-range {
+    margin: 5px 0 0;
+    font-family: var(--font-mono);
+    font-size: 12px;
   }
 
   .stats {

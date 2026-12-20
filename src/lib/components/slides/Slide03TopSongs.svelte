@@ -54,10 +54,15 @@
 
   const songs = $derived((report.portrait.tracks.length ? report.portrait.tracks : report.topSongs).slice(0, 10));
   const totalMs = $derived(songs.reduce((sum, song) => sum + song.durationInMillis, 0));
-  const totalSeconds = $derived(report.portrait.mix.totalSeconds ?? totalMs / 1000);
+  const totalSeconds = $derived(report.portrait.mix.totalSeconds);
+  const timedCount = $derived(songs.filter(song => song.durationInMillis > 0).length);
+  const runtime = $derived(totalSeconds === null ? '' : `${songs.some(song => song.estimatedDuration) ? '≈' : ''}${clock(totalSeconds)}`);
+  const runtimeLabel = $derived(i18n.t('slide03.runtime', { count: songs.length }));
   const active = $derived(songs[Math.min(activeIndex, songs.length - 1)]);
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
-  const seconds = (song: RankedSong) => clock(song.durationInMillis / 1000);
+  const seconds = (song: RankedSong) => song.durationInMillis > 0
+    ? `${song.estimatedDuration ? '≈' : ''}${clock(song.durationInMillis / 1000)}`
+    : '—';
 
   const canPreviewActive = $derived(
     Boolean(player && active && ((report.source !== 'apple-music' && report.source !== 'local') || Boolean(active.previewUrl))),
@@ -70,15 +75,11 @@
   );
 
   const extremes = $derived.by(() => {
-    const timed = songs.filter((song) => Number.isFinite(song.durationInMillis) && song.durationInMillis > 0);
-    if (timed.length < 2) return null;
     const { mix } = report.portrait;
-    const byRank = (rank: number | null) => (rank === null ? undefined : timed.find((song) => song.rank === rank));
-    const longest = byRank(mix.longest) ?? timed.reduce((a, b) => (b.durationInMillis > a.durationInMillis ? b : a));
-    const shortest = byRank(mix.shortest) ?? timed.reduce((a, b) => (b.durationInMillis < a.durationInMillis ? b : a));
-    if (longest.id === shortest.id) return null;
-    const fits = mix.shortestFitsInLongest || Math.floor(longest.durationInMillis / Math.max(1, shortest.durationInMillis));
-    return { longest, shortest, fits };
+    const longest = songs.find(song => song.rank === mix.longest);
+    const shortest = songs.find(song => song.rank === mix.shortest);
+    if (!longest || !shortest || longest.id === shortest.id) return null;
+    return { longest, shortest, fits: mix.shortestFitsInLongest };
   });
 
   const packing = $derived(extremes && extremes.fits >= 2 ? extremes : null);
@@ -393,8 +394,13 @@
       </div>
     {:else}
       <div class="total">
-        <p class="story-line">{i18n.t('slide03.kicker')}</p>
-        <p class="duration tabular">{clock(totalSeconds)}</p>
+        {#if totalSeconds === null}
+          <p class="story-line">{i18n.t('slide03.timed')}</p>
+          <p class="duration tabular">{timedCount} / {songs.length}</p>
+        {:else}
+          <p class="story-line">{runtimeLabel}</p>
+          <p class="duration tabular">{runtime}</p>
+        {/if}
       </div>
     {/if}
   </div>
@@ -465,13 +471,13 @@
         </div>
       </section>
     </div>
-  {:else}
+  {:else if totalSeconds !== null}
     <div
       bind:this={strip}
       class="strip"
       role="slider"
       tabindex="0"
-      aria-label={i18n.t('slide03.kicker')}
+      aria-label={runtimeLabel}
       aria-valuemin={1}
       aria-valuemax={songs.length}
       aria-valuenow={activeIndex + 1}
@@ -489,7 +495,7 @@
   {/if}
 
   {#if packing}
-    <p class="tracks-head">{i18n.t('slide03.totalRuntime', { duration: clock(totalSeconds) })}</p>
+    <p class="tracks-head">{runtimeLabel} · <span class="tabular">{runtime}</span></p>
   {/if}
 
   <ol class="tracks">
@@ -497,7 +503,7 @@
       <li bind:this={rowNodes[song.id]} class:is-active={index === activeIndex} class:is-launched={launched[song.id]}>
         <button type="button" class="row" aria-current={index === activeIndex ? 'true' : undefined} onclick={() => focus(index)}>
           <span class="rank tabular">{pad(song.rank)}</span>
-          <span class="name">{song.name}</span>
+          <span class="name" class:is-long={song.name.length > 38}>{song.name}</span>
           <span class="artist">{song.artistName}</span>
           <span class="length tabular">{seconds(song)}</span>
         </button>
@@ -710,7 +716,7 @@
   }
 
   .slot.is-long {
-    height: 40px;
+    min-height: 40px;
   }
 
   .slot:not(.is-filled) {
@@ -765,7 +771,7 @@
     position: relative;
     display: flex;
     align-items: center;
-    height: 32px;
+    min-height: 32px;
     min-width: 0;
   }
 
@@ -843,7 +849,7 @@
     gap: 6px;
     width: 100%;
     min-width: 0;
-    padding: 0 8px;
+    padding: 3px 8px;
     font-size: 11px;
     color: #fff;
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
@@ -860,10 +866,10 @@
   }
 
   .slot-name {
+    line-height: 1.25;
+    text-wrap: pretty;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .slot-time {
@@ -882,7 +888,7 @@
   .slot.is-short {
     flex: 1;
     min-width: 0;
-    height: 32px;
+    min-height: 32px;
   }
 
   .slot-face.is-pill {
@@ -980,11 +986,13 @@
 
   .row {
     display: grid;
-    grid-template-columns: 22px minmax(0, 1fr) minmax(0, 0.65fr) auto;
-    align-items: baseline;
-    gap: 8px;
+    grid-template-columns: 18px minmax(0, 1fr) auto;
+    grid-template-areas: 'rank song time' 'rank artist time';
+    align-items: center;
+    gap: 2px 8px;
+    min-height: 44px;
     width: 100%;
-    padding: 8px 6px 8px 8px;
+    padding: 6px 4px 6px 8px;
     border: 0;
     background: none;
     text-align: left;
@@ -996,6 +1004,7 @@
   }
 
   .rank {
+    grid-area: rank;
     font-size: 11px;
     color: var(--text-muted);
   }
@@ -1007,17 +1016,28 @@
   .name,
   .artist {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+  }
+
+  .name {
+    grid-area: song;
+    line-height: 1.3;
+    text-wrap: pretty;
+  }
+
+  .name.is-long {
+    font-size: 12px;
   }
 
   .artist {
+    grid-area: artist;
+    line-height: 1.25;
     font-size: 11px;
     color: var(--text-muted);
   }
 
   .length {
+    grid-area: time;
     font-size: 11px;
     color: var(--text-secondary);
   }
@@ -1079,15 +1099,30 @@
   }
 
   :global(.s03-flight-name) {
-    min-width: 0;
+    max-height: 100%;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   :global(.s03-flight-time) {
     margin-left: auto;
     color: var(--flight-muted);
     flex: none;
+  }
+
+  @media (min-width: 720px) {
+    .slide {
+      grid-template-rows: 1fr auto 1fr;
+    }
+
+    .hero {
+      align-self: end;
+    }
+
+    .tracks {
+      grid-area: 1 / 2 / 4 / 3;
+      align-self: center;
+    }
   }
 </style>

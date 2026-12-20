@@ -59,7 +59,7 @@ describe('end-to-end demo and v0.2 portrait integration', () => {
         expect(state.report.portrait.pulse.available).toBe(true);
         expect(state.report.portrait.age.listeningAge).toBe(20);
         expect(state.report.portrait.sides.b).toBe(20);
-        expect(state.report.portrait.verdict.title).toBe('冲浪耳朵');
+        expect(state.report.portrait.verdict.title).toBe('新歌榜常客');
       }
     }
 

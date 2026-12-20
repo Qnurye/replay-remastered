@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import type { PreviewPlayerSnapshot, RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { PREVIEW_SECONDS, isPlaybackEngaged, type PreviewPlayerController } from '../../audio/preview-player';
-  import { buildSlidePalette, hexToRgb, normalizeHex, rgbToHsl } from '../../color';
+  import { buildSlidePalette, normalizeHex } from '../../color';
   import { observeReducedMotion } from '../../motion/transition';
   import { heroCover } from '../../motion/ribbon-drop';
   import {
@@ -28,8 +28,10 @@
   const PX_PER_RECORD = 38;
   const CLAIM_PX = 5;
   const VISIBLE_RADIUS = 6;
+  const SLEEVE_MIN = 128;
   const SLEEVE_MAX = 212;
   const SLEEVE_SHARE = 0.55;
+  const CONTROLS_HEIGHT = 450;
   const VELOCITY_WINDOW_MS = 90;
   const FRICTION_MS = 220;
   const MAX_FLING = 8;
@@ -38,12 +40,11 @@
   const SUBSTEP_MS = 4;
   const EDGE_RESISTANCE = 0.3;
 
-  type Mood = 'dark' | 'light' | 'muted' | 'warm' | 'cool' | 'balanced';
+  type Mood = ReplayReport['portrait']['light']['paletteMood'] | 'shelf';
 
   interface Stripe {
     song: RankedSong;
     hex: string;
-    valid: boolean;
   }
 
   interface PaletteSwatch {
@@ -64,7 +65,9 @@
   let crateCtrlEl = $state<HTMLElement>();
   let rail = $state<HTMLElement>();
   let paletteEl = $state<HTMLElement>();
+  let viewportWidth = $state(390);
   let stageWidth = $state(390);
+  let stageHeight = $state(844);
   let displayPos = $state(0);
   let interacted = $state(false);
   let reducedMotion = $state(false);
@@ -92,13 +95,14 @@
   let releaseBoost: (() => void) | null = null;
   let tintedRank: number | null = null;
 
-  const sleeve = $derived(Math.min(SLEEVE_MAX, Math.round(stageWidth * SLEEVE_SHARE)));
+  const sleeve = $derived(viewportWidth >= 720
+    ? Math.max(SLEEVE_MIN, Math.min(272, Math.round(stageWidth * 0.66), stageHeight - 230))
+    : Math.max(SLEEVE_MIN, Math.min(SLEEVE_MAX, Math.round(stageWidth * SLEEVE_SHARE), stageHeight - CONTROLS_HEIGHT)));
   const portrait = $derived(report.portrait);
   const stripes = $derived<Stripe[]>(
     portrait.tracks.slice(0, 100).map((song) => ({
       song,
       hex: normalizeHex(song.artwork.bgColor),
-      valid: song.artwork.hasSourceBg !== false,
     })),
   );
   const last = $derived(Math.max(0, stripes.length - 1));
@@ -121,25 +125,10 @@
   const thumbShare = $derived(stripes.length ? (Math.min(last, Math.max(0, displayPos)) + 0.5) / stripes.length : 0);
   const stripeCovers = $derived<RevealItem[]>(stripes.map((stripe) => ({ hex: stripe.hex, artwork: stripe.song.artwork.url })));
 
-  const mood = $derived.by<Mood>(() => {
-    const light = portrait.light;
-    const fromPortrait = light.darkCount + light.lightCount + light.warmCount + light.coolCount + light.mutedCount;
-    if (fromPortrait > 0 && light.paletteMood !== 'balanced') return light.paletteMood;
-    const tally = { dark: 0, light: 0, warm: 0, cool: 0, muted: 0 };
-    const valid = stripes.filter((stripe) => stripe.valid);
-    for (const stripe of valid) {
-      const { h, s, l } = rgbToHsl(hexToRgb(stripe.hex));
-      if (l < 0.35) tally.dark += 1;
-      else if (l > 0.65) tally.light += 1;
-      if (s < 0.18) tally.muted += 1;
-      else if (h < 70 || h >= 300) tally.warm += 1;
-      else if (h >= 170 && h < 280) tally.cool += 1;
-    }
-    const ranked = (Object.entries(tally) as Array<[Exclude<Mood, 'balanced'>, number]>).sort((a, b) => b[1] - a[1]);
-    return valid.length && ranked[0][1] / valid.length >= 0.4 ? ranked[0][0] : 'balanced';
-  });
+  const mood = $derived<Mood>(portrait.light.validRanks.length ? portrait.light.paletteMood : 'shelf');
 
   const MOOD_KEYS: Record<Mood, [MessageKey, MessageKey]> = {
+    shelf: ['slide01.shelfA', 'slide01.shelfB'],
     muted: ['slide01.moodMutedA', 'slide01.moodMutedB'],
     dark: ['slide01.moodDarkA', 'slide01.moodDarkB'],
     light: ['slide01.moodLightA', 'slide01.moodLightB'],
@@ -165,6 +154,7 @@
   const swatchCovers = $derived<RevealItem[]>(paletteSwatches.map((swatch) => ({ hex: swatch.hex, artwork: swatch.song.artwork.url })));
   const currentSwatch = $derived(paletteSwatches.findIndex((swatch) => swatch.index === center));
   const canPreview = $derived(canPreviewSong(active?.song));
+  const hasPreviews = $derived(stripes.some(({ song }) => canPreviewSong(song)));
 
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
 
@@ -474,7 +464,7 @@
     const far = Math.max(0, abs - 1);
     const baseSpread = near * 148 + far * 46;
     const partPush = Math.sin(near * Math.PI) * 18;
-    const translateX = side * (baseSpread + partPush);
+    const translateX = side * (baseSpread + partPush) * (sleeve / SLEEVE_MAX);
     const translateZ = abs < 1 ? (1 - abs) * 34 - abs * 64 : -64 - far * 18;
     const rotateY = -side * near * 52;
     const scale = abs < 1 ? 1 - abs * 0.14 : Math.max(0.72, 0.86 - far * 0.04);
@@ -549,10 +539,12 @@
   const pad = (rank: number) => String(rank).padStart(2, '0');
 </script>
 
+<svelte:window bind:innerHeight={stageHeight} bind:innerWidth={viewportWidth} />
+
 <article class="slide" data-locale={i18n.locale}>
   <header class="copy">
     <div class="copy-row">
-      <h1 class="mood" aria-label={`${words[0]} ${words[1]}`}>
+      <h1 class="mood" class:shelf={mood === 'shelf'} aria-label={`${words[0]} ${words[1]}`}>
         <span class="mood-word">{words[0]}</span>
         <span class="mood-word is-second">{words[1]}</span>
       </h1>
@@ -683,6 +675,7 @@
       {player}
       {snapshot}
       {canPreview}
+      {hasPreviews}
       hasPrevious={center > 0}
       hasNext={center < last}
       {reducedMotion}
@@ -732,7 +725,7 @@
   .slide {
     display: flex;
     flex-direction: column;
-    gap: clamp(10px, 2svh, 16px);
+    gap: clamp(7px, calc(12svh - 80px), 16px);
   }
 
   .copy {
@@ -855,7 +848,7 @@
 
   .crate {
     position: relative;
-    height: calc(var(--sleeve) + 72px);
+    height: calc(var(--sleeve) + clamp(46px, 100svh - 690px, 72px));
     margin: -6px -24px;
     overflow-x: clip;
     overflow-y: visible;
@@ -895,7 +888,7 @@
     position: absolute;
     left: 14%;
     right: 14%;
-    bottom: 18px;
+    bottom: clamp(2px, 100svh - 744px, 18px);
     height: 22px;
     border-radius: 50%;
     background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.28) 0%, transparent 72%);
@@ -1113,10 +1106,67 @@
     }
   }
 
+  @media (max-height: 620px) and (max-width: 719px) {
+    .slide[data-locale] .shelf {
+      flex-direction: row;
+      font-size: clamp(24px, 10cqi, 32px);
+      gap: 0.18em;
+    }
+
+    .slide[data-locale^='zh'] .shelf, .slide[data-locale='ja'] .shelf {
+      gap: 0;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .swatch-strip,
     .spotlight {
       transition: none;
+    }
+  }
+
+  @media (min-width: 720px) {
+    .crate {
+      grid-area: 1 / 1 / 3 / 2;
+      align-self: center;
+      margin-inline: -12px;
+    }
+
+    .rail-block {
+      grid-column: 1 / -1;
+      margin-top: 12px;
+    }
+
+    .copy {
+      align-self: end;
+    }
+
+    @media (max-height: 560px) {
+      .slide {
+        row-gap: 8px;
+        grid-template-rows: auto auto;
+      }
+
+      .crate {
+        grid-row: 1 / 3;
+        align-self: center;
+        transform: translateY(-24px);
+      }
+
+      .rail-block {
+        grid-area: 2 / 1;
+        align-self: end;
+        margin-top: 0;
+      }
+
+      .copy {
+        grid-area: 1 / 2;
+      }
+
+      .mood {
+        flex-direction: row;
+        font-size: 32px;
+      }
     }
   }
 </style>

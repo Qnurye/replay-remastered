@@ -1,23 +1,11 @@
+import { listenerTitles } from '../i18n/listener-titles';
 import { formatMonth, formatPercent } from '../i18n';
-import type { FactsSheetSection, Portrait, PortraitArchetypeKey, PortraitCue, SlideId, TierBEnrichment } from '../types';
+import type { FactsSheetSection, Portrait, PortraitCue, SlideId, TierBEnrichment } from '../types';
 import { sanitizeDisplayText } from './zh';
 
 export { sanitizeDisplayText };
 
-export const ARCHETYPE_TITLES_EN: Record<PortraitArchetypeKey, string> = {
-  'album-archival-loyal': 'Vinyl Lifer',
-  'album-archival-open': 'Crate Archivist',
-  'album-balanced-loyal': 'Record Shop Regular',
-  'album-balanced-open': 'All-Era Collector',
-  'album-fresh-loyal': 'First in Line',
-  'album-fresh-open': 'Fresh Press Hunter',
-  'single-archival-loyal': 'Jukebox Regular',
-  'single-archival-open': 'B-Side Sleuth',
-  'single-balanced-loyal': 'Fan Club DJ',
-  'single-balanced-open': 'Time-Hop DJ',
-  'single-fresh-loyal': 'Release Day Regular',
-  'single-fresh-open': 'Singles Scout',
-};
+export const ARCHETYPE_TITLES_EN = listenerTitles.en;
 
 type Track = Portrait['tracks'][number];
 type SongAt = (rank: number) => Track;
@@ -208,15 +196,23 @@ function factsFor({ tracks, verdict, age, sides, light, credits, craft, pulse }:
     sections.push({ title: 'Listening history', rows });
   }
   if (tierB) sections.push({
+    local: true,
     title: 'Local play history',
     rows: [
       { label: 'Imported', value: count(tierB.rowCount, 'row'), detail: tierB.sourceFileName },
-      { label: 'Listening', value: `${count(tierB.totalPlays, 'play')}, ${tierB.totalMinutes} min` },
-      { label: 'Skip rate', value: percent(tierB.skipRate) },
+      {
+        label: 'Listening',
+        value: tierB.totalMinutes === null ? count(tierB.totalPlays, 'play') : `${count(tierB.totalPlays, 'play')}, ${tierB.totalMinutes} min`,
+      },
+      { label: 'Skip rate', value: tierB.skipRate === null ? '—' : percent(tierB.skipRate) },
       { label: 'Longest streak', value: count(tierB.longestStreakDays, 'day') },
-      { label: 'Busiest day', value: tierB.busiestDay.date, detail: `${tierB.busiestDay.minutes} min, ${count(tierB.busiestDay.plays, 'play')}` },
+      {
+        label: tierB.busiestDay.minutes === null ? 'Day with the most plays' : 'Longest listening day',
+        value: tierB.busiestDay.date,
+        detail: tierB.busiestDay.minutes === null ? count(tierB.busiestDay.plays, 'play')
+          : `${tierB.busiestDay.minutes} min, ${count(tierB.busiestDay.plays, 'play')}`,
+      },
     ],
-    footnote: 'Local history has no effect on your title or listening age.',
   });
   for (const section of sections) {
     for (const row of section.rows) {
@@ -234,12 +230,8 @@ export function buildPortraitCopyEn(portrait: Portrait, year: number, slides: Sl
   const a = song(sides.a);
   const b = sides.b === null ? undefined : song(sides.b);
   const ranks = b ? [a.rank, b.rank] : [a.rank];
-  const key = verdict.archetypeKey;
-  const title = key ? ARCHETYPE_TITLES_EN[key] : sanitizeDisplayText(`“${a.name}” on Repeat`);
-  const format = key?.startsWith('album') ? 'albums' : 'singles';
-  const era = portrait.split.stance === 'archival' ? 'older records' : portrait.split.stance === 'fresh' ? 'new releases' : 'a mix of eras';
-  const aside = key ? `You favor ${format} and ${era}. Your top five artists account for ${percent(verdict.focus.ratio)} of credited tracks.`
-    : sanitizeDisplayText(`“${a.name}” led your chart of ${count(tracks.length, 'song')}.`);
+  const title = verdict.title || sanitizeDisplayText(`“${a.name}” on Repeat`);
+  const aside = sanitizeDisplayText(verdict.aside || `“${a.name}” led your chart of ${count(tracks.length, 'song')}.`);
   const chapters: Record<SlideId, () => PortraitCue> = {
     'color-ribbon': () => colorCue(portrait),
     'top-song': () => leadCue(portrait, year),
@@ -250,7 +242,7 @@ export function buildPortraitCopyEn(portrait: Portrait, year: number, slides: Sl
     composers: () => creditCue(portrait),
     'genre-map': () => genreCue(portrait),
     'year-pulse': () => pulseCue(portrait),
-    identity: () => cue(title, aside, ranks),
+    identity: () => cue(title, verdict.evidence || aside, ranks),
     'share-poster': () => cue(b ? `Flip your #1 over for #${b.rank}.` : 'Your #1 gets the whole poster.', title, ranks),
   };
   const cues: Portrait['cues'] = {};

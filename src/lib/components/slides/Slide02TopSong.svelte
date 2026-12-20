@@ -358,4 +358,19 @@
       transform: scale(1.006);
     }
   }
+
+  @media (min-width: 720px) {
+    .sleeve-row {
+      grid-area: 1 / 1 / 3 / 2;
+      align-self: center;
+    }
+
+    .sleeve {
+      width: min(100%, 50dvh);
+    }
+
+    .title-block {
+      align-self: end;
+    }
+  }
 </style>

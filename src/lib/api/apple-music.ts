@@ -1,4 +1,7 @@
-import { normalizeHex } from '../color';
+import { normalizeHex, plainSleeve } from '../color';
+import { count } from '../count';
+import { apiFailure, type ApiFailure } from '../metrics';
+import { REPORT_YEAR } from '../season';
 import type {
   AppleMusicArtwork,
   AppleMusicResource,
@@ -224,8 +227,9 @@ export function annualSnapshot({ year, songs, artists }: ReplayDataset): MultiYe
 
 export async function fetchMusicSummaries(
   session: MusicKitSession,
-  expectedYear = 2026,
+  expectedYear = REPORT_YEAR,
 ): Promise<ReplayDataset> {
+  const recorded = new Set<ApiFailure>();
   async function request<T>(path: string): Promise<T> {
     const response = await fetch(appleUrl(path), {
       headers: {
@@ -237,6 +241,11 @@ export async function fetchMusicSummaries(
       redirect: 'error',
     });
     if (response.status !== 200) {
+      const status = apiFailure(response.status);
+      if (status && !recorded.has(status)) {
+        recorded.add(status);
+        count({ event: 'api_error', status });
+      }
       const errorBody = (await response.json().catch(() => null)) as {
         errors?: Array<{ title?: string; detail?: string }>;
       } | null;
@@ -410,11 +419,14 @@ export async function fetchMusicSummaries(
 
 function resolveArtwork(art?: AppleMusicArtwork): ResolvedArtwork {
   const hasSourceBg = Boolean(art?.bgColor && /^[0-9a-fA-F]{6}$/.test(art.bgColor.trim().replace(/^#/, '')));
+  const bgColor = normalizeHex(art?.bgColor, '#161412');
+  const url = art?.url?.trim().replaceAll('{w}', '1200').replaceAll('{h}', '1200').replaceAll('{f}', 'jpg');
   return {
-    url: (art?.url ?? '').replaceAll('{w}', '1200').replaceAll('{h}', '1200').replaceAll('{f}', 'jpg'),
+    url: url || plainSleeve(bgColor),
     urlTemplate: art?.url,
+    isPlaceholder: !url,
     hasSourceBg,
-    bgColor: normalizeHex(art?.bgColor, '#161412'),
+    bgColor,
     textColor1: normalizeHex(art?.textColor1, '#f4efe8'),
     textColor2: normalizeHex(art?.textColor2, '#cfc6ba'),
     textColor3: normalizeHex(art?.textColor3, '#d9a066'),

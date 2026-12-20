@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { MonthlyHighlight, RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { buildSlidePalette, normalizeHex } from '../../color';
+  import { animateDetails } from '../../motion/animate-details';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
   import { liquidGlass } from '../../ui/liquid-glass';
   import { i18n } from '../../i18n/store.svelte';
@@ -83,7 +84,9 @@
       : [],
   );
   const showCraft = $derived(labels.length > 0 || origins.length > 0 || qualities.length > 0 || chronicle.length > 0);
-  const isEmpty = $derived(!showMonths && !showSignals && !previous && rotation.length === 0 && !showCraft);
+  const hasDetails = $derived(Boolean(showSignals || previous || rotation.length || showCraft));
+  const firstDetail = $derived(showMonths ? null : showSignals ? 'signals' : previous ? 'previous' :
+    rotation.length ? 'rotation' : labels.length ? 'labels' : origins.length ? 'origins' : qualities.length ? 'quality' : 'chronicle');
 
   const defaultMonth = $derived(
     [...months].reverse().find((entry) => entry.topSong)?.month ?? months[months.length - 1]?.month ?? null,
@@ -167,213 +170,160 @@
   </svg>
 {/snippet}
 
+{#snippet summary(title: string, value: string)}
+  <summary class="label" data-interactive {@attach animateDetails}>
+    <span>{title}</span>
+    <span class="hint">{value}</span>
+    <svg viewBox="0 0 12 8" width="12" height="8" aria-hidden="true">
+      <path d="M1 1.5L6 6.5L11 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+  </summary>
+{/snippet}
+
 <article class="slide">
-  <header class="hero">
-    <h1 class="hero-title">{i18n.t('pulse.kicker')}</h1>
-  </header>
+  <div class="overview">
+    <header class="hero">
+      <h1 class="hero-title">{i18n.t('pulse.kicker')}</h1>
+    </header>
 
-  {#if showMonths}
-    <section class="block" aria-labelledby="pulse-months">
-      <h2 class="label" id="pulse-months">{i18n.t('pulse.monthlyTitle')}</h2>
-      <div
-        class="months"
-        role="radiogroup"
-        aria-label={i18n.t('pulse.monthlyTitle')}
-        tabindex="-1"
-        data-interactive
-        onpointerdown={handlePointerDown}
-        onpointermove={handlePointerMove}
-        onpointerup={endScrub}
-        onpointercancel={endScrub}
-        onpointerleave={endScrub}
-        onkeydown={handleKeydown}
-      >
-        {#each months as entry (entry.month)}
-          {@const isActive = entry.month === activeMonth?.month}
-          <button
-            type="button"
-            class="month"
-            class:is-active={isActive}
-            class:is-empty={!entry.topSong}
-            role="radio"
-            aria-checked={isActive}
-            aria-label={entry.topSong
-              ? `${i18n.t('pulse.monthTop', { month: i18n.month(entry.month) })}, ${entry.topSong.name}`
-              : i18n.month(entry.month)}
-            tabindex={isActive ? 0 : -1}
-            data-month={entry.month}
-            data-interactive
-            onclick={() => pickMonth(entry.month)}
-          >
-            {#if entry.topSong}
-              <img
-                class="month-cover"
-                src={entry.topSong.artwork.url}
-                alt=""
-                width="48"
-                height="48"
-                loading="lazy"
-                decoding="async"
-                draggable="false"
-                style={`background: ${normalizeHex(entry.topSong.artwork.bgColor)}`}
-              />
-            {:else}
-              <span class="month-cover month-swatch" aria-hidden="true"></span>
-            {/if}
-            <span class="month-label tabular">{i18n.month(entry.month)}</span>
-          </button>
-        {/each}
-      </div>
-
-      {#if activeMonth}
-        {#key activeMonth.month}
-          <div class="readout" aria-live="polite">
-            {#if activeMonth.topSong}
-              {@const song = activeMonth.topSong}
-              <img
-                class="readout-cover"
-                src={song.artwork.url}
-                alt={song.albumName}
-                width="56"
-                height="56"
-                decoding="async"
-                style={`background: ${normalizeHex(song.artwork.bgColor)}`}
-                use:dropFromRibbon={{
-                  rank: activeMatch?.rank ?? 1,
-                  total: ribbonTotal,
-                  hex: song.artwork.bgColor,
-                  disabled: touched || !activeMatch,
-                }}
-              />
-              <div class="readout-text">
-                <span class="type">{i18n.t('pulse.monthTop', { month: i18n.month(activeMonth.month) })}</span>
-                <span class="value">{songTitle(song.name)}</span>
-                <span class="meta">
-                  <span class="meta-artist">{song.artistName}</span>
-                  {#if activeMatch}
-                    <span class="badge tabular">{i18n.t('pulse.annualRank', { rank: activeMatch.rank })}</span>
-                  {/if}
-                </span>
-              </div>
-              <a
-                class="readout-link"
-                href={song.appleMusicUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={`${i18n.t('common.appleMusic')}: ${song.name}`}
-                data-interactive
-                onpointerdown={stop}
-                use:liquidGlass={{ variant: 'pill' }}
-              >
-                {@render arrow()}
-                <span>{i18n.t('common.appleMusic')}</span>
-              </a>
-            {:else if activeMonth.topArtist}
-              <span class="readout-cover month-swatch" aria-hidden="true"></span>
-              <div class="readout-text">
-                <span class="type">{i18n.month(activeMonth.month)}</span>
-                <span class="value">{activeMonth.topArtist.name}</span>
-              </div>
-            {:else}
-              <span class="readout-cover month-swatch" aria-hidden="true"></span>
-              <div class="readout-text">
-                <span class="type">{i18n.month(activeMonth.month)}</span>
-              </div>
-            {/if}
-          </div>
-        {/key}
-      {/if}
-    </section>
-  {/if}
-
-  {#if showSignals}
-    <section class="block" aria-labelledby="pulse-signals">
-      <h2 class="label" id="pulse-signals">{i18n.t('pulse.libraryTitle')}</h2>
-      <dl class="stats">
-        {#if signals.ratingsAvailable}
-          <div class="stat">
-            <dt class="type">{i18n.t('pulse.loved')}</dt>
-            <dd class="stat-value tabular">{signals.lovedRanks.length}<span class="stat-of">/ {totalTracks}</span></dd>
-          </div>
-        {/if}
-        {#if signals.libraryAvailable}
-          <div class="stat">
-            <dt class="type">{i18n.t('pulse.inLibrary')}</dt>
-            <dd class="stat-value tabular">{signals.inLibraryRanks.length}<span class="stat-of">/ {totalTracks}</span></dd>
-          </div>
-        {/if}
-      </dl>
-      {#if unloved}
-        <a
-          class="row highlight"
-          href={unloved.appleMusicUrl}
-          target="_blank"
-          rel="noopener noreferrer"
+    {#if showMonths}
+      <section class="block" aria-labelledby="pulse-months">
+        <h2 class="label" id="pulse-months">{i18n.t('pulse.monthlyTitle')}</h2>
+        <div
+          class="months"
+          role="radiogroup"
+          aria-label={i18n.t('pulse.monthlyTitle')}
+          tabindex="-1"
           data-interactive
-          onpointerdown={stop}
+          onpointerdown={handlePointerDown}
+          onpointermove={handlePointerMove}
+          onpointerup={endScrub}
+          onpointercancel={endScrub}
+          onpointerleave={endScrub}
+          onkeydown={handleKeydown}
         >
-          <img
-            class="thumb"
-            src={unloved.artwork.url}
-            alt=""
-            width="40"
-            height="40"
-            loading="lazy"
-            decoding="async"
-            style={`background: ${normalizeHex(unloved.artwork.bgColor)}`}
-          />
-          <span class="row-text">
-            <span class="type">{i18n.t('pulse.unlovedHighest')}</span>
-            <span class="row-title">{songTitle(unloved.name)}</span>
-            <span class="row-meta">{unloved.artistName}</span>
-          </span>
-          <span class="badge tabular">{i18n.t('pulse.annualRank', { rank: unloved.rank })}</span>
-        </a>
-      {/if}
-    </section>
-  {/if}
+          {#each months as entry (entry.month)}
+            {@const isActive = entry.month === activeMonth?.month}
+            <button
+              type="button"
+              class="month"
+              class:is-active={isActive}
+              class:is-empty={!entry.topSong}
+              role="radio"
+              aria-checked={isActive}
+              aria-label={entry.topSong
+                ? `${i18n.t('pulse.monthTop', { month: i18n.month(entry.month) })}, ${entry.topSong.name}`
+                : i18n.month(entry.month)}
+              tabindex={isActive ? 0 : -1}
+              data-month={entry.month}
+              data-interactive
+              onclick={() => pickMonth(entry.month)}
+            >
+              {#if entry.topSong}
+                <img
+                  class="month-cover"
+                  src={entry.topSong.artwork.url}
+                  alt=""
+                  width="48"
+                  height="48"
+                  loading="lazy"
+                  decoding="async"
+                  draggable="false"
+                  style={`background: ${normalizeHex(entry.topSong.artwork.bgColor)}`}
+                />
+              {:else}
+                <span class="month-cover month-swatch" aria-hidden="true"></span>
+              {/if}
+              <span class="month-label tabular">{i18n.month(entry.month)}</span>
+            </button>
+          {/each}
+        </div>
 
-  {#if previous}
-    <section class="block" aria-labelledby="pulse-previous">
-      <h2 class="label" id="pulse-previous">{i18n.t('pulse.vsPrevTitle', { year: previous.year })}</h2>
-      <dl class="stats">
-        <div class="stat">
-          <dt class="type">{i18n.t('pulse.returningSongs')}</dt>
-          <dd class="stat-value tabular">{previous.returningSongRanks.length}</dd>
-        </div>
-        <div class="stat">
-          <dt class="type">{i18n.t('pulse.returningArtists')}</dt>
-          <dd class="stat-value tabular">{previous.returningArtists.length}</dd>
-        </div>
-      </dl>
-      {#if returningArtists.length}
-        <div class="familiar">
-          <span class="type">{i18n.t('pulse.familiar')}</span>
-          <ul class="pills">
-            {#each returningArtists as name (name)}
-              <li class="pill">{name}</li>
-            {/each}
-          </ul>
-        </div>
-      {/if}
-      {#if previous.highestNewArtist}
-        <p class="newcomer">
-          <span class="type">{i18n.t('pulse.highestNewArtist')}</span>
-          <span class="newcomer-name">{previous.highestNewArtist}</span>
-        </p>
-      {/if}
-    </section>
-  {/if}
+        {#if activeMonth}
+          {#key activeMonth.month}
+            <div class="readout" aria-live="polite">
+              {#if activeMonth.topSong}
+                {@const song = activeMonth.topSong}
+                <img
+                  class="readout-cover"
+                  src={song.artwork.url}
+                  alt={song.albumName}
+                  width="56"
+                  height="56"
+                  decoding="async"
+                  style={`background: ${normalizeHex(song.artwork.bgColor)}`}
+                  use:dropFromRibbon={{
+                    rank: activeMatch?.rank ?? 1,
+                    total: ribbonTotal,
+                    hex: song.artwork.bgColor,
+                    disabled: touched || !activeMatch,
+                  }}
+                />
+                <div class="readout-text">
+                  <span class="type">{i18n.t('pulse.monthTop', { month: i18n.month(activeMonth.month) })}</span>
+                  <span class="value">{songTitle(song.name)}</span>
+                  <span class="meta">
+                    <span class="meta-artist">{song.artistName}</span>
+                    {#if activeMatch}
+                      <span class="badge tabular">{i18n.t('pulse.annualRank', { rank: activeMatch.rank })}</span>
+                    {/if}
+                  </span>
+                </div>
+                <a
+                  class="readout-link"
+                  href={song.appleMusicUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`${i18n.t('common.appleMusic')}: ${song.name}`}
+                  data-interactive
+                  onpointerdown={stop}
+                  use:liquidGlass={{ variant: 'pill' }}
+                >
+                  {@render arrow()}
+                  <span>{i18n.t('common.appleMusic')}</span>
+                </a>
+              {:else if activeMonth.topArtist}
+                <span class="readout-cover month-swatch" aria-hidden="true"></span>
+                <div class="readout-text">
+                  <span class="type">{i18n.month(activeMonth.month)}</span>
+                  <span class="value">{activeMonth.topArtist.name}</span>
+                </div>
+              {:else}
+                <span class="readout-cover month-swatch" aria-hidden="true"></span>
+                <div class="readout-text">
+                  <span class="type">{i18n.month(activeMonth.month)}</span>
+                </div>
+              {/if}
+            </div>
+          {/key}
+        {/if}
+      </section>
+    {/if}
+  </div>
 
-  {#if rotation.length}
-    <section class="block" aria-labelledby="pulse-rotation">
-      <h2 class="label" id="pulse-rotation">{i18n.t('pulse.recentTitle')}</h2>
-      <ul class="rotation">
-        {#each rotation as item (item.id)}
-          <li>
+  {#if hasDetails}
+    <div class="details">
+      {#if showSignals}
+        <details class="block" open={firstDetail === 'signals'}>
+          {@render summary(i18n.t('pulse.libraryTitle'), `${signals.libraryAvailable ? signals.inLibraryRanks.length : signals.lovedRanks.length} / ${totalTracks}`)}
+          <dl class="stats">
+            {#if signals.ratingsAvailable}
+              <div class="stat">
+                <dt class="type">{i18n.t('pulse.loved')}</dt>
+                <dd class="stat-value tabular">{signals.lovedRanks.length}<span class="stat-of">/ {totalTracks}</span></dd>
+              </div>
+            {/if}
+            {#if signals.libraryAvailable}
+              <div class="stat">
+                <dt class="type">{i18n.t('pulse.inLibrary')}</dt>
+                <dd class="stat-value tabular">{signals.inLibraryRanks.length}<span class="stat-of">/ {totalTracks}</span></dd>
+              </div>
+            {/if}
+          </dl>
+          {#if unloved}
             <a
-              class="row"
-              href={item.appleMusicUrl}
+              class="row highlight"
+              href={unloved.appleMusicUrl}
               target="_blank"
               rel="noopener noreferrer"
               data-interactive
@@ -381,124 +331,185 @@
             >
               <img
                 class="thumb"
-                src={item.artwork.url}
+                src={unloved.artwork.url}
                 alt=""
                 width="40"
                 height="40"
                 loading="lazy"
                 decoding="async"
-                style={`background: ${normalizeHex(item.artwork.bgColor)}`}
+                style={`background: ${normalizeHex(unloved.artwork.bgColor)}`}
               />
               <span class="row-text">
-                <span class="row-title">{item.name}</span>
-                <span class="row-meta">{item.artistName}</span>
+                <span class="type">{i18n.t('pulse.unlovedHighest')}</span>
+                <span class="row-title">{songTitle(unloved.name)}</span>
+                <span class="row-meta">{unloved.artistName}</span>
               </span>
-              <span class="badge tabular" class:is-outside={item.inAnnualRank === null}>
-                {item.inAnnualRank !== null
-                  ? i18n.t('pulse.annualRank', { rank: item.inAnnualRank })
-                  : i18n.t('pulse.outsideTop', { total: totalTracks })}
-              </span>
+              <span class="badge tabular">{i18n.t('pulse.annualRank', { rank: unloved.rank })}</span>
             </a>
-          </li>
-        {/each}
-      </ul>
-    </section>
-  {/if}
+          {/if}
+        </details>
+      {/if}
 
-  {#if labels.length}
-    <section class="block" aria-labelledby="pulse-labels">
-      <h2 class="label" id="pulse-labels">{i18n.t('pulse.labelsTitle')}</h2>
-      <ol class="labels">
-        {#each labels as label, index (label.name)}
-          {@const stack = label.artworks.slice(0, LABEL_STACK)}
-          <li class="label-row">
-            <span class="label-rank tabular">{String(index + 1).padStart(2, '0')}</span>
-            <span class="stack" aria-hidden="true">
-              {#each stack as url, layer}
-                <img class="stack-cover" src={url} alt="" width="36" height="36" loading="lazy" decoding="async" style={`--layer: ${layer}`} />
-              {:else}
-                <span class="stack-cover month-swatch"></span>
-              {/each}
-            </span>
-            <span class="label-name">{label.name}</span>
-            <span class="label-count tabular">{i18n.t('pulse.itemsUnit', { count: label.count })}</span>
-          </li>
-        {/each}
-      </ol>
-    </section>
-  {/if}
+      {#if previous}
+        <details class="block" open={firstDetail === 'previous'}>
+          {@render summary(i18n.t('pulse.vsPrevTitle', { year: previous.year }), i18n.t('slide05.songsCount', { count: previous.returningSongRanks.length }))}
+          <dl class="stats">
+            <div class="stat">
+              <dt class="type">{i18n.t('pulse.returningSongs')}</dt>
+              <dd class="stat-value tabular">{previous.returningSongRanks.length}</dd>
+            </div>
+            <div class="stat">
+              <dt class="type">{i18n.t('pulse.returningArtists')}</dt>
+              <dd class="stat-value tabular">{previous.returningArtists.length}</dd>
+            </div>
+          </dl>
+          {#if returningArtists.length}
+            <div class="familiar">
+              <span class="type">{i18n.t('pulse.familiar')}</span>
+              <ul class="pills">
+                {#each returningArtists as name (name)}
+                  <li class="pill">{name}</li>
+                {/each}
+              </ul>
+            </div>
+          {/if}
+          {#if previous.highestNewArtist}
+            <p class="newcomer">
+              <span class="type">{i18n.t('pulse.highestNewArtist')}</span>
+              <span class="newcomer-name">{previous.highestNewArtist}</span>
+            </p>
+          {/if}
+        </details>
+      {/if}
 
-  {#if origins.length}
-    <section class="block" aria-labelledby="pulse-origins">
-      <h2 class="label label-icon" id="pulse-origins">
-        <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-          <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.1" />
-          <path d="M2 8h12M8 2c1.8 1.7 2.7 3.7 2.7 6S9.8 12.3 8 14M8 2C6.2 3.7 5.3 5.7 5.3 8s.9 4.3 2.7 6" fill="none" stroke="currentColor" stroke-width="1.1" />
-        </svg>
-        {i18n.t('pulse.originsTitle')}
-      </h2>
-      <div class="origin-bar" aria-hidden="true">
-        {#each origins as origin, index (origin.code)}
-          <span class="origin-segment" style={`flex-grow: ${Math.max(origin.share, 0.02)}; --tone: ${index}`}></span>
-        {/each}
-      </div>
-      <ul class="origins">
-        {#each origins as origin, index (origin.code)}
-          <li class="origin" style={`--tone: ${index}`}>
-            <span class="origin-key" aria-hidden="true"></span>
-            <span class="origin-name">{regionName(origin.code, origin.name)}</span>
-            <span class="origin-share tabular">{percent(origin.share)}</span>
-          </li>
-        {/each}
-      </ul>
-    </section>
-  {/if}
+      {#if rotation.length}
+        <details class="block" open={firstDetail === 'rotation'}>
+          {@render summary(i18n.t('pulse.recentTitle'), rotation[0].artistName)}
+          <ul class="rotation">
+            {#each rotation as item (item.id)}
+              <li>
+                <a
+                  class="row"
+                  href={item.appleMusicUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-interactive
+                  onpointerdown={stop}
+                >
+                  <img
+                    class="thumb"
+                    src={item.artwork.url}
+                    alt=""
+                    width="40"
+                    height="40"
+                    loading="lazy"
+                    decoding="async"
+                    style={`background: ${normalizeHex(item.artwork.bgColor)}`}
+                  />
+                  <span class="row-text">
+                    <span class="row-title">{item.name}</span>
+                    <span class="row-meta">{item.artistName}</span>
+                  </span>
+                  <span class="badge tabular" class:is-outside={item.inAnnualRank === null}>
+                    {item.inAnnualRank !== null
+                      ? i18n.t('pulse.annualRank', { rank: item.inAnnualRank })
+                      : i18n.t('pulse.outsideTop', { total: totalTracks })}
+                  </span>
+                </a>
+              </li>
+            {/each}
+          </ul>
+        </details>
+      {/if}
 
-  {#if qualities.length}
-    <section class="block" aria-labelledby="pulse-quality">
-      <h2 class="label" id="pulse-quality">{i18n.t('pulse.audioTitle')}</h2>
-      <ul class="qualities" style={`--quality-count: ${qualities.length}`}>
-        {#each qualities as quality (quality.key)}
-          <li class="quality">
-            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-              {#if quality.key === 'atmos'}
-                <circle cx="10" cy="10" r="2" fill="currentColor" />
-                <path d="M6 6.5a5 5 0 0 0 0 7M14 6.5a5 5 0 0 1 0 7M3.5 4a8.5 8.5 0 0 0 0 12M16.5 4a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
-              {:else if quality.key === 'hires'}
-                <path d="M2.5 10h2l1.5-5 2.5 10 2.5-12 2.5 12 1.5-5h2.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
-              {:else}
-                <path d="M2.5 10c1.6-4 3.4-4 5 0s3.4 4 5 0 3.4-4 5 0" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
-              {/if}
-            </svg>
-            <span class="quality-share tabular">{quality.share}</span>
-            <span class="type">{quality.label}</span>
-          </li>
-        {/each}
-      </ul>
-    </section>
-  {/if}
+      {#if labels.length}
+        <details class="block" open={firstDetail === 'labels'}>
+          {@render summary(i18n.t('pulse.labelsTitle'), labels[0].name)}
+          <ol class="labels">
+            {#each labels as label, index (label.name)}
+              {@const stack = label.artworks.slice(0, LABEL_STACK)}
+              <li class="label-row">
+                <span class="label-rank tabular">{String(index + 1).padStart(2, '0')}</span>
+                <span class="stack" aria-hidden="true">
+                  {#each stack as url, layer}
+                    <img class="stack-cover" src={url} alt="" width="36" height="36" loading="lazy" decoding="async" style={`--layer: ${layer}`} />
+                  {:else}
+                    <span class="stack-cover month-swatch"></span>
+                  {/each}
+                </span>
+                <span class="label-name">{label.name}</span>
+                <span class="label-count tabular">{i18n.t('pulse.itemsUnit', { count: label.count })}</span>
+              </li>
+            {/each}
+          </ol>
+        </details>
+      {/if}
 
-  {#if chronicle.length}
-    <section class="block" aria-labelledby="pulse-chronicle">
-      <h2 class="label" id="pulse-chronicle">{i18n.t('pulse.historyTitle')}</h2>
-      <ol class="chronicle">
-        {#each chronicle as entry (entry.year)}
-          <li class="era" class:is-current={entry.year === report.year}>
-            <span class="era-year tabular">{entry.year}</span>
-            <span class="era-track" aria-hidden="true">
-              <span class="era-node"></span>
-              <span class="era-line"></span>
-            </span>
-            {#if entry.name}
-              <span class="era-name">{entry.name}</span>
-            {/if}
-          </li>
-        {/each}
-      </ol>
-    </section>
-  {/if}
+      {#if origins.length}
+        <details class="block" open={firstDetail === 'origins'}>
+          {@render summary(i18n.t('pulse.originsTitle'), regionName(origins[0].code, origins[0].name))}
+          <div class="origin-bar" aria-hidden="true">
+            {#each origins as origin, index (origin.code)}
+              <span class="origin-segment" style={`flex-grow: ${Math.max(origin.share, 0.02)}; --tone: ${index}`}></span>
+            {/each}
+          </div>
+          <ul class="origins">
+            {#each origins as origin, index (origin.code)}
+              <li class="origin" style={`--tone: ${index}`}>
+                <span class="origin-key" aria-hidden="true"></span>
+                <span class="origin-name">{regionName(origin.code, origin.name)}</span>
+                <span class="origin-share tabular">{percent(origin.share)}</span>
+              </li>
+            {/each}
+          </ul>
+        </details>
+      {/if}
 
-  {#if isEmpty}
+      {#if qualities.length}
+        <details class="block" open={firstDetail === 'quality'}>
+          {@render summary(i18n.t('pulse.audioTitle'), qualities[0].label)}
+          <ul class="qualities" style={`--quality-count: ${qualities.length}`}>
+            {#each qualities as quality (quality.key)}
+              <li class="quality">
+                <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+                  {#if quality.key === 'atmos'}
+                    <circle cx="10" cy="10" r="2" fill="currentColor" />
+                    <path d="M6 6.5a5 5 0 0 0 0 7M14 6.5a5 5 0 0 1 0 7M3.5 4a8.5 8.5 0 0 0 0 12M16.5 4a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
+                  {:else if quality.key === 'hires'}
+                    <path d="M2.5 10h2l1.5-5 2.5 10 2.5-12 2.5 12 1.5-5h2.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+                  {:else}
+                    <path d="M2.5 10c1.6-4 3.4-4 5 0s3.4 4 5 0 3.4-4 5 0" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
+                  {/if}
+                </svg>
+                <span class="quality-share tabular">{quality.share}</span>
+                <span class="type">{quality.label}</span>
+              </li>
+            {/each}
+          </ul>
+        </details>
+      {/if}
+
+      {#if chronicle.length}
+        <details class="block" open={firstDetail === 'chronicle'}>
+          {@render summary(i18n.t('pulse.historyTitle'), `${chronicle[0].year}–${chronicle[chronicle.length - 1].year}`)}
+          <ol class="chronicle">
+            {#each chronicle as entry (entry.year)}
+              <li class="era" class:is-current={entry.year === report.year}>
+                <span class="era-year tabular">{entry.year}</span>
+                <span class="era-track" aria-hidden="true">
+                  <span class="era-node"></span>
+                  <span class="era-line"></span>
+                </span>
+                {#if entry.name}
+                  <span class="era-name">{entry.name}</span>
+                {/if}
+              </li>
+            {/each}
+          </ol>
+        </details>
+      {/if}
+    </div>
+  {:else if !showMonths}
     <p class="empty">{i18n.t('landing.connect')}</p>
   {/if}
 </article>
@@ -549,9 +560,62 @@
     background: var(--card-fill);
   }
 
-  .block ~ .block {
-    content-visibility: auto;
-    contain-intrinsic-size: auto 160px;
+  .overview,
+  .details {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  details.block {
+    display: block;
+    overflow: clip;
+    padding-block: 0;
+  }
+
+  details[open] {
+    padding-bottom: 16px;
+  }
+
+  details[open] > :not(summary) {
+    margin-top: 12px;
+  }
+
+  details[open]:not([data-closing]) .hint {
+    opacity: 0;
+  }
+
+  summary svg {
+    transition: transform 280ms var(--ease-editorial);
+  }
+
+  details[open]:not([data-closing]) summary svg {
+    transform: rotate(180deg);
+  }
+
+  summary.label {
+    display: grid;
+    grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    min-height: 46px;
+    padding-block: 8px;
+    cursor: pointer;
+    list-style: none;
+    overflow-wrap: anywhere;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .hint {
+    transition: opacity 160ms ease;
+    text-align: right;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 400;
   }
 
   .label {
@@ -679,11 +743,6 @@
   }
 
   .value {
-    display: -webkit-box;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
     font-size: 16px;
     line-height: 1.3;
     overflow-wrap: anywhere;
@@ -813,11 +872,6 @@
 
   .row-title,
   .row-meta {
-    display: -webkit-box;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
     overflow-wrap: anywhere;
   }
 
@@ -887,15 +941,6 @@
     border-top: 0.5px solid var(--hairline);
   }
 
-  .label-icon {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .label-icon svg {
-    color: var(--text-secondary);
-  }
 
   .labels {
     display: flex;
@@ -1110,8 +1155,33 @@
       animation: none;
     }
 
-    .month {
+    .month,
+    summary svg,
+    .hint {
       transition: none;
+    }
+  }
+  @media (max-width: 420px) {
+    .readout-link span {
+      display: none;
+    }
+
+    .readout-link {
+      min-width: 40px;
+      min-height: 40px;
+      padding: 0;
+    }
+  }
+
+  @media (min-width: 720px) {
+    .slide {
+      align-items: start;
+    }
+
+    .overview:only-child {
+      grid-column: 1 / -1;
+      width: min(100%, 520px);
+      justify-self: center;
     }
   }
 </style>

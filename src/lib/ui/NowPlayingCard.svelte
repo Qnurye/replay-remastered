@@ -13,13 +13,14 @@
     player?: PreviewPlayerController;
     snapshot: PreviewPlayerSnapshot;
     canPreview: boolean;
+    hasPreviews: boolean;
     hasPrevious: boolean;
     hasNext: boolean;
     reducedMotion: boolean;
     onStep: (delta: -1 | 1) => void;
   }
 
-  let { song, player, snapshot, canPreview, hasPrevious, hasNext, reducedMotion, onStep }: Props = $props();
+  let { song, player, snapshot, canPreview, hasPreviews, hasPrevious, hasNext, reducedMotion, onStep }: Props = $props();
 
   type Control = 'back' | 'play' | 'forward';
   type Line = 'title' | 'subtitle';
@@ -70,6 +71,9 @@
     title: { overflow: false, distance: 0 },
     subtitle: { overflow: false, distance: 0 },
   });
+  let expandedSong = $state<string | null>(null);
+  const expandable = $derived(fits.title.overflow || fits.subtitle.overflow);
+  const expanded = $derived(expandable && expandedSong === song.id);
   let runs = $state<Record<Line, HTMLElement | null>>({ title: null, subtitle: null });
 
   const isTrackActive = $derived(snapshot.activeSongId === song.id);
@@ -166,7 +170,7 @@
 
   $effect(() => {
     const owner = song.id;
-    if (reducedMotion || typeof document === 'undefined') return;
+    if (reducedMotion || expanded || typeof document === 'undefined') return;
     const moving = LINES.flatMap((line) => {
       const run = runs[line];
       const { overflow, distance } = fits[line];
@@ -369,10 +373,11 @@
 </script>
 
 <div class="now-playing" use:liquidGlass={{ variant: 'card', radius: 22 }}>
-  <div class="meta-stack">
+  <div class="meta-stack" class:is-expanded={expanded}>
     {#key song.id}
       <div
         class="meta"
+        aria-hidden={expandable}
         in:fade={{ duration: reducedMotion ? 0 : META_IN_MS, delay: reducedMotion ? 0 : META_IN_DELAY_MS }}
         out:fade={{ duration: reducedMotion ? 0 : META_OUT_MS }}
       >
@@ -389,59 +394,83 @@
         {/each}
       </div>
     {/key}
+    {#if expandable}
+      <button
+        type="button"
+        class="meta-toggle"
+        aria-label={`${song.name} · ${song.artistName}`}
+        aria-expanded={expanded}
+        data-interactive
+        onclick={() => (expandedSong = expanded ? null : song.id)}
+      >
+        {#if expanded}
+          <strong>{song.name}</strong>
+          <span>{song.artistName}</span>
+        {/if}
+        <svg width="12" height="8" viewBox="0 0 12 8" aria-hidden="true">
+          <path d="M1 1.5L6 6.5L11 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+    {/if}
   </div>
 
-  <div
-    bind:this={zoneEl}
-    class="scrubber"
-    class:is-disabled={!canPreview}
-    style={scrubberStyle}
-    role="slider"
-    tabindex={canPreview ? 0 : -1}
-    aria-label={i18n.t('slide02.play')}
-    aria-valuemin={0}
-    aria-valuemax={totalClockSeconds}
-    aria-valuenow={elapsedClockSeconds}
-    aria-valuetext={`${formatClock(elapsedClockSeconds)} / ${formatClock(totalClockSeconds)}`}
-    aria-disabled={!canPreview}
-    data-interactive
-    onpointerdown={scrubDown}
-    onpointermove={scrubMove}
-    onpointerup={(event) => scrubEnd(event, true)}
-    onpointercancel={(event) => scrubEnd(event, false)}
-    onkeydown={scrubKey}
-  >
-    <span bind:this={trackEl} class="track" aria-hidden="true">
-      <span class="fill"></span>
-    </span>
-    <span class="times" aria-hidden="true">
-      <span>{formatClock(elapsedClockSeconds)}</span>
-      <span>−{formatClock(remainingClockSeconds)}</span>
-    </span>
-  </div>
+  {#if hasPreviews}
+    <div
+      bind:this={zoneEl}
+      class="scrubber"
+      class:is-disabled={!canPreview}
+      style={scrubberStyle}
+      role="slider"
+      tabindex={canPreview ? 0 : -1}
+      aria-label={i18n.t('slide02.play')}
+      aria-valuemin={0}
+      aria-valuemax={totalClockSeconds}
+      aria-valuenow={elapsedClockSeconds}
+      aria-valuetext={`${formatClock(elapsedClockSeconds)} / ${formatClock(totalClockSeconds)}`}
+      aria-disabled={!canPreview}
+      data-interactive
+      onpointerdown={scrubDown}
+      onpointermove={scrubMove}
+      onpointerup={(event) => scrubEnd(event, true)}
+      onpointercancel={(event) => scrubEnd(event, false)}
+      onkeydown={scrubKey}
+    >
+      <span bind:this={trackEl} class="track" aria-hidden="true">
+        <span class="fill"></span>
+      </span>
+      <span class="times" aria-hidden="true">
+        <span>{formatClock(elapsedClockSeconds)}</span>
+        <span>−{formatClock(remainingClockSeconds)}</span>
+      </span>
+    </div>
+  {/if}
 
   <div class="transport" data-interactive>
     {#each controls as control (control.kind)}
-      <button
-        type="button"
-        class="control is-{control.kind}"
-        style={controlStyle(control.kind, control.scale)}
-        aria-label={control.label}
-        aria-pressed={control.pressed}
-        disabled={control.disabled}
-        data-interactive
-        onpointerdown={(event) => controlDown(event, control.kind)}
-        onpointerup={() => controlUp(control.kind)}
-        onpointercancel={() => controlUp(control.kind)}
-        onpointerenter={(event) => controlEnter(event, control.kind)}
-        onpointerleave={() => controlLeave(control.kind)}
-        onclick={(event) => controlClick(event, control.kind)}
-      >
-        <span class="halo" aria-hidden="true"></span>
-        <svg class="glyph" viewBox={control.viewBox} aria-hidden="true">
-          <path d={control.d} fill="currentColor" />
-        </svg>
-      </button>
+      {#if control.kind === 'play' && !canPreview}
+        <span class="rank tabular">#{song.rank}</span>
+      {:else}
+        <button
+          type="button"
+          class="control is-{control.kind}"
+          style={controlStyle(control.kind, control.scale)}
+          aria-label={control.label}
+          aria-pressed={control.pressed}
+          disabled={control.disabled}
+          data-interactive
+          onpointerdown={(event) => controlDown(event, control.kind)}
+          onpointerup={() => controlUp(control.kind)}
+          onpointercancel={() => controlUp(control.kind)}
+          onpointerenter={(event) => controlEnter(event, control.kind)}
+          onpointerleave={() => controlLeave(control.kind)}
+          onclick={(event) => controlClick(event, control.kind)}
+        >
+          <span class="halo" aria-hidden="true"></span>
+          <svg class="glyph" viewBox={control.viewBox} aria-hidden="true">
+            <path d={control.d} fill="currentColor" />
+          </svg>
+        </button>
+      {/if}
     {/each}
   </div>
 </div>
@@ -471,6 +500,42 @@
     min-width: 0;
   }
 
+  .meta-toggle {
+    position: relative;
+    grid-area: 1 / 1;
+    min-width: 0;
+    padding: 0 22px 0 0;
+    color: var(--np-secondary);
+    background: none;
+    border: 0;
+    font: inherit;
+    line-height: 1.4;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+
+  .meta-toggle svg {
+    position: absolute;
+    top: 7px;
+    right: 0;
+  }
+
+  .is-expanded .meta-toggle svg {
+    transform: rotate(180deg);
+  }
+
+  .meta-toggle strong {
+    display: block;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .is-expanded .meta {
+    visibility: hidden;
+  }
+
   .meta {
     grid-area: 1 / 1;
     display: flex;
@@ -495,19 +560,20 @@
   }
 
   .line.is-overflowing {
+    --np-fade: 22px;
     -webkit-mask-image: linear-gradient(
       to right,
       transparent 0,
       #000 var(--np-fade),
-      #000 calc(100% - var(--np-fade)),
-      transparent 100%
+      #000 calc(100% - 40px),
+      transparent calc(100% - 16px)
     );
     mask-image: linear-gradient(
       to right,
       transparent 0,
       #000 var(--np-fade),
-      #000 calc(100% - var(--np-fade)),
-      transparent 100%
+      #000 calc(100% - 40px),
+      transparent calc(100% - 16px)
     );
   }
 
@@ -543,8 +609,12 @@
   }
 
   .scrubber.is-disabled {
-    cursor: default;
-    opacity: 0.45;
+    visibility: hidden;
+  }
+
+  .rank {
+    justify-self: center;
+    font: 500 17px var(--font-mono);
   }
 
   .scrubber:focus-visible {

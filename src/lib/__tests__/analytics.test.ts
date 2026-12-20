@@ -95,6 +95,7 @@ it('applies the coverage and name thresholds separately, with one credit per son
 
 it('distinguishes the twelve identities and includes exact cutoffs', () => {
   const labels = new Set<string>();
+  const readings = new Set<string>();
   for (const matches of [8, 9]) {
     for (const recent of [3, 4, 7]) {
       for (const repeated of [1, 2]) {
@@ -112,10 +113,12 @@ it('distinguishes the twelve identities and includes exact cutoffs', () => {
         ]);
         expect(identity.label).toBeTruthy();
         labels.add(identity.label);
+        readings.add(identity.subtitle);
       }
     }
   }
   expect(labels.size).toBe(12);
+  expect(readings.size).toBe(12);
 });
 
 it.each([[3, 'archival'], [4, 'balanced'], [7, 'fresh']] as const)(

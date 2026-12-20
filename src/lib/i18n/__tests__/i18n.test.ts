@@ -4,8 +4,10 @@ import { ARCHETYPE_TITLES_EN } from '../../copy/en';
 import { ARCHETYPE_TITLES, sanitizeDisplayText } from '../../copy/zh';
 import { loadDemoScenario } from '../../demo/datasets';
 import { computePosterLayout } from '../../poster/render-poster';
-import { detectLocale, formatCountryName, getLocale, setLocale, t } from '../index';
+import { LOCALE_LIST, detectLocale, formatCountryName, getLocale, setLocale, t } from '../index';
 import { MESSAGES, type MessageKey } from '../messages';
+import { listenerNotes } from '../listener-notes';
+import { listenerTitles } from '../listener-titles';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -35,6 +37,49 @@ it('matches all translation keys, values and placeholders across every locale', 
   }
   expect(Object.keys(ARCHETYPE_TITLES_EN).sort()).toEqual(Object.keys(ARCHETYPE_TITLES).sort());
   expect(new Set(Object.values(ARCHETYPE_TITLES_EN)).size).toBe(12);
+});
+
+it.each(LOCALE_LIST)('has distinct listening habits and working personal details in $value', ({ value: locale }) => {
+  const notes = listenerNotes[locale];
+  const descriptions = Object.values(notes).filter(note => typeof note === 'string');
+  expect(new Set(descriptions).size).toBe(14);
+  expect(descriptions.every(note => note.trim() && !/[{}]/.test(note))).toBe(true);
+  expect(notes.versions('Example Composer')).toContain('Example Composer');
+  expect(notes.gap('Example Album')).toContain('Example Album');
+  expect(notes.champion('Example Track', 1992)).toContain('Example Track');
+  expect(notes.champion('Example Track', 1992)).toContain('1992');
+  expect(notes.catalog('Example Artist')).toContain('Example Artist');
+});
+
+it('states the report benefit before giving import instructions', () => {
+  expect(t('slide10.richerReport')).toBe('查看更丰富的报告');
+  for (const { value: locale } of LOCALE_LIST) {
+    const details = t('coverage.button', undefined, locale);
+    expect(t('slide10.richerReport', undefined, locale)).not.toBe(t('tierB.title', undefined, locale));
+    expect(t('tierB.guideSubtitle', { details }, locale)).toContain(details);
+  }
+});
+
+it.each(LOCALE_LIST)('keeps titles, chart notices and poster text in $value', ({ value: locale }) => {
+  const titles = Object.values(listenerTitles[locale]);
+  expect(titles.every(label => label.trim().length > 0)).toBe(true);
+  expect(new Set(titles).size).toBe(12);
+  const report = buildReplayReport(datasetFor('curator-2026'), undefined, locale);
+  const title = listenerTitles[locale]['album-balanced-open'];
+  expect(report.identity.label).toBe(title);
+  expect(report.portrait.verdict.title).toBe(title);
+  report.source = 'local';
+  report.portrait.verdict.title = report.identity.label = 'Private track';
+  const blocks = computePosterLayout(report, 'b-front', locale).blocks;
+  const copy = blocks.flatMap(block => block.kind === 'text' ? [block.text] : []);
+  expect(copy).toContain(title);
+  expect(copy).not.toContain('Private track');
+  const sparse = buildReportState(datasetFor('edge-sparse'), undefined, locale);
+  if (sparse.kind !== 'sparse') throw new Error(sparse.kind);
+  expect(sparse.message).toBe(t('report.shortChart', { year: sparse.report.year, count: sparse.songCount }, locale));
+  const old = buildReportState(datasetFor('edge-outdated-year'), undefined, locale);
+  if (old.kind !== 'ready') throw new Error(old.kind);
+  expect(old.warning?.message).toBe(t('report.previousYear', { expected: 2026, year: old.report.year }, locale));
 });
 
 it('defaults to Chinese on the server and synchronizes browser language and title', () => {
@@ -76,7 +121,9 @@ it.each(['curator-2026', 'classical-archivist', 'singles-chaser'] as const)('loc
   for (const variant of ['a-front', 'b-front'] as const) {
     const labels = computePosterLayout(report, variant).blocks.filter(block => block.kind === 'text').map(block => block.text);
     english(labels);
-    expect(labels.at(-1)).toBe(`Replay, Rewritten  ${report.year}  Demo`);
+    expect(labels).toContain('Demo');
+    expect(labels.at(-1)).toBe('replay.qnury.es/26');
+    expect(labels).not.toContain('Not affiliated with Apple');
     expect(labels).toEqual(expect.arrayContaining(['Listening Age', `${portrait.age.listeningAge} yrs`]));
   }
 });
@@ -88,10 +135,9 @@ it('uses an explicit locale without changing the active locale', () => {
   expect(state.message).not.toMatch(cjk);
   const report = buildReplayReport(dataset, undefined, 'en');
   expect(report.identity).toEqual(state.report.identity);
-  const footer = computePosterLayout(report, 'a-front', 'zh').blocks.at(-1);
-  expect(footer).toMatchObject({ text: `Replay, Rewritten  ${report.year}  示例` });
+  expect(computePosterLayout(report, 'a-front', 'zh').blocks).toContainEqual(expect.objectContaining({ text: '年度最常听' }));
   report.source = 'apple-music';
-  expect(computePosterLayout(report, 'a-front', 'en').blocks.at(-1)).toMatchObject({ text: `Replay, Rewritten  ${report.year}` });
+  expect(computePosterLayout(report, 'a-front', 'en').blocks).toContainEqual(expect.objectContaining({ text: 'Most played this year' }));
   expect(getLocale()).toBe('zh');
   setLocale('en');
   const old = buildReportState(datasetFor('edge-outdated-year'));

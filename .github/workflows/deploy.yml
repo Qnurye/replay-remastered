@@ -36,6 +36,7 @@ jobs:
         env:
           VITE_ENABLE_LIVE_MUSICKIT: "true"
           VITE_TOKEN_ENDPOINT: /token
+          VITE_ENABLE_COUNTERS: ${{ secrets.POSTHOG_PROJECT_TOKEN != '' }}
         run: pnpm run build
 
       - name: Check Cloudflare deployment secrets
@@ -75,7 +76,19 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_HIDE_BANNER: "true"
-        run: pnpm exec wrangler deploy --config worker/wrangler.toml
+          POSTHOG_PROJECT_TOKEN: ${{ secrets.POSTHOG_PROJECT_TOKEN }}
+          POSTHOG_REGION: ${{ vars.POSTHOG_REGION || 'us' }}
+        run: |
+          if [ -z "$POSTHOG_PROJECT_TOKEN" ]; then
+            pnpm exec wrangler deploy --config worker/wrangler.toml --var POSTHOG_REGION:off
+          else
+            [[ "$POSTHOG_REGION" = us || "$POSTHOG_REGION" = eu ]]
+            [[ "$POSTHOG_PROJECT_TOKEN" = phc_* ]]
+            secrets_file=$(mktemp -d)
+            trap 'rm -f "$secrets_file/counters.json" && rmdir "$secrets_file"' EXIT
+            node -e 'process.stdout.write(JSON.stringify({ POSTHOG_PROJECT_TOKEN: process.env.POSTHOG_PROJECT_TOKEN }))' > "$secrets_file/counters.json"
+            pnpm exec wrangler deploy --config worker/wrangler.toml --var "POSTHOG_REGION:$POSTHOG_REGION" --secrets-file "$secrets_file/counters.json"
+          fi
 
       - name: Sync MusicKit private key secret to Worker
         if: steps.cf.outputs.ready == 'true' && steps.cf.outputs.sync_key == 'true'
@@ -90,12 +103,15 @@ jobs:
         if: steps.cf.outputs.ready == 'true'
         run: |
           for attempt in 1 2 3 4 5; do
+            echo "Checking production on attempt $attempt"
             root_code=$(curl -sS -o /dev/null -w "%{http_code}" https://replay.qnury.es/ || echo 000)
             [ "$root_code" = "200" ] && break
             sleep 5
           done
           echo "root_status=$root_code"
           test "$root_code" = "200"
+          test "$(curl -sSI -o /dev/null -w '%{http_code}' https://replay.qnury.es/26)" = "302"
+          test "$(curl -sSI -o /dev/null -w '%{content_type}' https://replay.qnury.es/og.png)" = "image/png"
           token_json=$(curl -sS -H "Origin: https://replay.qnury.es" https://replay.qnury.es/token)
           echo "$token_json" | node -e '
             const data = JSON.parse(require("fs").readFileSync(0, "utf8"));

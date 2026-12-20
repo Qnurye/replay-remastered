@@ -1,4 +1,7 @@
-export interface WorkerEnv {
+import { POSTER_PATH } from '../../src/lib/season';
+import { handleCounter, type CounterEnv, type WorkerContext } from './counters';
+
+export interface WorkerEnv extends CounterEnv {
   ALLOWED_ORIGINS: string;
   MUSICKIT_PRIVATE_KEY: string;
   MUSICKIT_KEY_ID: string;
@@ -6,7 +9,7 @@ export interface WorkerEnv {
   MUSICKIT_MEDIA_ID?: string;
 }
 
-export const TOKEN_EXPIRES_IN_SECONDS = 12 * 60 * 60;
+const TOKEN_EXPIRES_IN_SECONDS = 12 * 60 * 60;
 const keyCache = new Map<string, Promise<CryptoKey>>();
 const textEncoder = new TextEncoder();
 
@@ -75,7 +78,7 @@ function resolveAllowedOrigin(request: Request, allowedOrigins: string[]): strin
   return null;
 }
 
-export async function signDeveloperToken(
+async function signDeveloperToken(
   params: {
     privateKeyPem: string;
     keyId: string;
@@ -123,9 +126,10 @@ async function artworkProxy(source: string | null, headers: Headers): Promise<Re
   ) {
     return new Response('Forbidden artwork URL', { status: 403, headers });
   }
-  const image = await fetch(url.href, { redirect: 'error', credentials: 'omit' });
+  const image = await fetch(url.href, { redirect: 'manual', credentials: 'omit' });
   const type = image.headers.get('Content-Type') ?? '';
   if (!image.ok || !/^image\/(?:jpeg|jpg|png|webp|avif|gif)(?:;|$)/i.test(type)) {
+    await image.body?.cancel();
     return new Response('Artwork unavailable', { status: 502, headers });
   }
   headers.set('Content-Type', type);
@@ -135,8 +139,11 @@ async function artworkProxy(source: string | null, headers: Headers): Promise<Re
 }
 
 export default {
-  async fetch(request: Request, env: WorkerEnv): Promise<Response> {
+  async fetch(request: Request, env: WorkerEnv, ctx?: WorkerContext): Promise<Response> {
     const { pathname, searchParams } = new URL(request.url);
+    if (pathname === '/c' || pathname === POSTER_PATH || pathname === POSTER_PATH + '/') {
+      return handleCounter(request, env, ctx);
+    }
     const headers = new Headers({ 'Cache-Control': 'no-store', Vary: 'Origin' });
     if (pathname !== '/token' && pathname !== '/artwork-proxy') {
       return new Response('Not found', { status: 404, headers });

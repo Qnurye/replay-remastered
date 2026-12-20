@@ -123,6 +123,7 @@ export interface MusicSummaryResponse {
 export interface ResolvedArtwork {
   url: string;
   urlTemplate?: string;
+  isPlaceholder?: boolean;
   hasSourceBg?: boolean;
   bgColor: string;
   textColor1: string;
@@ -143,6 +144,7 @@ export interface RankedSong {
   releaseYear: number;
   genreNames: string[];
   durationInMillis: number;
+  estimatedDuration?: boolean;
   isrc?: string;
   workName?: string;
   movementName?: string;
@@ -338,19 +340,23 @@ export interface IdentityAxis {
 }
 
 export interface TierBEnrichment {
-  totalMinutes: number;
+  firstPlayDate: string;
+  lastPlayDate: string;
+  totalMinutes: number | null;
   totalPlays: number;
-  skipRate: number;
+  timedPlays: number;
+  skipRate: number | null;
+  playsWithSkipData: number;
   longestStreakDays: number;
   busiestDay: {
     date: string;
-    minutes: number;
+    minutes: number | null;
     plays: number;
     topTrack?: string;
   };
   monthlyTop: Array<{
     month: string;
-    minutes: number;
+    minutes: number | null;
     topTrack: string;
     topArtist: string;
   }>;
@@ -387,6 +393,7 @@ export interface FactsSheetRow {
 }
 
 export interface FactsSheetSection {
+  local?: boolean;
   title: string;
   rows: FactsSheetRow[];
   footnote?: string;
@@ -451,6 +458,7 @@ export interface PortraitPulse {
 export interface Portrait {
   tracks: RankedSong[];
   isClassical: boolean;
+  repertoire: 'classical' | 'recent-pop' | null;
   sides: {
     a: PortraitRank;
     b: PortraitRank | null;
@@ -535,6 +543,8 @@ export interface Portrait {
     archetypeKey: PortraitArchetypeKey | null;
     title: string;
     aside: string;
+    evidence: string;
+    example?: FactsSheetRow;
   };
   cues: Partial<Record<SlideId, PortraitCue>>;
   facts: FactsSheetSection[];

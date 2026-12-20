@@ -91,10 +91,12 @@ function deferOptics(node: HTMLElement, options: GlassOptions) {
 
   async function mount() {
     if (cancelled || !node.isConnected || node.closest('[inert]') || !allowOptics()) return;
-    const [{ isChromium, mountGlass }] = await Promise.all([
+    const modules = await Promise.all([
       import('@liquidglassjs/core'),
       import('@liquidglassjs/core/css'),
-    ]);
+    ]).catch(() => null);
+    if (!modules) return;
+    const [{ isChromium, mountGlass }] = modules;
     if (cancelled || !node.isConnected || node.closest('[inert]') || !isChromium()) return;
     layer = document.createElement('span');
     layer.className = 'lg-optics';

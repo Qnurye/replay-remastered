@@ -1,12 +1,15 @@
 <script lang="ts">
-  import { tick, type Component } from 'svelte';
+  import { onMount, tick, type Component } from 'svelte';
   import '../styles/fonts-mono.css';
   import { expoOut } from 'svelte/easing';
   import type { TransitionConfig } from 'svelte/transition';
   import type { ReplayReport, SlideId, SlidePalette } from '../types';
+  import type { ReportAction } from '../metrics';
   import type { PreviewPlayerController } from '../audio/preview-player';
   import { i18n } from '../i18n/store.svelte';
-  import { buildSlidePalette, paletteToCssVars } from '../color';
+  import { historyHint } from '../history-summary';
+  import { buildSlidePalette, paletteToCssVars, plainSleeve } from '../color';
+  import { reportCoverage } from '../coverage';
   import { acquireProMotionBoost } from '../motion/promotion';
   import { attachStageGestures, observeReducedMotion } from '../motion/transition';
   import {
@@ -31,11 +34,21 @@
     player: PreviewPlayerController;
     onBackToLanding: () => void;
     onOpenTierB: () => void;
+    onLoadError: () => void;
+    onConnectAppleMusic: () => void;
+    onPrepareAppleMusic: () => void;
+    onReportAction: (event: ReportAction) => void;
     appleConnected?: boolean;
     onDisconnectAppleMusic?: () => void;
   }
 
   type TintHandler = (palette: SlidePalette | null) => void;
+
+  function replaceUnavailableCover({ target }: Event) {
+    if (target instanceof HTMLImageElement && /^https?:/.test(target.src)) {
+      target.src = plainSleeve(effectivePalette.bg);
+    }
+  }
   type TintSlideProps = { report: ReplayReport; onTintOverride?: TintHandler };
   const ColorRibbonSlide = Slide01ColorRibbon as Component<TintSlideProps>;
 
@@ -65,12 +78,20 @@
     pendingSlides.add(slide);
     void loader().then((mod) => {
       slideComponents = { ...slideComponents, [slide]: mod.default };
+    }).catch(() => {
+      pendingSlides.delete(slide);
+      if (slide === activeSlide) {
+        goTo(slides.indexOf(lastLoadedSlide));
+        onLoadError();
+      }
     });
   }
 
   async function showFacts() {
     if (!FactsSheetComponent) {
-      FactsSheetComponent = (await import('./FactsSheet.svelte')).default;
+      const module = await import('./FactsSheet.svelte').catch(onLoadError);
+      if (!module) return;
+      FactsSheetComponent = module.default;
     }
     factsOpen = true;
   }
@@ -82,9 +103,15 @@
     player,
     onBackToLanding,
     onOpenTierB,
+    onLoadError,
+    onConnectAppleMusic,
+    onPrepareAppleMusic,
+    onReportAction,
     appleConnected = false,
     onDisconnectAppleMusic,
   }: Props = $props();
+
+  onMount(() => onReportAction('report_ready'));
 
   const PLAYER_SLIDES: SlideId[] = ['color-ribbon', 'top-song', 'top-songs', 'artists-albums', 'release-era'];
   const COMMIT_MS = 440;
@@ -99,6 +126,7 @@
   const DEFAULT_THEME_COLOR = '#11100f';
 
   let activeIndex = $state(0);
+  let lastLoadedSlide: SlideId = 'color-ribbon';
   let direction = $state<-1 | 1>(1);
   let dragProgress = $state(0);
   let dragging = $state(false);
@@ -139,18 +167,14 @@
   const lastIndex = $derived(slides.length - 1);
   const currentIndex = $derived(Math.min(activeIndex, lastIndex));
   const activeSlide = $derived(slides[currentIndex]);
+  $effect(() => {
+    if (report.source === 'demo' && activeSlide === 'share-poster') onPrepareAppleMusic();
+  });
   const notice = $derived(warning?.message ?? sparseNotice);
   const overlayOpen = $derived(factsOpen || menuOpen || chaptersOpen);
   const reportIdentity = $derived(`${report.source}:${report.year}:${report.summaryCounts.songs}`);
   const activeLabel = $derived(chapterLabel(activeSlide));
-  const historyHint = $derived(
-    report.tierB
-      ? i18n.t('tierB.menuHintLoaded', {
-          plays: i18n.number(report.tierB.totalPlays),
-          minutes: i18n.number(Math.round(report.tierB.totalMinutes)),
-        })
-      : i18n.t('tierB.menuHintEmpty'),
-  );
+  const coverage = $derived(reportCoverage(report, i18n.locale));
 
   function chapterLabel(slide: SlideId) {
     return i18n.t(`chapter.${slide}`);
@@ -207,6 +231,8 @@
   let waving = $state(false);
   let chromeLeft = $state<HTMLElement | null>(null);
   let chromeYield = $state(false);
+  let helpButton = $state<HTMLButtonElement>();
+  let helpYield = $state(false);
   let wavePlayed = false;
   let waveHandle: ThreadWaveHandle | null = null;
 
@@ -218,15 +244,14 @@
   }
 
   function yieldChrome(covers: { left: number; right: number; bottom: number } | null) {
-    const chrome = chromeLeft?.getBoundingClientRect();
-    const next = Boolean(
-      covers &&
-        chrome &&
-        covers.bottom > chrome.top &&
-        covers.right > chrome.left - YIELD_MARGIN_PX &&
-        covers.left < chrome.right + YIELD_MARGIN_PX,
-    );
-    if (next !== chromeYield) chromeYield = next;
+    const intersects = (element?: HTMLElement | null) => {
+      if (!element || !covers) return false;
+      const bounds = element.getBoundingClientRect();
+      return covers.bottom > bounds.top && covers.right > bounds.left - YIELD_MARGIN_PX
+        && covers.left < bounds.right + YIELD_MARGIN_PX;
+    };
+    chromeYield = intersects(chromeLeft);
+    helpYield = intersects(helpButton);
   }
 
   function runWave(surface: HTMLElement) {
@@ -328,6 +353,7 @@
   function goTo(index: number) {
     const target = Math.max(0, Math.min(lastIndex, index));
     if (target === currentIndex) return;
+    if (slideComponents[activeSlide]) lastLoadedSlide = activeSlide;
     if (PLAYER_SLIDES.includes(activeSlide)) player.stop();
     boostTurn();
     releaseOffset = dragging ? dragProgress * SCRUB_TRAVEL : 0;
@@ -500,17 +526,35 @@
   <header class="chrome">
     <div class="chrome-left" class:is-yielding={chromeYield} bind:this={chromeLeft}>
       <span class="year tabular">{report.year}</span>
-      {#if report.source === 'local'}
-        <span class="badge">{i18n.t('common.localSource')}</span>
+      <span class="badge">{coverage.source}</span>
+      {#if currentIndex === 0}
+        <span class="range">{coverage.range}</span>
       {/if}
     </div>
+    <button
+      type="button"
+      class="method"
+      class:is-yielding={helpYield}
+      bind:this={helpButton}
+      aria-label={`${i18n.t('coverage.button')} · ${activeLabel}`}
+      aria-haspopup="dialog"
+      data-interactive
+      onclick={openFacts}
+    >
+      <svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <circle cx="10" cy="10" r="8.5" stroke="currentColor" stroke-width="1.4" />
+        <circle cx="10" cy="6.1" r="1" fill="currentColor" />
+        <path d="M10 9v5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+      </svg>
+      <span>{i18n.t('coverage.button')}</span>
+    </button>
   </header>
 
   {#if notice && currentIndex === 0}
     <p class="notice" role="status">{notice}</p>
   {/if}
 
-  <main class="canvas" aria-label={activeLabel} {@attach stageGestures}>
+  <main class="canvas" aria-label={activeLabel} onerrorcapture={replaceUnavailableCover} {@attach stageGestures}>
     {#key activeSlide}
       {@const ActiveSlideComponent = slideComponents[activeSlide]}
       <div class="slide-frame" style={frameStyle} in:enterSlide out:exitSlide>
@@ -524,7 +568,15 @@
           {:else if slideId === 'identity'}
             <ActiveSlideComponent {report} onOpenFacts={openFacts} {onTintOverride} />
           {:else if slideId === 'share-poster'}
-            <ActiveSlideComponent {report} onRestart={() => goTo(0)} {onBackToLanding} onOpenTierB={openTierB} {onTintOverride} />
+            <ActiveSlideComponent
+              {report}
+              onRestart={() => goTo(0)}
+              {onBackToLanding}
+              {onConnectAppleMusic}
+              {onReportAction}
+              onOpenTierB={openTierB}
+              {onTintOverride}
+            />
           {:else}
             <ActiveSlideComponent {report} {onTintOverride} />
           {/if}
@@ -618,7 +670,7 @@
                 {i18n.t(report.tierB ? 'common.loaded' : 'common.import')}
               </span>
             </span>
-            <span class="option-sub">{historyHint}</span>
+            <span class="option-sub">{historyHint(report.tierB, i18n.locale)}</span>
           </span>
           {@render chevron()}
         </button>
@@ -652,8 +704,8 @@
 {#if FactsSheetComponent}
   <FactsSheetComponent
     open={factsOpen}
-    sections={report.portrait.facts}
-    tierB={report.tierB}
+    {report}
+    slide={activeSlide}
     onClose={() => (factsOpen = false)}
     onOpenTierB={openTierB}
   />
@@ -851,8 +903,41 @@
     transition: opacity 240ms ease;
   }
 
-  .chrome-left.is-yielding {
+  .method {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 5px;
+    flex: none;
+    min-width: 44px;
+    min-height: 44px;
+    margin: 0 -6px 0 0;
+    padding: 0 6px;
+    border: 0;
+    background: none;
+    font: 500 12px/1.2 var(--font-ui);
+    color: var(--text-secondary);
+    cursor: pointer;
+    pointer-events: auto;
+    transition: opacity 240ms ease;
+  }
+
+  .method:hover, .method:focus-visible {
+    color: var(--text-primary);
+  }
+
+  .is-yielding {
     opacity: 0;
+    pointer-events: none;
+  }
+
+  @media (max-width: 380px) {
+    .chrome-left:has(.range) + .method span {
+      display: none;
+    }
+    .chrome-left:has(.range) + .method {
+      margin-right: -12px;
+    }
   }
 
   .year {
@@ -873,6 +958,15 @@
     font-weight: 500;
     letter-spacing: 0.04em;
     color: var(--text-secondary);
+    white-space: nowrap;
+  }
+
+  .range {
+    font-size: 12px;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+    text-wrap: balance;
   }
 
   .notice {
@@ -898,11 +992,29 @@
   .slide-frame {
     grid-area: 1 / 1;
     min-width: 0;
-    padding: 2px clamp(16px, 5vw, 24px) calc(env(safe-area-inset-bottom) + 74px);
+    padding: 2px clamp(16px, 5vw, 24px) 12px;
     transition:
       transform 160ms var(--ease-tactile),
       opacity 160ms var(--ease-tactile);
     will-change: transform;
+  }
+
+  @media (min-width: 720px) {
+    .stage {
+      --stage-max-width: 932px;
+      width: calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right));
+    }
+
+    .slide-frame {
+      align-self: center;
+    }
+
+    .slide-frame :global(article.slide) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: clamp(28px, 5vw, 56px);
+      align-content: center;
+    }
   }
 
   .dock-bar {
@@ -1098,9 +1210,7 @@
   .option-title {
     flex: 1;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .option-value {

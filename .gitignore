@@ -6,3 +6,7 @@ dist/
 *.local
 .env
 .env.*
+!.env.example
+*.p8
+.dev.vars
+.dev.vars.*

@@ -139,6 +139,12 @@ const WORKS: Work[] = [
   { year: 1890, composer: 'Claude Debussy', test: text => /Clair de lune|Suite bergamasque/iu.test(text), label: () => 'Suite bergamasque' },
 ];
 
+export function chineseComposerName(name: string) {
+  const credit = fold(name);
+  const composer = MATCHERS.find(({ credited }) => credited.exec(credit)?.[0] === credit);
+  return composer?.full.find(alias => /^\p{Script=Han}+$/u.test(alias));
+}
+
 function creditedComposer(song: RankedSong) {
   const credit = fold(song.composerName);
   return credit ? MATCHERS.find(matcher => matcher.credited.test(credit)) ?? null : null;

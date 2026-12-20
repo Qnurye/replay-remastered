@@ -52,6 +52,13 @@ function parseCsvLine(line: string): string[] {
 }
 
 describe('demo scenarios', () => {
+  it('pairs the crate sample’s 2014 Kiasmos sleeve with a track from that record', () => {
+    const song = datasetOf('curator-2026').songs.find(song => song.rank === 91);
+    expect(song).toMatchObject({
+      artistName: 'Kiasmos', albumName: 'Kiasmos', name: 'Looped', releaseDate: '2014-10-27', releaseYear: 2014,
+    });
+  });
+
   it('lists all seven scenarios with unique ids', () => {
     expect(DEMO_SCENARIOS.map((scenario) => scenario.id)).toEqual([
       'curator-2026',
@@ -131,7 +138,9 @@ describe.each(PERSONAS)('persona %s', (id) => {
       const url = new URL(song.appleMusicUrl);
       expect(url.protocol).toBe('https:');
       expect(url.host).toBe('music.apple.com');
-      expect(url.searchParams.get('i')).toBe(song.id);
+      expect(url.pathname).toMatch(/^\/[a-z]{2}\/search$/);
+      expect(url.searchParams.get('term')).toBe(`${song.name} ${song.artistName}`);
+      expect(url.searchParams.has('i')).toBe(false);
       expect(song.releaseDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(Number(song.releaseDate.slice(0, 4))).toBe(song.releaseYear);
       expect(song.releaseYear).toBeGreaterThanOrEqual(1950);
@@ -142,6 +151,16 @@ describe.each(PERSONAS)('persona %s', (id) => {
       expect(song.isrc).toMatch(/^[A-Z]{2}[A-Z0-9]{3}\d{7}$/);
       expect(song.previewUrl).toBeUndefined();
     });
+  });
+
+  it('uses artists and titles instead of simulated catalog IDs for outbound links', () => {
+    for (const entry of [...dataset.albums, ...dataset.artists, ...(dataset.extended?.recentRotation ?? [])]) {
+      const url = new URL(entry.appleMusicUrl);
+      expect(url.origin).toBe('https://music.apple.com');
+      expect(url.pathname).toMatch(/^\/[a-z]{2}\/search$/);
+      expect(url.searchParams.get('term')).toContain(entry.name);
+      expect(entry.appleMusicUrl).not.toContain(entry.id);
+    }
   });
 
   it('has valid hex palettes and self-contained SVG artwork', () => {
@@ -334,6 +353,15 @@ describe('artwork generator', () => {
       expect(fills.length).toBeGreaterThan(0);
       expect(fills.filter((hex) => !allowed.has(hex))).toEqual([]);
     });
+  });
+
+  it('keeps the quiet artwork recognisable when several albums use the same palette', () => {
+    const seed = ARTWORK_MOTIFS.indexOf('quiet');
+    const draw = (index: number) => decodeSvg(generateArtwork(index, 'Album', 'Artist', palette));
+    const first = draw(seed);
+    expect(first.match(/<ellipse /g)?.length).toBeGreaterThan(12);
+    expect(first).not.toEqual(draw(seed + ARTWORK_MOTIFS.length));
+    expect(first).not.toMatch(/NaN|undefined|Infinity/);
   });
 
   it('escapes and fits long titles', () => {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { buildSlidePalette } from '../../color';
+  import { reveal } from '../../motion/auto-height';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
   import { i18n } from '../../i18n/store.svelte';
   import { trackAt } from './Slide05ReleaseEra.svelte';
@@ -177,7 +178,7 @@
           </button>
 
           {#if open}
-            <ol class="strip" aria-label={genre.name}>
+            <ol class="strip" aria-label={genre.name} transition:reveal={{ duration: 360 }}>
               {#each genre.songs.slice(0, 3) as song (song.id)}
                 <li>
                   <a href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
@@ -501,17 +502,10 @@
 
   .track-name,
   .track-meta {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
   }
 
   .island-name {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    overflow: hidden;
     overflow-wrap: anywhere;
     line-height: 1.35;
   }
@@ -524,8 +518,7 @@
 
   .track-artist {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
   }
 
   .track-name,
@@ -585,6 +578,17 @@
     .segment,
     .genre {
       transition: none;
+    }
+  }
+
+  @media (min-width: 720px) {
+    .hero {
+      align-self: end;
+    }
+
+    .genres {
+      grid-area: 1 / 2 / 4 / 3;
+      align-self: center;
     }
   }
 </style>

@@ -64,8 +64,11 @@ export function autoHeight(tuning: SpringTuning = HEIGHT_SPRING) {
       if (content) observer.observe(content);
     };
     if (content) observer.observe(content);
-    const children = new MutationObserver(watch);
-    children.observe(node, { childList: true });
+    const children = new MutationObserver(() => {
+      watch();
+      measure();
+    });
+    children.observe(node, { childList: true, subtree: true });
 
     return () => {
       observer.disconnect();

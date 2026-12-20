@@ -5,9 +5,9 @@ import { createPreviewPlayer } from '../audio/preview-player';
 import { sanitizeDisplayText } from '../copy/zh';
 import { loadDemoScenario } from '../demo/datasets';
 import { resolveEffectiveYear } from '../composition-era';
-import { buildPortrait, listeningArchetype } from '../portrait';
-import { setLocale, t } from '../i18n';
-import { MESSAGES } from '../i18n/messages';
+import { buildPortrait } from '../portrait';
+import { LOCALE_LIST } from '../i18n';
+import { listenerNotes } from '../i18n/listener-notes';
 import type { DemoScenarioId, PreviewPlayerSnapshot, ReplayDataset, TierBEnrichment } from '../types';
 
 function dataset(id: DemoScenarioId = 'curator-2026') {
@@ -23,11 +23,11 @@ function reportFor(data: ReplayDataset, tierB?: TierBEnrichment) {
 }
 
 const cases = [
-  ['curator-2026', 2013.79, 2014, 30, 91, 'Blurred', '唱片架的两面', 38, 22, 32],
+  ['curator-2026', 2013.79, 2014, 30, 91, 'Looped', '唱片架的两面', 38, 22, 32],
   ['classical-archivist', 1939.36, 1939, 105, 63, 'Piano Sonata No. 8 in B-Flat Major, Op. 84: II. Andante sognando', '旧唱片的长期租客', 49, 8, 42],
-  ['singles-chaser', 2024.48, 2024, 20, 20, 'Lego Ring', '冲浪耳朵', 1, 52, 15],
+  ['singles-chaser', 2024.48, 2024, 20, 20, 'Lego Ring', '新歌榜常客', 1, 52, 15],
   ['edge-sparse', 2020 + 1 / 3, 2020, 24, 3, '采石', '《泥河》的选曲人', 5, 0, 6],
-  ['edge-outdated-year', 2011.5, 2012, 30, 13, 'Blurred', '旧唱片的长期租客', 30, 0, 20],
+  ['edge-outdated-year', 2011.5, 2012, 30, 13, 'Looped', '旧唱片的长期租客', 30, 0, 20],
 ] as const;
 
 const pictographs = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200D\u20E3\uFE0E\uFE0F\u{e0020}-\u{e007f}]/u;
@@ -78,7 +78,7 @@ it('keeps the three personas distinct in every shared chapter', () => {
     line: '对比 2025 年，前十艺人里有 4 位今年还在榜上。', proof: '另有 18 首单曲连续两年上榜',
   });
   expect(classical.portrait.cues['year-pulse']).toMatchObject({
-    line: '年度单曲第一听了一整年，你却还没给它点过喜欢。', proof: '前 100 首里共 11 首点了喜欢',
+    line: '榜首这首歌，你还没给它点过喜欢。', proof: '前 100 首里共 11 首点了喜欢',
   });
   expect(singles.portrait.cues['year-pulse']).toMatchObject({
     line: '有数据的 12 个月里，一共换了 10 位月度第一。', proof: '涵盖 1 月到 12 月',
@@ -90,9 +90,12 @@ it('keeps the three personas distinct in every shared chapter', () => {
     { label: '资料库收录状态', value: '前 100 首中已收录 76 首' },
     { label: '近期常听', value: '4 首' },
   ]);
-  expect(curator.portrait.verdict.aside).toBe('你习惯整张听专辑，新歌旧作都有，常听的艺人分布很广。');
-  expect(classical.portrait.verdict.aside).toBe('你习惯整张听专辑，偏爱经典旧作，前五位艺人占了榜单的 42%。');
-  expect(singles.portrait.verdict.aside).toBe('你按单曲挑歌，2026 年新歌占了 52%，一路听过 70 组艺人。');
+  expect(curator.identity.subtitle).toBe('今年的新歌想在你这儿拿第一，得先赢过 2005 年的《Feather》。');
+  expect(classical.identity.subtitle).toBe('聊到巴赫，你大概会接着问「你听的是谁的版本？」');
+  expect(singles.identity.subtitle).toBe('朋友问你最近有什么好听的，你大概很难只发一首。');
+  expect(curator.portrait.cues.identity?.proof).toBe('你最常听的 10 张专辑里，有 38 首歌进了单曲榜前 50 名。');
+  expect(classical.portrait.cues.identity?.proof).toBe('你最常听的 10 张专辑里，有 49 首歌进了单曲榜前 50 名。');
+  expect(singles.portrait.cues.identity?.proof).toBe('上榜的 100 首歌里，52 首发行于 2026 年。');
   expect(singles.portrait.age.peers).toHaveLength(15);
   expect(singles.slides).not.toContain('composers');
   expect(classical.portrait.cues.composers).toMatchObject({
@@ -116,7 +119,7 @@ it('keeps the three personas distinct in every shared chapter', () => {
   expect(curator.genreMap.genres.at(-1)).toMatchObject({ name: '其他', count: 31 });
   expect(curator.genreMap.headline).toContain('氛围音乐');
   expect(curator.portrait.cues['genre-map']).toMatchObject({
-    line: '「氛围音乐」和「摇滚」是你今年听得最多的两种流派。', proof: '氛围音乐 16 首 · 摇滚 14 首',
+    line: '「氛围音乐」和「摇滚」是你榜上曲目最多的两种流派。', proof: '氛围音乐 16 首 · 摇滚 14 首',
   });
   expect(curator.portrait.cues['artists-albums']?.line).toBe('年度前 50 首单曲里，这两张专辑各占了 6 首。');
   expect(curator.portrait.cues['top-songs']).toMatchObject({
@@ -125,7 +128,7 @@ it('keeps the three personas distinct in every shared chapter', () => {
   expect(curator.portrait.cues['new-vs-old']).toMatchObject({
     line: '今年榜单里 2026 年新歌占 22%（22 首）。', proof: '第 2 名起出现 2026 年新歌',
   });
-  expect(classical.portrait.cues['genre-map']?.line).toBe('今年听得最多的是「古典音乐」，占了全部单曲的 83%。');
+  expect(classical.portrait.cues['genre-map']?.line).toBe('榜上曲目最多的是「古典音乐」，占了上榜歌曲的 83%。');
   expect(classical.portrait.cues['top-song']?.line).toBe('年度单曲、专辑、艺人三个榜的第一名，全都是 Glenn Gould。');
   expect(singles.portrait.cues['top-songs']).toMatchObject({ line: '前十首都是干脆的短曲，没有一首超过 5 分钟。', proof: '十首连播 35:52' });
   expect(singles.portrait.cues['artists-albums']).toMatchObject({
@@ -133,49 +136,89 @@ it('keeps the three personas distinct in every shared chapter', () => {
   });
 });
 
-it.each([
-  ['curator-2026', 'album-balanced-open', {
-    zh: '你偏爱完整听完一张专辑，新歌旧作都不错过，在许多艺人之间来回游走。',
-    en: 'You play albums start to finish, move freely between new and old, and roam across a wide range of artists.',
-    ja: 'アルバムは通しで聴き、新旧を問わず楽しみ、幅広い顔ぶれを行き来します。',
-  }],
-  ['classical-archivist', 'album-archival-loyal', {
-    zh: '你偏爱完整听完一张专辑，钟情旧作，心里只装着那几位艺人。',
-    en: 'You play albums start to finish, favor older records, and keep coming back to the same few artists.',
-    ja: 'アルバムは通しで聴き、旧譜を愛し、いつもの顔ぶれに戻ります。',
-  }],
-  ['singles-chaser', 'single-fresh-open', {
-    zh: '你习惯一首一首地挑歌，总在追新歌，也不断遇见新的艺人。',
-    en: 'You pick songs one at a time, chase new releases, and keep finding new artists along the way.',
-    ja: '一曲ずつ選んで聴き、新曲をいち早く追いかけ、新しい出会いも絶えません。',
-  }],
-] as const)('folds the listening portrait of %s into one sentence', (id, archetype, sentences) => {
-  const report = reportFor(dataset(id));
-  expect(listeningArchetype(report)).toBe(archetype);
-  try {
-    for (const [locale, sentence] of Object.entries(sentences)) {
-      setLocale(locale as keyof typeof sentences);
-      expect(t(`slide09.portrait.${listeningArchetype(report)}`)).toBe(sentence);
-    }
-  } finally {
-    setLocale('zh');
+it.each(LOCALE_LIST)('keeps the interpretation separate from the chart evidence in $value', ({ value }) => {
+  for (const [scenario, figures] of [
+    ['curator-2026', [10, 38, 50]],
+    ['classical-archivist', [10, 49, 50]],
+    ['singles-chaser', [100, 52, 2026]],
+  ] as const) {
+    const portrait = buildPortrait(dataset(scenario), undefined, undefined, value);
+    const { aside, evidence } = portrait.verdict;
+    expect(portrait.cues.identity?.proof).toBe(evidence);
+    for (const figure of figures) expect(evidence).toContain(String(figure));
+    expect(aside).toBeTruthy();
+    expect(aside).not.toEqual(evidence);
+    expect(aside + evidence).not.toMatch(/[{}]|undefined|NaN/);
   }
 });
 
-it('derives a portrait sentence when the verdict withholds an archetype', () => {
+it('recomputes the supporting numbers and distinguishes missing release dates', () => {
+  const data = dataset('singles-chaser');
+  const newSong = data.songs.find(song => song.releaseYear === data.year)!;
+  newSong.releaseYear = 0;
+  expect(buildPortrait(data, undefined, undefined, 'zh').cues.identity?.proof).toBe('能查到发行年份的有 99 首，其中 51 首发行于 2026 年。');
+  newSong.releaseYear = data.year - 1;
+  expect(buildPortrait(data, undefined, undefined, 'zh').cues.identity?.proof).toBe('上榜的 100 首歌里，51 首发行于 2026 年。');
+});
+
+it('finds different details for two listeners with the same title', () => {
+  const classical = reportFor(dataset('classical-archivist'));
+  const regular = reportFor(dataset('edge-outdated-year'));
+  expect(regular.identity.label).toBe(classical.identity.label);
+  expect(regular.identity.subtitle).toBe('《丑奴儿》里，两首歌之间该停几秒，你大概都记得。');
+  const other = dataset('classical-archivist');
+  for (const song of other.songs) {
+    song.composerName = song.composerName === 'Johann Sebastian Bach' ? 'Claude Debussy' : undefined;
+  }
+  expect(reportFor(other).identity.subtitle).toContain('德彪西');
+  for (const song of other.songs) {
+    if (song.artistName !== 'Glenn Gould') song.composerName = undefined;
+  }
+  expect(reportFor(other).identity.subtitle).not.toContain('谁的版本');
+});
+
+it('lets the chart leader set the bar only when a new song finishes second', () => {
+  const data = dataset();
+  const first = data.songs.find(song => song.rank === 1)!;
+  const second = data.songs.find(song => song.rank === 2)!;
+  first.name = '新房客';
+  first.releaseYear = data.year - 10;
+  expect(reportFor(data).identity.subtitle).toContain('2016 年的《新房客》');
+  const standard = listenerNotes.zh['album-balanced-open'];
+  for (const name of ['🎵', '{title}', '未命名曲目', 'Unknown Track', 'Long album title '.repeat(4)]) {
+    first.name = name;
+    expect(reportFor(data).identity.subtitle).toBe(standard);
+  }
+  first.name = '新房客';
+  first.releaseYear = 0;
+  expect(reportFor(data).identity.subtitle).toBe(standard);
+  first.releaseYear = 2010;
+  second.releaseYear = data.year - 1;
+  expect(reportFor(data).identity.subtitle).toBe(standard);
+});
+
+it('only describes old and new songs competing when the same artist has both', () => {
+  const data = dataset('singles-chaser');
+  for (const song of data.songs) {
+    if (song.rank <= 40) {
+      song.artistName = '杨乃文';
+      song.releaseYear = data.year;
+    }
+  }
+  const first = reportFor(data);
+  expect(first.identity.subtitle).toBe(listenerNotes.zh['single-fresh-loyal']);
+  const older = data.songs.find(song => song.rank === 10)!;
+  older.releaseYear = data.year - 1;
+  expect(reportFor(data).identity.subtitle).toBe(first.identity.subtitle);
+  older.releaseYear = data.year - 8;
+  const mixed = reportFor(data);
+  expect(mixed.identity.subtitle).toBe('在你这儿，杨乃文的新歌得跟自己的老歌抢位置。');
+  expect(mixed.portrait.verdict.example).toMatchObject({ label: '#1 · #10', value: '2026 · 2018' });
+});
+
+it('withholds a portrait when the sample is too small', () => {
   const report = reportFor(dataset('edge-sparse'));
   expect(report.portrait.verdict.archetypeKey).toBeNull();
-  expect(t(`slide09.portrait.${listeningArchetype(report)}`)).toMatch(/^你.+。$/);
-});
-
-it('writes every portrait combination as one distinct sentence in every locale', () => {
-  for (const [locale, bundle] of Object.entries(MESSAGES)) {
-    const lines = Object.entries(bundle).filter(([key]) => key.startsWith('slide09.portrait.')).map(([, line]) => line);
-    expect(lines, locale).toHaveLength(12);
-    expect(new Set(lines).size, locale).toBe(12);
-    for (const line of lines) expect(line, `${locale} ${line}`).toMatch(/^[^。.!?！？]+[。.]$/);
-    expect(Object.keys(bundle).some(key => /^slide09\.(slogan|doubleSideDesc|tapHint|format|stance|focus)/.test(key)), locale).toBe(false);
-  }
 });
 
 describe('recording and catalog portraits', () => {
@@ -381,7 +424,7 @@ describe('year pulse', () => {
       ratingsAvailable: true, libraryAvailable: true, lovedRanks: [2, 3], dislikedRanks: [1], inLibraryRanks: [1, 2],
       highestUnlovedRank: 1, highestOutsideLibraryRank: 3,
     });
-    expect(cues['year-pulse']?.line).toBe('单曲第一《Feather》听了一整年，却还没点过喜欢。');
+    expect(cues['year-pulse']?.line).toBe('《Feather》排在第一，你还没给它点过喜欢。');
     extended.songSignals[fourth.id] = { rating: 1 };
     expect(buildPortrait(data).cues['year-pulse']).toMatchObject({
       line: '前 10 首单曲里，有 2 首收进了资料库（20%）。', proof: '第 3 名还没加入资料库',
@@ -407,7 +450,7 @@ describe('year pulse', () => {
     });
     data.extended.recentRotation = recent.slice(1);
     expect(buildPortrait(data).cues['year-pulse']).toMatchObject({
-      line: '最近还在循环的《Ceiling Stars》，排在全年单曲第 18 名。', proof: '近期常听 3 首', ranks: [18],
+      line: '最近还在循环的《Ceiling Stars》，排在单曲榜第 18 名。', proof: '近期常听 3 首', ranks: [18],
     });
   });
 });
@@ -416,7 +459,7 @@ it('uses the real chart length and the reported year', () => {
   const { portrait } = reportFor(dataset('edge-outdated-year'));
   expect(portrait.cues['top-song']).toMatchObject({ line: '今年前 40 首单曲里，时长最短的一首反而听得最多。', proof: '单曲时长 2:22' });
   expect(JSON.stringify(portrait.cues)).not.toContain('100 首');
-  expect(portrait.cues['genre-map']?.line).toBe('今年听得最多的是「摇滚」，共有 11 首上榜。');
+  expect(portrait.cues['genre-map']?.line).toBe('榜上曲目最多的是「摇滚」，共有 11 首上榜。');
   expect(portrait.cues['color-ribbon']).toMatchObject({ line: '十张里有 6 张封面偏暗。', proof: '深色 23 张 · 浅色 12 张' });
   expect(portrait.cues['new-vs-old']).toMatchObject({
     line: '你今年听的最新一首歌发行于 2023 年，离最老那首隔了 41 年。', proof: '最新 #3（2023） · 最老 #20（1982）',
@@ -598,6 +641,8 @@ it('removes whole emoji sequences while preserving ordinary text, digits and pro
   const data = dataset('edge-sparse');
   data.songs[0].name += decoration;
   const { portrait } = reportFor(data, {
+    firstPlayDate: '2026-05-01', lastPlayDate: '2026-05-31',
+    timedPlays: 36, playsWithSkipData: 36,
     rowCount: 31, sourceFileName: `plays${decoration}.csv`, totalPlays: 36, totalMinutes: 50, skipRate: 0.25,
     longestStreakDays: 6, busiestDay: { date: '2026-05-01', minutes: 20, plays: 10 }, monthlyTop: [], hourlyDistribution: [],
   });

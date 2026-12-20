@@ -9,8 +9,10 @@
   import type { MessageKey } from './lib/i18n';
   import { i18n } from './lib/i18n/store.svelte';
   import LandingView from './lib/components/LandingView.svelte';
+  import { linkedSample, REPORT_YEAR } from './lib/season';
+  import { count, startVisit } from './lib/count';
+  import { reportCounter } from './lib/metrics';
 
-  const EXPECTED_YEAR = 2026;
   const SESSION_KEY = 'replay-rewritten:apple-music-session:v1';
   const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
   const ERROR_TITLE_KEYS: Record<ErrorCode, MessageKey> = {
@@ -49,6 +51,7 @@
   }
 
   let view = $state<'landing' | 'report'>('landing');
+  let reloadNotice: HTMLDialogElement;
   let activeDataset = $state<ReplayDataset | null>(null);
   let forcedErrorState = $state<Extract<ReportState, { kind: 'error' }> | null>(null);
   let tierB = $state<TierBEnrichment | null>(null);
@@ -57,7 +60,11 @@
 
   let tierBOpen = $state(false);
   let isParsingTierB = $state(false);
-  let tierBFailed = $state(false);
+  let tierBFailure = $state<'tierB.parseError' | 'tierB.noPlays' | null>(null);
+  let importVersion = 0;
+  const enrichLiveReport = $derived(view === 'report' && activeDataset?.source === 'apple-music' && activeDataset.songs.length > 0);
+  const importYear = $derived(enrichLiveReport && activeDataset ? activeDataset.year : REPORT_YEAR);
+  const onReportAction = $derived(activeDataset ? reportCounter(activeDataset, count) : undefined);
 
   let StoryShellComponent = $state.raw<Component<any> | null>(null);
   let EdgeStateViewComponent = $state.raw<Component<any> | null>(null);
@@ -83,46 +90,94 @@
       StoryShellComponent = shellMod.default;
       buildReportStateFn = analyticsMod.buildReportState;
       player ??= playerMod.createPreviewPlayer();
+    }).catch((error) => {
+      reportDepsPromise = null;
+      throw error;
     });
     return reportDepsPromise;
   }
 
+  function showLoadError() {
+    if (reloadNotice?.isConnected && !reloadNotice.open) reloadNotice.showModal();
+  }
+
   function warmReport() {
-    void ensureReportDeps();
+    void ensureReportDeps().catch(() => {});
   }
 
   async function ensureEdgeStateView() {
-    if (!EdgeStateViewComponent) {
-      EdgeStateViewComponent = (await import('./lib/components/EdgeStateView.svelte')).default;
-    }
+    if (EdgeStateViewComponent) return true;
+    const module = await import('./lib/components/EdgeStateView.svelte').catch(showLoadError);
+    if (!module) return false;
+    EdgeStateViewComponent = module.default;
+    return true;
   }
 
   async function openTierBModal() {
+    if (isLoading) return;
     if (!TierBModalComponent) {
-      TierBModalComponent = (await import('./lib/components/TierBModal.svelte')).default;
+      const module = await import('./lib/components/TierBModal.svelte').catch(showLoadError);
+      if (!module) return;
+      TierBModalComponent = module.default;
     }
+    tierBFailure = null;
     tierBOpen = true;
   }
 
-  const tierBError = $derived(tierBFailed ? i18n.t('tierB.parseError') : null);
+  function closeTierBModal() {
+    importVersion++;
+    isParsingTierB = false;
+    tierBOpen = false;
+  }
+
+  const tierBError = $derived(tierBFailure ? i18n.t(tierBFailure, { year: importYear }) : null);
 
   $effect(() => {
     document.documentElement.lang = i18n.meta.htmlLang;
   });
 
   onMount(() => {
-    if (availability.configured) {
-      void loadMusicKit().then((mk) => {
-        void mk.prepareMusicKit(availability.tokenEndpoint).catch(() => {});
-        void mk
-          .tryRestoreAppleSession(availability.tokenEndpoint)
-          .then((session) => {
-            if (session) appleConnected = true;
-          })
-          .catch(() => {});
-      });
-    }
+    startVisit();
+    const sample = linkedSample(location.search);
+    if (sample) void openSample(sample);
+    else prepareAppleMusic();
   });
+
+  function prepareAppleMusic() {
+    if (!availability.configured) return;
+    void loadMusicKit().then(async (mk) => {
+      void mk.prepareMusicKit(availability.tokenEndpoint).catch(() => {});
+      const session = await mk.tryRestoreAppleSession(availability.tokenEndpoint);
+      if (session) appleConnected = true;
+    }).catch(() => {
+      musicKitModPromise = null;
+    });
+  }
+
+  async function openSample(id: NonNullable<ReturnType<typeof linkedSample>>) {
+    isLoading = true;
+    try {
+      const [{ loadDemoScenario }] = await Promise.all([import('./lib/demo/datasets'), ensureReportDeps()]);
+      const scenario = loadDemoScenario(id);
+      if (scenario.kind !== 'dataset') return;
+      tierB = null;
+      forcedErrorState = null;
+      activeDataset = scenario.dataset;
+      view = 'report';
+      count({ event: 'demo_start' });
+    } catch {
+      showLoadError();
+    } finally {
+      isLoading = false;
+    }
+  }
+
+  function clearSampleLink() {
+    const url = new URL(location.href);
+    if (!url.searchParams.has('demo')) return;
+    url.searchParams.delete('demo');
+    history.replaceState(history.state, '', url);
+  }
 
   const reportState = $derived.by<ReportState | null>(() => {
     void i18n.locale;
@@ -135,12 +190,6 @@
     return buildReportStateFn(activeDataset, tierB ?? undefined);
   });
 
-  $effect(() => {
-    if (reportState && reportState.kind !== 'ready' && reportState.kind !== 'sparse') {
-      void ensureEdgeStateView();
-    }
-  });
-
   function errorState(code: ErrorCode): Extract<ReportState, { kind: 'error' }> {
     return {
       kind: 'error',
@@ -151,11 +200,14 @@
   }
 
   async function loadLiveDataset(forceReauth: boolean): Promise<ReplayDataset> {
-    const [mk, api] = await Promise.all([loadMusicKit(), import('./lib/api/apple-music')]);
-    const session = await mk.authorizeAppleMusic(availability.tokenEndpoint, { forceReauth });
+    const mk = await loadMusicKit();
+    const [session, api] = await Promise.all([
+      mk.authorizeAppleMusic(availability.tokenEndpoint, { forceReauth }),
+      import('./lib/api/apple-music'),
+    ]);
     appleConnected = true;
     try {
-      return await api.fetchMusicSummaries(session, EXPECTED_YEAR);
+      return await api.fetchMusicSummaries(session, REPORT_YEAR);
     } catch (error) {
       if (forceReauth || !api.isAppleMusicAuthError(error)) throw error;
       mk.invalidateSavedAppleSession();
@@ -165,11 +217,17 @@
   }
 
   async function connectAppleMusic(forceReauth = false) {
+    if (isLoading) return;
+    count({ event: 'connect_click' });
+    clearSampleLink();
+    closeTierBModal();
     player?.stop();
+    tierB = null;
+    activeDataset = null;
+    view = 'landing';
 
     if (!availability.configured) {
-      activeDataset = null;
-      await ensureEdgeStateView();
+      if (!(await ensureEdgeStateView())) return;
       forcedErrorState = errorState('no-developer-token');
       view = 'report';
       return;
@@ -178,17 +236,23 @@
     isLoading = true;
     forcedErrorState = null;
     try {
-      const [dataset] = await Promise.all([loadLiveDataset(forceReauth), ensureReportDeps()]);
+      const [dataset, loaded] = await Promise.all([
+        loadLiveDataset(forceReauth),
+        ensureReportDeps().then(() => true).catch(showLoadError),
+      ]);
+      if (!loaded || (!dataset.songs.length && !(await ensureEdgeStateView()))) return;
       activeDataset = dataset;
-      if (!dataset.songs.length) await ensureEdgeStateView();
       view = 'report';
     } catch (error) {
-      const [mk, api] = await Promise.all([loadMusicKit(), import('./lib/api/apple-music'), ensureEdgeStateView()]);
+      const modules = await Promise.all([loadMusicKit(), import('./lib/api/apple-music')]).catch(showLoadError);
+      if (!modules) return;
+      const [mk, api] = modules;
       mk.clearInMemoryMusicTokens();
       if (api.isAppleMusicAuthError(error)) {
         mk.invalidateSavedAppleSession();
         appleConnected = false;
       }
+      if (!(await ensureEdgeStateView())) return;
       activeDataset = null;
       const rawMessage = mk.describeMusicKitError(error);
       const isNoToken = /no-developer-token/i.test(rawMessage);
@@ -206,11 +270,13 @@
   }
 
   async function handleDisconnectAppleMusic() {
-    const mk = await loadMusicKit();
+    const mk = await loadMusicKit().catch(showLoadError);
+    if (!mk) return;
     await mk.disconnectAppleMusic();
     appleConnected = false;
     if (view === 'report' && activeDataset?.source === 'apple-music') {
       player?.stop();
+      tierB = null;
       activeDataset = null;
       forcedErrorState = null;
       view = 'landing';
@@ -219,6 +285,11 @@
 
   function backToLanding() {
     player?.stop();
+    clearSampleLink();
+    if (activeDataset?.source === 'demo') prepareAppleMusic();
+    if (activeDataset?.source === 'apple-music') tierB = null;
+    activeDataset = null;
+    forcedErrorState = null;
     view = 'landing';
   }
 
@@ -227,29 +298,45 @@
   }
 
   async function handleSelectTierBFile(file: File) {
+    if (isParsingTierB || isLoading) return;
+    const version = ++importVersion;
+    const year = importYear;
+    const enrich = enrichLiveReport;
     isParsingTierB = true;
-    tierBFailed = false;
+    tierBFailure = null;
+    count({ event: 'import_start' });
     try {
-      const [{ parsePlayHistoryImport }] = await Promise.all([import('./lib/tier-b'), ensureReportDeps()]);
-      const imported = await parsePlayHistoryImport(file);
-      tierB = imported.tierB;
-      if (!activeDataset || activeDataset.source === 'local' || view === 'landing' || forcedErrorState) {
+      const modules = await Promise.all([import('./lib/tier-b'), ensureReportDeps()]).catch(() => null);
+      if (version !== importVersion) return;
+      if (!modules) throw new Error('history-load-failed');
+      const [history] = modules;
+      if (enrich) {
+        const stats = await history.parseTierBFile(file, year);
+        if (version === importVersion) tierB = stats;
+      } else {
+        const imported = await history.parsePlayHistoryImport(file, year);
+        if (version !== importVersion) return;
+        player?.stop();
+        clearSampleLink();
+        tierB = imported.tierB;
         activeDataset = imported.dataset;
-        if (!imported.dataset.songs.length) await ensureEdgeStateView();
         forcedErrorState = null;
         view = 'report';
         tierBOpen = false;
       }
-    } catch {
-      tierBFailed = true;
+    } catch (error) {
+      if (version !== importVersion) return;
+      count({ event: 'import_error' });
+      if (error instanceof Error && error.message === 'history-load-failed') return showLoadError();
+      tierBFailure = error instanceof Error && error.message === 'no-plays-in-year' ? 'tierB.noPlays' : 'tierB.parseError';
     } finally {
-      isParsingTierB = false;
+      if (version === importVersion) isParsingTierB = false;
     }
   }
 
   function handleClearTierB() {
     tierB = null;
-    tierBFailed = false;
+    tierBFailure = null;
     if (activeDataset?.source === 'local') {
       player?.stop();
       activeDataset = null;
@@ -259,7 +346,7 @@
 
   onDestroy(() => {
     player?.destroy();
-    void musicKitModPromise?.then((mk) => mk.clearInMemoryMusicTokens());
+    void musicKitModPromise?.then((mk) => mk.clearInMemoryMusicTokens()).catch(() => {});
   });
 </script>
 
@@ -269,26 +356,34 @@
     onConnectAppleMusic={() => void connectAppleMusic()}
     onOpenTierB={() => void openTierBModal()}
     onWarmReport={warmReport}
+    onLoadError={showLoadError}
     {tierB}
     {appleConnected}
     onDisconnectAppleMusic={() => void handleDisconnectAppleMusic()}
   />
 {:else if (reportState.kind === 'ready' || reportState.kind === 'sparse') && StoryShellComponent && player}
-  <StoryShellComponent
-    report={reportState.report}
-    warning={reportState.kind === 'ready' ? reportState.warning : undefined}
-    sparseNotice={reportState.kind === 'sparse' ? reportState.message : undefined}
-    {player}
-    onBackToLanding={backToLanding}
-    onOpenTierB={() => void openTierBModal()}
-    {appleConnected}
-    onDisconnectAppleMusic={() => void handleDisconnectAppleMusic()}
-  />
+  {#key activeDataset}
+    <StoryShellComponent
+      report={reportState.report}
+      warning={reportState.kind === 'ready' ? reportState.warning : undefined}
+      sparseNotice={reportState.kind === 'sparse' ? reportState.message : undefined}
+      {player}
+      {onReportAction}
+      onLoadError={showLoadError}
+      onPrepareAppleMusic={prepareAppleMusic}
+      onConnectAppleMusic={() => void connectAppleMusic()}
+      onBackToLanding={backToLanding}
+      onOpenTierB={() => void openTierBModal()}
+      {appleConnected}
+      onDisconnectAppleMusic={() => void handleDisconnectAppleMusic()}
+    />
+  {/key}
 {:else if EdgeStateViewComponent}
   <EdgeStateViewComponent
     state={reportState}
     onBackToLanding={backToLanding}
     onRetry={retryEdgeState}
+    onOpenSample={() => void openSample('curator-2026')}
     onOpenHistory={() => void openTierBModal()}
   />
 {/if}
@@ -297,10 +392,63 @@
   <TierBModalComponent
     open={tierBOpen}
     existing={tierB}
+    year={importYear}
     isParsing={isParsingTierB}
     errorMessage={tierBError}
-    onClose={() => (tierBOpen = false)}
+    onClose={closeTierBModal}
     onSelectFile={(file: File) => void handleSelectTierBFile(file)}
     onClearTierB={handleClearTierB}
   />
 {/if}
+
+<dialog class="reload" bind:this={reloadNotice} aria-labelledby="reload-message">
+  <p id="reload-message">{i18n.t(activeDataset ? 'common.reportLoadFailed' : 'common.loadFailed')}</p>
+  <form method="dialog">
+    <button type="submit">{i18n.t('common.close')}</button>
+    <button type="button" onclick={() => location.reload()}>{i18n.t('common.reload')}</button>
+  </form>
+</dialog>
+
+<style>
+  .reload {
+    width: min(340px, calc(100% - 40px));
+    padding: 24px 20px 18px;
+    background: #24211e;
+    color: #f4efe8;
+    border: 1px solid #ffffff24;
+    border-radius: 24px;
+    font-family: var(--font-ui);
+  }
+
+  .reload::backdrop {
+    background: rgb(0 0 0 / 55%);
+  }
+
+  p {
+    margin: 0 4px 20px;
+    font-size: 16px;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  form {
+    display: flex;
+    gap: 10px;
+  }
+
+  button {
+    flex: 1;
+    min-height: 44px;
+    border-radius: 24px;
+    border: 1px solid #ffffff40;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font-size: 15px;
+  }
+
+  button[type="button"] {
+    background: #f4efe8;
+    color: #24211e;
+  }
+</style>
