@@ -34,7 +34,7 @@
     player: PreviewPlayerController;
     onBackToLanding: () => void;
     onOpenTierB: () => void;
-    onLoadError: () => void;
+    onLoadError: (error: unknown) => void;
     onConnectAppleMusic: () => void;
     onPrepareAppleMusic: () => void;
     onReportAction: (event: ReportAction) => void;
@@ -78,11 +78,11 @@
     pendingSlides.add(slide);
     void loader().then((mod) => {
       slideComponents = { ...slideComponents, [slide]: mod.default };
-    }).catch(() => {
+    }).catch(error => {
       pendingSlides.delete(slide);
       if (slide === activeSlide) {
         goTo(slides.indexOf(lastLoadedSlide));
-        onLoadError();
+        onLoadError(error);
       }
     });
   }
@@ -167,6 +167,9 @@
   const lastIndex = $derived(slides.length - 1);
   const currentIndex = $derived(Math.min(activeIndex, lastIndex));
   const activeSlide = $derived(slides[currentIndex]);
+  $effect(() => {
+    if (slideComponents[activeSlide]) onReportAction({ event: 'chapter_view', chapter: currentIndex + 1 });
+  });
   $effect(() => {
     if (report.source === 'demo' && activeSlide === 'share-poster') onPrepareAppleMusic();
   });

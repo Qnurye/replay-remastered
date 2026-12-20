@@ -1,10 +1,14 @@
 import { ErrorCoercer, ErrorPropertiesBuilder } from '@posthog/core/error-tracking';
 import { LOCALE_LIST, type Locale } from '../../src/lib/i18n/messages';
-import {
-  apiFailures, connectionFailures, entryActions, exportStages, referralFor, referrals, reportActions, reportDurations,
-  type ClientIssue, type Counter, type Metric, type Visit,
-} from '../../src/lib/metrics';
-import { POSTER_PATH, sampleVariants, SITE_ORIGIN } from '../../src/lib/season';
+import { counterSchema, type BrowserCounter } from '../../src/lib/counter-schema';
+import { referralFor, type ClientIssue, type Referral } from '../../src/lib/metrics';
+import { POSTER_PATH, SITE_ORIGIN } from '../../src/lib/season';
+import { audience } from './audience';
+
+type Counter = BrowserCounter | {
+  event: 'poster_visit'; ref: Referral; locale: Locale; identity?: never; ipad?: never;
+};
+type Frames = Extract<BrowserCounter, { event: 'client_error' }>['frames'];
 
 export interface CounterEnv {
   POSTHOG_PROJECT_TOKEN?: string;
@@ -20,7 +24,6 @@ function included<T extends string>(list: readonly T[], value: unknown): value i
 }
 
 const locales = LOCALE_LIST.map(item => item.value);
-const variants = Object.values(sampleVariants);
 const issues = {
   'musickit-init': 'MusicKit initialization failed',
   'module-load': 'App module failed to load',
@@ -28,8 +31,6 @@ const issues = {
   'poster-download': 'Poster download failed',
   'poster-share': 'System sharing failed',
 } satisfies Record<ClientIssue, string>;
-const issueNames = Object.keys(issues) as ClientIssue[];
-const errorBuilder = new ErrorPropertiesBuilder([new ErrorCoercer()], () => []);
 
 function requestLocale(request: Request): Locale {
   const language = request.headers.get('Accept-Language')?.split(/[,;]/)[0].trim().toLowerCase() ?? '';
@@ -38,71 +39,58 @@ function requestLocale(request: Request): Locale {
   return included(locales, base) ? base : 'en';
 }
 
-function parseCounter(value: unknown): (Metric & Visit) | undefined {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return;
-  const { event, ref, locale, source, status, demo_variant, result, report_duration, stage, issue } = value as Record<string, unknown>;
-  if (!included(referrals, ref) || !included(locales, locale)) return;
-  const length = Object.keys(value).length;
-  if (length === 3 && included(entryActions, event)) return { event, ref, locale };
-  if (length === 4 && (event === 'demo_start' || event === 'connect_click') && included(variants, demo_variant)) {
-    return { event, ref, locale, demo_variant };
-  }
-  if (event === 'connect_result') {
-    if (demo_variant !== undefined && !included(variants, demo_variant)) return;
-    const context = demo_variant ? { ref, locale, demo_variant } : { ref, locale };
-    const size = demo_variant ? 5 : 4;
-    if (length === size && included(connectionFailures, result)) return { event, ...context, result };
-    if (length === size + 1 && result === 'success' && included(reportDurations, report_duration)) {
-      return { event, ...context, result, report_duration };
-    }
-    return;
-  }
-  if (length === 5 && event === 'poster_export_error' && included(exportStages, stage)
-      && (source === 'local' || source === 'apple-music')) {
-    return { event, ref, locale, source, stage };
-  }
-  if (length !== 4) return;
-  if (event === 'client_error' && included(issueNames, issue)) return { event, ref, locale, issue };
-  if (event === 'api_error' && included(apiFailures, status)) return { event, ref, locale, status };
-  if (included(reportActions, event) && (source === 'local' || source === 'apple-music')) {
-    return { event, ref, locale, source };
-  }
-}
-
-function exceptionProperties(issue: ClientIssue) {
+function exceptionProperties(issue: ClientIssue, frames?: Frames) {
   const error = new Error(issues[issue]);
   error.name = 'ReplayError';
-  error.stack = undefined;
+  error.stack = frames?.length ? issue : undefined;
+  const builder = new ErrorPropertiesBuilder([new ErrorCoercer()], () =>
+    (frames ?? []).map(([file, lineno, colno]) => ({
+      filename: file + '.js', lineno, colno, in_app: true, platform: 'web:javascript' as const,
+    })).reverse(),
+  );
   return {
-    ...errorBuilder.buildFromUnknown(error, { mechanism: { synthetic: true, handled: true } }),
+    ...builder.buildFromUnknown(error, { mechanism: { synthetic: true, handled: true } }),
     $exception_fingerprint: `replay-${issue}`,
     $issue_name: issues[issue],
     issue,
   };
 }
 
-function buildBatch(counter: Counter, country: string, timestamp: string) {
+function buildBatch(counter: Counter, request: Request, timestamp: string) {
+  const { identity, ipad, ...payload } = counter;
+  const visitor_scope = identity?.scope ?? (payload.event === 'poster_visit' ? 'redirect' : 'legacy');
+  const context = {
+    ...audience(request, visitor_scope, ipad),
+    $geoip_disable: true,
+    $session_id: identity?.session,
+    visitor_scope,
+  };
   function item(event: string, fields: object) {
     return {
-      event, uuid: crypto.randomUUID(), distinct_id: crypto.randomUUID(), timestamp,
+      event, uuid: crypto.randomUUID(), distinct_id: identity?.visitor ?? crypto.randomUUID(), timestamp,
       options: { process_person_profile: false },
-      properties: { ...fields, country, $geoip_disable: true },
+      properties: { ...fields, ...context },
     };
   }
-  function exception(issue: ClientIssue) {
-    return item('$exception', { ref: counter.ref, locale: counter.locale, ...exceptionProperties(issue) });
+  if (payload.event === 'client_error') {
+    const { event, issue, frames, ...fields } = payload;
+    return [item('$exception', { ...fields, ...exceptionProperties(issue, frames) })];
   }
-  if (counter.event === 'client_error') return [exception(counter.issue)];
-  const { event, ...fields } = counter;
-  const batch = [item(event, fields)];
-  if (counter.event === 'poster_export_error') batch.push(exception(`poster-${counter.stage}`));
-  return batch;
+  if (payload.event === 'poster_export_error') {
+    const { event, stage, source, frames, ...fields } = payload;
+    return [
+      item(event, { ...fields, source, stage }),
+      item('$exception', { ...fields, ...exceptionProperties(`poster-${stage}`, frames) }),
+    ];
+  }
+  const { event, ...fields } = payload;
+  return [item(event, fields)];
 }
 
-async function capture(region: 'us' | 'eu', token: string, counter: Counter, country: string) {
+async function capture(region: 'us' | 'eu', token: string, counter: Counter, request: Request) {
   const now = new Date().toISOString();
   const client = 'replay-worker/1.0.0';
-  const batch = buildBatch(counter, country, now);
+  const batch = buildBatch(counter, request, now);
   const response = await fetch(`https://${region}.i.posthog.com/i/v1/analytics/events`, {
     method: 'POST',
     redirect: 'manual',
@@ -141,9 +129,7 @@ export async function handleCounter(request: Request, env: CounterEnv, ctx?: Wor
 
   function record(counter: Counter) {
     if (!enabled || !token || !ctx) return;
-    const cf = (request as Request & { cf?: { country?: string } }).cf;
-    const country = cf?.country && /^[A-Z]{2}$/.test(cf.country) ? cf.country : 'XX';
-    ctx.waitUntil(capture(region, token, counter, country).catch(() => console.warn('PostHog unavailable')));
+    ctx.waitUntil(capture(region, token, counter, request).catch(() => console.warn('PostHog unavailable')));
   }
 
   if (pathname === POSTER_PATH || pathname === POSTER_PATH + '/') {
@@ -160,9 +146,9 @@ export async function handleCounter(request: Request, env: CounterEnv, ctx?: Wor
   if (!enabled) return empty(204);
   if (search || request.headers.get('Content-Type') !== 'application/json') return empty(400);
   const length = Number(request.headers.get('Content-Length'));
-  if (!Number.isInteger(length) || length < 1 || length > 256) return empty(413);
-  const counter = parseCounter(await request.json().catch(() => null));
-  if (!counter) return empty(400);
-  record(counter);
+  if (!Number.isInteger(length) || length < 1 || length > 1024) return empty(413);
+  const counter = counterSchema.safeParse(await request.json().catch(() => null));
+  if (!counter.success) return empty(400);
+  record(counter.data);
   return empty(204);
 }

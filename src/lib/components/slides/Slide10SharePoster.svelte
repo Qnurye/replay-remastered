@@ -15,6 +15,7 @@
     type PosterShape,
   } from '../../poster/render-poster';
   import PosterSkeleton from '../../poster/PosterSkeleton.svelte';
+  import { diagnostics } from '../../diagnostics';
   import { canvasToPngBlob, downloadPosterBlob, sharePosterBlob } from '../../poster/share';
   import { liquidGlass } from '../../ui/liquid-glass';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
@@ -115,12 +116,12 @@
         setTimeout(() => retire(print.id), CROSSFADE);
         const png = await canvasToPngBlob(canvas).catch(() => null);
         if (latest()) readyPrint = { canvas, png, clippedText };
-      }).catch(() => {
+      }).catch(error => {
         if (!latest()) return;
         clearTimeout(reveal);
         phases[print.id] = 'skeleton';
         status = 'failed';
-        onReportAction({ event: 'poster_export_error', stage: 'render' });
+        onReportAction({ event: 'poster_export_error', stage: 'render', ...diagnostics('poster', error) });
       });
       return () => {
         live = false;
@@ -164,12 +165,12 @@
       if (result.method === 'web-share') onReportAction('poster_share');
       if (result.method === 'download') onReportAction('poster_save');
       if (result.method === 'failed') {
-        onReportAction({ event: 'poster_export_error', stage: result.stage });
+        onReportAction({ event: 'poster_export_error', stage: result.stage, ...result.details });
         if (print === readyPrint) status = 'failed';
       }
-    } catch {
+    } catch (error) {
       clearTimeout(slow);
-      onReportAction({ event: 'poster_export_error', stage: 'render' });
+      onReportAction({ event: 'poster_export_error', stage: 'render', ...diagnostics('poster', error) });
       if (print === readyPrint) status = 'failed';
     } finally {
       exporting = false;

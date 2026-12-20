@@ -1,8 +1,9 @@
+import { diagnostics } from '../diagnostics';
 import { posterText } from './render-poster';
 
 export type ShareResult =
   | { method: 'web-share' | 'download' | 'cancelled'; fileName: string }
-  | { method: 'failed'; stage: 'download' | 'share' };
+  | { method: 'failed'; stage: 'download' | 'share'; details: ReturnType<typeof diagnostics> };
 
 export async function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => {
@@ -38,8 +39,8 @@ function downloadBlob(blob: Blob, fileName: string): ShareResult {
 export function downloadPosterBlob(blob: Blob, fileName: string): ShareResult {
   try {
     return downloadBlob(blob, posterText(fileName));
-  } catch {
-    return { method: 'failed', stage: 'download' };
+  } catch (error) {
+    return { method: 'failed', stage: 'download', details: diagnostics('poster', error) };
   }
 }
 
@@ -55,6 +56,6 @@ export async function sharePosterBlob(blob: Blob, name: string, title: string): 
     if (error && typeof error === 'object' && 'name' in error && error.name === 'AbortError') {
       return { method: 'cancelled', fileName };
     }
-    return { method: 'failed', stage: 'share' };
+    return { method: 'failed', stage: 'share', details: diagnostics('poster', error) };
   }
 }

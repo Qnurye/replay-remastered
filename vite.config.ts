@@ -8,6 +8,9 @@ const proxy = {
 
 export default defineConfig({
   plugins: [svelte()],
+  define: {
+    'import.meta.env.VITE_BUILD_SHA': JSON.stringify(process.env.GITHUB_SHA?.match(/^[a-f0-9]{12}/)?.[0] ?? ''),
+  },
   server: {
     host: '0.0.0.0',
     port: 5173,

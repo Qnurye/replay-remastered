@@ -13,6 +13,8 @@ const env: WorkerEnv = {
 
 const send = vi.fn<typeof fetch>();
 const ctx = { waitUntil: vi.fn() };
+const unknownPlatform = { $device_type: 'Unknown', $browser: 'Unknown', $os: 'Unknown' };
+const legacy = { visitor_scope: 'legacy', $geoip_disable: true };
 const valid = { event: 'report_ready', source: 'apple-music', ref: 'poster', locale: 'zh' };
 
 function post(value: unknown = valid, headers: Record<string, string> = {}, origin = SITE_ORIGIN) {
@@ -44,12 +46,12 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('production counters', () => {
-  it('anonymizes each event independently and never forwards browser headers', async () => {
+  it('keeps old tabs anonymous and never forwards raw browser headers', async () => {
     const request = post(valid, {
       Cookie: 'private', Authorization: 'Bearer private', Referer: 'https://example.com/private',
       'CF-Connecting-IP': '192.0.2.1', 'User-Agent': 'private browser',
     });
-    Object.assign(request, { cf: { country: 'CN', city: 'private' } });
+    Object.assign(request, { cf: { country: 'CN', city: 'private', latitude: 'private', longitude: 'private' } });
     const response = await worker.fetch(request, env, ctx);
     expect(response.status).toBe(204);
     expect(response.headers.get('Cache-Control')).toBe('no-store');
@@ -68,7 +70,7 @@ describe('production counters', () => {
     expect(payload()).toEqual({
       event: 'report_ready', uuid: expect.any(String), distinct_id: expect.any(String), timestamp: expect.any(String),
       options: { process_person_profile: false },
-      properties: { country: 'CN', ref: 'poster', locale: 'zh', source: 'apple-music', $geoip_disable: true },
+      properties: { ...legacy, country: 'CN', ref: 'poster', locale: 'zh', source: 'apple-music' },
     });
     await worker.fetch(post(), { ...env, POSTHOG_REGION: 'eu' }, ctx);
     expect(send.mock.calls[1][0]).toBe('https://eu.i.posthog.com/i/v1/analytics/events');
@@ -91,7 +93,7 @@ describe('production counters', () => {
       { ...visit, event: 'poster_visit' }, { ...visit, event: 'report_end' }, { ...valid, event: 'remind', source: 'local' }, { ...visit, event: 'api_error' },
       { ...visit, event: 'api_error', status: 'private' }, { ...visit, event: 'connect_click', user: 'abc' },
     ]) expect((await worker.fetch(post(invalid), env, ctx)).status).toBe(400);
-    expect((await worker.fetch(post({ ...valid, extra: 'a'.repeat(500) }), env, ctx)).status).toBe(413);
+    expect((await worker.fetch(post({ ...valid, extra: 'a'.repeat(1024) }), env, ctx)).status).toBe(413);
     expect((await worker.fetch(post(valid, { Origin: 'https://evil.example' }), env, ctx)).status).toBe(403);
     expect((await worker.fetch(post(valid, { 'Content-Type': 'text/plain' }), env, ctx)).status).toBe(400);
     expect((await worker.fetch(new Request(SITE_ORIGIN + '/c'), env, ctx)).status).toBe(405);
@@ -109,7 +111,7 @@ describe('production counters', () => {
       for (const report_duration of reportDurations) {
         await worker.fetch(post({ ...success, demo_variant, report_duration }), env, ctx);
         expect(payload(send.mock.calls.length - 1).properties).toEqual({
-          ...visit, demo_variant, result: 'success', report_duration, country: 'XX', $geoip_disable: true,
+          ...visit, demo_variant, result: 'success', report_duration, country: 'XX', ...legacy,
         });
       }
     }
@@ -142,7 +144,7 @@ describe('production counters', () => {
       const { properties } = payload();
       expect(payload().event).toBe('$exception');
       expect(properties).toEqual({
-        issue, ref: 'direct', locale: 'fr', country: 'XX', $geoip_disable: true,
+        issue, ref: 'direct', locale: 'fr', country: 'XX', ...legacy,
         $exception_fingerprint: `replay-${issue}`, $issue_name: expect.any(String), $exception_level: 'error',
         $exception_list: [{
           type: 'ReplayError', value: properties.$issue_name,
@@ -213,7 +215,9 @@ it('redirects only to the home page, blocks spoofed visits and ignores prefetch/
   expect(response.status).toBe(302);
   expect(response.headers.get('Location')).toBe('/#26');
   expect(payload().event).toBe('poster_visit');
-  expect(payload().properties).toEqual({ locale: 'zh-TW', ref: 'x', country: 'XX', $geoip_disable: true });
+  expect(payload().properties).toEqual({
+    ...unknownPlatform, locale: 'zh-TW', ref: 'x', country: 'XX', $geoip_disable: true, visitor_scope: 'redirect',
+  });
   expect(JSON.stringify(send.mock.calls)).not.toContain('private');
   const ignored: RequestInit[] = [{ method: 'HEAD' }, { headers: { 'Sec-Purpose': 'prefetch' } }, { headers: { DNT: '1' } }];
   for (const options of ignored) {
@@ -223,4 +227,126 @@ it('redirects only to the home page, blocks spoofed visits and ignores prefetch/
   expect(noToken.headers.get('Location')).toBe('/');
   expect((await worker.fetch(new Request(url, { method: 'POST' }), env, ctx)).status).toBe(405);
   expect(send).toHaveBeenCalledOnce();
+});
+
+describe('anonymous browser dimensions', () => {
+  const identity = {
+    visitor: 'cde175cc-aba8-42a7-9963-033d90d94185',
+    session: '01a29340-562e-7b6b-84cd-0b549ab1fbca',
+    scope: 'browser',
+  };
+  const campaign = {
+    identity, ref: 'xhs', utm_source: 'xhs', utm_campaign: 'launch26', utm_medium: 'social',
+    utm_content: 'post', locale: 'zh', build: 'f0123abcd123',
+  };
+
+  it.each([
+    ['iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile Safari/604.1', 'Mobile', 'iOS', 'Safari', false],
+    ['iPhone; CPU iPhone OS 17_2 like Mac OS X) CriOS/130.0 Mobile Safari/604.1', 'Mobile', 'iOS', 'Chrome', false],
+    ['iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148', 'Mobile', 'iOS', 'WebView', true],
+    ['iPad; CPU OS 16_2 like Mac OS X) Version/16.2 Mobile Safari/604.1', 'Tablet', 'iPadOS', 'Safari', false],
+    ['Linux; Android 13; K) Chrome/121.0 Mobile Safari/537.36', 'Mobile', 'Android', 'Chrome', false],
+    ['Linux; Android 13; K) Chrome/121.0 Safari/537.36', 'Tablet', 'Android', 'Chrome', false],
+    ['Linux; Android 13; K; wv) Chrome/121 Mobile Safari/537 MicroMessenger/8', 'Mobile', 'Android', 'WeChat', true],
+    ['Linux; Android 13; K; wv) Chrome/121 Mobile Safari/537', 'Mobile', 'Android', 'WebView', true],
+    ['iPhone) AppleWebKit/605 Mobile/12 XiaoHongShu/8.0', 'Mobile', 'iOS', 'Xiaohongshu', true],
+    ['Windows NT 10.0) Chrome/120.0 Safari/537.36 Edg/120.0', 'Desktop', 'Windows', 'Microsoft Edge', false],
+    ['Macintosh; Intel Mac OS X 10_15_7) Version/18.1 Safari/605.1.15', 'Desktop', 'Mac OS X', 'Safari', false],
+    ['X11; Linux x86_64) Firefox/133.0', 'Desktop', 'Linux', 'Firefox', false],
+  ] as const)('classifies %s without sending a version or model', async (agent, device, os, browser, embedded) => {
+    await worker.fetch(post({ ...campaign, event: 'page_view', entry: 'home' }, {
+      'User-Agent': 'Mozilla/5.0 (' + agent,
+    }), env, ctx);
+    expect(payload().properties).toMatchObject({
+      $device_type: device, $os: os, $browser: browser, in_app_browser: embedded,
+    });
+    expect(JSON.stringify(send.mock.calls)).not.toMatch(/Mozilla|Chrome\/|Safari\/|Firefox\/|Intel Mac|XiaoHongShu\/|MicroMessenger\//);
+  });
+
+  it('attaches only the permitted Cloudflare location fields and recognizes desktop-mode iPadOS', async () => {
+    const request = post({ ...campaign, event: 'page_view', entry: 'home', ipad: true }, {
+      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) Version/17.3 Safari/605.1.15',
+      'CF-IPCity': 'private', 'CF-Timezone': 'private', 'CF-Connecting-IP': '192.0.2.6',
+    });
+    Object.assign(request, { cf: {
+      country: 'CA', region: 'Québec', city: 'Montréal', timezone: 'America/Toronto',
+      latitude: 12.345, longitude: 67.891, postalCode: 'private', asOrganization: 'private',
+    } });
+    await worker.fetch(request, env, ctx);
+    const event = payload();
+    expect(event.distinct_id).toBe(identity.visitor);
+    expect(event.properties).toEqual({
+      country: 'CA', region: 'Québec', city: 'Montréal', timezone: 'America/Toronto',
+      $os: 'iPadOS', $device_type: 'Tablet', $browser: 'Safari', in_app_browser: false,
+      ref: 'xhs', locale: 'zh', entry: 'home', utm_source: 'xhs', utm_campaign: 'launch26',
+      utm_content: 'post', utm_medium: 'social', $session_id: identity.session,
+      visitor_scope: 'browser', $geoip_disable: true, build: campaign.build,
+    });
+    expect(JSON.stringify(send.mock.calls)).not.toMatch(/private|latitude|longitude|192\.0\.2\.6|postalCode|Macintosh/);
+  });
+
+  it('keeps malformed location data and bots out of the device totals', async () => {
+    const request = post({ ...valid, identity }, { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13) Chrome/121 Mobile Googlebot' });
+    Object.assign(request, { cf: { country: 'USA', region: null, city: 'url@private.com', timezone: 'http://private/' } });
+    await worker.fetch(request, env, ctx);
+    expect(payload().properties).toEqual({
+      ...unknownPlatform, country: 'XX', source: 'apple-music', ref: 'poster', locale: 'zh',
+      visitor_scope: 'browser', $session_id: identity.session, $geoip_disable: true,
+    });
+  });
+
+  it('uses a single browser and session across actions and paired exceptions, with separate event UUIDs', async () => {
+    await worker.fetch(post({ ...campaign, event: 'page_view', entry: 'demo', demo_variant: 'crate' }), env, ctx);
+    await worker.fetch(post({
+      ...campaign, event: 'poster_export_error', source: 'local', stage: 'render',
+      component: 'poster', error_kind: 'TypeError', frames: [['Slide10SharePoster', 1, 600], ['index', 2, 900]],
+    }), env, ctx);
+    const events = [payload(), payload(1), payload(1, 1)];
+    expect(new Set(events.map(e => e.uuid)).size).toBe(3);
+    for (const event of events) {
+      expect(event.distinct_id).toBe(identity.visitor);
+      expect(event.properties.$session_id).toBe(identity.session);
+      expect(event.properties).not.toHaveProperty('identity');
+      expect(event.properties).not.toHaveProperty('frames');
+      expect(event.properties.utm_source).toBe('xhs');
+      expect(event.options.process_person_profile).toBe(false);
+    }
+    expect(events[1].properties).not.toHaveProperty('$exception_list');
+    expect(events[2].properties.$exception_list[0].stacktrace.frames).toEqual([
+      { platform: 'web:javascript', filename: 'index.js', lineno: 2, colno: 900, in_app: true },
+      { platform: 'web:javascript', filename: 'Slide10SharePoster.js', lineno: 1, colno: 600, in_app: true },
+    ]);
+  });
+
+  it('accepts complete modern events while refusing raw data, spoofed dimensions and invalid numbers', async () => {
+    const failure = { event: 'client_error', issue: 'module-load', component: 'report', error_kind: 'TypeError' };
+    const connection = {
+      event: 'connect_result', result: 'success', authorized: true, auth_method: 'reauth', retry_result: 'succeeded',
+      report_duration: '2-5s', report_ms: 2500, auth_ms: 500, fetch_ms: 1950, render_ms: 50,
+    };
+    const imported = { event: 'import_error', import_mode: 'enrich', file_type: 'zip', reason: 'zip-extract' };
+    const api = { event: 'api_error', api_group: 'annual', impact: 'blocking', status: '429' };
+    for (const metric of [
+      { event: 'chapter_view', chapter: 11, source: 'demo', demo_variant: 'singles' },
+      { event: 'chapter_view', chapter: 1, source: 'local' }, { event: 'demo_end', demo_variant: 'crate' },
+      { event: 'import_success', import_mode: 'standalone', file_type: 'csv' }, connection, imported, api,
+      { ...failure, frames: Array(5).fill(['Slide10SharePoster', 9999999, 9999999]) },
+    ]) expect((await worker.fetch(post({ ...campaign, ...metric }), env, ctx)).status).toBe(204);
+    send.mockClear();
+    for (const metric of [
+      { identity: { ...identity, visitor: 'private' } }, { identity: { ...identity, scope: 'user' } },
+      { identity: { ...identity, session: identity.visitor } }, { identity: { ...identity, user: 'private' } },
+      { country: 'CA' }, { city: 'private' }, { timezone: 'Europe/Berlin' }, { $browser: 'Safari' },
+      { ipad: 'yes' }, { utm_source: 'example.org' }, { utm_campaign: 'private' }, { utm_content: 'private' },
+      { build: 'private' }, { $session_id: 'private' }, { ...failure, frames: [['private.js', 1, 2]] },
+      { ...failure, frames: Array(6).fill(['index', 10, 100]) }, { ...failure, frames: [['index', 1, -1]] },
+      { ...failure, error_kind: 'private' }, { ...failure, component: 'private' }, { ...failure, stack: 'private' },
+      { ...connection, auth_ms: 111 }, { ...connection, render_ms: -50 }, { ...connection, report_ms: 3600050 },
+      { ...connection, retry_result: 'private' }, { ...connection, auth_method: 'private' },
+      { ...api, api_group: '/v1/me/private' }, { ...api, impact: 'private' }, { ...imported, reason: 'private' },
+      { ...imported, file_type: 'private.csv' }, { event: 'chapter_view', source: 'apple-music', chapter: 12 },
+      { event: 'chapter_view', source: 'local', chapter: 1, demo_variant: 'crate' },
+    ]) expect((await worker.fetch(post({ ...campaign, event: 'landing_view', ...metric }), env, ctx)).status).toBe(400);
+    expect(send).not.toHaveBeenCalled();
+  });
 });

@@ -1,39 +1,21 @@
-import type { Locale } from './i18n';
+import type { Metric } from './counter-schema';
+import {
+  campaigns, channels, contents, mediums,
+  type apiFailures, type apiGroups, type authMethods, type issueTypes, type referrals, type reportActions,
+} from './metric-fields';
 import type { DemoVariant } from './season';
 import type { ReplayDataset } from './types';
 
-export const referrals = ['direct', 'poster', 'v2ex', 'jike', 'x', 'hn', 'github', 'sspai', 'wechat', 'xhs', 'other'] as const;
+export { apiFailures, connectionFailures, entryActions, exportStages, referrals, reportActions, reportDurations } from './metric-fields';
+export type { Metric };
 export type Referral = typeof referrals[number];
-export type ReportSource = Exclude<ReplayDataset['source'], 'demo'>;
-export const apiFailures = ['401', '403', '429', '5xx'] as const;
 export type ApiFailure = typeof apiFailures[number];
-export const reportActions = ['report_ready', 'report_end', 'poster_flip', 'poster_share', 'poster_save'] as const;
-export const entryActions = ['landing_view', 'demo_start', 'connect_click', 'import_start', 'import_error'] as const;
-export const connectionFailures = [
-  'auth-cancelled', 'auth-unavailable', 'no-developer-token', 'network', 'empty', 'outdated-year', 'load-error',
-] as const;
-export const reportDurations = ['under-2s', '2-5s', '5-10s', '10-30s', '30s-plus'] as const;
-export const exportStages = ['render', 'download', 'share'] as const;
-export type ExportStage = typeof exportStages[number];
-export type ClientIssue = 'musickit-init' | 'module-load' | `poster-${ExportStage}`;
-type ConnectionFailure = typeof connectionFailures[number];
-type ConnectionResult =
-  | { result: 'success'; report_duration: typeof reportDurations[number] }
-  | { result: ConnectionFailure };
-type DemoContext = { demo_variant?: DemoVariant };
-type ExportFailure = { event: 'poster_export_error'; stage: ExportStage };
-export type ReportAction = typeof reportActions[number] | ExportFailure;
-export type Metric =
-  | { event: typeof entryActions[number] }
-  | { event: 'demo_start' | 'connect_click'; demo_variant: DemoVariant }
-  | ({ event: 'connect_result' } & DemoContext & ConnectionResult)
-  | { event: 'api_error'; status: ApiFailure }
-  | { event: 'client_error'; issue: ClientIssue }
-  | { event: typeof reportActions[number]; source: ReportSource }
-  | (ExportFailure & { source: ReportSource });
-
-export type Visit = { ref: Referral; locale: Locale };
-export type Counter = Visit & (Metric | { event: 'poster_visit' });
+export type ApiGroup = typeof apiGroups[number];
+export type AuthMethod = typeof authMethods[number];
+export type ClientIssue = typeof issueTypes[number];
+type ExportFailure = Omit<Extract<Metric, { event: 'poster_export_error' }>, 'source'>;
+export type ReportAction = typeof reportActions[number] | ExportFailure | { event: 'chapter_view'; chapter: number };
+type Send = (metric: Metric) => void;
 
 const domains: [string, Referral][] = [
   ['v2ex.com', 'v2ex'],
@@ -48,6 +30,10 @@ const domains: [string, Referral][] = [
   ['weixin.qq.com', 'wechat'],
   ['xiaohongshu.com', 'xhs'],
   ['xhslink.com', 'xhs'],
+  ['weibo.com', 'weibo'],
+  ['reddit.com', 'reddit'],
+  ['producthunt.com', 'producthunt'],
+  ['t.me', 'telegram'],
 ];
 
 export function referralFor(referrer: string): Referral {
@@ -60,13 +46,28 @@ export function referralFor(referrer: string): Referral {
   }
 }
 
+export function attribution(search: string, referrer: string, poster: boolean) {
+  if (poster) return { ref: 'poster' as const };
+  const params = new URLSearchParams(search);
+  function tag<T extends string>(key: string, allowed: readonly T[]) {
+    const values = params.getAll(key);
+    if (values.length === 1) return allowed.find(value => value === values[0].toLowerCase());
+  }
+  const utm_source = tag('utm_source', channels);
+  return {
+    ref: utm_source ?? referralFor(referrer), utm_source,
+    utm_campaign: tag('utm_campaign', campaigns),
+    utm_medium: tag('utm_medium', mediums),
+    utm_content: tag('utm_content', contents),
+  };
+}
+
 export function apiFailure(status: number): ApiFailure | undefined {
   if (status === 401 || status === 403 || status === 429) return `${status}`;
   if (status >= 500 && status < 600) return '5xx';
 }
 
 type ReportData = Pick<ReplayDataset, 'source' | 'year' | 'expectedYear' | 'songs'>;
-type Send = (metric: Metric) => void;
 
 export function reportResult({ songs, year, expectedYear }: ReportData) {
   if (!songs.length) return 'empty';
@@ -81,35 +82,106 @@ function durationBucket(ms: number) {
   return '30s-plus';
 }
 
+function rounded(ms: number) {
+  return Math.min(3600000, Math.max(0, Math.round(ms / 50) * 50));
+}
+
+type Phase = 'auth_ms' | 'fetch_ms' | 'render_ms';
+type ConnectionResult = Extract<Metric, { event: 'connect_result' }>['result'];
+
 export function beginConnection(send: Send, variant?: DemoVariant) {
   const context = variant ? { demo_variant: variant } : {};
   const start = performance.now();
+  const times: Partial<Record<Phase, number>> = {};
+  const failures = new Map<string, { status: ApiFailure; api_group: ApiGroup }>();
+  let authMethod: AuthMethod | undefined;
+  let authorized = false;
+  let fetched = false;
   let finished = false;
   send({ event: 'connect_click', ...context });
-  return (result: ConnectionResult['result']) => {
+
+  async function measure<T>(phase: Phase, work: () => Promise<T>) {
+    const before = performance.now();
+    try {
+      const value = await work();
+      if (phase === 'auth_ms') authorized = true;
+      if (phase === 'fetch_ms') fetched = true;
+      return value;
+    } finally {
+      times[phase] = (times[phase] ?? 0) + performance.now() - before;
+    }
+  }
+
+  function finish(result: ConnectionResult) {
     if (finished) return;
     finished = true;
-    const outcome: ConnectionResult = result === 'success'
-      ? { result, report_duration: durationBucket(performance.now() - start) }
-      : { result };
-    send({ event: 'connect_result', ...context, ...outcome });
+    const ms = performance.now() - start;
+    for (const failure of failures.values()) {
+      const impact = failure.api_group !== 'annual' ? 'degraded' : fetched ? 'recovered' : 'blocking';
+      send({ event: 'api_error', ...failure, impact });
+    }
+    const elapsed = Object.fromEntries(Object.entries(times).map(([key, value]) => [key, rounded(value)]));
+    const outcome = result === 'success' ? { result, report_duration: durationBucket(ms) } as const : { result };
+    send({
+      event: 'connect_result', ...context, ...outcome, ...elapsed, report_ms: rounded(ms),
+      authorized, auth_method: authMethod,
+      retry_result: authMethod === 'reauth' ? (fetched ? 'succeeded' : 'failed') : undefined,
+    });
+  }
+
+  return {
+    finish, measure,
+    onAuthMethod(method: AuthMethod) {
+      authMethod = method;
+      authorized = false;
+    },
+    onApiFailure(status: ApiFailure, api_group: ApiGroup) {
+      failures.set(api_group + status, { api_group, status });
+    },
   };
 }
 
-export function reportCounter(dataset: ReportData, send: Send) {
+export function importContext(file: File, enrich: boolean) {
+  const import_mode = enrich ? 'enrich' : 'standalone';
+  const file_type = /\.zip$/i.test(file.name) ? 'zip' : /\.csv$/i.test(file.name) ? 'csv' : 'other';
+  return { import_mode, file_type } as const;
+}
+
+export function importReason(error: unknown) {
+  if (error instanceof Error) {
+    switch (error.message) {
+      case 'history-load-failed': return 'module-load';
+      case 'zip-extract': return 'zip-extract';
+      case 'missing-csv': return 'missing-csv';
+      case 'no-plays-in-year': return 'no-plays-in-year';
+    }
+  }
+  return 'invalid-format';
+}
+
+export function reportCounter(dataset: ReportData, send: Send, variant?: DemoVariant) {
   const { source } = dataset;
   const eligible = reportResult(dataset) === 'success';
-  const seen = new Set<ReportAction>();
+  const seen = new Set<string | number>();
   return (action: ReportAction) => {
-    if (source === 'demo' || !eligible) {
-      if (typeof action === 'object') send({ event: 'client_error', issue: `poster-${action.stage}` });
+    if (typeof action === 'object' && action.event === 'poster_export_error') {
+      if (source === 'demo' || !eligible) {
+        const { stage, component, error_kind, frames } = action;
+        send({ event: 'client_error', issue: `poster-${stage}`, component, error_kind, frames });
+      } else send({ ...action, source });
       return;
     }
-    if (typeof action === 'object') return send({ ...action, source });
-    if (action !== 'poster_save' && action !== 'poster_share') {
-      if (seen.has(action)) return;
-      seen.add(action);
+    if (!eligible) return;
+    const key = typeof action === 'object' ? action.chapter : action;
+    if (key !== 'poster_save' && key !== 'poster_share') {
+      if (seen.has(key)) return;
+      seen.add(key);
     }
-    send({ event: action, source });
+    if (source === 'demo') {
+      if (!variant) return;
+      if (typeof action === 'object') send({ ...action, source, demo_variant: variant });
+      if (action === 'report_end') send({ event: 'demo_end', demo_variant: variant });
+    } else if (typeof action === 'object') send({ ...action, source });
+    else send({ event: action, source });
   };
 }

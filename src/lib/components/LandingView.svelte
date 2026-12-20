@@ -16,7 +16,7 @@
     isLoading: boolean;
     onConnectAppleMusic: () => void;
     onOpenTierB: () => void;
-    onLoadError: () => void;
+    onLoadError: (error: unknown) => void;
     onWarmReport?: () => void;
     tierB?: TierBEnrichment | null;
     appleConnected?: boolean;

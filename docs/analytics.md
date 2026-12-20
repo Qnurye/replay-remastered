@@ -7,7 +7,7 @@
 1. 在 PostHog 创建独立项目，取项目的 **Project token**（`phc_` 开头）。不用个人 API key、项目管理密钥或浏览器里的 `VITE_*` 密钥。
 2. 在 GitHub 仓库的 Settings → Secrets and variables → Actions 配置下一表的两项。EU 项目先填区域，避免走默认的 US 地址。
 3. 统计代码进入 `main` 后，运行 Actions → Deploy → Run workflow，或等下一次 `main` 部署。设置仓库变量本身不会重新构建。
-4. 生产站打开 [示例](https://replay.qnury.es/?demo=crate)，在 Network 里检查 `POST /c` 和 PostHog 的 Activity。应看到 `demo_start` 一次。翻到示例末页并保存，不能出现个人报告和导出事件。检查 `/26` 跳转可用 `curl -I https://replay.qnury.es/26`，HEAD 不记回流。
+4. 生产站打开 [示例](https://replay.qnury.es/?demo=crate)，在 Network 里检查 `POST /c` 和 PostHog 的 Activity。应出现一次 `page_view` 和一次 `demo_start`。翻到示例末页应有 `demo_end`，保存示例不增加个人报告或导出次数。检查 `/26` 跳转可用 `curl -I https://replay.qnury.es/26`，HEAD 不记回流。
 5. 关闭时删除 GitHub 中的 `POSTHOG_PROJECT_TOKEN` 并重新部署。新构建不发送请求，Worker 同时将区域设为 `off`，旧页面即使发来请求也不转发。要彻底撤销令牌，还应删除 Worker 的同名 secret 并在 PostHog 中轮换该 token。
 
 | 位置 | 名称 | 值 |
@@ -25,114 +25,97 @@
 
 部署标记独立于访客统计开关。首次推送后，核对 Actions 任务输出和 PostHog 趋势图中的 `Replay production` 标记。无需为此配置个人 API key。
 
-## 字段和触发条件
+## 访客、会话和设备
 
-- `ref` 只取 `direct`、`poster`、`v2ex`、`jike`、`x`、`hn`、`github`、`sspai`、`wechat`、`xhs`、`other`。只匹配域名及其子域，缺失的来源归入 `direct`。社交应用可能省略来源，无法精确区分直接访问和应用内跳转。
-- `locale` 为界面语言，海报入口则读取请求的首选语言并归入支持的七种语言。`country` 使用边缘节点提供的两位国家或地区码，未知记为 `XX`。
-- `source` 只用于个人报告及海报事件，值为 `apple-music` 或 `local`。给已有 Apple Music 报告补充历史仍属于原报告。`status` 只用于 `api_error`。
-- `demo_variant` 仅有 `crate`、`classical`、`singles` 三个值。示例打开、从示例直接发起的连接及其结果使用同一值。回到首页后重新连接或在错误页重试不会沿用示例属性。旧页面的示例计数可能没有这个字段。
-- 每个事件都有独立的随机 `uuid` 和一次性 `distinct_id`，使用服务器时间。显式设置 `process_person_profile: false`、`$geoip_disable: true`。它们不能用来跨事件识别同一访客。Worker 新建请求头，正文不含访客 IP、浏览器标识、原始 URL、Apple 标识、错误正文或听歌数据。
-- PostHog 可能在入库时添加 `$ip`。当前链路中它是 [Cloudflare 跨区域 Worker 子请求的固定地址](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip-in-worker-subrequests)，不能用于定位访客。需要移除此字段时，可在 [项目设置](https://posthog.com/docs/privacy/data-storage) 启用 Discard client IP data。
-- [浏览器](../src/lib/count.ts) 忽略 DNT 和 GPC 已开启的访问，无分析 Cookie。Worker 同样检查这两个请求头。浏览器不加载 PostHog 脚本。
+**统计访客时，筛选 `event = 'page_view'` 且 `properties.visitor_scope = 'browser'`，按 `distinct_id` 去重。** 只用 `page_view` 统计页面浏览次数（PV）。每次首页、示例直达或海报回流首次挂载都记一次。不要将首页次数和示例次数相加。
+
+| 范围 | 如何识别 | 如何计数 |
+| --- | --- | --- |
+| `browser` | 本站在 `localStorage` 保存随机 UUIDv4，与 Apple 账号和授权无关。从生成起最多复用 30 天，到期后下一次操作换号 | 同一网站、同一浏览器配置内近似去重。清除存储、切换浏览器、跨设备或过期会分别计算 |
+| `page` | 存储不可用时只在页面内复用 | 计入 PV，单列为 `transient_views`，不纳入跨页面访客数 |
+| `redirect` | 服务器收到海报短链请求时没有浏览器编号 | 只计短链请求，实际打开看 `page_view.entry = 'poster'` |
+| `legacy` 或无字段 | 旧页面或更新前的事件使用一次性标识 | 可统计次数，不能还原历史访客数 |
+
+每条事件都有独立的 `uuid`。同一浏览器的操作和故障共用 `distinct_id` 和 `$session_id`。会话使用 UUIDv7，30 分钟没有事件、满 24 小时或更换访客编号后重新生成。浏览器只保存编号和时间，Worker 不重复写入访客编号属性。计算精确时间段内的总访客时直接对整个时间段去重，不能累加每天或各渠道的访客数。
+
+- 在 Trends 中选择 `page_view`、`visitor_scope = browser`、Unique users，用 `$device_type` 拆分。可继续按 `$browser`、`$os` 和 `in_app_browser` 分析操作失败。
+- `$device_type` 为 `Mobile`、`Tablet`、`Desktop` 或 `Unknown`。Worker 从请求头判断设备、系统、浏览器和内置浏览器。针对桌面模式 iPad，浏览器只额外传一个平板提示。识别结果是估计值，不采集设备型号、浏览器版本、触点数或屏幕尺寸。
+- `country`、`region`、`city` 和 `timezone` 来自 [Cloudflare 请求属性](https://developers.cloudflare.com/workers/runtime-apis/request/#incomingrequestcfproperties)。它们描述网络出口，可能受代理影响。国家或地区未知记为 `XX`，缺失的省州、城市和时区不填。无需设备定位权限。
+- `locale` 是七种界面语言之一，短链请求则从请求的首选语言推断。构建版本 `build` 取 GitHub Actions 的 12 位短 SHA。
+
+## 推广链接
+
+例如小红书首发的示例链接可用 `https://replay.qnury.es/?demo=crate&utm_source=xhs&utm_campaign=launch26&utm_medium=social&utm_content=post`。参数不区分值的大小写，每个参数只接受单个白名单值，重复项和未知值会被忽略。当前页面内沿用首次归因。
+
+| 参数 | 可选值 |
+| --- | --- |
+| `utm_source` | `v2ex`、`jike`、`x`、`hn`、`github`、`sspai`、`wechat`、`xhs`、`weibo`、`reddit`、`producthunt`、`telegram` |
+| `utm_campaign` | `launch`、`launch26`、`replay-2026`、`followup`、`demo`、`poster` |
+| `utm_medium` | `social`、`community`、`referral`、`email`、`qr`、`share`、`organic`、`paid` |
+| `utm_content` | `home`、`post`、`reply`、`bio`、`crate`、`classical`、`singles`、`poster`、`a`、`b` |
+
+`ref` 优先取海报短链标记，其次取有效 `utm_source`，最后匹配来源域名及子域。无来源记为 `direct`，未识别的来源记为 `other`。社交应用有时会省略来源。
+
+`/26` 返回不可缓存的 302。统计开启时，首页用固定片段 `#26` 标记海报回流并立即移除，刷新后不保留。这个短链与分享者、原图和具体分享操作都无关联。统计关闭时直接跳到首页。
+
+## 事件和漏斗
 
 | 事件 | 定义 |
 | --- | --- |
-| `landing_view` | 普通首页首次打开。直接打开有效示例、加载状态切换或返回首页不重复计数 |
-| `demo_start` | 通过公开示例链接或错误页入口成功打开示例。示例的翻完、翻面、保存和分享不计入个人报告 |
-| `connect_click` | 用户主动尝试打开 Apple Music 报告，包括复用授权和手动重试。预热 `/token` 和内部自动重授权不增加次数 |
-| `connect_result` | 一次主动连接结束时只发一次。页面提前关闭或请求被拦截时，结果可能缺失 |
-| `import_start` / `import_error` | 选择文件，以及未被取消的失败尝试。含补充当前报告的导入 |
-| `report_ready` | 当年非空个人报告进入展示页。少于十首也计入。旧年份、空榜和示例不计入以下报告事件 |
-| `report_end` | 每份报告首次进入海报页，允许跳章，重复翻到末页不重计 |
-| `poster_flip` | 同一份报告第一次主动切到 B 面。单面海报、重复切换、离开末页再进入都不额外计数 |
-| `poster_save` | 发起 PNG 下载，包括系统分享不可用而改用下载 |
-| `poster_share` | 系统文件分享正常返回。取消不计，无法证明收件人已收到 |
-| `poster_export_error` | 当年个人报告的海报失败。`stage` 为 `render`（含 PNG 编码）、`download` 或 `share`。取消不计，成功降级下载只记 `poster_save` |
-| `poster_visit` | 海报专用 `GET /26` 或 `/26/`，排除 HEAD 和明确标记的预取。重复访问和部分预览机器人仍可能计入 |
-| `api_error` | Apple Music 请求返回 `401`、`403`、`429` 或 `5xx`，单次拉取内每类最多一次。含补充接口，可能同时有成功报告 |
-| `$exception` | 仅含固定技术故障分类。不会自动捕获浏览器异常 |
+| `page_view` | 每次页面挂载一次。`entry` 为 `home`、`demo` 或 `poster`，示例开始加载前就计数 |
+| `landing_view` | 首次打开普通首页（含海报回流），直接打开示例或应用内返回首页不计 |
+| `demo_start` / `demo_end` | 成功打开示例 / 该示例首次到达海报页。示例版本 `demo_variant` 为 `crate`、`classical` 或 `singles` |
+| `chapter_view` | 每份示例或当年非空报告首次显示该章。只记录章序号 `chapter` 和来源 `source`，不记录内容。预加载和重复查看不计 |
+| `connect_click` / `connect_result` | 主动连接和最终结果。复用授权和手动重试计入，预热和内部自动重试不增加点击。从示例直接连接时带示例版本 |
+| `import_start` / `import_success` / `import_error` | 选择文件 / 读入完成 / 失败。取消或被取代的操作没有完成事件 |
+| `report_ready` / `report_end` | 当年非空个人报告进入展示页 / 首次到达海报页。少于十首也计入。旧年份、空榜和示例不计入个人报告和海报操作 |
+| `poster_flip` | 每份报告第一次主动切到 B 面 |
+| `poster_save` / `poster_share` | 发起 PNG 下载（含降级下载） / 系统文件分享正常返回。取消不计，重复操作会重复计数 |
+| `poster_export_error` | 海报渲染或编码、下载、分享失败，分别记为 `render`、`download`、`share` |
+| `poster_visit` | 海报短链 GET 请求，排除 HEAD 和明确标记的预取。可能包含预览机器人 |
+| `api_error` | Apple Music 返回 401、403、429 或 5xx。同一次主动连接内，按接口组和状态码去重 |
+| `$exception` | 经筛选的前端技术故障 |
 
-### 连接结果和耗时
+在 Funnels 中按顺序设置以下事件，筛选 `visitor_scope = browser`。需要同一会话时将 `$session_id` 设为保持不变的属性。直接跳到海报页也会记到达，逐章阅读请看[章节统计](posthog/chapters.sql)。
 
-`connect_result.result` 取 `success`（当年非空报告）、`empty`（空榜）、`outdated-year`（旧年份）、`auth-cancelled`（取消或拒绝授权）、`auth-unavailable`（授权不可用）、`no-developer-token`（缺开发者令牌）、`network`（网络或其他接口故障）或 `load-error`（模块加载失败）。
+- 示例转连接用 `demo_start → connect_click → connect_result`，最后一步筛选 `result = success`，按 `demo_variant` 分组。`demo_end` 单独衡量示例末页到达。
+- 从连接到海报用 `connect_click → report_ready → report_end`，后两步筛选 `source = apple-music`。下载与分享可分别作为后续步骤。
+- 文件导入用 `import_start → import_success`，按 `import_mode` 区分独立生成 `standalone` 和补充当前报告 `enrich`。后者不重复触发 `report_ready`。
 
-仅成功时发送 `report_duration`，计时从主动连接开始，到报告首次挂载完成，包含用户授权和自动重试。按秒从低到高分成 `under-2s`、`2-5s`、`5-10s`、`10-30s`、`30s-plus`，每档含下界，不含上界。不会上传精确耗时。
+### 排查连接与导入
 
-### Error Tracking
+`connect_result.result` 取 `success`（当年非空报告）、`empty`、`outdated-year`、`auth-cancelled`、`popup-blocked`、`auth-unavailable`、`no-developer-token`、`network` 或 `load-error`。`auth_method` 标记复用授权 `restored`、交互授权 `interactive` 或重新授权 `reauth`。`authorized` 表示最后一次授权步骤是否取得会话。自动重授权后的接口拉取结果见 `retry_result`。
 
-浏览器只提交固定的 `client_error.issue` 或海报失败阶段。Worker 用 `@posthog/core` 构造无原始堆栈的 `ReplayError`，按 [自定义指纹](https://posthog.com/docs/error-tracking/grouping-issues) 分为 `replay-musickit-init`、`replay-module-load` 和 `replay-poster-render`、`replay-poster-download`、`replay-poster-share`。前两类在一次页面访问中各最多一次，避免预加载与点击重报。拒绝授权、取消分享和普通的解析失败不会生成异常。
+`report_ms` 为点击至本次操作结束的总时间。`auth_ms`、`fetch_ms` 和 `render_ms` 分别记录授权、请求数据、首次挂载所用时间。自动重试耗时累加，未执行的阶段留空。毫秒数取整到最接近的 50 毫秒，上限一小时。成功时保留原有 `report_duration` 分档。页面提前关闭时可能没有最终结果。
 
-当年个人报告的海报故障会在同一个请求里产生一条 `poster_export_error` 和一条 `$exception`。两者各有独立随机标识，统计失败次数时只取前者。示例或旧年份的海报故障只生成技术异常。`client_error` 是站内请求名，PostHog 中直接查看 `$exception` 和 Issues。
+`api_group` 区分年报主请求、分页、目录、月度、往年、评分、资料库和近期播放。主请求错误按最终结果记为 `blocking` 或 `recovered`，补充请求失败记为 `degraded`。不发送接口 URL 或歌曲编号。
 
-`/26` 返回不可缓存的 302。启用时固定片段 `#26` 让本页后续事件归类为 `poster`，页面初始化立即移除，刷新后不保留。它与任何用户、原图或单次分享都无关联。未启用统计时直接返回首页。发布正文用首页或示例链接，保留短地址给海报。
+`file_type` 仅区分 `zip`、`csv` 和 `other`。导入失败原因 `reason` 区分 `zip-extract`、`missing-csv`、`invalid-format`、`no-plays-in-year` 和 `module-load`。文件没有目标年份的记录会单独计数。
 
-`POST /c` 只接受同源的 JSON 白名单组合，正文上限 256 字节，拒绝额外字段。204 表示请求已处理或跳过。它不保证 PostHog 已收到事件。Worker 不保存待重试队列，超时、非成功响应或单事件未确认只写固定告警及必要的 HTTP 状态码。检查数据链路要以 Activity 实收为准。
+### 隐私和故障追踪
 
-## 在 PostHog 查询
+[浏览器](../src/lib/count.ts) 和 [Worker](../worker/src/counters.ts) 都检查 DNT 与 GPC。浏览器检测到任一信号时尝试清除本地统计编号。Worker 只接受同源、最多 1024 字节的 JSON，按[事件定义](../src/lib/counter-schema.ts)校验类型、枚举、UUID 和数值范围，额外字段会被拒绝。204 表示请求已处理或跳过，不保证 PostHog 已收到，实际入库以 Activity 为准。
 
-在 [SQL 编辑器](https://posthog.com/docs/data-warehouse/sql) 用事件总数统计。[发行日报](https://us.posthog.com/project/831593/dashboard/2533453) 用 [时区函数](https://posthog.com/docs/sql/functions) 明确按上海时间取昨天，项目使用 UTC 也适用。使用不同日期窗口时保持所有分子、分母一致。
+Worker 另建请求，设置 `process_person_profile: false` 和 `$geoip_disable: true`。不转发访客 IP 请求头、原始 User-Agent、完整 URL、登录凭据、播放记录、导入文件名、图片或报错正文。PostHog 可能记录 Worker 子请求的 [Cloudflare 固定地址](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip-in-worker-subrequests)，不能用于定位访客。
 
-### 本季累计
+浏览器从错误中提取组件、错误类型和最多五个已知本站构建文件的行列号。外部脚本、函数名、参数和原始堆栈不发送。Worker 使用 `@posthog/core` 构造 `ReplayError`，按 MusicKit 初始化、模块加载和三个海报故障阶段分组。缺少可信帧时仍保留故障类别。初始化和模块错误在同一页面按类别与组件去重。当年个人海报故障的一次请求同时生成 `poster_export_error` 和 `$exception`，计算导出失败次数只看前者。
 
-```sql
-SELECT event, properties.source AS report_source, count() AS n
-FROM events
-WHERE event IN (
-    'landing_view', 'demo_start', 'connect_click', 'connect_result', 'import_start', 'import_error',
-    'report_ready', 'report_end', 'poster_flip', 'poster_save', 'poster_share',
-    'poster_export_error', 'poster_visit', 'api_error', '$exception'
-)
-AND toDate(toTimeZone(timestamp, 'Asia/Shanghai')) >= toDate('2026-12-20')
-AND toDate(toTimeZone(timestamp, 'Asia/Shanghai')) < toDate('2027-01-16')
-GROUP BY event, report_source
-ORDER BY event, report_source
-```
+## 更新 PostHog 报表
 
-### 每日来源与错误分布
+在 [发行日报](https://us.posthog.com/project/831593/dashboard/2533453) 打开原 Insight 并替换 SQL，保留原卡片和订阅关联。日报取上海时间昨天，其他分析取最近七天。部署前没有 `page_view` 或设备信息的事件不会补算访客。
 
-```sql
-SELECT
-    toDate(toTimeZone(timestamp, 'Asia/Shanghai')) AS day_cn,
-    event,
-    properties.ref AS channel,
-    properties.locale AS language,
-    properties.country AS country_code,
-    properties.source AS report_source,
-    properties.status AS api_status,
-    count() AS n
-FROM events
-WHERE timestamp >= now() - INTERVAL 7 DAY
-AND event IN ('landing_view', 'demo_start', 'connect_click', 'connect_result', 'api_error',
-              'import_start', 'import_error', 'report_ready', 'report_end', 'poster_flip',
-              'poster_save', 'poster_share', 'poster_export_error', 'poster_visit')
-GROUP BY day_cn, event, channel, language, country_code, report_source, api_status
-ORDER BY day_cn DESC, n DESC
-```
+| 报表 | 查询 | 操作 |
+| --- | --- | --- |
+| [昨日渠道表现](https://us.posthog.com/project/831593/insights/zg6YITOE) | [channels.sql](posthog/channels.sql) | 原位更新，补充渠道访客、推广活动、页面浏览和示例末页到达 |
+| [昨日连接、导入和海报回流](https://us.posthog.com/project/831593/insights/X0y4eeBu) | [outcomes.sql](posthog/outcomes.sql) | 原位更新，包含全站去重访客和临时页面次数 |
+| [昨日 Apple Music 接口异常](https://us.posthog.com/project/831593/insights/Ew2xQbMT) | [api.sql](posthog/api.sql) | 原位更新，按接口组和影响范围拆分 |
+| 昨日设备与浏览器 | [devices.sql](posthog/devices.sql) | 新增为 SQL 表，如需日报邮件展示，在原订阅中勾选新表 |
+| 地区与城市 / 章节 / 分阶段 P95 | [regions.sql](posthog/regions.sql) · [chapters.sql](posthog/chapters.sql) · [speed.sql](posthog/speed.sql) | 可在 SQL 编辑器单独查看 |
 
-### 分示例查看连接结果与耗时
+三条邮件告警共用 [上一完整小时](https://us.posthog.com/project/831593/insights/7fB1IZXx)。用 [alerts.sql](posthog/alerts.sql) 原位更新一次，保留列名、收件人、检查频率和阈值。
 
-```sql
-SELECT
-    coalesce(properties.demo_variant, 'unattributed') AS sample_name,
-    properties.result AS outcome,
-    properties.report_duration AS duration_bucket,
-    count() AS attempts
-FROM events
-WHERE event = 'connect_result' AND timestamp >= now() - INTERVAL 7 DAY
-GROUP BY sample_name, outcome, duration_bucket
-ORDER BY sample_name, attempts DESC
-```
+- `rate_limits > 4` 只看阻断报告的 429。多个补充接口同时失败不会计入。
+- `report_gap > 0` 统计上一个完整小时结束的连接。至少 10 次取得授权会话，排除取消、弹窗被拦和授权不可用，且没有成功打开当年报告。
+- `import_spike > 0` 至少 5 次导入、3 次技术失败且失败占比至少 40%。没有当年记录不计入技术失败。
 
-### 读数
-
-| 观察项 | 算法 |
-| --- | --- |
-| 连接到生成 | `source = apple-music` 的 `report_ready` ÷ `connect_click`。包含已有会话，不能等同于登录弹窗的成功率 |
-| 从示例连接 | 按相同 `demo_variant` 分组，比较 `connect_click` 与 `demo_start`。再按 `connect_result.result` 区分取消、空榜、旧年份和故障 |
-| 末页到达 | `report_end` ÷ `report_ready`，建议分别看两种报告来源 |
-| 海报翻面 | `poster_flip` ÷ `report_end`。分母也包含只有一面的海报 |
-| 导出意愿 | (`poster_save` + `poster_share`) ÷ `report_end`。重复保存可能超过 100% |
-| 海报回流 | 看 `poster_visit`，再单独看 `ref = poster` 的 `report_ready` |
-| 导入排障 | `import_error` ÷ `import_start`。已存在的报告也可追加导入，所以不能直接用 `local` 报告数推算失败数 |
-
-分母为零时留空。使用 Total count。独立随机标识无法支持跨事件漏斗、去重用户、留存或朋友回图判断。跨日、拦截以及重复操作都会影响比值。
+保存后确认三条告警仍启用，订阅时间、时区和所选卡片保持预期。查询只读验证不会发送测试邮件。

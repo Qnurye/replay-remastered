@@ -10,8 +10,9 @@
   import { i18n } from './lib/i18n/store.svelte';
   import LandingView from './lib/components/LandingView.svelte';
   import { linkedSample, REPORT_YEAR, sampleVariants, type DemoVariant, type SampleId } from './lib/season';
-  import { count, startVisit } from './lib/count';
-  import { beginConnection, reportCounter, reportResult } from './lib/metrics';
+  import { count, countPage, startVisit } from './lib/count';
+  import { diagnostics, type ComponentName } from './lib/diagnostics';
+  import { beginConnection, importContext, importReason, reportCounter, reportResult } from './lib/metrics';
 
   const SESSION_KEY = 'replay-rewritten:apple-music-session:v1';
   const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
@@ -57,7 +58,7 @@
   let tierB = $state<TierBEnrichment | null>(null);
   let isLoading = $state(false);
   let appleConnected = $state(hasStoredAppleSession());
-  let currentSample: DemoVariant | undefined;
+  let currentSample = $state<DemoVariant>();
 
   let tierBOpen = $state(false);
   let isParsingTierB = $state(false);
@@ -65,7 +66,7 @@
   let importVersion = 0;
   const enrichLiveReport = $derived(view === 'report' && activeDataset?.source === 'apple-music' && activeDataset.songs.length > 0);
   const importYear = $derived(enrichLiveReport && activeDataset ? activeDataset.year : REPORT_YEAR);
-  const onReportAction = $derived(activeDataset ? reportCounter(activeDataset, count) : undefined);
+  const onReportAction = $derived(activeDataset ? reportCounter(activeDataset, count, currentSample) : undefined);
 
   let StoryShellComponent = $state.raw<Component<any> | null>(null);
   let EdgeStateViewComponent = $state.raw<Component<any> | null>(null);
@@ -101,18 +102,22 @@
     return reportDepsPromise;
   }
 
-  function showLoadError() {
-    count({ event: 'client_error', issue: 'module-load' });
+  function recordLoadError(error: unknown, component: ComponentName) {
+    count({ event: 'client_error', issue: 'module-load', ...diagnostics(component, error) });
+  }
+
+  function showLoadError(error: unknown, component: ComponentName = 'app') {
+    recordLoadError(error, component);
     if (reloadNotice?.isConnected && !reloadNotice.open) reloadNotice.showModal();
   }
 
   function warmReport() {
-    void ensureReportDeps().catch(() => count({ event: 'client_error', issue: 'module-load' }));
+    void ensureReportDeps().catch(error => recordLoadError(error, 'report'));
   }
 
   async function ensureEdgeStateView() {
     if (EdgeStateViewComponent) return true;
-    const module = await import('./lib/components/EdgeStateView.svelte').catch(showLoadError);
+    const module = await import('./lib/components/EdgeStateView.svelte').catch(error => showLoadError(error, 'error-page'));
     if (!module) return false;
     EdgeStateViewComponent = module.default;
     return true;
@@ -121,7 +126,7 @@
   async function openTierBModal() {
     if (isLoading) return;
     if (!TierBModalComponent) {
-      const module = await import('./lib/components/TierBModal.svelte').catch(showLoadError);
+      const module = await import('./lib/components/TierBModal.svelte').catch(error => showLoadError(error, 'import'));
       if (!module) return;
       TierBModalComponent = module.default;
     }
@@ -144,6 +149,7 @@
   onMount(() => {
     startVisit();
     const sample = linkedSample(location.search);
+    countPage(sample && sampleVariants[sample]);
     if (sample) void openSample(sample);
     else {
       count({ event: 'landing_view' });
@@ -157,7 +163,7 @@
       void mk.prepareMusicKit(availability.tokenEndpoint).catch(() => {});
       const session = await mk.tryRestoreAppleSession(availability.tokenEndpoint);
       if (session) appleConnected = true;
-    }).catch(() => count({ event: 'client_error', issue: 'module-load' }));
+    }).catch(error => recordLoadError(error, 'musickit'));
   }
 
   async function openSample(id: SampleId) {
@@ -172,8 +178,8 @@
       view = 'report';
       currentSample = sampleVariants[id];
       count({ event: 'demo_start', demo_variant: currentSample });
-    } catch {
-      showLoadError();
+    } catch (error) {
+      showLoadError(error, 'demo');
     } finally {
       isLoading = false;
     }
@@ -206,28 +212,31 @@
     };
   }
 
-  async function loadLiveDataset(forceReauth: boolean): Promise<ReplayDataset | undefined> {
-    const mk = await loadMusicKit().catch(showLoadError);
+  async function loadLiveDataset(connection: ReturnType<typeof beginConnection>, forceReauth = false): Promise<ReplayDataset | undefined> {
+    const mk = await loadMusicKit().catch(error => showLoadError(error, 'musickit'));
     if (!mk) return;
     const [session, api] = await Promise.all([
-      mk.authorizeAppleMusic(availability.tokenEndpoint, { forceReauth }),
-      import('./lib/api/apple-music').catch(showLoadError),
+      connection.measure('auth_ms', () => mk.authorizeAppleMusic(availability.tokenEndpoint, {
+        forceReauth, onAuthMethod: connection.onAuthMethod,
+      })),
+      import('./lib/api/apple-music').catch(error => showLoadError(error, 'apple-api')),
     ]);
     appleConnected = true;
     if (!api) return;
     try {
-      return await api.fetchMusicSummaries(session, REPORT_YEAR);
+      return await connection.measure('fetch_ms', () => api.fetchMusicSummaries(session, REPORT_YEAR, connection.onApiFailure));
     } catch (error) {
       if (forceReauth || !api.isAppleMusicAuthError(error)) throw error;
       mk.invalidateSavedAppleSession();
       appleConnected = false;
-      return loadLiveDataset(true);
+      return loadLiveDataset(connection, true);
     }
   }
 
   async function connectAppleMusic() {
     if (isLoading) return;
-    const finish = beginConnection(count, activeDataset?.source === 'demo' ? currentSample : undefined);
+    const connection = beginConnection(count, activeDataset?.source === 'demo' ? currentSample : undefined);
+    const { finish } = connection;
     isLoading = true;
     clearSampleLink();
     closeTierBModal();
@@ -245,13 +254,15 @@
         return finish('no-developer-token');
       }
       const [dataset, loaded] = await Promise.all([
-        loadLiveDataset(false),
-        ensureReportDeps().then(() => true).catch(showLoadError),
+        loadLiveDataset(connection),
+        ensureReportDeps().then(() => true).catch(error => showLoadError(error, 'report')),
       ]);
       if (!dataset || !loaded || (!dataset.songs.length && !(await ensureEdgeStateView()))) return finish('load-error');
-      activeDataset = dataset;
-      view = 'report';
-      await tick();
+      await connection.measure('render_ms', () => {
+        activeDataset = dataset;
+        view = 'report';
+        return tick();
+      });
       finish(reportResult(dataset));
     } catch (error) {
       const modules = await Promise.all([loadMusicKit(), import('./lib/api/apple-music')]).catch(showLoadError);
@@ -270,14 +281,14 @@
       activeDataset = null;
       forcedErrorState = errorState(code);
       view = 'report';
-      finish(code);
+      finish(error instanceof mk.PopupBlockedError ? 'popup-blocked' : code);
     } finally {
       isLoading = false;
     }
   }
 
   async function handleDisconnectAppleMusic() {
-    const mk = await loadMusicKit().catch(showLoadError);
+    const mk = await loadMusicKit().catch(error => showLoadError(error, 'musickit'));
     if (!mk) return;
     await mk.disconnectAppleMusic();
     appleConnected = false;
@@ -311,15 +322,17 @@
     const enrich = enrichLiveReport;
     isParsingTierB = true;
     tierBFailure = null;
-    count({ event: 'import_start' });
+    const context = importContext(file, enrich);
+    count({ event: 'import_start', ...context });
     try {
-      const modules = await Promise.all([import('./lib/tier-b'), ensureReportDeps()]).catch(() => null);
+      const [history] = await Promise.all([import('./lib/tier-b'), ensureReportDeps()]).catch(cause => {
+        throw new Error('history-load-failed', { cause });
+      });
       if (version !== importVersion) return;
-      if (!modules) throw new Error('history-load-failed');
-      const [history] = modules;
       if (enrich) {
         const stats = await history.parseTierBFile(file, year);
-        if (version === importVersion) tierB = stats;
+        if (version !== importVersion) return;
+        tierB = stats;
       } else {
         const imported = await history.parsePlayHistoryImport(file, year);
         if (version !== importVersion) return;
@@ -331,11 +344,13 @@
         view = 'report';
         tierBOpen = false;
       }
+      count({ event: 'import_success', ...context });
     } catch (error) {
       if (version !== importVersion) return;
-      count({ event: 'import_error' });
-      if (error instanceof Error && error.message === 'history-load-failed') return showLoadError();
-      tierBFailure = error instanceof Error && error.message === 'no-plays-in-year' ? 'tierB.noPlays' : 'tierB.parseError';
+      const reason = importReason(error);
+      count({ event: 'import_error', ...context, reason });
+      if (reason === 'module-load') return showLoadError(error instanceof Error ? error.cause ?? error : error, 'import');
+      tierBFailure = reason === 'no-plays-in-year' ? 'tierB.noPlays' : 'tierB.parseError';
     } finally {
       if (version === importVersion) isParsingTierB = false;
     }
@@ -363,7 +378,7 @@
     onConnectAppleMusic={() => void connectAppleMusic()}
     onOpenTierB={() => void openTierBModal()}
     onWarmReport={warmReport}
-    onLoadError={showLoadError}
+    onLoadError={error => showLoadError(error, 'landing')}
     {tierB}
     {appleConnected}
     onDisconnectAppleMusic={() => void handleDisconnectAppleMusic()}
@@ -376,7 +391,7 @@
       sparseNotice={reportState.kind === 'sparse' ? reportState.message : undefined}
       {player}
       {onReportAction}
-      onLoadError={showLoadError}
+      onLoadError={(error: unknown) => showLoadError(error, 'chapter')}
       onPrepareAppleMusic={prepareAppleMusic}
       onConnectAppleMusic={() => void connectAppleMusic()}
       onBackToLanding={backToLanding}

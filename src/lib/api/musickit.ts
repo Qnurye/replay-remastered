@@ -1,4 +1,6 @@
 import { count } from '../count';
+import { diagnostics } from '../diagnostics';
+import type { AuthMethod } from '../metrics';
 
 export interface MusicKitSession {
   musicUserToken: string;
@@ -168,7 +170,7 @@ export async function prepareMusicKit(
     if (preparing?.promise === promise) prepared = next;
     return next;
   }).catch(error => {
-    count({ event: 'client_error', issue: 'musickit-init' });
+    count({ event: 'client_error', issue: 'musickit-init', ...diagnostics('musickit', error) });
     throw error;
   }).finally(() => {
     if (preparing?.promise === promise) preparing = undefined;
@@ -177,7 +179,10 @@ export async function prepareMusicKit(
   return promise;
 }
 
+export class PopupBlockedError extends Error {}
+
 export interface AuthorizeOptions {
+  onAuthMethod?: (method: AuthMethod) => void;
   forceReauth?: boolean;
 }
 
@@ -294,9 +299,12 @@ export async function authorizeAppleMusic(
 ): Promise<MusicKitSession> {
   if (!options.forceReauth) {
     const cached = freshSession(tokenEndpoint);
+    const saved = cached ? undefined : readSession();
+    if (cached || saved) options.onAuthMethod?.('restored');
     if (cached) return cached;
-    const saved = readSession();
     if (saved) return restoreSession(tokenEndpoint, saved);
+  } else {
+    options.onAuthMethod?.('reauth');
   }
 
   const version = sessionVersion;
@@ -307,6 +315,7 @@ export async function authorizeAppleMusic(
 
   if (version !== sessionVersion) throw new Error('auth-cancelled');
   let musicUserToken = options.forceReauth ? undefined : authorizedUser(ready.instance)?.musicUserToken;
+  if (!options.forceReauth) options.onAuthMethod?.(musicUserToken ? 'restored' : 'interactive');
   if (!musicUserToken) {
     try {
       musicUserToken = await ready.instance.authorize();
@@ -316,7 +325,7 @@ export async function authorizeAppleMusic(
         throw new Error(`auth-cancelled: ${detail}`);
       }
       if (/popup|blocked|window/i.test(detail)) {
-        throw new Error(`auth-unavailable: 浏览器拦截了 Apple 授权弹窗，请允许弹出窗口后重试（${detail}）`);
+        throw new PopupBlockedError(`auth-unavailable: 浏览器拦截了 Apple 授权弹窗，请允许弹出窗口后重试（${detail}）`);
       }
       throw new Error(`auth-unavailable: Apple Music 授权失败（${detail}）`);
     }
