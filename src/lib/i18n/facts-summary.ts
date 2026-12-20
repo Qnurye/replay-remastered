@@ -1,4 +1,4 @@
-import { formatNumber } from './index';
+import { formatNumber, isZhLocale } from './index';
 import type { Locale } from './messages';
 import type { ReplayReport, SlideId } from '../types';
 
@@ -172,5 +172,10 @@ export function summarizeFacts(report: ReplayReport, slide: SlideId, locale: Loc
         .replace('{to}', tierB.lastPlayDate)
         .replace('{plays}', formatNumber(tierB.totalPlays, locale))
     : null;
-  return { paragraphs: [copy.source[report.source], copy.chapters[slide]], history };
+  const source = copy.source[report.source];
+  const chapter = copy.chapters[slide];
+  if (isZhLocale(locale)) {
+    return { paragraphs: [chapter + source], history };
+  }
+  return { paragraphs: [source, chapter], history };
 }

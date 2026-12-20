@@ -53,6 +53,7 @@ function isWide(char: string) {
 }
 
 function breaksBetween(left: string, right: string) {
+  if (GLUE.test(left) || GLUE.test(right)) return false;
   return (isWide(left) || isWide(right)) && !OPENERS.has(left) && !CLOSERS.has(right);
 }
 

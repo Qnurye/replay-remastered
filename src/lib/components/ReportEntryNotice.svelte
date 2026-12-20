@@ -233,6 +233,23 @@
     letter-spacing: -0.01em;
   }
 
+  .entry-card:lang(zh) {
+    justify-items: start;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 12px;
+    text-align: start;
+  }
+
+  .entry-title:lang(zh) {
+    font-style: normal;
+    font-size: 21px;
+  }
+
+  .entry-body:lang(zh),
+  .entry-actions:lang(zh) {
+    grid-column: 1 / -1;
+  }
+
   .entry-body {
     display: grid;
     gap: 8px;

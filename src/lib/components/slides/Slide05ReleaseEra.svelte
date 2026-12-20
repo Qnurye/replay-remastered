@@ -44,11 +44,13 @@
   import { flapRuns, splitFlap } from '../../motion/split-flap';
   import { heroCover } from '../../motion/ribbon-drop';
   import { acquireProMotionBoost } from '../../motion/promotion';
+  import { fitReading } from '../../ui/reading-measure';
   import { liquidGlass } from '../../ui/liquid-glass';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { coverReveal, type RevealItem } from '../../ui/cover-reveal';
   import { i18n } from '../../i18n/store.svelte';
+  import { readingUnits } from '../../i18n/typography';
   import { eraExplain, type EraFace } from '../../i18n/era-explain';
 
   type Face = EraFace;
@@ -189,7 +191,10 @@
     const year = effectiveYear(song);
     if (year <= 0) return '';
     const origin = report.portrait.age.effectiveYears[song.rank]?.source === 'composition' ? 'composition' : 'release';
-    return eraExplain(i18n.locale, face, origin, song.name, year);
+    const explanation = eraExplain(i18n.locale, face, origin, song.name, year);
+    if (!i18n.isZh) return explanation;
+    const basis = i18n.t('slide05.avgYear', { year: sides.birthYear });
+    return readingUnits(`${basis}，${explanation}。`);
   }
 
   const frontYear = $derived(effectiveYear(front));
@@ -613,7 +618,7 @@
           <span class="unit">{ageUnit}</span>
         </span>
       {/if}
-      {#if sides.birthYear !== null}
+      {#if sides.birthYear !== null && (!i18n.isZh || !boards.length)}
         <span class="basis tabular">{i18n.t('slide05.avgYear', { year: sides.birthYear })}</span>
       {/if}
     </button>
@@ -624,6 +629,7 @@
           {#each boards as board (board.face)}
             <span
               class="explain"
+              {@attach node => fitReading(node, i18n.locale)}
               class:is-live={chosenFace === board.face}
               class:is-switching={phase !== null}
               aria-hidden="true"
@@ -1612,6 +1618,57 @@
     overflow-wrap: anywhere;
   }
 
+  .age-block:lang(zh),
+  .age:lang(zh),
+  .readout:lang(zh) {
+    align-items: flex-start;
+    text-align: start;
+  }
+
+  .age:lang(zh) {
+    gap: 4px;
+  }
+
+  .kicker:lang(zh) {
+    font-size: 14px;
+    letter-spacing: 0.025em;
+    line-height: 1.5;
+  }
+
+  .explain-host:lang(zh) {
+    padding: 0;
+  }
+
+  .explain:lang(zh) {
+    font-size: 15px;
+    line-height: 1.6;
+    color: color-mix(in srgb, var(--text-primary) 72%, var(--text-secondary));
+    letter-spacing: normal;
+    text-align: start;
+    text-wrap: wrap;
+    text-rendering: auto;
+    overflow-wrap: anywhere;
+  }
+
+  .controls:lang(zh) {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .readout:lang(zh) p,
+  .readout-name:lang(zh) {
+    justify-content: flex-start;
+    text-align: start;
+    text-wrap: pretty;
+  }
+
+  .readout-meta:lang(zh),
+  .timeline-label:lang(zh) {
+    font-size: 13px;
+    line-height: 1.5;
+    letter-spacing: normal;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .face,
     .dim,
@@ -1635,6 +1692,7 @@
     .slide {
       justify-items: center;
       grid-template-rows: auto auto 1fr;
+      min-height: min(38rem, 100dvh - 9rem);
     }
 
     .age-block,

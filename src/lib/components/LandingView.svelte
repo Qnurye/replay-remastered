@@ -322,7 +322,7 @@
     margin: 0;
     font-family: var(--font-display);
     font-style: italic;
-    font-size: 21px;
+    font-size: clamp(17px, 5.9vw, 21px);
     letter-spacing: -0.01em;
   }
 
@@ -367,6 +367,16 @@
     font-size: clamp(28px, min(8vw, 4.7dvh), 35px);
     line-height: 1.16;
     text-wrap: balance;
+  }
+
+  .hero:lang(zh) {
+    align-self: stretch;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pitch:lang(zh) {
+    width: 100%;
+    text-align: start;
   }
 
   .question:lang(zh) {

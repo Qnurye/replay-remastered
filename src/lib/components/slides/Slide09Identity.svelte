@@ -4,6 +4,7 @@
   import { titleTrackMinimum } from '../../eligibility';
   import { heroCover } from '../../motion/ribbon-drop';
   import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
+  import { fitReading } from '../../ui/reading-measure';
   import { i18n } from '../../i18n/store.svelte';
   import { formatRecordSpan } from '../../i18n/record-span';
   import { resolveSides } from './Slide05ReleaseEra.svelte';
@@ -215,7 +216,7 @@
   <header class="persona">
     <p class="kicker">{i18n.t('slide09.kicker')}</p>
     <h1 class="title">{title}</h1>
-    <p class="portrait">{portraitLine}</p>
+    <p class="portrait" {@attach node => fitReading(node, i18n.locale)}>{portraitLine}</p>
   </header>
 
   <section class="record" aria-label={i18n.t('slide09.doubleSide')}>
@@ -644,6 +645,33 @@
     letter-spacing: 0.01em;
     color: var(--text-secondary);
     text-wrap: balance;
+  }
+
+  .portrait:lang(zh) {
+    text-wrap: wrap;
+    text-rendering: auto;
+    text-autospace: no-autospace;
+  }
+
+  .record:lang(zh),
+  .readout-name:lang(zh) {
+    text-align: start;
+  }
+
+  .readout:lang(zh) {
+    align-items: flex-start;
+  }
+
+  .readout:lang(zh) p,
+  .span-note:lang(zh) {
+    text-wrap: pretty;
+    line-height: 1.55;
+  }
+
+  .span-note:lang(zh) {
+    align-self: flex-start;
+    font-size: 13px;
+    letter-spacing: normal;
   }
 
   @media (prefers-reduced-motion: reduce) {

@@ -1445,6 +1445,23 @@
     color: var(--text-muted);
   }
 
+  .head:lang(zh) {
+    width: 100%;
+    align-items: flex-start;
+    text-align: start;
+  }
+
+  .sub:lang(zh) {
+    justify-content: flex-start;
+    letter-spacing: normal;
+    line-height: 1.55;
+    color: var(--text-secondary);
+  }
+
+  .sub:lang(zh) span {
+    white-space: nowrap;
+  }
+
   .frame {
     position: relative;
     isolation: isolate;

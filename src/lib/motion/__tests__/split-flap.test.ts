@@ -112,6 +112,11 @@ describe('flap runs', () => {
     expect(isBreakingSpace('　')).toBe(true);
   });
 
+  it('flips the Chinese year and its unit on the same line', () => {
+    const runs = flapRuns(splitFlap('来自 1741\u00a0年的作品', '来自 1935\u00a0年的作品', { locale: 'zh' }));
+    expect(words(runs)).toEqual(['来', '自', '_', '1935\u00a0年', '的', '作', '品']);
+  });
+
   it('splits runaway words so a single title cannot overflow the line', () => {
     const runs = flapRuns(settledFlap('x'.repeat(FLAP_RUN_LIMIT * 2 + 3)));
     expect(runs.map((run) => (run.kind === 'word' ? run.cells.length : 0))).toEqual([FLAP_RUN_LIMIT, FLAP_RUN_LIMIT, 3]);

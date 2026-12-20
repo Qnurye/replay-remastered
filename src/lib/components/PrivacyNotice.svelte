@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ReadingText from '../ui/ReadingText.svelte';
   import { i18n } from '../i18n/store.svelte';
   import { privacyPolicy, privacySections, type PrivacySectionId } from '../i18n/privacy-policy';
 
@@ -25,7 +26,7 @@
 
 <div class="policy" class:compact>
   {#if !compact}
-    <p class="lead">{policy.lead}</p>
+    <p class="lead"><ReadingText text={policy.lead} /></p>
   {/if}
   {#each sections as section (section.id)}
     <section class="card" aria-labelledby="{uid}-{section.id}">
@@ -36,7 +37,7 @@
         <span>{section.title}</span>
       </svelte:element>
       {#each section.paragraphs as paragraph (paragraph)}
-        <p>{paragraph}</p>
+        <p><ReadingText text={paragraph} /></p>
       {/each}
       {#if section.items}
         <ul>
@@ -142,24 +143,25 @@
   }
 
   .compact {
-    gap: 8px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
   }
 
   .compact .card {
-    padding: 12px 16px 13px;
-    border-radius: 16px;
+    padding: 0;
+    background: transparent;
     box-shadow: none;
   }
 
   .compact .card-title {
-    margin-bottom: 5px;
-    font-size: 14px;
+    margin-bottom: 6px;
+    font-size: 15px;
   }
 
   .compact .card p,
   .compact li {
-    font-size: 13px;
-    line-height: 1.55;
+    font-size: 14px;
+    line-height: 1.65;
   }
 
   .compact .card .note {

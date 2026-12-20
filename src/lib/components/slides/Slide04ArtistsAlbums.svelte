@@ -1326,6 +1326,22 @@
     color: var(--text-secondary);
   }
 
+  .caption-layer:lang(zh) {
+    padding-inline: 0;
+    text-align: start;
+  }
+
+  .caption-body:lang(zh),
+  .crate-track:lang(zh) {
+    align-items: flex-start;
+  }
+
+  .caption-title:lang(zh),
+  .crate-name:lang(zh) {
+    text-wrap: pretty;
+    line-height: 1.4;
+  }
+
   .leaders {
     display: flex;
     flex-direction: column;

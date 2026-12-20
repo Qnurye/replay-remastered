@@ -2,8 +2,10 @@
   import PrivacyNotice from './PrivacyNotice.svelte';
   import type { ReplayReport, SlideId } from '../types';
   import { summarizeFacts } from '../i18n/facts-summary';
+  import ReadingText from '../ui/ReadingText.svelte';
   import { i18n } from '../i18n/store.svelte';
   import { privacyPolicy } from '../i18n/privacy-policy';
+  import { fitReading } from '../ui/reading-measure';
   import { liquidGlass } from '../ui/liquid-glass';
   import NativeSheet from './NativeSheet.svelte';
 
@@ -29,14 +31,14 @@
 
 <div class="facts-sheet">
   <NativeSheet analysisScreen="facts" {open} title={i18n.t('facts.title')} tint={72} blur={16} {onClose} footer={onOpenTierB ? tierBFooter : undefined}>
-    <div class="facts">
+    <div class="facts" {@attach node => fitReading(node, i18n.locale, 'p, li')}>
       <article class="summary">
         <h3 class="chapter">{chapter}</h3>
         {#each summary.paragraphs as paragraph (paragraph)}
-          <p>{paragraph}</p>
+          <p><ReadingText text={paragraph} /></p>
         {/each}
         {#if summary.history}
-          <p class="history">{summary.history}</p>
+          <p class="history"><ReadingText text={summary.history} /></p>
         {/if}
       </article>
 
@@ -54,27 +56,28 @@
   }
 
   .facts-sheet :global(.native-sheet) {
+    --stage-max-width: 37rem;
     --sheet-limit: min(calc(100dvh - 120px - env(safe-area-inset-top)), 640px);
+  }
+
+  .facts-sheet :global(.sheet) {
+    background-color: color-mix(in srgb, var(--bg-elevated) 84%, transparent);
   }
 
   .facts {
     display: grid;
-    gap: 24px;
-    padding: 2px 2px 16px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 30px;
+    padding: 4px 8px 20px;
+    text-align: start;
     overflow-wrap: anywhere;
-  }
-
-  .summary {
-    padding: 18px 18px 20px;
-    border-radius: 20px;
-    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+    line-break: strict;
   }
 
   .chapter {
-    margin: 0 0 10px;
+    margin: 0 0 12px;
     font-family: var(--font-display);
-    font-style: italic;
-    font-size: 23px;
+    font-size: clamp(25px, 6vw, 30px);
     font-weight: 400;
     line-height: 1.2;
     letter-spacing: -0.01em;
@@ -83,10 +86,17 @@
 
   .summary p {
     margin: 0;
-    font-size: 15px;
-    line-height: 1.6;
+    font-size: 16px;
+    line-height: 1.65;
     color: var(--text-secondary);
     text-wrap: pretty;
+  }
+
+  .facts:lang(zh) :global(:is(p, li)) {
+    text-wrap: wrap;
+    text-rendering: auto;
+    text-autospace: no-autospace;
+    text-spacing-trim: space-all;
   }
 
   .summary p + p {
@@ -98,11 +108,11 @@
   }
 
   .label {
-    margin: 0 6px 10px;
-    font-size: 12px;
-    font-weight: 500;
-    letter-spacing: 0.04em;
-    color: var(--text-muted);
+    margin: 0 0 14px;
+    font-size: 17px;
+    line-height: 1.4;
+    font-weight: 600;
+    color: var(--text-primary);
   }
 
   .tier-b {
