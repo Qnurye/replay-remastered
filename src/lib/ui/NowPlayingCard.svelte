@@ -396,6 +396,7 @@
     {/key}
     {#if expandable}
       <button
+        data-action="player-expand"
         type="button"
         class="meta-toggle"
         aria-label={`${song.name} · ${song.artistName}`}
@@ -421,6 +422,7 @@
       class:is-disabled={!canPreview}
       style={scrubberStyle}
       role="slider"
+      data-gesture="player-seek"
       tabindex={canPreview ? 0 : -1}
       aria-label={i18n.t('slide02.play')}
       aria-valuemin={0}
@@ -451,6 +453,7 @@
         <span class="rank tabular">#{song.rank}</span>
       {:else}
         <button
+          data-action={control.kind === 'play' ? (showsPause ? 'player-pause' : 'player-play') : `player-${control.kind}`}
           type="button"
           class="control is-{control.kind}"
           style={controlStyle(control.kind, control.scale)}

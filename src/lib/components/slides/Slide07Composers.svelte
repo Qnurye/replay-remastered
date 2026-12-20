@@ -151,9 +151,11 @@
   });
 
   function show(next: 'performers' | 'credit') {
+    const changed = next !== view;
     userChose = true;
     introFolded = true;
     view = next;
+    return changed ? 'switch' : 'reselect';
   }
 
   function pick(credit: Credit) {
@@ -212,6 +214,7 @@
           </span>
           <div class="credit-pills">
             <button
+              data-action="credit-tracks"
               type="button"
               class="credit-pill tabular"
               class:is-selected={expanded && detailTab === 'tracks'}
@@ -222,6 +225,7 @@
               <span class="pill-caret" class:is-open={expanded && detailTab === 'tracks'} aria-hidden="true"></span>
             </button>
             <button
+              data-action="credit-performers"
               type="button"
               class="credit-pill tabular"
               class:is-selected={expanded && detailTab === 'performers'}
@@ -253,7 +257,7 @@
                     <ol class="detail-list">
                       {#each focus.songs as song (song.id)}
                         <li>
-                          <a class="detail-row" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
+                          <a data-action="song-link" class="detail-row" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
                             <img class="detail-art" src={song.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
                             <span class="detail-copy">
                               <span class="detail-name">{song.name}</span>
@@ -293,6 +297,7 @@
 
     <div class="switch">
       <LiquidLensSegmented
+        bar="composers"
         options={viewOptions}
         value={view}
         ariaLabel={i18n.t('slide07.switchAria')}
@@ -308,6 +313,7 @@
         {@const active = credit.name === focus?.name}
         <li>
           <button
+            data-action="credit-select"
             type="button"
             class="row"
             class:is-active={active}

@@ -66,12 +66,12 @@
 {/snippet}
 
 {#snippet tierBFooter()}
-  <button type="button" class="tier-b" use:liquidGlass={{ variant: 'pill' }} onclick={onOpenTierB}>
+  <button data-action="history-open" type="button" class="tier-b" use:liquidGlass={{ variant: 'pill' }} onclick={onOpenTierB}>
     <span class="tier-b-label">{i18n.t(tierB ? 'facts.manageAction' : 'facts.importAction')}</span>
   </button>
 {/snippet}
 
-<NativeSheet {open} title={i18n.t('facts.title')} tint={72} blur={16} {onClose} footer={onOpenTierB ? tierBFooter : undefined}>
+<NativeSheet analysisScreen="facts" {open} title={i18n.t('facts.title')} tint={72} blur={16} {onClose} footer={onOpenTierB ? tierBFooter : undefined}>
   <section class="block current">
     <h3 class="block-title">{chapter.title}</h3>
     <div class="card">
@@ -93,7 +93,7 @@
   {/if}
   {#if sections.length}
     <details class="block">
-      <summary>{methods[i18n.locale].more}</summary>
+      <summary data-action="facts-more">{methods[i18n.locale].more}</summary>
       {#each sections as section (section.title)}
         <section class="block">
           <h3 class="block-title">{section.title}</h3>

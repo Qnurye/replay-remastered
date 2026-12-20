@@ -362,8 +362,10 @@
 
   function show(face: Face) {
     peekYear = null;
-    if (face === activeFace) return;
+    if (!sideB || !opened || swapping) return 'blocked';
+    if (face === activeFace) return 'reselect';
     shuffle(-1);
+    return 'switch';
   }
 
   function listen(song: RankedSong | null) {
@@ -551,6 +553,7 @@
 
 <article class="slide" data-locale={i18n.locale}>
   <button
+    data-action="age-facts"
     type="button"
     class="age"
     aria-label={age === null ? ageGap : `${i18n.t('slide05.kicker')} ${age} ${ageUnit}`}
@@ -583,6 +586,7 @@
   {#if sideB}
     <div class="controls" class:is-waiting={waiting} role="group" aria-label={toggleAria} data-interactive onpointerdown={stop}>
       <LiquidLensSegmented
+        bar="release-era"
         options={faceOptions}
         value={activeFace}
         ariaLabel={toggleAria}
@@ -606,6 +610,7 @@
       data-interactive
       role="group"
       aria-label={toggleAria}
+      data-gesture="era-stage"
       onpointerdown={stageDown}
       onpointermove={stageMove}
       onpointerup={stageUp}
@@ -693,6 +698,7 @@
           </div>
           {#if !swapping}
             <button
+              data-action="era-flip"
               type="button"
               class="peek-hit"
               data-interactive
@@ -727,6 +733,7 @@
         class="rail"
         class:is-active={railActive}
         role="slider"
+        data-gesture="era-rail"
         tabindex="0"
         aria-label={i18n.t('slide05.timelineTitle')}
         aria-valuemin={buckets[0].year}

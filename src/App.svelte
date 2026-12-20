@@ -11,6 +11,7 @@
   import LandingView from './lib/components/LandingView.svelte';
   import { linkedSample, REPORT_YEAR, sampleVariants, type DemoVariant, type SampleId } from './lib/season';
   import { count, countPage, startVisit } from './lib/count';
+  import { interactions, startInteractions } from './lib/interactions';
   import { diagnostics, type ComponentName } from './lib/diagnostics';
   import { beginConnection, importContext, importReason, reportCounter, reportResult } from './lib/metrics';
 
@@ -53,6 +54,7 @@
 
   let view = $state<'landing' | 'report'>('landing');
   let reloadNotice: HTMLDialogElement;
+  let stopReload: (() => void) | undefined;
   let activeDataset = $state<ReplayDataset | null>(null);
   let forcedErrorState = $state<Extract<ReportState, { kind: 'error' }> | null>(null);
   let tierB = $state<TierBEnrichment | null>(null);
@@ -108,7 +110,10 @@
 
   function showLoadError(error: unknown, component: ComponentName = 'app') {
     recordLoadError(error, component);
-    if (reloadNotice?.isConnected && !reloadNotice.open) reloadNotice.showModal();
+    if (reloadNotice?.isConnected && !reloadNotice.open) {
+      reloadNotice.showModal();
+      stopReload = interactions()?.overlay('reload');
+    }
   }
 
   function warmReport() {
@@ -148,6 +153,7 @@
 
   onMount(() => {
     startVisit();
+    const stop = startInteractions();
     const sample = linkedSample(location.search);
     countPage(sample && sampleVariants[sample]);
     if (sample) void openSample(sample);
@@ -155,6 +161,7 @@
       count({ event: 'landing_view' });
       prepareAppleMusic();
     }
+    return stop;
   });
 
   function prepareAppleMusic() {
@@ -201,6 +208,14 @@
       return null;
     }
     return buildReportStateFn(activeDataset, tierB ?? undefined);
+  });
+
+  $effect(() => {
+    const timeline = interactions();
+    if (!timeline) return;
+    if (isLoading) timeline.screen({ screen: 'loading' });
+    else if (view === 'landing' || !reportState) timeline.screen({ screen: 'landing' });
+    else if (reportState.kind === 'empty' || reportState.kind === 'error') timeline.screen({ screen: reportState.kind });
   });
 
   function errorState(code: ErrorCode): Extract<ReportState, { kind: 'error' }> {
@@ -387,6 +402,7 @@
   {#key activeDataset}
     <StoryShellComponent
       report={reportState.report}
+      demoVariant={activeDataset?.source === 'demo' ? currentSample : undefined}
       warning={reportState.kind === 'ready' ? reportState.warning : undefined}
       sparseNotice={reportState.kind === 'sparse' ? reportState.message : undefined}
       {player}
@@ -423,11 +439,11 @@
   />
 {/if}
 
-<dialog class="reload" bind:this={reloadNotice} aria-labelledby="reload-message">
+<dialog class="reload" bind:this={reloadNotice} aria-labelledby="reload-message" onclose={() => stopReload?.()}>
   <p id="reload-message">{i18n.t(activeDataset ? 'common.reportLoadFailed' : 'common.loadFailed')}</p>
   <form method="dialog">
-    <button type="submit">{i18n.t('common.close')}</button>
-    <button type="button" onclick={() => location.reload()}>{i18n.t('common.reload')}</button>
+    <button data-action="reload-cancel" type="submit">{i18n.t('common.close')}</button>
+    <button data-action="reload-confirm" type="button" onclick={() => location.reload()}>{i18n.t('common.reload')}</button>
   </form>
 </dialog>
 

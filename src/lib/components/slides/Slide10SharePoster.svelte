@@ -19,6 +19,7 @@
   import { canvasToPngBlob, downloadPosterBlob, sharePosterBlob } from '../../poster/share';
   import { liquidGlass } from '../../ui/liquid-glass';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
+  import { interactions } from '../../interactions';
   import { i18n } from '../../i18n/store.svelte';
   import { REPORT_YEAR } from '../../season';
 
@@ -75,6 +76,10 @@
   let readyPrint = $state.raw<{ canvas: HTMLCanvasElement; png: Blob | null; clippedText: string[] }>();
   let viewer: HTMLDialogElement;
   let imageUrl = $state<string>();
+
+  $effect(() => {
+    if (imageUrl) return interactions()?.overlay('poster-preview');
+  });
   onDestroy(releaseImage);
   let exporting = $state(false);
   let status = $state<'idle' | 'busy' | 'failed'>('idle');
@@ -133,9 +138,11 @@
 
   function chooseEdition(value: string) {
     const next = editions.find((edition) => edition.value === value);
-    if (!next || exporting || !sides.canFlip || next.value === variant) return;
+    if (!next || exporting || !sides.canFlip) return 'blocked';
+    if (next.value === variant) return 'reselect';
     variant = next.value;
     if (variant === 'b-front') onReportAction('poster_flip');
+    return 'switch';
   }
 
   function enlarge() {
@@ -184,7 +191,7 @@
 
 <section class="poster" class:demo aria-label={i18n.t('chapter.share-poster')}>
   {#if sides.canFlip}
-    <LiquidLensSegmented options={editions} value={variant} ariaLabel={i18n.t('slide10.toggleAria')} onChange={chooseEdition} />
+    <LiquidLensSegmented bar="share-poster" options={editions} value={variant} ariaLabel={i18n.t('slide10.toggleAria')} onChange={chooseEdition} />
   {/if}
 
   <div class="preview">
@@ -200,7 +207,7 @@
           </div>
         {/each}
       </div>
-      <button class="enlarge" type="button" aria-label={i18n.t('slide10.enlarge')} aria-haspopup="dialog" disabled={!readyPrint?.png} onclick={enlarge}>
+      <button data-action="poster-enlarge" class="enlarge" type="button" aria-label={i18n.t('slide10.enlarge')} aria-haspopup="dialog" disabled={!readyPrint?.png} onclick={enlarge}>
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
           <path d="M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
@@ -209,7 +216,7 @@
   </div>
 
   <dialog bind:this={viewer} aria-label={i18n.t('slide10.enlarge')} onclose={releaseImage}>
-    <button class="dismiss" type="button" aria-label={i18n.t('common.close')} onclick={() => viewer.close()}>
+    <button data-action="poster-close" class="dismiss" type="button" aria-label={i18n.t('common.close')} onclick={() => viewer.close()}>
       <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
         <circle cx="18" cy="18" r="18" fill="white" fill-opacity=".14" />
         <path d="M12 12l12 12m0-12L12 24" stroke="white" stroke-width="1.8" stroke-linecap="round" />
@@ -228,16 +235,17 @@
   </dialog>
 
   {#if demo}
-    <button type="button" class="make-mine" data-interactive onclick={onConnectAppleMusic}>
+    <button data-action="poster-connect" type="button" class="make-mine" data-interactive onclick={onConnectAppleMusic}>
       {i18n.t('landing.connect')}
     </button>
   {/if}
 
   <div class="actions" data-interactive>
-    <button type="button" data-interactive disabled={!readyPrint || exporting} onclick={() => exportPoster('download')}>
+    <button data-action="poster-save" type="button" data-interactive disabled={!readyPrint || exporting} onclick={() => exportPoster('download')}>
       {i18n.t('slide10.save')}
     </button>
     <button
+      data-action="poster-share"
       type="button"
       class="share"
       data-interactive
@@ -252,13 +260,13 @@
   <p role="status">{statusText}</p>
 
   <div class="navigation" data-interactive>
-    <button type="button" data-interactive onclick={onRestart}>{i18n.t('slide10.rewatch')}</button>
+    <button data-action="rewatch" type="button" data-interactive onclick={onRestart}>{i18n.t('slide10.rewatch')}</button>
     {#if !report.tierB && onOpenTierB}
-      <button type="button" data-interactive aria-haspopup="dialog" onclick={onOpenTierB}>
+      <button data-action="history-open" type="button" data-interactive aria-haspopup="dialog" onclick={onOpenTierB}>
         {i18n.t('slide10.richerReport')}
       </button>
     {:else}
-      <button type="button" data-interactive onclick={onBackToLanding}>{i18n.t('common.home')}</button>
+      <button data-action="home" type="button" data-interactive onclick={onBackToLanding}>{i18n.t('common.home')}</button>
     {/if}
   </div>
 </section>

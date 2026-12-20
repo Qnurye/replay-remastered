@@ -100,6 +100,7 @@
   <header class="masthead">
     <p class="wordmark">{i18n.t('app.title')}</p>
     <button
+      data-action="menu-open"
       type="button"
       class="icon-button"
       aria-label={i18n.t('common.menu')}
@@ -130,6 +131,7 @@
   <div class="controls">
     <div class="actions">
       <button
+        data-action={appleConnected ? 'reconnect' : 'connect'}
         type="button"
         class="primary"
         disabled={isLoading}
@@ -145,6 +147,7 @@
         {/if}
       </button>
       <button
+        data-action="history-open"
         type="button"
         class="secondary"
         disabled={isLoading}
@@ -162,14 +165,14 @@
         <span class="session-dot" aria-hidden="true"></span>
         <span class="session-text">{i18n.t('common.sessionSaved')}</span>
         {#if onDisconnectAppleMusic}
-          <button type="button" class="session-exit" disabled={isLoading} onclick={disconnectApple}>
+          <button data-action="sign-out" type="button" class="session-exit" disabled={isLoading} onclick={disconnectApple}>
             {i18n.t('common.signOutShort')}
           </button>
         {/if}
       </p>
     {/if}
     <footer>
-      <button type="button" class="privacy" aria-haspopup="dialog" onclick={() => void openSheet('privacy')}>
+      <button data-action="privacy-open" type="button" class="privacy" aria-haspopup="dialog" onclick={() => void openSheet('privacy')}>
         <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
           <g fill="none" stroke="currentColor" stroke-width="1.3">
             <rect x="3.5" y="6.8" width="9" height="7.2" rx="2" />
@@ -190,18 +193,18 @@
 
 {#if SheetComponent}
 <div class="sheet-palette">
-  <SheetComponent open={privacyOpen} title={i18n.t('common.methodology')} onClose={() => (privacyOpen = false)}>
+  <SheetComponent analysisScreen="privacy" open={privacyOpen} title={i18n.t('common.methodology')} onClose={() => (privacyOpen = false)}>
     <PrivacyNotice />
   </SheetComponent>
 
-  <SheetComponent open={menuOpen} title={i18n.t('common.menu')} tint={68} blur={14} onClose={() => (menuOpen = false)}>
+  <SheetComponent analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} tint={68} blur={14} onClose={() => (menuOpen = false)}>
     <div class="group">
       <LanguagePicker />
     </div>
 
     <ul class="group group-spaced">
       <li>
-        <button type="button" class="option option-stack" disabled={isLoading} onclick={openTierB}>
+        <button data-action="history-open" type="button" class="option option-stack" disabled={isLoading} onclick={openTierB}>
           <span class="option-copy">
             <span class="option-top">
               <span class="option-title">{i18n.t('common.localHistory')}</span>
@@ -219,7 +222,7 @@
     {#if appleConnected && onDisconnectAppleMusic}
       <ul class="group group-spaced">
         <li>
-          <button type="button" class="option option-destructive" disabled={isLoading} onclick={disconnectApple}>
+          <button data-action="sign-out" type="button" class="option option-destructive" disabled={isLoading} onclick={disconnectApple}>
             <span class="option-title">{i18n.t('common.signOut')}</span>
           </button>
         </li>

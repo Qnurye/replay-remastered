@@ -986,6 +986,7 @@
         class:is-dragging={dragging}
         class:is-covered={selectedAlbum !== null}
         role="slider"
+        data-gesture="compare-slider"
         tabindex="0"
         aria-label={header.kicker}
         aria-valuemin={0}
@@ -1043,6 +1044,7 @@
 
     <div class="cards" role="group" aria-label={header.kicker} data-interactive onpointerdown={stop}>
       <button
+        data-action="compare-left"
         type="button"
         class="card"
         class:is-active={leftActive}
@@ -1057,6 +1059,7 @@
         <span class="card-title">{left.song.name}</span>
       </button>
       <button
+        data-action="compare-right"
         type="button"
         class="card"
         class:is-active={!leftActive}
@@ -1123,6 +1126,7 @@
         class:has-active={activeBinIndex !== null}
         class:is-dragging={axisDragging}
         role="slider"
+        data-gesture="compare-axis"
         tabindex="0"
         aria-label={i18n.t('slide06.axisTitle')}
         aria-valuemin={0}
@@ -1167,6 +1171,7 @@
         class:has-active={activeBinIndex !== null}
         class:is-dragging={axisDragging}
         role="slider"
+        data-gesture="compare-axis"
         tabindex="0"
         aria-label={i18n.t('slide06.axisTitle')}
         aria-valuemin={0}
@@ -1250,6 +1255,7 @@
                 {#each shownInspect.albums as album (album.id)}
                   <li data-album-id={album.id}>
                     <button
+                      data-action="album-select"
                       type="button"
                       class="axis-album"
                       class:is-selected={selectedAlbumId === album.id}

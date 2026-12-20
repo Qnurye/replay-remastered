@@ -46,6 +46,76 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('production counters', () => {
+  const page_instance = '9fd93166-7f7b-4eca-98da-233c6f26c704';
+  const batch = {
+    event: 'interaction_batch', ref: 'direct', locale: 'en', sent_ms: 20100, page_instance,
+    identity: { visitor: crypto.randomUUID(), session: '01a29340-562e-7b6b-84cd-0b549ab1fbca', scope: 'browser' },
+  };
+  const view = { screen: 'release-era', view_no: 2, seq: 5, elapsed_ms: 19950, source: 'local', listener_type: 'album-pop' };
+  const gesture = {
+    ...view, event: 'gesture', control: 'tab-bar', gesture_kind: 'drag', pointer: 'touch',
+    duration_ms: 150, distance_cells: 6, direction_changes: 1, rapid_repeat: false, disabled: false,
+    path_grid: [[3, 8, 0], [7, 8, 100], [5, 8, 150]],
+  };
+  const tab = {
+    ...view, seq: 6, elapsed_ms: 19951, event: 'tab_interaction', tab_bar: 'release-era',
+    from_tab: 'a', to_tab: 'b', input_method: 'drag', outcome: 'switch', switch_no: 1, backtrack: false,
+  };
+
+  it('delivers one PostHog event per action, preserving relative order and anonymous context', async () => {
+    const items = [gesture, tab, { ...view, event: 'screen_dwell', seq: 7, elapsed_ms: 20100, active_ms: 140, visible_ms: 220, end_reason: 'hidden' }];
+    expect((await worker.fetch(post({ ...batch, items }), env, ctx)).status).toBe(204);
+    expect(send).toHaveBeenCalledOnce();
+    const delivered = JSON.parse(String(send.mock.calls[0][1]?.body)).batch;
+    expect(delivered).toHaveLength(3);
+    for (const [index, { event, ...fields }] of items.entries()) {
+      const sent = delivered[index];
+      expect(sent).toMatchObject({
+        event, distinct_id: batch.identity.visitor, options: { process_person_profile: false },
+        properties: { ...fields, page_instance, ref: 'direct', $session_id: batch.identity.session, $geoip_disable: true },
+      });
+      expect(sent.properties).not.toHaveProperty('items');
+      expect(sent.properties).not.toHaveProperty('identity');
+      expect(Date.parse(delivered[2].timestamp) - Date.parse(sent.timestamp)).toBe(20100 - fields.elapsed_ms);
+    }
+    expect(new Set(delivered.map((item: { uuid: string }) => item.uuid)).size).toBe(3);
+  });
+
+  it('rejects arbitrary text, malformed paths, impossible timings and inconsistent tab attempts atomically', async () => {
+    for (const items of [
+      [], [gesture, gesture], [gesture, { ...tab, elapsed_ms: 1200 }], [{ ...gesture, elapsed_ms: 30000 }],
+      [gesture, { ...tab, label: 'a song' }], [{ ...gesture, control: 'a filename' }],
+      [{ ...gesture, listener_type: 'private label' }], [{ ...gesture, screen: 'https://private' }],
+      [{ ...gesture, path_grid: [[16, 0, 0], [0, 0, 150]] }], [{ ...gesture, path_grid: [[3, 24, 0], [4, 0, 150]] }],
+      [{ ...gesture, path_grid: [[0, 0, 0], [0, 1, 36], [2, 3, 150]] }],
+      [{ ...gesture, path_grid: [[0, 0, 0], [0, 1, 200], [2, 3, 150]] }],
+      [{ ...gesture, path_grid: Array(21).fill([0, 0, 0]), duration_ms: 0 }],
+      [{ ...view, event: 'screen_dwell', active_ms: 100, visible_ms: 90, end_reason: 'idle' }],
+      [{ ...tab, from_tab: 'performers' }], [{ ...tab, to_tab: 'a' }], [{ ...tab, outcome: 'reselect' }],
+      [{ ...tab, tab_bar: 'composers' }], [{ ...tab, outcome: 'blocked', backtrack: true }],
+      [{ ...tab, backtrack: true }], [{ ...tab, switch_no: 0 }],
+      [{ ...view, event: 'report_exposure', available_screens: ['identity'] }],
+      [{ ...view, event: 'report_exposure', available_screens: ['release-era', 'release-era'] }],
+      Array.from({ length: 9 }, (_, i) => ({ ...gesture, seq: i + 1 })),
+    ]) expect((await worker.fetch(post({ ...batch, items }), env, ctx)).status).toBe(400);
+    expect((await worker.fetch(post({ ...batch, identity: undefined, items: [gesture] }), env, ctx)).status).toBe(400);
+    expect((await worker.fetch(post({ ...batch, items: [gesture], text: 'x'.repeat(8192) }), env, ctx)).status).toBe(413);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('allows eight long paths inside the interaction limit and honors both privacy signals', async () => {
+    const path_grid = Array.from({ length: 20 }, (_, i) => [15, 23, i * 3000]);
+    const items = Array.from({ length: 8 }, (_, i) => ({ ...gesture, path_grid, duration_ms: 57000, seq: i + 1 }));
+    const body = { ...batch, items };
+    expect(JSON.stringify(body).length).toBeGreaterThan(1024);
+    for (const signal of ['DNT', 'Sec-GPC']) {
+      expect((await worker.fetch(post(body, { [signal]: '1' }), env, ctx)).status).toBe(204);
+    }
+    expect(send).not.toHaveBeenCalled();
+    expect((await worker.fetch(post(body), env, ctx)).status).toBe(204);
+    expect(payload(0, 7).properties.path_grid).toEqual(path_grid);
+  });
+
   it('keeps old tabs anonymous and never forwards raw browser headers', async () => {
     const request = post(valid, {
       Cookie: 'private', Authorization: 'Bearer private', Referer: 'https://example.com/private',

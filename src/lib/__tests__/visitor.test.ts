@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { count, countPage, startVisit } from '../count';
 import { counterSchema } from '../counter-schema';
 import { attribution } from '../metrics';
+import { interactions, startInteractions } from '../interactions';
 import { SITE_ORIGIN } from '../season';
 import { forgetVisitor, visitIdentity } from '../visitor';
 
@@ -43,6 +44,46 @@ afterEach(() => {
 function sent(index: number) {
   return counterSchema.parse(JSON.parse(String(send.mock.calls[index][1]?.body)));
 }
+
+describe('browser interaction lifecycle', () => {
+  it('ignores focus changes between elements and sends the remaining events on window blur', () => {
+    const win = Object.assign(new EventTarget(), { location: window.location, localStorage: storage });
+    const doc = Object.assign(new EventTarget(), { hidden: false });
+    vi.stubGlobal('window', win);
+    vi.stubGlobal('document', doc);
+    const listen = vi.spyOn(win, 'addEventListener');
+    const stop = startInteractions();
+    try {
+      const timeline = interactions()!;
+      timeline.screen({ screen: 'release-era' });
+      timeline.tab('release-era', 'a', 'b', 'tap', 'switch');
+      vi.advanceTimersByTime(80);
+      expect(listen.mock.calls.find(([name]) => name === 'blur')?.[2]).not.toHaveProperty('capture', true);
+      win.dispatchEvent(new Event('blur'));
+      vi.advanceTimersByTime(800);
+      win.dispatchEvent(new Event('focus'));
+      timeline.tab('release-era', 'b', 'a', 'tap', 'switch');
+      win.dispatchEvent(new Event('pagehide'));
+      expect(sent(0)).toMatchObject({ event: 'interaction_batch', items: [
+        { event: 'screen_view' }, { event: 'tab_exposure' }, { event: 'tab_interaction' },
+        { event: 'screen_dwell', active_ms: 80, visible_ms: 80, end_reason: 'hidden' },
+      ] });
+      expect(sent(1)).toMatchObject({ items: [{ event: 'tab_interaction', backtrack: false, view_no: 1 }] });
+    } finally {
+      stop?.();
+    }
+    expect(interactions()).toBeUndefined();
+  });
+
+  it.each([{ doNotTrack: '1' }, { globalPrivacyControl: true }])('skips the collector for %o', preferences => {
+    vi.stubGlobal('navigator', preferences);
+    stored.set(key, 'old');
+    expect(startInteractions()).toBeUndefined();
+    expect(interactions()).toBeUndefined();
+    expect(stored.has(key)).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+  });
+});
 
 describe('visitor and session lifetime', () => {
   it('counts entries once and reuses only the analytics identity on reload', () => {

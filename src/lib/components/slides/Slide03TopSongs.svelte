@@ -362,6 +362,7 @@
       >
         {#if canPreviewActive}
           <button
+            data-action="preview-toggle"
             type="button"
             class="hero-play-wrap"
             aria-pressed={isActivePlaying}
@@ -412,6 +413,7 @@
     {@const shortArt = hasArt(shortest) ? `url(${JSON.stringify(shortest.artwork.url)})` : 'none'}
     <div class="pack-stage" data-interactive>
       <button
+        data-action="mix-replay"
         type="button"
         class="replay"
         data-interactive
@@ -432,7 +434,7 @@
       >
         <div bind:this={longestSlotNode} class="slot is-long" class:is-filled={longLanded} class:is-thud={thud === 'long'}>
           {#if longLanded}
-            <button type="button" class="slot-face" onclick={() => focusSong(longest)}>
+            <button data-action="longest-select" type="button" class="slot-face" onclick={() => focusSong(longest)}>
               {@render art(longest, 40, 'is-slot')}
               <span class="lane">
                 <span class="trough" aria-hidden="true">
@@ -457,7 +459,7 @@
         <div class="foot">
           <div bind:this={shortestSlotNode} class="slot is-short" class:is-filled={shortLanded} class:is-thud={thud === 'short'}>
             {#if shortLanded}
-              <button type="button" class="slot-face is-pill" onclick={() => focusSong(shortest)}>
+              <button data-action="shortest-select" type="button" class="slot-face is-pill" onclick={() => focusSong(shortest)}>
                 {@render art(shortest, 28, 'is-pill-art')}
                 <span class="tabular">#{pad(shortest.rank)}</span>
                 <span class="slot-name">{shortest.name}</span>
@@ -476,6 +478,7 @@
       bind:this={strip}
       class="strip"
       role="slider"
+      data-gesture="song-dial"
       tabindex="0"
       aria-label={runtimeLabel}
       aria-valuemin={1}
@@ -501,13 +504,13 @@
   <ol class="tracks">
     {#each songs as song, index (song.id)}
       <li bind:this={rowNodes[song.id]} class:is-active={index === activeIndex} class:is-launched={launched[song.id]}>
-        <button type="button" class="row" aria-current={index === activeIndex ? 'true' : undefined} onclick={() => focus(index)}>
+        <button data-action="song-select" type="button" class="row" aria-current={index === activeIndex ? 'true' : undefined} onclick={() => focus(index)}>
           <span class="rank tabular">{pad(song.rank)}</span>
           <span class="name" class:is-long={song.name.length > 38}>{song.name}</span>
           <span class="artist">{song.artistName}</span>
           <span class="length tabular">{seconds(song)}</span>
         </button>
-        <a class="external" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`${song.name}, ${appleMusic}`}>
+        <a data-action="song-link" class="external" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`${song.name}, ${appleMusic}`}>
           <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
             <path d="M3.5 2.5h6v6M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.1" />
           </svg>

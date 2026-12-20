@@ -65,12 +65,20 @@ function buildBatch(counter: Counter, request: Request, timestamp: string) {
     $session_id: identity?.session,
     visitor_scope,
   };
-  function item(event: string, fields: object) {
+  function item(event: string, fields: object, at = timestamp) {
     return {
-      event, uuid: crypto.randomUUID(), distinct_id: identity?.visitor ?? crypto.randomUUID(), timestamp,
+      event, uuid: crypto.randomUUID(), distinct_id: identity?.visitor ?? crypto.randomUUID(), timestamp: at,
       options: { process_person_profile: false },
       properties: { ...fields, ...context },
     };
+  }
+  if (payload.event === 'interaction_batch') {
+    const { event: _, items, sent_ms, ...common } = payload;
+    const received = Date.parse(timestamp);
+    return items.map(({ event, ...fields }) => {
+      const age = Math.min(10000, sent_ms - fields.elapsed_ms);
+      return item(event, { ...common, ...fields }, new Date(received - age).toISOString());
+    });
   }
   if (payload.event === 'client_error') {
     const { event, issue, frames, ...fields } = payload;
@@ -146,8 +154,10 @@ export async function handleCounter(request: Request, env: CounterEnv, ctx?: Wor
   if (!enabled) return empty(204);
   if (search || request.headers.get('Content-Type') !== 'application/json') return empty(400);
   const length = Number(request.headers.get('Content-Length'));
-  if (!Number.isInteger(length) || length < 1 || length > 1024) return empty(413);
-  const counter = counterSchema.safeParse(await request.json().catch(() => null));
+  if (!Number.isInteger(length) || length < 1 || length > 8192) return empty(413);
+  const body = await request.json().catch(() => null);
+  if (length > 1024 && body?.event !== 'interaction_batch') return empty(413);
+  const counter = counterSchema.safeParse(body);
   if (!counter.success) return empty(400);
   record(counter.data);
   return empty(204);

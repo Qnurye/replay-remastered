@@ -213,6 +213,7 @@
     <div class="sleeve-row">
       {#if sideB}
         <button
+          data-action="identity-flip"
           bind:this={recordStage}
           type="button"
           class="deck"

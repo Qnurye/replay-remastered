@@ -75,7 +75,7 @@
           <input readonly value={manualLink} onfocus={(event) => event.currentTarget.select()} />
         </label>
       {:else}
-        <button type="button" class="link copy" onclick={copyHome}>
+        <button data-action="copy-link" type="button" class="link copy" onclick={copyHome}>
           {i18n.t(copied ? 'edge.copied' : 'edge.copyHome')}
         </button>
       {/if}
@@ -84,18 +84,18 @@
 
   <div class="actions">
     {#if showRetry}
-      <button type="button" class="primary" onclick={onRetry}>{i18n.t('common.retry')}</button>
+      <button data-action="retry" type="button" class="primary" onclick={onRetry}>{i18n.t('common.retry')}</button>
       {#if onOpenHistory}
-        <button type="button" class="secondary" use:liquidGlass={{ variant: 'control' }} onclick={onOpenHistory}>
+        <button data-action="history-open" type="button" class="secondary" use:liquidGlass={{ variant: 'control' }} onclick={onOpenHistory}>
           <span class="secondary-label">{i18n.t('landing.importHistory')}</span>
         </button>
       {/if}
     {:else if onOpenHistory}
-      <button type="button" class="primary" onclick={onOpenHistory}>{i18n.t('landing.importHistory')}</button>
+      <button data-action="history-open" type="button" class="primary" onclick={onOpenHistory}>{i18n.t('landing.importHistory')}</button>
     {/if}
     <div class="alternatives">
-      <button type="button" class="link" onclick={onOpenSample}>{i18n.t('edge.tryDemo')}</button>
-      <button type="button" class="link" onclick={onBackToLanding}>{i18n.t('edge.backHome')}</button>
+      <button data-action="try-demo" type="button" class="link" onclick={onOpenSample}>{i18n.t('edge.tryDemo')}</button>
+      <button data-action="home" type="button" class="link" onclick={onBackToLanding}>{i18n.t('edge.backHome')}</button>
     </div>
   </div>
 </section>

@@ -91,6 +91,7 @@
     >
       {#if canPreview}
         <button
+          data-action="preview-toggle"
           type="button"
           class="cover"
           aria-pressed={isPlaying}
@@ -130,6 +131,7 @@
 
   <div class="footer-action">
     <a
+      data-action="song-link"
       class="listen-link"
       href={song.appleMusicUrl}
       target="_blank"

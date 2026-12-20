@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Control } from '../../interaction-fields';
   import type { MonthlyHighlight, RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { animateDetails } from '../../motion/animate-details';
@@ -170,8 +171,8 @@
   </svg>
 {/snippet}
 
-{#snippet summary(title: string, value: string)}
-  <summary class="label" data-interactive {@attach animateDetails}>
+{#snippet summary(control: Control, title: string, value: string)}
+  <summary data-action={control} class="label" data-interactive {@attach animateDetails}>
     <span>{title}</span>
     <span class="hint">{value}</span>
     <svg viewBox="0 0 12 8" width="12" height="8" aria-hidden="true">
@@ -195,6 +196,7 @@
           aria-label={i18n.t('pulse.monthlyTitle')}
           tabindex="-1"
           data-interactive
+          data-gesture="month-rail"
           onpointerdown={handlePointerDown}
           onpointermove={handlePointerMove}
           onpointerup={endScrub}
@@ -205,6 +207,7 @@
           {#each months as entry (entry.month)}
             {@const isActive = entry.month === activeMonth?.month}
             <button
+              data-action="month-select"
               type="button"
               class="month"
               class:is-active={isActive}
@@ -270,6 +273,7 @@
                   </span>
                 </div>
                 <a
+                  data-action="song-link"
                   class="readout-link"
                   href={song.appleMusicUrl}
                   target="_blank"
@@ -305,7 +309,7 @@
     <div class="details">
       {#if showSignals}
         <details class="block" open={firstDetail === 'signals'}>
-          {@render summary(i18n.t('pulse.libraryTitle'), `${signals.libraryAvailable ? signals.inLibraryRanks.length : signals.lovedRanks.length} / ${totalTracks}`)}
+          {@render summary('pulse-library', i18n.t('pulse.libraryTitle'), `${signals.libraryAvailable ? signals.inLibraryRanks.length : signals.lovedRanks.length} / ${totalTracks}`)}
           <dl class="stats">
             {#if signals.ratingsAvailable}
               <div class="stat">
@@ -322,6 +326,7 @@
           </dl>
           {#if unloved}
             <a
+              data-action="song-link"
               class="row highlight"
               href={unloved.appleMusicUrl}
               target="_blank"
@@ -352,7 +357,7 @@
 
       {#if previous}
         <details class="block" open={firstDetail === 'previous'}>
-          {@render summary(i18n.t('pulse.vsPrevTitle', { year: previous.year }), i18n.t('slide05.songsCount', { count: previous.returningSongRanks.length }))}
+          {@render summary('pulse-previous', i18n.t('pulse.vsPrevTitle', { year: previous.year }), i18n.t('slide05.songsCount', { count: previous.returningSongRanks.length }))}
           <dl class="stats">
             <div class="stat">
               <dt class="type">{i18n.t('pulse.returningSongs')}</dt>
@@ -384,11 +389,12 @@
 
       {#if rotation.length}
         <details class="block" open={firstDetail === 'rotation'}>
-          {@render summary(i18n.t('pulse.recentTitle'), rotation[0].artistName)}
+          {@render summary('pulse-recent', i18n.t('pulse.recentTitle'), rotation[0].artistName)}
           <ul class="rotation">
             {#each rotation as item (item.id)}
               <li>
                 <a
+                  data-action="song-link"
                   class="row"
                   href={item.appleMusicUrl}
                   target="_blank"
@@ -424,7 +430,7 @@
 
       {#if labels.length}
         <details class="block" open={firstDetail === 'labels'}>
-          {@render summary(i18n.t('pulse.labelsTitle'), labels[0].name)}
+          {@render summary('pulse-labels', i18n.t('pulse.labelsTitle'), labels[0].name)}
           <ol class="labels">
             {#each labels as label, index (label.name)}
               {@const stack = label.artworks.slice(0, LABEL_STACK)}
@@ -447,7 +453,7 @@
 
       {#if origins.length}
         <details class="block" open={firstDetail === 'origins'}>
-          {@render summary(i18n.t('pulse.originsTitle'), regionName(origins[0].code, origins[0].name))}
+          {@render summary('pulse-origins', i18n.t('pulse.originsTitle'), regionName(origins[0].code, origins[0].name))}
           <div class="origin-bar" aria-hidden="true">
             {#each origins as origin, index (origin.code)}
               <span class="origin-segment" style={`flex-grow: ${Math.max(origin.share, 0.02)}; --tone: ${index}`}></span>
@@ -467,7 +473,7 @@
 
       {#if qualities.length}
         <details class="block" open={firstDetail === 'quality'}>
-          {@render summary(i18n.t('pulse.audioTitle'), qualities[0].label)}
+          {@render summary('pulse-audio', i18n.t('pulse.audioTitle'), qualities[0].label)}
           <ul class="qualities" style={`--quality-count: ${qualities.length}`}>
             {#each qualities as quality (quality.key)}
               <li class="quality">
@@ -491,7 +497,7 @@
 
       {#if chronicle.length}
         <details class="block" open={firstDetail === 'chronicle'}>
-          {@render summary(i18n.t('pulse.historyTitle'), `${chronicle[0].year}–${chronicle[chronicle.length - 1].year}`)}
+          {@render summary('pulse-history', i18n.t('pulse.historyTitle'), `${chronicle[0].year}–${chronicle[chronicle.length - 1].year}`)}
           <ol class="chronicle">
             {#each chronicle as entry (entry.year)}
               <li class="era" class:is-current={entry.year === report.year}>
