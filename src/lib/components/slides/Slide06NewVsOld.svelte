@@ -106,6 +106,7 @@
   const REFLECTION_WATCH_MS = 2400;
 
   let windowEl = $state<HTMLElement>();
+  let grip = $state<HTMLElement>();
   let afterDropEl = $state<HTMLElement>();
   let axisEl = $state<HTMLElement>();
   let seam = $state(50);
@@ -395,7 +396,7 @@
   $effect(() => () => dropBoost());
 
   $effect(() => {
-    const surface = windowEl;
+    const surface = grip;
     if (!surface) return;
     const handle = attachScrollController(surface, {
       mode: 'trackpad',
@@ -413,7 +414,7 @@
   });
 
   $effect(() => {
-    const surface = windowEl;
+    const surface = grip;
     if (!surface) return;
     const grab = (event: TouchEvent) => {
       event.stopPropagation();
@@ -607,7 +608,7 @@
 
   function abandonFallback(pointerId: number) {
     fallback = null;
-    if (windowEl?.hasPointerCapture(pointerId)) windowEl.releasePointerCapture(pointerId);
+    if (grip?.hasPointerCapture(pointerId)) grip.releasePointerCapture(pointerId);
   }
 
   function down(event: PointerEvent) {
@@ -615,7 +616,7 @@
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     holdHandle(pointerHold(event.pointerId));
     if (controllerOwnsGesture()) return;
-    windowEl?.setPointerCapture(event.pointerId);
+    grip?.setPointerCapture(event.pointerId);
     fallback = { pointerId: event.pointerId, lastX: event.clientX, samples: [{ t: event.timeStamp, x: event.clientX }] };
     beginGesture();
   }
@@ -1078,10 +1079,9 @@
         aria-valuenow={Math.round(seam)}
         aria-valuetext={leftActive ? paneLabel(left) : paneLabel(right)}
         data-interactive
-        onpointerdown={down}
-        onpointermove={move}
-        onpointerup={up}
-        onpointercancel={cancel}
+        onclick={(event) => {
+          if (event.target instanceof Element && event.target.hasAttribute('data-page-swipe')) tapAt(event.clientX);
+        }}
         onkeydown={key}
         style={`--seam: ${seam.toFixed(2)}%`}
         use:heroCover={{
@@ -1100,7 +1100,16 @@
           </span>
         </span>
         {@render cover()}
-        <span class="sheen" aria-hidden="true"></span>
+        <span class="sheen" aria-hidden="true" data-page-swipe></span>
+        <span
+          bind:this={grip}
+          class="compare-grip"
+          role="presentation"
+          onpointerdown={down}
+          onpointermove={move}
+          onpointerup={up}
+          onpointercancel={cancel}
+        ></span>
         <span class="seam-rail" aria-hidden="true">
           <span class="seam">
             <LiquidLensHandle
@@ -1507,7 +1516,7 @@
     overflow: hidden;
     border-radius: 6px;
     cursor: ew-resize;
-    touch-action: none;
+    touch-action: pan-y pinch-zoom;
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
@@ -1569,6 +1578,31 @@
       linear-gradient(128deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.06) 26%, rgba(255, 255, 255, 0) 44%),
       linear-gradient(to top, rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0) 30%);
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+
+  .compare-grip {
+    position: absolute;
+    inset: 0;
+    touch-action: none;
+  }
+
+  @media (pointer: coarse) {
+    .window .sheen {
+      pointer-events: auto;
+    }
+
+    .compare-grip {
+      clip-path: inset(0 max(0px, 100% - var(--seam) - 34px) 0 max(0px, var(--seam) - 34px));
+      transition: clip-path 520ms var(--glass-ease);
+    }
+
+    .window.is-dragging .compare-grip {
+      transition: none;
+    }
+
+    .window.is-covered .compare-grip {
+      pointer-events: none;
+    }
   }
 
   .seam-rail {

@@ -614,6 +614,9 @@
     data-interactive
     bind:clientWidth={stageWidth}
     style={`--sleeve: ${sleeve}px; --spotlight: ${active?.hex ?? 'var(--accent)'}`}
+    onclick={(event) => {
+      if (event.target instanceof Element && event.target.hasAttribute('data-page-swipe')) tapAt(event.clientX);
+    }}
     onkeydown={key}
   >
     <div class="spotlight" aria-hidden="true"></div>
@@ -653,6 +656,7 @@
         </div>
       {/each}
     </div>
+    <div class="crate-margin" data-page-swipe aria-hidden="true"></div>
     <div
       bind:this={crateCtrlEl}
       class="crate-ctrl"
@@ -906,6 +910,19 @@
     z-index: 2;
     touch-action: pan-y;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  @media (pointer: coarse) {
+    .crate-margin {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+    }
+
+    .crate-ctrl {
+      inset: 20px max(0px, (100% - var(--sleeve)) / 2) auto;
+      height: var(--sleeve);
+    }
   }
 
   .record {

@@ -31,6 +31,7 @@
     aria-pressed={playing}
     aria-label={ariaLabel}
     data-interactive
+    data-page-swipe
     onpointerdown={stopPointer}
     onclick={handleClick}
     use:liquidGlass={{ variant: 'pill', radius: 999, blur: 6, tint: 18, strength: 14 }}

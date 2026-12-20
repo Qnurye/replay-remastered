@@ -14,15 +14,16 @@ export const INTERACTIVE_SELECTOR =
   'a, button, input, select, textarea, label, summary, [data-interactive], [role="dialog"], dialog';
 
 const SWIPE_BLOCKER_SELECTOR =
-  'input, select, textarea, [data-interactive], [role="slider"], [role="dialog"], dialog';
+  'input, select, textarea, [data-gesture], [data-local-drag], [role="slider"], [role="dialog"], dialog';
 
 const CLAIM_DISTANCE = 8;
 const SCROLL_SLOP = 10;
-const HORIZONTAL_BIAS = 1.35;
+const HORIZONTAL_BIAS = 1.2;
 const MOMENTUM_BIAS = 1.85;
 const MOMENTUM_MS = 140;
 const SCRUB_SPAN = 0.68;
 const COMMIT_DISTANCE = 48;
+const PHONE_COMMIT_DISTANCE = 36;
 const FLICK_DISTANCE = 18;
 const FLICK_VELOCITY = 0.55;
 const TAP_TOLERANCE = 10;
@@ -58,6 +59,7 @@ function startsInsideControl(event: Event, root: HTMLElement) {
 }
 
 function startsInsideSwipeBlocker(event: Event, root: HTMLElement) {
+  if (!event.defaultPrevented && event.target instanceof Element && event.target.matches('[data-page-swipe]')) return false;
   return startsInsideSelector(event, root, SWIPE_BLOCKER_SELECTOR);
 }
 
@@ -128,13 +130,15 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
   let suppressClickUntil = 0;
 
   const onClickCapture = (event: MouseEvent) => {
-    if (performance.now() < suppressClickUntil) {
+    if (event.detail !== 0 && performance.now() < suppressClickUntil) {
+      suppressClickUntil = 0;
       event.preventDefault();
       event.stopPropagation();
     }
   };
 
   const start = (event: Event, point: PointerEvent | Touch, pointerId?: number, touchId?: number) => {
+    suppressClickUntil = 0;
     if (current.isBlocked?.() || startsInsideSwipeBlocker(event, node)) return;
     if (point.clientX < SYSTEM_EDGE || point.clientX > window.innerWidth - SYSTEM_EDGE) return;
     track = {
@@ -181,12 +185,14 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
     const dx = point.clientX - finished.startX;
     const dy = point.clientY - finished.startY;
     if (finished.axis === 'x') {
+      if (finished.touchId !== undefined && event.cancelable) event.preventDefault();
       suppressClickUntil = performance.now() + 260;
       finished.samples.push({ t: event.timeStamp, dx });
       const velocity = releaseVelocity(finished.samples);
       const direction: -1 | 1 = dx < 0 ? 1 : -1;
       const flicked = Math.abs(dx) >= FLICK_DISTANCE && Math.abs(velocity) > FLICK_VELOCITY && Math.sign(velocity) === Math.sign(dx);
-      if ((Math.abs(dx) >= COMMIT_DISTANCE || flicked) && current.canStep(direction)) {
+      const threshold = finished.touchId === undefined ? COMMIT_DISTANCE : PHONE_COMMIT_DISTANCE;
+      if ((Math.abs(dx) >= threshold || flicked) && current.canStep(direction)) {
         current.onCommit(direction);
       } else {
         current.onProgress?.(0);

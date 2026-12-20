@@ -36,6 +36,7 @@
       );
     }
     function press(event: PointerEvent) {
+      if (event.target instanceof Element && event.target.hasAttribute('data-page-swipe')) return;
       upgrade();
       if (event.isPrimary && event.button === 0) pressed = true;
     }

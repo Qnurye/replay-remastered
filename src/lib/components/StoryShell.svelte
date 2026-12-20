@@ -399,7 +399,6 @@
   function stageGestures(node: HTMLElement) {
     const observer = new ResizeObserver(measureSlide);
     observer.observe(node);
-    if (node.parentElement) observer.observe(node.parentElement);
     const gesture = attachStageGestures(node, {
       isVerticallyScrollable: () => !slideFitsViewport,
       canStep,
@@ -503,7 +502,7 @@
 
 <AmbientMesh palette={effectivePalette} {reducedMotion} />
 
-<div class="stage" data-scroll-lock={slideFitsViewport && !overlayOpen} data-surface={effectivePalette.isDark ? 'dark' : 'light'} data-vibe={vibe} data-reveal-bounds style={cssVars} {@attach trackPress}>
+<div class="stage" data-scroll-lock={slideFitsViewport && !overlayOpen} data-surface={effectivePalette.isDark ? 'dark' : 'light'} data-vibe={vibe} data-reveal-bounds style={cssVars} {@attach trackPress} {@attach stageGestures}>
   <div
     class="thread"
     data-gesture="thread"
@@ -579,7 +578,7 @@
     <p class="notice" role="status">{notice}</p>
   {/if}
 
-  <main bind:this={content} class="canvas" aria-label={activeLabel} onerrorcapture={replaceUnavailableCover} {@attach stageGestures}>
+  <main bind:this={content} class="canvas" aria-label={activeLabel} onerrorcapture={replaceUnavailableCover}>
     {#key activeSlide}
       {@const slideId = untrack(() => activeSlide)}
       {@const ActiveSlideComponent = slideComponents[slideId]}
@@ -746,6 +745,7 @@
     position: relative;
     z-index: 1;
     max-width: var(--stage-max-width);
+    touch-action: pan-y pinch-zoom;
     min-height: 100dvh;
     margin: 0 auto;
     display: flex;
@@ -1001,7 +1001,7 @@
     overflow-y: hidden;
   }
 
-  .stage[data-scroll-lock='true'] .canvas {
+  .stage[data-scroll-lock='true'] {
     touch-action: pinch-zoom;
     overscroll-behavior-y: none;
   }
@@ -1011,7 +1011,6 @@
     flex: 1;
     display: grid;
     overflow-x: clip;
-    touch-action: pan-y pinch-zoom;
   }
 
   .slide-frame {

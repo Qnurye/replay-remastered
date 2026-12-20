@@ -238,6 +238,7 @@
           aria-pressed={flipped}
           aria-label={`${activeLabel}: ${shown.name}, ${i18n.t('slide09.flip')}`}
           data-interactive
+          data-local-drag
           onpointerdown={recordDown}
           onpointermove={recordMove}
           onpointerup={recordUp}

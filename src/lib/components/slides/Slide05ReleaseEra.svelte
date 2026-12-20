@@ -418,18 +418,18 @@
   }
 
   function stageDown(event: PointerEvent) {
+    if (!sideB || !opened) return;
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     if ((event.target as Element | null)?.closest('button.play-glyph')) return;
-    if (!stage || swapping || !opened) return;
+    if (!stage || swapping) return;
     const hit = (event.target as Element | null)?.closest<HTMLElement>('[data-face]');
     const face = hit?.dataset.face === 'b' ? 'b' : hit?.dataset.face === 'a' ? 'a' : null;
-    if (!face || (face === 'b' && !sideB)) return;
+    if (!face) return;
     if (face !== activeFace) {
       shuffle(-1);
       return;
     }
-    if (!sideB) return;
     stage.setPointerCapture(event.pointerId);
     press = {
       pointerId: event.pointerId,
@@ -458,8 +458,8 @@
   }
 
   function stageUp(event: PointerEvent) {
-    event.stopPropagation();
     if (!press || press.pointerId !== event.pointerId) return;
+    event.stopPropagation();
     const finished = press;
     press = null;
     if (stage?.hasPointerCapture(event.pointerId)) stage.releasePointerCapture(event.pointerId);
@@ -682,7 +682,7 @@
       data-interactive
       role="group"
       aria-label={toggleAria}
-      data-gesture="era-stage"
+      data-gesture={sideB && opened ? 'era-stage' : undefined}
       onpointerdown={stageDown}
       onpointermove={stageMove}
       onpointerup={stageUp}
@@ -1090,7 +1090,7 @@
     justify-content: center;
     width: 100%;
     padding: 4px 0 8px;
-    touch-action: none;
+    touch-action: pan-y;
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
@@ -1101,6 +1101,16 @@
     position: relative;
     width: min(248px, 64vw);
     aspect-ratio: 1;
+  }
+
+  @media (pointer: coarse) {
+    .sleeve-stage {
+      pointer-events: none;
+    }
+
+    .sleeve {
+      pointer-events: auto;
+    }
   }
 
   .face {

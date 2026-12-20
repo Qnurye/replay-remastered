@@ -675,7 +675,7 @@
           if (event.pointerType === 'mouse' && !crateMode && spines.length > 1) fanHover = true;
         }}
         onpointerleave={() => (fanHover = false)}
-        data-gesture="crate"
+        data-gesture={spines.length > 1 ? 'crate' : undefined}
         onpointerdown={stageDown}
         onpointermove={stageMove}
         onpointerup={stageUp}
@@ -1010,6 +1010,12 @@
 
   .stage-viewport.is-expanded {
     cursor: grab;
+  }
+
+  @media (pointer: coarse) {
+    .stage-viewport {
+      pointer-events: none;
+    }
   }
 
   .stage-viewport.is-dragging {

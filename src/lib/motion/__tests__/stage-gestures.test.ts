@@ -117,7 +117,7 @@ describe('stage gestures', () => {
     expect(onCommit).toHaveBeenCalledExactlyOnceWith(1);
   });
 
-  it.each(['[data-interactive]', '[role="slider"]', 'dialog'])('leaves %s alone', (selector) => {
+  it.each(['[data-gesture]', '[data-local-drag]', '[role="slider"]', 'input', 'dialog'])('leaves %s alone', (selector) => {
     const { send, inner, onProgress, onCommit } = setup(false);
     inner.selector = selector;
     send('pointerdown');
@@ -127,6 +127,34 @@ describe('stage gestures', () => {
     send('pointerup', 80, 0);
     expect(onProgress).not.toHaveBeenCalled();
     expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it.each(['[data-interactive]', 'button', 'summary', 'a'])('accepts horizontal swipes on %s without stealing taps', (selector) => {
+    const { send, inner, onCommit, onTapEdge } = setup(true, 46);
+    inner.selector = selector;
+    send('touchstart');
+    send('touchend');
+    expect(onTapEdge).not.toHaveBeenCalled();
+    expect(send('click')).toBe(false);
+    send('touchstart');
+    expect(send('touchmove', 38, 28)).toBe(true);
+    expect(send('touchend', 38, 28)).toBe(true);
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith(-1);
+    expect(send('click')).toBe(true);
+    send('touchstart');
+    send('touchend');
+    expect(send('click')).toBe(false);
+  });
+
+  it('keeps the next intentional tap responsive after a swipe with no synthetic click', () => {
+    const { send, inner } = setup(false);
+    inner.selector = 'button';
+    send('touchstart');
+    send('touchmove', -40, 0);
+    send('touchend', -40, 0);
+    send('pointerdown');
+    send('pointerup');
+    expect(send('click')).toBe(false);
   });
 
   it('distinguishes rounding from actual overflow at both boundaries', () => {
