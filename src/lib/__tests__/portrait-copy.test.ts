@@ -123,7 +123,7 @@ it('keeps the three personas distinct in every shared chapter', () => {
   });
   expect(curator.portrait.cues['artists-albums']?.line).toBe('年度前 50 首单曲里，这两张专辑各占了 6 首。');
   expect(curator.portrait.cues['top-songs']).toMatchObject({
-    line: '放完一遍《20210310》的时间，够循环听 3 遍《Feather》。', proof: '#3 7:31 对比 #1 2:22',
+    line: '听一遍《20210310》的时间，够听 3 遍《Feather》。', proof: '#3 7:31 对比 #1 2:22',
   });
   expect(curator.portrait.cues['new-vs-old']).toMatchObject({
     line: '今年榜单里 2026 年新歌占 22%（22 首）。', proof: '第 2 名起出现 2026 年新歌',
@@ -462,7 +462,7 @@ it('uses the real chart length and the reported year', () => {
   expect(portrait.cues['genre-map']?.line).toBe('榜上曲目最多的是「摇滚」，共有 11 首上榜。');
   expect(portrait.cues['color-ribbon']).toMatchObject({ line: '十张里有 6 张封面偏暗。', proof: '深色 23 张，浅色 12 张' });
   expect(portrait.cues['new-vs-old']).toMatchObject({
-    line: '你今年听的最新一首歌发行于 2023 年，离最老那首隔了 41 年。', proof: '最新 #3（2023），最老 #20（1982）',
+    line: '你今年听的歌里，最新的发行于 2023 年，和最早的相隔 41 年。', proof: '最新 #3（2023），最老 #20（1982）',
   });
   expect(portrait.split).toMatchObject({ current: [], newestRank: 3, oldestRank: 20, yearSpan: 41 });
   expect(portrait.sides.match).toBe('nearest');
@@ -689,8 +689,12 @@ it('distinguishes the playback position from rank and crosses the hour strictly 
   });
   const [long, , short] = data.songs;
   expect(portrait.cues['top-songs']).toMatchObject({
-    line: `放完一遍《${long.name}》的时间，够循环听 3607 遍《${short.name}》。`, proof: '#2 30:00 对比 #8 0:00',
+    line: `听一遍《${long.name}》的时间，够听 3607 遍《${short.name}》。`, proof: '#2 30:00 对比 #8 0:00',
   });
+  long.name = 'A song title longer than twenty-four characters';
+  const line = reportFor(data).portrait.cues['top-songs']?.line ?? '';
+  expect(line).toBe('听得最多的 3 首歌里，最长一首够循环播放最短这首 3607 次。');
+  expect(hanCount(line)).toBeLessThanOrEqual(26);
   data.songs[2].durationInMillis = 1000000;
   expect(reportFor(data).portrait.cues['top-songs']).toMatchObject({
     line: '前 3 首连着听超过一小时，第 3 首刚好跨过 60 分钟。', proof: '3 首连播 76:40',

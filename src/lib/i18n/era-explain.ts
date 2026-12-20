@@ -13,39 +13,39 @@ const guillemets = (title: string) => `«\u202f${title}\u202f»`;
 
 const explain: Record<Locale, EraExplain> = {
   zh: {
-    mostPlayed: (title, year) => `其中最常听的是《${title}》，${year} 年`,
-    released: (title, year) => `其中《${title}》发行于 ${year} 年，最能代表你的音乐年龄`,
-    composed: (title, year) => `其中《${title}》创作于 ${year} 年，最能代表你的音乐年龄`,
+    mostPlayed: (title, year) => `其中听得最多的是来自 ${year} 年的《${title}》`,
+    released: (title, year) => `其中最能代表你音乐年龄的是来自 ${year} 年的《${title}》`,
+    composed: (title, year) => `其中最能代表你音乐年龄的是来自 ${year} 年的《${title}》`,
   },
   'zh-TW': {
-    mostPlayed: (title, year) => `其中最常聽的是《${title}》，${year} 年`,
-    released: (title, year) => `其中《${title}》發行於 ${year} 年，最能代表你的音樂年齡`,
-    composed: (title, year) => `其中《${title}》創作於 ${year} 年，最能代表你的音樂年齡`,
+    mostPlayed: (title, year) => `其中聽得最多的是來自 ${year} 年的《${title}》`,
+    released: (title, year) => `其中最能代表你音樂年齡的是來自 ${year} 年的《${title}》`,
+    composed: (title, year) => `其中最能代表你音樂年齡的是來自 ${year} 年的《${title}》`,
   },
   en: {
     mostPlayed: (title, year) => `Your most played track is “${title}” from ${year}.`,
-    released: (title, year) => `“${title}” came out in ${year} and sits closest to your listening age.`,
-    composed: (title, year) => `“${title}” was written in ${year} and sits closest to your listening age.`,
+    released: (title, year) => `The closest match for your listening age is “${title}” from ${year}.`,
+    composed: (title, year) => `The closest match for your listening age is “${title}” from ${year}.`,
   },
   ja: {
     mostPlayed: (title, year) => `いちばん聴いたのは${year}年の「${title}」`,
-    released: (title, year) => `${year}年リリースの「${title}」が、あなたの音楽年齢にいちばん近い曲`,
-    composed: (title, year) => `${year}年に書かれた「${title}」が、あなたの音楽年齢にいちばん近い曲`,
+    released: (title, year) => `あなたの音楽年齢にいちばん近いのは${year}年の「${title}」`,
+    composed: (title, year) => `あなたの音楽年齢にいちばん近いのは${year}年の「${title}」`,
   },
   ko: {
     mostPlayed: (title, year) => `가장 많이 들은 곡은 ${year}년의 ‘${title}’`,
-    released: (title, year) => `${year}년에 나온 ‘${title}’, 음악 나이에 가장 가까운 곡이에요`,
-    composed: (title, year) => `${year}년에 쓰인 ‘${title}’, 음악 나이에 가장 가까운 곡이에요`,
+    released: (title, year) => `음악 나이와 가장 잘 맞는 곡은 ${year}년의 ‘${title}’`,
+    composed: (title, year) => `음악 나이와 가장 잘 맞는 곡은 ${year}년의 ‘${title}’`,
   },
   fr: {
-    mostPlayed: (title, year) => `Ton titre le plus écouté\u00a0: ${guillemets(title)}, sorti en ${year}.`,
-    released: (title, year) => `${guillemets(title)}, sorti en ${year}, est le plus proche de ton âge musical.`,
-    composed: (title, year) => `${guillemets(title)}, écrit en ${year}, est le plus proche de ton âge musical.`,
+    mostPlayed: (title, year) => `Votre titre le plus écouté est ${guillemets(title)} (${year}).`,
+    released: (title, year) => `Le titre qui correspond le mieux à votre âge musical est ${guillemets(title)} (${year}).`,
+    composed: (title, year) => `Le titre qui correspond le mieux à votre âge musical est ${guillemets(title)} (${year}).`,
   },
   es: {
     mostPlayed: (title, year) => `Tu canción más escuchada es «${title}», de ${year}.`,
-    released: (title, year) => `«${title}», de ${year}, es la que más se acerca a tu edad musical.`,
-    composed: (title, year) => `«${title}», compuesta en ${year}, es la que más se acerca a tu edad musical.`,
+    released: (title, year) => `La canción que mejor refleja tu edad musical es «${title}», de ${year}.`,
+    composed: (title, year) => `La canción que mejor refleja tu edad musical es «${title}», de ${year}.`,
   },
 };
 

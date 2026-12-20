@@ -78,10 +78,10 @@ function mixCue({ mix, tracks }: Portrait, song: SongAt) {
   const short = song(shortest);
   if (shortestFitsInLongest >= 2) {
     if (long.name.length + short.name.length > 24) {
-      return cue(`${front}里最长的一首放完一遍，够循环听 ${shortestFitsInLongest} 遍最短的那首。`,
+      return cue(`听得最多的 ${ranks.length} 首歌里，最长一首够循环播放最短这首 ${shortestFitsInLongest} 次。`,
         `#${long.rank}《${long.name}》${songClock(long)} 对比 #${short.rank}《${short.name}》${songClock(short)}`, [long.rank, short.rank]);
     }
-    return cue(`放完一遍《${long.name}》的时间，够循环听 ${shortestFitsInLongest} 遍《${short.name}》。`,
+    return cue(`听一遍《${long.name}》的时间，够听 ${shortestFitsInLongest} 遍《${short.name}》。`,
       `#${long.rank} ${songClock(long)} 对比 #${short.rank} ${songClock(short)}`, [long.rank, short.rank]);
   }
   const proof = `${front.replace('前', '')}连播 ${clock(totalSeconds)}`;
@@ -151,7 +151,7 @@ function splitCue({ split, age }: Portrait, song: SongAt, year: number) {
       return cue(`你今年听的歌都发行于 ${newestYear} 年。`, null, span);
     }
     const oldestYear = effectiveYear(oldest);
-    return cue(`你今年听的最新一首歌发行于 ${newestYear} 年，离最老那首隔了 ${yearSpan} 年。`,
+    return cue(`你今年听的歌里，最新的发行于 ${newestYear} 年，和最早的相隔 ${yearSpan} 年。`,
       `最新 #${newest.rank}（${newestYear}），最老 #${oldest.rank}（${oldestYear}）`, span);
   }
   const line = `今年榜单里 ${year} 年新歌占 ${Math.round((current.length / released) * 100)}%（${current.length} 首）。`;

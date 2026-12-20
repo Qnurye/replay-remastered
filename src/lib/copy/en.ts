@@ -50,7 +50,7 @@ function mixCue({ mix }: Portrait, song: SongAt) {
   if (totalSeconds === null || longest === null || shortest === null) return cue(`${front} starts with “${song(ranks[0]).name}”.`, 'Some runtimes are missing', ranks);
   if (shortestFitsInLongest >= 2) {
     const runtime = (rank: number) => `#${rank} (${clock(Math.round(song(rank).durationInMillis / 1000))})`;
-    return cue(`One spin of #${longest} gives you time for ${shortestFitsInLongest} plays of #${shortest}.`,
+    return cue(`While #${longest} plays once, you could play #${shortest} ${shortestFitsInLongest} times.`,
       `${runtime(shortest)} vs. ${runtime(longest)}`, [longest, shortest]);
   }
   const line = hourCrossIndex ? `Track ${hourCrossIndex} takes the mix past an hour.`
