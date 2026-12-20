@@ -355,6 +355,15 @@ describe('artwork generator', () => {
     });
   });
 
+  it('keeps the quiet artwork recognisable when several albums use the same palette', () => {
+    const seed = ARTWORK_MOTIFS.indexOf('quiet');
+    const draw = (index: number) => decodeSvg(generateArtwork(index, 'Album', 'Artist', palette));
+    const first = draw(seed);
+    expect(first.match(/<ellipse /g)?.length).toBeGreaterThan(12);
+    expect(first).not.toEqual(draw(seed + ARTWORK_MOTIFS.length));
+    expect(first).not.toMatch(/NaN|undefined|Infinity/);
+  });
+
   it('escapes and fits long titles', () => {
     const svg = decodeSvg(generateArtwork(3, 'A & B <Live> "Extended" Version That Keeps Going For A Very Long Time', 'Artist', palette));
     expect(svg).toContain('&amp;');

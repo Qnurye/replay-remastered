@@ -539,20 +539,19 @@ function horizon(ctx: MotifContext): string {
 
 function quiet(ctx: MotifContext): string {
   const { rand, ink } = ctx;
-  const golden = 600 * 0.618;
-  const markX = between(rand, 80, 500);
-  const mark = pick(rand, ['dot', 'square', 'bar'] as const);
-  const shape =
-    mark === 'dot'
-      ? `<circle cx="${n(markX)}" cy="${n(golden - 46)}" r="9" fill="${ink.secondary}"/>`
-      : mark === 'square'
-        ? `<rect x="${n(markX - 9)}" y="${n(golden - 56)}" width="18" height="18" fill="${ink.secondary}"/>`
-        : `<rect x="${n(markX - 40)}" y="${n(golden - 50)}" width="80" height="4" fill="${ink.secondary}"/>`;
+  const tilt = between(rand, -35, 35);
+  const turn = between(rand, 136, 208);
+  const offset = between(rand, 20, 48);
+  const aperture = between(rand, 45, 82);
+  const loops = Array.from({ length: 30 }, (_, index) => {
+    const phase = index / 29;
+    const y = offset * Math.sin(phase * Math.PI);
+    const radius = aperture + (146 - aperture) * phase;
+    const stroke = phase < 0.7 ? ink.secondary : ink.primary;
+    return `<ellipse cy="${n(y)}" rx="208" ry="${n(radius)}" transform="rotate(${n(phase * turn)})" stroke="${stroke}"/>`;
+  });
   return [
-    `<defs><linearGradient id="haze" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${ink.tint}" stop-opacity="0.12"/><stop offset="1" stop-color="${ink.bg}" stop-opacity="0"/></linearGradient></defs>`,
-    `<rect width="600" height="600" fill="url(#haze)"/>`,
-    `<line x1="0" y1="${n(golden)}" x2="600" y2="${n(golden)}" stroke="${ink.primary}" stroke-opacity="0.75" stroke-width="1.2"/>`,
-    shape,
+    `<g transform="translate(300 344) rotate(${n(tilt)})" stroke-width="2.6" stroke-opacity="0.86" fill="none">${loops.join('')}</g>`,
     textLine(ctx.artist, 56, 84, 488, 17, ink.primary, { tracking: 0.32, upper: true }),
     textLine(ctx.title, 56, 112, 488, 17, ink.muted, { tracking: 0.12 }),
   ].join('');
