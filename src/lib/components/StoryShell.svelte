@@ -914,26 +914,22 @@
   }
 
   .chrome {
-    position: sticky;
-    top: 3px;
-    z-index: 7;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    min-height: 44px;
-    padding: env(safe-area-inset-top) clamp(16px, 5vw, 24px) 0;
-    background: transparent;
-    font-family: var(--font-ui);
-    pointer-events: none;
+    --chrome-gutter: clamp(16px, 5vw, 24px);
+    --chrome-inset: max(3px, env(safe-area-inset-top));
+    --help-size: 38px;
+    display: contents;
   }
 
   .chrome-left {
+    position: absolute;
+    top: calc(3px + var(--chrome-inset));
+    left: var(--chrome-gutter);
+    z-index: 5;
     display: flex;
     align-items: center;
-    gap: 8px;
-    min-width: 0;
-    pointer-events: auto;
+    height: var(--help-size);
+    max-width: calc(100% - 2 * var(--chrome-gutter) - var(--help-size) - 8px);
+    pointer-events: none;
     transition: opacity 240ms ease;
   }
 
@@ -953,13 +949,16 @@
   .method {
     --glass-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 10%, transparent);
     --glass-press-scale: 1.1;
-    position: relative;
+    position: sticky;
+    top: calc(3px + var(--chrome-inset));
+    z-index: 10;
     display: inline-flex;
     justify-content: center;
     align-items: center;
     flex: none;
-    width: 38px;
-    height: 38px;
+    width: var(--help-size);
+    height: var(--help-size);
+    margin: var(--chrome-inset) var(--chrome-gutter) 3px auto;
     padding: 0;
     border: 0;
     border-radius: 50%;
@@ -986,7 +985,6 @@
 
   .is-yielding {
     opacity: 0;
-    pointer-events: none;
   }
 
   .notice {
