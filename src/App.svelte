@@ -13,6 +13,7 @@
   import { count, countPage, startVisit } from './lib/count';
   import { interactions, startInteractions } from './lib/interactions';
   import { diagnostics, type ComponentName } from './lib/diagnostics';
+  import { loadEdgeStateView, loadTierBModal, loadTierBParser, scheduleWarm, warmLandingOverlays } from './lib/preload';
   import { beginConnection, importContext, importReason, reportCounter, reportResult } from './lib/metrics';
 
   const SESSION_KEY = 'replay-rewritten:apple-music-session:v1';
@@ -120,9 +121,9 @@
     void ensureReportDeps().catch(error => recordLoadError(error, 'report'));
   }
 
-  async function ensureEdgeStateView() {
+  async function ensureEdgeStateView(onError: typeof recordLoadError = showLoadError) {
     if (EdgeStateViewComponent) return true;
-    const module = await import('./lib/components/EdgeStateView.svelte').catch(error => showLoadError(error, 'error-page'));
+    const module = await loadEdgeStateView().catch(error => onError(error, 'error-page'));
     if (!module) return false;
     EdgeStateViewComponent = module.default;
     return true;
@@ -130,8 +131,9 @@
 
   async function openTierBModal() {
     if (isLoading) return;
+    void loadTierBParser().catch(() => {});
     if (!TierBModalComponent) {
-      const module = await import('./lib/components/TierBModal.svelte').catch(error => showLoadError(error, 'import'));
+      const module = await loadTierBModal().catch(error => showLoadError(error, 'import'));
       if (!module) return;
       TierBModalComponent = module.default;
     }
@@ -161,7 +163,17 @@
       count({ event: 'landing_view' });
       prepareAppleMusic();
     }
-    return stop;
+    const cancelWarm = scheduleWarm(() => {
+      void warmLandingOverlays().then(module => {
+        if (module) TierBModalComponent = module.default;
+      });
+      void ensureEdgeStateView(recordLoadError);
+      warmReport();
+    });
+    return () => {
+      cancelWarm();
+      stop?.();
+    };
   });
 
   function prepareAppleMusic() {
@@ -340,7 +352,7 @@
     const context = importContext(file, enrich);
     count({ event: 'import_start', ...context });
     try {
-      const [history] = await Promise.all([import('./lib/tier-b'), ensureReportDeps()]).catch(cause => {
+      const [history] = await Promise.all([loadTierBParser(), ensureReportDeps()]).catch(cause => {
         throw new Error('history-load-failed', { cause });
       });
       if (version !== importVersion) return;
