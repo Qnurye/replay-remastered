@@ -13,6 +13,8 @@ concurrency:
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
+    outputs:
+      verified_at: ${{ steps.verify.outputs.verified_at }}
     steps:
       - uses: actions/checkout@v4
 
@@ -100,6 +102,7 @@ jobs:
         run: printf '%s' "$MUSICKIT_PRIVATE_KEY" | pnpm exec wrangler secret put MUSICKIT_PRIVATE_KEY --config worker/wrangler.toml
 
       - name: Verify live production endpoints
+        id: verify
         if: steps.cf.outputs.ready == 'true'
         run: |
           for attempt in 1 2 3 4 5; do
@@ -122,3 +125,27 @@ jobs:
           evil_code=$(curl -sS -o /dev/null -w "%{http_code}" -H "Origin: https://evil.example" https://replay.qnury.es/token)
           echo "evil_origin_status=$evil_code"
           test "$evil_code" = "403"
+          echo "verified_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+  annotate-production:
+    needs: build-and-deploy
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build-and-deploy.outputs.verified_at != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /posthog.json
+            /scripts/annotate-deploy.mjs
+
+      - name: Mark the verified deployment in PostHog
+        continue-on-error: true
+        env:
+          DEPLOY_VERIFIED_AT: ${{ needs.build-and-deploy.outputs.verified_at }}
+        run: node scripts/annotate-deploy.mjs
