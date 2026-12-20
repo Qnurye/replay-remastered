@@ -118,7 +118,11 @@ function browser(origin = SITE_ORIGIN, hash = '') {
   startVisit();
 }
 
-const ephemeral = { visitor: expect.any(String), session: expect.any(String), scope: 'page' };
+const pageContext = {
+  locale: 'zh', ref: 'github',
+  identity: { visitor: expect.any(String), session: expect.any(String), scope: 'page' },
+  build: process.env.GITHUB_SHA?.match(/^[a-f0-9]{12}/)?.[0],
+};
 
 describe('browser counters', () => {
   it('reports each startup issue once per page across preloads and retries, preserving separate export failures', () => {
@@ -175,7 +179,7 @@ describe('browser counters', () => {
     expect(configure).toHaveBeenCalledOnce();
     await expect(authorizeAppleMusic('/token')).rejects.toThrow('denied');
     expect(requests).toEqual([{
-      event: 'client_error', issue: 'musickit-init', locale: 'zh', ref: 'github', identity: ephemeral,
+      event: 'client_error', issue: 'musickit-init', ...pageContext,
       component: 'musickit', error_kind: 'Error',
     }]);
   });
@@ -189,7 +193,7 @@ describe('browser counters', () => {
     expect(fetch).toHaveBeenCalledWith('/c', expect.objectContaining({
       method: 'POST', credentials: 'omit', mode: 'same-origin', referrerPolicy: 'origin', redirect: 'error', keepalive: true,
     }));
-    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ event: 'demo_start', locale: 'zh', ref: 'github', identity: ephemeral });
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ event: 'demo_start', ...pageContext });
     browser(SITE_ORIGIN, '#26');
     count({ event: 'connect_click' });
     expect(history.replaceState).toHaveBeenCalledWith(undefined, '', '/');
@@ -210,7 +214,7 @@ describe('browser counters', () => {
     await expect(fetchMusicSummaries({ developerToken: 'dev', musicUserToken: 'user', storefront: 'us' }))
       .rejects.toMatchObject({ status: 429 });
     expect(requests).toEqual([{
-      event: 'api_error', status: '429', api_group: 'annual', impact: 'blocking', locale: 'zh', ref: 'github', identity: ephemeral,
+      event: 'api_error', status: '429', api_group: 'annual', impact: 'blocking', ...pageContext,
     }]);
     expect([400, 401, 403, 404, 429, 500, 504, 600].map(apiFailure))
       .toEqual([undefined, '401', '403', undefined, '429', '5xx', '5xx', undefined]);
