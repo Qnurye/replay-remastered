@@ -7,6 +7,7 @@ import { listenerTitles } from '../../i18n/listener-titles';
 import { APP_TITLE, POSTER_ADDRESS } from '../../season';
 import type { ReplayReport } from '../../types';
 import { computePosterLayout, posterSides, posterSilhouette, renderSharePoster } from '../render-poster';
+import type { PosterEdition } from '../edition';
 import { shelfAlbums, thumbnail } from '../albums';
 import { canvasToPngBlob, sharePosterBlob } from '../share';
 
@@ -20,6 +21,13 @@ function fixture(scenario: 'curator-2026' | 'edge-sparse' = 'curator-2026') {
   report.portrait.sides = { a: 1, b: sparse ? 3 : 91, match: 'same', sideYearGap: sparse ? 0 : 9 };
   report.portrait.age.listeningAge = sparse ? 24 : 30;
   report.portrait.verdict.title = '唱片架的两面';
+  return report;
+}
+
+function editionFixture(edition: PosterEdition) {
+  const report = fixture();
+  report.portrait.repertoire = edition === 'programme' ? 'classical' : edition === 'modern' ? 'recent-pop' : null;
+  report.portrait.split.stance = edition === 'vinyl' ? 'archival' : 'balanced';
   return report;
 }
 
@@ -54,7 +62,7 @@ function mockCanvas(withPathApi = false) {
       closePath: vi.fn(),
       clip: vi.fn(),
       fill: vi.fn(),
-      stroke: vi.fn(),
+      stroke: vi.fn(() => ctx.lineWidth),
     });
   }
   const canvas = { getContext: () => ctx } as unknown as HTMLCanvasElement;
@@ -212,7 +220,8 @@ describe.each(['a-front', 'b-front'] as const)('%s poster', variant => {
       report.portrait.age.listeningAge = null;
     }
     expect(posterSides(report).canFlip).toBe(false);
-    const { blocks } = computePosterLayout(report, variant);
+    const { blocks, palette } = computePosterLayout(report, variant);
+    expect(palette).toEqual(buildSlidePalette(posterSides(report).a.artwork));
     expect(blocks.filter(block => block.kind === 'cover')).toMatchObject([{ sleeve: { rank: 1 }, tucked: false }]);
     expect(blocks.filter(block => block.kind === 'album')).toHaveLength(0);
     const { canvas, ctx } = mockCanvas();
@@ -267,11 +276,30 @@ it.each(LOCALE_LIST)('prints chart data without a share prompt in $value', ({ va
   ]);
 });
 
-it.each(['modern', 'programme', 'gatefold', 'vinyl'])('matches age and span typography in %s', edition => {
-  const report = fixture();
+const editions = ['modern', 'programme', 'gatefold', 'vinyl'] as const;
+
+it.each(editions)('prints %s artwork edge to edge on the front record theme', async edition => {
+  const report = editionFixture(edition);
+  const { a, b } = posterSides(report);
+  mockImages();
+  for (const [variant, track] of [['a-front', a], ['b-front', b!]] as const) {
+    const { canvas, ctx } = mockCanvas(true);
+    const layout = computePosterLayout(report, variant, 'zh', ctx);
+    expect(layout.edition).toBe(edition);
+    const bounds = layout.blocks.filter(block => block.kind !== 'text')
+      .map(({ x, y, width, height }) => [x, y, width, height]);
+    await renderSharePoster(canvas, report, variant, 'zh');
+    expect(ctx.fillRect.mock.calls).toEqual([[0, 0, layout.width, layout.height]]);
+    expect(ctx.fillRect.mock.results[0].value).toBe(buildSlidePalette(track.artwork).bg);
+    expect(ctx.drawImage.mock.calls.map(args => args.slice(1))).toEqual(bounds);
+    expect(ctx.roundRect?.mock.calls.map(args => args.slice(0, 4))).toEqual(bounds);
+    expect(vi.mocked(ctx.stroke).mock.results.every(result => Number(result.value) <= 2)).toBe(true);
+  }
+});
+
+it.each(editions)('matches age and span typography in %s', edition => {
+  const report = editionFixture(edition);
   const { portrait } = report;
-  portrait.repertoire = edition === 'programme' ? 'classical' : edition === 'modern' ? 'recent-pop' : null;
-  portrait.split.stance = edition === 'vinyl' ? 'archival' : 'balanced';
   portrait.age.listeningAge = 208;
   portrait.age.effectiveYears = { 1: { year: 1726, source: 'composition' } };
   const { ctx } = mockCanvas();
@@ -432,9 +460,6 @@ it('traces a skeleton silhouette from the same layout as the drawn poster', () =
     const { x, y, width, height } = block;
     expect(shapes).toContainEqual({ x, y, width, height, radius: block.kind === 'album' ? 4 : 8 });
   }
-  const cutout = shapes.findIndex(shape => shape.cutout);
-  expect(cutout).toBeGreaterThan(0);
-  expect(shapes[cutout + 1].width).toBeLessThan(shapes[cutout].width);
   for (const shape of shapes) {
     expect([shape.x, shape.y, shape.width, shape.height, shape.radius].every(Number.isFinite)).toBe(true);
     expect(shape.x).toBeGreaterThanOrEqual(72);
@@ -444,7 +469,7 @@ it('traces a skeleton silhouette from the same layout as the drawn poster', () =
   const caption = shapes.find(shape => shape.y > 1244 && shape.y < 1280 && shape.x === 172)!;
   ctx.font = '500 26px sans-serif';
   expect(caption.width).toBe(ctx.measureText('年度最常听').width);
-  expect(posterSilhouette(report, 'a-front', 'zh', null).shapes.length).toBeGreaterThan(10);
+  expect(posterSilhouette(report, 'b-front', 'zh', null).shapes).toHaveLength(blocks.length);
 });
 
 it('waits for fonts and replaces a failed image with its rank', async () => {

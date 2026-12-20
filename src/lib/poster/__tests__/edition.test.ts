@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { buildReplayReport } from '../../analytics';
-import { contrastRatio } from '../../color';
+import { buildSlidePalette, contrastRatio } from '../../color';
 import { loadDemoScenario } from '../../demo/datasets';
 import { LOCALE_LIST } from '../../i18n';
 import { listenerNotes } from '../../i18n/listener-notes';
 import { APP_TITLE, POSTER_ADDRESS } from '../../season';
 import type { DemoScenarioId } from '../../types';
-import { posterEdition, posterPalette, type PosterEdition } from '../edition';
-import { computePosterLayout, posterSides } from '../render-poster';
+import { posterEdition } from '../edition';
+import { computePosterLayout, posterSides, posterSilhouette } from '../render-poster';
 
 function dataset(id: DemoScenarioId) {
   const demo = loadDemoScenario(id);
@@ -30,6 +30,22 @@ describe.each([
   ['singles-chaser', 'modern'],
   ['edge-outdated-year', 'vinyl'],
 ] as const)('%s artwork', (id, edition) => {
+  it('uses the selected record theme on both the loading preview and the poster', () => {
+    const report = buildReplayReport(dataset(id));
+    const { a, b, canFlip } = posterSides(report);
+    expect(canFlip).toBe(true);
+    for (const [variant, track] of [['a-front', a], ['b-front', b!]] as const) {
+      for (const bgColor of ['#000000', '#ffffff', '#cc3740', '#0c6456', '#8f34bb', '#191fed', '#ffbb22']) {
+        track.artwork = { ...track.artwork, bgColor };
+        const { palette } = computePosterLayout(report, variant);
+        expect(palette).toEqual(buildSlidePalette(track.artwork));
+        expect(posterSilhouette(report, variant, 'zh', null).palette).toEqual(palette);
+        expect(palette.contrastPrimary).toBeGreaterThanOrEqual(4.5);
+        expect(palette.contrastSecondary).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   it('keeps one top-left wordmark and a continuous two-tone address clear of other content', () => {
     const report = buildReplayReport(dataset(id));
     for (const side of ['a-front', 'b-front'] as const) {
@@ -172,16 +188,4 @@ it('keeps the programme for a new recording of classical works', () => {
   const report = buildReplayReport(data);
   expect(report.portrait.split.stance).toBe('fresh');
   expect(posterEdition(report)).toBe('programme');
-});
-
-it('keeps ink readable for saturated, neutral and near-black covers', () => {
-  const art = dataset('curator-2026').songs[0].artwork;
-  const editions: PosterEdition[] = ['programme', 'modern', 'vinyl', 'gatefold'];
-  for (const edition of editions) {
-    for (const bgColor of ['#000000', '#ffffff', '#cc3740', '#0c6456', '#8f34bb', '#191fed', '#ffbb22']) {
-      const palette = posterPalette(edition, { ...art, bgColor });
-      expect(palette.contrastPrimary).toBeGreaterThanOrEqual(4.5);
-      expect(palette.contrastSecondary).toBeGreaterThanOrEqual(4.5);
-    }
-  }
 });

@@ -32,7 +32,7 @@
           width={shape.width}
           height={shape.height}
           rx={shape.radius}
-          fill={shape.cutout ? 'black' : 'white'}
+          fill="white"
         />
       {/each}
     </mask>

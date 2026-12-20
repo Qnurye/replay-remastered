@@ -3,7 +3,6 @@
   import type { ReportAction } from '../../metrics';
   import type { PosterVariant, ReplayReport, SlidePalette } from '../../types';
   import type { Locale } from '../../i18n';
-  import { buildSlidePalette } from '../../color';
   import { createImageLoader } from '../../poster/images';
   import { tiltCard } from '../../motion/transition';
   import {
@@ -61,12 +60,6 @@
   const preview = $derived({ report, variant: sides.canFlip ? variant : 'a-front' } as const);
   const frontSong = $derived(preview.variant === 'b-front' && sides.b ? sides.b : sides.a);
 
-  $effect(() => {
-    onTintOverride?.(buildSlidePalette(frontSong.artwork));
-  });
-
-  $effect(() => () => onTintOverride?.(null));
-
   let prints = $state.raw<PosterPrint[]>([]);
   let phases = $state<Record<number, PrintPhase>>({});
   const loadImage = createImageLoader();
@@ -76,6 +69,12 @@
   let readyPrint = $state.raw<{ canvas: HTMLCanvasElement; png: Blob | null; clippedText: string[] }>();
   let viewer: HTMLDialogElement;
   let imageUrl = $state<string>();
+
+  $effect(() => {
+    if (current) onTintOverride?.(current.palette);
+  });
+
+  $effect(() => () => onTintOverride?.(null));
 
   $effect(() => {
     if (imageUrl) return interactions()?.overlay('poster-preview');

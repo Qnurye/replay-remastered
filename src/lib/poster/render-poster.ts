@@ -6,7 +6,7 @@ import { reportCoverage } from '../coverage';
 import { printSleeve, rankLabel, type Sleeve } from '../pressing';
 import { featuredArtwork, sameCover, shelfAlbums, thumbnail } from './albums';
 import { createImageLoader, type PosterImages } from './images';
-import { footerInk, posterEdition, posterPalette, type PosterEdition } from './edition';
+import { footerInk, posterEdition, type PosterEdition } from './edition';
 import { APP_TITLE, POSTER_ADDRESS } from '../season';
 import type { PosterVariant, RankedSong, ReplayReport, SlidePalette } from '../types';
 
@@ -52,7 +52,6 @@ interface PosterLayout {
 
 export interface PosterShape extends Box {
   radius: number;
-  cutout?: boolean;
 }
 
 export function posterText(value: string) {
@@ -109,7 +108,7 @@ export function computePosterLayout(
   const [front, back] = canFlip && b && variant === 'b-front' ? [b, a] : [a, b];
   const edition = posterEdition(report);
   const modern = edition === 'modern';
-  const palette = posterPalette(edition, front.artwork);
+  const palette = buildSlidePalette(front.artwork);
   const { textPrimary, textSecondary } = palette;
   const { age, verdict } = report.portrait;
   const demo = report.source === 'demo';
@@ -401,11 +400,8 @@ function silhouetteOf(layout: PosterLayout, ctx: CanvasRenderingContext2D | null
         break;
       }
       case 'cover':
-        if (block.tucked) shapes.push({ x: x - 6, y: y - 6, width: width + 12, height: height + 12, radius: 12, cutout: true });
-        shapes.push({ x, y, width, height, radius: coverRadius(layout.edition, false) });
-        break;
       case 'album':
-        shapes.push({ x, y, width, height, radius: coverRadius(layout.edition, true) });
+        shapes.push({ x, y, width, height, radius: coverRadius(layout.edition, block.kind === 'album') });
         break;
     }
   }
@@ -518,33 +514,16 @@ function paintCover(ctx: CanvasRenderingContext2D, block: CoverBlock, layout: Po
       ctx.rotate(0.056);
       ctx.translate(-x - width / 2, -y - height / 2);
     }
-    if (!thumbnail && edition === 'programme') {
-      const margin = tucked ? 12 : 22;
-      ctx.fillStyle = '#fffcf3';
-      ctx.shadowColor = 'rgba(55,32,10,.24)';
-      ctx.shadowOffsetY = 12;
-      ctx.shadowBlur = 38;
-      ctx.fillRect(x - margin, y - margin, width + 2 * margin, height + 2 * margin);
-      ctx.shadowColor = 'transparent';
-    }
     traceRoundedRect(ctx, x, y, width, height, radius);
-    if (edition === 'modern') {
-      if (tucked) {
-        ctx.lineWidth = 20;
-        ctx.strokeStyle = palette.bg;
-        ctx.stroke();
-      }
-    } else if (thumbnail || edition !== 'programme') {
-      ctx.fillStyle = palette.bg;
-      ctx.shadowBlur = thumbnail ? 10 : tucked ? 32 : 45;
-      ctx.shadowOffsetY = thumbnail ? 4 : 17;
-      ctx.shadowColor = palette.isDark ? 'rgba(0,0,0,.46)' : 'rgba(0,0,0,.27)';
-      ctx.fill();
-      ctx.shadowBlur = thumbnail ? 2 : 9;
-      ctx.shadowOffsetY = thumbnail ? 1 : 4;
-      ctx.fill();
-      ctx.shadowColor = 'transparent';
-    }
+    ctx.fillStyle = palette.bg;
+    ctx.shadowBlur = thumbnail ? 10 : tucked ? 32 : 45;
+    ctx.shadowOffsetY = thumbnail ? 4 : 17;
+    ctx.shadowColor = palette.isDark ? 'rgba(0,0,0,.46)' : 'rgba(0,0,0,.27)';
+    ctx.fill();
+    ctx.shadowBlur = thumbnail ? 2 : 9;
+    ctx.shadowOffsetY = thumbnail ? 1 : 4;
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
     ctx.clip();
   }
   if (image) {
@@ -561,13 +540,7 @@ function paintCover(ctx: CanvasRenderingContext2D, block: CoverBlock, layout: Po
       ctx.fillText(rankLabel(block.sleeve.rank), x + width / 2, y + height / 2, width);
     }
   }
-  if (rich) {
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-    traceRoundedRect(ctx, x, y, width, height, radius);
-    ctx.stroke();
-    ctx.restore();
-  }
+  if (rich) ctx.restore();
 }
 
 function paintPoster(canvas: HTMLCanvasElement, layout: PosterLayout, images: PosterImages) {
@@ -577,7 +550,6 @@ function paintPoster(canvas: HTMLCanvasElement, layout: PosterLayout, images: Po
   ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, layout.width, layout.height);
   ctx.textBaseline = 'middle';
-  ctx.lineWidth = 2;
 
   for (const block of layout.blocks) {
     switch (block.kind) {
