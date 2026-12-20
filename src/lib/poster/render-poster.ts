@@ -1,10 +1,11 @@
 import { getLocale, t, type Locale } from '../i18n';
-import { listenerTitles } from '../i18n/listener-titles';
+import { listenerTitle } from '../i18n/listener-titles';
 import { buildSlidePalette } from '../color';
 import { reportCoverage } from '../coverage';
 import { printSleeve, rankLabel, type Sleeve } from '../pressing';
 import { featuredArtwork, sameCover, shelfAlbums, thumbnail } from './albums';
 import { createImageLoader, type PosterImages } from './images';
+import { posterEdition, posterPalette, type PosterEdition } from './edition';
 import { POSTER_ADDRESS } from '../season';
 import type { PosterVariant, RankedSong, ReplayReport, SlidePalette } from '../types';
 
@@ -26,6 +27,7 @@ interface Box {
 interface TextStyle {
   size: number;
   minSize: number;
+  tracking?: number;
   family: string;
   weight: string;
 }
@@ -39,6 +41,7 @@ type PosterBlock = Box & (
 type TextBlock = Extract<PosterBlock, { kind: 'text' }>;
 
 interface PosterLayout {
+  edition: PosterEdition;
   width: number;
   height: number;
   palette: SlidePalette;
@@ -102,7 +105,8 @@ export function computePosterLayout(
   const blocks: PosterBlock[] = [];
   const { a, b, bByAge, canFlip } = posterSides(report);
   const [front, back] = canFlip && b && variant === 'b-front' ? [b, a] : [a, b];
-  const palette = buildSlidePalette(front.artwork);
+  const edition = posterEdition(report);
+  const palette = posterPalette(edition, front.artwork);
   const { textPrimary, textSecondary } = palette;
   const { age, verdict } = report.portrait;
   const demo = report.source === 'demo';
@@ -164,36 +168,71 @@ export function computePosterLayout(
   });
 
   const { imprint } = reportCoverage(report, locale);
-  text(String(report.year), left, 72, 126, 46, mono, textPrimary, 'left', 1, '500');
-  if (imprint) text(imprint, left + 144, 73, width - 444, 25, body, textSecondary, 'left', 2, '500', 20);
-  text('Replay, Rewritten', right - 280, 72, 280, 46, signature, textPrimary, 'right', 1, 'italic', 26);
-
   const title = verdict.archetypeKey
-    ? listenerTitles[locale][verdict.archetypeKey]
+    ? listenerTitle(locale, verdict.archetypeKey, report.portrait.repertoire)
     : demo ? posterText(verdict.title) || report.identity.label : t('poster.personalTitle', undefined, locale);
-  text(title, left, 156, width, 101, display, textPrimary, 'left', 1, '', 46);
+  const duo = canFlip && back;
+  const loyal = verdict.archetypeKey?.endsWith('-loyal');
+  const modern = edition === 'modern';
+  const programme = edition === 'programme';
+  const heading = modern ? body : display;
+  const numbers = modern ? body : programme ? signature : mono;
+  const weight = modern ? '900' : programme ? '' : '500';
 
-  const size = shelf.length ? 660 : 716;
-  const coverLeft = left + Math.round((width - size - 92) / 2);
-  const coverTop = shelf.length ? 348 : 324;
-  cover(front, coverLeft, coverTop, size, false);
-  if (canFlip && back) cover(back, coverLeft + size - 218, 776, 310, true);
+  if (modern) {
+    const date = text(String(report.year), left, 72, width, 300, body, textPrimary, 'left', 1, '900', 214);
+    date.height = 238;
+    date.style.tracking = -14;
+    if (imprint) text(imprint, left + 8, 317, width - 8, 27, body, textPrimary, 'left', 1, '600', 21);
+    text(title, left, 1056, width, 111, body, textPrimary, 'left', 1, '900', 42);
+  } else {
+    text(String(report.year), left, 72, 126, 46, mono, textPrimary, 'left', 1, '500');
+    if (imprint) text(imprint, left + 144, 73, width - 444, 25, body, textSecondary, 'left', 2, '500', 20);
+    text('Replay, Rewritten', right - 280, 72, 280, 46, signature, textPrimary, 'right', 1, 'italic', 26);
+    text(title, left, programme ? 1030 : 157, width, programme ? 94 : 101, display, textPrimary, programme ? 'center' : 'left', 1, '', 46);
+  }
 
-  const invitation = t(b ? 'poster.exchange' : 'poster.exchangeSolo', undefined, locale);
-  text(invitation, left, demo ? 1128 : 1156, width, 66, display, textPrimary, 'left', 1, '', 36);
+  if (modern) {
+    const size = Math.min(628, width - 148);
+    const x = Math.round(left + (width - size - 148) / 2);
+    cover(front, x, 372, size, false);
+    if (duo) cover(duo, x + size - 144, 742, 292, true);
+  } else if (programme) {
+    const size = shelf.length ? 616 : 676;
+    const x = Math.round(left + (width - size - (duo ? 100 : 0)) / 2);
+    cover(front, x, duo ? 226 : 278, size, false);
+    if (duo) cover(duo, x + size - 194, 658, 294, true);
+  } else if (edition === 'gatefold' && !duo) {
+    const size = Math.min(width, 788);
+    cover(front, left + (width - size) / 2, 746 - size / 2, size, false);
+  } else if (edition === 'gatefold' && duo) {
+    const inset = shelf.length ? 0 : 46;
+    const first = (loyal ? 556 : 506) + inset;
+    const second = (loyal ? 402 : 458) + inset;
+    const x = left + inset;
+    cover(front, x, 342, first, false);
+    cover(duo, right - inset - second, 1150 - second, second, true);
+    text(front === a ? 'A' : 'B', x + first, 375, width - 2 * inset - first, 184, signature, textPrimary, 'center', 1, 'italic');
+    text(duo === a ? 'A' : 'B', x, Math.max(907, 348 + first), width - 2 * inset - second, 166, signature, textPrimary, 'center', 1, 'italic');
+  } else {
+    const size = shelf.length ? 660 : 716;
+    const x = left + Math.round((width - size - 92) / 2);
+    cover(front, x, duo ? 362 : 406, size, false);
+    if (duo) cover(duo, x + size - 244, 802, 336, true);
+  }
 
   function track(song: RankedSong, role: string, y: number) {
     const year = resolveTrackYear(report, song);
     const rank = rankLabel(song.rank);
     if (!demo) {
-      text(rank, left, y, 148, 50, mono, textPrimary, 'left', 1, '500');
-      text(role, left + 162, y + 9, width - (year ? 292 : 162), 36, body, textPrimary, 'left', 1, '', 25);
-      if (year) text(String(year), right - 116, y + 9, 116, 36, mono, textSecondary, 'right');
+      text(rank, left, y, 178, 70, numbers, textPrimary, 'left', 1, weight, 48);
+      text(role, left + 194, y + 19, width - (year ? 322 : 194), 38, body, textPrimary, 'left', 1, modern ? '600' : '', 25);
+      if (year) text(String(year), right - 116, y + 16, 116, 42, numbers, textSecondary, 'right', 1, weight, 34);
       return;
     }
-    text(rank, left, y, 90, 30, mono, textPrimary, 'left', 1, '500');
+    text(rank, left, y, 90, programme ? 34 : 30, numbers, textPrimary, 'left', 1, weight, 26);
     text(role, left + 100, y + 2, width - 216, 26, body, textSecondary, 'left', 1, '500', 20);
-    if (year) text(String(year), right - 112, y, 112, 30, mono, textSecondary, 'right');
+    if (year) text(String(year), right - 112, y, 112, programme ? 34 : 30, numbers, textSecondary, 'right', 1, weight);
     const title = text(song.name, left, y + 42, width, 42, body, textPrimary, 'left', 2, '', 26);
     if (measure) {
       const { lines, leading } = setText(measure, title);
@@ -207,15 +246,15 @@ export function computePosterLayout(
     }
   }
 
-  track(a, t('poster.mostPlayed', undefined, locale), demo ? 1244 : b ? 1302 : 1340);
-  if (b) track(b, t(bByAge ? 'poster.ageSong' : 'poster.alsoPlayed', undefined, locale), demo ? 1444 : 1412);
+  track(a, t('poster.mostPlayed', undefined, locale), demo ? 1244 : b ? 1246 : 1302);
+  if (b) track(b, t(bByAge ? 'poster.ageSong' : 'poster.alsoPlayed', undefined, locale), demo ? 1444 : 1380);
 
   const years = resolveYearSpan(report, a, b);
-  const statsTop = demo ? 1652 : 1582;
+  const statsTop = demo ? 1652 : 1554;
   const hasAge = age.listeningAge !== null;
   if (age.listeningAge !== null) {
     text(t('poster.ageLabel', undefined, locale), left, statsTop, 294, 27, body, textSecondary);
-    text(t('poster.ageValue', { age: age.listeningAge }, locale), left, statsTop + 39, 294, 54, display, textPrimary, 'left', 1, '500', 40);
+    text(t('poster.ageValue', { age: age.listeningAge }, locale), left, statsTop + 39, 294, demo ? 54 : 65, heading, textPrimary, 'left', 1, weight, 38);
   }
   if (years) {
     const x = hasAge ? left + 310 : left;
@@ -223,11 +262,12 @@ export function computePosterLayout(
       ? t('poster.sameYear', { year: years.from }, locale)
       : t('poster.spanValue', years, locale);
     text(t('poster.spanLabel', undefined, locale), x, statsTop, right - x, 27, body, textSecondary);
-    text(span, x, statsTop + 50, right - x, 36, body, textPrimary, 'left', 1, '500', 25);
+    text(span, x, statsTop + 50, right - x, demo ? 36 : 41, body, textPrimary, 'left', 1, modern ? '900' : '500', 25);
   }
 
-  text(POSTER_ADDRESS, left, 1792, width, 44, mono, textPrimary, 'left', 1, '500');
-  return { width: POSTER_WIDTH, height: POSTER_HEIGHT, palette, blocks };
+  if (modern) text('Replay, Rewritten', right - 292, 1792, 292, 44, signature, textPrimary, 'right', 1, 'italic', 28);
+  text(POSTER_ADDRESS, left, 1792, modern ? width - 316 : width, modern ? 37 : 44, mono, textPrimary, programme ? 'center' : 'left', 1, '500', 29);
+  return { edition, width: POSTER_WIDTH, height: POSTER_HEIGHT, palette, blocks };
 }
 
 const graphemes = new Intl.Segmenter('zh', { granularity: 'grapheme' });
@@ -279,6 +319,7 @@ function fontOf({ weight, family }: TextStyle, size: number) {
 
 function setText(ctx: CanvasRenderingContext2D, block: TextBlock) {
   const { style } = block;
+  ctx.letterSpacing = `${style.tracking ?? 0}px`;
   for (let size = style.size; ; size = Math.max(style.minSize, size - 2)) {
     ctx.font = fontOf(style, size);
     const leading = Math.ceil(size * 1.2);
@@ -307,6 +348,11 @@ export function posterSilhouette(
   return { palette: layout.palette, shapes: silhouetteOf(layout, ctx), description };
 }
 
+function coverRadius(edition: PosterEdition, thumbnail: boolean) {
+  if (edition === 'modern' || edition === 'programme') return 0;
+  return thumbnail ? 4 : 8;
+}
+
 function silhouetteOf(layout: PosterLayout, ctx: CanvasRenderingContext2D | null): PosterShape[] {
   const shapes: PosterShape[] = [];
   for (const block of layout.blocks) {
@@ -329,10 +375,10 @@ function silhouetteOf(layout: PosterLayout, ctx: CanvasRenderingContext2D | null
       }
       case 'cover':
         if (block.tucked) shapes.push({ x: x - 6, y: y - 6, width: width + 12, height: height + 12, radius: 12, cutout: true });
-        shapes.push({ x, y, width, height, radius: 8 });
+        shapes.push({ x, y, width, height, radius: coverRadius(layout.edition, false) });
         break;
       case 'album':
-        shapes.push({ x, y, width, height, radius: 4 });
+        shapes.push({ x, y, width, height, radius: coverRadius(layout.edition, true) });
         break;
     }
   }
@@ -392,14 +438,14 @@ function traceRoundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w
 
 type CoverBlock = Extract<PosterBlock, { kind: 'album' | 'cover' }>;
 
-function record(ctx: CanvasRenderingContext2D, cover: CoverBlock) {
+function record(ctx: CanvasRenderingContext2D, cover: CoverBlock, optical: boolean) {
   const r = cover.width * 0.482;
-  const cx = cover.x + cover.width + 92 - r;
+  const cx = cover.x + cover.width + (optical ? 148 : 92) - r;
   const cy = cover.y + cover.height / 2;
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.fillStyle = '#131313';
+  ctx.fillStyle = optical ? '#d6d9e3' : '#131313';
   ctx.shadowColor = 'rgba(0,0,0,0.32)';
   ctx.shadowOffsetY = 12;
   ctx.shadowBlur = 24;
@@ -407,14 +453,20 @@ function record(ctx: CanvasRenderingContext2D, cover: CoverBlock) {
   ctx.shadowColor = 'transparent';
   if (typeof ctx.createConicGradient === 'function') {
     const gloss = ctx.createConicGradient(-1.1, cx, cy);
-    for (const [offset, color] of [
+    const stops: [number, string][] = optical ? [
+      [0, '#9194a8'], [0.05, '#e6eef0'], [0.075, '#bbbfce'], [0.101, '#fefcff'],
+      [0.117, '#afa3eb'], [0.13, '#61cdef'], [0.143, '#b2fcd3'], [0.15, '#fef995'],
+      [0.162, '#ffb5ce'], [0.18, '#edf2fa'], [0.21, '#a1a1b2'], [0.263, '#f6f3ef'],
+      [0.32, '#7d8498'], [1, '#9194a8'],
+    ] : [
       [0, '#111113'], [0.06, '#1a191e'], [0.115, '#525359'], [0.16, '#242328'],
       [0.22, '#111113'], [0.262, '#343438'], [0.29, '#262629'], [0.37, '#111113'], [1, '#111113'],
-    ] as const) gloss.addColorStop(offset, color);
+    ];
+    for (const [offset, color] of stops) gloss.addColorStop(offset, color);
     ctx.fillStyle = gloss;
     ctx.fill();
   }
-  for (let i = 2; i < 100; i += 3) {
+  for (let i = 2; i < (optical ? 15 : 100); i += 3) {
     ctx.beginPath();
     ctx.arc(cx, cy, r - i, -1.1, 1.1);
     ctx.lineWidth = i === 2 ? 1.8 : 1;
@@ -424,30 +476,48 @@ function record(ctx: CanvasRenderingContext2D, cover: CoverBlock) {
   ctx.restore();
 }
 
-function paintCover(ctx: CanvasRenderingContext2D, block: CoverBlock, palette: SlidePalette, image?: HTMLImageElement | null) {
+function paintCover(ctx: CanvasRenderingContext2D, block: CoverBlock, layout: PosterLayout, image?: HTMLImageElement | null) {
+  const { edition, palette } = layout;
   const { x, y, width, height } = block;
   const thumbnail = block.kind === 'album';
   const tucked = !thumbnail && block.tucked;
-  const radius = thumbnail ? 4 : 8;
+  const radius = coverRadius(edition, thumbnail);
   const rich = hasPathApi(ctx);
   if (rich) {
-    if (!thumbnail && !tucked) record(ctx, block);
+    if (!thumbnail && !tucked && (edition === 'vinyl' || edition === 'modern')) record(ctx, block, edition === 'modern');
     ctx.save();
-    if (tucked && typeof ctx.rotate === 'function') {
+    if (tucked && edition === 'vinyl' && typeof ctx.rotate === 'function') {
       ctx.translate(x + width / 2, y + height / 2);
       ctx.rotate(0.056);
       ctx.translate(-x - width / 2, -y - height / 2);
     }
-    ctx.fillStyle = palette.bg;
+    if (!thumbnail && edition === 'programme') {
+      const margin = tucked ? 12 : 22;
+      ctx.fillStyle = '#fffcf3';
+      ctx.shadowColor = 'rgba(55,32,10,.24)';
+      ctx.shadowOffsetY = 12;
+      ctx.shadowBlur = 38;
+      ctx.fillRect(x - margin, y - margin, width + 2 * margin, height + 2 * margin);
+      ctx.shadowColor = 'transparent';
+    }
     traceRoundedRect(ctx, x, y, width, height, radius);
-    ctx.shadowBlur = thumbnail ? 10 : tucked ? 32 : 45;
-    ctx.shadowOffsetY = thumbnail ? 4 : 17;
-    ctx.shadowColor = palette.isDark ? 'rgba(0,0,0,.46)' : 'rgba(0,0,0,.27)';
-    ctx.fill();
-    ctx.shadowBlur = thumbnail ? 2 : 9;
-    ctx.shadowOffsetY = thumbnail ? 1 : 4;
-    ctx.fill();
-    ctx.shadowColor = 'transparent';
+    if (edition === 'modern') {
+      if (tucked) {
+        ctx.lineWidth = 20;
+        ctx.strokeStyle = palette.bg;
+        ctx.stroke();
+      }
+    } else if (thumbnail || edition !== 'programme') {
+      ctx.fillStyle = palette.bg;
+      ctx.shadowBlur = thumbnail ? 10 : tucked ? 32 : 45;
+      ctx.shadowOffsetY = thumbnail ? 4 : 17;
+      ctx.shadowColor = palette.isDark ? 'rgba(0,0,0,.46)' : 'rgba(0,0,0,.27)';
+      ctx.fill();
+      ctx.shadowBlur = thumbnail ? 2 : 9;
+      ctx.shadowOffsetY = thumbnail ? 1 : 4;
+      ctx.fill();
+      ctx.shadowColor = 'transparent';
+    }
     ctx.clip();
   }
   if (image) {
@@ -495,7 +565,7 @@ function paintPoster(canvas: HTMLCanvasElement, layout: PosterLayout, images: Po
       }
       case 'cover':
       case 'album':
-        paintCover(ctx, block, palette, images.get(block.url));
+        paintCover(ctx, block, layout, images.get(block.url));
         break;
     }
   }

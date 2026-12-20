@@ -3,6 +3,7 @@ import { buildReportState } from '../../analytics';
 import { buildSlidePalette } from '../../color';
 import { loadDemoScenario } from '../../demo/datasets';
 import { LOCALE_LIST, t, type Locale } from '../../i18n';
+import { listenerTitles } from '../../i18n/listener-titles';
 import type { ReplayReport } from '../../types';
 import { computePosterLayout, posterSides, posterSilhouette, renderSharePoster } from '../render-poster';
 import { shelfAlbums, thumbnail } from '../albums';
@@ -118,11 +119,11 @@ describe.each(['a-front', 'b-front'] as const)('%s poster', variant => {
     expect(text.filter(label => label.startsWith('#'))).toEqual(['#01', '#91']);
     expect(text).toEqual(expect.arrayContaining([
       '2026', '唱片架的两面', '示例', '年度最常听', 'Feather', '音乐年龄代表曲', 'Looped', '2005', '2014',
-      '音乐年龄', '30 岁', '作品跨度', '用这两首，换你的两首。', 'replay.qnury.es/26',
+      '音乐年龄', '30 岁', '作品跨度', 'replay.qnury.es/26',
     ]));
     expect(text.indexOf('年度最常听')).toBeLessThan(text.indexOf('Feather'));
     expect(text.indexOf('音乐年龄代表曲')).toBeLessThan(text.indexOf('Looped'));
-    expect(text.join(' ')).not.toMatch(/猜|与 Apple 无关|截止日|×/);
+    expect(text.join(' ')).not.toMatch(/猜|换你|与 Apple 无关|截止日|×/);
     for (const block of blocks) {
       const { x, y, width: w, height: h } = block;
       expect([x, y, w, h].every(Number.isFinite)).toBe(true);
@@ -200,7 +201,7 @@ describe.each(['a-front', 'b-front'] as const)('%s poster', variant => {
     await renderSharePoster(canvas, report, variant);
     expect(ctx.drawImage).toHaveBeenCalledOnce();
     const printed = ctx.fillText.mock.calls.map(([value]) => value);
-    expect(printed).toContain(mode === 'solo' ? '用这首，换你一首。' : '用这两首，换你的两首。');
+    expect(printed.join('')).not.toMatch(/换你|猜猜/);
     expect(printed.includes('音乐年龄代表曲')).toBe(mode !== 'solo');
     expect(printed.includes('作品跨度')).toBe(mode !== 'solo');
     expect(printed.includes('2016–2023（7 年）')).toBe(mode !== 'solo');
@@ -233,16 +234,18 @@ it('names each record by what it is to the listener in every locale', () => {
   expect(labels(report, 'en')).toEqual(expect.arrayContaining(['Most played this year', 'Also on repeat']));
 });
 
-it.each([
-  ['en', 'Two of mine for two of yours.'],
-  ['fr', 'On échange nos deux titres ?'],
-] as const)('keeps the %s invitation on one line', async (locale, invitation) => {
+it.each(LOCALE_LIST)('prints chart data without a share prompt in $value', ({ value: locale }) => {
   const report = fixture();
   report.source = 'apple-music';
-  const { canvas, ctx } = mockCanvas(true);
-  await renderSharePoster(canvas, report, 'b-front', locale);
-  const printed = ctx.fillText.mock.calls.map(([value]) => value);
-  expect(printed).toContain(invitation);
+  const copy = labels(report, locale);
+  expect(copy).toEqual([
+    '2026', 'Replay, Rewritten', listenerTitles[locale]['album-balanced-open'], 'A', 'B',
+    '#01', t('poster.mostPlayed', undefined, locale), '2005',
+    '#91', t('poster.ageSong', undefined, locale), '2014',
+    t('poster.ageLabel', undefined, locale), t('poster.ageValue', { age: 30 }, locale),
+    t('poster.spanLabel', undefined, locale), t('poster.spanValue', { from: 1978, to: 2026, span: 48 }, locale),
+    'replay.qnury.es/26',
+  ]);
 });
 
 it('prints composition years on track rows and clear labeled age and era span stats', () => {
@@ -468,7 +471,7 @@ it('replaces the song-derived short-chart title even in the canvas description',
   const { canvas, ctx } = mockCanvas(true);
   const requests = mockImages();
   const { description } = posterSilhouette(report, 'a-front', 'zh', ctx);
-  expect(description).toContain('用这首，换你一首。');
+  expect(description).toContain('我的年度唱片');
   expect(description).not.toMatch(/Private Single|B 面/);
   await renderSharePoster(canvas, report);
   expect(requests).toContain(posterSides(report).a.artwork.url);

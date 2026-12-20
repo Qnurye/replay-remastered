@@ -1,5 +1,5 @@
 import type { Locale } from './messages';
-import type { PortraitArchetypeKey } from '../types';
+import type { Portrait, PortraitArchetypeKey } from '../types';
 
 export const listenerTitles = {
   zh: {
@@ -101,3 +101,20 @@ export const listenerTitles = {
     'single-fresh-open': 'Oído para lo nuevo',
   },
 } satisfies Record<Locale, Record<PortraitArchetypeKey, string>>;
+
+const popTitles = {
+  zh: { album: '流行专辑派', single: '流行单曲派' },
+  'zh-TW': { album: '流行專輯派', single: '流行單曲派' },
+  en: { album: 'Pop Album Collector', single: 'Pop Singles Collector' },
+  ja: { album: 'ポップスのアルバム派', single: 'ポップスのシングル派' },
+  ko: { album: '팝 앨범 수집가', single: '팝 싱글 수집가' },
+  fr: { album: 'Fan d’albums pop', single: 'Fan de singles pop' },
+  es: { album: 'Coleccionista de álbumes pop', single: 'Coleccionista de sencillos pop' },
+} satisfies Record<Locale, { album: string; single: string }>;
+
+export function listenerTitle(locale: Locale, key: PortraitArchetypeKey, repertoire: Portrait['repertoire']) {
+  if (repertoire === 'recent-pop' && key.includes('-archival-')) {
+    return popTitles[locale][key.startsWith('album-') ? 'album' : 'single'];
+  }
+  return listenerTitles[locale][key];
+}

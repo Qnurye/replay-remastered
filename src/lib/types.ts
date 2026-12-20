@@ -458,6 +458,7 @@ export interface PortraitPulse {
 export interface Portrait {
   tracks: RankedSong[];
   isClassical: boolean;
+  repertoire: 'classical' | 'recent-pop' | null;
   sides: {
     a: PortraitRank;
     b: PortraitRank | null;

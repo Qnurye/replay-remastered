@@ -1,6 +1,6 @@
 import { formatCountryName, getLocale, t, type Locale } from './i18n';
 import { albumMinimum, artistMinimum, datedMinimum, titleTrackMinimum } from './eligibility';
-import { listenerTitles } from './i18n/listener-titles';
+import { listenerTitle } from './i18n/listener-titles';
 import { buildPortraitCopyEn } from './copy/en';
 import { hexToRgb, rgbToHsl } from './color';
 import { resolveEffectiveYear } from './composition-era';
@@ -47,9 +47,14 @@ function albumKey(name: string, artist: string) {
   return title && performer ? JSON.stringify([title, performer]) : '';
 }
 
+const classicalGenre = /classical|古典|クラシック|클래식|classique|clásica/u;
+const popGenre = /(?:^|[^a-z])(?:[jkc][ -]?|mando|canto|synth|electro)?pop(?:$|[^a-z])|流行|ポップ|팝/u;
+
 const englishGenres: Record<string, string> = {
   另类音乐: 'Alternative', 摇滚: 'Rock', 后摇滚: 'Post-Rock', 流行音乐: 'Pop', 流行: 'Pop',
-  国语流行: 'Mandopop', 日本流行乐: 'J-Pop', 韩国流行乐: 'K-Pop', 爵士乐: 'Jazz', 爵士: 'Jazz',
+  国语流行: 'Mandopop', 國語流行: 'Mandopop', 华语流行: 'Mandopop', 華語流行: 'Mandopop',
+  粤语流行: 'Cantopop', 粵語流行: 'Cantopop', 流行音樂: 'Pop', 古典音樂: 'Classical',
+  日本流行乐: 'J-Pop', 韩国流行乐: 'K-Pop', 爵士乐: 'Jazz', 爵士: 'Jazz',
   '嘻哈/说唱': 'Hip-Hop/Rap', 电子音乐: 'Electronic', 氛围音乐: 'Ambient', 古典音乐: 'Classical',
   古典: 'Classical', 原声音乐: 'Soundtrack', 配乐: 'Score', 新世纪: 'New Age', 'R&B/灵魂乐': 'R&B/Soul',
   独立流行: 'Indie Pop', 舞曲: 'Dance', 创作歌手: 'Singer-Songwriter', 拉丁音乐: 'Latin',
@@ -58,7 +63,11 @@ const englishGenres: Record<string, string> = {
 
 export function localizeGenres<T extends { genreNames: string[] }>(item: T, locale: Locale): T {
   if (locale === 'zh') return item;
-  const genreNames = item.genreNames.map(name => /\p{Script=Han}/u.test(name) ? englishGenres[name.trim()] ?? 'Other' : name);
+  const genreNames = item.genreNames.map(name => {
+    if (!/\p{Script=Han}/u.test(name)) return name;
+    const key = canonical(name);
+    return englishGenres[name.trim()] ?? (classicalGenre.test(key) ? 'Classical' : popGenre.test(key) ? 'Pop' : 'Other');
+  });
   return { ...item, genreNames };
 }
 
@@ -297,10 +306,14 @@ function composerCredits(tracks: RankedSong[]): Portrait['credits'] {
     || a.ranks[0] - b.ranks[0] || canonical(a.name).localeCompare(canonical(b.name), 'en'));
 }
 
-function genreProfile(tracks: RankedSong[], sides: Portrait['sides']): Pick<Portrait, 'territories' | 'isClassical'> {
+function genreProfile(
+  tracks: RankedSong[], { sides, split, age }: Pick<Portrait, 'sides' | 'split' | 'age'>, year: number,
+): Pick<Portrait, 'territories' | 'isClassical' | 'repertoire'> {
   const genres = new Map<string, Group>();
   const unknown: number[] = [];
+  let classicalAndScores = 0;
   let classical = 0;
+  let pop = 0;
   for (const song of tracks) {
     const name = song.genreNames.find(value => nameKey(value) && !/^(music|音乐|音樂|其他|其它|other)$/u.test(canonical(value)));
     if (!name) {
@@ -308,14 +321,23 @@ function genreProfile(tracks: RankedSong[], sides: Portrait['sides']): Pick<Port
       continue;
     }
     const key = canonical(name);
-    if (/古典|classical|soundtrack|原声|配乐|opera|歌剧/u.test(key)) classical++;
+    const isClassical = classicalGenre.test(key);
+    if (isClassical) classical++;
+    if (isClassical || /soundtrack|原声|配乐|opera|歌剧/u.test(key)) classicalAndScores++;
+    if (popGenre.test(key)) pop++;
     addRank(genres, key, name, song.rank);
   }
+  const total = tracks.length;
+  const dated = split.current.length + split.earlier.length;
+  const recent = tracks.filter(song => song.releaseYear >= year - 2 && song.releaseYear <= year).length;
+  const recentPop = dated >= datedMinimum(total) && recent >= dated * 0.75 && pop >= total * 0.4;
+  const programme = age.basis === 'composition' || (total >= 5 && classical >= total / 2);
   const groups = [...genres.values()].sort(byCount);
   const genreAt = (rank: number | null) => groups.find(group => rank !== null && group.ranks.includes(rank))?.name ?? null;
   const island = groups.find(group => group.ranks.length === 1);
   return {
-    isClassical: tracks.length > 0 && classical / tracks.length >= 0.4,
+    isClassical: total > 0 && classicalAndScores / total >= 0.4,
+    repertoire: programme ? 'classical' : recentPop ? 'recent-pop' : null,
     territories: {
       groups, unknown, aGenre: genreAt(sides.a), bGenre: genreAt(sides.b),
       island: island ? { name: island.name, rank: island.ranks[0] } : null,
@@ -462,8 +484,8 @@ const formatPole = (ratio: number): PortraitFormatPole => (ratio >= 0.45 ? 'albu
 const focusPole = (ratio: number): PortraitFocusPole => (ratio >= 0.35 ? 'loyal' : 'open');
 
 function verdictFor(
-  tracks: RankedSong[], overlap: Portrait['overlap'], split: Portrait['split'], frontSize: number, albumCount: number,
-  year: number, locale: Locale,
+  { tracks, overlap, split, repertoire }: Pick<Portrait, 'tracks' | 'overlap' | 'split' | 'repertoire'>,
+  frontSize: number, albumCount: number, year: number, locale: Locale,
 ): Portrait['verdict'] {
   const artists = new Map<string, Group>();
   let valid = 0;
@@ -493,7 +515,7 @@ function verdictFor(
     if (medium === 'album' && albumCount > 1 && format.hits > 1 && eligible === frontSize) {
       return t('slide09.albums', { total: frontSize, count: format.hits, albums: albumCount }, locale);
     }
-    if (split.stance === 'archival' && dated === tracks.length) {
+    if (split.stance === 'archival' && repertoire !== 'recent-pop' && dated === tracks.length) {
       return t('slide09.earlier', { total: dated, count: split.earlier.length, year }, locale);
     }
     if (spread === 'loyal' && top[0]?.ranks.length > 1) {
@@ -504,7 +526,7 @@ function verdictFor(
 
   return {
     format, recency, focus, focusNames: top.map(group => group.name), archetypeKey,
-    title: archetypeKey ? listenerTitles[locale][archetypeKey] : '',
+    title: archetypeKey ? listenerTitle(locale, archetypeKey, repertoire) : '',
     aside: archetypeKey ? detail() : '',
   };
 }
@@ -543,17 +565,18 @@ export function buildPortrait(
   const artists = [...dataset.artists].sort(byRank);
   const front = tracks.filter(song => song.rank <= 50);
   const overlap = albumOverlap(front, albums);
-  const { sides, age, split } = timeline(tracks, dataset.year);
+  const dates = timeline(tracks, dataset.year);
+  const genres = genreProfile(tracks, dates, dataset.year);
+  const profile = { tracks, overlap, ...dates, ...genres };
   const portrait: Portrait = {
-    tracks, sides, age, split, overlap,
-    ...genreProfile(tracks, sides),
+    ...profile,
     light: lightProfile(tracks),
     lead: leadProfile(tracks, artists[0]?.name, albums[0]),
     mix: mixProfile(tracks),
     credits: composerCredits(tracks),
     pulse: pulseProfile(tracks, artists, dataset.extended),
     craft: craftProfile(tracks, rankedAlbums, locale, dataset.extended),
-    verdict: verdictFor(tracks, overlap, split, front.length, albums.length, dataset.year, locale),
+    verdict: verdictFor(profile, front.length, albums.length, dataset.year, locale),
     facts: [], cues: {},
   };
   if (!tracks.length) return portrait;

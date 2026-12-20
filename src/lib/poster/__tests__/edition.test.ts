@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest';
+import { buildReplayReport } from '../../analytics';
+import { loadDemoScenario } from '../../demo/datasets';
+import { LOCALE_LIST } from '../../i18n';
+import type { DemoScenarioId } from '../../types';
+import { posterEdition, posterPalette, type PosterEdition } from '../edition';
+import { computePosterLayout, posterSides } from '../render-poster';
+
+function dataset(id: DemoScenarioId) {
+  const demo = loadDemoScenario(id);
+  if (demo.kind !== 'dataset') throw new Error(id);
+  return structuredClone(demo.dataset);
+}
+
+function popChart(recent: number, genre: string, pop: number, dated = 100) {
+  const data = dataset('singles-chaser');
+  for (const [i, song] of data.songs.entries()) {
+    song.genreNames = [i < pop ? genre : 'Rock'];
+    song.releaseYear = i >= dated ? 0 : data.year - (i < recent ? 2 : 28);
+  }
+  return data;
+}
+
+describe.each([
+  ['curator-2026', 'gatefold'],
+  ['classical-archivist', 'programme'],
+  ['singles-chaser', 'modern'],
+  ['edge-outdated-year', 'vinyl'],
+] as const)('%s artwork', (id, edition) => {
+  it('uses the same layout for both sides and keeps chart data private in all languages', () => {
+    const data = dataset(id);
+    data.source = 'apple-music';
+    for (const { value } of LOCALE_LIST) {
+      const report = buildReplayReport(data, undefined, value);
+      const { a, b } = posterSides(report);
+      a.name = b!.name = 'Private track';
+      a.artistName = b!.artistName = 'Private artist';
+      const layout = (side: 'a-front' | 'b-front') => computePosterLayout(report, side, value);
+      const front = layout('a-front');
+      const back = layout('b-front');
+      expect(front.edition).toBe(edition);
+      expect(back.edition).toBe(edition);
+      for (const page of [front, back]) {
+        const text = page.blocks.filter(block => block.kind === 'text').map(block => block.text);
+        expect(text.join(' ')).not.toMatch(/Private|undefined|NaN/);
+        expect(text).toContain(report.portrait.verdict.title);
+        expect(text.at(-1)).toBe('replay.qnury.es/26');
+        const covers = page.blocks.filter(block => block.kind === 'cover');
+        expect(covers.map(block => block.sleeve.side)).toEqual(page === front ? ['A', 'B'] : ['B', 'A']);
+        for (const block of page.blocks) {
+          expect(Math.min(block.x, block.y)).toBeGreaterThanOrEqual(72);
+          expect(block.y + block.height).toBeLessThanOrEqual(1848);
+          expect(block.x + block.width).toBeLessThanOrEqual(block.kind === 'album' ? 1008 : 824);
+        }
+      }
+      expect(back.blocks.filter(b => b.kind === 'album')).toEqual(front.blocks.filter(b => b.kind === 'album'));
+    }
+  });
+
+  it('reserves the right column only for albums that load', () => {
+    const report = buildReplayReport(dataset(id));
+    const layout = computePosterLayout(report);
+    const empty = computePosterLayout(report, 'b-front', 'zh', null, new Map());
+    expect(empty.edition).toBe(layout.edition);
+    expect(empty.blocks.some(b => b.kind === 'album')).toBe(false);
+    const front = (page: typeof layout) => page.blocks.find(b => b.kind === 'cover')!;
+    expect(front(empty).width).toBeGreaterThan(front(layout).width);
+    expect(front(empty).x).toBeGreaterThan(front(layout).x);
+  });
+});
+
+it.each(['流行音乐', '流行樂', '華語流行', '粤语流行', 'K-Pop', 'J-Pop', 'Mandopop', 'Indie Pop', 'ポップ', '팝'])('recognizes recent %s even with no releases this year', genre => {
+  for (const locale of ['zh', 'en'] as const) {
+    const report = buildReplayReport(popChart(75, genre, 40), undefined, locale);
+    expect(report.portrait.split.current).toHaveLength(0);
+    expect(posterEdition(report)).toBe('modern');
+    expect(report.identity.label).toBe(locale === 'zh' ? '流行单曲派' : 'Pop Singles Collector');
+    expect(report.portrait.verdict.title).toBe(report.identity.label);
+    const text = computePosterLayout(report, 'a-front', locale).blocks.flatMap(block => block.kind === 'text' ? [block.text] : []);
+    expect(text).toContain(report.identity.label);
+  }
+});
+
+it.each(LOCALE_LIST)('gives recent pop albums a consistent title in $value without changing release counts', ({ value: locale }) => {
+  const data = dataset('curator-2026');
+  for (const song of data.songs) {
+    song.genreNames = ['Music', 'Pop'];
+    song.releaseYear = data.year - 1;
+  }
+  const report = buildReplayReport(data, undefined, locale);
+  const { verdict, split } = report.portrait;
+  expect(split.current).toHaveLength(0);
+  expect(verdict.archetypeKey).toBe('album-archival-open');
+  expect(verdict.title).toMatch(/pop|流行|ポップ|팝/i);
+  const copy = computePosterLayout(report, 'b-front', locale).blocks.flatMap(block => block.kind === 'text' ? [block.text] : []);
+  expect(copy).toContain(verdict.title);
+});
+
+it('distinguishes a pop back catalogue from recent listening with reliable metadata', () => {
+  for (const data of [popChart(74, 'Pop', 100), popChart(100, 'Pop', 39), popChart(100, 'Pop', 100, 59)]) {
+    expect(posterEdition(buildReplayReport(data))).toBe('vinyl');
+  }
+  expect(posterEdition(buildReplayReport(popChart(45, 'Pop', 100, 60)))).toBe('modern');
+});
+
+it('centres a single sleeve when both sides are on the same album', () => {
+  const report = buildReplayReport(dataset('curator-2026'));
+  const { a, b } = posterSides(report);
+  b!.albumId = a.albumId = 'shared';
+  const { blocks } = computePosterLayout(report, 'b-front', 'zh');
+  const covers = blocks.filter(block => block.kind === 'cover');
+  expect(covers).toHaveLength(1);
+  expect(covers[0].x + covers[0].width / 2).toBe((72 + 824) / 2);
+  const labels = blocks.filter(block => block.kind === 'text').map(block => block.text);
+  expect(labels).toEqual(expect.arrayContaining(['#01', '#91']));
+  expect(labels).not.toContain('A');
+  expect(labels).not.toContain('B');
+});
+
+it('keeps the programme for a new recording of classical works', () => {
+  const data = dataset('classical-archivist');
+  data.songs.forEach(song => song.releaseYear = data.year);
+  const report = buildReplayReport(data);
+  expect(report.portrait.split.stance).toBe('fresh');
+  expect(posterEdition(report)).toBe('programme');
+});
+
+it('keeps ink readable for saturated, neutral and near-black covers', () => {
+  const art = dataset('curator-2026').songs[0].artwork;
+  const editions: PosterEdition[] = ['programme', 'modern', 'vinyl', 'gatefold'];
+  for (const edition of editions) {
+    for (const bgColor of ['#000000', '#ffffff', '#cc3740', '#0c6456', '#8f34bb', '#191fed', '#ffbb22']) {
+      const palette = posterPalette(edition, { ...art, bgColor });
+      expect(palette.contrastPrimary).toBeGreaterThanOrEqual(4.5);
+      expect(palette.contrastSecondary).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});
