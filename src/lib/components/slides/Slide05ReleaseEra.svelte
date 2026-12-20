@@ -587,6 +587,7 @@
     <div class="controls" class:is-waiting={waiting} role="group" aria-label={toggleAria} data-interactive onpointerdown={stop}>
       <LiquidLensSegmented
         bar="release-era"
+        revealed={!waiting}
         options={faceOptions}
         value={activeFace}
         ariaLabel={toggleAria}

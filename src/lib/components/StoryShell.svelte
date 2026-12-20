@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick, type Component } from 'svelte';
   import '../styles/fonts-mono.css';
+  import '../styles/liquid-lens-segmented.css';
   import { expoOut } from 'svelte/easing';
   import type { TransitionConfig } from 'svelte/transition';
   import type { ReplayReport, SlideId, SlidePalette } from '../types';
