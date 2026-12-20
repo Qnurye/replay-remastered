@@ -100,7 +100,6 @@
   let airborne = $state(false);
   let opened = $state(prefersReducedMotion());
   let revealing = $state(false);
-  let settled = $state(prefersReducedMotion());
   let shownAge = $state(START_AGE);
   let frontFace = $state<Face>('a');
   let selectedFace = $state<Face>('a');
@@ -166,7 +165,6 @@
   const activeFace = $derived<Face>(frontFace === 'b' && sideB ? 'b' : 'a');
   const chosenFace = $derived<Face>(selectedFace === 'b' && sideB ? 'b' : 'a');
   const tucked = $derived(Boolean(sideB) && !opened);
-  const waiting = $derived(Boolean(sideB) && !settled);
   const front = $derived(chosenFace === 'b' && sideB ? sideB : sideA);
   const tagA = $derived(i18n.t('slide05.topOne'));
   const tagB = $derived(sideB ? i18n.t('slide05.sideB', { rank: sideB.rank }) : '');
@@ -356,15 +354,9 @@
     airborne = false;
     if (opened) return;
     opened = true;
-    if (reducedMotion || !sideB) {
-      settled = true;
-      return;
-    }
+    if (reducedMotion || !sideB) return;
     revealing = true;
-    sleeveTimer = setTimeout(() => {
-      revealing = false;
-      settled = true;
-    }, 700);
+    sleeveTimer = setTimeout(() => (revealing = false), 700);
   }
 
   function trackLanding(state: 'pending' | 'landed') {
@@ -387,8 +379,9 @@
     dragging = false;
     dragX = 0;
     peekYear = null;
+    airborne = false;
+    opened = true;
     revealing = false;
-    settled = true;
     if (reducedMotion) {
       phase = null;
       frontFace = face;
@@ -410,7 +403,7 @@
 
   function show(face: Face) {
     peekYear = null;
-    if (!sideB || !opened) return 'blocked';
+    if (!sideB) return 'blocked';
     if (face === chosenFace) return 'reselect';
     select(face, -1);
     return 'switch';
@@ -652,10 +645,9 @@
   </header>
 
   {#if sideB}
-    <div class="controls" class:is-waiting={waiting} role="group" aria-label={toggleAria} data-interactive onpointerdown={stop}>
+    <div class="controls" role="group" aria-label={toggleAria} data-interactive onpointerdown={stop}>
       <LiquidLensSegmented
         bar="release-era"
-        revealed={!waiting}
         options={faceOptions}
         value={chosenFace}
         ariaLabel={toggleAria}
@@ -671,7 +663,6 @@
       class:is-airborne={tucked && airborne}
       class:is-tucked={tucked}
       class:is-revealing={revealing}
-      class:is-waiting={waiting}
       class:is-dragging={dragging}
       class:is-split={phase === 'split'}
       class:is-settle={phase === 'settle'}
@@ -1074,12 +1065,6 @@
     font-family: var(--font-ui);
     outline: none;
     -webkit-tap-highlight-color: transparent;
-    transition: opacity 320ms ease;
-  }
-
-  .controls.is-waiting {
-    opacity: 0;
-    pointer-events: none;
   }
 
   .sleeve-group {

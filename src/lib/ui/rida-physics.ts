@@ -162,7 +162,7 @@ export function createDockSimulation(width: number, height: number, count: numbe
   const start = padding + extent / 2;
   const x = start + index * extent;
   return {
-    width, height, start, extent, handle, faceHeight: height - 2 * padding,
+    width, height, count, start, extent, handle, faceHeight: height - 2 * padding,
     x: createSpring(x), lift: createLift(), pressed: false, touchX: x,
     flex: createFlex(x), travel: 0, velocity: 0,
     bar: { grow: createSpring(0), pull: { x: createSpring(0), y: createSpring(0) },
@@ -172,6 +172,16 @@ export function createDockSimulation(width: number, height: number, count: numbe
 }
 
 type Dock = ReturnType<typeof createDockSimulation>;
+
+export function fitDockSimulation(
+  dock: Dock | null, width: number, height: number, count: number, index: number, handle = false,
+) {
+  if (dock && dock.handle === handle) {
+    if (!handle && dock.pressed) return dock;
+    if (dock.width === width && dock.height === height && dock.count === count) return dock;
+  }
+  return createDockSimulation(width, height, count, index, handle);
+}
 
 export function targetDock(d: Dock, index: number, tracking = false) {
   retargetSpring(d.x, d.start + index * d.extent, tracking ? follow : tap);

@@ -8,7 +8,7 @@
   import { glassLighting } from './liquid-glass';
   import { connectLens, segmentPress, settleOn } from './liquid-lens-client';
   import {
-    createDockSimulation,
+    fitDockSimulation,
     pressDock,
     pullDock,
     releaseDock,
@@ -29,10 +29,9 @@
     ariaLabel: string;
     onChange: (value: string) => Exclude<TabOutcome, 'cancelled'>;
     compact?: boolean;
-    revealed?: boolean;
   }
 
-  let { bar, options, value, ariaLabel, onChange, compact = false, revealed = true }: Props = $props();
+  let { bar, options, value, ariaLabel, onChange, compact = false }: Props = $props();
 
   const TOUCH_FOCUS_WINDOW_MS = 800;
   const activeIndex = $derived(Math.max(0, options.findIndex((item) => item.value === value)));
@@ -56,12 +55,12 @@
   const highlighted = $derived(preview ?? activeIndex);
 
   $effect(() => {
-    if (revealed && inViewport) interactions()?.tabVisible(bar);
+    if (inViewport) interactions()?.tabVisible(bar);
   });
 
   $effect(() => (isPressed ? acquireProMotionBoost() : undefined));
 
-  let domDock: ReturnType<typeof createDockSimulation> | null = null;
+  let domDock: ReturnType<typeof fitDockSimulation> | null = null;
   let domRaf = 0;
   let domLast = 0;
   let thumbTransform = $state('');
@@ -71,19 +70,12 @@
   let glowAlpha = $state(0);
 
   function ensureDomDock() {
-    if (!track) return null;
+    if (!track || active) return null;
     if (domDock?.pressed) return domDock;
     const width = track.clientWidth;
     const height = track.clientHeight;
     if (!width || !height) return null;
-    if (
-      !domDock ||
-      Math.abs(domDock.width - width) > 0.5 ||
-      Math.abs(domDock.height - height) > 0.5 ||
-      Math.abs(domDock.extent - (width - 6) / count) > 0.5
-    ) {
-      domDock = createDockSimulation(width, height, count, activeIndex, false);
-    }
+    domDock = fitDockSimulation(domDock, width, height, count, activeIndex);
     return domDock;
   }
 
@@ -156,7 +148,7 @@
     lens?.input({ type: 'down', x: cx, index, time: performance.now() });
     lens?.input({ type: 'up', index, time: performance.now() });
     const dock = ensureDomDock();
-    if (dock && !active) {
+    if (dock) {
       pressDock(dock, index);
       pullDock(dock, cx, dock.height / 2);
       releaseDock(dock, index, false);
@@ -213,7 +205,7 @@
     preview = pressedIndex;
     lens?.input({ type: 'down', ...position, index: pressedIndex });
     const dock = ensureDomDock();
-    if (dock && !active) {
+    if (dock) {
       pressDock(dock, pressedIndex);
       pullDock(dock, position.x, position.y);
       startDomLoop();
@@ -229,7 +221,7 @@
     if (dragged) preview = nearest(position.x);
     lens?.input({ type: 'move', ...position });
     const dock = ensureDomDock();
-    if (dock && !active && dock.pressed) {
+    if (dock?.pressed) {
       targetDock(dock, continuousIndex(position.x), true);
       pullDock(dock, position.x, position.y);
       startDomLoop();
@@ -248,7 +240,7 @@
     const index = !released ? activeIndex : dragged ? nearest(position.x) : pressedIndex;
     lens?.input({ type: 'up', ...position, dragged, index });
     const dock = ensureDomDock();
-    if (dock && !active) {
+    if (dock) {
       releaseDock(dock, index, dragged);
       startDomLoop();
     }
@@ -346,7 +338,10 @@
       },
       (ready) => {
         active = ready;
-        if (ready) stopDomLoop();
+        if (ready) {
+          stopDomLoop();
+          domDock = null;
+        }
       },
       rasterize,
     );

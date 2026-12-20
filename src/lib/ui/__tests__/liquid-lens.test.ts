@@ -14,9 +14,9 @@ import { LENS_CONTEXT, createLensMachine, stepLensMachine } from '../liquid-lens
 import { connectLens, segmentPress, settleOn, type LensMessage, type LensSettings } from '../liquid-lens-client';
 
 import {
-  createDockSimulation, createFlex, createLift, createSpring, pressDock, pullDock,
+  createDockSimulation, createFlex, createLift, createSpring, fitDockSimulation, pressDock, pullDock,
   releaseDock, retargetSpring, rubberBand, setLift, stepDockSimulation, stepFlex,
-  stepLift, stepSpring, stretchBar,
+  stepLift, stepSpring, stretchBar, targetDock,
 } from '../rida-physics';
 
 const tick = { type: 'tick', seconds: 1 / 120 } as const;
@@ -392,6 +392,31 @@ describe('lens connection', () => {
 });
 
 describe('tab retargeting', () => {
+  it('keeps a drag across the midpoint through a resize and fits the released selection', () => {
+    const dock = createDockSimulation(184, 40, 2, 0);
+    pressDock(dock, 0);
+    targetDock(dock, 0.6, true);
+    const target = dock.x.target;
+    const held = fitDockSimulation(dock, 186, 42, 2, 0);
+    expect(held).toBe(dock);
+    expect(held.pressed).toBe(true);
+    expect(held.x.target).toBe(target);
+    releaseDock(held, 1, true);
+    const resized = fitDockSimulation(held, 186, 42, 2, 1);
+    expect(resized).toMatchObject({ pressed: false, width: 186, height: 42 });
+    expect(resized.x.value).toBe(resized.start + resized.extent);
+  });
+
+  it('preserves release momentum at the same size and lets a pressed handle resize', () => {
+    const dock = createDockSimulation(184, 40, 2, 0);
+    pressDock(dock, 0);
+    releaseDock(dock, 1, true);
+    expect(fitDockSimulation(dock, 184, 40, 2, 1)).toBe(dock);
+    const handle = createDockSimulation(24, 100, 1, 0, true);
+    pressDock(handle, 0);
+    expect(fitDockSimulation(handle, 24, 140, 1, 0, true).height).toBe(140);
+  });
+
   it('leaves a released glide untouched when the committed tab arrives', () => {
     const dock = createDockSimulation(300, 40, 3, 0);
     pressDock(dock, 2);

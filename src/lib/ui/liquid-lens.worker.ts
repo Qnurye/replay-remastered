@@ -1,6 +1,6 @@
 import { lumaOfRgb, seamLighting } from './glass-lighting';
 import { settleOn, type LensInput, type LensLayout as Layout, type LensMessage as Message } from './liquid-lens-client';
-import { createDockSimulation, pressDock, pullDock, releaseDock, stepDockSimulation, targetDock } from './rida-physics';
+import { fitDockSimulation, pressDock, pullDock, releaseDock, stepDockSimulation, targetDock } from './rida-physics';
 
 export type { LensInput } from './liquid-lens-client';
 
@@ -520,7 +520,7 @@ function run(scope: DedicatedWorkerGlobalScope) {
   let surface: OffscreenCanvas;
   let draw: Draw;
   let layout: Layout;
-  let dock: ReturnType<typeof createDockSimulation>;
+  let dock: ReturnType<typeof fitDockSimulation>;
   let labels: ImageBitmap | undefined;
   let timer: number | undefined;
   let last = 0;
@@ -552,24 +552,24 @@ function run(scope: DedicatedWorkerGlobalScope) {
     }
   }
 
+  function fitDock(next: Layout, index: number) {
+    const handle = next.mode === 'handle';
+    const padding = handle ? 28 : 48;
+    dock = fitDockSimulation(ready ? dock : null, next.width - padding, next.height - padding,
+      handle ? 1 : next.count, index, handle);
+  }
+
   function configure(data: Extract<Message, { type: 'layout' }>) {
-    const previous = layout;
-    layout = data.layout;
-    const next = layout;
+    const next = data.layout;
+    layout = next;
     if (data.canvas) {
       surface = data.canvas;
       draw = renderer(surface);
     }
     fit(next);
     adoptLabels(data.labelBitmap);
-    const handle = next.mode === 'handle';
-    const padding = handle ? 28 : 48;
-    if (!ready || previous.width !== next.width || previous.height !== next.height ||
-      (!handle && previous.mode === 'segmented' && previous.count !== next.count)) {
-      dock = createDockSimulation(next.width - padding, next.height - padding,
-        handle ? 1 : next.count, handle ? 0 : next.index, handle);
-    }
-    if (handle) {
+    fitDock(next, next.mode === 'handle' ? 0 : next.index);
+    if (next.mode === 'handle') {
       if (next.dragging !== dock.pressed) {
         if (next.dragging) pressDock(dock, 0);
         else releaseDock(dock, 0);
@@ -612,10 +612,13 @@ function run(scope: DedicatedWorkerGlobalScope) {
       pressDock(dock, pressedIndex);
       pullDock(dock, data.x, data.y ?? dock.height / 2);
     } else if (data.type === 'move' && dock.pressed) {
-      targetDock(dock, clamp(pressedIndex + (data.x - origin) / dock.extent, 0, layout.count - 1), true);
+      targetDock(dock, clamp(pressedIndex + (data.x - origin) / dock.extent, 0, dock.count - 1), true);
       pullDock(dock, data.x, data.y ?? dock.height / 2);
-    } else if (data.type === 'up') releaseDock(dock, data.index ?? layout.index, data.dragged);
-    else if (data.type === 'select') {
+    } else if (data.type === 'up') {
+      const index = clamp(data.index ?? layout.index, 0, layout.count - 1);
+      releaseDock(dock, index, data.dragged);
+      fitDock(layout, index);
+    } else if (data.type === 'select') {
       layout = { ...layout, index: data.index };
       settleOn(dock, data.index);
     }
