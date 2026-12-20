@@ -138,7 +138,7 @@ describe.each(PERSONAS)('persona %s', (id) => {
       const url = new URL(song.appleMusicUrl);
       expect(url.protocol).toBe('https:');
       expect(url.host).toBe('music.apple.com');
-      expect(url.pathname).toBe('/search');
+      expect(url.pathname).toMatch(/^\/[a-z]{2}\/search$/);
       expect(url.searchParams.get('term')).toBe(`${song.name} ${song.artistName}`);
       expect(url.searchParams.has('i')).toBe(false);
       expect(song.releaseDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
@@ -156,7 +156,8 @@ describe.each(PERSONAS)('persona %s', (id) => {
   it('uses artists and titles instead of simulated catalog IDs for outbound links', () => {
     for (const entry of [...dataset.albums, ...dataset.artists, ...(dataset.extended?.recentRotation ?? [])]) {
       const url = new URL(entry.appleMusicUrl);
-      expect(url.origin + url.pathname).toBe('https://music.apple.com/search');
+      expect(url.origin).toBe('https://music.apple.com');
+      expect(url.pathname).toMatch(/^\/[a-z]{2}\/search$/);
       expect(url.searchParams.get('term')).toContain(entry.name);
       expect(entry.appleMusicUrl).not.toContain(entry.id);
     }

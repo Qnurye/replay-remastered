@@ -32,6 +32,16 @@ it('groups plays by calendar day, month and hour regardless of file order', () =
   expect(result.hourlyDistribution[0]).toBe(1);
 });
 
+it('opens a regional catalog search with the local song and artist in one parameter', () => {
+  const input = 'Date Played,Play Duration Milliseconds,Track Description\n2026-01-01,60000,林 & 李 - A+B #1?';
+  const { dataset } = parsePlayHistoryCsvText(input, 'sample.csv');
+  const url = new URL(dataset.songs[0].appleMusicUrl);
+  expect(url.origin).toBe('https://music.apple.com');
+  expect(url.pathname).toMatch(/^\/[a-z]{2}\/search$/);
+  expect([...url.searchParams]).toEqual([['term', 'A+B #1? 林 & 李']]);
+  expect(url.hash).toBe('');
+});
+
 it('supports aggregate play counts, skipped plays and separate hours', () => {
   const text = [
     'Play Date UTC;Play Duration (ms);Song Name;Artist Name;Hours;Play Count;Skip Count',
