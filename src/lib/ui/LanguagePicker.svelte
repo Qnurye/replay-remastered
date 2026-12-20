@@ -121,6 +121,7 @@
     --drawer-duration: 300ms;
     display: flex;
     flex-direction: column;
+    border-radius: 16px;
   }
 
   .lang-trigger {
@@ -128,26 +129,27 @@
     align-items: center;
     gap: 10px;
     width: 100%;
-    min-height: 50px;
-    padding: 10px 16px;
+    min-height: 46px;
+    padding: 10px 14px;
     border: 0;
+    border-radius: 14px;
     background: transparent;
     text-align: left;
     font-family: var(--font-ui);
     color: var(--text-primary);
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition: background-color 120ms ease;
+    transition: background-color 140ms ease;
   }
 
   .lang-trigger:hover,
   .lang-trigger:focus-visible {
-    background-color: color-mix(in srgb, var(--text-primary) 6%, transparent);
+    background-color: color-mix(in srgb, var(--text-primary) 7%, transparent);
     outline: none;
   }
 
   .lang-trigger:active {
-    background-color: color-mix(in srgb, var(--text-primary) 12%, transparent);
+    background-color: color-mix(in srgb, var(--text-primary) 13%, transparent);
     transition-duration: 0ms;
   }
 
@@ -194,9 +196,12 @@
     --fade-top: 0px;
     --fade-bottom: 0px;
     position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
     max-height: min(240px, 34dvh);
     margin: 0;
-    padding: 4px 0 6px;
+    padding: 4px;
     list-style: none;
     overflow-x: hidden;
     overflow-y: auto;
@@ -204,7 +209,14 @@
     -webkit-overflow-scrolling: touch;
     touch-action: pan-y;
     scrollbar-width: thin;
-    scrollbar-color: color-mix(in srgb, var(--text-primary) 22%, transparent) transparent;
+    scrollbar-color: color-mix(in srgb, var(--text-primary) 18%, transparent) transparent;
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      #000 var(--fade-top),
+      #000 calc(100% - var(--fade-bottom)),
+      transparent
+    );
     mask-image: linear-gradient(
       to bottom,
       transparent,
@@ -220,15 +232,15 @@
   }
 
   .lang-list.fade-top {
-    --fade-top: 22px;
+    --fade-top: 20px;
   }
 
   .lang-list.fade-bottom {
-    --fade-bottom: 22px;
+    --fade-bottom: 20px;
   }
 
   .lang-list::-webkit-scrollbar {
-    width: 6px;
+    width: 4px;
   }
 
   .lang-list::-webkit-scrollbar-track {
@@ -237,7 +249,7 @@
 
   .lang-list::-webkit-scrollbar-thumb {
     border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 22%, transparent);
+    background: color-mix(in srgb, var(--text-primary) 18%, transparent);
   }
 
   .is-open .lang-list {
@@ -251,9 +263,10 @@
     align-items: center;
     justify-content: space-between;
     width: 100%;
-    min-height: 42px;
-    padding: 8px 16px 8px 24px;
+    min-height: 44px;
+    padding: 10px 12px 10px 14px;
     border: 0;
+    border-radius: 12px;
     background: transparent;
     font-family: var(--font-ui);
     font-size: 14px;
@@ -261,7 +274,7 @@
     text-align: left;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition: background-color 120ms ease, color 120ms ease;
+    transition: background-color 140ms ease, color 140ms ease;
   }
 
   .lang-item:hover,
@@ -277,8 +290,18 @@
   }
 
   .lang-item.is-selected {
+    background-color: color-mix(in srgb, var(--text-primary) 10%, transparent);
+    box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--text-primary) 12%, transparent);
     font-weight: 600;
     color: var(--text-primary);
+  }
+
+  :global([data-surface='light']) .lang-item.is-selected {
+    background-color: rgba(255, 255, 255, 0.78);
+    box-shadow:
+      inset 0 0.5px 0 rgba(255, 255, 255, 0.92),
+      0 0 0 0.5px rgba(0, 0, 0, 0.06),
+      0 1px 3px rgba(0, 0, 0, 0.04);
   }
 
   .lang-check {

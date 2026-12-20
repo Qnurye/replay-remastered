@@ -220,7 +220,7 @@
   </SheetComponent>
 
   <SheetComponent analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} tint={68} blur={14} onClose={() => (menuOpen = false)}>
-    <div class="group">
+    <div class="group group-picker">
       <LanguagePicker />
     </div>
 
@@ -295,18 +295,18 @@
   }
 
   .icon-button {
-    --glass-press-scale: 1.1;
+    --glass-press-scale: 1.08;
     position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 36px;
-    height: 36px;
+    width: 40px;
+    height: 40px;
     padding: 0;
     border: 0;
     border-radius: 50%;
     background: none;
-    color: var(--text-secondary);
+    color: var(--text-primary);
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
   }
@@ -362,11 +362,12 @@
     max-width: 100%;
     min-height: 32px;
     padding: 5px 7px 5px 8px;
-    border: 0.5px solid color-mix(in srgb, var(--text-primary) calc(15% + var(--lift) * 9%), transparent);
+    border: 0.5px solid color-mix(in srgb, var(--text-primary) calc(14% + var(--lift) * 10%), transparent);
     border-radius: 999px;
-    background-color: color-mix(in srgb, var(--text-primary) calc(6% + var(--lift) * 4%), transparent);
-    -webkit-backdrop-filter: blur(14px) saturate(150%);
-    backdrop-filter: blur(14px) saturate(150%);
+    background-color: color-mix(in srgb, rgba(24, 24, 26, 0.52) 64%, color-mix(in srgb, var(--text-primary) calc(6% + var(--lift) * 5%), transparent));
+    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+    -webkit-backdrop-filter: blur(18px) saturate(170%);
+    backdrop-filter: blur(18px) saturate(170%);
     color: color-mix(in srgb, var(--text-secondary), var(--text-primary) calc(var(--lift) * 100%));
     font-family: var(--font-ui);
     font-size: 11px;
@@ -494,7 +495,7 @@
   }
 
   .secondary {
-    --glass-press-scale: 1.047, 1.073;
+    --glass-press-scale: 1.03;
     background: transparent;
     color: var(--text-primary);
   }
@@ -531,9 +532,12 @@
     min-height: 32px;
     margin-top: 0;
     padding: 5px 8px 5px 7px;
-    border: 0.5px solid color-mix(in srgb, var(--tone) calc(30% + var(--armed) * 14%), transparent);
+    border: 0.5px solid color-mix(in srgb, var(--tone) calc(28% + var(--armed) * 16%), transparent);
     border-radius: 999px;
-    background-color: color-mix(in srgb, var(--tone) calc(9% + var(--armed) * 5%), transparent);
+    background-color: color-mix(in srgb, rgba(24, 24, 26, 0.52) 60%, color-mix(in srgb, var(--tone) calc(10% + var(--armed) * 6%), transparent));
+    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+    -webkit-backdrop-filter: blur(18px) saturate(170%);
+    backdrop-filter: blur(18px) saturate(170%);
     color: color-mix(in srgb, var(--text-secondary), var(--text-primary) calc(var(--armed) * 100%));
     font-family: var(--font-ui);
     font-size: 11px;
@@ -643,14 +647,19 @@
   .group {
     list-style: none;
     margin: 0;
-    padding: 0;
+    padding: 6px;
     overflow: hidden;
-    border-radius: 16px;
-    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+    border-radius: 20px;
+    background: color-mix(in srgb, var(--text-primary) 5.5%, transparent);
+    box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--text-primary) 10%, transparent);
+  }
+
+  .group-picker {
+    padding: 4px;
   }
 
   .group-spaced {
-    margin-top: 16px;
+    margin-top: 12px;
   }
 
   .group li {
@@ -662,25 +671,26 @@
     align-items: center;
     gap: 12px;
     width: 100%;
-    min-height: 50px;
-    padding: 12px 16px;
+    min-height: 46px;
+    padding: 10px 14px;
     border: 0;
+    border-radius: 14px;
     background: transparent;
     text-align: left;
     font-family: var(--font-ui);
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition: background-color 120ms ease;
+    transition: background-color 140ms ease;
   }
 
   .option:hover,
   .option:focus-visible {
-    background-color: color-mix(in srgb, var(--text-primary) 6%, transparent);
+    background-color: color-mix(in srgb, var(--text-primary) 8%, transparent);
     outline: none;
   }
 
   .option:active:not(:disabled) {
-    background-color: color-mix(in srgb, var(--text-primary) 12%, transparent);
+    background-color: color-mix(in srgb, var(--text-primary) 14%, transparent);
     transition-duration: 0ms;
   }
 

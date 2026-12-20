@@ -82,16 +82,19 @@ uniform float pixel, dark, handle, strength, presence, pillAlpha, chroma, light,
 #define glassLightAxis lightAxis
 #define glassLight vec3(lightAxis, 0.0)
 const float glassShinePower = 3.0, glassBevel = 1.2, glassBevelCurve = 1.0;
-const float glassShade = 0.019, glassShadeStart = 0.0, glassShadePeak = 7.0, glassShadeEnd = 18.0;
-const float glassSideShade = 0.019, glassSideShadeStart = 5.0, glassSideShadeEnd = 17.0;
-const float glassSheenDepth = 6.0, glassSheenFalloff = 1.0;
-const float glassEdge = 0.34, glassEdgeWidth = 0.85, glassEdgeFocus = 1.0;
+const float glassShadeStart = 0.0, glassShadePeak = 7.0, glassShadeEnd = 18.0;
+const float glassSideShadeStart = 5.0, glassSideShadeEnd = 17.0;
+const float glassSheenFalloff = 1.0;
+const float glassEdge = 0.34, glassEdgeWidth = 0.67, glassEdgeFocus = 1.0;
 const float barEdgeFalloff = 8.0, swirlAmount = 0.0, swirlShare = 0.0;
-#define glassShine mix(0.125, 0.17, dark)
+#define glassShade mix(0.019, 0.017, dark)
+#define glassSideShade glassShade
+#define glassShine (mix(31.0, 44.0, dark) / 255.0)
 #define glassGlint glassShine
-#define glassSheen mix(0.075, 0.055, dark)
+#define glassSheen (mix(10.0, 12.0, dark) / 255.0)
 #define glassExitSheen glassSheen
-#define glassEdgeCap (0.3 * (1.0 - dark))
+#define glassSheenDepth mix(6.0, 5.5, dark)
+#define glassEdgeCap ((24.0 / 78.0) * (1.0 - dark))
 #define barBezel (36.0 * fit)
 #define shadow (mix(0.06, 0.16, dark) * presence)
 #define shadowOffset (6.0 * fit)
@@ -248,9 +251,9 @@ vec4 pillAt(vec2 at) {
 }
 
 vec3 bodyTone(vec3 seen, float lifted) {
-  vec3 lift = vec3(mix(151.0, 40.0, dark) / 255.0);
-  float gain = mix(0.4, 0.85, dark);
-  float curve = 0.34 * dark;
+  vec3 lift = vec3(mix(132.5, 32.0, dark) / 255.0);
+  float gain = mix(0.474, 0.99, dark);
+  float curve = 0.395 * dark;
   float saturation = mix(0.9, 1.2, dark);
   vec3 weights = vec3(0.2126, 0.7152, 0.0722);
   float luma = dot(seen, weights);
@@ -271,7 +274,7 @@ vec4 barGround(vec2 at) {
   float d = shapeDistance(p, dockSize * 0.5, radius, normal);
   float cover = clamp(0.5 - d, 0.0, 1.0);
   float rim = glassHairline(normal, d);
-  if (cover <= 0.0) return vec4(rim);
+  if (cover <= 0.0) return vec4(0.0, 0.0, 0.0, rim);
   float within = max(-d, 0.0);
   vec2 shift;
   float spread, edge;
@@ -284,7 +287,7 @@ vec4 barGround(vec2 at) {
   vec3 ground = glassFinish(tone, normal, within, 1.0);
   vec4 base = over(pillAt(at), vec4(ground, 1.0));
   vec4 label = SAMPLE(labelTexture, p / dockSize + 0.5);
-  return over(vec4(rim), over(label, base) * cover);
+  return over(vec4(0.0, 0.0, 0.0, rim), over(label, base) * cover);
 }
 
 float sideLuma(vec2 normal) {
@@ -323,7 +326,7 @@ vec4 navColor(vec2 here) {
   float d = scaledCapsule(p, halfSize, corner, q);
   float coverage = clamp(0.5 - d, 0.0, 1.0);
   vec4 shaded = over(vec4(0.0, 0.0, 0.0, lensShadowAt(here) * (1.0 - coverage)), plain);
-  if (d >= 0.85) return shaded;
+  if (d >= glassEdgeWidth) return shaded;
   float bend = mix(strength, 1.0, handle);
   float within = max(-d, 0.0);
   vec2 spine = max(q, 0.0);
@@ -357,7 +360,7 @@ vec4 navColor(vec2 here) {
   if (handle > 0.5) lens = prismaticRim(lens, normal, within);
   float alpha = handle > 0.5 ? min(1.0, 0.08 + middle.a * 0.84 + edge * edge * 0.8) : 1.0;
   vec4 resultColor = over(vec4(lens, 1.0) * alpha * coverage * presence, shaded);
-  return over(vec4(glassHairline(normal, d) * presence), resultColor);
+  return over(vec4(0.0, 0.0, 0.0, glassHairline(normal, d) * presence), resultColor);
 }
 
 void main() {

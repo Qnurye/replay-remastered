@@ -172,102 +172,111 @@ a {
 
 :root,
 [data-surface='dark'] {
-  --lg-tone: rgba(33, 32, 31, 0.48);
-  --lg-filter: blur(34px) saturate(195%) brightness(1.12);
-  --lg-rim-gain: 0.84;
-  --lg-rim-floor: 7%;
+  --lg-tone: rgba(24, 24, 26, 0.34);
+  --lg-filter: blur(22px) saturate(185%);
+  --lg-rim-gain: 0.42;
+  --lg-rim-floor: 11%;
+  --lg-rim-top: 28%;
+  --lg-rim-bottom: 18%;
   --lg-shadow:
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.28),
-    0 0 0 0.5px rgba(0, 0, 0, 0.18),
-    0 2px 6px rgba(0, 0, 0, 0.14),
-    0 10px 26px -8px rgba(0, 0, 0, 0.32);
-  --lg-press-core: rgba(255, 255, 255, 0.34);
-  --lg-press-mid: rgba(255, 255, 255, 0.08);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.08),
+    inset 0 6px 12px -8px rgba(255, 255, 255, 0.08),
+    0 0 0 0.5px rgba(0, 0, 0, 0.34),
+    0 6px 14px -4px rgba(0, 0, 0, 0.20);
+  --lg-press-core: rgba(255, 255, 255, 0.28);
+  --lg-press-mid: rgba(255, 255, 255, 0.07);
 
-  --lg-card-tone: color-mix(in srgb, color-mix(in srgb, #ffffff 82%, var(--accent)) 10%, transparent);
-  --lg-card-filter: blur(28px) saturate(215%) brightness(1.12);
+  --lg-card-tone: rgba(26, 26, 28, 0.38);
+  --lg-card-filter: blur(24px) saturate(185%);
   --lg-card-sheen: linear-gradient(
-    155deg,
-    rgba(255, 255, 255, 0.13) 0%,
-    rgba(255, 255, 255, 0.025) 38%,
-    transparent 64%,
-    rgba(255, 255, 255, 0.05) 100%
+    180deg,
+    rgba(255, 255, 255, 0.065) 0%,
+    rgba(255, 255, 255, 0.015) 16%,
+    transparent 45%,
+    transparent 84%,
+    rgba(255, 255, 255, 0.045) 100%
   );
-  --lg-card-rim-gain: 0.86;
-  --lg-card-rim-floor: 14%;
+  --lg-card-rim-gain: 0.46;
+  --lg-card-rim-floor: 10%;
+  --lg-card-rim-top: 30%;
+  --lg-card-rim-bottom: 20%;
   --lg-card-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    inset 1px 0.5px 1.5px rgba(111, 232, 255, 0.16),
-    inset -1px -0.5px 1.5px rgba(236, 152, 255, 0.14),
-    inset 0 -0.5px 0 rgba(255, 212, 120, 0.12),
-    0 0 0 0.5px rgba(0, 0, 0, 0.16),
-    0 2px 8px -2px rgba(0, 0, 0, 0.24);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.09),
+    inset 0 8px 14px -10px rgba(255, 255, 255, 0.09),
+    0 0 0 0.5px rgba(0, 0, 0, 0.34),
+    0 6px 14px -4px rgba(0, 0, 0, 0.20);
 
-  --lg-sheet-tone: rgba(28, 28, 30, 0.66);
-  --lg-sheet-filter: blur(48px) saturate(195%) brightness(1.1);
-  --lg-sheet-rim-gain: 0.58;
-  --lg-sheet-rim-floor: 6%;
-  --lg-sheet-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.26);
+  --lg-sheet-tone: rgba(24, 24, 26, 0.72);
+  --lg-sheet-filter: blur(44px) saturate(185%);
+  --lg-sheet-rim-gain: 0.34;
+  --lg-sheet-rim-floor: 8%;
+  --lg-sheet-rim-top: 26%;
+  --lg-sheet-rim-bottom: 10%;
+  --lg-sheet-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.22),
+    inset 0 6px 12px -10px rgba(255, 255, 255, 0.06);
   --lg-sheet-elevation:
-    0 0 0 0.5px rgba(0, 0, 0, 0.3),
-    0 24px 60px -18px rgba(0, 0, 0, 0.58),
-    0 2px 10px rgba(0, 0, 0, 0.2);
+    0 0 0 0.5px rgba(0, 0, 0, 0.36),
+    0 10px 28px -10px rgba(0, 0, 0, 0.30),
+    0 2px 6px rgba(0, 0, 0, 0.14);
 
-  --lg-tint-mix: 26%;
-  --lg-prism-cyan: #6fe8ff;
-  --lg-prism-magenta: #ec98ff;
-  --lg-prism-gold: #ffd478;
-  --lg-chroma-gain: 0.68;
-  --lg-spec-gain: 0.18;
+  --lg-spec-gain: 0.14;
 }
 
 [data-surface='light'] {
-  --lg-tone: rgba(253, 253, 253, 0.62);
-  --lg-filter: blur(32px) saturate(190%) brightness(1.02);
-  --lg-rim-gain: 1.52;
-  --lg-rim-floor: 18%;
+  --lg-tone: rgba(255, 255, 255, 0.44);
+  --lg-filter: blur(22px) saturate(180%);
+  --lg-rim-gain: 0.72;
+  --lg-rim-floor: 30%;
+  --lg-rim-top: 78%;
+  --lg-rim-bottom: 52%;
   --lg-shadow:
-    0 0 0 0.5px rgba(0, 0, 0, 0.06),
-    0 2px 6px rgba(0, 0, 0, 0.045),
-    0 10px 26px -8px rgba(0, 0, 0, 0.08);
-  --lg-press-core: rgba(255, 255, 255, 0.72);
-  --lg-press-mid: rgba(255, 255, 255, 0.22);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.45),
+    inset 0 6px 12px -8px rgba(255, 255, 255, 0.36),
+    0 0 0 0.5px rgba(0, 0, 0, 0.10),
+    0 6px 14px -4px rgba(0, 0, 0, 0.06);
+  --lg-press-core: rgba(255, 255, 255, 0.68);
+  --lg-press-mid: rgba(255, 255, 255, 0.18);
 
-  --lg-card-tone: rgba(255, 255, 255, 0.42);
-  --lg-card-filter: blur(28px) saturate(210%) brightness(1.05);
+  --lg-card-tone: rgba(255, 255, 255, 0.48);
+  --lg-card-filter: blur(24px) saturate(180%);
   --lg-card-sheen: linear-gradient(
-    155deg,
-    rgba(255, 255, 255, 0.48) 0%,
-    rgba(255, 255, 255, 0.12) 40%,
-    transparent 68%,
-    rgba(255, 255, 255, 0.22) 100%
+    180deg,
+    rgba(255, 255, 255, 0.32) 0%,
+    rgba(255, 255, 255, 0.06) 18%,
+    transparent 48%,
+    transparent 82%,
+    rgba(255, 255, 255, 0.18) 100%
   );
-  --lg-card-rim-gain: 1.56;
+  --lg-card-rim-gain: 0.78;
   --lg-card-rim-floor: 34%;
+  --lg-card-rim-top: 84%;
+  --lg-card-rim-bottom: 58%;
   --lg-card-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    inset 1px 0.5px 1.5px rgba(111, 232, 255, 0.2),
-    inset -1px -0.5px 1.5px rgba(236, 152, 255, 0.16),
-    inset 0 -0.5px 0 rgba(255, 212, 120, 0.15),
-    0 0 0 0.5px rgba(0, 0, 0, 0.06),
-    0 2px 8px -2px rgba(0, 0, 0, 0.08);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.90),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.50),
+    inset 0 8px 14px -10px rgba(255, 255, 255, 0.40),
+    0 0 0 0.5px rgba(0, 0, 0, 0.10),
+    0 6px 14px -4px rgba(0, 0, 0, 0.06);
 
-  --lg-sheet-tone: color-mix(in srgb, rgba(253, 253, 253, 0.78) 92%, var(--bg) 8%);
-  --lg-sheet-filter: blur(48px) saturate(200%);
-  --lg-sheet-rim-gain: 1.57;
-  --lg-sheet-rim-floor: 30%;
-  --lg-sheet-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --lg-sheet-tone: rgba(252, 252, 254, 0.78);
+  --lg-sheet-filter: blur(44px) saturate(185%);
+  --lg-sheet-rim-gain: 0.64;
+  --lg-sheet-rim-floor: 26%;
+  --lg-sheet-rim-top: 86%;
+  --lg-sheet-rim-bottom: 32%;
+  --lg-sheet-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.92),
+    inset 0 6px 12px -10px rgba(255, 255, 255, 0.42);
   --lg-sheet-elevation:
-    0 0 0 0.5px rgba(0, 0, 0, 0.05),
-    0 18px 48px -16px rgba(0, 0, 0, 0.16),
-    0 2px 8px rgba(0, 0, 0, 0.04);
+    0 0 0 0.5px rgba(0, 0, 0, 0.10),
+    0 10px 28px -10px rgba(0, 0, 0, 0.10),
+    0 2px 6px rgba(0, 0, 0, 0.04);
 
-  --lg-tint-mix: 14%;
-  --lg-prism-cyan: color-mix(in srgb, #6fe8ff 80%, #0ea5e9);
-  --lg-prism-magenta: color-mix(in srgb, #ec98ff 80%, #a855f7);
-  --lg-prism-gold: color-mix(in srgb, #ffd478 82%, #e08e1b);
-  --lg-chroma-gain: 0.62;
-  --lg-spec-gain: 0.32;
+  --lg-spec-gain: 0.24;
 }
 
 :root,
@@ -275,88 +284,59 @@ a {
 .lg-surface,
 .lg-seg,
 .lens-seg {
-  --lg-tint-edge: color-mix(in srgb, var(--accent) var(--lg-tint-mix), #fff);
-  --lg-glow-tl: calc(var(--lg-tl) * 62.5%);
-  --lg-glow-tr: calc(var(--lg-tr) * 62.5%);
-  --lg-glow-bl: calc(var(--lg-bl) * 62.5%);
-  --lg-glow-br: calc(var(--lg-br) * 62.5%);
-  --lg-glow-peak: calc(max(var(--lg-tl), var(--lg-tr), var(--lg-bl), var(--lg-br)) * 62.5%);
-  --lg-chroma-share: min(100%, calc(var(--lg-glow-peak) * var(--lg-chroma-gain)));
-  --lg-chroma-a: color-mix(in srgb, var(--lg-prism-cyan) calc(var(--lg-chroma-share) * 0.72), transparent);
-  --lg-chroma-b: color-mix(in srgb, var(--lg-prism-magenta) calc(var(--lg-chroma-share) * 0.68), transparent);
-  --lg-chroma-c: color-mix(in srgb, var(--lg-prism-gold) calc(var(--lg-chroma-share) * 0.64), transparent);
-  --lg-prism-x: calc(36% + var(--lg-spec-x) * 0.28);
-  --lg-prism-y: calc(36% + var(--lg-spec-y) * 0.28);
-  --lg-prism: conic-gradient(
-    from 230deg at var(--lg-prism-x) var(--lg-prism-y),
-    transparent 0deg,
-    var(--lg-chroma-a) 38deg,
-    var(--lg-chroma-c) 68deg,
-    transparent 108deg,
-    transparent 162deg,
-    var(--lg-chroma-b) 210deg,
-    var(--lg-chroma-a) 244deg,
-    transparent 286deg,
-    transparent 360deg
-  );
-  --lg-corner-prism:
-    radial-gradient(
-      26% 54% at 0% 0%,
-      color-mix(in srgb, var(--lg-prism-cyan) min(100%, calc(var(--lg-glow-tl) * var(--lg-chroma-gain) * 1.15)), transparent) 0%,
-      color-mix(in srgb, var(--lg-prism-gold) min(100%, calc(var(--lg-glow-tl) * var(--lg-chroma-gain) * 0.62)), transparent) 52%,
-      transparent 84%
-    ),
-    radial-gradient(
-      24% 52% at 100% 0%,
-      color-mix(in srgb, var(--lg-prism-gold) min(100%, calc(max(var(--lg-glow-tr), 24%) * var(--lg-chroma-gain) * 0.92)), transparent) 0%,
-      color-mix(in srgb, var(--lg-prism-magenta) min(100%, calc(max(var(--lg-glow-tr), 20%) * var(--lg-chroma-gain) * 0.54)), transparent) 52%,
-      transparent 84%
-    ),
-    radial-gradient(
-      24% 52% at 0% 100%,
-      color-mix(in srgb, var(--lg-prism-magenta) min(100%, calc(max(var(--lg-glow-bl), 24%) * var(--lg-chroma-gain) * 0.88)), transparent) 0%,
-      color-mix(in srgb, var(--lg-prism-cyan) min(100%, calc(max(var(--lg-glow-bl), 20%) * var(--lg-chroma-gain) * 0.54)), transparent) 52%,
-      transparent 84%
-    ),
-    radial-gradient(
-      28% 56% at 100% 100%,
-      color-mix(in srgb, var(--lg-prism-magenta) min(100%, calc(var(--lg-glow-br) * var(--lg-chroma-gain) * 1.12)), transparent) 0%,
-      color-mix(in srgb, var(--lg-prism-cyan) min(100%, calc(var(--lg-glow-br) * var(--lg-chroma-gain) * 0.68)), transparent) 52%,
-      transparent 86%
-    );
+  --lg-tint-edge: #ffffff;
+  --lg-glow-tl: calc(var(--lg-tl) * 44%);
+  --lg-glow-tr: calc(var(--lg-tr) * 44%);
+  --lg-glow-bl: calc(var(--lg-bl) * 44%);
+  --lg-glow-br: calc(var(--lg-br) * 44%);
   --lg-spec: radial-gradient(
-    120% 160% at var(--lg-spec-x) var(--lg-spec-y),
+    120% 150% at var(--lg-spec-x) var(--lg-spec-y),
     color-mix(
       in srgb,
       var(--lg-tint-edge) clamp(0%, calc((max(var(--lg-tl), var(--lg-tr), var(--lg-bl), var(--lg-br)) - 1) * var(--lg-spec-gain) * 100%), 100%),
       transparent
     ),
-    transparent 70%
+    transparent 68%
   );
   --lg-rim:
-    radial-gradient(28% 48% at 0% 0%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-tl) * var(--lg-rim-gain))), transparent), transparent),
-    radial-gradient(28% 48% at 100% 0%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-tr) * var(--lg-rim-gain))), transparent), transparent),
-    radial-gradient(28% 48% at 0% 100%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-bl) * var(--lg-rim-gain))), transparent), transparent),
-    radial-gradient(28% 48% at 100% 100%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-br) * var(--lg-rim-gain))), transparent), transparent),
-    var(--lg-corner-prism),
-    var(--lg-prism),
-    linear-gradient(color-mix(in srgb, var(--lg-tint-edge) var(--lg-rim-floor), transparent) 0 0);
+    radial-gradient(30% 44% at 0% 0%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-tl) * var(--lg-rim-gain))), transparent), transparent),
+    radial-gradient(30% 44% at 100% 0%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-tr) * var(--lg-rim-gain))), transparent), transparent),
+    radial-gradient(30% 44% at 0% 100%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-bl) * var(--lg-rim-gain))), transparent), transparent),
+    radial-gradient(30% 44% at 100% 100%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-br) * var(--lg-rim-gain))), transparent), transparent),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--lg-tint-edge) var(--lg-rim-top), transparent) 0%,
+      color-mix(in srgb, var(--lg-tint-edge) var(--lg-rim-floor), transparent) 24%,
+      color-mix(in srgb, var(--lg-tint-edge) calc(var(--lg-rim-floor) * 0.55), transparent) 50%,
+      color-mix(in srgb, var(--lg-tint-edge) var(--lg-rim-floor), transparent) 76%,
+      color-mix(in srgb, var(--lg-tint-edge) var(--lg-rim-bottom), transparent) 100%
+    );
   --lg-card-rim:
-    radial-gradient(24% 42% at 0% 0%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-tl) * var(--lg-card-rim-gain))), transparent), transparent),
-    radial-gradient(24% 42% at 100% 0%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-tr) * var(--lg-card-rim-gain))), transparent), transparent),
-    radial-gradient(24% 42% at 0% 100%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-bl) * var(--lg-card-rim-gain))), transparent), transparent),
-    radial-gradient(26% 44% at 100% 100%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-br) * var(--lg-card-rim-gain))), transparent), transparent),
-    var(--lg-corner-prism),
-    var(--lg-prism),
-    linear-gradient(color-mix(in srgb, var(--lg-tint-edge) var(--lg-card-rim-floor), transparent) 0 0);
+    radial-gradient(28% 42% at 0% 0%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-tl) * var(--lg-card-rim-gain))), transparent), transparent),
+    radial-gradient(28% 42% at 100% 0%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-tr) * var(--lg-card-rim-gain))), transparent), transparent),
+    radial-gradient(28% 42% at 0% 100%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-bl) * var(--lg-card-rim-gain))), transparent), transparent),
+    radial-gradient(28% 42% at 100% 100%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-br) * var(--lg-card-rim-gain))), transparent), transparent),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--lg-tint-edge) var(--lg-card-rim-top), transparent) 0%,
+      color-mix(in srgb, var(--lg-tint-edge) var(--lg-card-rim-floor), transparent) 24%,
+      color-mix(in srgb, var(--lg-tint-edge) calc(var(--lg-card-rim-floor) * 0.55), transparent) 50%,
+      color-mix(in srgb, var(--lg-tint-edge) var(--lg-card-rim-floor), transparent) 76%,
+      color-mix(in srgb, var(--lg-tint-edge) var(--lg-card-rim-bottom), transparent) 100%
+    );
   --lg-sheet-rim:
-    radial-gradient(28% 48% at 0% 0%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-tl) * var(--lg-sheet-rim-gain))), transparent), transparent),
-    radial-gradient(28% 48% at 100% 0%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-tr) * var(--lg-sheet-rim-gain))), transparent), transparent),
-    radial-gradient(28% 48% at 0% 100%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-bl) * var(--lg-sheet-rim-gain))), transparent), transparent),
-    radial-gradient(28% 48% at 100% 100%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-br) * var(--lg-sheet-rim-gain))), transparent), transparent),
-    var(--lg-corner-prism),
-    var(--lg-prism),
-    linear-gradient(color-mix(in srgb, var(--lg-tint-edge) var(--lg-sheet-rim-floor), transparent) 0 0);
+    radial-gradient(30% 44% at 0% 0%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-tl) * var(--lg-sheet-rim-gain))), transparent), transparent),
+    radial-gradient(30% 44% at 100% 0%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-tr) * var(--lg-sheet-rim-gain))), transparent), transparent),
+    radial-gradient(30% 44% at 0% 100%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-bl) * var(--lg-sheet-rim-gain))), transparent), transparent),
+    radial-gradient(30% 44% at 100% 100%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-br) * var(--lg-sheet-rim-gain))), transparent), transparent),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--lg-tint-edge) var(--lg-sheet-rim-top), transparent) 0%,
+      color-mix(in srgb, var(--lg-tint-edge) var(--lg-sheet-rim-floor), transparent) 22%,
+      color-mix(in srgb, var(--lg-tint-edge) calc(var(--lg-sheet-rim-floor) * 0.5), transparent) 50%,
+      color-mix(in srgb, var(--lg-tint-edge) var(--lg-sheet-rim-floor), transparent) 78%,
+      color-mix(in srgb, var(--lg-tint-edge) var(--lg-sheet-rim-bottom), transparent) 100%
+    );
 }
 
 .lg-surface,
@@ -382,7 +362,7 @@ a {
   --glass-rim: var(--lg-card-rim);
   --glass-shadow: var(--lg-card-shadow);
   --glass-press-scale: 1.03;
-  border-radius: 18px;
+  border-radius: 20px;
 }
 
 .lg-sheet {
@@ -390,7 +370,7 @@ a {
   --glass-fill: var(--lg-sheet-tone);
   --glass-rim: var(--lg-sheet-rim);
   --glass-shadow: var(--lg-sheet-shadow);
-  border-radius: 26px;
+  border-radius: 28px;
 }
 
 :root .lg-surface:is(.lg-pill, .lg-control, .lg-card, .lg-sheet),
@@ -402,6 +382,17 @@ a {
 
 :root .lg-surface.lg-card {
   background: var(--lg-spec), var(--lg-card-sheen), var(--glass-fill);
+}
+
+:root .lg-surface:has(> .cg-shell.is-live) {
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: blur(20px) saturate(175%);
+  backdrop-filter: blur(20px) saturate(175%);
+}
+
+:root .lg-surface:has(> .cg-shell.is-live)::before {
+  display: none;
 }
 
 :root .lens-seg.lg-surface.active {
@@ -438,7 +429,7 @@ a {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 1.5px;
+  padding: 1px;
   background: var(--glass-rim);
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
@@ -448,7 +439,7 @@ a {
   z-index: 2;
 }
 
-.lg-surface > :where(:not(.lg-optics, .lg-seg-thumb, .seg-thumb)),
+.lg-surface > :where(:not(.lg-optics, .lg-seg-thumb, .seg-thumb, .cg-shell)),
 .lg-seg > button {
   position: relative;
   z-index: 1;
@@ -504,12 +495,12 @@ a.lg-surface.lg-pill {
   z-index: 0;
   pointer-events: none;
   border-radius: inherit;
-  background: linear-gradient(165deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.08)),
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.08)),
     color-mix(in srgb, var(--bg-elevated, #1c1a18) 52%, transparent);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.78),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.28),
-    0 2px 6px rgba(0, 0, 0, 0.18);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.72),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.22),
+    0 2px 6px rgba(0, 0, 0, 0.16);
   transform: translate3d(calc(var(--seg-index, 0) * 100%), 0, 0);
   transition: transform 340ms cubic-bezier(0.32, 1.15, 0.48, 1);
 }
@@ -523,6 +514,7 @@ a.lg-surface.lg-pill {
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .lg-surface,
   .lg-surface.lg-card,
+  .lg-surface.lg-sheet,
   .lg-seg {
     --glass-fill: var(--bg-elevated, var(--bg));
     --glass-filter: none;
@@ -530,19 +522,20 @@ a.lg-surface.lg-pill {
     --glass-shadow: inset 0 0 0 1px var(--border);
     --lg-card-sheen: none;
     --lg-spec: none;
-    --lg-prism: none;
-    --lg-corner-prism: none;
     box-shadow: inset 0 0 0 1px var(--border);
   }
 
   :root .lg-surface:is(.lg-pill, .lg-control, .lg-card, .lg-sheet),
   :root .lg-surface.lg-card,
+  :root .lg-surface:has(> .cg-shell.is-live),
   :root .lg-seg {
     background: var(--glass-fill);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+    box-shadow: inset 0 0 0 1px var(--border);
   }
 
+  .cg-shell,
   .lg-optics,
   .lg-surface:not(.play-glyph)::before,
   .lg-surface:is(button.lg-pill, a.lg-pill, button.lg-control, button.lg-card, a.lg-card)::after,

@@ -5,6 +5,7 @@
   import { PREVIEW_SECONDS, isPlaybackEngaged, type PreviewPlayerController } from '../audio/preview-player';
   import { createSpringRig, type SpringTuning } from '../motion/spring-rig';
   import { liquidGlass } from './liquid-glass';
+  import CrystalGlass from './CrystalGlass.svelte';
   import { PLAY_PAUSE_VIEWBOX, SKIP_VIEWBOX, playPausePath, skipPath } from './transport-glyphs';
   import { i18n } from '../i18n/store.svelte';
 
@@ -49,7 +50,7 @@
   const REACH_RELEASE: SpringTuning = { dampingRatio: 0.52, response: 0.46 };
   const MORPH: SpringTuning = { dampingRatio: 0.8, response: 0.34 };
   const SKIP: SpringTuning = { dampingRatio: 0.9, response: 0.48 };
-  const REACH_LIMIT = 16;
+  const REACH_LIMIT = 12;
   const DRAG_SLOP = 3;
   const KEY_STEP_SECONDS = 5;
   const HOVER_HALO = 0.55;
@@ -121,9 +122,9 @@
     const start = Math.max(0, motion.reachStart);
     const end = Math.max(0, motion.reachEnd);
     return [
-      `--track-height: ${((7 + grow * 5) * (1 - (start + end) * 0.011)).toFixed(3)}px`,
-      `--track-start: ${(-(grow * 4) - start).toFixed(3)}px`,
-      `--track-end: ${(-(grow * 4) - end).toFixed(3)}px`,
+      `--track-height: ${((6 + grow * 4.5) * (1 - (start + end) * 0.011)).toFixed(3)}px`,
+      `--track-start: ${(-(grow * 3) - start).toFixed(3)}px`,
+      `--track-end: ${(-(grow * 3) - end).toFixed(3)}px`,
       `--progress: ${displayedProgress.toFixed(4)}`,
       `--grow: ${Math.min(1, grow).toFixed(4)}`,
     ].join('; ');
@@ -373,6 +374,14 @@
 </script>
 
 <div class="now-playing" use:liquidGlass={{ variant: 'card', radius: 22 }}>
+  <CrystalGlass
+    artworkUrl={song.artwork.url}
+    sourceBg={song.artwork.bgColor}
+    accentColor={song.artwork.textColor2}
+    secondaryColor={song.artwork.textColor1}
+    radius={22}
+    {reducedMotion}
+  />
   <div class="meta-stack" class:is-expanded={expanded}>
     {#key song.id}
       <div
@@ -485,18 +494,18 @@
   .now-playing {
     --np-font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'PingFang SC', 'Hiragino Sans GB',
       'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif;
-    --np-secondary: color-mix(in srgb, var(--text-primary) 56%, transparent);
-    --np-track: color-mix(in srgb, var(--text-primary) 18%, transparent);
-    --np-halo: color-mix(in srgb, var(--text-primary) 13%, transparent);
+    --np-secondary: color-mix(in srgb, var(--text-primary) 66%, transparent);
+    --np-track: color-mix(in srgb, var(--text-primary) 16%, transparent);
+    --np-halo: color-mix(in srgb, var(--text-primary) 12%, transparent);
     --np-inset: 18px;
-    --np-lip: 8px;
-    --np-bleed: calc(var(--np-inset) - var(--np-lip));
+    --np-edge-pad: 8px;
+    --np-bleed: calc(var(--np-inset) - var(--np-edge-pad));
     position: relative;
-    overflow: hidden;
+    overflow: visible;
     display: flex;
     flex-direction: column;
     min-width: 0;
-    padding: 16px var(--np-inset) 4px;
+    padding: 16px var(--np-inset) 6px;
     border-radius: 22px;
     font-family: var(--np-font);
     color: var(--text-primary);
@@ -598,9 +607,19 @@
     color: var(--text-primary);
   }
 
+  .lane.is-title .line {
+    font-size: 17.5px;
+    letter-spacing: -0.016em;
+  }
+
   .lane.is-subtitle {
     font-weight: 400;
     color: var(--np-secondary);
+  }
+
+  .lane.is-subtitle .line {
+    font-size: 15.5px;
+    letter-spacing: -0.008em;
   }
 
   .scrubber {
@@ -652,6 +671,15 @@
   .track::before {
     content: '';
     background: var(--np-track);
+    box-shadow:
+      inset 0 0.5px 1px rgba(0, 0, 0, 0.22),
+      inset 0 -0.5px 0 rgba(255, 255, 255, 0.14);
+  }
+
+  :global([data-surface='light']) .track::before {
+    box-shadow:
+      inset 0 0.5px 1px rgba(0, 0, 0, 0.10),
+      inset 0 -0.5px 0 rgba(255, 255, 255, 0.65);
   }
 
   .fill {
@@ -663,8 +691,9 @@
     content: '';
     position: absolute;
     inset: 0;
+    border-radius: inherit;
     background: var(--text-primary);
-    opacity: calc(0.56 + var(--grow) * 0.44);
+    opacity: calc(0.78 + var(--grow) * 0.22);
     transform: scaleX(var(--progress));
     transform-origin: left center;
   }
@@ -672,24 +701,24 @@
   .times {
     display: flex;
     justify-content: space-between;
-    padding-top: 3px;
-    font-size: 11.5px;
+    padding-top: 4px;
+    font-size: 11px;
     font-weight: 600;
     line-height: 1.2;
     font-variant-numeric: tabular-nums;
-    letter-spacing: 0.01em;
+    letter-spacing: 0.012em;
     color: var(--text-primary);
-    opacity: calc(0.5 + var(--grow) * 0.42);
+    opacity: calc(0.64 + var(--grow) * 0.32);
     transform: translateY(calc(var(--grow) * 2.5px));
     pointer-events: none;
   }
 
   .transport {
     display: grid;
-    grid-template-columns: repeat(3, 84px);
+    grid-template-columns: repeat(3, 80px);
     justify-content: center;
     align-items: center;
-    height: 68px;
+    height: 62px;
     margin-top: 2px;
   }
 
@@ -699,8 +728,8 @@
     align-items: center;
     justify-content: center;
     justify-self: center;
-    width: 62px;
-    height: 62px;
+    width: 56px;
+    height: 56px;
     padding: 0;
     border: 0;
     border-radius: 50%;
@@ -712,8 +741,8 @@
   }
 
   .control.is-play {
-    width: 68px;
-    height: 68px;
+    width: 64px;
+    height: 64px;
   }
 
   .halo {
@@ -721,6 +750,7 @@
     inset: 4px;
     border-radius: 50%;
     background: var(--np-halo);
+    box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--text-primary) 12%, transparent);
     opacity: var(--halo);
     transform: scale(var(--halo-scale));
     pointer-events: none;
@@ -729,15 +759,15 @@
   .glyph {
     position: relative;
     display: block;
-    width: 36px;
-    height: 22.5px;
+    width: 32px;
+    height: 20px;
     overflow: visible;
     transform: scale(var(--glyph-x), var(--glyph-y));
   }
 
   .control.is-play .glyph {
-    width: 38px;
-    height: 38px;
+    width: 34px;
+    height: 34px;
   }
 
   .control:disabled {

@@ -484,7 +484,7 @@
       {@attach reveal}
       {@attach modal && sheetFocus}
     >
-      <div class="sheet-glass" aria-hidden="true" use:liquidGlass={{ variant: 'sheet', radius: 30, tint, blur }}></div>
+      <div class="sheet-glass" aria-hidden="true" use:liquidGlass={{ variant: 'sheet', radius: 28, tint, blur }}></div>
       <div class="sheet-handle" bind:this={handle}>
         <span class="grabber" aria-hidden="true"></span>
         <header class="sheet-head">
@@ -518,8 +518,8 @@
 
 <style>
   .native-sheet {
-    --sheet-gap: max(10px, env(safe-area-inset-bottom));
-    --sheet-limit: calc(100dvh - 64px - env(safe-area-inset-top));
+    --sheet-gap: 0px;
+    --sheet-limit: calc(100dvh - 56px - env(safe-area-inset-top));
 
     position: fixed;
     inset: 0;
@@ -549,14 +549,14 @@
   .sheet-backdrop {
     position: absolute;
     inset: 0;
-    background: rgba(6, 5, 5, 0.52);
+    background: rgba(8, 8, 10, 0.48);
     touch-action: none;
     -webkit-tap-highlight-color: transparent;
     transition: opacity var(--sheet-duration) var(--sheet-ease);
   }
 
   :global([data-surface='light']) .sheet-backdrop {
-    background: rgba(18, 16, 14, 0.28);
+    background: rgba(18, 18, 22, 0.24);
   }
 
   .sheet {
@@ -564,12 +564,12 @@
     display: flex;
     flex: none;
     flex-direction: column;
-    width: min(calc(100% - 20px), calc(var(--stage-max-width) - 20px));
+    width: min(100%, var(--stage-max-width));
     max-height: calc(var(--sheet-limit) + var(--sheet-reach));
-    margin: 0 10px var(--sheet-gap);
+    margin: 0;
     overflow: hidden;
     isolation: isolate;
-    border-radius: 30px;
+    border-radius: 28px 28px 0 0;
     box-shadow: var(--lg-sheet-elevation);
     color: var(--text-primary);
     font-family: var(--font-ui);
@@ -608,10 +608,10 @@
     display: block;
     flex-shrink: 0;
     width: 36px;
-    height: 4.5px;
-    margin: 6px auto 0;
+    height: 4px;
+    margin: 8px auto 0;
     border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 26%, transparent);
+    background: color-mix(in srgb, var(--text-primary) 28%, transparent);
   }
 
   .sheet-head {
@@ -620,7 +620,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 6px 14px 8px 20px;
+    padding: 8px 16px 12px 24px;
   }
 
   .sheet-title {
@@ -628,13 +628,13 @@
     margin: 0;
     font-family: var(--font-ui);
     font-weight: 600;
-    font-size: 20px;
-    letter-spacing: -0.01em;
+    font-size: 19px;
+    letter-spacing: -0.015em;
     overflow-wrap: anywhere;
   }
 
   .sheet-close {
-    --glass-press-scale: 1.12;
+    --glass-press-scale: 1.1;
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
@@ -675,17 +675,42 @@
 
   .sheet-content {
     display: flow-root;
-    padding: 2px 16px 18px;
+    padding: 4px 16px max(20px, env(safe-area-inset-bottom));
+  }
+
+  .sheet:has(.sheet-footer) .sheet-content {
+    padding-bottom: 12px;
   }
 
   .sheet-footer {
     flex: none;
-    padding: 4px 16px 16px;
+    padding: 8px 16px max(16px, env(safe-area-inset-bottom));
     touch-action: none;
   }
 
   .sheet-stretch {
     flex: none;
     transition: height var(--sheet-duration) var(--sheet-ease);
+  }
+
+  @media (min-width: 640px) {
+    .native-sheet {
+      --sheet-gap: 16px;
+      --sheet-limit: calc(100dvh - 64px - env(safe-area-inset-top));
+    }
+
+    .sheet {
+      width: min(calc(100% - 32px), calc(var(--stage-max-width) - 16px));
+      margin: 0 16px var(--sheet-gap);
+      border-radius: 28px;
+    }
+
+    .sheet-content {
+      padding: 4px 16px 20px;
+    }
+
+    .sheet-footer {
+      padding: 8px 16px 16px;
+    }
   }
 </style>

@@ -139,7 +139,7 @@
       transition:lift
       {@attach dialogFocus}
     >
-      <div class="entry-glass" aria-hidden="true" use:liquidGlass={{ variant: 'card', radius: 28, tint: 64, blur: 16 }}></div>
+      <div class="entry-glass" aria-hidden="true" use:liquidGlass={{ variant: 'sheet', radius: 28, tint: 64, blur: 16 }}></div>
       <svg class="entry-icon" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
         <circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.7" />
         <path
@@ -188,11 +188,11 @@
   .entry-backdrop {
     position: absolute;
     inset: 0;
-    background: rgba(6, 5, 5, 0.56);
+    background: rgba(8, 8, 10, 0.5);
   }
 
   :global([data-surface='light']) .entry-backdrop {
-    background: rgba(18, 16, 14, 0.32);
+    background: rgba(18, 18, 22, 0.26);
   }
 
   .entry-card {
@@ -200,8 +200,8 @@
     isolation: isolate;
     display: grid;
     justify-items: center;
-    width: min(100%, 340px);
-    padding: 28px 22px 16px;
+    width: min(100%, 344px);
+    padding: 24px 20px 20px;
     border-radius: 28px;
     box-shadow: var(--lg-sheet-elevation);
     color: var(--text-primary);
@@ -215,15 +215,16 @@
     inset: 0;
     z-index: -1;
     border-radius: inherit;
+    pointer-events: none;
   }
 
   .entry-icon {
-    margin-bottom: 14px;
+    margin-bottom: 12px;
     color: var(--text-primary);
   }
 
   .entry-title {
-    margin: 0 0 10px;
+    margin: 0 0 8px;
     font-family: var(--font-display);
     font-style: italic;
     font-size: 24px;
@@ -234,8 +235,8 @@
 
   .entry-body {
     display: grid;
-    gap: 6px;
-    margin-bottom: 22px;
+    gap: 8px;
+    margin-bottom: 20px;
   }
 
   .entry-body p {
@@ -255,14 +256,14 @@
 
   .entry-actions {
     display: grid;
-    gap: 4px;
+    gap: 8px;
     width: 100%;
   }
 
   .entry-primary,
   .entry-secondary {
     min-height: 48px;
-    padding: 0 18px;
+    padding: 0 20px;
     border: 0;
     border-radius: 999px;
     font-family: var(--font-ui);
@@ -271,6 +272,8 @@
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     transition:
+      background-color 160ms ease,
+      color 160ms ease,
       transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1),
       opacity 180ms ease;
   }
@@ -278,11 +281,14 @@
   .entry-primary {
     background: var(--text-primary);
     color: var(--bg);
+    font-weight: 600;
   }
 
   .entry-secondary {
-    background: transparent;
-    color: var(--text-secondary);
+    min-height: 44px;
+    background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+    box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--text-primary) 11%, transparent);
+    color: var(--text-primary);
   }
 
   .entry-primary:active,
@@ -292,7 +298,7 @@
   }
 
   .entry-secondary:hover {
-    color: var(--text-primary);
+    background: color-mix(in srgb, var(--text-primary) 12%, transparent);
   }
 
   .entry-primary:focus-visible,
