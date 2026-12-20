@@ -30,12 +30,51 @@
   const ROW_LIMIT = 6;
   const STACK_LIMIT = 4;
   const STACK_ANGLES = ['-3deg', '2deg', '-1.5deg', '2.5deg'];
+  const MOSAIC_COLUMNS = 12;
+  const MOSAIC_ROWS = 6;
+  const CAPTION_AREA = 10;
+
+  type Cell = readonly [column: number, row: number, width: number, height: number];
+
+  const MOSAIC_LAYOUTS: ReadonlyArray<ReadonlyArray<Cell>> = [
+    [[1, 1, 12, 6]],
+    [[1, 1, 8, 6], [9, 1, 4, 6]],
+    [[1, 1, 8, 6], [9, 1, 4, 3], [9, 4, 4, 3]],
+    [[1, 1, 6, 6], [7, 1, 6, 3], [7, 4, 3, 3], [10, 4, 3, 3]],
+    [[1, 1, 7, 4], [8, 1, 5, 4], [1, 5, 4, 2], [5, 5, 4, 2], [9, 5, 4, 2]],
+    [[1, 1, 7, 4], [8, 1, 5, 2], [8, 3, 5, 2], [1, 5, 4, 2], [5, 5, 4, 2], [9, 5, 4, 2]],
+    [[1, 1, 7, 4], [8, 1, 5, 2], [8, 3, 5, 2], [1, 5, 3, 2], [4, 5, 3, 2], [7, 5, 3, 2], [10, 5, 3, 2]],
+    [[1, 1, 6, 4], [7, 1, 6, 2], [7, 3, 3, 2], [10, 3, 3, 2], [1, 5, 3, 2], [4, 5, 3, 2], [7, 5, 3, 2], [10, 5, 3, 2]],
+    [[1, 1, 6, 4], [7, 1, 6, 2], [7, 3, 3, 2], [10, 3, 3, 2], [1, 5, 3, 2], [4, 5, 3, 2], [7, 5, 2, 2], [9, 5, 2, 2], [11, 5, 2, 2]],
+  ];
 
   interface Credit {
     name: string;
     songs: RankedSong[];
     artists: Array<{ name: string; songs: RankedSong[] }>;
     albums: PortraitComposerAlbum[];
+  }
+
+  interface Cover {
+    url: string;
+    tone: string;
+    count: number;
+    rank: number;
+  }
+
+  interface Shelf {
+    artist: string;
+    count: number;
+    rank: number;
+    covers: Cover[];
+  }
+
+  interface Tile {
+    url: string;
+    tone: string;
+    artist: string | null;
+    area: string;
+    origin: string;
   }
 
   const viewOptions = $derived([
@@ -112,7 +151,7 @@
 
   const lead = $derived<Credit | undefined>(credits[0]);
   const focus = $derived<Credit | undefined>(credits.find((credit) => credit.name === focusName) ?? lead);
-  const slices = $derived(focus ? focus.artists.slice(0, 3).map((artist) => ({ name: artist.name, song: artist.songs[0] })) : []);
+  const tiles = $derived(focus ? mosaicOf(focus.songs) : []);
 
   const bloom = $derived(normalizeHex(focus?.albums[0]?.bgColor ?? focus?.songs[0]?.artwork.bgColor ?? '#8a7f72'));
   const useCornerQuotes = $derived(i18n.locale === 'zh' || i18n.locale === 'zh-TW' || i18n.locale === 'ja');
@@ -171,6 +210,68 @@
     detailTab = tab;
   }
 
+  function shelvesOf(songs: RankedSong[]): Shelf[] {
+    const shelves = new Map<string, Shelf & { byAlbum: Map<string, Cover> }>();
+    for (const song of songs) {
+      const artistKey = canonical(song.artistName);
+      const shelf = shelves.get(artistKey) ?? {
+        artist: song.artistName,
+        count: 0,
+        rank: song.rank,
+        covers: [],
+        byAlbum: new Map<string, Cover>(),
+      };
+      shelf.count += 1;
+      shelf.rank = Math.min(shelf.rank, song.rank);
+      const albumKey = canonical(song.albumName) || song.artwork.url;
+      const cover = shelf.byAlbum.get(albumKey) ?? { url: song.artwork.url, tone: song.artwork.bgColor, count: 0, rank: song.rank };
+      cover.count += 1;
+      if (song.rank < cover.rank) Object.assign(cover, { url: song.artwork.url, tone: song.artwork.bgColor, rank: song.rank });
+      shelf.byAlbum.set(albumKey, cover);
+      shelves.set(artistKey, shelf);
+    }
+    const byProminence = (a: { count: number; rank: number }, b: { count: number; rank: number }) =>
+      b.count - a.count || a.rank - b.rank;
+    return [...shelves.values()]
+      .map(({ byAlbum, ...shelf }) => ({ ...shelf, covers: [...byAlbum.values()].sort(byProminence) }))
+      .sort(byProminence);
+  }
+
+  function originOf([column, row, width, height]: Cell) {
+    const x = ((MOSAIC_COLUMNS / 2 - (column - 1)) / width) * 100;
+    const y = ((MOSAIC_ROWS / 2 - (row - 1)) / height) * 100;
+    return `${x.toFixed(1)}% ${y.toFixed(1)}%`;
+  }
+
+  function mosaicOf(songs: RankedSong[]): Tile[] {
+    const shelves = shelvesOf(songs);
+    const limit = MOSAIC_LAYOUTS.length;
+    const seen = new Set<string>();
+    const picks: Array<{ cover: Cover; artist: string | null }> = [];
+    const depth = Math.max(0, ...shelves.map((shelf) => shelf.covers.length));
+    for (let round = 0; round < depth && picks.length < limit; round += 1) {
+      for (const shelf of shelves) {
+        const cover = shelf.covers[round];
+        if (!cover || seen.has(cover.url) || picks.length >= limit) continue;
+        seen.add(cover.url);
+        picks.push({ cover, artist: round === 0 ? shelf.artist : null });
+      }
+    }
+    if (!picks.length) return [];
+    const layout = MOSAIC_LAYOUTS[picks.length - 1];
+    return picks.map(({ cover, artist }, index) => {
+      const cell = layout[index];
+      const [column, row, width, height] = cell;
+      return {
+        url: cover.url,
+        tone: cover.tone,
+        artist: width * height >= CAPTION_AREA ? artist : null,
+        area: `${row} / ${column} / span ${height} / span ${width}`,
+        origin: originOf(cell),
+      };
+    });
+  }
+
   const albumTitle = (name: string) => i18n.quote(name);
 
   const albumLine = (credit: Credit, limit: number) =>
@@ -194,14 +295,21 @@
         class:is-credit={view === 'credit'}
         style={`--bloom: ${bloom}`}
       >
-        {#each slices as slice, index (slice.name)}
-          <span class="slice" aria-hidden={view === 'credit'} style={`--i: ${index}; --n: ${slices.length}`}>
-            {#if slice.song}
-              <img src={slice.song.artwork.url} alt="" decoding="async" />
-            {/if}
-            <span class="slice-artist">{slice.name}</span>
-          </span>
-        {/each}
+        {#key focus.name}
+          <div class="mosaic" aria-hidden={view === 'credit'} style={`--n: ${tiles.length}`}>
+            {#each tiles as tile, index (tile.url)}
+              <span
+                class="tile"
+                style={`grid-area: ${tile.area}; --i: ${index}; --tone: ${tile.tone}; --origin: ${tile.origin}`}
+              >
+                <img src={tile.url} alt="" decoding="async" draggable="false" />
+                {#if tile.artist}
+                  <span class="tile-artist">{tile.artist}</span>
+                {/if}
+              </span>
+            {/each}
+          </div>
+        {/key}
         <div class="credit-name" inert={view !== 'credit'}>
           <span class="credit-value" class:has-quotes={useCornerQuotes}>
             {#if useCornerQuotes}
@@ -390,54 +498,79 @@
     background: color-mix(in srgb, var(--text-primary) 5%, transparent);
   }
 
-  .slice {
+  .mosaic {
     position: absolute;
-    top: 0;
-    bottom: 0;
-    left: calc(100% / var(--n) * var(--i));
-    width: calc(100% / var(--n));
-    overflow: hidden;
-    transform: translate3d(0, 0, 0) scaleX(1);
-    opacity: 1;
-    will-change: transform, opacity;
-    animation: slice-in 240ms var(--ease-editorial) backwards;
-    animation-delay: calc(var(--i) * 60ms);
-    transition:
-      transform 560ms cubic-bezier(0.16, 1, 0.3, 1) 180ms,
-      opacity 320ms ease 180ms;
+    inset: 0;
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-rows: repeat(6, minmax(0, 1fr));
+    gap: 5px;
   }
 
-  .slice img {
+  .tile {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    border-radius: 10px;
+    background: var(--tone);
+    transform: scale(1);
+    transform-origin: var(--origin);
+    opacity: 1;
+    will-change: transform, opacity;
+    animation: tile-in 320ms var(--ease-editorial) backwards;
+    animation-delay: calc(var(--i) * 45ms);
+    transition:
+      transform 560ms cubic-bezier(0.16, 1, 0.3, 1) calc(180ms + var(--i) * 28ms),
+      opacity 320ms ease calc(180ms + var(--i) * 28ms);
+  }
+
+  .tile::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.22), transparent 42%);
+    pointer-events: none;
+  }
+
+  .tile img {
     display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
+    -webkit-user-drag: none;
   }
 
-  .slice-artist {
+  .tile-artist {
     position: absolute;
     left: 0;
     right: 0;
     bottom: 0;
-    padding: 28px 10px 10px;
-    background: linear-gradient(to top, rgba(0, 0, 0, 0.66), transparent);
-    font-size: clamp(10px, 3vw, 12px);
+    z-index: 1;
+    padding: 24px 10px 8px;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.58), transparent);
+    font-family: var(--font-ui);
+    font-size: 11px;
+    font-weight: 500;
     line-height: 1.25;
+    letter-spacing: 0.01em;
     text-align: left;
     color: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     transition: opacity 240ms ease 260ms;
-    overflow-wrap: anywhere;
   }
 
-  .liner.is-credit .slice {
-    transform: translate3d(calc(((var(--n) - 1) / 2 - var(--i)) * 100%), 0, 0) scaleX(0);
+  .liner.is-credit .tile {
+    transform: scale(0.2);
     opacity: 0;
     transition:
-      transform 340ms cubic-bezier(0.4, 0, 0.2, 1),
-      opacity 300ms cubic-bezier(0.4, 0, 0.2, 1) 40ms;
+      transform 360ms cubic-bezier(0.4, 0, 0.2, 1) calc((var(--n) - 1 - var(--i)) * 18ms),
+      opacity 300ms cubic-bezier(0.4, 0, 0.2, 1) calc(40ms + (var(--n) - 1 - var(--i)) * 18ms);
   }
 
-  .liner.is-credit .slice-artist {
+  .liner.is-credit .tile-artist {
     opacity: 0;
     transition: opacity 140ms ease;
   }
@@ -657,7 +790,7 @@
     white-space: nowrap;
   }
 
-  @keyframes slice-in {
+  @keyframes tile-in {
     from {
       clip-path: inset(0 0 100% 0);
     }
@@ -749,13 +882,11 @@
   .row-albums {
     grid-column: 1 / -1;
     display: block;
-    margin-top: 12px;
+    margin-top: 10px;
   }
 
   .row-albums-text {
     display: block;
-    padding-top: 10px;
-    border-top: 0.5px solid color-mix(in srgb, var(--text-primary) 14%, transparent);
     font-size: 12px;
     line-height: 1.55;
     color: var(--text-secondary);
@@ -819,11 +950,11 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .slice,
-    .slice-artist,
+    .tile,
+    .tile-artist,
     .credit-name,
-    .liner.is-credit .slice,
-    .liner.is-credit .slice-artist,
+    .liner.is-credit .tile,
+    .liner.is-credit .tile-artist,
     .liner.is-credit .credit-name,
     .sleeve {
       animation: none;

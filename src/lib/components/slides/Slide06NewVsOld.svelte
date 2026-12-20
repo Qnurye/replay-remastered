@@ -12,6 +12,7 @@
   import { liquidGlass } from '../../ui/liquid-glass';
   import LiquidLensHandle from '../../ui/LiquidLensHandle.svelte';
   import { prefersReducedMotion } from '../../motion/reduced-motion';
+  import { lockScroll } from '../../motion/scroll-lock';
   import { flyCover, isOnScreen, rectOf, type CoverFlight, type FlightRect } from '../../motion/cover-flight';
   import { autoHeight, reveal } from '../../motion/auto-height';
   import { trackAt } from './Slide05ReleaseEra.svelte';
@@ -91,6 +92,8 @@
   const LEFT_FOCUS = 88;
   const RIGHT_FOCUS = 12;
   const TAP_SLOP = 4;
+  const AXIS_SLOP = 8;
+  const AXIS_BIAS = 1.2;
   const SEAM_MIN = 4;
   const SEAM_MAX = 96;
   const SNAP_MS = 520;
@@ -134,8 +137,9 @@
   let fallback: FallbackPress | null = null;
   let axisPointerId: number | null = null;
   let axisStartX = 0;
-  let axisMoved = false;
+  let axisStartY = 0;
   let axisWasPinnedIndex: number | null = null;
+  const handleHolds = new Map<string, () => void>();
   let releaseBoost: (() => void) | null = null;
   let boostTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -409,6 +413,55 @@
   });
 
   $effect(() => {
+    const surface = windowEl;
+    if (!surface) return;
+    const grab = (event: TouchEvent) => {
+      event.stopPropagation();
+      holdHandle('touch');
+    };
+    const pin = (event: TouchEvent) => {
+      if (!handleHolds.size) return;
+      event.stopPropagation();
+      if (event.cancelable) event.preventDefault();
+    };
+    const lift = (event: TouchEvent) => {
+      if (!event.targetTouches.length) releaseHandle('touch');
+    };
+    const drop = (event: PointerEvent) => releaseHandle(pointerHold(event.pointerId));
+    surface.addEventListener('touchstart', grab, { passive: true });
+    surface.addEventListener('touchmove', pin, { passive: false });
+    surface.addEventListener('touchend', lift);
+    surface.addEventListener('touchcancel', lift);
+    surface.addEventListener('lostpointercapture', drop);
+    window.addEventListener('pointerup', drop);
+    window.addEventListener('pointercancel', drop);
+    window.addEventListener('blur', releaseAllHandles);
+    return () => {
+      surface.removeEventListener('touchstart', grab);
+      surface.removeEventListener('touchmove', pin);
+      surface.removeEventListener('touchend', lift);
+      surface.removeEventListener('touchcancel', lift);
+      surface.removeEventListener('lostpointercapture', drop);
+      window.removeEventListener('pointerup', drop);
+      window.removeEventListener('pointercancel', drop);
+      window.removeEventListener('blur', releaseAllHandles);
+      releaseAllHandles();
+    };
+  });
+
+  $effect(() => {
+    const axis = axisEl;
+    if (!axis) return;
+    const pin = (event: TouchEvent) => {
+      if (!axisDragging) return;
+      event.stopPropagation();
+      if (event.cancelable) event.preventDefault();
+    };
+    axis.addEventListener('touchmove', pin, { passive: false });
+    return () => axis.removeEventListener('touchmove', pin);
+  });
+
+  $effect(() => {
     if (!windowEl || !mirrorEl) return;
     untrack(() => {
       leftSteady = rightSteady = 0;
@@ -456,6 +509,22 @@
   });
 
   const paneLabel = (pane: Pane) => `${pane.tag}, ${effectiveYear(pane.song)}, ${pane.song.name}`;
+
+  const pointerHold = (pointerId: number) => `pointer:${pointerId}`;
+
+  function holdHandle(key: string) {
+    if (!handleHolds.has(key)) handleHolds.set(key, lockScroll());
+  }
+
+  function releaseHandle(key: string) {
+    handleHolds.get(key)?.();
+    handleHolds.delete(key);
+  }
+
+  function releaseAllHandles() {
+    for (const release of handleHolds.values()) release();
+    handleHolds.clear();
+  }
 
   function clampSeam(value: number) {
     return Math.min(SEAM_MAX, Math.max(SEAM_MIN, value));
@@ -544,6 +613,7 @@
   function down(event: PointerEvent) {
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
+    holdHandle(pointerHold(event.pointerId));
     if (controllerOwnsGesture()) return;
     windowEl?.setPointerCapture(event.pointerId);
     fallback = { pointerId: event.pointerId, lastX: event.clientX, samples: [{ t: event.timeStamp, x: event.clientX }] };
@@ -639,31 +709,43 @@
   function axisDown(event: PointerEvent) {
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
-    const index = axisBinFromClientX(event.clientX);
-    if (index === null) return;
-    axisEl?.setPointerCapture(event.pointerId);
+    if (axisBinFromClientX(event.clientX) === null) return;
     axisPointerId = event.pointerId;
     axisStartX = event.clientX;
-    axisMoved = false;
+    axisStartY = event.clientY;
     axisWasPinnedIndex = pinnedBinIndex;
+  }
+
+  function axisTravel(event: PointerEvent) {
+    return { dx: Math.abs(event.clientX - axisStartX), dy: Math.abs(event.clientY - axisStartY) };
+  }
+
+  function classifyAxisGesture(event: PointerEvent) {
+    const { dx, dy } = axisTravel(event);
+    if (Math.hypot(dx, dy) < AXIS_SLOP) return;
+    if (dy >= dx) {
+      axisPointerId = null;
+      return;
+    }
+    if (dx <= dy * AXIS_BIAS) return;
     axisDragging = true;
-    hoveredBinIndex = index;
+    axisEl?.setPointerCapture(event.pointerId);
+  }
+
+  function scrubAxis(clientX: number) {
+    const index = axisBinFromClientX(clientX);
+    if (index !== null) hoveredBinIndex = index;
   }
 
   function axisMove(event: PointerEvent) {
-    if (axisDragging && event.pointerId === axisPointerId) {
+    const tracking = event.pointerId === axisPointerId;
+    if (tracking && !axisDragging) classifyAxisGesture(event);
+    if (tracking && axisDragging) {
       event.stopPropagation();
-      if (!axisMoved && Math.abs(event.clientX - axisStartX) >= TAP_SLOP) {
-        axisMoved = true;
-      }
-      const index = axisBinFromClientX(event.clientX);
-      if (index !== null) hoveredBinIndex = index;
+      scrubAxis(event.clientX);
       return;
     }
-    if (!axisDragging && event.pointerType === 'mouse') {
-      const index = axisBinFromClientX(event.clientX);
-      if (index !== null) hoveredBinIndex = index;
-    }
+    if (!axisDragging && event.pointerType === 'mouse') scrubAxis(event.clientX);
   }
 
   function releaseAxisPointer(pointerId: number) {
@@ -674,16 +756,18 @@
 
   function axisUp(event: PointerEvent) {
     if (event.pointerId !== axisPointerId) return;
+    const scrubbed = axisDragging;
+    const { dx, dy } = axisTravel(event);
     const index = axisBinFromClientX(event.clientX) ?? hoveredBinIndex;
-    const moved = axisMoved;
-    const wasPinned = axisWasPinnedIndex;
     releaseAxisPointer(event.pointerId);
-    if (!moved && index !== null && wasPinned === index) {
-      pinnedBinIndex = null;
+    if (index === null) return;
+    if (scrubbed) {
+      pinnedBinIndex = index;
       hoveredBinIndex = null;
       return;
     }
-    if (index !== null) pinnedBinIndex = index;
+    if (Math.hypot(dx, dy) >= AXIS_SLOP) return;
+    pinnedBinIndex = axisWasPinnedIndex === index ? null : index;
     hoveredBinIndex = null;
   }
 
@@ -1138,6 +1222,7 @@
         onpointermove={axisMove}
         onpointerup={axisUp}
         onpointercancel={axisCancel}
+        onlostpointercapture={axisCancel}
         onkeydown={axisKey}
       >
         {#each rankBins as bin (bin.index)}
@@ -1183,6 +1268,7 @@
         onpointermove={axisMove}
         onpointerup={axisUp}
         onpointercancel={axisCancel}
+        onlostpointercapture={axisCancel}
         onkeydown={axisKey}
       >
         <span class="span-rail"></span>
@@ -1403,7 +1489,7 @@
     overflow: hidden;
     border-radius: 6px;
     cursor: ew-resize;
-    touch-action: pan-y;
+    touch-action: none;
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
@@ -1416,6 +1502,7 @@
 
   .window.is-static {
     cursor: default;
+    touch-action: pan-y;
   }
 
   .window:focus-visible {
@@ -1662,7 +1749,7 @@
     padding: 6px 0 3px;
     box-sizing: border-box;
     cursor: ew-resize;
-    touch-action: none;
+    touch-action: pan-y;
     user-select: none;
     -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
@@ -1766,7 +1853,7 @@
     padding: 6px 5px 6px;
     box-sizing: border-box;
     cursor: ew-resize;
-    touch-action: none;
+    touch-action: pan-y;
     user-select: none;
     -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
@@ -1886,9 +1973,10 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    margin-top: 2px;
-    padding-top: 10px;
-    border-top: 1px solid color-mix(in srgb, var(--text-primary) 12%, transparent);
+    margin-top: 4px;
+    padding: 10px 6px 6px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--text-primary) 5%, transparent);
   }
 
   .axis-albums-head {
@@ -1896,6 +1984,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    padding: 0 6px;
     font-family: var(--font-ui);
     font-size: 11px;
     line-height: 1.3;
