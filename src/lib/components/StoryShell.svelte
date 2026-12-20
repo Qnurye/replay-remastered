@@ -12,7 +12,6 @@
   import { reportTracker } from '../report-engagement';
   import type { PreviewPlayerController } from '../audio/preview-player';
   import { i18n } from '../i18n/store.svelte';
-  import { historyHint } from '../history-summary';
   import { buildSlidePalette, paletteToCssVars, plainSleeve } from '../color';
   import { reportCoverage } from '../coverage';
   import { acquireProMotionBoost } from '../motion/promotion';
@@ -93,9 +92,19 @@
     });
   }
 
+  let factsSheet: Promise<typeof import('./FactsSheet.svelte')> | undefined;
+
+  function loadFactsSheet() {
+    factsSheet ??= import('./FactsSheet.svelte').catch((error: unknown) => {
+      factsSheet = undefined;
+      throw error;
+    });
+    return factsSheet;
+  }
+
   async function showFacts() {
     if (!FactsSheetComponent) {
-      const module = await import('./FactsSheet.svelte').catch(onLoadError);
+      const module = await loadFactsSheet().catch(onLoadError);
       if (!module) return;
       FactsSheetComponent = module.default;
     }
@@ -119,6 +128,19 @@
   }: Props = $props();
 
   onMount(() => onReportAction('report_ready'));
+
+  onMount(() => {
+    let idle: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => {
+      idle = setTimeout(() => {
+        loadFactsSheet().then((module) => (FactsSheetComponent ??= module.default), () => {});
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(idle);
+    };
+  });
 
   const PLAYER_SLIDES: SlideId[] = ['color-ribbon', 'top-song', 'top-songs', 'artists-albums', 'release-era'];
   const COMMIT_MS = 440;
@@ -685,16 +707,8 @@
         </button>
       </li>
       <li>
-        <button data-action="history-open" type="button" class="option option-stack" aria-haspopup="dialog" onclick={openTierB}>
-          <span class="option-copy">
-            <span class="option-top">
-              <span class="option-title">{i18n.t('common.localHistory')}</span>
-              <span class="option-value" class:is-loaded={Boolean(report.tierB)}>
-                {i18n.t(report.tierB ? 'common.loaded' : 'common.import')}
-              </span>
-            </span>
-            <span class="option-sub">{historyHint(report.tierB, i18n.locale)}</span>
-          </span>
+        <button data-action="history-open" type="button" class="option" aria-haspopup="dialog" onclick={openTierB}>
+          <span class="option-title">{i18n.t('tierB.title')}</span>
           {@render chevron()}
         </button>
       </li>
@@ -1183,31 +1197,6 @@
     transition: background-color 120ms ease;
   }
 
-  .option-stack {
-    padding: 12px 16px;
-  }
-
-  .option-copy {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .option-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .option-sub {
-    font-size: 12px;
-    line-height: 1.45;
-    color: var(--text-muted);
-  }
-
   .option:hover,
   .option:focus-visible {
     background-color: color-mix(in srgb, var(--text-primary) 6%, transparent);
@@ -1234,21 +1223,6 @@
     flex: 1;
     min-width: 0;
     overflow-wrap: anywhere;
-  }
-
-  .option-value {
-    flex-shrink: 0;
-    font-size: 13px;
-    font-weight: 400;
-    color: var(--text-muted);
-  }
-
-  .option-value.is-loaded {
-    color: #5ea87b;
-  }
-
-  [data-surface='dark'] .option-value.is-loaded {
-    color: #7fc79a;
   }
 
   .option-destructive .option-title {

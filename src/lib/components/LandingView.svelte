@@ -1,8 +1,20 @@
+<script lang="ts" module>
+  let nativeSheet: Promise<typeof import('./NativeSheet.svelte')> | undefined;
+
+  function loadNativeSheet() {
+    nativeSheet ??= import('./NativeSheet.svelte').catch((error: unknown) => {
+      nativeSheet = undefined;
+      throw error;
+    });
+    return nativeSheet;
+  }
+</script>
+
 <script lang="ts">
-  import type { Component } from 'svelte';
+  import { onMount, type Component } from 'svelte';
   import type { TierBEnrichment } from '../types';
   import { i18n } from '../i18n/store.svelte';
-  import { historyHint } from '../history-summary';
+  import { privacyPolicy } from '../i18n/privacy-policy';
   import { observeReducedMotion, tiltCard } from '../motion/reduced-motion';
   import { printSleeve } from '../pressing';
   import { REPORT_YEAR } from '../season';
@@ -29,7 +41,6 @@
     onOpenTierB,
     onLoadError,
     onWarmReport,
-    tierB = null,
     appleConnected = false,
     onDisconnectAppleMusic,
   }: Props = $props();
@@ -57,9 +68,22 @@
   let SheetComponent = $state.raw<Component<any> | null>(null);
   let reducedMotion = $state(false);
 
+  onMount(() => {
+    let idle: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => {
+      idle = setTimeout(() => {
+        loadNativeSheet().then((module) => (SheetComponent ??= module.default), () => {});
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(idle);
+    };
+  });
+
   async function openSheet(kind: 'menu' | 'privacy') {
     if (!SheetComponent) {
-      const module = await import('./NativeSheet.svelte').catch(onLoadError);
+      const module = await loadNativeSheet().catch(onLoadError);
       if (!module) return;
       SheetComponent = module.default;
     }
@@ -161,29 +185,61 @@
     </div>
 
     {#if appleConnected}
-      <p class="session" role="status">
-        <span class="session-dot" aria-hidden="true"></span>
-        <span class="session-text">{i18n.t('common.sessionSaved')}</span>
-        {#if onDisconnectAppleMusic}
-          <button data-action="sign-out" type="button" class="session-exit" disabled={isLoading} onclick={disconnectApple}>
-            {i18n.t('common.signOutShort')}
-          </button>
-        {/if}
-      </p>
+      {#if onDisconnectAppleMusic}
+        <button
+          data-action="sign-out"
+          type="button"
+          class="session-chip"
+          disabled={isLoading}
+          aria-label={`${i18n.t('common.sessionSaved')} · ${i18n.t('common.signOut')}`}
+          onclick={disconnectApple}
+        >
+          {@render chain()}
+          <span class="session-labels">
+            <span class="session-label is-linked">{i18n.t('common.sessionSaved')}</span>
+            <span class="session-label is-unlinking" aria-hidden="true">{i18n.t('common.signOut')}</span>
+          </span>
+        </button>
+      {:else}
+        <span class="session-chip" role="status">
+          {@render chain()}
+          <span class="session-label">{i18n.t('common.sessionSaved')}</span>
+        </span>
+      {/if}
     {/if}
     <footer>
-      <button data-action="privacy-open" type="button" class="privacy" aria-haspopup="dialog" onclick={() => void openSheet('privacy')}>
-        <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+      <button
+        data-action="privacy-open"
+        type="button"
+        class="privacy"
+        aria-haspopup="dialog"
+        aria-expanded={privacyOpen}
+        onclick={() => void openSheet('privacy')}
+      >
+        <svg class="privacy-lock" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
           <g fill="none" stroke="currentColor" stroke-width="1.3">
             <rect x="3.5" y="6.8" width="9" height="7.2" rx="2" />
             <path d="M5.3 6.8V4.5a2.7 2.7 0 0 1 5.4 0v2.3" />
           </g>
         </svg>
-        {i18n.t('landing.private')}
+        <span class="privacy-label">{i18n.t('landing.private')}</span>
+        <svg class="privacy-arrow" viewBox="0 0 24 24" width="11" height="11" aria-hidden="true">
+          <path d="M9 5.5l6.5 6.5L9 18.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
       </button>
     </footer>
   </div>
 </section>
+
+{#snippet chain()}
+  <svg class="chain" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+    <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path class="chain-upper" d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+      <path class="chain-lower" d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+      <path class="chain-spark" d="M3 9h2.5M9 3v2.5M15 18.5V21M18.5 15H21" />
+    </g>
+  </svg>
+{/snippet}
 
 {#snippet chevron()}
   <svg class="chevron" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
@@ -193,7 +249,7 @@
 
 {#if SheetComponent}
 <div class="sheet-palette">
-  <SheetComponent analysisScreen="privacy" open={privacyOpen} title={i18n.t('common.methodology')} onClose={() => (privacyOpen = false)}>
+  <SheetComponent analysisScreen="privacy" open={privacyOpen} title={privacyPolicy[i18n.locale].title} onClose={() => (privacyOpen = false)}>
     <PrivacyNotice />
   </SheetComponent>
 
@@ -204,16 +260,8 @@
 
     <ul class="group group-spaced">
       <li>
-        <button data-action="history-open" type="button" class="option option-stack" disabled={isLoading} onclick={openTierB}>
-          <span class="option-copy">
-            <span class="option-top">
-              <span class="option-title">{i18n.t('common.localHistory')}</span>
-              <span class="option-value" class:is-loaded={Boolean(tierB)}>
-                {i18n.t(tierB ? 'common.loaded' : 'common.import')}
-              </span>
-            </span>
-            <span class="option-sub">{historyHint(tierB, i18n.locale)}</span>
-          </span>
+        <button data-action="history-open" type="button" class="option" aria-haspopup="dialog" disabled={isLoading} onclick={openTierB}>
+          <span class="option-title">{i18n.t('tierB.title')}</span>
           {@render chevron()}
         </button>
       </li>
@@ -242,6 +290,7 @@
     --text-secondary: #c4baad;
     --text-muted: #968c80;
     --border: rgba(241, 235, 226, 0.14);
+    --ease-chip: cubic-bezier(0.32, 0.72, 0, 1);
   }
 
   .sheet-palette {
@@ -435,24 +484,84 @@
     text-wrap: balance;
   }
 
-  .privacy {
-    display: inline-flex;
-    align-items: center;
+  footer {
+    display: flex;
     justify-content: center;
-    gap: 5px;
-    width: 100%;
-    min-height: 40px;
-    padding: 0;
-    color: var(--text-secondary);
-    border: none;
-    background: none;
-    font-size: 12px;
-    cursor: pointer;
+    padding: 6px 0 2px;
   }
 
-  .privacy:hover,
+  .privacy {
+    --lift: 0;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    max-width: 100%;
+    min-height: 34px;
+    padding: 7px 11px 7px 12px;
+    border: 0.5px solid color-mix(in srgb, var(--text-primary) calc(15% + var(--lift) * 9%), transparent);
+    border-radius: 999px;
+    background-color: color-mix(in srgb, var(--text-primary) calc(6% + var(--lift) * 4%), transparent);
+    -webkit-backdrop-filter: blur(14px) saturate(150%);
+    backdrop-filter: blur(14px) saturate(150%);
+    color: color-mix(in srgb, var(--text-secondary), var(--text-primary) calc(var(--lift) * 100%));
+    font-family: var(--font-ui);
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.3;
+    letter-spacing: 0.01em;
+    text-align: center;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      background-color 320ms var(--ease-chip),
+      border-color 320ms var(--ease-chip),
+      color 320ms var(--ease-chip),
+      scale 320ms var(--ease-chip);
+  }
+
+  .privacy::before,
+  button.session-chip::before {
+    content: '';
+    position: absolute;
+    inset: -6px -4px;
+  }
+
+  .privacy-lock {
+    flex-shrink: 0;
+    color: color-mix(in srgb, var(--accent) calc(55% + var(--lift) * 45%), currentColor);
+    transition: color 320ms var(--ease-chip);
+  }
+
+  .privacy-label {
+    min-width: 0;
+  }
+
+  .privacy-arrow {
+    flex-shrink: 0;
+    opacity: calc(0.55 + var(--lift) * 0.45);
+    translate: calc(var(--lift) * 2px) 0;
+    transition:
+      opacity 320ms var(--ease-chip),
+      translate 320ms var(--ease-chip);
+  }
+
   .privacy:focus-visible {
-    color: var(--text-primary);
+    --lift: 1;
+    outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
+    outline-offset: 3px;
+  }
+
+  .privacy:active {
+    --lift: 1;
+    scale: 0.96;
+    transition-duration: 90ms;
+  }
+
+  @media (hover: hover) {
+    .privacy:hover {
+      --lift: 1;
+    }
   }
 
   .controls {
@@ -532,52 +641,124 @@
     cursor: progress;
   }
 
-  .session {
-    display: flex;
+  .session-chip {
+    --armed: 0;
+    --linked: #7fc79a;
+    --unlinked: #ff8a7a;
+    --tone: color-mix(in srgb, var(--linked), var(--unlinked) calc(var(--armed) * 100%));
+    position: relative;
+    align-self: center;
+    display: inline-flex;
     align-items: center;
-    justify-content: center;
-    gap: 8px;
-    margin: -4px 0 0;
+    gap: 7px;
+    min-height: 34px;
+    margin-top: 8px;
+    padding: 0 14px 0 11px;
+    border: 0.5px solid color-mix(in srgb, var(--tone) calc(30% + var(--armed) * 14%), transparent);
+    border-radius: 999px;
+    background-color: color-mix(in srgb, var(--tone) calc(9% + var(--armed) * 5%), transparent);
+    color: color-mix(in srgb, var(--text-secondary), var(--text-primary) calc(var(--armed) * 100%));
     font-family: var(--font-ui);
-    font-size: 12px;
-    color: var(--text-secondary);
+    font-size: 12.5px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      background-color 360ms var(--ease-chip),
+      border-color 360ms var(--ease-chip),
+      color 360ms var(--ease-chip),
+      scale 360ms var(--ease-chip);
   }
 
-  .session-dot {
-    flex-shrink: 0;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: #7fc79a;
-  }
-
-  .session-text {
-    min-width: 0;
-  }
-
-  .session-exit {
-    min-height: 44px;
-    padding: 0 6px;
-    border: 0;
-    background: none;
-    font-family: var(--font-ui);
-    font-size: 12px;
-    color: var(--text-primary);
-    text-decoration: underline;
-    text-decoration-color: var(--border);
-    text-underline-offset: 3px;
+  button.session-chip {
     cursor: pointer;
   }
 
-  .session-exit:hover,
-  .session-exit:focus-visible {
-    text-decoration-color: currentColor;
-    outline: none;
+  button.session-chip:focus-visible {
+    --armed: 1;
+    outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
+    outline-offset: 3px;
   }
 
-  .session-exit:disabled {
+  button.session-chip:active:not(:disabled) {
+    --armed: 1;
+    scale: 0.96;
+    transition-duration: 360ms, 360ms, 360ms, 90ms;
+  }
+
+  @media (hover: hover) {
+    button.session-chip:hover:not(:disabled) {
+      --armed: 1;
+    }
+  }
+
+  button.session-chip:disabled {
     opacity: 0.55;
     cursor: progress;
+  }
+
+  .chain {
+    flex-shrink: 0;
+    overflow: visible;
+    color: var(--tone);
+    transition: color 360ms var(--ease-chip);
+  }
+
+  .chain-upper,
+  .chain-lower,
+  .chain-spark {
+    transition:
+      translate 360ms var(--ease-chip),
+      opacity 240ms var(--ease-chip),
+      scale 360ms var(--ease-chip);
+  }
+
+  .chain-upper {
+    translate: calc(var(--armed) * 1.6px) calc(var(--armed) * -1.6px);
+  }
+
+  .chain-lower {
+    translate: calc(var(--armed) * -1.6px) calc(var(--armed) * 1.6px);
+  }
+
+  .chain-spark {
+    transform-origin: 12px 12px;
+    opacity: var(--armed);
+    scale: calc(0.4 + var(--armed) * 0.6);
+  }
+
+  .session-labels {
+    display: grid;
+    justify-items: center;
+    overflow: hidden;
+  }
+
+  .session-label {
+    grid-area: 1 / 1;
+    white-space: nowrap;
+    transition:
+      opacity 260ms var(--ease-chip),
+      translate 360ms var(--ease-chip);
+  }
+
+  .session-label.is-linked {
+    opacity: calc(1 - var(--armed));
+    translate: 0 calc(var(--armed) * -80%);
+  }
+
+  .session-label.is-unlinking {
+    opacity: var(--armed);
+    translate: 0 calc((1 - var(--armed)) * 80%);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .privacy-arrow,
+    .chain-upper,
+    .chain-lower,
+    .chain-spark,
+    .session-label {
+      translate: none;
+    }
   }
 
   .group {
@@ -629,43 +810,12 @@
     cursor: progress;
   }
 
-  .option-copy {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .option-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
   .option-title {
     flex: 1;
     min-width: 0;
     font-size: 15px;
     color: var(--text-primary);
     overflow-wrap: anywhere;
-  }
-
-  .option-sub {
-    font-size: 12px;
-    line-height: 1.45;
-    color: var(--text-muted);
-  }
-
-  .option-value {
-    flex-shrink: 0;
-    font-size: 13px;
-    color: var(--text-muted);
-  }
-
-  .option-value.is-loaded {
-    color: #7fc79a;
   }
 
   .option-destructive .option-title {

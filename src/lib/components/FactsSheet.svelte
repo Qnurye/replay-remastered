@@ -5,6 +5,7 @@
   import { methods } from '../i18n/methods';
   import { historyStats, historyHint, busiestDayFact } from '../history-summary';
   import { i18n } from '../i18n/store.svelte';
+  import { privacyPolicy } from '../i18n/privacy-policy';
   import { liquidGlass } from '../ui/liquid-glass';
   import NativeSheet from './NativeSheet.svelte';
 
@@ -108,8 +109,8 @@
     </details>
   {/if}
   <section class="block">
-    <h3 class="block-title">{i18n.t('landing.private')}</h3>
-    <PrivacyNotice />
+    <h3 class="block-title">{privacyPolicy[i18n.locale].title}</h3>
+    <PrivacyNotice compact />
   </section>
 </NativeSheet>
 
