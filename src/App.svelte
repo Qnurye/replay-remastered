@@ -161,6 +161,7 @@
       const scenario = loadDemoScenario(id);
       if (scenario.kind !== 'dataset') return;
       tierB = null;
+      forcedErrorState = null;
       activeDataset = scenario.dataset;
       view = 'report';
       count({ event: 'demo_start' });
@@ -382,6 +383,7 @@
     state={reportState}
     onBackToLanding={backToLanding}
     onRetry={retryEdgeState}
+    onOpenSample={() => void openSample('curator-2026')}
     onOpenHistory={() => void openTierBModal()}
   />
 {/if}

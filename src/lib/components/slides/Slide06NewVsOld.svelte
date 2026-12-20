@@ -1585,9 +1585,7 @@
     font-size: 12px;
     line-height: 1.4;
     color: var(--text-secondary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .ledger-card {
@@ -2015,6 +2013,22 @@
     .span-pin,
     .axis-album {
       transition: none;
+    }
+  }
+
+  @media (min-width: 720px) {
+    .slide {
+      justify-items: center;
+    }
+
+    .frame {
+      grid-area: 1 / 1 / 4 / 2;
+    }
+
+    .head,
+    .cards,
+    .ledger-card {
+      grid-column: 2;
     }
   }
 </style>

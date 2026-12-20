@@ -69,7 +69,7 @@
   let serial = 0;
   const current = $derived(prints.at(-1));
   const drawn = $derived(current !== undefined && (phases[current.id] === 'quick' || phases[current.id] === 'drawn'));
-  let readyPrint = $state.raw<{ canvas: HTMLCanvasElement; png: Blob | null }>();
+  let readyPrint = $state.raw<{ canvas: HTMLCanvasElement; png: Blob | null; clippedText: string[] }>();
   let viewer: HTMLDialogElement;
   let imageUrl = $state<string>();
   onDestroy(releaseImage);
@@ -107,13 +107,13 @@
       const reveal = setTimeout(() => {
         if (latest() && phases[print.id] === 'pending') phases[print.id] = 'skeleton';
       }, REVEAL_DELAY);
-      renderSharePoster(canvas, print.report, print.variant, print.locale).then(async () => {
+      renderSharePoster(canvas, print.report, print.variant, print.locale).then(async clippedText => {
         if (!latest()) return;
         clearTimeout(reveal);
         phases[print.id] = phases[print.id] === 'skeleton' ? 'drawn' : 'quick';
         setTimeout(() => retire(print.id), CROSSFADE);
         const png = await canvasToPngBlob(canvas).catch(() => null);
-        if (latest()) readyPrint = { canvas, png };
+        if (latest()) readyPrint = { canvas, png, clippedText };
       }).catch(() => {
         if (latest()) status = 'failed';
       });
@@ -206,6 +206,13 @@
     </button>
     {#if imageUrl}
       <img src={imageUrl} width={POSTER_WIDTH} height={POSTER_HEIGHT} alt={current?.description ?? ''} />
+      {#if readyPrint?.clippedText.length}
+        <div class="transcript">
+          {#each readyPrint.clippedText as line}
+            <div>{line}</div>
+          {/each}
+        </div>
+      {/if}
     {/if}
   </dialog>
 
@@ -350,6 +357,22 @@
     display: grid;
     place-items: center;
     container-type: size;
+  }
+
+  dialog:has(.transcript) img {
+    width: min(100cqw, 42cqh, 1080px);
+  }
+
+  .transcript {
+    position: relative;
+    width: min(92%, 550px);
+    max-height: 20cqh;
+    padding-block: 8px;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    font-size: 14px;
+    color: #fff;
+    line-height: 1.45;
   }
 
   dialog::backdrop {
@@ -565,6 +588,40 @@
     .navigation button {
       padding-inline: 5px;
       font-size: 12px;
+    }
+  }
+
+  @media (min-width: 720px) {
+    .poster {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-rows: 1fr repeat(3, auto) 1fr;
+      gap: 14px 24px;
+      justify-items: center;
+    }
+
+    .preview {
+      grid-area: 1 / 1 / -1 / 2;
+      height: 100%;
+      margin-block: 0;
+    }
+
+    .poster :global(.lens-seg) {
+      align-self: end;
+    }
+
+    .navigation {
+      align-self: start;
+    }
+
+    .make-mine {
+      margin: 0;
+    }
+
+    @media (max-height: 520px) {
+      .poster {
+        row-gap: 6px;
+      }
     }
   }
 </style>

@@ -28,31 +28,16 @@
 
   export function resolveSides(report: ReplayReport): ResolvedSides {
     const { portrait } = report;
-    const tracks = portrait.tracks.length ? portrait.tracks : report.topSongs;
-    const a = trackAt(report, portrait.sides.a) ?? tracks[0] ?? report.topSong;
-    const dated = tracks.filter((song) => song.releaseYear > 0 && song.releaseYear <= report.year);
-    const meanYear = dated.length ? dated.reduce((sum, song) => sum + song.releaseYear, 0) / dated.length : null;
-    const birthYear = portrait.age.birthYear ?? (meanYear === null ? null : Math.floor(meanYear + 0.5));
-    const listeningAge =
-      portrait.age.listeningAge ??
-      (birthYear === null ? null : Math.min(88, Math.max(16, report.year - birthYear + 18)));
-    const portraitComputed = portrait.age.birthYear !== null;
-    const nearest = () => {
-      if (birthYear === null) return null;
-      const candidates = dated.filter((song) => song.id !== a.id && !(song.isrc && song.isrc === a.isrc));
-      return (
-        [...candidates].sort(
-          (x, y) => Math.abs(x.releaseYear - birthYear) - Math.abs(y.releaseYear - birthYear) || x.rank - y.rank,
-        )[0] ?? null
-      );
-    };
-    const b = trackAt(report, portrait.sides.b) ?? (portraitComputed ? null : nearest());
+    const a = trackAt(report, portrait.sides.a) ?? report.topSong;
+    const b = trackAt(report, portrait.sides.b);
+    const { birthYear, listeningAge } = portrait.age;
     return { a, b, birthYear, listeningAge };
   }
 </script>
 
 <script lang="ts">
   import { tick } from 'svelte';
+  import { datedMinimum } from '../../eligibility';
   import type { PreviewPlayerSnapshot, ReleaseYearBucket, SlidePalette } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette, normalizeHex, relativeLuminance } from '../../color';
@@ -165,6 +150,9 @@
   const sideA = $derived(sides.a);
   const sideB = $derived(sides.b);
   const age = $derived(sides.listeningAge);
+  const ageGap = $derived(i18n.t('coverage.ageGap', {
+    n: datedMinimum(report.portrait.tracks.length) - report.portrait.age.dated.length,
+  }));
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
   const activeFace = $derived<Face>(frontFace === 'b' && sideB ? 'b' : 'a');
   const tucked = $derived(Boolean(sideB) && !opened);
@@ -565,15 +553,15 @@
   <button
     type="button"
     class="age"
-    aria-label={age === null ? i18n.t('slide05.kicker') : `${i18n.t('slide05.kicker')} ${age} ${ageUnit}`}
+    aria-label={age === null ? ageGap : `${i18n.t('slide05.kicker')} ${age} ${ageUnit}`}
     onclick={() => onOpenFacts?.()}
   >
     <span class="kicker">{i18n.t('slide05.kicker')}</span>
-    <span class="reading">
-      <span class="numeral tabular" aria-hidden="true">
-        {#if age === null}
-          <span class="digit-static">--</span>
-        {:else}
+    {#if age === null}
+      <span class="basis">{ageGap}</span>
+    {:else}
+      <span class="reading">
+        <span class="numeral tabular" aria-hidden="true">
           {#each digitColumns as column, index (index)}
             <span class="digit-window" class:is-lead={column.lead}>
               <span class="digit-reel" style={`transform: translate3d(0, ${-column.position}em, 0)`}>
@@ -583,10 +571,10 @@
               </span>
             </span>
           {/each}
-        {/if}
+        </span>
+        <span class="unit">{ageUnit}</span>
       </span>
-      <span class="unit">{ageUnit}</span>
-    </span>
+    {/if}
     {#if sides.birthYear !== null}
       <span class="basis tabular">{i18n.t('slide05.avgYear', { year: sides.birthYear })}</span>
     {/if}
@@ -603,130 +591,132 @@
     </div>
   {/if}
 
-  <div
-    bind:this={stage}
-    class="sleeve-stage"
-    class:is-airborne={tucked && airborne}
-    class:is-tucked={tucked}
-    class:is-revealing={revealing}
-    class:is-waiting={waiting}
-    class:is-dragging={dragging}
-    class:is-split={phase === 'split'}
-    class:is-settle={phase === 'settle'}
-    class:is-arriving={phase === 'arrive'}
-    data-interactive
-    role="group"
-    aria-label={toggleAria}
-    onpointerdown={stageDown}
-    onpointermove={stageMove}
-    onpointerup={stageUp}
-    onpointercancel={stageCancel}
-  >
-    <div class="sleeve" bind:this={sleeve}>
-      <div
-        role="group"
-        class="face"
-        class:is-front={activeFace === 'a'}
-        class:is-draggable={Boolean(sideB)}
-        class:is-back={activeFace !== 'a'}
-        class:is-playing={activePreview?.id === sideA.id && snapshot.isPlaying}
-        data-face="a"
-        aria-label={`${tagA} ${quote(sideA)}, ${sideA.artistName}`}
-        aria-current={activeFace === 'a'}
-        style={`transform: ${faceTransform('a')}`}
-        use:heroCover={{
-          key: sideA.artwork.url,
-          artworkUrl: sideA.artwork.url,
-          rank: sideA.rank,
-          total: ribbonTotal,
-          hex: sideA.artwork.bgColor,
-          disabled: activeFace !== 'a',
-          onLanding: trackLanding,
-        }}
-      >
-        <span class="body">
-          <img src={sideA.artwork.url} alt="" width="248" height="248" decoding="async" draggable="false" />
-          <span class="gloss" aria-hidden="true"></span>
-          <span class="badge">{tagA}</span>
-          {#if activeFace === 'a' && canPreview(sideA)}
-            <CoverPlayButton
-              playing={activePreview?.id === sideA.id && snapshot.isPlaying}
-              interactive={true}
-              ariaLabel={`${i18n.t(activePreview?.id === sideA.id && snapshot.isPlaying ? 'slide05.pause' : 'slide05.listen')} ${tagA} ${quote(sideA)}, ${sideA.artistName}`}
-              onToggle={() => listen(sideA)}
-            />
-          {/if}
-          {#if activePreview?.id === sideA.id}
-            <span class="hairline" style={`transform: scaleX(${previewProgress})`} aria-hidden="true"></span>
-          {/if}
-          <span class="dim" aria-hidden="true"></span>
-        </span>
-      </div>
-      {#if sideB}
+  <div class="sleeve-group">
+    <div
+      bind:this={stage}
+      class="sleeve-stage"
+      class:is-airborne={tucked && airborne}
+      class:is-tucked={tucked}
+      class:is-revealing={revealing}
+      class:is-waiting={waiting}
+      class:is-dragging={dragging}
+      class:is-split={phase === 'split'}
+      class:is-settle={phase === 'settle'}
+      class:is-arriving={phase === 'arrive'}
+      data-interactive
+      role="group"
+      aria-label={toggleAria}
+      onpointerdown={stageDown}
+      onpointermove={stageMove}
+      onpointerup={stageUp}
+      onpointercancel={stageCancel}
+    >
+      <div class="sleeve" bind:this={sleeve}>
         <div
           role="group"
           class="face"
-          class:is-front={activeFace === 'b'}
-          class:is-draggable={true}
-          class:is-back={activeFace !== 'b'}
-          class:is-playing={activePreview?.id === sideB.id && snapshot.isPlaying}
-          data-face="b"
-          aria-label={`${tagB} ${quote(sideB)}, ${sideB.artistName}`}
-          aria-current={activeFace === 'b'}
-          style={`transform: ${faceTransform('b')}`}
+          class:is-front={activeFace === 'a'}
+          class:is-draggable={Boolean(sideB)}
+          class:is-back={activeFace !== 'a'}
+          class:is-playing={activePreview?.id === sideA.id && snapshot.isPlaying}
+          data-face="a"
+          aria-label={`${tagA} ${quote(sideA)}, ${sideA.artistName}`}
+          aria-current={activeFace === 'a'}
+          style={`transform: ${faceTransform('a')}`}
           use:heroCover={{
-            key: sideB.artwork.url,
-            artworkUrl: sideB.artwork.url,
-            rank: sideB.rank,
+            key: sideA.artwork.url,
+            artworkUrl: sideA.artwork.url,
+            rank: sideA.rank,
             total: ribbonTotal,
-            hex: sideB.artwork.bgColor,
-            disabled: activeFace !== 'b',
+            hex: sideA.artwork.bgColor,
+            disabled: activeFace !== 'a',
             onLanding: trackLanding,
           }}
         >
           <span class="body">
-            <img src={sideB.artwork.url} alt="" width="248" height="248" decoding="async" draggable="false" />
+            <img src={sideA.artwork.url} alt="" width="248" height="248" decoding="async" draggable="false" />
             <span class="gloss" aria-hidden="true"></span>
-            <span class="badge">{tagB}</span>
-            {#if activeFace === 'b' && canPreview(sideB)}
+            <span class="badge">{tagA}</span>
+            {#if activeFace === 'a' && canPreview(sideA)}
               <CoverPlayButton
-                playing={activePreview?.id === sideB.id && snapshot.isPlaying}
+                playing={activePreview?.id === sideA.id && snapshot.isPlaying}
                 interactive={true}
-                ariaLabel={`${i18n.t(activePreview?.id === sideB.id && snapshot.isPlaying ? 'slide05.pause' : 'slide05.listen')} ${tagB} ${quote(sideB)}, ${sideB.artistName}`}
-                onToggle={() => listen(sideB)}
+                ariaLabel={`${i18n.t(activePreview?.id === sideA.id && snapshot.isPlaying ? 'slide05.pause' : 'slide05.listen')} ${tagA} ${quote(sideA)}, ${sideA.artistName}`}
+                onToggle={() => listen(sideA)}
               />
             {/if}
-            {#if activePreview?.id === sideB.id}
+            {#if activePreview?.id === sideA.id}
               <span class="hairline" style={`transform: scaleX(${previewProgress})`} aria-hidden="true"></span>
             {/if}
             <span class="dim" aria-hidden="true"></span>
           </span>
         </div>
-        {#if !swapping}
-          <button
-            type="button"
-            class="peek-hit"
-            data-interactive
-            aria-label={activeFace === 'a' ? tagB : tagA}
-            onpointerdown={peekDown}
-            onclick={peekKey}
-          ></button>
+        {#if sideB}
+          <div
+            role="group"
+            class="face"
+            class:is-front={activeFace === 'b'}
+            class:is-draggable={true}
+            class:is-back={activeFace !== 'b'}
+            class:is-playing={activePreview?.id === sideB.id && snapshot.isPlaying}
+            data-face="b"
+            aria-label={`${tagB} ${quote(sideB)}, ${sideB.artistName}`}
+            aria-current={activeFace === 'b'}
+            style={`transform: ${faceTransform('b')}`}
+            use:heroCover={{
+              key: sideB.artwork.url,
+              artworkUrl: sideB.artwork.url,
+              rank: sideB.rank,
+              total: ribbonTotal,
+              hex: sideB.artwork.bgColor,
+              disabled: activeFace !== 'b',
+              onLanding: trackLanding,
+            }}
+          >
+            <span class="body">
+              <img src={sideB.artwork.url} alt="" width="248" height="248" decoding="async" draggable="false" />
+              <span class="gloss" aria-hidden="true"></span>
+              <span class="badge">{tagB}</span>
+              {#if activeFace === 'b' && canPreview(sideB)}
+                <CoverPlayButton
+                  playing={activePreview?.id === sideB.id && snapshot.isPlaying}
+                  interactive={true}
+                  ariaLabel={`${i18n.t(activePreview?.id === sideB.id && snapshot.isPlaying ? 'slide05.pause' : 'slide05.listen')} ${tagB} ${quote(sideB)}, ${sideB.artistName}`}
+                  onToggle={() => listen(sideB)}
+                />
+              {/if}
+              {#if activePreview?.id === sideB.id}
+                <span class="hairline" style={`transform: scaleX(${previewProgress})`} aria-hidden="true"></span>
+              {/if}
+              <span class="dim" aria-hidden="true"></span>
+            </span>
+          </div>
+          {#if !swapping}
+            <button
+              type="button"
+              class="peek-hit"
+              data-interactive
+              aria-label={activeFace === 'a' ? tagB : tagA}
+              onpointerdown={peekDown}
+              onclick={peekKey}
+            ></button>
+          {/if}
         {/if}
-      {/if}
+      </div>
     </div>
-  </div>
 
-  <div class="readout" aria-live="polite">
-    <p class="readout-title">
-      <span class="readout-tag">{frontTag}</span>
-      <span class="readout-name">{front.name}</span>
-    </p>
-    <p class="readout-meta tabular">
-      <span class="readout-artist">{front.artistName}</span>
-      {#if frontYear > 0}
-        <span class="readout-year">{frontYear}</span>
-      {/if}
-    </p>
+    <div class="readout" aria-live="polite">
+      <p class="readout-title">
+        <span class="readout-tag">{frontTag}</span>
+        <span class="readout-name" class:is-long={front.name.length > 32}>{front.name}</span>
+      </p>
+      <p class="readout-meta tabular">
+        <span class="readout-artist">{front.artistName}</span>
+        {#if frontYear > 0}
+          <span class="readout-year">{frontYear}</span>
+        {/if}
+      </p>
+    </div>
   </div>
 
   {#if buckets.length > 1}
@@ -882,8 +872,7 @@
     will-change: transform;
   }
 
-  .digit,
-  .digit-static {
+  .digit {
     display: block;
     height: 1em;
     line-height: 1;
@@ -914,6 +903,10 @@
   .controls.is-waiting {
     opacity: 0;
     pointer-events: none;
+  }
+
+  .sleeve-group {
+    display: contents;
   }
 
   .sleeve-stage {
@@ -1151,7 +1144,7 @@
     max-width: 100%;
     min-width: 0;
     margin: 0;
-    white-space: nowrap;
+    text-wrap: balance;
   }
 
   .readout-tag {
@@ -1164,12 +1157,16 @@
 
   .readout-name {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
     font-family: var(--font-display);
     font-size: 20px;
     line-height: 1.25;
     color: var(--text-primary);
+    overflow-wrap: anywhere;
+  }
+
+  .readout-name.is-long {
+    font-size: 16px;
+    line-height: 1.4;
   }
 
   .readout-meta {
@@ -1180,8 +1177,7 @@
 
   .readout-artist {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
   }
 
   .readout-year {
@@ -1447,6 +1443,31 @@
     .sleeve-stage.is-settle .face,
     .sleeve-stage.is-revealing .face.is-back {
       transition: none;
+    }
+  }
+
+  @media (min-width: 720px) {
+    .slide {
+      justify-items: center;
+      grid-template-rows: auto auto 1fr;
+    }
+
+    .age,
+    .controls,
+    .years {
+      grid-column: 2;
+    }
+
+    .sleeve-group {
+      display: grid;
+      gap: 14px;
+      width: 100%;
+      grid-area: 1 / 1 / 4 / 2;
+      align-self: center;
+    }
+
+    .years {
+      align-self: start;
     }
   }
 </style>

@@ -99,37 +99,8 @@
   const artists = $derived(report.artistsAndAlbums.artists);
   const tracks = $derived(report.portrait.tracks.length ? report.portrait.tracks : report.topSongs);
 
-  const matchIndex = (song: RankedSong, pool: RankedAlbum[]) =>
-    pool.findIndex((album) =>
-      song.albumId
-        ? album.id === song.albumId
-        : canonical(album.name) === canonical(song.albumName) && canonical(album.artistName) === canonical(song.artistName),
-    );
-
-  const overlap = $derived.by(() => {
-    const { overlap: computed } = report.portrait;
-    const resolve = (ranks: number[]) => ranks.map((rank) => trackAt(report, rank)).filter((song): song is RankedSong => !!song);
-    if (computed.eligible.length) {
-      const counts = computed.byAlbum.map((entry) => ({ albumRank: entry.albumRank, songs: resolve(entry.songRanks) }));
-      return { counts, misses: resolve(computed.misses), hits: resolve(computed.hits) };
-    }
-    const pool = albums.slice(0, 10);
-    const eligible = tracks.slice(0, 50);
-    const counts = pool.map((album) => ({ albumRank: album.rank, songs: [] as RankedSong[] }));
-    const misses: RankedSong[] = [];
-    const hits: RankedSong[] = [];
-    for (const song of eligible) {
-      const index = matchIndex(song, pool);
-      if (index < 0) misses.push(song);
-      else {
-        counts[index].songs.push(song);
-        hits.push(song);
-      }
-    }
-    return { counts, misses, hits };
-  });
-
-  const eligiblePool = $derived(tracks.slice(0, report.portrait.overlap.eligible.length || 50));
+  const overlap = $derived(report.portrait.overlap);
+  const eligiblePool = $derived(tracks.filter(song => song.rank <= 50));
 
   const selectedAlbum = $derived<RankedAlbum | undefined>(
     selection?.kind === 'album' ? albums.find((a) => a.id === selection?.id) ?? albums[0] : albums[0],
@@ -147,8 +118,8 @@
       return eligiblePool.filter((song) => canonical(song.artistName) === artistKey);
     }
     if (!selectedAlbum) return [];
-    const fromOverlap = overlap.counts.find((entry) => entry.albumRank === selectedAlbum.rank)?.songs;
-    if (fromOverlap && fromOverlap.length > 0) return fromOverlap;
+    const matched = overlap.byAlbum.find(entry => entry.albumRank === selectedAlbum.rank);
+    if (matched) return eligiblePool.filter(song => matched.songRanks.includes(song.rank));
     const albumKey = canonical(selectedAlbum.name);
     const artistKey = canonical(selectedAlbum.artistName);
     return eligiblePool.filter(
@@ -158,8 +129,8 @@
     );
   });
 
-  const outlier = $derived(!selection && overlap.misses.length === 1 && overlap.hits.length > 1 ? overlap.misses[0] : null);
-  const eligibleCount = $derived(report.portrait.overlap.eligible.length || Math.min(50, tracks.length));
+  const outlier = $derived(!selection && overlap.misses.length === 1 && overlap.hits.length > 1 ? trackAt(report, overlap.misses[0]) : null);
+  const eligibleCount = $derived(eligiblePool.length);
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
 
   const crateLast = $derived(Math.max(0, spines.length - 1));
@@ -1524,6 +1495,17 @@
     .chevron,
     .spotlight {
       transition: none;
+    }
+  }
+
+  @media (min-width: 720px) {
+    .stage {
+      grid-area: 1 / 1 / 3 / 2;
+      align-self: center;
+    }
+
+    .copy {
+      align-self: end;
     }
   }
 </style>

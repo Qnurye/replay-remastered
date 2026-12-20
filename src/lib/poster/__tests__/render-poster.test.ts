@@ -290,7 +290,8 @@ it('wraps long CJK titles in full and clips only titles too long for three lines
     fonts.push(ctx.font);
     return fillText?.(...args);
   });
-  await renderSharePoster(canvas, report);
+  const clipped = await renderSharePoster(canvas, report);
+  expect(clipped).toEqual(['e\u0301'.repeat(400)]);
   const printed = ctx.fillText.mock.calls.map(([value]) => value);
   expect(printed).toContain('乐队42');
   expect(printed).toContain('唱片架的两面');
@@ -316,6 +317,23 @@ it('wraps long CJK titles in full and clips only titles too long for three lines
   const ageRule = ctx.fillRect.mock.calls.find(([x, y, width]) => x === 72 && y === 1604 && width === 856);
   expect(ageRule).toBeDefined();
   expect(latin[2].y + 28).toBeLessThan(1604);
+});
+
+it('wraps long artist credits before shrinking them and never offers private text as overflow', async () => {
+  const report = fixture();
+  const { a, b } = posterSides(report);
+  const artist = '交响乐团'.repeat(18);
+  a.artistName = artist;
+  b!.artistName = 'another'.repeat(100);
+  const { canvas, ctx } = mockCanvas(true);
+  expect(await renderSharePoster(canvas, report)).toEqual([b!.artistName]);
+  const credits = ctx.fillText.mock.calls.map(([value]) => value).filter(value => artist.includes(value));
+  expect(credits).toHaveLength(2);
+  expect(credits.join('')).toBe(artist);
+  report.source = 'apple-music';
+  ctx.fillText.mockClear();
+  expect(await renderSharePoster(canvas, report)).toEqual([]);
+  expect(ctx.fillText.mock.calls.flat().join('')).not.toMatch(/交响乐团|another/);
 });
 
 it('traces a skeleton silhouette from the same layout as the drawn poster', () => {

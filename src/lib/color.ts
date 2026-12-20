@@ -176,6 +176,23 @@ export function buildSlidePalette(artwork: ResolvedArtwork): SlidePalette {
   return palette;
 }
 
+export function plainSleeve(background: string): string {
+  const color = normalizeHex(background);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+    <path fill="${color}" d="M0 0h256v256H0z"/>
+    <circle cx="128" cy="128" r="109" fill="#181716" fill-opacity=".86"/>
+    <g fill="none" stroke="#fff" opacity=".15">
+      <circle cx="128" cy="128" r="101"/>
+      <circle cx="128" cy="128" r="86"/>
+      <circle cx="128" cy="128" r="65"/>
+      <circle cx="128" cy="128" r="49"/>
+    </g>
+    <circle cx="128" cy="128" r="40" fill="#f1e6cb"/>
+    <circle cx="128" cy="128" r="5" fill="${color}"/>
+  </svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 export function paletteToCssVars(palette: SlidePalette): string {
   return `--bg: ${palette.bg}; --bg-elevated: ${palette.bgElevated}; --bg-subtle: ${palette.bgSubtle}; --text-primary: ${palette.textPrimary}; --text-secondary: ${palette.textSecondary}; --text-muted: ${palette.textMuted}; --accent: ${palette.accent}; --border: ${palette.border}`;
 }

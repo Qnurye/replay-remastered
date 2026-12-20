@@ -172,7 +172,7 @@ function creditCue({ credits }: Portrait) {
       `${artists.length} 组演奏/演唱者 · 共 ${ranks.length} 首`, ranks, name);
   }
   const albums = first.albums.slice(0, 2).map(album => `《${album.albumName}》`).join(' · ');
-  if (artists[0]?.name === name) return cue(`${name} 自己包揽了 ${ranks.length} 首歌的词曲与演唱。`, albums || null, ranks, name);
+  if (artists[0]?.name === name) return cue(`${name} 在 ${ranks.length} 首歌里署名作曲，也出现在演出名单上。`, albums || null, ranks, name);
   return cue(`今年有 ${ranks.length} 首歌由 ${name} 作曲。`, albums || null, ranks, name);
 }
 
@@ -184,13 +184,13 @@ function genreCue({ territories, tracks }: Portrait) {
   const pair = [first.ranks[0], second.ranks[0]];
   const both = `${first.name} ${first.ranks.length} 首 · ${second.name} ${second.ranks.length} 首`;
   if (share >= 0.45) {
-    return cue(`今年听得最多的是「${first.name}」，占了全部单曲的 ${Math.round(share * 100)}%。`,
+    return cue(`榜上曲目最多的是「${first.name}」，占了上榜歌曲的 ${Math.round(share * 100)}%。`,
       `${first.name} ${first.ranks.length} 首 · 共 ${territories.groups.length} 种流派`, first.ranks);
   }
   if (second.ranks.length >= 0.75 * first.ranks.length) {
-    return cue(`「${first.name}」和「${second.name}」是你今年听得最多的两种流派。`, both, pair);
+    return cue(`「${first.name}」和「${second.name}」是你榜上曲目最多的两种流派。`, both, pair);
   }
-  return cue(`今年听得最多的是「${first.name}」，共有 ${first.ranks.length} 首上榜。`, both, pair);
+  return cue(`榜上曲目最多的是「${first.name}」，共有 ${first.ranks.length} 首上榜。`, both, pair);
 }
 
 function pulseCue({ tracks, pulse, craft }: Portrait, year: number) {
@@ -199,8 +199,8 @@ function pulseCue({ tracks, pulse, craft }: Portrait, year: number) {
   if (signals.ratingsAvailable && highestUnlovedRank === 1 && lovedRanks.length < tracks.length * 0.3) {
     const name = sanitizeDisplayText(tracks[0].name);
     const line = name && [...name].length <= 12
-      ? `单曲第一《${name}》听了一整年，却还没点过喜欢。`
-      : '年度单曲第一听了一整年，你却还没给它点过喜欢。';
+      ? `《${name}》排在第一，你还没给它点过喜欢。`
+      : '榜首这首歌，你还没给它点过喜欢。';
     return cue(line, `前 ${tracks.length} 首里共 ${lovedRanks.length} 首点了喜欢`, [1]);
   }
   if (previousYear && previousYear.returningArtists.length >= 3) {
@@ -223,7 +223,7 @@ function pulseCue({ tracks, pulse, craft }: Portrait, year: number) {
   const first = recentRotation[0];
   if (first) {
     const line = first.inAnnualRank
-      ? `最近还在循环的《${first.name}》，排在全年单曲第 ${first.inAnnualRank} 名。`
+      ? `最近还在循环的《${first.name}》，排在单曲榜第 ${first.inAnnualRank} 名。`
       : `最近常听的《${first.name}》，还没来得及挤进今年前 ${tracks.length}。`;
     return cue(line, `近期常听 ${recentRotation.length} 首`, first.inAnnualRank ? [first.inAnnualRank] : []);
   }
@@ -249,11 +249,11 @@ function relationship({ verdict, tracks }: Portrait, year: number) {
   if (!archetypeKey) return `今年上榜 ${tracks.length} 首单曲，听得最多的是《${a.name}》。`;
   const [format, stance, spread] = archetypeKey.split('-');
   const artistCount = new Set(tracks.map(song => song.artistName.normalize('NFKC').trim().toLowerCase()).filter(Boolean)).size;
-  const habit = format === 'album' ? '你习惯整张听专辑' : '你按单曲挑歌';
+  const habit = format === 'album' ? '单曲榜与专辑榜多有重合' : '你的单曲分布在不同唱片里';
   const era = stance === 'archival' ? '偏爱经典旧作'
     : stance === 'fresh' ? `${year} 年新歌占了 ${Math.round(recency.ratio * 100)}%` : '新歌旧作都有';
-  const reach = spread === 'loyal' ? `前五位艺人占了榜单的 ${Math.round(focus.ratio * 100)}%`
-    : stance === 'fresh' ? `一路听过 ${artistCount} 组艺人` : '常听的艺人分布很广';
+  const reach = spread === 'loyal' ? `前五组艺人占有署名单曲的 ${Math.round(focus.ratio * 100)}%`
+    : stance === 'fresh' ? `榜上有 ${artistCount} 组艺人` : '常听的艺人分布很广';
   return `${habit}，${era}，${reach}。`;
 }
 
@@ -281,7 +281,7 @@ function factsFor({ tracks, verdict, age, credits, sides, light, pulse, craft }:
         { label: '当年新歌', value: fraction(recency), detail: `有发行年的歌里，${year} 年发行的不超过 15% 为守旧，达到 35% 为追新，其余为新旧并置。` },
         { label: '前五组艺人', value: fraction(focus), detail: `有艺人署名的歌里，曲数前五组合计达到 35% 为集中。${focusNames.join('、')}` },
       ],
-      footnote: '至少 20 首歌，八成有艺人署名，且音乐年龄有效。专辑榜不足 10 张时，前 50 名中至少 10 首可对照，且达到八成。',
+      footnote: '至少 20 首歌，八成有艺人署名，且至少五首、六成有发行年。专辑榜不足 10 张时，前 50 名中至少 10 首可对照，且达到八成。',
     },
     {
       title: '音乐年龄与 B 面',
@@ -290,7 +290,7 @@ function factsFor({ tracks, verdict, age, credits, sides, light, pulse, craft }:
         { label: '音乐年龄', value: listeningAge === null ? '暂缺' : `${listeningAge} 岁`, detail: formula },
         { label: 'B 面', value: sides.b === null ? '无' : `第 ${sides.b} 名`, detail: '排除 A 面和相同录音编码，取年份离平均值最近的歌。同距或年份不足时，取排名靠前的歌。' },
       ],
-      footnote: basis === 'composition'
+      footnote: basis === 'composition' || age.compositionMatchedCount > 0
         ? '把第一次听到这些作品的年纪设为 18 岁，最低 16 岁，不设上限。'
         : '把第一次听到这些录音的年纪设为 18 岁，结果在 16 到 95 岁之间。',
     },
@@ -340,15 +340,19 @@ function factsFor({ tracks, verdict, age, credits, sides, light, pulse, craft }:
     sections.push({ title: '延伸官方接口', rows });
   }
   if (tierB) sections.push({
+    local: true,
     title: '本机播放记录',
     rows: [
       { label: '导入记录', value: `${tierB.rowCount} 行`, detail: tierB.sourceFileName },
-      { label: '播放', value: `${tierB.totalPlays} 次 ${tierB.totalMinutes} 分钟` },
-      { label: '跳过', value: percent(tierB.skipRate) },
+      { label: '播放', value: tierB.totalMinutes === null ? `${tierB.totalPlays} 次` : `${tierB.totalPlays} 次 ${tierB.totalMinutes} 分钟` },
+      { label: '跳过', value: tierB.skipRate === null ? '—' : percent(tierB.skipRate) },
       { label: '最长连续收听', value: `${tierB.longestStreakDays} 天` },
-      { label: '听得最多的一天', value: tierB.busiestDay.date, detail: `${tierB.busiestDay.minutes} 分钟 ${tierB.busiestDay.plays} 次` },
+      {
+        label: tierB.busiestDay.minutes === null ? '播放次数最多的一天' : '听得最久的一天',
+        value: tierB.busiestDay.date,
+        detail: tierB.busiestDay.minutes === null ? `${tierB.busiestDay.plays} 次` : `${tierB.busiestDay.minutes} 分钟 ${tierB.busiestDay.plays} 次`,
+      },
     ],
-    footnote: '仅来自本机导入的记录，不参与称号和音乐年龄判断。',
   });
   for (const section of sections) {
     for (const row of section.rows) {

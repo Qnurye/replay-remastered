@@ -143,6 +143,7 @@ export interface RankedSong {
   releaseYear: number;
   genreNames: string[];
   durationInMillis: number;
+  estimatedDuration?: boolean;
   isrc?: string;
   workName?: string;
   movementName?: string;
@@ -340,19 +341,21 @@ export interface IdentityAxis {
 export interface TierBEnrichment {
   firstPlayDate: string;
   lastPlayDate: string;
-  totalMinutes: number;
+  totalMinutes: number | null;
   totalPlays: number;
-  skipRate: number;
+  timedPlays: number;
+  skipRate: number | null;
+  playsWithSkipData: number;
   longestStreakDays: number;
   busiestDay: {
     date: string;
-    minutes: number;
+    minutes: number | null;
     plays: number;
     topTrack?: string;
   };
   monthlyTop: Array<{
     month: string;
-    minutes: number;
+    minutes: number | null;
     topTrack: string;
     topArtist: string;
   }>;
@@ -389,6 +392,7 @@ export interface FactsSheetRow {
 }
 
 export interface FactsSheetSection {
+  local?: boolean;
   title: string;
   rows: FactsSheetRow[];
   footnote?: string;

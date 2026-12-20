@@ -385,13 +385,11 @@
   .sheet-title {
     min-width: 0;
     margin: 0;
-    overflow: hidden;
     font-family: var(--font-ui);
     font-weight: 600;
     font-size: 20px;
     letter-spacing: -0.01em;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .sheet-close {

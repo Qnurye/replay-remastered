@@ -196,15 +196,23 @@ function factsFor({ tracks, verdict, age, sides, light, credits, craft, pulse }:
     sections.push({ title: 'Listening history', rows });
   }
   if (tierB) sections.push({
+    local: true,
     title: 'Local play history',
     rows: [
       { label: 'Imported', value: count(tierB.rowCount, 'row'), detail: tierB.sourceFileName },
-      { label: 'Listening', value: `${count(tierB.totalPlays, 'play')}, ${tierB.totalMinutes} min` },
-      { label: 'Skip rate', value: percent(tierB.skipRate) },
+      {
+        label: 'Listening',
+        value: tierB.totalMinutes === null ? count(tierB.totalPlays, 'play') : `${count(tierB.totalPlays, 'play')}, ${tierB.totalMinutes} min`,
+      },
+      { label: 'Skip rate', value: tierB.skipRate === null ? '—' : percent(tierB.skipRate) },
       { label: 'Longest streak', value: count(tierB.longestStreakDays, 'day') },
-      { label: 'Busiest day', value: tierB.busiestDay.date, detail: `${tierB.busiestDay.minutes} min, ${count(tierB.busiestDay.plays, 'play')}` },
+      {
+        label: tierB.busiestDay.minutes === null ? 'Day with the most plays' : 'Longest listening day',
+        value: tierB.busiestDay.date,
+        detail: tierB.busiestDay.minutes === null ? count(tierB.busiestDay.plays, 'play')
+          : `${tierB.busiestDay.minutes} min, ${count(tierB.busiestDay.plays, 'play')}`,
+      },
     ],
-    footnote: 'Local history has no effect on your title or listening age.',
   });
   for (const section of sections) {
     for (const row of section.rows) {

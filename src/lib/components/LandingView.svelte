@@ -2,6 +2,7 @@
   import type { Component } from 'svelte';
   import type { TierBEnrichment } from '../types';
   import { i18n } from '../i18n/store.svelte';
+  import { historyHint } from '../history-summary';
   import { observeReducedMotion, tiltCard } from '../motion/reduced-motion';
   import { printSleeve } from '../pressing';
   import { REPORT_YEAR } from '../season';
@@ -81,14 +82,6 @@
     .replace(/(\p{L})-(\p{L})/gu, '$1\u2011$2')
     .replace('，', '，\n'));
   const primaryLabel = $derived(i18n.t(appleConnected ? 'landing.openMine' : 'landing.connect'));
-  const historyHint = $derived(
-    tierB
-      ? i18n.t('tierB.menuHintLoaded', {
-          plays: i18n.number(tierB.totalPlays),
-          minutes: i18n.number(Math.round(tierB.totalMinutes)),
-        })
-      : i18n.t('tierB.menuHintEmpty'),
-  );
 
   function openTierB() {
     menuOpen = false;
@@ -216,7 +209,7 @@
                 {i18n.t(tierB ? 'common.loaded' : 'common.import')}
               </span>
             </span>
-            <span class="option-sub">{historyHint}</span>
+            <span class="option-sub">{historyHint(tierB, i18n.locale)}</span>
           </span>
           {@render chevron()}
         </button>
@@ -651,11 +644,9 @@
   .option-title {
     flex: 1;
     min-width: 0;
-    overflow: hidden;
     font-size: 15px;
     color: var(--text-primary);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .option-sub {

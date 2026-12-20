@@ -2,6 +2,8 @@ import JSZip from 'jszip';
 import { expect, it, vi } from 'vitest';
 import { parsePlayHistoryCsvText, parsePlayHistoryImport, parseTierBCsvText, parseTierBFile } from '../tier-b';
 import { createCsvReader } from '../tier-b-csv';
+import { busiestDayFact, historyHint, historyStats } from '../history-summary';
+import { LOCALE_LIST } from '../i18n';
 import { buildReportState } from '../analytics';
 
 const csv = [
@@ -85,7 +87,64 @@ it('uses fractional hours if there is no duration column', () => {
   const result = parseTierBCsvText('Date Played,Hours,Song Name,Artist Name\n12/1/2026,0.5,秋,乙', 'log.csv');
   expect(result.totalMinutes).toBe(30);
   expect(result.busiestDay.date).toBe('2026-12-01');
-  expect(result.skipRate).toBe(0);
+  expect(result.skipRate).toBeNull();
+});
+
+it('keeps playback estimates separate from known track lengths, even for a single play', () => {
+  const { dataset } = parsePlayHistoryCsvText([
+    'Date Played,Track Description,Play Count,Play Duration Milliseconds,Track Duration Milliseconds',
+    '2026-01-01,A - Short,1,20000,',
+    '2026-01-02,B - Long,1,1200000,',
+    '2026-01-03,C - Known,1,30000,169000',
+    '2026-01-04,A - Short,1,,',
+  ].join('\n'), 'durations.csv');
+  expect(dataset.songs).toMatchObject([
+    { name: 'Short', durationInMillis: 45000, estimatedDuration: true },
+    { name: 'Long', durationInMillis: 900000, estimatedDuration: true },
+    { name: 'Known', durationInMillis: 169000, estimatedDuration: false },
+  ]);
+});
+
+it('does not invent plays, time or skip rates for missing, malformed or partial columns', () => {
+  const { tierB, dataset } = parsePlayHistoryCsvText([
+    'Date Played,Track Description,Play Count,Hours,Play Duration Milliseconds,Skip Count',
+    '2026-01-01,A - Past,0,11,900000,0',
+    '2026-02-07,A - Known,2,14,800000,0',
+    '2026-02-08,B - Untimed,5,"23, 0, 1",,',
+    '2026-02-09,A - Known,1,10,error,unknown',
+    '2026-12-31,A - Uncountable,invalid,1,1000,0',
+  ].join('\n'), 'partial.csv');
+  expect(tierB).toMatchObject({
+    firstPlayDate: '2026-02-07', lastPlayDate: '2026-02-09', totalPlays: 8,
+    timedPlays: 2, playsWithSkipData: 2, totalMinutes: null, skipRate: null,
+    busiestDay: { date: '2026-02-08', plays: 5, minutes: null },
+    monthlyTop: [{ month: '2026-02', minutes: null, topTrack: 'Untimed' }],
+  });
+  expect(dataset.songs).toMatchObject([
+    { name: 'Untimed', durationInMillis: 0 }, { name: 'Known', durationInMillis: 400000 },
+  ]);
+  expect(tierB.hourlyDistribution[23]).toBe(0);
+  expect(busiestDayFact(tierB, 'zh')).toMatchObject({ label: '播放次数最多的一天', detail: '5 次，Untimed' });
+  for (const { value: locale } of LOCALE_LIST) {
+    const stats = historyStats(tierB, locale);
+    expect(stats[0].value).toBe('—');
+    expect(stats[2].value).toBe('—');
+    expect(stats[2].detail).toContain('6');
+    expect(historyHint(tierB, locale)).toContain('8');
+    expect(historyHint(tierB, locale, true)).toContain('partial.csv');
+    expect(JSON.stringify([stats, busiestDayFact(tierB, locale)])).not.toMatch(/null|NaN|\{\w+\}/);
+  }
+});
+
+it('keeps real zeroes and treats clock hour lists separately from playback durations', () => {
+  const known = parseTierBCsvText('Date Played,Minutes Played,Skipped\n2026-12-21,0,false', 'zero.csv');
+  expect(known).toMatchObject({ totalPlays: 1, totalMinutes: 0, skipRate: 0 });
+  expect(historyStats(known, 'zh')[2].value).toBe('0%');
+  const time = parseTierBCsvText('Date Played,Hours Played,Skip Count\n2026-06-01,2,0', 'hours.csv');
+  expect(time.totalMinutes).toBe(120);
+  const missing = parseTierBCsvText('Date Played,Hours\n2026-02-05,"23, 0, 1"\n2026-08-06,13', 'clock.csv');
+  expect(missing.totalMinutes).toBeNull();
+  expect(missing.skipRate).toBeNull();
 });
 
 it('separates a missing history worker after deployment from unreadable files', async () => {

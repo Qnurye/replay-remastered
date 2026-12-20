@@ -404,13 +404,12 @@
     bottom: 0;
     padding: 28px 10px 10px;
     background: linear-gradient(to top, rgba(0, 0, 0, 0.66), transparent);
-    font-size: 12px;
+    font-size: clamp(10px, 3vw, 12px);
+    line-height: 1.25;
     text-align: left;
     color: #fff;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
     transition: opacity 240ms ease 260ms;
+    overflow-wrap: anywhere;
   }
 
   .liner.is-credit .slice {
@@ -648,17 +647,13 @@
   .detail-name {
     font-size: 13px;
     color: var(--text-primary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .detail-meta {
     font-size: 11px;
     color: var(--text-muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .detail-badge {
@@ -708,7 +703,7 @@
 
   .row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto 112px;
+    grid-template-columns: minmax(0, 1fr) auto clamp(74px, 22vw, 112px);
     align-items: center;
     gap: 0 12px;
     width: 100%;
@@ -755,22 +750,20 @@
     font-size: 15px;
     line-height: 1.3;
     overflow-wrap: anywhere;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
   }
 
   .who-albums {
     display: block;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
     margin-top: 3px;
     font-size: 11px;
     line-height: 1.4;
     color: var(--text-muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
   }
 
   .row-albums {
@@ -851,6 +844,25 @@
     .sleeve {
       animation: none;
       transition: none;
+    }
+  }
+
+  @media (min-width: 720px) {
+    .slide {
+      grid-template-rows: 1fr auto auto 1fr;
+    }
+
+    .head {
+      align-self: end;
+    }
+
+    .roster {
+      grid-area: 1 / 2 / 5 / 3;
+      align-self: center;
+    }
+
+    .switch {
+      align-self: start;
     }
   }
 </style>

@@ -1,57 +1,32 @@
 <script lang="ts">
   import PrivacyNotice from './PrivacyNotice.svelte';
-  import type { FactsSheetRow, FactsSheetSection, TierBEnrichment } from '../types';
-  import { MESSAGES } from '../i18n/messages';
+  import type { FactsSheetRow, ReplayReport, SlideId } from '../types';
+  import { chapterFacts } from '../chapter-facts';
+  import { methods } from '../i18n/methods';
+  import { historyStats, historyHint, busiestDayFact } from '../history-summary';
   import { i18n } from '../i18n/store.svelte';
   import { liquidGlass } from '../ui/liquid-glass';
   import NativeSheet from './NativeSheet.svelte';
 
   interface Props {
     open: boolean;
-    sections: FactsSheetSection[];
-    tierB?: TierBEnrichment;
+    report: ReplayReport;
+    slide: SlideId;
     onClose: () => void;
     onOpenTierB?: () => void;
   }
 
-  let { open, sections, tierB, onClose, onOpenTierB }: Props = $props();
+  let { open, report, slide, onClose, onOpenTierB }: Props = $props();
 
-  const LOCAL_SECTION_TITLES = new Set<string>(Object.values(MESSAGES).map((bundle) => bundle['facts.localSection'].toLowerCase()));
-
-  const isLocalSection = (section: FactsSheetSection) => LOCAL_SECTION_TITLES.has(section.title.toLowerCase());
+  const chapter = $derived(chapterFacts(report, slide, i18n.locale));
+  const sections = $derived(report.portrait.facts.filter(section => !section.local));
+  const tierB = $derived(report.tierB);
   const coverage = $derived(tierB
     ? { label: i18n.t('facts.coverage'), value: `${tierB.firstPlayDate} – ${tierB.lastPlayDate}` }
     : null);
-  const hasTierBSection = $derived(sections.some(isLocalSection));
-  const separator = $derived(i18n.isZh ? '，' : ', ');
-
-  const tierBRows = $derived.by<FactsSheetRow[]>(() => {
-    if (!tierB) return [];
-    const busiest = tierB.busiestDay;
-    return [
-      { label: i18n.t('facts.totalMinutes'), value: minutes(tierB.totalMinutes) },
-      { label: i18n.t('facts.totalPlays'), value: i18n.t('facts.playsUnit', { value: i18n.number(tierB.totalPlays) }) },
-      { label: i18n.t('facts.skipRate'), value: i18n.percent(tierB.skipRate) },
-      { label: i18n.t('facts.longestStreak'), value: i18n.t('facts.daysUnit', { value: i18n.number(tierB.longestStreakDays) }) },
-      {
-        label: i18n.t('facts.busiestDay'),
-        value: busiest.date,
-        detail: [minutes(busiest.minutes), i18n.t('facts.playsUnit', { value: i18n.number(busiest.plays) }), busiest.topTrack]
-          .filter(Boolean)
-          .join(separator),
-      },
-    ];
-  });
-
-  const tierBSummary = $derived(
-    tierB
-      ? i18n.t('tierB.summary', {
-          file: tierB.sourceFileName,
-          plays: i18n.number(tierB.totalPlays),
-          minutes: i18n.number(Math.round(tierB.totalMinutes)),
-        })
-      : '',
-  );
+  const tierBRows = $derived(tierB
+    ? [...historyStats(tierB, i18n.locale), busiestDayFact(tierB, i18n.locale)]
+    : []);
 
   const months = $derived.by(() => {
     if (!tierB) return [];
@@ -61,16 +36,12 @@
       return { ...entry, label: years.size > 1 ? `${entry.month.slice(0, 4)} ${label}` : label };
     });
   });
-
-  function minutes(value: number) {
-    return i18n.t('facts.minutesUnit', { value: i18n.number(Math.round(value)) });
-  }
 </script>
 
 {#snippet rowList(rows: FactsSheetRow[])}
   <dl class="rows">
     {#each rows as row, index (`${row.label}-${index}`)}
-      <div class="row">
+      <div class="row" class:dates={row === coverage}>
         <dt>{row.label}</dt>
         <dd class="tabular">{row.value}</dd>
         {#if row.detail}
@@ -101,22 +72,14 @@
 {/snippet}
 
 <NativeSheet {open} title={i18n.t('facts.title')} tint={72} blur={16} {onClose} footer={onOpenTierB ? tierBFooter : undefined}>
-  {#each sections as section (section.title)}
-    <section class="block">
-      <h3 class="block-title">{section.title}</h3>
-      <div class="card">
-        {@render rowList(coverage && isLocalSection(section) ? [coverage, ...section.rows] : section.rows)}
-        {#if isLocalSection(section) && months.length > 0}
-          {@render monthList()}
-        {/if}
-      </div>
-      {#if section.footnote}
-        <p class="footnote">{section.footnote}</p>
-      {/if}
-    </section>
-  {/each}
+  <section class="block current">
+    <h3 class="block-title">{chapter.title}</h3>
+    <div class="card">
+      {@render rowList(chapter.rows)}
+    </div>
+  </section>
 
-  {#if tierB && !hasTierBSection}
+  {#if tierB}
     <section class="block">
       <h3 class="block-title">{i18n.t('facts.localSection')}</h3>
       <div class="card">
@@ -125,8 +88,24 @@
           {@render monthList()}
         {/if}
       </div>
-      <p class="footnote">{tierBSummary}</p>
+      <p class="footnote">{historyHint(tierB, i18n.locale, true)}</p>
     </section>
+  {/if}
+  {#if sections.length}
+    <details class="block">
+      <summary>{methods[i18n.locale].more}</summary>
+      {#each sections as section (section.title)}
+        <section class="block">
+          <h3 class="block-title">{section.title}</h3>
+          <div class="card">
+            {@render rowList(section.rows)}
+          </div>
+          {#if section.footnote}
+            <p class="footnote">{section.footnote}</p>
+          {/if}
+        </section>
+      {/each}
+    </details>
   {/if}
   <section class="block">
     <h3 class="block-title">{i18n.t('landing.private')}</h3>
@@ -147,6 +126,30 @@
 
   .block + .block {
     margin-top: 20px;
+  }
+
+  summary {
+    padding: 12px 16px;
+    cursor: pointer;
+    font-size: 14px;
+    color: var(--text-secondary);
+  }
+
+  .block {
+    overflow-wrap: anywhere;
+  }
+
+  .current .block-title {
+    margin-bottom: 12px;
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--text-primary);
+    letter-spacing: -0.02em;
+  }
+
+  .current .row .row-detail {
+    font-size: 13px;
+    color: var(--text-secondary);
   }
 
   .block-title {
@@ -170,7 +173,7 @@
   .row {
     position: relative;
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) fit-content(66%);
     column-gap: 16px;
     padding: 11px 0;
     font-size: 14px;
@@ -182,7 +185,7 @@
     position: absolute;
     top: 0;
     left: 0;
-    right: -16px;
+    right: 0;
     height: 1px;
     background: color-mix(in srgb, var(--text-primary) 14%, transparent);
     transform: scaleY(0.5);
@@ -197,6 +200,17 @@
     margin: 0;
     text-align: right;
     color: var(--text-primary);
+  }
+
+  @media (max-width: 420px) {
+    .row.dates {
+      grid-template-columns: 1fr;
+      gap: 2px;
+    }
+
+    .row.dates dd {
+      text-align: left;
+    }
   }
 
   .row .row-detail {
@@ -257,9 +271,7 @@
 
   .month-track {
     color: var(--text-primary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .month-artist {

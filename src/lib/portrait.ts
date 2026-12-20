@@ -1,12 +1,13 @@
 import { formatCountryName, getLocale, t, type Locale } from './i18n';
+import { albumMinimum, artistMinimum, datedMinimum, titleTrackMinimum } from './eligibility';
 import { listenerTitles } from './i18n/listener-titles';
 import { buildPortraitCopyEn } from './copy/en';
 import { hexToRgb, rgbToHsl } from './color';
 import { resolveEffectiveYear } from './composition-era';
 import { buildPortraitCopy } from './copy/zh';
 import type {
-  ExtendedAppleData, Portrait, PortraitArchetypeKey, PortraitAxisValue, PortraitComposerAlbum, PortraitCraft, PortraitEffectiveYear,
-  PortraitFocusPole, PortraitFormatPole, PortraitPulse, RankedAlbum, RankedArtist, RankedSong, ReplayDataset, ReplayReport, SlideId,
+  ExtendedAppleData, Portrait, PortraitAxisValue, PortraitComposerAlbum, PortraitCraft, PortraitEffectiveYear,
+  PortraitFocusPole, PortraitFormatPole, PortraitPulse, RankedAlbum, RankedArtist, RankedSong, ReplayDataset, SlideId,
   TierBEnrichment,
 } from './types';
 
@@ -200,7 +201,7 @@ function timeline(tracks: RankedSong[], year: number): Pick<Portrait, 'age' | 's
   const compositionMatchedCount = dated.filter(song => effectiveYears[song.rank].source === 'composition').length;
   const basis: Portrait['age']['basis'] = compositionMatchedCount >= Math.max(3, Math.ceil(dated.length * 0.25))
     ? 'composition' : 'release';
-  const meanYear = dated.length >= 5 && dated.length >= 0.6 * tracks.length
+  const meanYear = dated.length >= datedMinimum(tracks.length)
     ? dated.reduce((sum, song) => sum + effective(song)!, 0) / dated.length : null;
   const birthYear = meanYear === null ? null : Math.floor(meanYear + 0.5);
   const recordingAge = birthYear === null ? null : year - birthYear;
@@ -472,35 +473,19 @@ function verdictFor(
     valid++;
   }
   const top = [...artists.values()].sort(byCount).slice(0, 5);
-  const small = tracks.length < 20;
+  const small = tracks.length < titleTrackMinimum;
   const eligible = overlap.eligible.length;
   const dated = split.current.length + split.earlier.length;
-  const comparable = albumCount >= 10 || (eligible >= 10 && eligible >= 0.8 * frontSize);
+  const comparable = eligible >= albumMinimum(frontSize, albumCount);
   const format = axis(overlap.hits.length, eligible, comparable, small);
-  const recency = axis(split.current.length, dated, dated >= 0.6 * tracks.length, small || dated < 5);
-  const focus = axis(top.reduce((sum, group) => sum + group.ranks.length, 0), valid, valid >= 0.8 * tracks.length, small);
+  const recency = axis(split.current.length, dated, dated >= datedMinimum(tracks.length), small);
+  const focus = axis(top.reduce((sum, group) => sum + group.ranks.length, 0), valid, valid >= artistMinimum(tracks.length), small);
   return {
     format, recency, focus, focusNames: top.map(group => group.name),
     archetypeKey: format.reason || recency.reason || focus.reason || !split.stance
       ? null : `${formatPole(format.ratio)}-${split.stance}-${focusPole(focus.ratio)}`,
     title: '', aside: '',
   };
-}
-
-export function listeningArchetype(report: ReplayReport): PortraitArchetypeKey {
-  const { verdict, split, tracks } = report.portrait;
-  if (verdict.archetypeKey) return verdict.archetypeKey;
-  const format = verdict.format.base ? verdict.format.ratio : report.artistsAndAlbums.overlapRatio;
-  const stance = split.stance ?? report.newVsOld.stance;
-  if (verdict.focus.base) return `${formatPole(format)}-${stance}-${focusPole(verdict.focus.ratio)}`;
-  const songs = tracks.length ? tracks : report.topSongs;
-  const counts = new Map<string, number>();
-  for (const song of songs) {
-    const key = song.artistName.trim().toLowerCase();
-    if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-  const top = [...counts.values()].sort((a, b) => b - a).slice(0, 5).reduce((sum, count) => sum + count, 0);
-  return `${formatPole(format)}-${stance}-${focusPole(songs.length ? top / songs.length : 0)}`;
 }
 
 export function composerCoverage(credits: Portrait['credits']) {

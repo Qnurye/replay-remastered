@@ -1,6 +1,7 @@
 import { getLocale, t, type Locale } from '../i18n';
 import { listenerTitles } from '../i18n/listener-titles';
 import { buildSlidePalette } from '../color';
+import { reportCoverage } from '../coverage';
 import { printSleeve, rankLabel, type Sleeve } from '../pressing';
 import { POSTER_ADDRESS } from '../season';
 import type { PosterVariant, RankedSong, ReplayReport, ResolvedArtwork, SlidePalette } from '../types';
@@ -162,13 +163,14 @@ export function computePosterLayout(
     height: 1776,
   });
 
-  text(String(report.year), left, 80, 240, 44, mono, textPrimary, 'left', 1, '600');
+  text(String(report.year), left, 80, 120, 44, mono, textPrimary, 'left', 1, '600');
+  text(reportCoverage(report, locale).imprint, 214, 87, demo ? 285 : 427, 31, body, textPrimary, 'left', 1, '500', 21);
   if (demo) {
-    text('REPLAY, REWRITTEN', 330, 92, 452, 24, mono, textSecondary, 'right');
+    text('REPLAY, REWRITTEN', 512, 92, 270, 24, mono, textSecondary, 'right');
     blocks.push({ kind: 'frame', x: 812, y: 82, width: 116, height: 48 });
     text(demoTag, 812, 88, 116, 28, body, textSecondary, 'center');
   } else {
-    text('REPLAY, REWRITTEN', 428, 92, 500, 24, mono, textSecondary, 'right');
+    text('REPLAY, REWRITTEN', 658, 92, 270, 24, mono, textSecondary, 'right');
   }
 
   rule(144);
@@ -193,7 +195,12 @@ export function computePosterLayout(
       const { lines, leading } = setText(measure, title);
       title.height = lines.length * leading;
     }
-    text(song.artistName, left, title.y + title.height + 4, width, 28, body, textSecondary, 'left', 1, '', 22);
+    const artist = text(song.artistName, left, title.y + title.height + 4, width, 28, body, textSecondary, 'left', 2, '', 22);
+    artist.height = Math.min(artist.height, y + 204 - artist.y);
+    if (measure) {
+      const { lines, leading } = setText(measure, artist);
+      artist.height = lines.length * leading;
+    }
   }
 
   const first = t('poster.mostPlayed', undefined, locale);
@@ -210,7 +217,7 @@ export function computePosterLayout(
       if (year) text(String(year), 800, y + 35, 128, 36, mono, textSecondary, 'right');
     }
     const question = b ? t('poster.guess', { rank: b.rank }, locale) : t('poster.guessSolo', undefined, locale);
-    text(question, left, 1178, width, 54, display, textPrimary, 'left', 2, '', 36);
+    text(question, left, 1174, width, 64, display, textPrimary, 'left', 2, '', 36);
     rankRow(a, first, b ? 1340 : 1410);
     if (b) rankRow(b, second, 1470);
   }
@@ -249,8 +256,8 @@ export function computePosterLayout(
   }
 
   rule(1776);
-  text(POSTER_ADDRESS, left, 1798, 462, 40, mono, textPrimary, 'left', 1, '500');
-  text(t('poster.independent', undefined, locale), 552, 1803, 376, 30, body, textSecondary, 'right', 1, '', 22);
+  text(POSTER_ADDRESS, left, 1792, 524, 48, mono, textPrimary, 'left', 1, '500', 42);
+  text(t('poster.independent', undefined, locale), 614, 1803, 314, 30, body, textSecondary, 'right', 1, '', 20);
   return { width: POSTER_WIDTH, height: POSTER_HEIGHT, palette, blocks };
 }
 
@@ -259,9 +266,9 @@ const graphemes = new Intl.Segmenter('zh', { granularity: 'grapheme' });
 function fitLines(ctx: CanvasRenderingContext2D, value: string, width: number, limit: number) {
   const fits = (text: string) => ctx.measureText(text).width <= width;
   if (fits(value)) return { lines: [value], clipped: false };
-  const boundary = value.search(/[.!?。！？] /u) + 1;
+  const boundary = value.search(/[。！？]|[.!?](?= )/u) + 1;
   if (limit > 1 && boundary > 0) {
-    const sentences = [value.slice(0, boundary), value.slice(boundary + 1)];
+    const sentences = [value.slice(0, boundary), value.slice(boundary).trimStart()];
     if (sentences.every(fits)) return { lines: sentences, clipped: false };
   }
   const characters = Array.from(graphemes.segment(value), item => item.segment);
@@ -311,7 +318,7 @@ function setText(ctx: CanvasRenderingContext2D, block: TextBlock) {
     if (!clipped || size <= style.minSize) {
       const anchor = block.align === 'right' ? block.x + block.width : block.align === 'center' ? block.x + block.width / 2 : block.x;
       const centers = lines.map((_, index) => block.y + block.height / 2 + (index - (lines.length - 1) / 2) * leading);
-      return { lines, centers, anchor, size, leading };
+      return { lines, centers, anchor, size, leading, clipped };
     }
   }
 }
@@ -437,6 +444,7 @@ function traceRoundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w
 
 function paintPoster(canvas: HTMLCanvasElement, layout: PosterLayout, images: Map<number, HTMLImageElement | null>) {
   const ctx = resetCanvas(canvas, layout);
+  const clippedText: string[] = [];
   const { palette } = layout;
   const rich = hasPathApi(ctx);
   ctx.fillStyle = palette.bg;
@@ -450,7 +458,8 @@ function paintPoster(canvas: HTMLCanvasElement, layout: PosterLayout, images: Ma
       case 'text': {
         ctx.fillStyle = block.color;
         ctx.textAlign = block.align;
-        const { lines, centers, anchor } = setText(ctx, block);
+        const { lines, centers, anchor, clipped } = setText(ctx, block);
+        if (clipped) clippedText.push(block.text);
         lines.forEach((line, index) => ctx.fillText(line, anchor, centers[index], width));
         break;
       }
@@ -555,7 +564,7 @@ function paintPoster(canvas: HTMLCanvasElement, layout: PosterLayout, images: Ma
       }
     }
   }
-  return ctx;
+  return { ctx, clippedText };
 }
 
 export async function renderSharePoster(
@@ -563,7 +572,7 @@ export async function renderSharePoster(
   report: ReplayReport,
   variant: PosterVariant = 'a-front',
   locale: Locale = getLocale(),
-): Promise<void> {
+): Promise<string[]> {
   const draft = computePosterLayout(report, variant, locale);
   const covers = draft.blocks.filter(block => block.kind === 'cover');
   const [entries] = await Promise.all([
@@ -573,12 +582,14 @@ export async function renderSharePoster(
   const layout = computePosterLayout(report, variant, locale, canvas.getContext('2d'));
   const freshCanvas = () => canvas.ownerDocument?.createElement('canvas') ?? canvas;
   let surface = entries.some(([, image]) => !image) ? freshCanvas() : canvas;
+  let print;
   try {
-    const ctx = paintPoster(surface, layout, new Map(entries));
-    ctx.getImageData?.(0, 0, 1, 1);
+    print = paintPoster(surface, layout, new Map(entries));
+    print.ctx.getImageData?.(0, 0, 1, 1);
   } catch {
     surface = freshCanvas();
-    paintPoster(surface, layout, new Map());
+    print = paintPoster(surface, layout, new Map());
   }
   if (surface !== canvas) resetCanvas(canvas, layout).drawImage(surface, 0, 0);
+  return print.clippedText;
 }

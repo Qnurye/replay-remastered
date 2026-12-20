@@ -113,8 +113,11 @@ describe('apple music live adapter resilience', () => {
 
     expect(dataset.songs).toHaveLength(1);
     expect(dataset.songs[0]).toMatchObject({ name: 'Direct Track', ...recording });
+    expect(dataset.songs[0].artwork.url).toBe('https://is1-ssl.mzstatic.com/a/1200x1200.jpg');
     expect(dataset.albums).toHaveLength(1);
     expect(dataset.albums[0]).toMatchObject({ recordLabel: 'Sony Classical', editorialNotes: 'Short note' });
+    expect(dataset.albums[0].artwork).toMatchObject({ hasSourceBg: false, url: expect.stringMatching(/^data:image\/svg\+xml,/) });
+    expect(decodeURIComponent(dataset.albums[0].artwork.url)).not.toContain('Direct Album');
     expect(dataset.artists).toHaveLength(1);
   });
 

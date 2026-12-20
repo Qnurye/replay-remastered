@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { TierBEnrichment } from '../types';
+  import { historyStats } from '../history-summary';
   import { i18n } from '../i18n/store.svelte';
   import { liquidGlass } from '../ui/liquid-glass';
   import NativeSheet, { trackPress } from './NativeSheet.svelte';
@@ -36,22 +37,7 @@
     i18n.t('tierB.guideStep4'),
   ]);
 
-  const stats = $derived(
-    existing
-      ? [
-          {
-            label: i18n.t('facts.totalMinutes'),
-            value: i18n.t('facts.minutesUnit', { value: i18n.number(Math.round(existing.totalMinutes)) }),
-          },
-          { label: i18n.t('facts.totalPlays'), value: i18n.t('facts.playsUnit', { value: i18n.number(existing.totalPlays) }) },
-          { label: i18n.t('facts.skipRate'), value: i18n.percent(existing.skipRate) },
-          {
-            label: i18n.t('facts.longestStreak'),
-            value: i18n.t('facts.daysUnit', { value: i18n.number(existing.longestStreakDays) }),
-          },
-        ]
-      : [],
-  );
+  const stats = $derived(existing ? historyStats(existing, i18n.locale) : []);
 
   function accept(file: File | undefined) {
     if (!file || isParsing) return;
@@ -262,12 +248,10 @@
 
   .existing-file {
     margin: 0;
-    overflow: hidden;
     font-family: var(--font-mono);
     font-size: 11px;
     color: var(--text-muted);
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
   }
 
   .date-range {

@@ -1,0 +1,102 @@
+import { monthCoverage, reportCoverage } from './coverage';
+import { albumMinimum, artistMinimum, datedMinimum, titleTrackMinimum } from './eligibility';
+import { formatPercent, t, type Locale } from './i18n';
+import { methods } from './i18n/methods';
+import type { FactsSheetRow, FactsSheetSection, ReplayReport, SlideId } from './types';
+
+export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Locale): FactsSheetSection {
+  const { year, portrait, source } = report;
+  const { age, sides, mix, overlap, tracks, verdict, territories, split } = portrait;
+  const total = tracks.length;
+  const copy = methods[locale];
+  const label = (id: SlideId) => t(`chapter.${id}`, undefined, locale);
+  const title = label(slide);
+  const rows: FactsSheetRow[] = [];
+  function row(label: string, value: string, detail?: string) {
+    rows.push({ label, value, detail });
+  }
+  function gap(label: string, current: number, target: number) {
+    if (current < target) row(label, `${current} / ${target} · ${copy.need} ${target - current}`);
+  }
+  const share = (n: number, base: number) => base
+    ? `${n} / ${base} · ${formatPercent(n / base, locale)}` : '—';
+  const ranks = sides.b === null ? `A #${sides.a}` : `A #${sides.a} · B #${sides.b}`;
+  const releases = t('slide06.axisCurrent', { year }, locale);
+  const newShare = share(split.current.length, verdict.recency.base);
+  const overlapShare = share(overlap.hits.length, overlap.eligible.length);
+  const chart = t('slide05.songsCount', { count: total }, locale);
+  const timed = tracks.slice(0, 10).filter(song => song.durationInMillis > 0);
+  const years = age.effectiveYears;
+  switch (slide) {
+    case 'color-ribbon':
+      row(copy.chart, chart, source === 'apple-music' ? copy.colors : copy.generated);
+      break;
+    case 'top-song':
+      row(`#${sides.a} / ${total}`, report.topSong.name, report.topSong.artistName);
+      if (source !== 'local') row(copy.chart, chart, copy.rank);
+      break;
+    case 'top-songs':
+      row(t('slide03.timed', undefined, locale), `${timed.length} / ${mix.ranks.length}`, copy.mix);
+      if (mix.shortest && mix.longest && mix.totalSeconds !== null) {
+        row(`#${mix.longest} ÷ #${mix.shortest}`, `×${mix.shortestFitsInLongest}`);
+      }
+      if (source === 'local' && (timed.some(track => track.estimatedDuration) || mix.totalSeconds === null)) {
+        row('≈', String(timed.filter(track => track.estimatedDuration).length), copy.estimated);
+      }
+      break;
+    case 'artists-albums':
+      row(copy.catalog, overlapShare, copy.overlap);
+      break;
+    case 'release-era':
+      row(copy.dated, share(age.dated.length, total), copy.age);
+      if (age.birthYear !== null && age.listeningAge !== null) {
+        const uncapped = year - age.birthYear + 18;
+        const formula = `${year} − ${age.birthYear} + 18 = ${uncapped}`;
+        row(t('poster.ageLabel', undefined, locale), t('poster.ageValue', { age: age.listeningAge }, locale),
+          age.listeningAge === uncapped ? formula : `${formula} → ${age.listeningAge}`);
+      } else gap(t('poster.ageLabel', undefined, locale), age.dated.length, datedMinimum(total));
+      row('A / B', ranks, copy.side);
+      break;
+    case 'new-vs-old':
+      row(releases, newShare, copy.split);
+      if (split.newestRank !== null && split.oldestRank !== null && split.yearSpan !== null) {
+        row(title, `${years[split.newestRank].year} − ${years[split.oldestRank].year} = ${split.yearSpan}`);
+      }
+      break;
+    case 'composers':
+      row(title, share(report.composers.coveredCount, total), copy.credits);
+      break;
+    case 'genre-map':
+      for (const group of territories.groups.slice(0, 3)) {
+        row(group.name, share(group.ranks.length, total), rows.length ? undefined : copy.genres);
+      }
+      break;
+    case 'year-pulse': {
+      const months = monthCoverage(report, locale);
+      row(months ? t('pulse.monthlyTitle', undefined, locale) : copy.chart, months || chart,
+        source === 'local' ? copy.localMonths : copy.pulse);
+      break;
+    }
+    case 'identity': {
+      const front = tracks.filter(song => song.rank <= 50).length;
+      gap(copy.chart, total, titleTrackMinimum);
+      gap(copy.albums, verdict.format.base, albumMinimum(front, report.summaryCounts.albums));
+      gap(copy.releases, verdict.recency.base, datedMinimum(total));
+      gap(copy.artists, verdict.focus.base, artistMinimum(total));
+      row(copy.catalog, overlapShare, copy.profile);
+      row(releases, newShare);
+      row(copy.focus, share(verdict.focus.hits, verdict.focus.base), verdict.focusNames.join(' · '));
+      break;
+    }
+    case 'share-poster':
+      row(title, ranks, copy.side);
+      row(label('color-ribbon'), chart, source === 'demo' ? copy.generated : copy.privatePoster);
+      break;
+  }
+  const coverage = reportCoverage(report, locale);
+  const details = source === 'local' ? [copy.file, copy.localOrder]
+    : source === 'demo' ? [copy.sample]
+    : report.tierB ? [copy.hybrid, copy.apple] : [copy.apple];
+  row(`${year} · ${coverage.source}`, coverage.range, details.join(' '));
+  return { title, rows };
+}

@@ -501,17 +501,10 @@
 
   .track-name,
   .track-meta {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
   }
 
   .island-name {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    overflow: hidden;
     overflow-wrap: anywhere;
     line-height: 1.35;
   }
@@ -524,8 +517,7 @@
 
   .track-artist {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
   }
 
   .track-name,
@@ -585,6 +577,17 @@
     .segment,
     .genre {
       transition: none;
+    }
+  }
+
+  @media (min-width: 720px) {
+    .hero {
+      align-self: end;
+    }
+
+    .genres {
+      grid-area: 1 / 2 / 4 / 3;
+      align-self: center;
     }
   }
 </style>

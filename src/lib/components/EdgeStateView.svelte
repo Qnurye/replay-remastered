@@ -12,11 +12,12 @@
   interface Props {
     state: EdgeState;
     onBackToLanding: () => void;
+    onOpenSample: () => void;
     onRetry?: () => void;
     onOpenHistory?: () => void;
   }
 
-  let { state, onBackToLanding, onRetry, onOpenHistory }: Props = $props();
+  let { state: edgeState, onBackToLanding, onRetry, onOpenSample, onOpenHistory }: Props = $props();
 
   const EMPTY_COPY: EdgeCopy = {
     title: 'edge.emptyTitle',
@@ -37,9 +38,21 @@
     'no-developer-token': { title: 'edge.noToken', retry: false, accent: '#b8862f' },
   };
 
-  const copy = $derived(state.kind === 'empty' ? EMPTY_COPY : ERROR_COPY[state.code]);
+  const copy = $derived(edgeState.kind === 'empty' ? EMPTY_COPY : ERROR_COPY[edgeState.code]);
   const showRetry = $derived(copy.retry && Boolean(onRetry));
   const palette = $derived(stagePalette(copy.accent));
+  let copied = $state(false);
+  let manualLink = $state('');
+
+  async function copyHome() {
+    const link = `${location.origin}/`;
+    try {
+      await navigator.clipboard.writeText(link);
+      copied = true;
+    } catch {
+      manualLink = link;
+    }
+  }
 </script>
 
 <AmbientMesh {palette} />
@@ -55,6 +68,18 @@
     {#if copy.line}
       <p class="line">{i18n.t(copy.line)}</p>
     {/if}
+    {#if edgeState.kind === 'error' && edgeState.code === 'auth-unavailable'}
+      {#if manualLink}
+        <label class="manual">
+          {i18n.t('edge.copyManually')}
+          <input readonly value={manualLink} onfocus={(event) => event.currentTarget.select()} />
+        </label>
+      {:else}
+        <button type="button" class="link copy" onclick={copyHome}>
+          {i18n.t(copied ? 'edge.copied' : 'edge.copyHome')}
+        </button>
+      {/if}
+    {/if}
   </div>
 
   <div class="actions">
@@ -68,7 +93,10 @@
     {:else if onOpenHistory}
       <button type="button" class="primary" onclick={onOpenHistory}>{i18n.t('landing.importHistory')}</button>
     {/if}
-    <button type="button" class="link" onclick={onBackToLanding}>{i18n.t('edge.backHome')}</button>
+    <div class="alternatives">
+      <button type="button" class="link" onclick={onOpenSample}>{i18n.t('edge.tryDemo')}</button>
+      <button type="button" class="link" onclick={onBackToLanding}>{i18n.t('edge.backHome')}</button>
+    </div>
   </div>
 </section>
 
@@ -123,6 +151,8 @@
     font-size: clamp(30px, 8.4vw, 38px);
     line-height: 1.18;
     text-wrap: balance;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
   }
 
   .line {
@@ -178,8 +208,13 @@
     outline-offset: 3px;
   }
 
+  .alternatives {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
   .link {
-    align-self: center;
     min-height: 44px;
     padding: 0 16px;
     border: 0;
@@ -192,5 +227,36 @@
 
   .link:hover {
     color: var(--text-primary);
+  }
+
+  .link.copy {
+    padding: 0;
+    font-size: 15px;
+    color: var(--text-primary);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+
+  .manual {
+    display: grid;
+    gap: 6px;
+    margin-top: 12px;
+    font-size: 14px;
+  }
+
+  .manual input {
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: #0002;
+    font-size: 16px;
+    color: inherit;
+  }
+
+  @media (max-height: 680px) {
+    .edge { gap: 16px; }
+    .body { margin-top: 0; }
+    .sleeve { display: none; }
   }
 </style>
