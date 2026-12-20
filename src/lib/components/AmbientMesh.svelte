@@ -28,7 +28,7 @@
   import { untrack } from 'svelte';
   import { hexToRgb, normalizeHex } from '../color';
 
-  import { concreteThemeColor, scheduleThemeColorRefresh, syncThemeColor } from '../theme-color';
+  import { concreteThemeColor, syncThemeColor } from '../theme-color';
 
   interface Props {
     palette: SlidePalette;
@@ -60,7 +60,6 @@
 
   $effect(() => {
     syncThemeColor(background, isDark);
-    return scheduleThemeColorRefresh(background, isDark);
   });
 
   function finishFade(event: TransitionEvent) {
@@ -97,8 +96,9 @@
 <div class="ambient-mesh" class:reduced={reducedMotion} aria-hidden="true">
   <div class="mesh-layer" style={baseStyle}></div>
   <div class="mesh-layer mesh-top" class:is-visible={topVisible} style={topStyle} ontransitionend={finishFade}></div>
-  <div class="mesh-edge" style:background-color={background}></div>
 </div>
+<div class="theme-edge top" aria-hidden="true"></div>
+<div class="theme-edge bottom" aria-hidden="true"></div>
 
 <style>
   .ambient-mesh {
@@ -115,14 +115,30 @@
     will-change: opacity;
   }
 
-  .mesh-edge {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 4px;
-    pointer-events: none;
-    z-index: 2;
+  .theme-edge {
+    display: none;
+  }
+
+  @supports (-webkit-touch-callout: none) and (-webkit-background-clip: text) {
+    .theme-edge {
+      display: block;
+      position: fixed;
+      inset-inline: 0;
+      z-index: 50;
+      height: 12px;
+      pointer-events: none;
+      background-color: var(--bg);
+      -webkit-background-clip: text;
+      background-clip: text;
+    }
+
+    .theme-edge.top {
+      top: 0;
+    }
+
+    .theme-edge.bottom {
+      bottom: 0;
+    }
   }
 
   .mesh-top {

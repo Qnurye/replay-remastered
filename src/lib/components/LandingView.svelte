@@ -4,7 +4,6 @@
   import { privacyPolicy } from '../i18n/privacy-policy';
   import { observeReducedMotion } from '../motion/reduced-motion';
   import { loadNativeSheet, scheduleWarm } from '../preload';
-  import { scheduleThemeColorRefresh, syncThemeColor } from '../theme-color';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
   import LandingSleeve from './LandingSleeve.svelte';
   import type { BlastOrigin } from './ReportLaunchStage.svelte';
@@ -33,7 +32,6 @@
     onDisconnectAppleMusic,
   }: Props = $props();
 
-  const LANDING_THEME_COLOR = '#11100f';
   const ACCENT = '#d9a066';
 
   let menuOpen = $state(false);
@@ -58,11 +56,6 @@
   }
 
   $effect(() => observeReducedMotion((value) => (reducedMotion = value)));
-
-  $effect(() => {
-    syncThemeColor(LANDING_THEME_COLOR, true);
-    return scheduleThemeColorRefresh(LANDING_THEME_COLOR, true);
-  });
 
   const meshPalette = $derived(stagePalette(ACCENT));
 

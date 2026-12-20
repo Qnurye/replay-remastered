@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { concreteThemeColor, scheduleThemeColorRefresh, syncThemeColor } from '../theme-color';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { concreteThemeColor, syncThemeColor } from '../theme-color';
 
 class FakeMeta {
   readonly attributes = new Map<string, string>();
@@ -114,62 +114,47 @@ describe('syncThemeColor', () => {
     syncThemeColor('#0a0a0a', true);
     expect(doc.head.named('apple-mobile-web-app-status-bar-style')[0].getAttribute('content')).toBe('black-translucent');
   });
-});
 
-describe('scheduleThemeColorRefresh', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.stubGlobal('requestAnimationFrame', (callback: () => void) => setTimeout(callback, 16));
-    vi.stubGlobal('cancelAnimationFrame', clearTimeout);
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it('refreshes at 80ms and 560ms after the first frame', () => {
+  it('does not replace browser metadata for an unchanged palette', () => {
     const doc = installDocument();
-    scheduleThemeColorRefresh('#224466', true);
-    vi.advanceTimersByTime(16 + 79);
-    expect(doc.head.named('theme-color')).toHaveLength(0);
-    vi.advanceTimersByTime(1);
-    const first = doc.head.named('theme-color')[0];
-    expect(first.getAttribute('content')).toBe('#224466');
-    vi.advanceTimersByTime(479);
-    expect(doc.head.named('theme-color')[0]).toBe(first);
-    vi.advanceTimersByTime(1);
-    const second = doc.head.named('theme-color')[0];
-    expect(second).not.toBe(first);
-    expect(second.getAttribute('content')).toBe('#224466');
-    expect(vi.getTimerCount()).toBe(0);
-    expect(doc.documentElement.style.colorScheme).toBe('dark');
+    syncThemeColor('#334455', true);
+    const theme = doc.head.named('theme-color')[0];
+    const status = doc.head.named('apple-mobile-web-app-status-bar-style')[0];
+    syncThemeColor('#345', true);
+    expect(doc.head.named('theme-color')[0]).toBe(theme);
+    expect(doc.head.named('apple-mobile-web-app-status-bar-style')[0]).toBe(status);
   });
 
-  it('cancels before the first frame', () => {
+  it('keeps the most recent focus color on both edges through rapid navigation', () => {
     const doc = installDocument();
-    const cancel = scheduleThemeColorRefresh('#224466', true);
-    cancel();
-    vi.runAllTimers();
-    expect(doc.head.named('theme-color')).toHaveLength(0);
-  });
-
-  it('keeps a newer palette when cancelled between refreshes', () => {
-    const doc = installDocument();
-    const cancel = scheduleThemeColorRefresh('#224466', true);
-    vi.advanceTimersByTime(16 + 80);
-    cancel();
-    syncThemeColor('#fff', false);
-    vi.runAllTimers();
-    expect(doc.head.named('theme-color')[0].getAttribute('content')).toBe('#ffffff');
+    syncThemeColor('#4d5b3a', true);
+    syncThemeColor('#c08c31', false);
+    syncThemeColor('#101418', true);
+    syncThemeColor('#e4dccb', false);
+    expect(doc.head.named('theme-color')).toHaveLength(1);
+    expect(doc.head.named('theme-color')[0].getAttribute('content')).toBe('#e4dccb');
+    expect(doc.documentElement.style.getPropertyValue('--bg')).toBe('#e4dccb');
+    expect(doc.documentElement.style.backgroundColor).toBe('#e4dccb');
+    expect(doc.body.style.backgroundColor).toBe('#e4dccb');
     expect(doc.documentElement.style.colorScheme).toBe('light');
   });
 
-  it('cancels both deferred timers after the first frame', () => {
+  it('updates the scheme independently of the color', () => {
     const doc = installDocument();
-    const cancel = scheduleThemeColorRefresh('#224466', true);
-    vi.advanceTimersByTime(16);
-    cancel();
-    vi.runAllTimers();
-    expect(doc.head.named('theme-color')).toHaveLength(0);
+    syncThemeColor('#808080', false);
+    const theme = doc.head.named('theme-color')[0];
+    syncThemeColor('#808080', true);
+    expect(doc.head.named('theme-color')[0]).toBe(theme);
+    expect(doc.documentElement.style.colorScheme).toBe('dark');
+    expect(doc.head.named('apple-mobile-web-app-status-bar-style')[0].getAttribute('content')).toBe('black-translucent');
+  });
+
+  it('removes duplicate metadata even when the first entry already matches', () => {
+    const doc = installDocument();
+    seedMeta(doc.head, 'theme-color', '#4d5b3a');
+    seedMeta(doc.head, 'theme-color', '#ffffff');
+    syncThemeColor('#4d5b3a', true);
+    expect(doc.head.named('theme-color')).toHaveLength(1);
+    expect(doc.head.named('theme-color')[0].getAttribute('content')).toBe('#4d5b3a');
   });
 });
