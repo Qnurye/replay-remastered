@@ -87,7 +87,7 @@ describe('production counters', () => {
     for (const invalid of [
       null, [], {}, 'secret', { ...valid, profile: 'secret' }, { ...valid, ref: 'https://github.com/path' },
       { ...valid, locale: 'personal' }, { ...valid, event: '$identify' }, { ...valid, source: 'demo' },
-      { ...visit, event: 'poster_visit' }, { ...visit, event: 'report_end' }, { ...visit, event: 'api_error' },
+      { ...visit, event: 'poster_visit' }, { ...visit, event: 'report_end' }, { ...valid, event: 'remind', source: 'local' }, { ...visit, event: 'api_error' },
       { ...visit, event: 'api_error', status: 'private' }, { ...visit, event: 'connect_click', user: 'abc' },
     ]) expect((await worker.fetch(post(invalid), env, ctx)).status).toBe(400);
     expect((await worker.fetch(post({ ...valid, extra: 'a'.repeat(500) }), env, ctx)).status).toBe(413);

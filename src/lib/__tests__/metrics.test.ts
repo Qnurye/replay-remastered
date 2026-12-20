@@ -4,8 +4,6 @@ import { fetchMusicSummaries } from '../api/apple-music';
 import { loadDemoScenario } from '../demo/datasets';
 import { apiFailure, referralFor, reportCounter, type Metric } from '../metrics';
 import { linkedSample, SITE_ORIGIN } from '../season';
-import { calendarReminder } from '../reminder';
-import { LOCALE_LIST } from '../i18n';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -54,9 +52,8 @@ it('counts arrival at the poster once per current, nonempty personal report', ()
     record('report_end');
     record('poster_save');
     record('poster_share');
-    record('remind');
     expect(send.mock.calls.map(([metric]) => metric)).toEqual(
-      ['report_ready', 'report_end', 'poster_save', 'poster_share', 'remind'].map(event => ({ event, source })),
+      ['report_ready', 'report_end', 'poster_save', 'poster_share'].map(event => ({ event, source })),
     );
     send.mockClear();
   }
@@ -123,18 +120,4 @@ describe('browser counters', () => {
     expect([400, 401, 403, 404, 429, 500, 504, 600].map(apiFailure))
       .toEqual([undefined, '401', '403', undefined, '429', '5xx', '5xx', undefined]);
   });
-});
-
-it('writes a local 09:00 calendar event with CRLF folding, no personal data, and one stable event UID', () => {
-  for (const { value } of LOCALE_LIST) {
-    const text = calendarReminder(value, new Date('2026-12-19T16:00:00Z'));
-    expect(text).toContain('DTSTAMP:20261219T160000Z\r\n');
-    expect(text).toContain('DTSTART:20271201T090000\r\nDTEND:20271201T091500\r\n');
-    expect(text).toContain('UID:replay-2027@replay.qnury.es');
-    expect(text).toContain('DESCRIPTION:https://replay.qnury.es/\r\n');
-    expect(text).toContain('BEGIN:VALARM\r\nTRIGGER:PT0S');
-    expect(text.endsWith('END:VCALENDAR\r\n')).toBe(true);
-    expect(text.split('\r\n').every(line => new TextEncoder().encode(line).length <= 75)).toBe(true);
-    if (value === 'en') expect(text).toContain('Replay\\, Rewritten');
-  }
 });

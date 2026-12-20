@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from 'svelte';
   import type { ReportAction } from '../../metrics';
-  import { calendarReminder } from '../../reminder';
   import type { PosterVariant, ReplayReport, SlidePalette } from '../../types';
   import type { Locale } from '../../i18n';
   import { buildSlidePalette } from '../../color';
@@ -16,7 +15,7 @@
     type PosterShape,
   } from '../../poster/render-poster';
   import PosterSkeleton from '../../poster/PosterSkeleton.svelte';
-  import { canvasToPngBlob, downloadBlob, downloadPosterBlob, sharePosterBlob } from '../../poster/share';
+  import { canvasToPngBlob, downloadPosterBlob, sharePosterBlob } from '../../poster/share';
   import { liquidGlass } from '../../ui/liquid-glass';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
   import { i18n } from '../../i18n/store.svelte';
@@ -142,12 +141,6 @@
     imageUrl = undefined;
   }
 
-  function remind() {
-    const file = new Blob([calendarReminder(i18n.locale)], { type: 'text/calendar;charset=utf-8' });
-    downloadBlob(file, 'replay-2027.ics');
-    onReportAction('remind');
-  }
-
   async function exportPoster(action: 'download' | 'share') {
     if (!readyPrint || exporting) return;
     const print = readyPrint;
@@ -220,7 +213,7 @@
 
   {#if demo}
     <button type="button" class="make-mine" data-interactive onclick={onConnectAppleMusic}>
-      {i18n.t('slide10.makeMine')}
+      {i18n.t('landing.connect')}
     </button>
   {/if}
 
@@ -244,19 +237,8 @@
 
   <div class="navigation" data-interactive>
     <button type="button" data-interactive onclick={onRestart}>{i18n.t('slide10.rewatch')}</button>
-    {#if !demo}
-      <button type="button" class="remind" data-interactive onclick={remind}>
-        <svg width="15" height="15" viewBox="0 0 20 20" aria-hidden="true">
-          <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
-            <rect x="2.5" y="4" width="15" height="13.5" rx="3" />
-            <path d="M6 2v4m8-4v4M3 8.5h14M10 11v4m-2-2h4" />
-          </g>
-        </svg>
-        {i18n.t('slide10.remind')}
-      </button>
-    {/if}
     {#if !report.tierB && onOpenTierB}
-      <button type="button" data-interactive onclick={onOpenTierB}>{i18n.t(demo ? 'landing.importHistory' : 'slide10.richerReport')}</button>
+      <button type="button" data-interactive onclick={onOpenTierB}>{i18n.t('tierB.title')}</button>
     {:else}
       <button type="button" data-interactive onclick={onBackToLanding}>{i18n.t('common.home')}</button>
     {/if}
@@ -540,17 +522,6 @@
     text-decoration: underline;
     text-underline-offset: 4px;
     text-decoration-color: var(--border);
-  }
-
-  .remind {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-  }
-
-  .remind svg {
-    flex-shrink: 0;
   }
 
   @media (min-width: 425px) and (max-height: 500px) {

@@ -34,7 +34,6 @@
 | `report_end` | 每份报告首次进入海报页，允许跳章，重复翻到末页不重计 |
 | `poster_save` | 发起 PNG 下载，包括系统分享不可用而改用下载 |
 | `poster_share` | 系统文件分享正常返回。取消不计，无法证明收件人已收到 |
-| `remind` | 发起 .ics 下载，无法判断是否成功导入日历 |
 | `poster_visit` | 海报专用 `GET /26` 或 `/26/`，排除 HEAD 和明确标记的预取。重复访问和部分预览机器人仍可能计入 |
 | `api_error` | Apple Music 请求返回 `401`、`403`、`429` 或 `5xx`，单次拉取内每类最多一次。含补充接口，可能同时有成功报告 |
 
@@ -54,7 +53,7 @@ FROM events
 WHERE event IN (
     'demo_start', 'connect_click', 'import_start', 'import_error',
     'report_ready', 'report_end', 'poster_save', 'poster_share',
-    'poster_visit', 'remind', 'api_error'
+    'poster_visit', 'api_error'
 )
 AND toDate(toTimeZone(timestamp, 'Asia/Shanghai')) >= toDate('2026-12-20')
 AND toDate(toTimeZone(timestamp, 'Asia/Shanghai')) < toDate('2027-01-16')
@@ -78,7 +77,7 @@ FROM events
 WHERE timestamp >= now() - INTERVAL 7 DAY
 AND event IN ('demo_start', 'connect_click', 'api_error', 'import_start',
               'import_error', 'report_ready', 'report_end', 'poster_save',
-              'poster_share', 'poster_visit', 'remind')
+              'poster_share', 'poster_visit')
 GROUP BY day_cn, event, channel, language, country_code, report_source, api_status
 ORDER BY day_cn DESC, n DESC
 ```
