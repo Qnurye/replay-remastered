@@ -1,7 +1,10 @@
 <script lang="ts">
+  import type { TransitionConfig } from 'svelte/transition';
   import type { TierBEnrichment } from '../types';
   import { historyStats } from '../history-summary';
   import { i18n } from '../i18n/store.svelte';
+  import { prefersReducedMotion } from '../motion/reduced-motion';
+  import { SHEET_RESIZE_MS, sheetEase } from '../motion/sheet-physics';
   import { liquidGlass } from '../ui/liquid-glass';
   import NativeSheet, { trackPress } from './NativeSheet.svelte';
 
@@ -18,10 +21,17 @@
 
   let { open, existing, year, isParsing, errorMessage, onClose, onSelectFile, onClearTierB }: Props = $props();
 
-  const ACCEPT = '.zip,.csv,application/zip,text/csv';
+  type Step = 'guide' | 'upload';
 
-  let step = $state<'guide' | 'upload'>('guide');
+  const ACCEPT = '.zip,.csv,application/zip,text/csv';
+  const PRIVACY_HOST = 'privacy.apple.com';
+  const PRIVACY_URL = 'https://privacy.apple.com';
+  const STEP_EXIT_MS = 180;
+  const STEP_RISE_PX = 10;
+
+  let step = $state<Step>('guide');
   let isDragging = $state(false);
+  let flow = $state<HTMLDivElement>();
 
   $effect(() => {
     if (open) {
@@ -30,14 +40,51 @@
     }
   });
 
-  const guideSteps = $derived([
-    i18n.t('tierB.guideStep1'),
-    i18n.t('tierB.guideStep2'),
-    i18n.t('tierB.guideStep3'),
-    i18n.t('tierB.guideStep4'),
-  ]);
+  const guideSteps = $derived(
+    [
+      i18n.t('tierB.guideStep1'),
+      i18n.t('tierB.guideStep2'),
+      i18n.t('tierB.guideStep3'),
+      i18n.t('tierB.guideStep4'),
+    ].map(splitAtPrivacyHost),
+  );
 
   const stats = $derived(existing ? historyStats(existing, i18n.locale) : []);
+
+  function splitAtPrivacyHost(text: string) {
+    const at = text.indexOf(PRIVACY_HOST);
+    if (at < 0) return { lead: text, linked: false, tail: '' };
+    return { lead: text.slice(0, at), linked: true, tail: text.slice(at + PRIVACY_HOST.length) };
+  }
+
+  function goTo(next: Step) {
+    step = next;
+    flow?.closest('.sheet-body')?.scrollTo({ top: 0 });
+  }
+
+  function stepIn(_node: HTMLElement): TransitionConfig {
+    return {
+      duration: prefersReducedMotion() ? 0 : SHEET_RESIZE_MS,
+      easing: sheetEase,
+      css: (t, u) => `opacity: ${t}; transform: translate3d(0, ${(u * STEP_RISE_PX).toFixed(2)}px, 0)`,
+    };
+  }
+
+  function stepOut(node: HTMLElement): TransitionConfig {
+    const { offsetTop, offsetLeft, offsetWidth } = node;
+    Object.assign(node.style, {
+      position: 'absolute',
+      top: `${offsetTop}px`,
+      left: `${offsetLeft}px`,
+      width: `${offsetWidth}px`,
+      pointerEvents: 'none',
+    });
+    return {
+      duration: prefersReducedMotion() ? 0 : STEP_EXIT_MS,
+      easing: sheetEase,
+      css: (t) => `opacity: ${t}`,
+    };
+  }
 
   function accept(file: File | undefined) {
     if (!file || isParsing) return;
@@ -74,83 +121,92 @@
 
 <div class="tier-b-palette">
   <NativeSheet analysisScreen={step === 'guide' ? 'import-guide' : 'import-upload'} {open} title={i18n.t('tierB.title')} tint={74} blur={16} {onClose}>
-    <div class="tier-b-flow" {@attach trackPress}>
+    <div class="tier-b-flow" bind:this={flow} {@attach trackPress}>
       {#if step === 'guide'}
-        <p class="lead">{i18n.t('tierB.guideSubtitle', { details: i18n.t('coverage.button') })}</p>
+        <div class="tier-b-step" in:stepIn out:stepOut>
+          <p class="lead">{i18n.t('tierB.guideSubtitle')}</p>
 
-        <ol class="steps">
-          {#each guideSteps as item, index (index)}
-            <li>
-              <span class="step-index" aria-hidden="true">{index + 1}</span>
-              <span class="step-text">{item}</span>
-            </li>
-          {/each}
-        </ol>
+          <ol class="steps">
+            {#each guideSteps as item, index (index)}
+              <li>
+                <span class="step-index" aria-hidden="true">{index + 1}</span>
+                <span class="step-text">{item.lead}{#if item.linked}<a
+                      href={PRIVACY_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      data-action="apple-privacy-link"
+                      class="step-link">{PRIVACY_HOST}</a>{/if}{item.tail}</span>
+              </li>
+            {/each}
+          </ol>
 
-        <p class="privacy">{i18n.t('tierB.guidePrivacy')}</p>
+          <p class="privacy">{i18n.t('tierB.guidePrivacy')}</p>
 
-        <div class="actions">
-          <button data-action="import-upload" type="button" class="primary-btn" onclick={() => (step = 'upload')}>
-            {i18n.t('tierB.startImport')}
-          </button>
+          <div class="actions">
+            <button data-action="import-upload" type="button" class="primary-btn" onclick={() => goTo('upload')}>
+              {i18n.t('tierB.startImport')}
+            </button>
+          </div>
         </div>
       {:else}
-        {#if existing}
-          <section class="existing" aria-label={existing.sourceFileName}>
-            <p class="existing-file">{existing.sourceFileName}</p>
-            <p class="date-range">{existing.firstPlayDate} – {existing.lastPlayDate}</p>
-            <dl class="stats">
-              {#each stats as stat (stat.label)}
-                <div class="stat">
-                  <dt>{stat.label}</dt>
-                  <dd>{stat.value}</dd>
-                </div>
-              {/each}
-            </dl>
-          </section>
-        {/if}
-
-        <label class="dropzone" data-action="import-pick" class:is-dragging={isDragging} class:is-busy={isParsing} {@attach dropTarget}>
-          <input type="file" accept={ACCEPT} disabled={isParsing} onchange={handleInput} />
-          <span class="drop-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="26" height="26">
-              <path
-                d="M12 15V5m0 0l-4 4m4-4l4 4M4 15.5v2A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5v-2"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.65"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </span>
-          <span class="drop-title">
-            {isParsing ? i18n.t('tierB.parsing') : isDragging ? i18n.t('tierB.dropActive') : i18n.t('tierB.dropTitle')}
-          </span>
-          <span class="drop-hint">{i18n.t('tierB.dropHint', { year })}</span>
-          <span class="drop-cta">{i18n.t('tierB.chooseFile')}</span>
-        </label>
-
-        {#if errorMessage}
-          <p class="error" role="alert">{errorMessage}</p>
-        {/if}
-
-        <div class="footer-links">
-          <button
-            data-action="import-guide"
-            type="button"
-            class="guide-back"
-            disabled={isParsing}
-            use:liquidGlass={{ variant: 'pill' }}
-            onclick={() => (step = 'guide')}
-          >
-            <span>{i18n.t('tierB.backToGuide')}</span>
-          </button>
+        <div class="tier-b-step" in:stepIn out:stepOut>
           {#if existing}
-            <button data-action="import-clear" type="button" class="clear" disabled={isParsing} onclick={onClearTierB}>
-              {i18n.t('tierB.clear')}
-            </button>
+            <section class="existing" aria-label={existing.sourceFileName}>
+              <p class="existing-file">{existing.sourceFileName}</p>
+              <p class="date-range">{existing.firstPlayDate} – {existing.lastPlayDate}</p>
+              <dl class="stats">
+                {#each stats as stat (stat.label)}
+                  <div class="stat">
+                    <dt>{stat.label}</dt>
+                    <dd>{stat.value}</dd>
+                  </div>
+                {/each}
+              </dl>
+            </section>
           {/if}
+
+          <label class="dropzone" data-action="import-pick" class:is-dragging={isDragging} class:is-busy={isParsing} {@attach dropTarget}>
+            <input type="file" accept={ACCEPT} disabled={isParsing} onchange={handleInput} />
+            <span class="drop-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="26" height="26">
+                <path
+                  d="M12 15V5m0 0l-4 4m4-4l4 4M4 15.5v2A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5v-2"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.65"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </span>
+            <span class="drop-title">
+              {isParsing ? i18n.t('tierB.parsing') : isDragging ? i18n.t('tierB.dropActive') : i18n.t('tierB.dropTitle')}
+            </span>
+            <span class="drop-hint">{i18n.t('tierB.dropHint', { year })}</span>
+            <span class="drop-cta">{i18n.t('tierB.chooseFile')}</span>
+          </label>
+
+          {#if errorMessage}
+            <p class="error" role="alert">{errorMessage}</p>
+          {/if}
+
+          <div class="footer-links">
+            <button
+              data-action="import-guide"
+              type="button"
+              class="guide-back"
+              disabled={isParsing}
+              use:liquidGlass={{ variant: 'pill' }}
+              onclick={() => goTo('guide')}
+            >
+              <span>{i18n.t('tierB.backToGuide')}</span>
+            </button>
+            {#if existing}
+              <button data-action="import-clear" type="button" class="clear" disabled={isParsing} onclick={onClearTierB}>
+                {i18n.t('tierB.clear')}
+              </button>
+            {/if}
+          </div>
         </div>
       {/if}
     </div>
@@ -169,11 +225,15 @@
   }
 
   .tier-b-flow {
+    position: relative;
+    padding-top: 2px;
+    font-family: var(--font-ui);
+  }
+
+  .tier-b-step {
     display: flex;
     flex-direction: column;
     gap: 14px;
-    padding-top: 2px;
-    font-family: var(--font-ui);
   }
 
   .lead {
@@ -232,6 +292,46 @@
   .step-text {
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+
+  .step-link {
+    border-radius: 4px;
+    color: var(--text-primary);
+    font-weight: 600;
+    text-decoration-line: underline;
+    text-decoration-color: color-mix(in srgb, var(--text-primary) 48%, transparent);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 3px;
+    white-space: nowrap;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      color 180ms var(--ease-color),
+      text-decoration-color 180ms var(--ease-color),
+      background-color 180ms var(--ease-color);
+  }
+
+  .step-link::after {
+    content: '\2197';
+    content: '\2197' / '';
+    display: inline-block;
+    margin-left: 2px;
+    font-size: 0.85em;
+    font-weight: 500;
+    text-decoration: none;
+  }
+
+  .step-link:hover {
+    text-decoration-color: currentColor;
+    background-color: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  }
+
+  .step-link:active {
+    background-color: color-mix(in srgb, var(--text-primary) 16%, transparent);
+  }
+
+  .step-link:focus-visible {
+    outline: 2px solid var(--text-primary);
+    outline-offset: 2px;
   }
 
   .privacy {

@@ -22,7 +22,7 @@ export const contentVariants = [
 export const actions = [
   'menu-open', 'connect', 'reconnect', 'history-open', 'sign-out', 'privacy-open', 'language-open',
   'language-select', 'sheet-close', 'sheet-backdrop', 'copy-link', 'retry', 'try-demo', 'home',
-  'import-guide', 'import-upload', 'import-pick', 'import-clear', 'reload-cancel', 'reload-confirm',
+  'import-guide', 'import-upload', 'import-pick', 'import-clear', 'apple-privacy-link', 'reload-cancel', 'reload-confirm',
   'facts-open', 'facts-more', 'chapters-open', 'chapter-select', 'rewatch', 'preview-toggle',
   'player-expand', 'player-back', 'player-play', 'player-forward', 'player-pause',
   'song-link', 'artist-link', 'album-link', 'palette-open', 'swatch-select', 'mix-replay',
