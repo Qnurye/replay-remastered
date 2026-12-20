@@ -5,7 +5,7 @@ import { reportCoverage } from '../coverage';
 import { printSleeve, rankLabel, type Sleeve } from '../pressing';
 import { featuredArtwork, sameCover, shelfAlbums, thumbnail } from './albums';
 import { createImageLoader, type PosterImages } from './images';
-import { posterEdition, posterPalette, type PosterEdition } from './edition';
+import { footerInk, posterEdition, posterPalette, type PosterEdition } from './edition';
 import { APP_TITLE, POSTER_ADDRESS } from '../season';
 import type { PosterVariant, RankedSong, ReplayReport, SlidePalette } from '../types';
 
@@ -16,6 +16,7 @@ const display = '"Ogg", "Instrument Serif", "YanSong", "Songti SC", "Noto Serif 
 const signature = '"Instrument Serif", Georgia, serif';
 const body = '"Inter", "YouHei", "Noto Sans SC", sans-serif';
 const mono = '"IBM Plex Mono", "IBM Plex Sans", monospace';
+const protocol = 'https://';
 
 interface Box {
   x: number;
@@ -106,6 +107,7 @@ export function computePosterLayout(
   const { a, b, bByAge, canFlip } = posterSides(report);
   const [front, back] = canFlip && b && variant === 'b-front' ? [b, a] : [a, b];
   const edition = posterEdition(report);
+  const modern = edition === 'modern';
   const palette = posterPalette(edition, front.artwork);
   const { textPrimary, textSecondary } = palette;
   const { age, verdict } = report.portrait;
@@ -138,7 +140,7 @@ export function computePosterLayout(
       y,
       width: boxWidth,
       height: Math.ceil(size * 1.2) * lines,
-      style: { size, minSize, family, weight },
+      style: { size, minSize, family, weight, tracking: modern && weight === '900' ? -size * 0.035 : 0 },
       color,
       align,
     };
@@ -173,30 +175,29 @@ export function computePosterLayout(
     : demo ? posterText(verdict.title) || report.identity.label : t('poster.personalTitle', undefined, locale);
   const duo = canFlip && back;
   const loyal = verdict.archetypeKey?.endsWith('-loyal');
-  const modern = edition === 'modern';
   const programme = edition === 'programme';
   const heading = modern ? body : display;
   const numbers = modern ? body : programme ? signature : mono;
   const weight = modern ? '900' : programme ? '' : '500';
 
+  const imprintWidth = demo ? 112 : 302;
+  const logoWidth = imprint ? width - imprintWidth - 24 : width;
+  text(APP_TITLE, left, 72, logoWidth, modern ? 54 : 46, modern ? body : signature, textPrimary, 'left', 1, modern ? '900' : 'italic', 36);
+  if (imprint) text(imprint, right - imprintWidth, 72, imprintWidth, 25, body, textSecondary, 'right', 2, modern ? '800' : '500', 20);
   if (modern) {
-    const date = text(String(report.year), left, 72, width, 300, body, textPrimary, 'left', 1, '900', 214);
-    date.height = 238;
-    date.style.tracking = -14;
-    if (imprint) text(imprint, left + 8, 317, width - 8, 27, body, textPrimary, 'left', 1, '600', 21);
-    text(title, left, 1056, width, 111, body, textPrimary, 'left', 1, '900', 42);
+    text(title, left, 976, width, 160, body, textPrimary, 'left', 1, '900', 42);
   } else {
-    text(String(report.year), left, 72, 126, 46, mono, textPrimary, 'left', 1, '500');
-    if (imprint) text(imprint, left + 144, 73, width - 504, 25, body, textSecondary, 'left', 2, '500', 20);
-    text(APP_TITLE, right - 340, 72, 340, 46, signature, textPrimary, 'right', 1, 'italic', 24);
     text(title, left, programme ? 1030 : 157, width, programme ? 94 : 101, display, textPrimary, programme ? 'center' : 'left', 1, '', 46);
   }
 
   if (modern) {
-    const size = Math.min(628, width - 148);
+    const size = Math.min(740, width - 148);
     const x = Math.round(left + (width - size - 148) / 2);
-    cover(front, x, 372, size, false);
-    if (duo) cover(duo, x + size - 144, 742, 292, true);
+    cover(front, x, duo ? 184 : 560 - size / 2, size, false);
+    if (duo) {
+      const inset = shelf.length ? 348 : 388;
+      cover(duo, right - inset, 936 - inset, inset, true);
+    }
   } else if (programme) {
     const size = shelf.length ? 616 : 676;
     const x = Math.round(left + (width - size - (duo ? 100 : 0)) / 2);
@@ -225,15 +226,15 @@ export function computePosterLayout(
     const year = resolveTrackYear(report, song);
     const rank = rankLabel(song.rank);
     if (!demo) {
-      text(rank, left, y, 178, 70, numbers, textPrimary, 'left', 1, weight, 48);
-      text(role, left + 194, y + 19, width - (year ? 322 : 194), 38, body, textPrimary, 'left', 1, modern ? '600' : '', 25);
-      if (year) text(String(year), right - 116, y + 16, 116, 42, numbers, textSecondary, 'right', 1, weight, 34);
+      text(rank, left, y, 178, modern ? 88 : 70, numbers, textPrimary, 'left', 1, weight, 48);
+      text(role, left + 194, y + (modern ? 30 : 19), width - (year ? 322 : 194), 38, body, textPrimary, 'left', 1, modern ? '800' : '', 25);
+      if (year) text(String(year), right - 116, y + (modern ? 27 : 16), 116, 42, numbers, textSecondary, 'right', 1, weight, 34);
       return;
     }
     text(rank, left, y, 90, programme ? 34 : 30, numbers, textPrimary, 'left', 1, weight, 26);
-    text(role, left + 100, y + 2, width - 216, 26, body, textSecondary, 'left', 1, '500', 20);
+    text(role, left + 100, y + 2, width - 216, 26, body, textSecondary, 'left', 1, modern ? '800' : '500', 20);
     if (year) text(String(year), right - 112, y, 112, programme ? 34 : 30, numbers, textSecondary, 'right', 1, weight);
-    const title = text(song.name, left, y + 42, width, 42, body, textPrimary, 'left', 2, '', 26);
+    const title = text(song.name, left, y + 42, width, 42, body, textPrimary, 'left', 2, modern ? '900' : '', 26);
     if (measure) {
       const { lines, leading } = setText(measure, title);
       title.height = lines.length * leading;
@@ -254,7 +255,8 @@ export function computePosterLayout(
   const hasAge = age.listeningAge !== null;
   if (age.listeningAge !== null) {
     text(t('poster.ageLabel', undefined, locale), left, statsTop, 294, 27, body, textSecondary);
-    text(t('poster.ageValue', { age: age.listeningAge }, locale), left, statsTop + 39, 294, demo ? 54 : 65, heading, textPrimary, 'left', 1, weight, 38);
+    const ageSize = modern ? (demo ? 78 : 96) : (demo ? 54 : 65);
+    text(t('poster.ageValue', { age: age.listeningAge }, locale), left, statsTop + 39, 294, ageSize, heading, textPrimary, 'left', 1, weight, 38);
   }
   if (years) {
     const x = hasAge ? left + 310 : left;
@@ -262,11 +264,19 @@ export function computePosterLayout(
       ? t('poster.sameYear', { year: years.from }, locale)
       : t('poster.spanValue', years, locale);
     text(t('poster.spanLabel', undefined, locale), x, statsTop, right - x, 27, body, textSecondary);
-    text(span, x, statsTop + 50, right - x, demo ? 36 : 41, body, textPrimary, 'left', 1, modern ? '900' : '500', 25);
+    const spanSize = modern ? (demo ? 48 : 58) : (demo ? 36 : 41);
+    text(span, x, statsTop + 50, right - x, spanSize, body, textPrimary, 'left', 1, modern ? '900' : '500', 25);
   }
 
-  if (modern) text(APP_TITLE, right - 340, 1792, 340, 44, signature, textPrimary, 'right', 1, 'italic', 24);
-  text(POSTER_ADDRESS, left, 1792, modern ? width - 364 : width, modern ? 37 : 44, mono, textPrimary, programme ? 'center' : 'left', 1, '500', 26);
+  const ink = footerInk(palette);
+  const prefix = text(protocol, left, 1808, width, 24, mono, ink.protocol, 'left', 1, '500');
+  if (measure) {
+    setText(measure, prefix);
+    prefix.width = measure.measureText(protocol).width;
+  } else {
+    prefix.width = protocol.length * prefix.style.size * 0.6;
+  }
+  text(POSTER_ADDRESS, left + prefix.width, prefix.y, width - prefix.width, prefix.style.size, mono, ink.address, 'left', 1, '500');
   return { edition, width: POSTER_WIDTH, height: POSTER_HEIGHT, palette, blocks };
 }
 
@@ -319,8 +329,8 @@ function fontOf({ weight, family }: TextStyle, size: number) {
 
 function setText(ctx: CanvasRenderingContext2D, block: TextBlock) {
   const { style } = block;
-  ctx.letterSpacing = `${style.tracking ?? 0}px`;
   for (let size = style.size; ; size = Math.max(style.minSize, size - 2)) {
+    ctx.letterSpacing = `${(style.tracking ?? 0) * size / style.size}px`;
     ctx.font = fontOf(style, size);
     const leading = Math.ceil(size * 1.2);
     const { lines, clipped } = fitLines(ctx, block.text, block.width, Math.max(1, Math.floor(block.height / leading)));
@@ -344,7 +354,7 @@ export function posterSilhouette(
   ctx = measuringContext(),
 ) {
   const layout = computePosterLayout(report, variant, locale, ctx);
-  const description = layout.blocks.filter(block => block.kind === 'text').map(block => block.text).join(' ');
+  const description = layout.blocks.filter(block => block.kind === 'text').map(block => block.text).join(' ').replace(protocol + ' ', protocol);
   return { palette: layout.palette, shapes: silhouetteOf(layout, ctx), description };
 }
 

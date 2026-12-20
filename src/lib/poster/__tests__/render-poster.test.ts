@@ -4,6 +4,7 @@ import { buildSlidePalette } from '../../color';
 import { loadDemoScenario } from '../../demo/datasets';
 import { LOCALE_LIST, t, type Locale } from '../../i18n';
 import { listenerTitles } from '../../i18n/listener-titles';
+import { APP_TITLE, POSTER_ADDRESS } from '../../season';
 import type { ReplayReport } from '../../types';
 import { computePosterLayout, posterSides, posterSilhouette, renderSharePoster } from '../render-poster';
 import { shelfAlbums, thumbnail } from '../albums';
@@ -118,9 +119,10 @@ describe.each(['a-front', 'b-front'] as const)('%s poster', variant => {
     const text = blocks.filter(block => block.kind === 'text').map(block => block.text);
     expect(text.filter(label => label.startsWith('#'))).toEqual(['#01', '#91']);
     expect(text).toEqual(expect.arrayContaining([
-      '2026', '唱片架的两面', '示例', '年度最常听', 'Feather', '音乐年龄代表曲', 'Looped', '2005', '2014',
+      APP_TITLE, '唱片架的两面', '示例', '年度最常听', 'Feather', '音乐年龄代表曲', 'Looped', '2005', '2014',
       '音乐年龄', '30 岁', '作品跨度', 'replay.qnury.es/26',
     ]));
+    expect(text).not.toContain('2026');
     expect(text.indexOf('年度最常听')).toBeLessThan(text.indexOf('Feather'));
     expect(text.indexOf('音乐年龄代表曲')).toBeLessThan(text.indexOf('Looped'));
     expect(text.join(' ')).not.toMatch(/猜|换你|与 Apple 无关|截止日|×/);
@@ -150,6 +152,23 @@ describe.each(['a-front', 'b-front'] as const)('%s poster', variant => {
       ...ctx.fillText.mock.calls.map(args => args.slice(1)),
     ];
     expect(coordinates.flat().every(Number.isFinite)).toBe(true);
+  });
+
+  it('prints the address immediately after the measured protocol on one baseline', async () => {
+    const report = fixture();
+    const { canvas, ctx } = mockCanvas();
+    mockImages();
+    const { blocks } = computePosterLayout(report, variant, 'zh', ctx);
+    const prefix = blocks.at(-2)!;
+    const address = blocks.at(-1)!;
+    const advance = ctx.measureText('https://').width;
+    expect(prefix.width).toBe(advance);
+    expect(address.x).toBe(prefix.x + advance);
+    await renderSharePoster(canvas, report, variant, 'zh');
+    const [start, end] = ctx.fillText.mock.calls.slice(-2);
+    expect(start).toEqual(['https://', 72, 1808 + prefix.height / 2, advance]);
+    expect(end).toEqual([POSTER_ADDRESS, start[1] + advance, start[2], address.width]);
+    expect(posterSilhouette(report, variant, 'zh', ctx).description).toMatch(/https:\/\/replay\.qnury\.es\/26$/);
   });
 
   it.each(['local', 'apple-music'] as const)('prints %s covers without extra track text in every language', async source => {
@@ -239,12 +258,12 @@ it.each(LOCALE_LIST)('prints chart data without a share prompt in $value', ({ va
   report.source = 'apple-music';
   const copy = labels(report, locale);
   expect(copy).toEqual([
-    '2026', 'Replay ’26 Remastered', listenerTitles[locale]['album-balanced-open'], 'A', 'B',
+    APP_TITLE, listenerTitles[locale]['album-balanced-open'], 'A', 'B',
     '#01', t('poster.mostPlayed', undefined, locale), '2005',
     '#91', t('poster.ageSong', undefined, locale), '2014',
     t('poster.ageLabel', undefined, locale), t('poster.ageValue', { age: 30 }, locale),
     t('poster.spanLabel', undefined, locale), t('poster.spanValue', { from: 1978, to: 2026, span: 48 }, locale),
-    'replay.qnury.es/26',
+    'https://', POSTER_ADDRESS,
   ]);
 });
 

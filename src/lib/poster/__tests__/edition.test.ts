@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { buildReplayReport } from '../../analytics';
+import { contrastRatio } from '../../color';
 import { loadDemoScenario } from '../../demo/datasets';
 import { LOCALE_LIST } from '../../i18n';
 import { listenerNotes } from '../../i18n/listener-notes';
+import { APP_TITLE, POSTER_ADDRESS } from '../../season';
 import type { DemoScenarioId } from '../../types';
 import { posterEdition, posterPalette, type PosterEdition } from '../edition';
 import { computePosterLayout, posterSides } from '../render-poster';
@@ -28,6 +30,35 @@ describe.each([
   ['singles-chaser', 'modern'],
   ['edge-outdated-year', 'vinyl'],
 ] as const)('%s artwork', (id, edition) => {
+  it('keeps one top-left wordmark and a continuous two-tone address clear of other content', () => {
+    const report = buildReplayReport(dataset(id));
+    for (const side of ['a-front', 'b-front'] as const) {
+      const { blocks, palette } = computePosterLayout(report, side);
+      const labels = blocks.filter(block => block.kind === 'text');
+      expect(labels.filter(label => label.text === APP_TITLE)).toMatchObject([
+        { x: 72, y: 72, align: 'left', style: edition === 'modern' ? { weight: '900', size: 54 } : { weight: 'italic', size: 46 } },
+      ]);
+      expect(labels.some(label => label.y < 150 && label.text === String(report.year))).toBe(false);
+      const [prefix, address] = labels.slice(-2);
+      expect(prefix).toMatchObject({ text: 'https://', x: 72, width: 8 * 24 * 0.6 });
+      expect(address).toMatchObject({ text: POSTER_ADDRESS, x: prefix.x + prefix.width });
+      for (const label of [prefix, address]) {
+        expect(label).toMatchObject({ y: 1808, align: 'left', style: { size: 24, family: expect.stringContaining('Mono') } });
+        expect(label.color).toMatch(/^#[a-f0-9]{6}$/);
+      }
+      const contrast = (color: string) => contrastRatio(palette.bg, color);
+      expect(contrast(prefix.color)).toBeGreaterThan(1);
+      expect(contrast(prefix.color)).toBeLessThan(contrast(address.color));
+      expect(contrast(address.color)).toBeLessThan(contrast(palette.textPrimary));
+      for (const label of labels) {
+        const collisions = blocks.filter(other => other !== label
+          && label.x < other.x + other.width && label.x + label.width > other.x
+          && label.y < other.y + other.height && label.y + label.height > other.y);
+        expect(collisions, label.text).toEqual([]);
+      }
+    }
+  });
+
   it('uses the same layout for both sides and keeps chart data private in all languages', () => {
     const data = dataset(id);
     data.source = 'apple-music';
@@ -68,6 +99,21 @@ describe.each([
     expect(front(empty).width).toBeGreaterThan(front(layout).width);
     expect(front(empty).x).toBeGreaterThan(front(layout).x);
   });
+});
+
+it('gives the modern edition a large, tightly tracked headline below the lifted sleeves', () => {
+  const report = buildReplayReport(dataset('singles-chaser'));
+  const { blocks } = computePosterLayout(report);
+  const [cover, inset] = blocks.filter(block => block.kind === 'cover');
+  const labels = blocks.filter(block => block.kind === 'text');
+  const title = labels.find(block => block.text === report.portrait.verdict.title)!;
+  expect(cover.y).toBeLessThan(220);
+  expect(inset.y + inset.height).toBeLessThan(title.y);
+  expect(title.style.size).toBeGreaterThan(120);
+  for (const label of [labels[0], title, labels.find(block => block.text === '#01')!]) {
+    expect(label.style.weight).toBe('900');
+    expect(label.style.tracking).toBeLessThan(0);
+  }
 });
 
 it.each(['流行音乐', '流行樂', '華語流行', '粤语流行', 'K-Pop', 'J-Pop', 'Mandopop', 'Indie Pop', 'ポップ', '팝'])('recognizes recent %s even with no releases this year', genre => {

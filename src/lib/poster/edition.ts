@@ -1,8 +1,19 @@
 import { buildSlidePalette, hexToRgb, rgbToHsl } from '../color';
 import { datedMinimum } from '../eligibility';
-import type { ReplayReport, ResolvedArtwork } from '../types';
+import type { ReplayReport, ResolvedArtwork, SlidePalette } from '../types';
 
 export type PosterEdition = 'vinyl' | 'gatefold' | 'modern' | 'programme';
+
+export function footerInk({ bg, textPrimary }: SlidePalette) {
+  const paper = hexToRgb(bg);
+  const ink = hexToRgb(textPrimary);
+  function tint(strength: number) {
+    const channel = (key: keyof typeof ink) =>
+      Math.round(paper[key] + (ink[key] - paper[key]) * strength).toString(16).padStart(2, '0');
+    return '#' + channel('r') + channel('g') + channel('b');
+  }
+  return { protocol: tint(0.32), address: tint(0.56) };
+}
 
 export function posterEdition({ portrait }: ReplayReport): PosterEdition {
   const { repertoire, split, tracks, verdict } = portrait;

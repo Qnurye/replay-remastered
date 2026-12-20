@@ -200,10 +200,8 @@
         {#each prints as print (print.id)}
           {@const phase = phases[print.id]}
           <div class="sheet" data-phase={phase} aria-hidden={print !== current} style:background-color={print.palette.bg}>
-            <div class="face">
-              <PosterSkeleton shapes={print.shapes} ink={print.palette.textPrimary} settled={phase === 'quick' || phase === 'drawn'} />
-              <canvas {@attach paint(print)} width={POSTER_WIDTH} height={POSTER_HEIGHT} aria-label={print.description}></canvas>
-            </div>
+            <PosterSkeleton shapes={print.shapes} ink={print.palette.textPrimary} settled={phase === 'quick' || phase === 'drawn'} />
+            <canvas {@attach paint(print)} width={POSTER_WIDTH} height={POSTER_HEIGHT} aria-label={print.description}></canvas>
           </div>
         {/each}
       </div>
@@ -437,14 +435,9 @@
 
   .sheet {
     position: absolute;
-    inset: -1px;
+    inset: 0;
     opacity: 0;
     transition: opacity 420ms var(--ease-editorial);
-  }
-
-  .face {
-    position: absolute;
-    inset: 1px;
   }
 
   .sheet:not([data-phase='pending']) {
@@ -545,6 +538,9 @@
     padding: 0 clamp(5px, 2vw, 10px);
     font-size: 13px;
     text-wrap: balance;
+  }
+
+  .navigation button:hover {
     text-decoration: underline;
     text-underline-offset: 4px;
     text-decoration-color: var(--border);
