@@ -37,24 +37,24 @@ it.each([
 
 it.each([
   [0, 'under-2s'], [1999, 'under-2s'], [2000, '2-5s'], [5000, '5-10s'], [10000, '10-30s'], [30000, '30s-plus'],
-] as const)('keeps demo context and sends only the duration bucket at %i ms', (elapsed, bucket) => {
+] as const)('keeps demo context and sends both the existing duration bucket and rounded milliseconds at %i ms', (elapsed, bucket) => {
   const send = vi.fn();
   vi.spyOn(performance, 'now').mockReturnValueOnce(80).mockReturnValueOnce(80 + elapsed);
-  const finish = beginConnection(send, 'classical');
+  const { finish } = beginConnection(send, 'classical');
   finish('success');
   finish('network');
   expect(send.mock.calls).toEqual([
     [{ event: 'connect_click', demo_variant: 'classical' }],
-    [{ event: 'connect_result', result: 'success', demo_variant: 'classical', report_duration: bucket }],
+    [{ event: 'connect_result', result: 'success', demo_variant: 'classical', report_duration: bucket, report_ms: Math.round(elapsed / 50) * 50, authorized: false }],
   ]);
 });
 
-it.each(connectionFailures)('finishes %s once, without an elapsed time or a stale sample', result => {
+it.each(connectionFailures)('finishes %s once, without a success bucket or a stale sample', result => {
   const send = vi.fn();
-  const finish = beginConnection(send);
+  const { finish } = beginConnection(send);
   finish(result);
   finish('success');
-  expect(send.mock.calls).toEqual([[{ event: 'connect_click' }], [{ event: 'connect_result', result }]]);
+  expect(send.mock.calls).toEqual([[{ event: 'connect_click' }], [{ event: 'connect_result', result, report_ms: expect.any(Number), authorized: false }]]);
 });
 
 it.each([
@@ -118,6 +118,12 @@ function browser(origin = SITE_ORIGIN, hash = '') {
   startVisit();
 }
 
+const pageContext = {
+  locale: 'zh', ref: 'github',
+  identity: { visitor: expect.any(String), session: expect.any(String), scope: 'page' },
+  build: process.env.GITHUB_SHA?.match(/^[a-f0-9]{12}/)?.[0],
+};
+
 describe('browser counters', () => {
   it('reports each startup issue once per page across preloads and retries, preserving separate export failures', () => {
     const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
@@ -151,7 +157,7 @@ describe('browser counters', () => {
     vi.stubGlobal('navigator', { globalPrivacyControl: true });
     count(event);
     count({ event: 'client_error', issue: 'module-load' });
-    beginConnection(count, 'crate')('success');
+    beginConnection(count, 'crate').finish('success');
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -172,7 +178,10 @@ describe('browser counters', () => {
     expect(attempts.map(item => item.status)).toEqual(['rejected', 'rejected']);
     expect(configure).toHaveBeenCalledOnce();
     await expect(authorizeAppleMusic('/token')).rejects.toThrow('denied');
-    expect(requests).toEqual([{ event: 'client_error', issue: 'musickit-init', locale: 'zh', ref: 'github' }]);
+    expect(requests).toEqual([{
+      event: 'client_error', issue: 'musickit-init', ...pageContext,
+      component: 'musickit', error_kind: 'Error',
+    }]);
   });
 
   it('keeps only the coarse referral, omits credentials and survives a blocked endpoint', () => {
@@ -184,7 +193,7 @@ describe('browser counters', () => {
     expect(fetch).toHaveBeenCalledWith('/c', expect.objectContaining({
       method: 'POST', credentials: 'omit', mode: 'same-origin', referrerPolicy: 'origin', redirect: 'error', keepalive: true,
     }));
-    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ event: 'demo_start', locale: 'zh', ref: 'github' });
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ event: 'demo_start', ...pageContext });
     browser(SITE_ORIGIN, '#26');
     count({ event: 'connect_click' });
     expect(history.replaceState).toHaveBeenCalledWith(undefined, '', '/');
@@ -204,7 +213,9 @@ describe('browser counters', () => {
     });
     await expect(fetchMusicSummaries({ developerToken: 'dev', musicUserToken: 'user', storefront: 'us' }))
       .rejects.toMatchObject({ status: 429 });
-    expect(requests).toEqual([{ event: 'api_error', status: '429', locale: 'zh', ref: 'github' }]);
+    expect(requests).toEqual([{
+      event: 'api_error', status: '429', api_group: 'annual', impact: 'blocking', ...pageContext,
+    }]);
     expect([400, 401, 403, 404, 429, 500, 504, 600].map(apiFailure))
       .toEqual([undefined, '401', '403', undefined, '429', '5xx', '5xx', undefined]);
   });

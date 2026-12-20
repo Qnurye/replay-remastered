@@ -1,6 +1,6 @@
 import { normalizeHex, plainSleeve } from '../color';
 import { count } from '../count';
-import { apiFailure, type ApiFailure } from '../metrics';
+import { apiFailure, type ApiFailure, type ApiGroup } from '../metrics';
 import { REPORT_YEAR } from '../season';
 import type {
   AppleMusicArtwork,
@@ -27,7 +27,7 @@ type Options = Pick<ReplayDataset, 'storefront' | 'expectedYear' | 'source' | 'p
 type ViewPage = MusicSummaryView & { included?: Resource[] };
 
 type Summary = MusicSummaryResponse['data'][number];
-type RequestApple = <T>(path: string) => Promise<T>;
+type RequestApple = <T>(path: string, group: ApiGroup) => Promise<T>;
 type Rating = { id: string; attributes?: { value?: number } };
 type RotationTrack = AppleMusicResource<'songs' | 'library-songs', AppleMusicSongAttributes & {
   playParams?: { catalogId?: string };
@@ -173,11 +173,12 @@ function summariesPath(year: number | 'latest') {
 
 async function summaries(request: RequestApple, year: number | 'latest') {
   const path = summariesPath(year);
+  const group = year === 'latest' ? 'annual' : 'history';
   try {
-    return await request<MusicSummaryResponse>(`${path}&include=songs,albums,artists`);
+    return await request<MusicSummaryResponse>(`${path}&include=songs,albums,artists`, group);
   } catch (error) {
     if (!(error instanceof AppleMusicHttpError) || error.status !== 400) throw error;
-    return request<MusicSummaryResponse>(path);
+    return request<MusicSummaryResponse>(path, group);
   }
 }
 
@@ -195,7 +196,7 @@ async function paginate(request: RequestApple, view: MusicSummaryView | undefine
   while (view.next && view.data.length < limit && !visited.has(view.next)) {
     const path = appleUrl(view.next);
     visited.add(view.next);
-    const page = await optional(() => request<ViewPage>(path), undefined);
+    const page = await optional(() => request<ViewPage>(path, 'pagination'), undefined);
     if (!page?.data?.length) break;
     if (page.included) included.push(...page.included);
     view.data.push(...page.data);
@@ -228,9 +229,11 @@ export function annualSnapshot({ year, songs, artists }: ReplayDataset): MultiYe
 export async function fetchMusicSummaries(
   session: MusicKitSession,
   expectedYear = REPORT_YEAR,
+  onFailure: (status: ApiFailure, group: ApiGroup) => void = (status, api_group) =>
+    count({ event: 'api_error', status, api_group, impact: api_group === 'annual' ? 'blocking' : 'degraded' }),
 ): Promise<ReplayDataset> {
-  const recorded = new Set<ApiFailure>();
-  async function request<T>(path: string): Promise<T> {
+  const recorded = new Set<string>();
+  async function request<T>(path: string, group: ApiGroup): Promise<T> {
     const response = await fetch(appleUrl(path), {
       headers: {
         Authorization: `Bearer ${session.developerToken}`,
@@ -242,9 +245,9 @@ export async function fetchMusicSummaries(
     });
     if (response.status !== 200) {
       const status = apiFailure(response.status);
-      if (status && !recorded.has(status)) {
-        recorded.add(status);
-        count({ event: 'api_error', status });
+      if (status && !recorded.has(group + status)) {
+        recorded.add(group + status);
+        onFailure(status, group);
       }
       const errorBody = (await response.json().catch(() => null)) as {
         errors?: Array<{ title?: string; detail?: string }>;
@@ -269,7 +272,7 @@ export async function fetchMusicSummaries(
     }
     await Promise.all(chunkIds([...missing], catalogChunkSize).map(async batch => {
       const path = `/v1/catalog/${storefront}/${type}?ids=${encodedIds(batch)}`;
-      const page = await optional(() => request<{ data: Resource[] }>(path), undefined);
+      const page = await optional(() => request<{ data: Resource[] }>(path, 'catalog'), undefined);
       if (page?.data?.length) included.push(...page.data);
     }));
   }
@@ -295,7 +298,7 @@ export async function fetchMusicSummaries(
     let months = monthlySummaries(response, year);
     const resources = [...included];
     if (!months.length) {
-      const current = await request<MusicSummaryResponse>(summariesPath(year));
+      const current = await request<MusicSummaryResponse>(summariesPath(year), 'monthly');
       months = monthlySummaries(current, year);
       resources.push(...(current.included ?? []));
     }
@@ -323,7 +326,7 @@ export async function fetchMusicSummaries(
   async function pastYear(targetYear: number) {
     const compare = targetYear === year - 1;
     const previous = compare ? await summaries(request, targetYear)
-      : await request<MusicSummaryResponse>(summariesPath(targetYear));
+      : await request<MusicSummaryResponse>(summariesPath(targetYear), 'history');
     const summary = previous.data.find(item =>
       item.attributes?.period === 'year' && Number(item.attributes.year) === targetYear
     );
@@ -352,7 +355,7 @@ export async function fetchMusicSummaries(
   }
 
   async function ratings(ids: string) {
-    const { data } = await request<{ data: Rating[] }>(`/v1/me/ratings/songs?ids=${ids}`);
+    const { data } = await request<{ data: Rating[] }>(`/v1/me/ratings/songs?ids=${ids}`, 'ratings');
     for (const { id, attributes } of data ?? []) {
       const rating = attributes?.value;
       if (rating === 1 || rating === -1) songSignals[id] = { ...songSignals[id], rating };
@@ -362,7 +365,7 @@ export async function fetchMusicSummaries(
 
   async function library(ids: string) {
     const path = `/v1/catalog/${storefront}/songs?ids=${ids}&relate=library`;
-    const { data } = await request<{ data: AppleMusicSongResource[] }>(path);
+    const { data } = await request<{ data: AppleMusicSongResource[] }>(path, 'library');
     const resources = data?.filter(song => song.type === 'songs');
     if (!resources?.length) return false;
     for (const song of resources) {
@@ -376,12 +379,12 @@ export async function fetchMusicSummaries(
     const pages = await Promise.all([
       '/v1/me/recent/played/tracks?limit=25',
       '/v1/me/history/heavy-rotation?limit=10',
-    ].map(path => optional(() => request<{ data: RotationTrack[] }>(path), undefined)));
+    ].map(path => optional(() => request<{ data: RotationTrack[] }>(path, 'rotation'), undefined)));
     return recentTracks(pages.flatMap(page => page?.data ?? []), songs);
   }
 
   async function libraryAdditions() {
-    const { data } = await request<{ data: LibraryItem[] }>('/v1/me/library/recently-added?limit=12');
+    const { data } = await request<{ data: LibraryItem[] }>('/v1/me/library/recently-added?limit=12', 'library');
     const songRank = annualRank(songs);
     const albumRank = annualRank(dataset.albums);
     const items: RecentlyAddedItem[] = [];

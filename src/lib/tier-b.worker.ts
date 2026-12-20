@@ -6,14 +6,18 @@ export { parsePlayHistoryCsvText, parseTierBCsvText, type PlayHistoryImportResul
 
 async function extractHistoryBlob(file: File): Promise<Blob> {
   if (!/\.zip$/i.test(file.name)) return file;
-  const archive = await JSZip.loadAsync(await file.arrayBuffer());
+  const archive = await file.arrayBuffer().then(buffer => JSZip.loadAsync(buffer)).catch(() => {
+    throw new Error('zip-extract');
+  });
   const files = archive.file(/\.csv$/i).filter(entry => !entry.name.startsWith('__MACOSX/'));
   const entry =
     files.find(candidate => /play history daily tracks/i.test(candidate.name)) ??
     files.find(candidate => /play activity/i.test(candidate.name)) ??
     files[0];
-  if (!entry) throw new Error('压缩包中没有 CSV 文件。');
-  return entry.async('blob');
+  if (!entry) throw new Error('missing-csv');
+  return entry.async('blob').catch(() => {
+    throw new Error('zip-extract');
+  });
 }
 
 export async function readHistory({ file, includeDataset, year }: HistoryRequest) {

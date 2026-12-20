@@ -467,8 +467,9 @@ describe('PNG export', () => {
     const canShare = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
     vi.stubGlobal('navigator', { share, canShare });
     vi.stubGlobal('document', { createElement: () => { throw new Error('private file'); } });
-    expect(await sharePosterBlob(await png(), fileName, title)).toEqual({ method: 'failed', stage: 'download' });
-    expect(await sharePosterBlob(await png(), fileName, title)).toEqual({ method: 'failed', stage: 'share' });
+    const details = { component: 'poster', error_kind: 'Error' };
+    expect(await sharePosterBlob(await png(), fileName, title)).toEqual({ method: 'failed', stage: 'download', details });
+    expect(await sharePosterBlob(await png(), fileName, title)).toEqual({ method: 'failed', stage: 'share', details });
     expect(share).toHaveBeenCalledOnce();
   });
 });

@@ -1,0 +1,28 @@
+export const channels = ['v2ex', 'jike', 'x', 'hn', 'github', 'sspai', 'wechat', 'xhs', 'weibo', 'reddit', 'producthunt', 'telegram'] as const;
+export const referrals = ['direct', 'poster', ...channels, 'other'] as const;
+export const campaigns = ['launch', 'launch26', 'replay-2026', 'followup', 'demo', 'poster'] as const;
+export const mediums = ['social', 'community', 'referral', 'email', 'qr', 'share', 'organic', 'paid'] as const;
+export const contents = ['home', 'post', 'reply', 'bio', 'crate', 'classical', 'singles', 'poster', 'a', 'b'] as const;
+export const entryActions = ['landing_view', 'demo_start', 'connect_click', 'import_start', 'import_error'] as const;
+export const reportActions = ['report_ready', 'report_end', 'poster_flip', 'poster_share', 'poster_save'] as const;
+export const apiFailures = ['401', '403', '429', '5xx'] as const;
+export const apiGroups = ['annual', 'pagination', 'catalog', 'monthly', 'history', 'ratings', 'library', 'rotation'] as const;
+export const authMethods = ['restored', 'interactive', 'reauth'] as const;
+export const connectionFailures = [
+  'auth-cancelled', 'auth-unavailable', 'popup-blocked', 'no-developer-token', 'network', 'empty', 'outdated-year', 'load-error',
+] as const;
+export const reportDurations = ['under-2s', '2-5s', '5-10s', '10-30s', '30s-plus'] as const;
+export const exportStages = ['render', 'download', 'share'] as const;
+export const importFailures = ['zip-extract', 'missing-csv', 'invalid-format', 'no-plays-in-year', 'module-load'] as const;
+export const issueTypes = ['musickit-init', 'module-load', 'poster-render', 'poster-download', 'poster-share'] as const;
+export const components = ['app', 'landing', 'report', 'chapter', 'poster', 'musickit', 'apple-api', 'import', 'demo', 'error-page'] as const;
+export const errorKinds = [
+  'Error', 'TypeError', 'SyntaxError', 'RangeError', 'ReferenceError', 'SecurityError', 'NotAllowedError', 'NetworkError',
+  'InvalidStateError', 'AbortError', 'QuotaExceededError', 'NotSupportedError', 'Unknown',
+] as const;
+export const appChunks = [
+  'index', 'musickit', 'apple-music', 'preview-player', 'analytics', 'StoryShell', 'LandingView', 'EdgeStateView',
+  'tier-b', 'tier-b.worker', 'TierBModal', 'NativeSheet', 'FactsSheet', 'datasets', 'Slide10SharePoster',
+  'Slide02TopSong', 'Slide03TopSongs', 'Slide04ArtistsAlbums', 'Slide05ReleaseEra', 'Slide06NewVsOld',
+  'Slide07Composers', 'Slide08GenreMap', 'Slide09Identity', 'SlideYearPulse',
+] as const;

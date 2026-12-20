@@ -47,19 +47,38 @@ function proxy(url) {
   return runtime.dispatchFetch(`${origin}/artwork-proxy?url=${encodeURIComponent(url)}`, { headers: { Origin: origin } });
 }
 
+const identity = {
+  visitor: crypto.randomUUID(), session: '01a29340-562e-7b6b-84cd-0b549ab1fbca', scope: 'browser',
+};
+
 async function capture(metric) {
   const delivery = Promise.withResolvers();
   deliveries.set(metric.event, delivery);
   const response = await runtime.dispatchFetch(`${origin}/c`, {
     method: 'POST',
-    headers: { Origin: origin, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...metric, ref: 'direct', locale: 'zh' }),
+    headers: {
+      Origin: origin, 'Content-Type': 'application/json',
+      'User-Agent': 'Mozilla/5.0 (Linux; Android 13; private) Chrome/121.0 Mobile Safari/537.36 MicroMessenger/8.0',
+    },
+    cf: { country: 'CN', region: 'Zhejiang', city: 'Hangzhou', timezone: 'Asia/Shanghai', asOrganization: 'private' },
+    body: JSON.stringify({ ...metric, identity, ref: 'wechat', locale: 'zh' }),
   });
   assert.equal(response.status, 204);
   const sent = await Promise.race([delivery.promise, delay(5000, null, { ref: false })]);
   assert.ok(sent, 'Worker did not deliver ' + metric.event);
   assert.equal(sent.method, 'POST');
   assert.equal(sent.auth, 'Bearer phc_test');
+  for (const { distinct_id, properties } of sent.batch) {
+    assert.equal(distinct_id, identity.visitor);
+    assert.equal(properties.$session_id, identity.session);
+    assert.equal(properties.$device_type, 'Mobile');
+    assert.equal(properties.$os, 'Android');
+    assert.equal(properties.$browser, 'WeChat');
+    assert.equal(properties.in_app_browser, true);
+    assert.equal(properties.city, 'Hangzhou');
+    assert.equal(properties.timezone, 'Asia/Shanghai');
+    assert.doesNotMatch(JSON.stringify(properties), /private|MicroMessenger|Mozilla|Chrome|asOrganization/);
+  }
   return sent.batch;
 }
 
@@ -82,7 +101,7 @@ try {
   assert.equal(exception.properties.$exception_fingerprint, 'replay-poster-share');
   assert.equal(exception.properties.$exception_list[0].stacktrace, undefined);
   assert.equal(exception.options.process_person_profile, false);
-  assert.notEqual(metric.distinct_id, exception.distinct_id);
+  assert.notEqual(metric.uuid, exception.uuid);
   assert.deepEqual(requests, [artwork, redirect, ingest, ingest]);
   console.log('Worker verified artwork, redirect refusal and PostHog delivery against local fixtures.');
 } finally {
