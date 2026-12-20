@@ -39,5 +39,5 @@ jobs:
           VITE_TOKEN_ENDPOINT: /token
         run: pnpm run build
 
-      - name: Validate Worker bundle
-        run: pnpm exec wrangler deploy --dry-run --config worker/wrangler.toml
+      - name: Verify Worker bundle and outbound requests
+        run: pnpm run test:worker

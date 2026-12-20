@@ -43,7 +43,7 @@ async function capture(region: 'us' | 'eu', token: string, { event, ...fields }:
   const uuid = crypto.randomUUID();
   const response = await fetch(`https://${region}.i.posthog.com/i/v1/analytics/events`, {
     method: 'POST',
-    redirect: 'error',
+    redirect: 'manual',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,

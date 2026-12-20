@@ -57,7 +57,7 @@ describe('production counters', () => {
     const [endpoint, init] = send.mock.calls[0];
     expect(endpoint).toBe('https://us.i.posthog.com/i/v1/analytics/events');
     expect(init).toMatchObject({
-      method: 'POST', redirect: 'error',
+      method: 'POST', redirect: 'manual',
       headers: {
         Authorization: 'Bearer phc_test', 'User-Agent': 'replay-worker/1.0.0', 'PostHog-Sdk-Info': 'replay-worker/1.0.0',
         'PostHog-Request-Id': expect.any(String), 'PostHog-Request-Timestamp': expect.any(String), 'PostHog-Attempt': '1',
@@ -112,16 +112,19 @@ describe('production counters', () => {
     try {
       send.mockRejectedValueOnce(new Error('private network message'))
         .mockResolvedValueOnce(new Response('private details', { status: 401 }))
+        .mockResolvedValueOnce(new Response(null, { status: 307, headers: { Location: 'https://redirect.example/' } }))
         .mockImplementationOnce(async (_, init) => {
           const [{ uuid }] = JSON.parse(String(init?.body)).batch;
           return Response.json({ results: { [uuid]: { result: 'drop', details: 'private' } } });
         });
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 4; i++) {
         expect((await worker.fetch(post(), env, ctx)).status).toBe(204);
         await expect(ctx.waitUntil.mock.calls[i][0]).resolves.toBeUndefined();
       }
+      expect(send).toHaveBeenCalledTimes(4);
       expect(warn.mock.calls).toEqual([
-        ['PostHog unavailable'], ['PostHog request failed', 401], ['PostHog event unconfirmed'],
+        ['PostHog unavailable'], ['PostHog request failed', 401],
+        ['PostHog request failed', 307], ['PostHog event unconfirmed'],
       ]);
     } finally {
       warn.mockRestore();

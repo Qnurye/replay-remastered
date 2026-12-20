@@ -109,7 +109,7 @@ VITE_ENABLE_LIVE_MUSICKIT=true pnpm run dev
 pnpm run check
 pnpm test
 pnpm run build
-pnpm exec wrangler deploy --dry-run --config worker/wrangler.toml
+pnpm run test:worker
 ```
 
 [生产工作流](.github/workflows/deploy.yml) 在 `main` 更新或手动运行时构建。部署需在 GitHub Actions 中配置 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID` 和 Worker 的 `MUSICKIT_PRIVATE_KEY`。自行部署还需替换域名、来源白名单、签名标识、[站点常量](src/lib/season.ts) 与页面元数据。

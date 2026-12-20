@@ -126,9 +126,10 @@ async function artworkProxy(source: string | null, headers: Headers): Promise<Re
   ) {
     return new Response('Forbidden artwork URL', { status: 403, headers });
   }
-  const image = await fetch(url.href, { redirect: 'error', credentials: 'omit' });
+  const image = await fetch(url.href, { redirect: 'manual', credentials: 'omit' });
   const type = image.headers.get('Content-Type') ?? '';
   if (!image.ok || !/^image\/(?:jpeg|jpg|png|webp|avif|gif)(?:;|$)/i.test(type)) {
+    await image.body?.cancel();
     return new Response('Artwork unavailable', { status: 502, headers });
   }
   headers.set('Content-Type', type);
