@@ -146,7 +146,7 @@
   let slideFitsViewport = $state(false);
   let dragging = $state(false);
   let releaseOffset = 0;
-  let tintOverride = $state<{ slide: SlideId; identity: string; palette: SlidePalette } | null>(null);
+  const slideTints = $state<Partial<Record<SlideId, { identity: string; palette: SlidePalette }>>>({});
   let factsOpen = $state(false);
   let entryOpen = $state(entryNoticeDue());
   let menuOpen = $state(false);
@@ -237,12 +237,8 @@
     }
   }
 
-  const activePalette = $derived(paletteFor(activeSlide));
-  const effectivePalette = $derived(
-    tintOverride && tintOverride.slide === activeSlide && tintOverride.identity === reportIdentity
-      ? tintOverride.palette
-      : activePalette,
-  );
+  const activeTint = $derived(slideTints[activeSlide]);
+  const effectivePalette = $derived(activeTint?.identity === reportIdentity ? activeTint.palette : paletteFor(activeSlide));
   const cssVars = $derived(paletteToCssVars(effectivePalette));
 
   const threadGradient = $derived.by(() => {
@@ -373,7 +369,6 @@
     dragging = false;
     dragProgress = 0;
     direction = target > currentIndex ? 1 : -1;
-    tintOverride = null;
     chaptersOpen = false;
     const outgoing = captureOutgoingHero();
     const turn = ++navigation;
@@ -491,11 +486,11 @@
   }
 
   function setTintFor(slide: SlideId): TintHandler {
-    const turn = navigation;
     const identity = reportIdentity;
     return (palette) => {
-      if (turn !== navigation || slide !== activeSlide || identity !== reportIdentity) return;
-      tintOverride = palette ? { slide, identity, palette } : null;
+      if (identity !== reportIdentity) return;
+      if (palette) slideTints[slide] = { identity, palette };
+      else delete slideTints[slide];
     };
   }
   const openFacts = () => void showFacts();
