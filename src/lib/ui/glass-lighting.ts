@@ -222,20 +222,19 @@ function quadrantOf(rect: GlassRect, quadrant: number): GlassRect {
 }
 
 function emittersOf(element: Element): GlassEmitter[] {
-  const rect = element.getBoundingClientRect();
-  if (!rect.width || !rect.height) return [];
   const declared = element.getAttribute('data-glass-emitter')?.trim();
+  let luma: number | undefined;
   if (declared) {
     const numeric = Number(declared);
-    const luma = Number.isFinite(numeric) ? clamp(numeric, 0, 1) : lumaOfColor(declared, 0);
-    if (luma !== undefined) return [{ rect, luma }];
+    luma = Number.isFinite(numeric) ? clamp(numeric, 0, 1) : lumaOfColor(declared, 0);
   }
-  if (element instanceof HTMLImageElement) {
-    const grid = imageGrid(element);
-    if (grid) return grid.map((luma, quadrant) => ({ luma, rect: quadrantOf(rect, quadrant) }));
-  }
-  const luma = lumaOfColor(getComputedStyle(element).backgroundColor);
-  return luma === undefined ? [] : [{ rect, luma }];
+  const grid = luma === undefined && element instanceof HTMLImageElement ? imageGrid(element) : undefined;
+  if (!grid) luma ??= lumaOfColor(getComputedStyle(element).backgroundColor);
+  if (!grid && luma === undefined) return [];
+  const rect = element.getBoundingClientRect();
+  if (!rect.width || !rect.height) return [];
+  if (luma !== undefined) return [{ rect, luma }];
+  return grid?.map((value, quadrant) => ({ luma: value, rect: quadrantOf(rect, quadrant) })) ?? [];
 }
 
 function gapBetween(a: GlassRect, b: GlassRect) {
@@ -248,34 +247,47 @@ export function ambientLuma(node: Element) {
   return lumaOfColor(getComputedStyle(node).getPropertyValue('--bg')) ?? 0.08;
 }
 
-export function sampleNeighborEmitters(node: HTMLElement, reach = lightReach(node.getBoundingClientRect())): GlassEmitter[] {
-  const box = node.getBoundingClientRect();
-  const spill = reach * PROBE_SPILL;
-  const probes: [number, number][] = [
-    [box.left - spill, box.top - spill],
-    [box.right + spill, box.top - spill],
-    [box.left - spill, box.bottom + spill],
-    [box.right + spill, box.bottom + spill],
-    [box.left + box.width / 2, box.top + box.height / 2],
-  ];
-  const seen = new Set<Element>();
-  const emitters: GlassEmitter[] = [];
-  for (const [x, y] of probes) {
-    for (const hit of document.elementsFromPoint(x, y)) {
-      if (node.contains(hit)) continue;
-      if (seen.has(hit)) break;
-      const found = emittersOf(hit);
-      if (!found.length) continue;
-      seen.add(hit);
-      emitters.push(...found);
-      break;
+export function createEmitterSampler() {
+  const cache = new Map<Element, GlassEmitter[]>();
+  const declared = document.querySelectorAll('[data-glass-emitter]');
+
+  function read(element: Element) {
+    const cached = cache.get(element);
+    if (cached) return cached;
+    const result = emittersOf(element);
+    cache.set(element, result);
+    return result;
+  }
+
+  return (node: HTMLElement, box: DOMRectReadOnly): GlassEmitter[] => {
+    const reach = lightReach(box);
+    const spill = reach * PROBE_SPILL;
+    const probes: [number, number][] = [
+      [box.left - spill, box.top - spill],
+      [box.right + spill, box.top - spill],
+      [box.left - spill, box.bottom + spill],
+      [box.right + spill, box.bottom + spill],
+      [box.left + box.width / 2, box.top + box.height / 2],
+    ];
+    const seen = new Set<Element>();
+    const emitters: GlassEmitter[] = [];
+    for (const [x, y] of probes) {
+      for (const hit of document.elementsFromPoint(x, y)) {
+        if (node.contains(hit)) continue;
+        if (seen.has(hit)) break;
+        const found = read(hit);
+        if (!found.length) continue;
+        seen.add(hit);
+        emitters.push(...found);
+        break;
+      }
     }
-  }
-  for (const element of document.querySelectorAll('[data-glass-emitter]')) {
-    if (seen.has(element) || node.contains(element)) continue;
-    if (gapBetween(box, element.getBoundingClientRect()) > reach * 2) continue;
-    seen.add(element);
-    emitters.push(...emittersOf(element));
-  }
-  return emitters;
+    for (const element of declared) {
+      if (seen.has(element) || node.contains(element)) continue;
+      for (const emitter of read(element)) {
+        if (gapBetween(box, emitter.rect) <= reach * 2) emitters.push(emitter);
+      }
+    }
+    return emitters;
+  };
 }

@@ -4,6 +4,7 @@ import {
   HDR_PEAK,
   RESTING_LIGHT,
   computeCornerLighting,
+  createEmitterSampler,
   easeLighting,
   lumaOfColor,
   lumaOfHex,
@@ -172,8 +173,32 @@ describe('dock motion', () => {
 });
 
 describe('glass lighting', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   const glass = { left: 0, top: 0, width: 240, height: 64 };
   const corners = ['tl', 'tr', 'bl', 'br'] as const;
+
+  it('shares light probes across surfaces only until the next sample', () => {
+    const box = { ...glass, right: 240, bottom: 64 } as DOMRectReadOnly;
+    const surface = { contains: () => false } as unknown as HTMLElement;
+    const transparent = { getAttribute: () => null, getBoundingClientRect: vi.fn() };
+    const emitter = { getAttribute: () => '1', getBoundingClientRect: vi.fn(() => box) };
+    const style = vi.fn(() => ({ backgroundColor: 'rgba(0, 0, 0, 0)' }));
+    const select = vi.fn(() => [emitter]);
+    vi.stubGlobal('document', { elementsFromPoint: () => [transparent, emitter], querySelectorAll: select });
+    vi.stubGlobal('HTMLImageElement', class {});
+    vi.stubGlobal('getComputedStyle', style);
+    const sample = createEmitterSampler();
+    expect(sample(surface, box)).toEqual([{ rect: box, luma: 1 }]);
+    expect(sample(surface, box)).toHaveLength(1);
+    expect(transparent.getBoundingClientRect).not.toHaveBeenCalled();
+    expect(emitter.getBoundingClientRect).toHaveBeenCalledTimes(1);
+    expect(style).toHaveBeenCalledTimes(1);
+    expect(select).toHaveBeenCalledTimes(1);
+    const moved = { ...box, left: 40 };
+    emitter.getBoundingClientRect.mockReturnValue(moved);
+    expect(createEmitterSampler()(surface, box)).toEqual([{ rect: moved, luma: 1 }]);
+  });
 
   it('reads luma from hex and opaque rgb colors only', () => {
     expect(lumaOfHex('#fff')).toBeCloseTo(1);

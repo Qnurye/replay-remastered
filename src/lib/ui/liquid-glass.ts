@@ -4,10 +4,9 @@ import {
   RESTING_LIGHT,
   ambientLuma,
   computeCornerLighting,
+  createEmitterSampler,
   easeLighting,
-  lightReach,
   lightingVars,
-  sampleNeighborEmitters,
   type CornerLighting,
 } from './glass-lighting';
 
@@ -156,7 +155,9 @@ function lightingAllowed() {
 }
 
 function writeLighting(node: HTMLElement, lighting: CornerLighting) {
-  for (const [name, value] of lightingVars(lighting)) node.style.setProperty(name, value);
+  for (const [name, value] of lightingVars(lighting)) {
+    if (node.style.getPropertyValue(name) !== value) node.style.setProperty(name, value);
+  }
 }
 
 function clearLighting(node: HTMLElement) {
@@ -169,11 +170,12 @@ function requestLighting(resample: boolean) {
 }
 
 function resampleLighting() {
+  const sample = createEmitterSampler();
   for (const [node, surface] of surfaces) {
     if (!surface.visible || !node.isConnected) continue;
     const box = node.getBoundingClientRect();
     if (!box.width || !box.height) continue;
-    surface.target = computeCornerLighting(box, sampleNeighborEmitters(node, lightReach(box)), ambientLuma(node));
+    surface.target = computeCornerLighting(box, sample(node, box), ambientLuma(node));
   }
 }
 
