@@ -1,6 +1,10 @@
+import { ErrorCoercer, ErrorPropertiesBuilder } from '@posthog/core/error-tracking';
 import { LOCALE_LIST, type Locale } from '../../src/lib/i18n/messages';
-import { apiFailures, entryActions, referralFor, referrals, reportActions, type Counter, type Metric, type Visit } from '../../src/lib/metrics';
-import { POSTER_PATH, SITE_ORIGIN } from '../../src/lib/season';
+import {
+  apiFailures, connectionFailures, entryActions, exportStages, referralFor, referrals, reportActions, reportDurations,
+  type ClientIssue, type Counter, type Metric, type Visit,
+} from '../../src/lib/metrics';
+import { POSTER_PATH, sampleVariants, SITE_ORIGIN } from '../../src/lib/season';
 
 export interface CounterEnv {
   POSTHOG_PROJECT_TOKEN?: string;
@@ -16,6 +20,16 @@ function included<T extends string>(list: readonly T[], value: unknown): value i
 }
 
 const locales = LOCALE_LIST.map(item => item.value);
+const variants = Object.values(sampleVariants);
+const issues = {
+  'musickit-init': 'MusicKit initialization failed',
+  'module-load': 'App module failed to load',
+  'poster-render': 'Poster rendering failed',
+  'poster-download': 'Poster download failed',
+  'poster-share': 'System sharing failed',
+} satisfies Record<ClientIssue, string>;
+const issueNames = Object.keys(issues) as ClientIssue[];
+const errorBuilder = new ErrorPropertiesBuilder([new ErrorCoercer()], () => []);
 
 function requestLocale(request: Request): Locale {
   const language = request.headers.get('Accept-Language')?.split(/[,;]/)[0].trim().toLowerCase() ?? '';
@@ -25,22 +39,70 @@ function requestLocale(request: Request): Locale {
 }
 
 function parseCounter(value: unknown): (Metric & Visit) | undefined {
-  if (!value || typeof value !== 'object') return;
-  const { event, ref, locale, source, status } = value as Record<string, unknown>;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+  const { event, ref, locale, source, status, demo_variant, result, report_duration, stage, issue } = value as Record<string, unknown>;
   if (!included(referrals, ref) || !included(locales, locale)) return;
   const length = Object.keys(value).length;
   if (length === 3 && included(entryActions, event)) return { event, ref, locale };
+  if (length === 4 && (event === 'demo_start' || event === 'connect_click') && included(variants, demo_variant)) {
+    return { event, ref, locale, demo_variant };
+  }
+  if (event === 'connect_result') {
+    if (demo_variant !== undefined && !included(variants, demo_variant)) return;
+    const context = demo_variant ? { ref, locale, demo_variant } : { ref, locale };
+    const size = demo_variant ? 5 : 4;
+    if (length === size && included(connectionFailures, result)) return { event, ...context, result };
+    if (length === size + 1 && result === 'success' && included(reportDurations, report_duration)) {
+      return { event, ...context, result, report_duration };
+    }
+    return;
+  }
+  if (length === 5 && event === 'poster_export_error' && included(exportStages, stage)
+      && (source === 'local' || source === 'apple-music')) {
+    return { event, ref, locale, source, stage };
+  }
   if (length !== 4) return;
+  if (event === 'client_error' && included(issueNames, issue)) return { event, ref, locale, issue };
   if (event === 'api_error' && included(apiFailures, status)) return { event, ref, locale, status };
   if (included(reportActions, event) && (source === 'local' || source === 'apple-music')) {
     return { event, ref, locale, source };
   }
 }
 
-async function capture(region: 'us' | 'eu', token: string, { event, ...fields }: Counter, country: string) {
+function exceptionProperties(issue: ClientIssue) {
+  const error = new Error(issues[issue]);
+  error.name = 'ReplayError';
+  error.stack = undefined;
+  return {
+    ...errorBuilder.buildFromUnknown(error, { mechanism: { synthetic: true, handled: true } }),
+    $exception_fingerprint: `replay-${issue}`,
+    $issue_name: issues[issue],
+    issue,
+  };
+}
+
+function buildBatch(counter: Counter, country: string, timestamp: string) {
+  function item(event: string, fields: object) {
+    return {
+      event, uuid: crypto.randomUUID(), distinct_id: crypto.randomUUID(), timestamp,
+      options: { process_person_profile: false },
+      properties: { ...fields, country, $geoip_disable: true },
+    };
+  }
+  function exception(issue: ClientIssue) {
+    return item('$exception', { ref: counter.ref, locale: counter.locale, ...exceptionProperties(issue) });
+  }
+  if (counter.event === 'client_error') return [exception(counter.issue)];
+  const { event, ...fields } = counter;
+  const batch = [item(event, fields)];
+  if (counter.event === 'poster_export_error') batch.push(exception(`poster-${counter.stage}`));
+  return batch;
+}
+
+async function capture(region: 'us' | 'eu', token: string, counter: Counter, country: string) {
   const now = new Date().toISOString();
   const client = 'replay-worker/1.0.0';
-  const uuid = crypto.randomUUID();
+  const batch = buildBatch(counter, country, now);
   const response = await fetch(`https://${region}.i.posthog.com/i/v1/analytics/events`, {
     method: 'POST',
     redirect: 'manual',
@@ -53,17 +115,7 @@ async function capture(region: 'us' | 'eu', token: string, { event, ...fields }:
       'PostHog-Attempt': '1',
       'PostHog-Request-Timestamp': now,
     },
-    body: JSON.stringify({
-      created_at: now,
-      batch: [{
-        event,
-        uuid,
-        distinct_id: crypto.randomUUID(),
-        timestamp: now,
-        options: { process_person_profile: false },
-        properties: { ...fields, country, $geoip_disable: true },
-      }],
-    }),
+    body: JSON.stringify({ created_at: now, batch }),
     signal: AbortSignal.timeout(4000),
   });
   if (!response.ok) {
@@ -72,8 +124,10 @@ async function capture(region: 'us' | 'eu', token: string, { event, ...fields }:
     return;
   }
   const body = await response.json() as { results?: Record<string, { result: string }> };
-  const result = body.results?.[uuid]?.result;
-  if (result !== 'ok' && result !== 'warning') console.warn('PostHog event unconfirmed');
+  for (const { uuid } of batch) {
+    const result = body.results?.[uuid]?.result;
+    if (result !== 'ok' && result !== 'warning') console.warn('PostHog event unconfirmed');
+  }
 }
 
 export async function handleCounter(request: Request, env: CounterEnv, ctx?: WorkerContext): Promise<Response> {

@@ -32,16 +32,19 @@
 | 海报 | 浏览器在本机生成图片，保存和分享由你决定。 |
 | 可选统计 | 生产站可由 Worker 向 PostHog 发送事件次数。项目未配置时关闭。本站不加载分析脚本、不设置分析 Cookie、不录屏、不为访客分配持久标识。 |
 
-启用统计时只统计以下事件。附带来源类别、界面语言、国家或地区码，部分事件有报告类型或错误类别。Worker 不向统计服务转发访问者的 IP 请求头、浏览器标识、原始来源网址、令牌、文件名、听歌数据或图片。浏览器启用 DNT 或 GPC 时跳过统计。具体字段与部署方式见 [统计说明](docs/analytics.md)。
+启用后，事件按来源、界面语言、国家或地区汇总。部分事件带有示例版本、报告类型、连接结果、耗时区间或故障类别。Worker 不向统计服务转发访问者的 IP 请求头、浏览器标识、原始网址、令牌、文件名、听歌数据、图片、原始报错或堆栈。浏览器启用 DNT 或 GPC 时跳过统计。具体字段、部署标记与查询示例见 [统计说明](docs/analytics.md)。
 
 | 事件 | 触发时机 |
 | --- | --- |
-| `demo_start` / `connect_click` | 打开示例 / 主动连接或重新打开个人报告 |
+| `landing_view` / `demo_start` | 进入普通首页 / 打开示例 |
+| `connect_click` / `connect_result` | 主动连接 Apple Music / 本次连接的最终结果，成功时附耗时区间 |
 | `import_start` / `import_error` | 选择文件 / 读取模块加载失败、解析失败或没有目标年份的数据 |
 | `report_ready` / `report_end` | 当年非空个人报告打开 / 首次到达末页 |
-| `poster_save` / `poster_share` | 发起图片下载 / 系统分享正常返回 |
+| `poster_flip` | 每份当年个人报告首次切到海报 B 面 |
+| `poster_save` / `poster_share` / `poster_export_error` | 发起图片下载 / 系统分享正常返回 / 渲染、下载或分享失败 |
 | `poster_visit` | 访问海报短地址 |
 | `api_error` | Apple Music API 返回 401、403、429 或 5xx |
+| `$exception` | Worker 按固定类别生成的 MusicKit 初始化、模块加载或海报故障 |
 
 ## 常见问题
 

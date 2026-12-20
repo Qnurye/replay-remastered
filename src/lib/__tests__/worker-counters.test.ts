@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker, { type WorkerEnv } from '../../../worker/src/index';
-import { SITE_ORIGIN } from '../season';
-import { entryActions, reportActions } from '../metrics';
+import { sampleVariants, SITE_ORIGIN } from '../season';
+import { connectionFailures, entryActions, exportStages, reportActions, reportDurations } from '../metrics';
 import { LOCALE_LIST } from '../i18n';
 
 const env: WorkerEnv = {
@@ -27,14 +27,15 @@ function post(value: unknown = valid, headers: Record<string, string> = {}, orig
   });
 }
 
-function payload(index = 0) {
-  return JSON.parse(String(send.mock.calls[index][1]?.body)).batch[0];
+function payload(index = 0, position = 0) {
+  return JSON.parse(String(send.mock.calls[index][1]?.body)).batch[position];
 }
 
 beforeEach(() => {
   send.mockReset().mockImplementation(async (_, init) => {
-    const [{ uuid }] = JSON.parse(String(init?.body)).batch;
-    return Response.json({ results: { [uuid]: { result: 'ok' } } });
+    const { batch } = JSON.parse(String(init?.body));
+    const results = Object.fromEntries(batch.map(({ uuid }: { uuid: string }) => [uuid, { result: 'ok' }]));
+    return Response.json({ results });
   });
   ctx.waitUntil.mockClear();
   vi.stubGlobal('fetch', send);
@@ -95,6 +96,79 @@ describe('production counters', () => {
     expect((await worker.fetch(post(valid, { 'Content-Type': 'text/plain' }), env, ctx)).status).toBe(400);
     expect((await worker.fetch(new Request(SITE_ORIGIN + '/c'), env, ctx)).status).toBe(405);
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('accepts only public samples, final results and bucketed success durations', async () => {
+    const visit = { ref: 'poster', locale: 'ja' };
+    const result = { ...visit, event: 'connect_result' };
+    const success = { ...result, result: 'success', report_duration: 'under-2s' };
+    for (const demo_variant of Object.values(sampleVariants)) {
+      for (const event of ['connect_click', 'demo_start']) {
+        expect((await worker.fetch(post({ ...visit, event, demo_variant }), env, ctx)).status).toBe(204);
+      }
+      for (const report_duration of reportDurations) {
+        await worker.fetch(post({ ...success, demo_variant, report_duration }), env, ctx);
+        expect(payload(send.mock.calls.length - 1).properties).toEqual({
+          ...visit, demo_variant, result: 'success', report_duration, country: 'XX', $geoip_disable: true,
+        });
+      }
+    }
+    for (const value of connectionFailures) {
+      for (const context of [{}, { demo_variant: 'crate' }]) {
+        expect((await worker.fetch(post({ ...result, ...context, result: value }), env, ctx)).status).toBe(204);
+      }
+    }
+    expect((await worker.fetch(post(success), env, ctx)).status).toBe(204);
+    send.mockClear();
+    for (const invalid of [
+      { ...visit, event: 'demo_start', demo_variant: 'curator-2026' },
+      { ...visit, event: 'connect_click', demo_variant: ['crate'] },
+      { ...visit, event: 'landing_view', demo_variant: 'crate' },
+      { ...result, result: 'success' }, { ...result, result: 'sensitive' },
+      { ...success, result: 'network' }, { ...success, report_duration: 1893 },
+      { ...success, demo_variant: 'private' }, { ...success, raw: 'private' },
+      { ...valid, event: 'poster_export_error' }, { ...valid, event: 'poster_export_error', stage: 'other' },
+      { ...valid, event: 'poster_flip', rank: 7 }, { ...visit, event: 'client_error', issue: 'constructor' },
+      { ...visit, event: 'client_error', issue: 'module-load', message: 'private' },
+      { ...visit, event: '$exception', $exception_list: [] },
+    ]) expect((await worker.fetch(post(invalid), env, ctx)).status).toBe(400);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it.each(['module-load', 'musickit-init', 'poster-render', 'poster-share', 'poster-download'])(
+    'turns %s into a fixed, stackless issue without forwarding request metadata', async issue => {
+      const input = { event: 'client_error', issue, locale: 'fr', ref: 'direct' };
+      await worker.fetch(post(input, { Referer: 'https://private/', Cookie: 'private', Authorization: 'private' }), env, ctx);
+      const { properties } = payload();
+      expect(payload().event).toBe('$exception');
+      expect(properties).toEqual({
+        issue, ref: 'direct', locale: 'fr', country: 'XX', $geoip_disable: true,
+        $exception_fingerprint: `replay-${issue}`, $issue_name: expect.any(String), $exception_level: 'error',
+        $exception_list: [{
+          type: 'ReplayError', value: properties.$issue_name,
+          mechanism: { handled: true, type: 'generic', synthetic: true, exception_id: 0 },
+        }],
+      });
+      expect(JSON.stringify(send.mock.calls)).not.toMatch(/private|stacktrace|\.svelte|\.ts:/);
+      expect(payload(0, 1)).toBeUndefined();
+    },
+  );
+
+  it.each(exportStages)('batches a %s failure with an independently anonymous exception', async stage => {
+    await worker.fetch(post({ ...valid, event: 'poster_export_error', stage }), env, ctx);
+    await ctx.waitUntil.mock.calls[0][0];
+    expect(send).toHaveBeenCalledOnce();
+    expect(payload()).toMatchObject({
+      event: 'poster_export_error', properties: { source: 'apple-music', stage },
+    });
+    const issue = payload(0, 1);
+    expect(issue).toMatchObject({
+      event: '$exception', options: { process_person_profile: false },
+      properties: { $exception_fingerprint: `replay-poster-${stage}`, $geoip_disable: true },
+    });
+    expect(issue.properties).not.toHaveProperty('source');
+    expect(issue.uuid).not.toBe(payload().uuid);
+    expect(issue.distinct_id).not.toBe(payload().distinct_id);
   });
 
   it('does not forward when disabled, in preview, or with DNT/GPC, and never blocks the visitor', async () => {

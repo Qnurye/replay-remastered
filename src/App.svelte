@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount, type Component } from 'svelte';
+  import { onDestroy, onMount, tick, type Component } from 'svelte';
   import type {
     ReplayDataset,
     ReportState,
@@ -9,9 +9,9 @@
   import type { MessageKey } from './lib/i18n';
   import { i18n } from './lib/i18n/store.svelte';
   import LandingView from './lib/components/LandingView.svelte';
-  import { linkedSample, REPORT_YEAR } from './lib/season';
+  import { linkedSample, REPORT_YEAR, sampleVariants, type DemoVariant, type SampleId } from './lib/season';
   import { count, startVisit } from './lib/count';
-  import { reportCounter } from './lib/metrics';
+  import { beginConnection, reportCounter, reportResult } from './lib/metrics';
 
   const SESSION_KEY = 'replay-rewritten:apple-music-session:v1';
   const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
@@ -57,6 +57,7 @@
   let tierB = $state<TierBEnrichment | null>(null);
   let isLoading = $state(false);
   let appleConnected = $state(hasStoredAppleSession());
+  let currentSample: DemoVariant | undefined;
 
   let tierBOpen = $state(false);
   let isParsingTierB = $state(false);
@@ -76,7 +77,10 @@
   let reportDepsPromise: Promise<void> | null = null;
 
   function loadMusicKit() {
-    musicKitModPromise ??= import('./lib/api/musickit');
+    musicKitModPromise ??= import('./lib/api/musickit').catch(error => {
+      musicKitModPromise = null;
+      throw error;
+    });
     return musicKitModPromise;
   }
 
@@ -98,11 +102,12 @@
   }
 
   function showLoadError() {
+    count({ event: 'client_error', issue: 'module-load' });
     if (reloadNotice?.isConnected && !reloadNotice.open) reloadNotice.showModal();
   }
 
   function warmReport() {
-    void ensureReportDeps().catch(() => {});
+    void ensureReportDeps().catch(() => count({ event: 'client_error', issue: 'module-load' }));
   }
 
   async function ensureEdgeStateView() {
@@ -140,7 +145,10 @@
     startVisit();
     const sample = linkedSample(location.search);
     if (sample) void openSample(sample);
-    else prepareAppleMusic();
+    else {
+      count({ event: 'landing_view' });
+      prepareAppleMusic();
+    }
   });
 
   function prepareAppleMusic() {
@@ -149,12 +157,10 @@
       void mk.prepareMusicKit(availability.tokenEndpoint).catch(() => {});
       const session = await mk.tryRestoreAppleSession(availability.tokenEndpoint);
       if (session) appleConnected = true;
-    }).catch(() => {
-      musicKitModPromise = null;
-    });
+    }).catch(() => count({ event: 'client_error', issue: 'module-load' }));
   }
 
-  async function openSample(id: NonNullable<ReturnType<typeof linkedSample>>) {
+  async function openSample(id: SampleId) {
     isLoading = true;
     try {
       const [{ loadDemoScenario }] = await Promise.all([import('./lib/demo/datasets'), ensureReportDeps()]);
@@ -164,7 +170,8 @@
       forcedErrorState = null;
       activeDataset = scenario.dataset;
       view = 'report';
-      count({ event: 'demo_start' });
+      currentSample = sampleVariants[id];
+      count({ event: 'demo_start', demo_variant: currentSample });
     } catch {
       showLoadError();
     } finally {
@@ -199,13 +206,15 @@
     };
   }
 
-  async function loadLiveDataset(forceReauth: boolean): Promise<ReplayDataset> {
-    const mk = await loadMusicKit();
+  async function loadLiveDataset(forceReauth: boolean): Promise<ReplayDataset | undefined> {
+    const mk = await loadMusicKit().catch(showLoadError);
+    if (!mk) return;
     const [session, api] = await Promise.all([
       mk.authorizeAppleMusic(availability.tokenEndpoint, { forceReauth }),
-      import('./lib/api/apple-music'),
+      import('./lib/api/apple-music').catch(showLoadError),
     ]);
     appleConnected = true;
+    if (!api) return;
     try {
       return await api.fetchMusicSummaries(session, REPORT_YEAR);
     } catch (error) {
@@ -216,9 +225,10 @@
     }
   }
 
-  async function connectAppleMusic(forceReauth = false) {
+  async function connectAppleMusic() {
     if (isLoading) return;
-    count({ event: 'connect_click' });
+    const finish = beginConnection(count, activeDataset?.source === 'demo' ? currentSample : undefined);
+    isLoading = true;
     clearSampleLink();
     closeTierBModal();
     player?.stop();
@@ -226,44 +236,41 @@
     activeDataset = null;
     view = 'landing';
 
-    if (!availability.configured) {
-      if (!(await ensureEdgeStateView())) return;
-      forcedErrorState = errorState('no-developer-token');
-      view = 'report';
-      return;
-    }
-
-    isLoading = true;
     forcedErrorState = null;
     try {
+      if (!availability.configured) {
+        if (!(await ensureEdgeStateView())) return finish('load-error');
+        forcedErrorState = errorState('no-developer-token');
+        view = 'report';
+        return finish('no-developer-token');
+      }
       const [dataset, loaded] = await Promise.all([
-        loadLiveDataset(forceReauth),
+        loadLiveDataset(false),
         ensureReportDeps().then(() => true).catch(showLoadError),
       ]);
-      if (!loaded || (!dataset.songs.length && !(await ensureEdgeStateView()))) return;
+      if (!dataset || !loaded || (!dataset.songs.length && !(await ensureEdgeStateView()))) return finish('load-error');
       activeDataset = dataset;
       view = 'report';
+      await tick();
+      finish(reportResult(dataset));
     } catch (error) {
       const modules = await Promise.all([loadMusicKit(), import('./lib/api/apple-music')]).catch(showLoadError);
-      if (!modules) return;
+      if (!modules) return finish('load-error');
       const [mk, api] = modules;
       mk.clearInMemoryMusicTokens();
+      let code: ErrorCode;
       if (api.isAppleMusicAuthError(error)) {
         mk.invalidateSavedAppleSession();
         appleConnected = false;
+        code = 'auth-unavailable';
+      } else {
+        code = error instanceof api.AppleMusicHttpError ? 'network' : mk.musicKitFailure(error);
       }
-      if (!(await ensureEdgeStateView())) return;
+      if (!(await ensureEdgeStateView())) return finish('load-error');
       activeDataset = null;
-      const rawMessage = mk.describeMusicKitError(error);
-      const isNoToken = /no-developer-token/i.test(rawMessage);
-      const isCancelled = /auth-cancelled|cancel|abort|denied|closed|拒绝|取消/i.test(rawMessage);
-      const isUnavailable = /auth-unavailable|musickit|popup|configure|unavailable|授权失败|不可用/i.test(
-        rawMessage,
-      );
-      forcedErrorState = errorState(
-        isNoToken ? 'no-developer-token' : isCancelled ? 'auth-cancelled' : isUnavailable ? 'auth-unavailable' : 'network',
-      );
+      forcedErrorState = errorState(code);
       view = 'report';
+      finish(code);
     } finally {
       isLoading = false;
     }
