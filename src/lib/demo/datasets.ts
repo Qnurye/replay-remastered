@@ -1,3 +1,4 @@
+import { appleSearchUrl } from '../api/apple-search';
 import { annualSnapshot } from '../api/apple-music';
 import type {
   AppleMusicAlbumResource,
@@ -69,7 +70,6 @@ type ScenarioError = {
 type ScenarioDataset = { kind: 'dataset'; dataset: ReplayDataset; rawResponse: MusicSummaryResponse };
 
 const STOREFRONT = 'cn';
-const MUSIC_ROOT = ['https:', '', 'music.apple.com', STOREFRONT].join('/');
 const CURRENT_YEAR = 2026;
 
 const GENRE = {
@@ -278,7 +278,7 @@ const CURATOR_OTHERS: AlbumSpec[] = [
   album('Fishmans', '空中キャンプ', '1996-02-01', [GENRE.jpop, GENRE.alt], '#86a8c4', ['ナイトクルージング'], '佐藤伸治'),
   album('Cocteau Twins', 'Heaven or Las Vegas', '1990-09-17', [GENRE.alt], '#d6a5b3', ['Cherry-Coloured Funk']),
   album('Hania Rani', 'Esja', '2019-04-05', [GENRE.classical], '#d0d3d0', ['Eden'], 'Hania Rani'),
-  album('Kiasmos', 'Kiasmos', '2014-10-27', [GENRE.electronic], '#101418', ['Blurred']),
+  album('Kiasmos', 'Kiasmos', '2014-10-27', [GENRE.electronic], '#101418', ['Looped']),
   album('陈绮贞', '华丽的冒险', '2005-09-23', [GENRE.mandopop, GENRE.folk], '#b9c7a5', ['旅行的意义'], '陈绮贞'),
   album(
     'Penguin Cafe Orchestra',
@@ -851,15 +851,6 @@ function catalogId(kind: string, key: string): string {
   return String(1_000_000_000 + (hashString(`${kind}:${key}`) % 899_999_999));
 }
 
-function slug(value: string): string {
-  const cleaned = value
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, '-')
-    .replace(/^-+|-+$/g, '');
-  return encodeURIComponent(cleaned || 'item');
-}
-
 function trackTitle(track: TrackSpec): string {
   return typeof track === 'string' ? track : track[0];
 }
@@ -1026,12 +1017,8 @@ function albumEntry(spec: AlbumSpec): AlbumEntry {
   };
 }
 
-function albumUrl(entry: AlbumEntry): string {
-  return `${MUSIC_ROOT}/album/${slug(entry.spec.name)}/${entry.id}`;
-}
-
-function artistUrl(name: string, id: string): string {
-  return `${MUSIC_ROOT}/artist/${slug(name)}/${id}`;
+function albumUrl({ spec }: AlbumEntry) {
+  return appleSearchUrl(`${spec.name} ${spec.artist}`);
 }
 
 function rotationItem(item: RankedSong | AlbumSpec): RecentRotationItem {
@@ -1044,7 +1031,7 @@ function rotationItem(item: RankedSong | AlbumSpec): RecentRotationItem {
   const id = catalogId('song', `${item.artist}/${item.name}/${name}`);
   return {
     id, name, artistName: item.artist, albumName: item.name, artwork: entry.artwork,
-    appleMusicUrl: `${albumUrl(entry)}?i=${id}`, inAnnualRank: null,
+    appleMusicUrl: appleSearchUrl(`${name} ${item.artist}`), inAnnualRank: null,
   };
 }
 
@@ -1129,7 +1116,7 @@ function buildScenario(spec: PersonaSpec): ScenarioDataset {
       isrc: isrcFor(candidate, key, entry.releaseYear),
       ...audioFormat(candidate.album),
       ...classicalMovement(candidate),
-      appleMusicUrl: `${albumUrl(entry)}?i=${id}`,
+      appleMusicUrl: appleSearchUrl(`${candidate.title} ${candidate.album.artist}`),
       artwork: entry.artwork,
       audioSeed: hashString(`audio:${key}`),
     };
@@ -1171,7 +1158,7 @@ function buildScenario(spec: PersonaSpec): ScenarioDataset {
         id,
         name,
         genreNames: [...info.genres].slice(0, 3),
-        appleMusicUrl: artistUrl(name, id),
+        appleMusicUrl: appleSearchUrl(name),
         artwork: resolveArtwork(hashString(`artist:${name}`), name, info.best.spec.name.replace(/ - Single$/, ''), info.best.palette),
       };
     });
@@ -1278,7 +1265,7 @@ function buildRawResponse(dataset: ReplayDataset, entries: Map<AlbumSpec, AlbumE
       attributes: {
         name,
         genreNames: ranked?.genreNames ?? firstSong?.genreNames.slice(0, 2) ?? [],
-        url: artistUrl(name, id),
+        url: appleSearchUrl(name),
         artwork: toAppleArtwork(ranked?.artwork ?? firstSong!.artwork),
       },
     };

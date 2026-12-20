@@ -23,11 +23,11 @@ function reportFor(data: ReplayDataset, tierB?: TierBEnrichment) {
 }
 
 const cases = [
-  ['curator-2026', 2013.79, 2014, 30, 91, 'Blurred', '唱片架的两面', 38, 22, 32],
+  ['curator-2026', 2013.79, 2014, 30, 91, 'Looped', '唱片架的两面', 38, 22, 32],
   ['classical-archivist', 1939.36, 1939, 105, 63, 'Piano Sonata No. 8 in B-Flat Major, Op. 84: II. Andante sognando', '旧唱片的长期租客', 49, 8, 42],
   ['singles-chaser', 2024.48, 2024, 20, 20, 'Lego Ring', '冲浪耳朵', 1, 52, 15],
   ['edge-sparse', 2020 + 1 / 3, 2020, 24, 3, '采石', '《泥河》的选曲人', 5, 0, 6],
-  ['edge-outdated-year', 2011.5, 2012, 30, 13, 'Blurred', '旧唱片的长期租客', 30, 0, 20],
+  ['edge-outdated-year', 2011.5, 2012, 30, 13, 'Looped', '旧唱片的长期租客', 30, 0, 20],
 ] as const;
 
 const pictographs = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200D\u20E3\uFE0E\uFE0F\u{e0020}-\u{e007f}]/u;

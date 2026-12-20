@@ -1,3 +1,4 @@
+import { appleSearchUrl } from './api/apple-search';
 import { derivePalette, generateArtwork, hashString } from './demo/artwork-generator';
 import { REPORT_YEAR } from './season';
 import type {
@@ -303,10 +304,6 @@ function buildArtwork(title: string, artist: string): ResolvedArtwork {
     hasSourceBg: false,
     url: generateArtwork(seed, title, artist, palette),
   };
-}
-
-function appleSearchUrl(query: string) {
-  return `https://music.apple.com/search?term=${encodeURIComponent(query)}`;
 }
 
 function history(sourceFileName: string, includeDataset: boolean, year: number) {

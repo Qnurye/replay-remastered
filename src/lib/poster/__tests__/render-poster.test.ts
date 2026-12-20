@@ -113,12 +113,12 @@ describe.each(['a-front', 'b-front'] as const)('%s poster', variant => {
     expect(text).not.toEqual(expect.arrayContaining(['A']));
     expect(text).not.toEqual(expect.arrayContaining(['B']));
     expect(text).toEqual(expect.arrayContaining([
-      '2026', '唱片架的两面', '示例', '你今年听得最多', 'Feather', '代表你的音乐年龄', 'Blurred', '2005', '2014',
+      '2026', '唱片架的两面', '示例', '你今年听得最多', 'Feather', '代表你的音乐年龄', 'Looped', '2005', '2014',
       '音乐年龄', '30 岁', '作品跨度',
       'replay.qnury.es/26', '与 Apple 无关',
     ]));
     expect(text.indexOf('你今年听得最多')).toBeLessThan(text.indexOf('Feather'));
-    expect(text.indexOf('代表你的音乐年龄')).toBeLessThan(text.indexOf('Blurred'));
+    expect(text.indexOf('代表你的音乐年龄')).toBeLessThan(text.indexOf('Looped'));
     expect(text.join(' ')).not.toContain('×');
     for (const block of blocks) {
       const { x, y, width: w, height: h } = block;
