@@ -4,6 +4,7 @@
   import { reveal } from '../../motion/auto-height';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
   import { liquidGlass } from '../../ui/liquid-glass';
+  import { genreTreemap, type CoverTile, type Rect } from '../../genre-treemap';
   import { i18n } from '../../i18n/store.svelte';
   import { trackAt } from './Slide05ReleaseEra.svelte';
   import { countLabel } from './Slide07Composers.svelte';
@@ -17,22 +18,13 @@
 
   const CARD_LIMIT = 6;
   const OTHER_KEY = '__other__';
-  const VIEW_WIDTH = 320;
-  const VIEW_HEIGHT = 180;
-  const FRAME_PAD = 14;
-  const CLUSTER_GAP = 1.2;
-  const SPIRAL_PITCH = 0.35;
-  const STRETCHES = [1, 1.25, 1.5, 1.8, 2.2];
-  const SETTLE_ROUNDS = [0, 60];
-  const MAX_SCALE = 13;
-  const HIT_PAD = 5;
-  const HIT_MIN = 17;
-  const LABEL_LIMIT = 3;
-  const LABEL_OFFSET = 3;
-  const LABEL_CLEARANCE = 18;
-  const LABEL_INSET = 44;
+  const MAP_WIDTH = 400;
+  const MAP_HEIGHT = 300;
+  const CLUSTER_GAP = 6;
+  const PLATE_PAD = 3;
+  const TILE_GAP = 2.5;
+  const MIN_TILE_SIDE = 26;
   const CONTRAST_FLOOR = 0.18;
-  const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
   interface Genre {
     key: string;
@@ -45,28 +37,6 @@
   interface Tone {
     fill: string;
     ringed: boolean;
-  }
-
-  interface Dot {
-    x: number;
-    y: number;
-    r: number;
-    delay: number;
-  }
-
-  interface Placement {
-    x: number;
-    y: number;
-    radius: number;
-  }
-
-  interface Cluster {
-    genre: Genre;
-    x: number;
-    y: number;
-    radius: number;
-    hit: number;
-    dots: Dot[];
   }
 
   let selectedKey = $state<string | null>(null);
@@ -117,11 +87,18 @@
   const tones = $derived(new Map(genres.map((genre) => [genre.key, toneFor(genre.color, palette)])));
   const toneOf = (genre: Genre): Tone => tones.get(genre.key) ?? { fill: genre.color, ringed: false };
 
-  const clusters = $derived(constellation(genres, total));
-  const hitOrder = $derived([...clusters].sort((a, b) => b.hit - a.hit));
-  const labelled = $derived(
-    selected ? clusters.filter((cluster) => cluster.genre.key === selected.key) : clusters.slice(0, LABEL_LIMIT),
+  const territories = $derived(
+    genreTreemap(genres, {
+      width: MAP_WIDTH,
+      height: MAP_HEIGHT,
+      trackTotal: total,
+      inset: CLUSTER_GAP / 2 + PLATE_PAD,
+      minTileSide: MIN_TILE_SIDE,
+    }),
   );
+  const genreByKey = $derived(new Map(genres.map((genre) => [genre.key, genre])));
+
+  let brokenCovers = $state<Record<string, boolean>>({});
 
   const island = $derived.by(() => {
     const found = report.portrait.territories.island;
@@ -133,16 +110,20 @@
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
 
   const songTitle = (name: string) => i18n.quote(name);
-  const across = (value: number) => `${((value / VIEW_WIDTH) * 100).toFixed(3)}%`;
-  const down = (value: number) => `${((value / VIEW_HEIGHT) * 100).toFixed(3)}%`;
-  const labelAnchor = (cluster: Cluster) => {
-    const above = cluster.y + cluster.radius + LABEL_CLEARANCE > VIEW_HEIGHT;
-    const x = Math.min(VIEW_WIDTH - LABEL_INSET, Math.max(LABEL_INSET, cluster.x));
-    const y = above ? cluster.y - cluster.radius - LABEL_OFFSET : cluster.y + cluster.radius + LABEL_OFFSET;
-    return { above, left: across(x), top: down(y) };
-  };
+  const share = (value: number, span: number) => `${((value / span) * 100).toFixed(3)}%`;
+  const placeIn = (rect: Rect, frame: Rect) =>
+    `left: ${share(rect.x - frame.x, frame.width)}; top: ${share(rect.y - frame.y, frame.height)}; width: ${share(rect.width, frame.width)}; height: ${share(rect.height, frame.height)}`;
+  const mapFrame: Rect = { x: 0, y: 0, width: MAP_WIDTH, height: MAP_HEIGHT };
+  const hasCover = (url: string) => Boolean(url) && !brokenCovers[url];
+  const swatchOf = (song: RankedSong, tone: Tone) => normalizeHex(song.artwork.bgColor, '') || tone.fill;
+  const tileStyle = (tile: CoverTile<RankedSong>, content: Rect, tone: Tone, delay: number) =>
+    `${placeIn(tile.rect, content)}; --side: ${(Math.min(tile.rect.width, tile.rect.height) - TILE_GAP).toFixed(2)}; --swatch: ${swatchOf(tile.song, tone)}; --delay: ${delay}ms`;
   const genreSummary = (genre: Genre) =>
     `${genre.name}, ${countLabel('slide08.songsCount', { count: genre.count })}, ${percent(genre.count)}%`;
+
+  function markBroken(url: string) {
+    if (!brokenCovers[url]) brokenCovers = { ...brokenCovers, [url]: true };
+  }
 
   function toneFor(color: string, against: SlidePalette | null): Tone {
     const hex = normalizeHex(color, '');
@@ -169,127 +150,6 @@
       }
     }
     return best;
-  }
-
-  function seedOf(text: string) {
-    let hash = 2166136261;
-    for (let index = 0; index < text.length; index++) hash = Math.imul(hash ^ text.charCodeAt(index), 16777619);
-    return hash >>> 0;
-  }
-
-  function seeded(seed: number) {
-    let state = seed || 1;
-    return () => {
-      state = (state + 0x6d2b79f5) | 0;
-      let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-      mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-      return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-
-  function scatter(genre: Genre, trackTotal: number) {
-    const random = seeded(seedOf(genre.key));
-    const span = Math.max(1, trackTotal - 1);
-    return genre.songs.map((song, index) => {
-      const spread = Math.sqrt(index + 0.5) * (1 + (random() - 0.5) * 0.28);
-      const angle = index * GOLDEN_ANGLE + (random() - 0.5) * 0.8;
-      const prominence = 1 - Math.min(1, (song.rank - 1) / span);
-      return { x: Math.cos(angle) * spread, y: Math.sin(angle) * spread, r: 0.42 + 0.24 * prominence };
-    });
-  }
-
-  function arrange(radii: number[], stretch: number) {
-    const placed: Placement[] = [];
-    const fits = (x: number, y: number, radius: number) =>
-      placed.every((other) => Math.hypot(other.x - x, other.y - y) >= other.radius + radius + CLUSTER_GAP);
-    for (const radius of radii) {
-      let turn = 0;
-      let x = 0;
-      let y = 0;
-      while (!fits(x, y, radius) && turn < 2400) {
-        turn += Math.min(0.3, 0.3 / Math.max(turn * SPIRAL_PITCH, 1));
-        const reach = turn * SPIRAL_PITCH;
-        x = Math.cos(turn) * reach * stretch;
-        y = (Math.sin(turn) * reach) / stretch;
-      }
-      placed.push({ x, y, radius });
-    }
-    return placed;
-  }
-
-  function settle(placed: Placement[], rounds: number) {
-    for (let round = 0; round < rounds; round++) {
-      for (const cluster of placed) {
-        cluster.x *= 0.985;
-        cluster.y *= 0.94;
-      }
-      for (let first = 0; first < placed.length; first++) {
-        for (let second = first + 1; second < placed.length; second++) {
-          const a = placed[first];
-          const b = placed[second];
-          const distance = Math.hypot(b.x - a.x, b.y - a.y) || 0.001;
-          const overlap = a.radius + b.radius + CLUSTER_GAP - distance;
-          if (overlap <= 0) continue;
-          const pushX = ((b.x - a.x) / distance) * (overlap / 2);
-          const pushY = ((b.y - a.y) / distance) * (overlap / 2);
-          a.x -= pushX;
-          a.y -= pushY;
-          b.x += pushX;
-          b.y += pushY;
-        }
-      }
-    }
-    return placed;
-  }
-
-  function fit(centers: Placement[]) {
-    const left = Math.min(...centers.map((center) => center.x - center.radius));
-    const right = Math.max(...centers.map((center) => center.x + center.radius));
-    const top = Math.min(...centers.map((center) => center.y - center.radius));
-    const bottom = Math.max(...centers.map((center) => center.y + center.radius));
-    const scale = Math.min(
-      (VIEW_WIDTH - FRAME_PAD * 2) / (right - left),
-      (VIEW_HEIGHT - FRAME_PAD * 2) / (bottom - top),
-      MAX_SCALE,
-    );
-    return {
-      centers,
-      scale,
-      shiftX: VIEW_WIDTH / 2 - ((left + right) / 2) * scale,
-      shiftY: VIEW_HEIGHT / 2 - ((top + bottom) / 2) * scale,
-    };
-  }
-
-  function constellation(list: Genre[], trackTotal: number): Cluster[] {
-    if (!list.length) return [];
-    const shapes = list.map((genre) => {
-      const dots = scatter(genre, trackTotal);
-      const radius = Math.max(0.9, ...dots.map((dot) => Math.hypot(dot.x, dot.y) + dot.r));
-      return { genre, dots, radius };
-    });
-    const radii = shapes.map((shape) => shape.radius);
-    const { centers, scale, shiftX, shiftY } = STRETCHES.flatMap((stretch) =>
-      SETTLE_ROUNDS.map((rounds) => fit(settle(arrange(radii, stretch), rounds))),
-    ).reduce((best, next) => (next.scale > best.scale ? next : best));
-    return shapes.map((shape, order) => {
-      const center = centers[order];
-      const x = shiftX + center.x * scale;
-      const y = shiftY + center.y * scale;
-      const radius = shape.radius * scale;
-      return {
-        genre: shape.genre,
-        x,
-        y,
-        radius,
-        hit: Math.max(radius + HIT_PAD, HIT_MIN),
-        dots: shape.dots.map((dot, index) => ({
-          x: x + dot.x * scale,
-          y: y + dot.y * scale,
-          r: dot.r * scale,
-          delay: Math.min(order * 70 + index * 9, 760),
-        })),
-      };
-    });
   }
 
   const coversOf = (genre: Genre) => {
@@ -338,49 +198,55 @@
   </header>
 
   {#if genres.length}
-    <div class="plot" role="group" aria-label={i18n.t('chapter.genre-map')}>
-      <svg class="plot-canvas" viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`} aria-hidden="true">
-        {#each clusters as cluster (cluster.genre.key)}
-          {@const tone = toneOf(cluster.genre)}
-          <g
-            class="cluster"
-            class:is-focus={selected?.key === cluster.genre.key}
-            class:is-dim={selected !== null && selected.key !== cluster.genre.key}
-            class:is-ringed={tone.ringed}
-            style={`--tone: ${tone.fill}`}
-          >
-            <circle class="halo" cx={cluster.x} cy={cluster.y} r={cluster.radius + 5} />
-            {#each cluster.dots as dot, index (index)}
-              <circle class="mark" cx={dot.x} cy={dot.y} r={dot.r} style={`--delay: ${dot.delay}ms`} />
-            {/each}
-          </g>
+    <div
+      class="map"
+      class:has-focus={selected !== null}
+      role="group"
+      aria-label={i18n.t('chapter.genre-map')}
+      style={`aspect-ratio: ${MAP_WIDTH} / ${MAP_HEIGHT}; --cluster-gap: ${CLUSTER_GAP}px; --plate-pad: ${PLATE_PAD}px; --tile-gap: ${TILE_GAP}px`}
+    >
+      <div class="field">
+        {#each territories as territory, order (territory.key)}
+          {@const genre = genreByKey.get(territory.key)}
+          {#if genre}
+            {@const tone = toneOf(genre)}
+            {@const focus = selected?.key === genre.key}
+            <button
+              data-action="genre-key"
+              type="button"
+              class="territory"
+              class:is-focus={focus}
+              class:is-dim={selected !== null && !focus}
+              class:is-ringed={tone.ringed}
+              style={`${placeIn(territory.rect, mapFrame)}; --tone: ${tone.fill}; --delay: ${order * 60}ms`}
+              aria-label={genreSummary(genre)}
+              aria-pressed={focus}
+              onclick={() => choose(genre)}
+            >
+              <span class="plate" aria-hidden="true">
+                <span class="tiles">
+                  {#each territory.tiles as tile, index (tile.key)}
+                    <span class="tile" style={tileStyle(tile, territory.content, tone, Math.min(order * 60 + index * 14, 720))}>
+                      {#if hasCover(tile.song.artwork.url)}
+                        <img
+                          src={tile.song.artwork.url}
+                          alt=""
+                          width={Math.round(tile.rect.width)}
+                          height={Math.round(tile.rect.height)}
+                          loading="lazy"
+                          decoding="async"
+                          draggable="false"
+                          onerror={() => markBroken(tile.song.artwork.url)}
+                        />
+                      {/if}
+                    </span>
+                  {/each}
+                </span>
+              </span>
+            </button>
+          {/if}
         {/each}
-      </svg>
-
-      {#each labelled as cluster (cluster.genre.key)}
-        {@const anchor = labelAnchor(cluster)}
-        <span
-          class="cluster-label"
-          class:is-above={anchor.above}
-          style={`left: ${anchor.left}; top: ${anchor.top}`}
-          aria-hidden="true"
-        >
-          <span class="cluster-name">{cluster.genre.name}</span>
-          <span class="cluster-share tabular">{percent(cluster.genre.count)}%</span>
-        </span>
-      {/each}
-
-      {#each hitOrder as cluster (cluster.genre.key)}
-        <button
-          data-action="genre-key"
-          type="button"
-          class="hit"
-          style={`left: ${across(cluster.x)}; top: ${down(cluster.y)}; width: ${across(cluster.hit * 2)}`}
-          aria-label={genreSummary(cluster.genre)}
-          aria-pressed={selected?.key === cluster.genre.key}
-          onclick={() => choose(cluster.genre)}
-        ></button>
-      {/each}
+      </div>
     </div>
 
     <ul class="genres">
@@ -528,136 +394,149 @@
     color: var(--text-secondary);
   }
 
-  .plot {
+  .map {
     position: relative;
-    aspect-ratio: 16 / 9;
-    border-radius: 18px;
-    background: color-mix(in srgb, var(--text-primary) 5%, transparent);
-    overflow: hidden;
+    container-type: inline-size;
     -webkit-tap-highlight-color: transparent;
   }
 
-  .plot-canvas {
+  .field {
     position: absolute;
-    inset: 0;
-    display: block;
-    width: 100%;
-    height: 100%;
-    overflow: visible;
+    inset: calc(var(--cluster-gap) / -2);
   }
 
-  .cluster {
-    transition: opacity var(--dur-micro) ease;
-  }
-
-  .cluster.is-dim {
-    opacity: 0.22;
-  }
-
-  .halo {
-    fill: color-mix(in srgb, var(--text-primary) 7%, transparent);
-    opacity: 0;
-    transform: scale(0.82);
-    transform-box: fill-box;
-    transform-origin: center;
+  .territory {
+    position: absolute;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
     transition:
       opacity 320ms var(--ease-editorial),
-      transform 420ms var(--ease-editorial);
+      filter 320ms var(--ease-editorial);
   }
 
-  .cluster.is-focus .halo {
-    opacity: 1;
-    transform: scale(1);
+  .territory.is-focus {
+    z-index: 1;
   }
 
-  .mark {
-    fill: var(--tone);
-    transform-box: fill-box;
-    transform-origin: center;
-    transition: fill 420ms var(--ease-color, ease);
-    animation: mark-in 560ms var(--ease-editorial) var(--delay) both;
+  .territory.is-dim {
+    opacity: 0.28;
+    filter: saturate(0.45);
   }
 
-  .cluster.is-ringed .mark {
-    stroke: color-mix(in srgb, var(--text-primary) 26%, transparent);
-    stroke-width: 1px;
-    vector-effect: non-scaling-stroke;
+  .territory:focus:not(:focus-visible) {
+    outline: none;
   }
 
-  @keyframes mark-in {
+  .territory:focus-visible {
+    outline: none;
+  }
+
+  .plate {
+    position: absolute;
+    inset: calc(var(--cluster-gap) / 2);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--tone) 44%, color-mix(in srgb, var(--text-primary) 6%, transparent));
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--tone) 64%, transparent),
+      0 0 0 0 transparent,
+      0 6px 16px -12px rgba(0, 0, 0, 0.5);
+    transition:
+      background-color 420ms var(--ease-color, ease),
+      box-shadow 320ms var(--ease-editorial),
+      translate 320ms var(--ease-editorial);
+    animation: plate-in 520ms var(--ease-editorial) var(--delay) both;
+  }
+
+  .territory.is-ringed .plate {
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 28%, transparent),
+      0 0 0 0 transparent,
+      0 6px 16px -12px rgba(0, 0, 0, 0.5);
+  }
+
+  .territory.is-focus .plate {
+    translate: 0 -2px;
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.32),
+      0 0 0 1.5px color-mix(in srgb, var(--text-primary) 64%, transparent),
+      0 0 22px 2px color-mix(in srgb, var(--tone) 62%, transparent),
+      0 16px 30px -14px rgba(0, 0, 0, 0.62);
+  }
+
+  .territory:focus-visible .plate {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .tiles {
+    position: absolute;
+    inset: var(--plate-pad);
+  }
+
+  .tile {
+    position: absolute;
+    animation: tile-in 560ms var(--ease-editorial) var(--delay) both;
+  }
+
+  .tile::before,
+  .tile img {
+    position: absolute;
+    inset: calc(var(--tile-gap) / 2);
+    display: block;
+    border-radius: clamp(5px, calc(var(--side) * 0.045cqw), 8px);
+  }
+
+  .tile::before {
+    content: '';
+    background:
+      radial-gradient(120% 90% at 28% 18%, rgba(255, 255, 255, 0.22), transparent 62%),
+      var(--swatch);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 16%, transparent);
+  }
+
+  .tile img {
+    width: calc(100% - var(--tile-gap));
+    height: calc(100% - var(--tile-gap));
+    object-fit: cover;
+    box-shadow: 0 2px 6px -3px rgba(0, 0, 0, 0.45);
+    -webkit-user-drag: none;
+    user-select: none;
+  }
+
+  @media (hover: hover) {
+    .territory:not(.is-focus):hover .plate {
+      box-shadow:
+        inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 30%, transparent),
+        0 0 0 0 transparent,
+        0 10px 22px -12px rgba(0, 0, 0, 0.55);
+    }
+
+    .territory.is-dim:hover {
+      opacity: 0.6;
+    }
+  }
+
+  @keyframes plate-in {
     from {
       opacity: 0;
-      transform: scale(0.2);
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes tile-in {
+    from {
+      opacity: 0;
+      transform: scale(0.82);
     }
     to {
       opacity: 1;
       transform: scale(1);
     }
-  }
-
-  .cluster-label {
-    position: absolute;
-    display: inline-flex;
-    align-items: baseline;
-    gap: 5px;
-    max-width: 46%;
-    transform: translateX(-50%);
-    font-family: var(--font-ui);
-    font-size: 11px;
-    line-height: 1.2;
-    white-space: nowrap;
-    color: var(--text-primary);
-    text-shadow:
-      0 0 3px var(--bg),
-      0 0 6px var(--bg);
-    pointer-events: none;
-    animation: label-in 260ms var(--ease-editorial) both;
-  }
-
-  .cluster-label.is-above {
-    transform: translate(-50%, -100%);
-  }
-
-  .cluster-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .cluster-share {
-    flex: none;
-    font-size: 10px;
-    color: var(--text-secondary);
-  }
-
-  @keyframes label-in {
-    from {
-      opacity: 0;
-    }
-    to {
-      opacity: 1;
-    }
-  }
-
-  .hit {
-    position: absolute;
-    aspect-ratio: 1;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-    transform: translate(-50%, -50%);
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  .hit:focus:not(:focus-visible) {
-    outline: none;
-  }
-
-  .hit:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
   }
 
   .genres {
@@ -915,16 +794,15 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .cluster,
-    .halo,
-    .mark,
+    .territory,
+    .plate,
     .dot,
     .genre {
       transition: none;
     }
 
-    .mark,
-    .cluster-label {
+    .plate,
+    .tile {
       animation: none;
     }
   }
