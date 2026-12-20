@@ -48,8 +48,9 @@
   let introFolded = $state(false);
   let userChose = $state(false);
   let focusName = $state<string | null>(null);
-  let detailTab = $state<'tracks' | 'performers' | null>(null);
-  let drawer = $state<{ tab: 'tracks' | 'performers'; credit: Credit } | null>(null);
+  let detailTab = $state<'tracks' | 'performers'>('tracks');
+  let detailOpen = $state(false);
+  const expanded = $derived(view === 'credit' && detailOpen);
 
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
 
@@ -140,7 +141,6 @@
 
   $effect(() => {
     void view;
-    if (view !== 'credit') detailTab = null;
     if (reducedMotion) return;
     const release = acquireProMotionBoost();
     const timer = setTimeout(release, MORPH_MS);
@@ -161,13 +161,12 @@
     userChose = true;
     introFolded = true;
     focusName = credit.name;
-    detailTab = null;
   }
 
   function toggleDetail(tab: 'tracks' | 'performers', event: MouseEvent) {
     event.stopPropagation();
-    detailTab = detailTab === tab ? null : tab;
-    if (detailTab && focus) drawer = { tab: detailTab, credit: focus };
+    detailOpen = !detailOpen || detailTab !== tab;
+    detailTab = tab;
   }
 
   const albumTitle = (name: string) => i18n.quote(name);
@@ -187,22 +186,21 @@
   </header>
 
   {#if focus}
-    {#key focus.name}
+    <div class="spotlight">
       <div
         class="liner"
         class:is-credit={view === 'credit'}
         style={`--bloom: ${bloom}`}
       >
         {#each slices as slice, index (slice.name)}
-          <span class="slice" style={`--i: ${index}; --n: ${slices.length}`}>
+          <span class="slice" aria-hidden={view === 'credit'} style={`--i: ${index}; --n: ${slices.length}`}>
             {#if slice.song}
               <img src={slice.song.artwork.url} alt="" decoding="async" />
             {/if}
             <span class="slice-artist">{slice.name}</span>
           </span>
         {/each}
-        <span class="meridian" aria-hidden="true"></span>
-        <div class="credit-name">
+        <div class="credit-name" inert={view !== 'credit'}>
           <span class="credit-value" class:has-quotes={useCornerQuotes}>
             {#if useCornerQuotes}
               <span class="credit-quote is-open" aria-hidden="true">「</span>
@@ -216,75 +214,82 @@
             <button
               type="button"
               class="credit-pill tabular"
-              class:is-selected={detailTab === 'tracks'}
-              aria-expanded={detailTab === 'tracks'}
+              class:is-selected={expanded && detailTab === 'tracks'}
+              aria-expanded={expanded && detailTab === 'tracks'}
               onclick={(event) => toggleDetail('tracks', event)}
             >
               <span>{countLabel('slide07.songs', { count: focus.songs.length })}</span>
-              <span class="pill-caret" class:is-open={detailTab === 'tracks'} aria-hidden="true"></span>
+              <span class="pill-caret" class:is-open={expanded && detailTab === 'tracks'} aria-hidden="true"></span>
             </button>
             <button
               type="button"
               class="credit-pill tabular"
-              class:is-selected={detailTab === 'performers'}
-              aria-expanded={detailTab === 'performers'}
+              class:is-selected={expanded && detailTab === 'performers'}
+              aria-expanded={expanded && detailTab === 'performers'}
               onclick={(event) => toggleDetail('performers', event)}
             >
               <span>{countLabel('slide07.performers', { count: focus.artists.length })}</span>
-              <span class="pill-caret" class:is-open={detailTab === 'performers'} aria-hidden="true"></span>
+              <span class="pill-caret" class:is-open={expanded && detailTab === 'performers'} aria-hidden="true"></span>
             </button>
           </div>
         </div>
       </div>
-    {/key}
 
-    {#if view === 'credit' && detailTab && drawer}
-      <div class="detail-shell" transition:reveal {@attach autoHeight()}>
-        <section class="detail-drawer" aria-label={i18n.t(drawer.tab === 'tracks' ? 'slide07.tracksTitle' : 'slide07.performersTitle')}>
-          {#key drawer.tab}
-            <div class="detail-pane" in:swapIn out:swapOut>
-              <p class="detail-title">
-                {i18n.t(drawer.tab === 'tracks' ? 'slide07.tracksTitle' : 'slide07.performersTitle')}
-              </p>
-              {#if drawer.tab === 'tracks'}
-                <ol class="detail-list">
-                  {#each drawer.credit.songs as song (song.id)}
-                    <li>
-                      <a class="detail-row" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
-                        <img class="detail-art" src={song.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
-                        <span class="detail-copy">
-                          <span class="detail-name">{song.name}</span>
-                          <span class="detail-meta">{song.artistName}</span>
-                        </span>
-                        <span class="detail-badge tabular">#{pad(song.rank)}</span>
-                      </a>
-                    </li>
-                  {/each}
-                </ol>
-              {:else}
-                <ul class="detail-list">
-                  {#each drawer.credit.artists as artist (artist.name)}
-                    {@const sample = artist.songs[0]}
-                    <li class="detail-row is-static">
-                      {#if sample}
-                        <img class="detail-art" src={sample.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
-                      {/if}
-                      <span class="detail-copy">
-                        <span class="detail-name">{artist.name}</span>
-                        {#if sample}
-                          <span class="detail-meta">{sample.name}</span>
-                        {/if}
-                      </span>
-                      <span class="detail-badge tabular">{countLabel('slide07.songs', { count: artist.songs.length })}</span>
-                    </li>
-                  {/each}
-                </ul>
-              {/if}
+      {#if expanded}
+        <div class="detail-shell" transition:reveal>
+          <div {@attach autoHeight()}>
+            <div class="detail-content">
+              {#key detailTab + ':' + focus.name}
+                <section
+                  class="detail-drawer"
+                  aria-label={i18n.t(detailTab === 'tracks' ? 'slide07.tracksTitle' : 'slide07.performersTitle')}
+                  in:swapIn
+                  out:swapOut
+                >
+                  <p class="detail-title">
+                    {i18n.t(detailTab === 'tracks' ? 'slide07.tracksTitle' : 'slide07.performersTitle')}
+                  </p>
+                  {#if detailTab === 'tracks'}
+                    <ol class="detail-list">
+                      {#each focus.songs as song (song.id)}
+                        <li>
+                          <a class="detail-row" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
+                            <img class="detail-art" src={song.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
+                            <span class="detail-copy">
+                              <span class="detail-name">{song.name}</span>
+                              <span class="detail-meta">{song.artistName}</span>
+                            </span>
+                            <span class="detail-badge tabular">#{pad(song.rank)}</span>
+                          </a>
+                        </li>
+                      {/each}
+                    </ol>
+                  {:else}
+                    <ul class="detail-list">
+                      {#each focus.artists as artist (artist.name)}
+                        {@const sample = artist.songs[0]}
+                        <li class="detail-row is-static">
+                          {#if sample}
+                            <img class="detail-art" src={sample.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
+                          {/if}
+                          <span class="detail-copy">
+                            <span class="detail-name">{artist.name}</span>
+                            {#if sample}
+                              <span class="detail-meta">{sample.name}</span>
+                            {/if}
+                          </span>
+                          <span class="detail-badge tabular">{countLabel('slide07.songs', { count: artist.songs.length })}</span>
+                        </li>
+                      {/each}
+                    </ul>
+                  {/if}
+                </section>
+              {/key}
             </div>
-          {/key}
-        </section>
-      </div>
-    {/if}
+          </div>
+        </div>
+      {/if}
+    </div>
 
     <div class="switch">
       <LiquidLensSegmented
@@ -362,6 +367,12 @@
     text-wrap: balance;
   }
 
+  .spotlight {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
   .liner {
     position: relative;
     isolation: isolate;
@@ -423,25 +434,6 @@
   .liner.is-credit .slice-artist {
     opacity: 0;
     transition: opacity 140ms ease;
-  }
-
-  .meridian {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 50%;
-    z-index: 2;
-    width: 2px;
-    margin-left: -1px;
-    pointer-events: none;
-    background: linear-gradient(to bottom, transparent, rgba(255, 255, 255, 0.96) 18%, rgba(255, 255, 255, 0.96) 82%, transparent);
-    box-shadow: 0 0 14px 2px color-mix(in srgb, var(--bloom) 70%, #fff);
-    transform: scaleY(0);
-    opacity: 0;
-  }
-
-  .liner.is-credit .meridian {
-    animation: meridian-flash 180ms linear 240ms both;
   }
 
   .credit-name {
@@ -571,15 +563,18 @@
   }
 
   .detail-shell {
-    position: relative;
+    margin-top: 16px;
     border-radius: 16px;
     background: color-mix(in srgb, var(--text-primary) 8%, transparent);
   }
 
-  .detail-drawer {
+  .detail-content {
     position: relative;
-    display: flex;
-    flex-direction: column;
+  }
+
+  .detail-drawer {
+    display: grid;
+    gap: 8px;
     padding: 12px 14px;
     max-height: 240px;
     overflow-y: auto;
@@ -589,12 +584,6 @@
 
   .detail-drawer::-webkit-scrollbar {
     display: none;
-  }
-
-  .detail-pane {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
   }
 
   .detail-title {
@@ -668,21 +657,6 @@
     }
     to {
       clip-path: inset(0 0 0 0);
-    }
-  }
-
-  @keyframes meridian-flash {
-    0% {
-      transform: scaleY(0.4);
-      opacity: 0;
-    }
-    45% {
-      transform: scaleY(1);
-      opacity: 0.9;
-    }
-    100% {
-      transform: scaleY(0);
-      opacity: 0;
     }
   }
 
@@ -835,11 +809,9 @@
   @media (prefers-reduced-motion: reduce) {
     .slice,
     .slice-artist,
-    .meridian,
     .credit-name,
     .liner.is-credit .slice,
     .liner.is-credit .slice-artist,
-    .liner.is-credit .meridian,
     .liner.is-credit .credit-name,
     .sleeve {
       animation: none;
@@ -849,7 +821,7 @@
 
   @media (min-width: 720px) {
     .slide {
-      grid-template-rows: 1fr auto auto 1fr;
+      grid-template-rows: 1fr auto 1fr;
     }
 
     .head {
@@ -857,7 +829,7 @@
     }
 
     .roster {
-      grid-area: 1 / 2 / 5 / 3;
+      grid-area: 1 / 2 / 4 / 3;
       align-self: center;
     }
 

@@ -1523,7 +1523,6 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 10px;
     width: min(300px, 100%);
-    margin-top: -32px;
   }
 
   .card {
@@ -2013,6 +2012,12 @@
     .span-pin,
     .axis-album {
       transition: none;
+    }
+  }
+
+  @media (width < 720px) {
+    .cards {
+      margin-top: -32px;
     }
   }
 

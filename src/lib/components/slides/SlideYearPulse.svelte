@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { MonthlyHighlight, RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { buildSlidePalette, normalizeHex } from '../../color';
+  import { animateDetails } from '../../motion/animate-details';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
   import { liquidGlass } from '../../ui/liquid-glass';
   import { i18n } from '../../i18n/store.svelte';
@@ -170,7 +171,7 @@
 {/snippet}
 
 {#snippet summary(title: string, value: string)}
-  <summary class="label" data-interactive>
+  <summary class="label" data-interactive {@attach animateDetails}>
     <span>{title}</span>
     <span class="hint">{value}</span>
     <svg viewBox="0 0 12 8" width="12" height="8" aria-hidden="true">
@@ -569,6 +570,7 @@
 
   details.block {
     display: block;
+    overflow: clip;
     padding-block: 0;
   }
 
@@ -580,11 +582,15 @@
     margin-top: 12px;
   }
 
-  details[open] .hint {
-    visibility: hidden;
+  details[open]:not([data-closing]) .hint {
+    opacity: 0;
   }
 
-  details[open] summary svg {
+  summary svg {
+    transition: transform 280ms var(--ease-editorial);
+  }
+
+  details[open]:not([data-closing]) summary svg {
     transform: rotate(180deg);
   }
 
@@ -605,6 +611,7 @@
   }
 
   .hint {
+    transition: opacity 160ms ease;
     text-align: right;
     color: var(--text-secondary);
     font-size: 12px;
@@ -1148,7 +1155,9 @@
       animation: none;
     }
 
-    .month {
+    .month,
+    summary svg,
+    .hint {
       transition: none;
     }
   }

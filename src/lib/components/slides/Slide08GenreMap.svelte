@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { buildSlidePalette } from '../../color';
+  import { reveal } from '../../motion/auto-height';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
   import { i18n } from '../../i18n/store.svelte';
   import { trackAt } from './Slide05ReleaseEra.svelte';
@@ -177,7 +178,7 @@
           </button>
 
           {#if open}
-            <ol class="strip" aria-label={genre.name}>
+            <ol class="strip" aria-label={genre.name} transition:reveal={{ duration: 360 }}>
               {#each genre.songs.slice(0, 3) as song (song.id)}
                 <li>
                   <a href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
