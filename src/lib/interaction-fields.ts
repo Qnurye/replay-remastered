@@ -21,7 +21,7 @@ export const contentVariants = [
 ] as const;
 
 export const actions = [
-  'menu-open', 'connect', 'reconnect', 'history-open', 'sign-out', 'privacy-open', 'language-open',
+  'menu-open', 'connect', 'reconnect', 'history-open', 'sign-out-arm', 'sign-out', 'privacy-open', 'language-open',
   'language-select', 'sheet-close', 'sheet-backdrop', 'copy-link', 'retry', 'try-demo', 'home',
   'import-guide', 'import-upload', 'import-pick', 'import-clear', 'apple-privacy-link', 'reload-cancel', 'reload-confirm',
   'facts-open', 'facts-more', 'chapters-open', 'chapter-select', 'rewatch', 'preview-toggle',

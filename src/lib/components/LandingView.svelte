@@ -38,6 +38,8 @@
 
   let menuOpen = $state(false);
   let privacyOpen = $state(false);
+  let disconnectArmed = $state(false);
+  let sessionChipEl = $state<HTMLButtonElement | null>(null);
   let SheetComponent = $state.raw<Component<any> | null>(null);
   let reducedMotion = $state(false);
 
@@ -74,9 +76,43 @@
     onOpenTierB();
   }
 
+  $effect(() => {
+    if (!appleConnected || isLoading || menuOpen || privacyOpen) disconnectArmed = false;
+  });
+
+  $effect(() => {
+    if (!disconnectArmed) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const reset = () => {
+      disconnectArmed = false;
+    };
+    const resetOutside = (event: Event) => {
+      if (event.target instanceof Node && !sessionChipEl?.contains(event.target)) reset();
+    };
+    window.addEventListener('pointerdown', resetOutside, { capture: true, signal });
+    window.addEventListener('focusin', resetOutside, { capture: true, signal });
+    window.addEventListener('blur', reset, { signal });
+    window.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      reset();
+    }, { signal });
+    return () => controller.abort();
+  });
+
   function disconnectApple() {
     menuOpen = false;
+    disconnectArmed = false;
     onDisconnectAppleMusic?.();
+  }
+
+  function handleSessionChipClick() {
+    if (!disconnectArmed) {
+      disconnectArmed = true;
+      return;
+    }
+    disconnectApple();
   }
 
   function handleConnect(event: MouseEvent) {
@@ -154,12 +190,15 @@
       {#if appleConnected}
         {#if onDisconnectAppleMusic}
           <button
-            data-action="sign-out"
+            bind:this={sessionChipEl}
+            data-action={disconnectArmed ? 'sign-out' : 'sign-out-arm'}
             type="button"
             class="session-chip"
+            class:is-armed={disconnectArmed}
             disabled={isLoading}
-            aria-label={`${i18n.t('common.sessionSaved')}, ${i18n.t('common.signOut')}`}
-            onclick={disconnectApple}
+            aria-pressed={disconnectArmed}
+            aria-label={disconnectArmed ? i18n.t('common.signOut') : `${i18n.t('common.sessionSaved')}, ${i18n.t('common.signOut')}`}
+            onclick={handleSessionChipClick}
           >
             {@render chain()}
             <span class="session-labels">
@@ -520,6 +559,7 @@
 
   .session-chip {
     --armed: 0;
+    --lift: 0;
     --linked: #7fc79a;
     --unlinked: #ff8a7a;
     --tone: color-mix(in srgb, var(--linked), var(--unlinked) calc(var(--armed) * 100%));
@@ -532,13 +572,13 @@
     min-height: 32px;
     margin-top: 0;
     padding: 5px 8px 5px 7px;
-    border: 0.5px solid color-mix(in srgb, var(--tone) calc(28% + var(--armed) * 16%), transparent);
+    border: 0.5px solid color-mix(in srgb, var(--tone) calc(28% + var(--lift) * 12% + var(--armed) * 18%), transparent);
     border-radius: 999px;
-    background-color: color-mix(in srgb, rgba(24, 24, 26, 0.52) 60%, color-mix(in srgb, var(--tone) calc(10% + var(--armed) * 6%), transparent));
+    background-color: color-mix(in srgb, rgba(24, 24, 26, 0.52) 60%, color-mix(in srgb, var(--tone) calc(10% + var(--lift) * 5% + var(--armed) * 8%), transparent));
     box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
     -webkit-backdrop-filter: blur(18px) saturate(170%);
     backdrop-filter: blur(18px) saturate(170%);
-    color: color-mix(in srgb, var(--text-secondary), var(--text-primary) calc(var(--armed) * 100%));
+    color: color-mix(in srgb, var(--text-secondary), var(--text-primary) calc(max(var(--lift), var(--armed)) * 100%));
     font-family: var(--font-ui);
     font-size: 11px;
     font-weight: 500;
@@ -556,21 +596,25 @@
     cursor: pointer;
   }
 
-  button.session-chip:focus-visible {
+  button.session-chip.is-armed {
     --armed: 1;
+    color: var(--unlinked);
+  }
+
+  button.session-chip:focus-visible {
+    --lift: 1;
     outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
     outline-offset: 3px;
   }
 
   button.session-chip:active:not(:disabled) {
-    --armed: 1;
     scale: 0.96;
     transition-duration: 360ms, 360ms, 360ms, 90ms;
   }
 
   @media (hover: hover) {
     button.session-chip:hover:not(:disabled) {
-      --armed: 1;
+      --lift: 1;
     }
   }
 
