@@ -232,7 +232,7 @@ function axis(
   return {
     id, leftLabel, rightLabel, score, threshold,
     chosenLabel: score >= threshold ? leftLabel : rightLabel,
-    metricText: `${metric} · ${percent(score)}`,
+    metricText: `${metric} ${percent(score)}`,
     formulaText: locale === 'en'
       ? `${leftLabel} at ${percent(threshold)} or more, ${rightLabel.toLowerCase()} below.`
       : `${metric} ≥ ${percent(threshold)} 为${leftLabel}，低于则为${rightLabel}`,

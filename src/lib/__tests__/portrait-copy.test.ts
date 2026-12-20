@@ -47,7 +47,7 @@ it.each(cases)('verifies both sides, the verdict and every caption in %s',
     expect(identity).toMatchObject({ label: title, subtitle: portrait.verdict.aside });
     expect(Object.keys(portrait.cues)).toEqual(slides);
     expect(JSON.stringify(portrait.cues['release-era'])).toContain(`${listeningAge} 岁`);
-    expect(portrait.cues['release-era']?.reveal).toContain(`年度单曲第 ${rank} 名 · ${name}`);
+    expect(portrait.cues['release-era']?.reveal).toContain(`年度单曲第 ${rank} 名《${name}》`);
     const formula = basis === 'composition'
       ? `经典作品创作年代与其余录音年份均值 ${birthYear} 年计算，距 ${year} 年 ${year - birthYear} 年，加 18 得 ${listeningAge} 岁`
       : `平均发行年 ${birthYear}，距 ${year} 年 ${year - birthYear} 年，加 18 得 ${listeningAge} 岁`;
@@ -100,7 +100,7 @@ it('keeps the three personas distinct in every shared chapter', () => {
   expect(singles.slides).not.toContain('composers');
   expect(classical.portrait.cues.composers).toMatchObject({
     line: '不管谁在演奏或演唱，有 17 首歌的作曲人都是 Johann Sebastian Bach。',
-    proof: '3 组演奏/演唱者 · 共 17 首',
+    proof: '3 组演奏，共 17 首',
   });
   expect(classical.portrait.credits[0].albums.map(album => album.albumName)).toEqual([
     'Bach: The Goldberg Variations, BWV 988 (1981 Recording)',
@@ -113,13 +113,13 @@ it('keeps the three personas distinct in every shared chapter', () => {
     line: '按作品写成年代算，你的音乐年龄已经有 105 岁。', proof: '作品平均年代约 1939 年',
   });
   expect(curator.portrait.cues['color-ribbon']).toMatchObject({
-    line: '今年 100 张封面冷暖明暗都有，深色的最多，有 52 张。', proof: '深色 52 张 · 浅色 29 张',
+    line: '今年 100 张封面冷暖明暗都有，深色的最多，有 52 张。', proof: '深色 52 张，浅色 29 张',
   });
   expect(curator.genreMap.genres[0]).toMatchObject({ name: '氛围音乐', count: 16 });
   expect(curator.genreMap.genres.at(-1)).toMatchObject({ name: '其他', count: 31 });
   expect(curator.genreMap.headline).toContain('氛围音乐');
   expect(curator.portrait.cues['genre-map']).toMatchObject({
-    line: '「氛围音乐」和「摇滚」是你榜上曲目最多的两种流派。', proof: '氛围音乐 16 首 · 摇滚 14 首',
+    line: '「氛围音乐」和「摇滚」是你榜上曲目最多的两种流派。', proof: '氛围音乐 16 首，摇滚 14 首',
   });
   expect(curator.portrait.cues['artists-albums']?.line).toBe('年度前 50 首单曲里，这两张专辑各占了 6 首。');
   expect(curator.portrait.cues['top-songs']).toMatchObject({
@@ -213,7 +213,7 @@ it('only describes old and new songs competing when the same artist has both', (
   older.releaseYear = data.year - 8;
   const mixed = reportFor(data);
   expect(mixed.identity.subtitle).toBe('在你这儿，杨乃文的新歌得跟自己的老歌抢位置。');
-  expect(mixed.portrait.verdict.example).toMatchObject({ label: '#1 · #10', value: '2026 · 2018' });
+  expect(mixed.portrait.verdict.example).toMatchObject({ label: '#1, #10', value: '2026, 2018' });
 });
 
 it('withholds a portrait when the sample is too small', () => {
@@ -460,9 +460,9 @@ it('uses the real chart length and the reported year', () => {
   expect(portrait.cues['top-song']).toMatchObject({ line: '今年前 40 首单曲里，时长最短的一首反而听得最多。', proof: '单曲时长 2:22' });
   expect(JSON.stringify(portrait.cues)).not.toContain('100 首');
   expect(portrait.cues['genre-map']?.line).toBe('榜上曲目最多的是「摇滚」，共有 11 首上榜。');
-  expect(portrait.cues['color-ribbon']).toMatchObject({ line: '十张里有 6 张封面偏暗。', proof: '深色 23 张 · 浅色 12 张' });
+  expect(portrait.cues['color-ribbon']).toMatchObject({ line: '十张里有 6 张封面偏暗。', proof: '深色 23 张，浅色 12 张' });
   expect(portrait.cues['new-vs-old']).toMatchObject({
-    line: '你今年听的最新一首歌发行于 2023 年，离最老那首隔了 41 年。', proof: '最新 #3（2023） · 最老 #20（1982）',
+    line: '你今年听的最新一首歌发行于 2023 年，离最老那首隔了 41 年。', proof: '最新 #3（2023），最老 #20（1982）',
   });
   expect(portrait.split).toMatchObject({ current: [], newestRank: 3, oldestRank: 20, yearSpan: 41 });
   expect(portrait.sides.match).toBe('nearest');
@@ -622,7 +622,7 @@ it('summarizes the whole-year cover palette instead of a neighbor contrast', () 
   paint(['#808080', '#777777', '#999999', '#202020', '#f0f0f0', '#c03030']);
   expect(reportFor(data).portrait.light).toMatchObject({ mutedCount: 5, paletteMood: 'muted' });
   expect(reportFor(data).portrait.cues['color-ribbon']).toMatchObject({
-    line: '今年 6 张封面很克制，超过一半都是黑白和低饱和灰调。', proof: '低饱和 5 张 · 共 6 张',
+    line: '今年 6 张封面很克制，超过一半都是黑白和低饱和灰调。', proof: '低饱和 5 张，共 6 张',
   });
   paint(['#102030', '#301010', '#103010', '#202060', '#e0c0a0', '#601020']);
   expect(reportFor(data).portrait.light).toMatchObject({ darkCount: 5, lightCount: 1, paletteMood: 'dark' });

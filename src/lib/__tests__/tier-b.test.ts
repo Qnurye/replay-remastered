@@ -137,8 +137,8 @@ it('does not invent plays, time or skip rates for missing, malformed or partial 
   expect(busiestDayFact(tierB, 'zh')).toMatchObject({ label: '播放次数最多的一天', detail: '5 次，Untimed' });
   for (const { value: locale } of LOCALE_LIST) {
     const stats = historyStats(tierB, locale);
-    expect(stats[0].value).toBe('—');
-    expect(stats[2].value).toBe('—');
+    expect(stats[0].value).toBe('-');
+    expect(stats[2].value).toBe('-');
     expect(stats[2].detail).toContain('6');
     expect(historyHint(tierB, locale)).toContain('8');
     expect(historyHint(tierB, locale, true)).toContain('partial.csv');

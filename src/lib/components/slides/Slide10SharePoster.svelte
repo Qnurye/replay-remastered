@@ -162,7 +162,7 @@
     const fileName = `replay-remastered-${report.year}-rank-${String(frontSong.rank).padStart(2, '0')}.png`;
     const shareTitle = report.year === REPORT_YEAR
       ? i18n.t('app.title')
-      : `${i18n.t('app.title')} · ${report.year}`;
+      : `${i18n.t('app.title')} ${report.year}`;
     exporting = true;
     status = 'idle';
     const slow = setTimeout(() => (status = 'busy'), REVEAL_DELAY);

@@ -8,6 +8,12 @@ import { LOCALE_LIST, detectLocale, formatCountryName, getLocale, setLocale, t }
 import { MESSAGES, type MessageKey } from '../messages';
 import { listenerNotes } from '../listener-notes';
 import { listenerTitles } from '../listener-titles';
+import { privacyPolicy } from '../privacy-policy';
+import { methods } from '../methods';
+import { reportEntry } from '../report-entry';
+import { factsSummaryCopy } from '../facts-summary';
+import { eraExplain } from '../era-explain';
+import { formatRecordSpan } from '../record-span';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -161,4 +167,16 @@ it('uses an explicit locale without changing the active locale', () => {
   expect(old.warning?.message).toContain(String(old.report.year));
   expect(old.warning?.message).not.toMatch(cjk);
   expect(JSON.stringify(buildReportState(datasetFor('edge-empty')))).not.toMatch(cjk);
+});
+
+it('keeps middle dots and em dashes out of every locale bundle', () => {
+  const bundles = [MESSAGES, listenerTitles, privacyPolicy, methods, reportEntry, factsSummaryCopy];
+  for (const bundle of bundles) {
+    expect(JSON.stringify(bundle)).not.toMatch(/[·—]/);
+  }
+  for (const { value: locale } of LOCALE_LIST) {
+    expect(eraExplain(locale, 'a', 'release', 'Track', 2020)).not.toMatch(/[·—]/);
+    expect(eraExplain(locale, 'b', 'composition', 'Work', 1741)).not.toMatch(/[·—]/);
+    expect(formatRecordSpan(locale, 2020, 1741, 279)).not.toMatch(/[·—]/);
+  }
 });

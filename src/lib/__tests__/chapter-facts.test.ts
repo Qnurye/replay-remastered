@@ -73,8 +73,8 @@ describe('chart dates', () => {
     const late = local('2026-12-31');
     expect(reportCoverage(early, 'en').range).toBe('Mar 9–Nov 13');
     expect(reportCoverage(late, 'en').range).toBe('Mar 9–Dec 31');
-    expect(posterHead(early)).toContain('本机 · 3月9日–11月13日');
-    expect(posterHead(late)).toContain('本机 · 3月9日–12月31日');
+    expect(posterHead(early)).toContain('本机 3月9日–11月13日');
+    expect(posterHead(late)).toContain('本机 3月9日–12月31日');
     expect(reportCoverage(local('2026-03-09'), 'en').range).toBe('Mar 9');
     expect(late.tierB?.totalPlays).toBe(5);
     expect(late.portrait.tracks.map(song => song.name)).toEqual(['First', 'Last']);
@@ -91,7 +91,7 @@ describe('chart dates', () => {
     expect(enriched.portrait.verdict).toEqual(apple.portrait.verdict);
     expect(enriched.portrait.sides).toEqual(apple.portrait.sides);
     expect(enriched.portrait.age).toEqual(apple.portrait.age);
-    expect(posterHead(enriched)).toContain('Apple + 本机 · 3月9日–12月31日');
+    expect(posterHead(enriched)).toContain('Apple + 本机 3月9日–12月31日');
     expect(chapterFacts(enriched, 'identity', 'zh').rows.at(-1)?.detail).toContain('日期只对应本机文件');
     expect(chapterFacts(enriched, 'identity', 'zh').rows.at(-1)?.detail).toContain('没有给出截止日');
     expect(JSON.stringify(computePosterLayout(enriched, 'b-front', 'zh'))).not.toMatch(/private-name|First|Last/);
@@ -120,22 +120,22 @@ it('shows the actual denominators and a reproducible age and B-side', () => {
   const report = buildReplayReport(sample());
   const facts = (id: Parameters<typeof chapterFacts>[1]) => chapterFacts(report, id, 'zh').rows;
   expect(facts('release-era')[1]).toMatchObject({ value: '30 岁', detail: '2026 − 2014 + 18 = 30' });
-  expect(facts('release-era')[2].value).toBe('A #1 · B #91');
+  expect(facts('release-era')[2].value).toBe('A #1 / B #91');
   expect(facts('top-songs')[1].value).toBe('×3');
-  expect(facts('new-vs-old')[0].value).toBe('22 / 100 · 22%');
-  expect(facts('genre-map')[0].value).toBe('16 / 100 · 16%');
+  expect(facts('new-vs-old')[0].value).toBe('22 / 100 (22%)');
+  expect(facts('genre-map')[0].value).toBe('16 / 100 (16%)');
   expect(facts('identity')[0].value).toBe(facts('artists-albums')[0].value);
 });
 
 it('shows the chart entries behind a personal reading in the identity details', () => {
   const facts = (id: DemoScenarioId) => chapterFacts(buildReplayReport(sample(id)), 'identity', 'zh').rows;
   expect(facts('classical-archivist')).toContainEqual({
-    label: '巴赫', value: '17 首 · 3 组演奏者', detail: 'Glenn Gould · Hilary Hahn · Yo-Yo Ma',
+    label: '巴赫', value: '17 首, 3 组演奏者', detail: 'Glenn Gould, Hilary Hahn, Yo-Yo Ma',
   });
   expect(facts('curator-2026')).toContainEqual({
-    label: '#1 · #2', value: '2005 · 2026', detail: 'Feather · 低潮期的光',
+    label: '#1, #2', value: '2005, 2026', detail: 'Feather, 低潮期的光',
   });
-  expect(facts('edge-outdated-year')).toContainEqual({ label: '丑奴儿', value: '5 首', detail: '#2 · #5 · #15 · #22 · #40' });
+  expect(facts('edge-outdated-year')).toContainEqual({ label: '丑奴儿', value: '5 首', detail: '#2, #5, #15, #22, #40' });
 });
 
 it('preserves unknown albums, colors and durations in a short import instead of manufacturing measurements', () => {
@@ -148,8 +148,8 @@ it('preserves unknown albums, colors and durations in a short import instead of 
   expect(report.portrait.age.listeningAge).toBeNull();
   expect(report.portrait.sides.match).toBe('rank');
   expect(report.portrait.verdict.archetypeKey).toBeNull();
-  expect(chapterFacts(report, 'identity', 'zh').rows[0].value).toBe('2 / 20 · 还差 18');
-  expect(chapterFacts(report, 'release-era', 'zh').rows[1].value).toBe('0 / 5 · 还差 5');
+  expect(chapterFacts(report, 'identity', 'zh').rows[0].value).toBe('2 / 20 (还差 18)');
+  expect(chapterFacts(report, 'release-era', 'zh').rows[1].value).toBe('0 / 5 (还差 5)');
   const { dataset, tierB } = parsePlayHistoryCsvText('Date Played,Track Description\n2026-03-12,One - Track\n2026-03-13,Two - Song', 'empty.csv');
   const missing = buildReplayReport(dataset, tierB);
   expect(missing.portrait.mix.totalSeconds).toBeNull();

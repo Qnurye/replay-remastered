@@ -406,7 +406,7 @@
         data-action="player-expand"
         type="button"
         class="meta-toggle"
-        aria-label={`${song.name} · ${song.artistName}`}
+        aria-label={`${song.name}, ${song.artistName}`}
         aria-expanded={expanded}
         data-interactive
         onclick={() => (expandedSong = expanded ? null : song.id)}

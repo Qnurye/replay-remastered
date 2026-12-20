@@ -17,11 +17,11 @@ export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Local
     rows.push({ label, value, detail });
   }
   function gap(label: string, current: number, target: number) {
-    if (current < target) row(label, `${current} / ${target} · ${copy.need} ${target - current}`);
+    if (current < target) row(label, `${current} / ${target} (${copy.need} ${target - current})`);
   }
   const share = (n: number, base: number) => base
-    ? `${n} / ${base} · ${formatPercent(n / base, locale)}` : '—';
-  const ranks = sides.b === null ? `A #${sides.a}` : `A #${sides.a} · B #${sides.b}`;
+    ? `${n} / ${base} (${formatPercent(n / base, locale)})` : '-';
+  const ranks = sides.b === null ? `A #${sides.a}` : `A #${sides.a} / B #${sides.b}`;
   const releases = t('slide06.axisCurrent', { year }, locale);
   const newShare = share(split.current.length, verdict.recency.base);
   const overlapShare = share(overlap.hits.length, overlap.eligible.length);
@@ -86,7 +86,7 @@ export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Local
       gap(copy.artists, verdict.focus.base, artistMinimum(total));
       row(copy.catalog, overlapShare, copy.profile);
       row(releases, newShare);
-      row(copy.focus, share(verdict.focus.hits, verdict.focus.base), verdict.focusNames.join(' · '));
+      row(copy.focus, share(verdict.focus.hits, verdict.focus.base), verdict.focusNames.join(', '));
       if (verdict.example) rows.push(verdict.example);
       break;
     }
@@ -102,6 +102,6 @@ export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Local
   const details = source === 'local' ? [copy.file, copy.localOrder]
     : source === 'demo' ? [copy.sample]
     : report.tierB ? [copy.hybrid, copy.apple] : [copy.apple];
-  row(`${year} · ${coverage.source}`, coverage.range, details.join(' '));
+  row(`${year} ${coverage.source}`, coverage.range, details.join(' '));
   return { title, rows };
 }

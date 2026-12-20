@@ -496,8 +496,8 @@ function shortLabel(raw: string) {
 
 function rankedPair(a: RankedSong, b: RankedSong) {
   return {
-    label: `#${a.rank} · #${b.rank}`, value: `${a.releaseYear} · ${b.releaseYear}`,
-    detail: sanitizeDisplayText(`${a.name} · ${b.name}`),
+    label: `#${a.rank}, #${b.rank}`, value: `${a.releaseYear}, ${b.releaseYear}`,
+    detail: sanitizeDisplayText(`${a.name}, ${b.name}`),
   };
 }
 
@@ -520,8 +520,8 @@ function listenerReading(
       return {
         aside: notes.versions(composer),
         example: {
-          label: composer, value: `${count} · ${performers}`,
-          detail: writer.artists.slice(0, 3).map(artist => sanitizeDisplayText(artist.name)).join(' · '),
+          label: composer, value: `${count}, ${performers}`,
+          detail: writer.artists.slice(0, 3).map(artist => sanitizeDisplayText(artist.name)).join(', '),
         },
       };
     }
@@ -544,7 +544,7 @@ function listenerReading(
       aside: notes.gap(album),
       example: {
         label: album, value: t('slide07.songs', { count: record.songRanks.length }, locale),
-        detail: record.songRanks.map(rank => `#${rank}`).join(' · '),
+        detail: record.songRanks.map(rank => `#${rank}`).join(', '),
       },
     };
   }

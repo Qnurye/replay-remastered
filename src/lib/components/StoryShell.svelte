@@ -552,7 +552,7 @@
       class="method"
       class:is-yielding={helpYield}
       bind:this={helpButton}
-      aria-label={`${i18n.t('coverage.button')} · ${activeLabel}`}
+      aria-label={`${i18n.t('coverage.button')}, ${activeLabel}`}
       aria-haspopup="dialog"
       data-interactive
       use:liquidGlass={{ variant: 'pill' }}

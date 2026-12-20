@@ -204,7 +204,7 @@ function factsFor({ tracks, verdict, age, sides, light, credits, craft, pulse }:
         label: 'Listening',
         value: tierB.totalMinutes === null ? count(tierB.totalPlays, 'play') : `${count(tierB.totalPlays, 'play')}, ${tierB.totalMinutes} min`,
       },
-      { label: 'Skip rate', value: tierB.skipRate === null ? '—' : percent(tierB.skipRate) },
+      { label: 'Skip rate', value: tierB.skipRate === null ? '-' : percent(tierB.skipRate) },
       { label: 'Longest streak', value: count(tierB.longestStreakDays, 'day') },
       {
         label: tierB.busiestDay.minutes === null ? 'Day with the most plays' : 'Longest listening day',

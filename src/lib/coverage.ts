@@ -36,9 +36,9 @@ export function reportCoverage(report: ReplayReport, locale: Locale) {
   const local = localDates(report, locale);
   if (report.source === 'local') {
     const range = local ?? label('coverage.unknown');
-    return { source: label('common.localSource'), range, imprint: local ? `${label('coverage.local')} · ${range}` : '' };
+    return { source: label('common.localSource'), range, imprint: local ? `${label('coverage.local')} ${range}` : '' };
   }
   const source = local ? `Apple + ${label('coverage.local')}` : label('common.appleMusic');
   const range = local ?? label('coverage.unknown');
-  return { source, range, imprint: local ? `${source} · ${range}` : '' };
+  return { source, range, imprint: local ? `${source} ${range}` : '' };
 }

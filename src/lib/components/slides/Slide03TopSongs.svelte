@@ -62,7 +62,7 @@
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
   const seconds = (song: RankedSong) => song.durationInMillis > 0
     ? `${song.estimatedDuration ? '≈' : ''}${clock(song.durationInMillis / 1000)}`
-    : '—';
+    : '-';
 
   const canPreviewActive = $derived(
     Boolean(player && active && ((report.source !== 'apple-music' && report.source !== 'local') || Boolean(active.previewUrl))),

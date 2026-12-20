@@ -158,7 +158,7 @@
             type="button"
             class="session-chip"
             disabled={isLoading}
-            aria-label={`${i18n.t('common.sessionSaved')} · ${i18n.t('common.signOut')}`}
+            aria-label={`${i18n.t('common.sessionSaved')}, ${i18n.t('common.signOut')}`}
             onclick={disconnectApple}
           >
             {@render chain()}
@@ -345,23 +345,23 @@
 
   footer {
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: 5px;
     padding: 8px 0 2px;
   }
 
   .privacy {
     --lift: 0;
     position: relative;
+    flex: 0 0 auto;
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    min-width: 0;
     max-width: 100%;
     min-height: 32px;
-    padding: 5px 8px 5px 9px;
+    padding: 5px 7px 5px 8px;
     border: 0.5px solid color-mix(in srgb, var(--text-primary) calc(15% + var(--lift) * 9%), transparent);
     border-radius: 999px;
     background-color: color-mix(in srgb, var(--text-primary) calc(6% + var(--lift) * 4%), transparent);
@@ -523,13 +523,14 @@
     --unlinked: #ff8a7a;
     --tone: color-mix(in srgb, var(--linked), var(--unlinked) calc(var(--armed) * 100%));
     position: relative;
+    flex: 0 0 auto;
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    min-width: 0;
+    max-width: 100%;
     min-height: 32px;
     margin-top: 0;
-    padding: 5px 9px 5px 8px;
+    padding: 5px 8px 5px 7px;
     border: 0.5px solid color-mix(in srgb, var(--tone) calc(30% + var(--armed) * 14%), transparent);
     border-radius: 999px;
     background-color: color-mix(in srgb, var(--tone) calc(9% + var(--armed) * 5%), transparent);
@@ -607,7 +608,8 @@
   .session-labels {
     display: grid;
     justify-items: center;
-    overflow: hidden;
+    overflow-x: visible;
+    overflow-y: clip;
   }
 
   .session-label {
