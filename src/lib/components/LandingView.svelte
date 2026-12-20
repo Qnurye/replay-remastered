@@ -1,24 +1,11 @@
-<script lang="ts" module>
-  let nativeSheet: Promise<typeof import('./NativeSheet.svelte')> | undefined;
-
-  function loadNativeSheet() {
-    nativeSheet ??= import('./NativeSheet.svelte').catch((error: unknown) => {
-      nativeSheet = undefined;
-      throw error;
-    });
-    return nativeSheet;
-  }
-</script>
-
 <script lang="ts">
   import { onMount, type Component } from 'svelte';
-  import type { TierBEnrichment } from '../types';
   import { i18n } from '../i18n/store.svelte';
   import { privacyPolicy } from '../i18n/privacy-policy';
-  import { observeReducedMotion, tiltCard } from '../motion/reduced-motion';
-  import { printSleeve } from '../pressing';
-  import { REPORT_YEAR } from '../season';
+  import { observeReducedMotion } from '../motion/reduced-motion';
+  import { loadNativeSheet, scheduleWarm } from '../preload';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
+  import LandingSleeve from './LandingSleeve.svelte';
   import { trackPress } from '../ui/track-press';
   import { liquidGlass } from '../ui/liquid-glass';
   import LanguagePicker from '../ui/LanguagePicker.svelte';
@@ -30,7 +17,6 @@
     onOpenTierB: () => void;
     onLoadError: (error: unknown) => void;
     onWarmReport?: () => void;
-    tierB?: TierBEnrichment | null;
     appleConnected?: boolean;
     onDisconnectAppleMusic?: () => void;
   }
@@ -47,39 +33,15 @@
 
   const LANDING_THEME_COLOR = '#11100f';
   const ACCENT = '#d9a066';
-  const inks = [
-    '#ba492f', '#f4bd61', '#9caeaa', '#d5c1a4', '#283b45', '#d77e48', '#597562', '#f6e0ba',
-    '#81382c', '#bd9c5d', '#e36942', '#69908d', '#3d4b4d', '#e8b49b', '#e7dbbe', '#6e4943',
-  ];
-  const colors = Array.from({ length: 100 }, (_, i) => inks[(i * 7 + Math.floor(i / 9) * 3) % inks.length]);
-
-  function drawSleeve(canvas: HTMLCanvasElement) {
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const paint = () => printSleeve(ctx, { rank: 1, year: REPORT_YEAR, side: 'A', colors, label: '#d96440' }, 0, 0, canvas.width);
-    paint();
-    void document.fonts.ready.then(() => {
-      if (canvas.isConnected) paint();
-    });
-  }
 
   let menuOpen = $state(false);
   let privacyOpen = $state(false);
   let SheetComponent = $state.raw<Component<any> | null>(null);
   let reducedMotion = $state(false);
 
-  onMount(() => {
-    let idle: ReturnType<typeof setTimeout> | undefined;
-    const frame = requestAnimationFrame(() => {
-      idle = setTimeout(() => {
-        loadNativeSheet().then((module) => (SheetComponent ??= module.default), () => {});
-      });
-    });
-    return () => {
-      cancelAnimationFrame(frame);
-      clearTimeout(idle);
-    };
-  });
+  onMount(() => scheduleWarm(() => {
+    void loadNativeSheet().then((module) => (SheetComponent ??= module.default), () => {});
+  }));
 
   async function openSheet(kind: 'menu' | 'privacy') {
     if (!SheetComponent) {
@@ -140,12 +102,7 @@
   </header>
 
   <div class="hero">
-    <figure class="sleeve-wrap" aria-hidden="true" use:tiltCard={{ maxDeg: 6, disabled: reducedMotion }}>
-      <div class="vinyl"><span>?</span></div>
-      <div class="sleeve">
-        <canvas width="900" height="900" {@attach drawSleeve}></canvas>
-      </div>
-    </figure>
+    <LandingSleeve {reducedMotion} />
     <div class="pitch">
       <h1 class="question" lang={i18n.meta.htmlLang}>{question}</h1>
       <p>{i18n.t('landing.record')}</p>
@@ -356,105 +313,6 @@
     align-content: center;
     justify-items: center;
     gap: clamp(20px, 5.2dvh, 50px);
-  }
-
-  .sleeve-wrap {
-    --size: min(258px, 62vw, 32dvh);
-    position: relative;
-    width: calc(var(--size) * 1.36);
-    height: var(--size);
-    margin: 0;
-    transition: transform 280ms var(--ease-tactile);
-  }
-
-  .sleeve, .vinyl {
-    position: absolute;
-    width: var(--size);
-    aspect-ratio: 1;
-    box-shadow: 0 24px 36px -12px rgb(0 0 0 / 60%), 0 5px 8px -2px rgb(0 0 0 / 45%);
-  }
-
-  .sleeve {
-    border-radius: 1.3%;
-    overflow: hidden;
-    transform: rotate(-6deg);
-    background: #f3ebd9;
-  }
-
-  .sleeve canvas {
-    width: 100%;
-    height: 100%;
-    display: block;
-  }
-
-  .sleeve::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background:
-      linear-gradient(90deg, #402c1944, #ffffff55 1%, #0001 2%, transparent 3%),
-      radial-gradient(ellipse at var(--tilt-gx, 40%) var(--tilt-gy, 20%), #fff2, transparent 65%);
-    box-shadow: inset -1px -1px 2px #34231450, inset 1px 1px 2px #fffe;
-  }
-
-  .vinyl {
-    display: grid;
-    place-items: center;
-    top: 1%;
-    right: 0;
-    height: 98%;
-    width: auto;
-    border-radius: 50%;
-    background:
-      conic-gradient(from 3deg, #fff0, #fff3 16%, #fff1 21%, #fff0 25%, #fff0 38%, #fff2 44%, #fff0 54%, #fff2 75%, #fff0 84%),
-      repeating-radial-gradient(circle, #090809 0 1.5px, #262627 1.8px 2.5px);
-    border: 2px solid #131213;
-    box-shadow: inset 0 0 0 1px #fff2, 2px 12px 24px -4px #0009;
-  }
-
-  .vinyl span {
-    width: 36%;
-    aspect-ratio: 1;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    background: #d8643e;
-    font: italic calc(var(--size) * .23) / 1 var(--font-display);
-    color: #221711;
-    box-shadow: 0 0 0 6px #111, 0 0 0 7px #fff3;
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .sleeve {
-      animation: uncover 1450ms var(--ease-editorial) both;
-    }
-
-    .vinyl {
-      animation: draw-record 1550ms var(--ease-editorial) both;
-      transition: translate 680ms var(--ease-editorial);
-    }
-
-    .sleeve-wrap:active .vinyl {
-      translate: 10% 0;
-    }
-  }
-
-  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-    .sleeve-wrap:hover .vinyl {
-      translate: 10% 0;
-    }
-  }
-
-  @keyframes uncover {
-    0%, 10% { transform: translateX(18%) rotate(0deg); }
-    65% { transform: translateX(-1%) rotate(-7deg); }
-    100% { transform: rotate(-6deg); }
-  }
-
-  @keyframes draw-record {
-    0%, 10% { transform: translateX(-18%) rotate(-65deg); }
-    65% { transform: translateX(2%) rotate(4deg); }
-    100% { transform: none; }
   }
 
   .pitch {
@@ -830,7 +688,6 @@
   }
 
   @media (max-height: 630px) {
-    .sleeve-wrap { --size: min(50vw, 28dvh); }
     .primary, .secondary { min-height: 46px; }
     .pitch p { font-size: 12px; }
   }
@@ -852,12 +709,6 @@
 
     .wordmark { font-size: 27px; }
     .hero { display: contents; }
-
-    .sleeve-wrap {
-      --size: min(33vw, 49vh, 398px);
-      grid-row: 2 / -1;
-      justify-self: center;
-    }
 
     .pitch {
       grid-column: 2;

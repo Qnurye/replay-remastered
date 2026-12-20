@@ -406,7 +406,6 @@
     onOpenTierB={() => void openTierBModal()}
     onWarmReport={warmReport}
     onLoadError={error => showLoadError(error, 'landing')}
-    {tierB}
     {appleConnected}
     onDisconnectAppleMusic={() => void handleDisconnectAppleMusic()}
   />

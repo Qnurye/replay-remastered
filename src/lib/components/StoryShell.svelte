@@ -15,6 +15,7 @@
   import { buildSlidePalette, paletteToCssVars, plainSleeve } from '../color';
   import { reportCoverage } from '../coverage';
   import { acquireProMotionBoost } from '../motion/promotion';
+  import { loadFactsSheet, scheduleWarm } from '../preload';
   import { attachStageGestures, observeReducedMotion } from '../motion/transition';
   import {
     captureOutgoingHero,
@@ -92,16 +93,6 @@
     });
   }
 
-  let factsSheet: Promise<typeof import('./FactsSheet.svelte')> | undefined;
-
-  function loadFactsSheet() {
-    factsSheet ??= import('./FactsSheet.svelte').catch((error: unknown) => {
-      factsSheet = undefined;
-      throw error;
-    });
-    return factsSheet;
-  }
-
   async function showFacts() {
     if (!FactsSheetComponent) {
       const module = await loadFactsSheet().catch(onLoadError);
@@ -129,18 +120,9 @@
 
   onMount(() => onReportAction('report_ready'));
 
-  onMount(() => {
-    let idle: ReturnType<typeof setTimeout> | undefined;
-    const frame = requestAnimationFrame(() => {
-      idle = setTimeout(() => {
-        loadFactsSheet().then((module) => (FactsSheetComponent ??= module.default), () => {});
-      });
-    });
-    return () => {
-      cancelAnimationFrame(frame);
-      clearTimeout(idle);
-    };
-  });
+  onMount(() => scheduleWarm(() => {
+    void loadFactsSheet().then((module) => (FactsSheetComponent ??= module.default), () => {});
+  }));
 
   const PLAYER_SLIDES: SlideId[] = ['color-ribbon', 'top-song', 'top-songs', 'artists-albums', 'release-era'];
   const COMMIT_MS = 440;
