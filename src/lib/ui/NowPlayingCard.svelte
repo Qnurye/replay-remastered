@@ -383,14 +383,21 @@
       >
         {#each LINES as line (line)}
           {@const text = line === 'title' ? song.name : song.artistName}
-          <p class="line is-{line}" class:is-overflowing={fits[line].overflow} {@attach fitLine(line)}>
-            <span class="run" style:column-gap={`${MARQUEE_GAP_PX}px`} bind:this={runs[line]}>
-              <span class="copy">{text}</span>
-              {#if fits[line].overflow && !reducedMotion}
-                <span class="copy" aria-hidden="true">{text}</span>
-              {/if}
-            </span>
-          </p>
+          {@const gliding = fits[line].overflow && !reducedMotion}
+          <div class="lane is-{line}" class:is-overflowing={fits[line].overflow}>
+            <p class="line" {@attach fitLine(line)}>
+              <span class="run" style:column-gap={`${MARQUEE_GAP_PX}px`} bind:this={runs[line]}>
+                <span class="copy">{text}</span>
+                {#if gliding}
+                  <span class="copy" aria-hidden="true">{text}</span>
+                {/if}
+              </span>
+            </p>
+            {#if gliding}
+              <span class="lip is-start" aria-hidden="true"></span>
+              <span class="lip is-end" aria-hidden="true"></span>
+            {/if}
+          </div>
         {/each}
       </div>
     {/key}
@@ -487,12 +494,15 @@
     --np-halo: color-mix(in srgb, var(--text-primary) 13%, transparent);
     --glass-fill: color-mix(in srgb, var(--text-primary) 7%, transparent);
     --glass-filter: blur(22px) saturate(160%);
+    --np-inset: 18px;
+    --np-lip: 8px;
+    --np-bleed: calc(var(--np-inset) - var(--np-lip));
     position: relative;
     overflow: hidden;
     display: flex;
     flex-direction: column;
     min-width: 0;
-    padding: 16px 18px 4px;
+    padding: 16px var(--np-inset) 4px;
     border-radius: 22px;
     font-family: var(--np-font);
     color: var(--text-primary);
@@ -546,15 +556,21 @@
     min-width: 0;
   }
 
-  .line {
+  .lane {
     --np-line: 22px;
-    --np-fade: 12px;
     --np-ink: 3px;
+    --np-tail: 16px;
+    --np-tail-fade: 24px;
+    position: relative;
+    margin-inline: calc(var(--np-bleed) * -1);
+  }
+
+  .line {
     display: block;
     box-sizing: border-box;
     height: calc(var(--np-line) + var(--np-ink) * 2);
-    margin: calc(var(--np-ink) * -1) 0 calc(var(--np-ink) * -1) calc(var(--np-fade) * -1);
-    padding: var(--np-ink) 0 var(--np-ink) var(--np-fade);
+    margin: calc(var(--np-ink) * -1) 0;
+    padding: var(--np-ink) var(--np-bleed);
     overflow: hidden;
     font-size: 18px;
     line-height: var(--np-line);
@@ -562,22 +578,39 @@
     white-space: nowrap;
   }
 
-  .line.is-overflowing {
-    --np-fade: 22px;
-    -webkit-mask-image: linear-gradient(
+  .is-overflowing > .line {
+    --np-mask: linear-gradient(
       to right,
       transparent 0,
-      #000 var(--np-fade),
-      #000 calc(100% - 40px),
-      transparent calc(100% - 16px)
+      #000 var(--np-bleed),
+      #000 calc(100% - var(--np-bleed) - var(--np-tail) - var(--np-tail-fade)),
+      transparent calc(100% - var(--np-bleed) - var(--np-tail))
     );
-    mask-image: linear-gradient(
-      to right,
-      transparent 0,
-      #000 var(--np-fade),
-      #000 calc(100% - 40px),
-      transparent calc(100% - 16px)
-    );
+    -webkit-mask-image: var(--np-mask);
+    mask-image: var(--np-mask);
+  }
+
+  .lip {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: var(--np-bleed);
+    background: var(--lg-lip-sheen);
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 30%, #000 70%, transparent);
+    mask-image: linear-gradient(to bottom, transparent, #000 30%, #000 70%, transparent);
+    mix-blend-mode: screen;
+    opacity: 0.8;
+    pointer-events: none;
+  }
+
+  .lip.is-start {
+    left: 0;
+  }
+
+  .lip.is-end {
+    right: calc(var(--np-bleed) + var(--np-tail));
+    width: var(--np-tail-fade);
+    transform: scaleX(-1);
   }
 
   .run {
@@ -589,12 +622,12 @@
     flex: none;
   }
 
-  .line.is-title {
+  .lane.is-title {
     font-weight: 600;
     color: var(--text-primary);
   }
 
-  .line.is-subtitle {
+  .lane.is-subtitle {
     font-weight: 400;
     color: var(--np-secondary);
   }
@@ -746,13 +779,23 @@
     outline-offset: -2px;
   }
 
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    .lip {
+      display: none;
+    }
+  }
+
   @media (max-height: 700px) {
     .now-playing {
-      padding: 12px 16px 2px;
+      --np-inset: 16px;
+      padding: 12px var(--np-inset) 2px;
+    }
+
+    .lane {
+      --np-line: 20px;
     }
 
     .line {
-      --np-line: 20px;
       font-size: 16px;
     }
 

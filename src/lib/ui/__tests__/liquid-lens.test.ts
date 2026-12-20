@@ -1,6 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  HDR_PEAK,
+  RESTING_LIGHT,
+  computeCornerLighting,
+  easeLighting,
+  lumaOfColor,
+  lumaOfHex,
+  seamLighting,
+  type GlassEmitter,
+} from '../glass-lighting';
 import { createLensMachine, stepLensMachine } from '../liquid-lens.worker';
-import { segmentPress } from '../liquid-lens-client';
+import { connectLens, segmentPress, settleOn, type LensMessage, type LensSettings } from '../liquid-lens-client';
 
 import {
   createDockSimulation, createFlex, createLift, createSpring, pressDock, pullDock,
@@ -157,5 +167,221 @@ describe('dock motion', () => {
     expect(overlap).toBe(true);
     expect(frame).toMatchObject({ moving: false, lift: 0, lensAlpha: 0, pillAlpha: 1,
       bar: { width: 300, height: 40 }, pill: { x: 248 } });
+  });
+});
+
+describe('glass lighting', () => {
+  const glass = { left: 0, top: 0, width: 240, height: 64 };
+  const corners = ['tl', 'tr', 'bl', 'br'] as const;
+
+  it('reads luma from hex and opaque rgb colors only', () => {
+    expect(lumaOfHex('#fff')).toBeCloseTo(1);
+    expect(lumaOfHex('#000000')).toBe(0);
+    expect(lumaOfHex('nope')).toBeUndefined();
+    expect(lumaOfColor('rgba(255, 255, 255, 0.2)')).toBeUndefined();
+    expect(lumaOfColor('rgb(255 255 255 / 80%)')).toBeCloseTo(1);
+    expect(lumaOfColor('color(srgb 0 0 0)')).toBe(0);
+  });
+
+  it('rests at the editorial light without neighbors', () => {
+    expect(computeCornerLighting(glass, [])).toEqual(RESTING_LIGHT);
+  });
+
+  it('lets a bright top-right emitter raise the top-right corner and pull the caustic toward it', () => {
+    const emitter: GlassEmitter = { rect: { left: 230, top: -50, width: 90, height: 60 }, luma: 1 };
+    const lit = computeCornerLighting(glass, [emitter], 0.08);
+    expect(lit.tr).toBeGreaterThan(RESTING_LIGHT.tr * 4);
+    expect(lit.tr).toBeLessThanOrEqual(HDR_PEAK);
+    expect(lit.tr).toBeGreaterThan(lit.tl);
+    expect(lit.x).toBeGreaterThan(80);
+    expect(lit.y).toBeLessThan(20);
+  });
+
+  it('lets a dark top-left neighbor recede the top-left corner on a light page', () => {
+    const emitter: GlassEmitter = { rect: { left: -70, top: -50, width: 80, height: 60 }, luma: 0 };
+    const lit = computeCornerLighting(glass, [emitter], 0.92);
+    expect(lit.tl).toBeLessThan(RESTING_LIGHT.tl * 0.3);
+    expect(lit.br).toBeCloseTo(RESTING_LIGHT.br, 2);
+    expect(lit.x).toBe(RESTING_LIGHT.x);
+  });
+
+  it('glides the highlight leftward as a bright surface intrudes across the glass', () => {
+    const intrusions = [220, 180, 140, 100, 60, 20];
+    const xs = intrusions.map((left) =>
+      computeCornerLighting(glass, [{ rect: { left, top: -12, width: 400, height: 88 }, luma: 1 }], 0.08).x,
+    );
+    const tls = intrusions.map((left) =>
+      computeCornerLighting(glass, [{ rect: { left, top: -12, width: 400, height: 88 }, luma: 1 }], 0.08).tl,
+    );
+    for (let step = 1; step < xs.length; step++) {
+      expect(xs[step]).toBeLessThan(xs[step - 1]);
+      expect(xs[step - 1] - xs[step]).toBeLessThan(25);
+      expect(tls[step]).toBeGreaterThan(tls[step - 1]);
+    }
+    expect(xs[0]).toBeGreaterThan(95);
+    expect(xs.at(-1)).toBeLessThan(70);
+  });
+
+  it('keeps every corner inside the HDR range', () => {
+    const emitters: GlassEmitter[] = [
+      { rect: { left: -20, top: -20, width: 300, height: 120 }, luma: 1 },
+      { rect: { left: 0, top: 0, width: 60, height: 60 }, luma: 1 },
+    ];
+    const lit = computeCornerLighting(glass, emitters, 0);
+    for (const corner of corners) {
+      expect(lit[corner]).toBeGreaterThanOrEqual(0);
+      expect(lit[corner]).toBeLessThanOrEqual(HDR_PEAK);
+    }
+  });
+
+  it('eases toward the target and lands on it exactly', () => {
+    const target = { ...RESTING_LIGHT, tr: 1.4, x: 90 };
+    let current = { ...RESTING_LIGHT };
+    const first = easeLighting(current, target, 0.3);
+    expect(first.tr).toBeGreaterThan(current.tr);
+    expect(first.tr).toBeLessThan(target.tr);
+    for (let frame = 0; frame < 60 && current !== target; frame++) current = easeLighting(current, target, 0.3);
+    expect(current).toBe(target);
+  });
+
+  it('tilts the seam light toward the brighter cover and follows the dragged seam', () => {
+    const centered = seamLighting(0.04, 0.96, 50);
+    expect(centered.axis[0]).toBeGreaterThan(0);
+    expect(centered.axis[1]).toBeLessThan(0);
+    expect(centered.right).toBeGreaterThan(1);
+    expect(centered.left).toBeLessThan(centered.right);
+    expect(centered.corners.tr).toBeGreaterThan(centered.corners.tl);
+    const towardLeft = seamLighting(0.04, 0.96, 15);
+    const towardRight = seamLighting(0.04, 0.96, 85);
+    expect(towardLeft.axis[0]).toBeGreaterThan(centered.axis[0]);
+    expect(towardRight.axis[0]).toBeLessThan(centered.axis[0]);
+    expect(towardLeft.corners.x).toBeGreaterThan(towardRight.corners.x);
+    expect(seamLighting(0.5, 0.5, 20).axis[0]).toBeCloseTo(0);
+  });
+});
+
+describe('lens connection', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function stubBrowser() {
+    const query = { matches: false, addEventListener() {}, removeEventListener() {} };
+    vi.stubGlobal('matchMedia', () => query);
+    vi.stubGlobal('devicePixelRatio', 2);
+    vi.stubGlobal('OffscreenCanvas', class {});
+    vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {} });
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    vi.stubGlobal('MutationObserver', class { observe() {} disconnect() {} });
+  }
+
+  function harness() {
+    stubBrowser();
+    const posted: LensMessage[] = [];
+    const worker = {
+      postMessage: (message: LensMessage) => posted.push(message),
+      terminate() {},
+      onerror: null,
+      onmessage: null,
+    };
+    const transfer = vi.fn(() => ({}));
+    const canvas = {
+      clientWidth: 300,
+      clientHeight: 90,
+      parentElement: { clientWidth: 252, clientHeight: 42, parentElement: null },
+      transferControlToOffscreen: transfer,
+    };
+    const state = { index: 0, highlight: 0 };
+    const rasterize = vi.fn(() => ({ close() {} }) as unknown as ImageBitmap);
+    const settings = (): LensSettings => ({
+      mode: 'segmented',
+      count: 3,
+      index: state.index,
+      labels: `labels-${state.highlight}`,
+      bgColor: '#11100f',
+      inkColor: '#f4efe8',
+      accentColor: '#d9a066',
+      isDark: true,
+    });
+    const lens = connectLens(
+      canvas as unknown as HTMLCanvasElement,
+      () => worker as unknown as Worker,
+      settings,
+      () => {},
+      rasterize,
+    );
+    return { lens, posted, transfer, canvas, state, rasterize };
+  }
+
+  it('transfers the canvas once and sends the first full layout', () => {
+    const { posted, transfer } = harness();
+    expect(transfer).toHaveBeenCalledTimes(1);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({ type: 'layout', layout: { index: 0, width: 300, height: 90, dpr: 2 } });
+  });
+
+  it('turns a pure tab change into a label refresh plus select without resizing the canvas', () => {
+    const { lens, posted, transfer, state, rasterize } = harness();
+    posted.length = 0;
+    state.highlight = 2;
+    lens.update();
+    expect(posted.map((message) => message.type)).toEqual(['labels']);
+    state.index = 2;
+    lens.update();
+    expect(posted.map((message) => message.type)).toEqual(['labels', 'select']);
+    expect(posted[1]).toEqual({ type: 'select', index: 2 });
+    lens.update();
+    expect(posted).toHaveLength(2);
+    expect(posted.some((message) => message.type === 'layout')).toBe(false);
+    expect(transfer).toHaveBeenCalledTimes(1);
+    expect(rasterize).toHaveBeenCalledTimes(2);
+  });
+
+  it('only resends the layout when the canvas geometry changes', () => {
+    const { lens, posted, canvas, transfer } = harness();
+    posted.length = 0;
+    canvas.clientWidth = 320;
+    lens.update();
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({ type: 'layout', canvas: undefined, layout: { width: 320 } });
+    expect(transfer).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards taps straight to the worker', () => {
+    const { lens, posted } = harness();
+    posted.length = 0;
+    lens.input({ type: 'down', x: 150, index: 1, time: 0 });
+    lens.input({ type: 'up', x: 150, index: 1, dragged: false, time: 40 });
+    expect(posted).toEqual([
+      { type: 'down', x: 150, index: 1, time: 0 },
+      { type: 'up', x: 150, index: 1, dragged: false, time: 40 },
+    ]);
+  });
+});
+
+describe('tab retargeting', () => {
+  it('leaves a released glide untouched when the committed tab arrives', () => {
+    const dock = createDockSimulation(300, 40, 3, 0);
+    pressDock(dock, 2);
+    releaseDock(dock, 2, true);
+    const tuning = dock.x.tuning;
+    stepDockSimulation(dock, 1 / 120);
+    const velocity = dock.x.velocity;
+    expect(settleOn(dock, 2)).toBe(false);
+    expect(dock.x.tuning).toBe(tuning);
+    expect(dock.x.velocity).toBe(velocity);
+  });
+
+  it('retargets external selections but never while pressed', () => {
+    const dock = createDockSimulation(300, 40, 3, 0);
+    expect(settleOn(dock, 1)).toBe(true);
+    expect(dock.x.target).toBe(dock.start + dock.extent);
+    pressDock(dock, 1);
+    expect(settleOn(dock, 2)).toBe(false);
+    expect(dock.x.target).toBe(dock.start + dock.extent);
+  });
+
+  it('resolves a pure tap to the pressed segment', () => {
+    const options = [{ value: 'a' }, { value: 'b' }, { value: 'c' }];
+    expect(segmentPress(options, { value: 'c', offsetWidth: 96 }, 300, 12)).toEqual({ index: 2, extent: 96 });
+    expect(segmentPress(options, null, 300, 151)).toEqual({ index: 1, extent: 98 });
   });
 });

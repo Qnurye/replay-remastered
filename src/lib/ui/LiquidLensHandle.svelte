@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { lightingStyle, lumaOfColor, seamLighting } from './glass-lighting';
   import { connectLens } from './liquid-lens-client';
 
   interface Props {
@@ -17,6 +18,10 @@
   let lens = $state.raw<ReturnType<typeof connectLens>>();
 
   let pressed = $state(false);
+
+  const lighting = $derived(
+    seamLighting(lumaOfColor(leftColor, 0) ?? 0.5, lumaOfColor(rightColor, 0) ?? 0.5, seamPercent),
+  );
 
   onMount(() => {
     const slider = canvas.closest<HTMLElement>('[role="slider"]');
@@ -59,6 +64,7 @@
   class:lg-pill={!active}
   class:active
   class:is-dragging={dragging}
+  style={active ? undefined : lightingStyle(lighting.corners)}
   aria-hidden="true"
 >
   <canvas bind:this={canvas} class="lens-canvas" aria-hidden="true"></canvas>

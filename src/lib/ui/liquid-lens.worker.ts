@@ -1,5 +1,6 @@
+import { lumaOfRgb, seamLighting } from './glass-lighting';
+import { settleOn, type LensInput, type LensLayout as Layout, type LensMessage as Message } from './liquid-lens-client';
 import { createDockSimulation, pressDock, pullDock, releaseDock, stepDockSimulation, targetDock } from './rida-physics';
-import type { LensInput, LensLayout as Layout, LensMessage as Message } from './liquid-lens-client';
 
 export type { LensInput } from './liquid-lens-client';
 
@@ -76,9 +77,10 @@ precision highp float;
 uniform sampler2D labelTexture;
 uniform vec2 viewport, center, size, lensCorner, dockCenter, dockSize, pillCenter, pillSize;
 uniform vec3 paper, ink, accent;
-uniform float pixel, dark, handle, strength, presence, pillAlpha, chroma, light, touchX, fit;
-const vec2 glassLightAxis = vec2(0.0, -1.0);
-const vec3 glassLight = vec3(0.0, -1.0, 0.0);
+uniform vec2 lightAxis;
+uniform float pixel, dark, handle, strength, presence, pillAlpha, chroma, light, touchX, fit, leftLuma, rightLuma;
+#define glassLightAxis lightAxis
+#define glassLight vec3(lightAxis, 0.0)
 const float glassShinePower = 3.0, glassBevel = 1.2, glassBevelCurve = 1.0;
 const float glassShade = 0.019, glassShadeStart = 0.0, glassShadePeak = 7.0, glassShadeEnd = 18.0;
 const float glassSideShade = 0.019, glassSideShadeStart = 5.0, glassSideShadeEnd = 17.0;
@@ -285,6 +287,20 @@ vec4 barGround(vec2 at) {
   return over(vec4(rim), over(label, base) * cover);
 }
 
+float sideLuma(vec2 normal) {
+  return mix(leftLuma, rightLuma, smoothstep(-0.55, 0.55, normal.x));
+}
+
+vec3 prismaticRim(vec3 lens, vec2 normal, float within) {
+  float side = sideLuma(normal);
+  float facing = pow(max(dot(normal, lightAxis), 0.0), 1.4);
+  vec3 depth = (vec3(within) - (1.3 + vec3(-0.7, 0.0, 0.7) * chroma)) / 1.1;
+  vec3 fringe = exp(-depth * depth) * facing * side * 0.5;
+  float bloom = exp(-within / 6.0) * facing * max(side - 1.0, 0.0) * 0.4;
+  float recede = (1.0 - smoothstep(0.0, 9.0, within)) * clamp(1.0 - side, 0.0, 1.0) * (1.0 - facing) * 0.3;
+  return min(lens * (1.0 - recede) + fringe + bloom, vec3(1.0));
+}
+
 vec4 lensSource(vec2 at) {
   if (handle > 0.5) {
     float seam = at.x - viewport.x * 0.5;
@@ -338,6 +354,7 @@ vec4 navColor(vec2 here) {
   float lineAlpha = (1.0 - smoothstep(0.0, pixel * 0.9, within)) * 0.45 * mix(1.6, 0.4, dark) * finish;
   vec3 edgeColor = mix(vec3(0.7, 0.7, 0.72), vec3(0.75, 0.75, 0.78), dark);
   vec3 lens = mix(glassFinish(seen, normal, within, finish), edgeColor, lineAlpha);
+  if (handle > 0.5) lens = prismaticRim(lens, normal, within);
   float alpha = handle > 0.5 ? min(1.0, 0.08 + middle.a * 0.84 + edge * edge * 0.8) : 1.0;
   vec4 resultColor = over(vec4(lens, 1.0) * alpha * coverage * presence, shaded);
   return over(vec4(glassHairline(normal, d) * presence), resultColor);
@@ -379,18 +396,17 @@ function webgl(gl: WebGLRenderingContext | WebGL2RenderingContext, modern: boole
     return locations.get(name)!;
   }
   const parser = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })!;
-  function color(name: string, css: string) {
+  function rgbOf(css: string): [number, number, number] {
     parser.fillStyle = css;
     const normalized = parser.fillStyle;
     if (normalized.startsWith('#') && normalized.length === 7) {
       const rgb = Number.parseInt(normalized.slice(1), 16);
-      gl.uniform3f(uniform(name), (rgb >> 16) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255);
-      return;
+      return [rgb >> 16, (rgb >> 8) & 255, rgb & 255];
     }
     parser.clearRect(0, 0, 1, 1);
     parser.fillRect(0, 0, 1, 1);
     const [r, g, b] = parser.getImageData(0, 0, 1, 1).data;
-    gl.uniform3f(uniform(name), r / 255, g / 255, b / 255);
+    return [r, g, b];
   }
   gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -400,15 +416,25 @@ function webgl(gl: WebGLRenderingContext | WebGL2RenderingContext, modern: boole
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   gl.uniform1i(uniform('labelTexture'), 0);
   let palette = '';
+  let lumas = [0.5, 0.5];
   return (layout, frame, labels) => {
     const colors = layout.mode === 'handle'
       ? [layout.leftColor, layout.rightColor, '#ffffff']
       : [layout.bgColor, layout.inkColor, layout.accentColor];
     if (palette !== colors.join('|')) {
       palette = colors.join('|');
-      colors.forEach((css, i) => color(['paper', 'ink', 'accent'][i], css));
+      const channels = colors.map(rgbOf);
+      channels.forEach(([r, g, b], i) => gl.uniform3f(uniform(['paper', 'ink', 'accent'][i]), r / 255, g / 255, b / 255));
+      lumas = channels.map(([r, g, b]) => lumaOfRgb(r, g, b));
     }
+    const lighting = layout.mode === 'handle' ? seamLighting(lumas[0], lumas[1], layout.seamPercent) : undefined;
+    const [axisX, axisY] = lighting?.axis ?? [0, -1];
+    gl.uniform2f(uniform('lightAxis'), axisX, axisY);
+    gl.uniform1f(uniform('leftLuma'), lighting?.left ?? 1);
+    gl.uniform1f(uniform('rightLuma'), lighting?.right ?? 1);
     gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
     if (labels) {
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, labels);
@@ -441,7 +467,12 @@ function webgl(gl: WebGLRenderingContext | WebGL2RenderingContext, modern: boole
 }
 
 function renderer(surface: OffscreenCanvas): Draw {
-  const attributes = { alpha: true, premultipliedAlpha: true };
+  const attributes: WebGLContextAttributes = {
+    alpha: true,
+    premultipliedAlpha: true,
+    antialias: true,
+    powerPreference: 'high-performance',
+  };
   const modern = surface.getContext('webgl2', attributes);
   const gl = modern ?? surface.getContext('webgl', attributes);
   if (gl) {
@@ -524,12 +555,8 @@ function run(scope: DedicatedWorkerGlobalScope) {
       surface = data.canvas;
       draw = renderer(surface);
     }
-    const width = Math.round(next.width * next.dpr);
-    const height = Math.round(next.height * next.dpr);
-    if (surface.width !== width) surface.width = width;
-    if (surface.height !== height) surface.height = height;
-    labels?.close();
-    labels = data.labelBitmap;
+    fit(next);
+    adoptLabels(data.labelBitmap);
     const handle = next.mode === 'handle';
     const padding = handle ? 28 : 48;
     if (!ready || previous.width !== next.width || previous.height !== next.height ||
@@ -544,12 +571,25 @@ function run(scope: DedicatedWorkerGlobalScope) {
       }
       dock.velocity = next.dragging ? next.velocity * 1000 : 0;
       velocityUntil = performance.now() + 60;
-    } else if (!dock.pressed && dock.x.target !== dock.start + next.index * dock.extent) {
-      targetDock(dock, next.index);
+    } else {
+      settleOn(dock, next.index);
     }
   }
 
-  scope.onmessage = ({ data }: MessageEvent<Message | { type: 'pause' }>) => {
+  function fit(next: Layout) {
+    const width = Math.max(1, Math.round(next.width * next.dpr));
+    const height = Math.max(1, Math.round(next.height * next.dpr));
+    if (surface.width !== width) surface.width = width;
+    if (surface.height !== height) surface.height = height;
+  }
+
+  function adoptLabels(bitmap: ImageBitmap | undefined) {
+    if (!bitmap) return;
+    labels?.close();
+    labels = bitmap;
+  }
+
+  scope.onmessage = ({ data }: MessageEvent<Message>) => {
     if (data.type === 'pause') {
       scope.clearTimeout(timer);
       timer = undefined;
@@ -557,7 +597,10 @@ function run(scope: DedicatedWorkerGlobalScope) {
       return;
     }
     if (data.type === 'layout') configure(data);
-    else if (!ready || layout.mode !== 'segmented') return;
+    else if (data.type === 'labels') {
+      adoptLabels(data.labelBitmap);
+      if (!ready) return;
+    } else if (!ready || layout.mode !== 'segmented') return;
     else if (data.type === 'down') {
       origin = data.x;
       pressedIndex = data.index ?? layout.index;
@@ -567,7 +610,10 @@ function run(scope: DedicatedWorkerGlobalScope) {
       targetDock(dock, clamp(pressedIndex + (data.x - origin) / dock.extent, 0, layout.count - 1), true);
       pullDock(dock, data.x, data.y ?? dock.height / 2);
     } else if (data.type === 'up') releaseDock(dock, data.index ?? layout.index, data.dragged);
-    else if (data.type === 'select' && !dock.pressed) targetDock(dock, data.index);
+    else if (data.type === 'select') {
+      layout = { ...layout, index: data.index };
+      settleOn(dock, data.index);
+    }
     if (timer === undefined) {
       deadline = performance.now();
       last = deadline - interval;

@@ -5,7 +5,8 @@
   import type { TabBar, TabValue } from '../interaction-fields';
   import type { ScrollControllerHandle } from '../motion/promotion';
   import { prefersReducedMotion } from '../motion/reduced-motion';
-  import { connectLens, segmentPress } from './liquid-lens-client';
+  import { glassLighting } from './liquid-glass';
+  import { connectLens, segmentPress, settleOn } from './liquid-lens-client';
   import {
     createDockSimulation,
     pressDock,
@@ -53,6 +54,7 @@
   let suppressClick = false;
   let isPressed = $state(false);
   let inViewport = $state(false);
+  const highlighted = $derived(preview ?? activeIndex);
 
   $effect(() => {
     if (revealed && inViewport) interactions()?.tabVisible(bar);
@@ -206,6 +208,7 @@
     extent = press.extent;
     pressedIndex = press.index;
     dragged = suppressClick = false;
+    preview = pressedIndex;
     lens?.input({ type: 'down', ...position, index: pressedIndex });
     const dock = ensureDomDock();
     if (dock && !active) {
@@ -239,14 +242,15 @@
     preview = undefined;
     suppressClick = true;
     const position = point(event);
-    const index = event.type === 'pointerup' ? nearest(position.x) : activeIndex;
+    const released = event.type === 'pointerup';
+    const index = !released ? activeIndex : dragged ? nearest(position.x) : pressedIndex;
     lens?.input({ type: 'up', ...position, dragged, index });
     const dock = ensureDomDock();
     if (dock && !active) {
       releaseDock(dock, index, dragged);
       startDomLoop();
     }
-    commit(event.type === 'pointerup' ? index : pressedIndex, dragged ? 'drag' : 'tap', event, event.type !== 'pointerup');
+    commit(released ? index : pressedIndex, dragged ? 'drag' : 'tap', event, !released);
   }
 
   function rasterize(dpr: number) {
@@ -284,7 +288,7 @@
         ctx.fill();
       }
       ctx.fillStyle =
-        style.getPropertyValue(index === activeIndex ? '--text-primary' : '--text-secondary').trim() || style.color;
+        style.getPropertyValue(index === highlighted ? '--text-primary' : '--text-secondary').trim() || style.color;
       ctx.fillText(label, center + shift, height / 2);
     });
     return surface.transferToImageBitmap();
@@ -310,7 +314,14 @@
           count,
           index: activeIndex,
           isDark: track.closest('[data-surface]')?.getAttribute('data-surface') !== 'light',
-          labels: JSON.stringify([options, compact, fonts, style.getPropertyValue('--text-secondary'), style.fontFamily]),
+          labels: JSON.stringify([
+            options,
+            compact,
+            fonts,
+            highlighted,
+            style.getPropertyValue('--text-secondary'),
+            style.fontFamily,
+          ]),
           bgColor: style.getPropertyValue('--bg').trim() || '#11100f',
           inkColor: style.getPropertyValue('--text-primary').trim() || '#f4efe8',
           accentColor: style.getPropertyValue('--accent').trim() || '#d9a066',
@@ -386,16 +397,19 @@
   $effect(() => {
     void options;
     void activeIndex;
+    void highlighted;
     void count;
     lens?.update();
     controller?.update({ itemCount: count, initialIndex: activeIndex });
-    if (!active && track && !isPressed) {
+    if (!active && track) {
       const dock = ensureDomDock();
-      if (dock) {
-        targetDock(dock, activeIndex, false);
-        startDomLoop();
-      }
+      if (dock && settleOn(dock, activeIndex)) startDomLoop();
     }
+  });
+
+  $effect(() => {
+    if (active || !track) return;
+    return glassLighting(track);
   });
 </script>
 
@@ -419,7 +433,7 @@
     class="seg-thumb"
     class:is-lifted={liftAmount > 0.15}
     aria-hidden="true"
-    style={`transform: ${thumbTransform || `translate3d(${(preview ?? activeIndex) * 100}%, 0, 0)`}`}
+    style={`transform: ${thumbTransform || `translate3d(${highlighted * 100}%, 0, 0)`}`}
   ></span>
   {#each options as option, index (option.value)}
     <button
@@ -428,7 +442,7 @@
       value={option.value}
       class="lens-opt"
       aria-pressed={option.value === value}
-      class:highlight={(preview ?? activeIndex) === index}
+      class:highlight={highlighted === index}
       onkeydown={(event) => keydown(event, index)}
       onclick={(event) => {
         if (!suppressClick || event.detail === 0) choose(index, event);

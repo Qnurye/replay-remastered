@@ -1,5 +1,15 @@
 import type { GlassInstance, GlassOptions } from '@liquidglassjs/core';
 import { prefersReducedMotion } from '../motion/reduced-motion';
+import {
+  RESTING_LIGHT,
+  ambientLuma,
+  computeCornerLighting,
+  easeLighting,
+  lightReach,
+  lightingVars,
+  sampleNeighborEmitters,
+  type CornerLighting,
+} from './glass-lighting';
 
 export type LiquidGlassVariant = 'pill' | 'control' | 'sheet' | 'card';
 
@@ -125,12 +135,165 @@ function deferOptics(node: HTMLElement, options: GlassOptions) {
   };
 }
 
+interface LitSurface {
+  current: CornerLighting;
+  target: CornerLighting;
+  visible: boolean;
+}
+
+const SAMPLE_INTERVAL_MS = 48;
+const LIGHT_EASE = 0.3;
+const LIGHT_TRIGGERS = ['style', 'class', 'src', 'hidden', 'data-surface', 'data-glass-emitter'];
+const LIGHT_VAR_NAMES = lightingVars(RESTING_LIGHT).map(([name]) => name);
+const surfaces = new Map<HTMLElement, LitSurface>();
+let lightFrame = 0;
+let lightStale = false;
+let lastSample = -Infinity;
+
+function lightingAllowed() {
+  return !prefersReducedMotion()
+    && !window.matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more)').matches;
+}
+
+function writeLighting(node: HTMLElement, lighting: CornerLighting) {
+  for (const [name, value] of lightingVars(lighting)) node.style.setProperty(name, value);
+}
+
+function clearLighting(node: HTMLElement) {
+  for (const name of LIGHT_VAR_NAMES) node.style.removeProperty(name);
+}
+
+function requestLighting(resample: boolean) {
+  lightStale ||= resample;
+  if (!lightFrame) lightFrame = requestAnimationFrame(paintLighting);
+}
+
+function resampleLighting() {
+  for (const [node, surface] of surfaces) {
+    if (!surface.visible || !node.isConnected) continue;
+    const box = node.getBoundingClientRect();
+    if (!box.width || !box.height) continue;
+    surface.target = computeCornerLighting(box, sampleNeighborEmitters(node, lightReach(box)), ambientLuma(node));
+  }
+}
+
+function paintLighting(now: number) {
+  lightFrame = 0;
+  if (!lightingAllowed()) {
+    for (const [node, surface] of surfaces) {
+      surface.current = surface.target = RESTING_LIGHT;
+      clearLighting(node);
+    }
+    return;
+  }
+  let pending = false;
+  if (lightStale) {
+    if (now - lastSample >= SAMPLE_INTERVAL_MS) {
+      lightStale = false;
+      lastSample = now;
+      resampleLighting();
+    } else {
+      pending = true;
+    }
+  }
+  for (const [node, surface] of surfaces) {
+    if (surface.current === surface.target) continue;
+    surface.current = easeLighting(surface.current, surface.target, LIGHT_EASE);
+    writeLighting(node, surface.current);
+    pending ||= surface.current !== surface.target;
+  }
+  if (pending) lightFrame = requestAnimationFrame(paintLighting);
+}
+
+function restoreLighting(records: MutationRecord[]) {
+  let resample = false;
+  for (const record of records) {
+    const surface = record.target instanceof HTMLElement ? surfaces.get(record.target) : undefined;
+    if (!surface || record.attributeName !== 'style') {
+      resample = true;
+      continue;
+    }
+    const node = record.target as HTMLElement;
+    if (surface.current !== RESTING_LIGHT && !node.style.getPropertyValue('--lg-tl')) writeLighting(node, surface.current);
+  }
+  if (resample) requestLighting(true);
+}
+
+function assembleField() {
+  const refresh = () => requestLighting(true);
+  const listen = { capture: true, passive: true } as const;
+  const visibility = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const surface = surfaces.get(entry.target as HTMLElement);
+      if (surface) surface.visible = entry.isIntersecting;
+    }
+    refresh();
+  });
+  const sizes = new ResizeObserver(refresh);
+  const mutations = new MutationObserver(restoreLighting);
+  mutations.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: LIGHT_TRIGGERS });
+  const queries = ['(prefers-reduced-motion: reduce)', '(prefers-reduced-transparency: reduce)', '(prefers-contrast: more)']
+    .map((query) => window.matchMedia(query));
+  const events = ['scroll', 'transitionend', 'animationend', 'load'] as const;
+  for (const name of events) window.addEventListener(name, refresh, listen);
+  window.addEventListener('resize', refresh, { passive: true });
+  for (const query of queries) query.addEventListener('change', refresh);
+  return {
+    observe(node: HTMLElement) {
+      visibility.observe(node);
+      sizes.observe(node);
+    },
+    unobserve(node: HTMLElement) {
+      visibility.unobserve(node);
+      sizes.unobserve(node);
+    },
+    dismantle() {
+      visibility.disconnect();
+      sizes.disconnect();
+      mutations.disconnect();
+      for (const name of events) window.removeEventListener(name, refresh, listen);
+      window.removeEventListener('resize', refresh);
+      for (const query of queries) query.removeEventListener('change', refresh);
+      cancelAnimationFrame(lightFrame);
+      lightFrame = 0;
+    },
+  };
+}
+
+let field: ReturnType<typeof assembleField> | undefined;
+
+export function glassLighting(node: HTMLElement) {
+  if (
+    typeof window === 'undefined'
+    || typeof IntersectionObserver === 'undefined'
+    || typeof ResizeObserver === 'undefined'
+    || typeof MutationObserver === 'undefined'
+    || surfaces.has(node)
+  ) {
+    return () => {};
+  }
+  field ??= assembleField();
+  surfaces.set(node, { current: RESTING_LIGHT, target: RESTING_LIGHT, visible: true });
+  field.observe(node);
+  requestLighting(true);
+  return () => {
+    if (!surfaces.delete(node)) return;
+    field?.unobserve(node);
+    clearLighting(node);
+    if (surfaces.size) return;
+    field?.dismantle();
+    field = undefined;
+  };
+}
+
 export function liquidGlass(node: HTMLElement, options: LiquidGlassActionOptions = {}) {
   let stopOptics: (() => void) | undefined;
+  let stopLighting: (() => void) | undefined;
 
   function setup({ variant = 'pill', disabled, optical, ...overrides }: LiquidGlassActionOptions) {
     if (disabled) return;
     node.classList.add('lg-surface', `lg-${variant}`);
+    stopLighting = glassLighting(node);
     if (optical === true && supportsBackdropUrl() && allowOptics()) {
       stopOptics = deferOptics(node, { ...PRESETS[variant], ...overrides });
     }
@@ -139,6 +302,8 @@ export function liquidGlass(node: HTMLElement, options: LiquidGlassActionOptions
   function teardown() {
     stopOptics?.();
     stopOptics = undefined;
+    stopLighting?.();
+    stopLighting = undefined;
     if (!options.disabled) node.classList.remove('lg-surface', `lg-${options.variant ?? 'pill'}`);
   }
 
