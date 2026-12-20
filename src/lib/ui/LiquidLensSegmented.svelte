@@ -3,7 +3,7 @@
   import { interactions } from '../interactions';
   import type { TabOutcome } from '../engagement';
   import type { TabBar, TabValue } from '../interaction-fields';
-  import type { ScrollControllerHandle } from '../motion/promotion';
+  import { acquireProMotionBoost } from '../motion/promotion';
   import { prefersReducedMotion } from '../motion/reduced-motion';
   import { glassLighting } from './liquid-glass';
   import { connectLens, segmentPress, settleOn } from './liquid-lens-client';
@@ -42,13 +42,10 @@
   let canvas: HTMLCanvasElement;
   let active = $state(false);
   let lens = $state.raw<ReturnType<typeof connectLens>>();
-  let controller: ScrollControllerHandle | undefined;
   let pointer: number | undefined;
   let origin = 0;
   let extent = 1;
   let dragged = false;
-  let touchX = 0;
-  let touchY = 0;
   let pressedIndex = 0;
   let fonts = $state(0);
   let preview = $state<number>();
@@ -62,6 +59,8 @@
     if (revealed && inViewport) interactions()?.tabVisible(bar);
   });
 
+  $effect(() => (isPressed ? acquireProMotionBoost() : undefined));
+
   let domDock: ReturnType<typeof createDockSimulation> | null = null;
   let domRaf = 0;
   let domLast = 0;
@@ -73,6 +72,7 @@
 
   function ensureDomDock() {
     if (!track) return null;
+    if (domDock?.pressed) return domDock;
     const width = track.clientWidth;
     const height = track.clientHeight;
     if (!width || !height) return null;
@@ -202,9 +202,9 @@
     if (!event.isPrimary || event.button !== 0 || pointer !== undefined) return;
     pointer = event.pointerId;
     isPressed = true;
+    lens?.setInteracting(true);
     const position = point(event);
-    touchX = origin = position.x;
-    touchY = position.y;
+    origin = position.x;
     const button = event.target instanceof Element ? event.target.closest('button') : null;
     const press = segmentPress(options, button, track.clientWidth, origin);
     extent = press.extent;
@@ -253,6 +253,9 @@
       startDomLoop();
     }
     commit(released ? index : pressedIndex, dragged ? 'drag' : 'tap', event, !released);
+    queueMicrotask(() => {
+      if (pointer === undefined) lens?.setInteracting(false);
+    });
     if (event.pointerType === 'mouse') return;
     touchReleasedAt = performance.now();
     dropTouchFocus();
@@ -357,33 +360,7 @@
     track.addEventListener('lostpointercapture', finish);
     track.addEventListener('focusin', settleTouchFocus);
     for (const name of touches) track.addEventListener(name, contain, { passive: true });
-    void import('../motion/promotion').then(({ attachScrollController }) => {
-      if (destroyed) return;
-      controller = attachScrollController(track, {
-        mode: 'trackpad',
-        axis: 'both',
-        itemCount: count,
-        initialIndex: activeIndex,
-        itemExtent: (track.clientWidth - 6) / count,
-        rubberBand: true,
-        snap: true,
-        dprScale: true,
-        onSample(sample) {
-          if (pointer === undefined || !sample.pressed || !(sample.dx || sample.dy)) return;
-          touchX += sample.dx;
-          touchY += sample.dy;
-          lens?.input({ type: 'move', x: touchX, y: touchY, time: sample.timestamp });
-          const dock = ensureDomDock();
-          if (dock && !active && dock.pressed) {
-            targetDock(dock, continuousIndex(touchX), true);
-            pullDock(dock, touchX, touchY);
-            startDomLoop();
-          }
-        },
-      });
-    });
     const resize = new ResizeObserver(() => {
-      controller?.update({ itemExtent: (track.clientWidth - 6) / count });
       lens?.update();
       if (!active && domDock && !domDock.pressed) {
         domDock = null;
@@ -397,7 +374,6 @@
       exposure?.disconnect();
       stopDomLoop();
       resize.disconnect();
-      controller?.destroy();
       lens?.destroy();
       track.removeEventListener('pointerdown', down);
       track.removeEventListener('pointermove', move);
@@ -416,7 +392,6 @@
     void highlighted;
     void count;
     lens?.update();
-    controller?.update({ itemCount: count, initialIndex: activeIndex });
     if (!active && track) {
       const dock = ensureDomDock();
       if (dock && settleOn(dock, activeIndex)) startDomLoop();

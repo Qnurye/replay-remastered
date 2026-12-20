@@ -36,13 +36,12 @@
 </script>
 
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
   import { datedMinimum } from '../../eligibility';
   import type { PreviewPlayerSnapshot, ReleaseYearBucket, SlidePalette } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette, normalizeHex, relativeLuminance } from '../../color';
   import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
-  import { flapRuns, settledFlap, splitFlap, type FlapExit, type FlapRun } from '../../motion/split-flap';
+  import { flapRuns, settledFlap, splitFlap, type FlapRun } from '../../motion/split-flap';
   import { heroCover } from '../../motion/ribbon-drop';
   import { acquireProMotionBoost } from '../../motion/promotion';
   import { liquidGlass } from '../../ui/liquid-glass';
@@ -62,19 +61,6 @@
     player?: PreviewPlayerController;
     onOpenFacts?: () => void;
     onTintOverride?: (palette: SlidePalette | null) => void;
-  }
-
-  interface SlotBox {
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-  }
-
-  interface Board {
-    generation: number;
-    runs: FlapRun[];
-    exits: Array<FlapExit & SlotBox>;
   }
 
   interface Press {
@@ -104,10 +90,9 @@
   const MAX_DRAG_TURN = 6;
   const REST_FRONT = 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)';
   const REST_BACK = 'translate3d(-32px, 6px, 0) scale(0.9) rotate(-2.5deg)';
-  const FLAP_MS = 300;
-  const FLAP_REST_SLACK_MS = 40;
-  const GLIDE_MS = 360;
-  const GLIDE_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+  const SPLIT_MS = 190;
+  const SETTLE_MS = 250;
+  const TINT_DELAY_MS = 150;
   const RAIL_GAP = 2;
   const SCRUB_SLOP = 3;
 
@@ -119,8 +104,8 @@
   let shownAge = $state(START_AGE);
   let frontFace = $state<Face>('a');
   let selectedFace = $state<Face>('a');
-  let swapping = $state<null | 'to-a' | 'to-b'>(null);
   let phase = $state<Phase | null>(null);
+  const swapping = $derived(phase === 'split' || phase === 'settle');
   let swapDirection = $state<Side>(-1);
   let split = $state({ shift: 0, fit: 1 });
   let dragX = $state(0);
@@ -130,7 +115,6 @@
   let scrubbing = $state(false);
   let rail = $state<HTMLElement>();
   let stage = $state<HTMLElement>();
-  let explainHost = $state<HTMLElement>();
   let sleeve = $state<HTMLElement>();
   let trackListEl = $state<HTMLElement>();
   let canScrollUp = $state(false);
@@ -146,12 +130,12 @@
 
   let press: Press | null = null;
   let railStartX = 0;
-  let timers: ReturnType<typeof setTimeout>[] = [];
+  let sleeveTimer: ReturnType<typeof setTimeout> | undefined;
 
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
   $effect(() => player?.subscribe((next) => (snapshot = next)));
   $effect(() => () => {
-    timers.forEach(clearTimeout);
+    clearTimeout(sleeveTimer);
     onTintOverride?.(null);
   });
   $effect(() => (swapping ? acquireProMotionBoost() : undefined));
@@ -219,78 +203,16 @@
   );
 
   let flapText = '';
-  let flapGeneration = 0;
-  let glideFrom: Map<number, SlotBox> | null = null;
-  let board = $state.raw<Board>({ generation: 0, runs: [], exits: [] });
-
-  function layBoard(runs: FlapRun[], exits: Board['exits'] = []) {
-    flapGeneration += 1;
-    board = { generation: flapGeneration, runs, exits };
-  }
-
-  function slotBoxes(host: HTMLElement, selector: string) {
-    const boxes = new Map<number, SlotBox>();
-    const frame = host.getBoundingClientRect();
-    const scale = frame.width / (host.offsetWidth || frame.width) || 1;
-    for (const cell of host.querySelectorAll<HTMLElement>(selector)) {
-      const box = cell.getBoundingClientRect();
-      boxes.set(Number(cell.dataset.slot), {
-        x: (box.left - frame.left) / scale,
-        y: (box.top - frame.top) / scale,
-        w: box.width / scale,
-        h: box.height / scale,
-      });
-    }
-    return boxes;
-  }
+  let board = $state.raw<FlapRun[]>([]);
 
   $effect.pre(() => {
     const next = explanation;
     const locale = i18n.locale;
-    const previous = flapText;
+    const cells = !reducedMotion && flapText && flapText !== next
+      ? splitFlap(flapText, next, { locale })
+      : settledFlap(next, locale);
+    board = flapRuns(cells);
     flapText = next;
-    const host = untrack(() => explainHost);
-    const animate = Boolean(host && previous && previous !== next) && !untrack(() => reducedMotion);
-    if (!host || !animate) {
-      glideFrom = null;
-      layBoard(flapRuns(settledFlap(next, locale)));
-      return;
-    }
-    const plan = splitFlap(previous, next, { locale });
-    const from = slotBoxes(host, '.explain.is-live .cell');
-    const exits = plan.exits.flatMap((exit) => {
-      const box = from.get(exit.index);
-      return box ? [{ ...exit, ...box }] : [];
-    });
-    glideFrom = from;
-    layBoard(flapRuns(plan.cells), exits);
-    const timer = setTimeout(
-      () => layBoard(flapRuns(settledFlap(next, locale))),
-      Math.max(plan.span + FLAP_MS, GLIDE_MS) + FLAP_REST_SLACK_MS,
-    );
-    return () => clearTimeout(timer);
-  });
-
-  $effect(() => {
-    void board.generation;
-    const from = glideFrom;
-    glideFrom = null;
-    const host = untrack(() => explainHost);
-    if (!from || !host) return;
-    const to = slotBoxes(host, '.explain.is-live .cell:not(.is-flipping)');
-    for (const [slot, box] of to) {
-      const origin = from.get(slot);
-      if (!origin) continue;
-      const dx = origin.x - box.x;
-      const dy = origin.y - box.y;
-      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
-      host
-        .querySelector<HTMLElement>(`.explain.is-live .cell[data-slot="${slot}"]`)
-        ?.animate([{ transform: `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px)` }, { transform: 'none' }], {
-          duration: GLIDE_MS,
-          easing: GLIDE_EASE,
-        });
-    }
   });
 
   const buckets = $derived(report.releaseEra.buckets);
@@ -336,9 +258,21 @@
     return mid !== first && mid !== last ? [first, mid, last] : [first, last];
   });
 
+  let previousFace: Face | undefined;
+
   $effect(() => {
+    const switched = previousFace !== undefined && previousFace !== chosenFace;
+    previousFace = chosenFace;
     const focusArtwork = peekYear !== null && activeBucket ? activeBucket.topSong.artwork : front.artwork;
-    onTintOverride?.(buildSlidePalette(focusArtwork));
+    const override = onTintOverride;
+    if (!override) return;
+    const applyTint = () => override(buildSlidePalette(focusArtwork));
+    if (!switched || peekYear !== null) {
+      applyTint();
+      return;
+    }
+    const timer = setTimeout(applyTint, TINT_DELAY_MS);
+    return () => clearTimeout(timer);
   });
 
   function ensureBarContrast(cellHex: string, bgHex: string) {
@@ -398,6 +332,16 @@
     return { shift: shift * fit, fit };
   }
 
+  $effect(() => {
+    if (!sleeve) return;
+    const resize = new ResizeObserver(() => {
+      split = measureSplit();
+    });
+    resize.observe(sleeve);
+    resize.observe(document.documentElement);
+    return () => resize.disconnect();
+  });
+
   function faceTransform(face: Face) {
     const isFront = face === activeFace;
     if (!isFront && tucked) return REST_FRONT;
@@ -406,14 +350,6 @@
     if (!dragX) return REST_FRONT;
     const turn = clamp(dragX * 0.035, -MAX_DRAG_TURN, MAX_DRAG_TURN);
     return `translate3d(${dragX.toFixed(1)}px, ${(-Math.min(6, Math.abs(dragX) * 0.04)).toFixed(2)}px, 0) scale(1) rotate(${turn.toFixed(2)}deg)`;
-  }
-
-  function later(ms: number, run: () => void) {
-    const timer = setTimeout(() => {
-      timers = timers.filter((entry) => entry !== timer);
-      run();
-    }, ms);
-    timers.push(timer);
   }
 
   function openSleeve() {
@@ -425,10 +361,10 @@
       return;
     }
     revealing = true;
-    afterTransform('back', () => {
+    sleeveTimer = setTimeout(() => {
       revealing = false;
       settled = true;
-    });
+    }, 700);
   }
 
   function trackLanding(state: 'pending' | 'landed') {
@@ -436,57 +372,35 @@
     else if (!opened) airborne = true;
   }
 
-  async function afterTransform(scope: 'face' | 'back', run: () => void) {
-    await tick();
-    const faces = Array.from(stage?.querySelectorAll<HTMLElement>(scope === 'back' ? '.face.is-back' : '.face') ?? []);
-    const moves = faces
-      .flatMap((face) => face.getAnimations())
-      .filter((move) => move instanceof CSSTransition && move.transitionProperty === 'transform');
-    await Promise.allSettled(moves.map((move) => move.finished));
-    run();
-  }
-
-  function swapTo(face: Face) {
-    return face === 'a' ? 'to-a' : 'to-b';
-  }
-
-  function swap(direction: Side) {
-    if (chosenFace === activeFace) return;
-    swapDirection = direction;
-    split = measureSplit();
-    swapping = swapTo(chosenFace);
-    phase = 'split';
-    dragX = 0;
-    afterTransform('face', () => {
-      if (chosenFace !== activeFace) frontFace = chosenFace;
-      phase = 'settle';
-      afterTransform('face', () => {
-        swapping = null;
-        if (chosenFace !== activeFace) {
-          swap(swapDirection);
-          return;
-        }
-        phase = 'arrive';
-        later(ARRIVE_MS, () => {
-          if (phase === 'arrive') phase = null;
-        });
-      });
-    });
+  function settleSleeve() {
+    frontFace = chosenFace;
+    phase = 'settle';
+    sleeveTimer = setTimeout(() => {
+      phase = 'arrive';
+      sleeveTimer = setTimeout(() => (phase = null), ARRIVE_MS);
+    }, SETTLE_MS);
   }
 
   function select(face: Face, direction: Side) {
+    clearTimeout(sleeveTimer);
     selectedFace = face;
     dragging = false;
+    dragX = 0;
     peekYear = null;
     revealing = false;
     settled = true;
     if (reducedMotion) {
-      dragX = 0;
+      phase = null;
       frontFace = face;
       return;
     }
-    if (swapping) swapping = swapTo(chosenFace);
-    else swap(direction);
+    if (chosenFace === activeFace) {
+      settleSleeve();
+      return;
+    }
+    swapDirection = direction;
+    phase = 'split';
+    sleeveTimer = setTimeout(settleSleeve, SPLIT_MS);
   }
 
   function shuffle(direction: Side = -1) {
@@ -690,7 +604,7 @@
   const stop = (event: Event) => event.stopPropagation();
 </script>
 
-{#snippet flapLine(runs: FlapRun[])}{#each runs as run (run.index)}{#if run.kind === 'space'}{run.char}{:else}{#if run.wrap}<wbr />{/if}<span class="run">{#each run.cells as cell (cell.index)}{#if cell.flip}<span class="cell is-flipping" data-slot={cell.index} data-char={cell.char} style:--flap-delay={`${cell.delay}ms`}>{cell.char}</span>{:else}<span class="cell" data-slot={cell.index}>{cell.char}</span>{/if}{/each}</span>{/if}{/each}{/snippet}
+{#snippet flapLine(runs: FlapRun[])}{#each runs as run (run.index)}{#if run.kind === 'space'}{run.char}{:else}{#if run.wrap}<wbr />{/if}<span class="run">{#each run.cells as cell (cell.index)}{#key cell.char}<span class="cell" class:is-flipping={cell.flip} style:--flap-delay={cell.flip ? `${cell.delay}ms` : null}>{cell.char}</span>{/key}{/each}</span>{/if}{/each}{/snippet}
 
 <article class="slide" data-locale={i18n.locale}>
   <header class="age-block">
@@ -726,29 +640,12 @@
     </button>
     {#if explainSizers.length}
       <div class="explain-slot">
-        <p class="explain-host" bind:this={explainHost} style:--flap-ms={`${FLAP_MS}ms`}>
+        <p class="explain-host">
           <span class="sr-only">{explanation}</span>
           {#each explainSizers as runs, index (index)}
             <span class="explain is-sizer" aria-hidden="true">{@render flapLine(runs)}</span>
           {/each}
-          {#key board.generation}
-            <span class="explain is-live" aria-hidden="true">{@render flapLine(board.runs)}</span>
-            {#if board.exits.length}
-              <span class="explain is-exits" aria-hidden="true">
-                {#each board.exits as exit (exit.index)}
-                  <span
-                    class="exit"
-                    data-char={exit.char}
-                    style:left={`${exit.x.toFixed(2)}px`}
-                    style:top={`${exit.y.toFixed(2)}px`}
-                    style:width={`${exit.w.toFixed(2)}px`}
-                    style:height={`${exit.h.toFixed(2)}px`}
-                    style:--flap-delay={`${exit.delay}ms`}
-                  ></span>
-                {/each}
-              </span>
-            {/if}
-          {/key}
+          <span class="explain is-live" aria-hidden="true">{@render flapLine(board)}</span>
         </p>
       </div>
     {/if}
@@ -1043,7 +940,6 @@
   }
 
   .explain {
-    --flap-ink: var(--text-secondary);
     grid-area: 1 / 1;
     display: block;
     min-width: 0;
@@ -1080,139 +976,26 @@
     overflow: visible;
   }
 
+  .explain.is-live {
+    perspective: 420px;
+  }
+
   .cell.is-flipping {
-    color: transparent;
+    animation: char-flap 220ms cubic-bezier(0.22, 1, 0.36, 1) var(--flap-delay) backwards;
   }
 
-  .explain.is-exits {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-  }
-
-  .exit {
-    position: absolute;
-    display: block;
-    overflow: visible;
-  }
-
-  .cell.is-flipping::before,
-  .cell.is-flipping::after,
-  .exit::before,
-  .exit::after {
-    content: attr(data-char);
-    position: absolute;
-    inset: 0;
-    display: flex;
-    justify-content: center;
-    color: var(--flap-ink);
-    white-space: pre;
-    pointer-events: none;
-    transform-origin: 50% 50%;
-    animation-duration: var(--flap-ms);
-    animation-delay: var(--flap-delay, 0ms);
-    animation-fill-mode: both;
-    will-change: transform, opacity;
-  }
-
-  .cell.is-flipping::before,
-  .exit::before {
-    clip-path: inset(-0.6em -0.6em 50% -0.6em);
-  }
-
-  .cell.is-flipping::after,
-  .exit::after {
-    clip-path: inset(50% -0.6em -0.6em -0.6em);
-  }
-
-  .cell.is-flipping::before {
-    animation-name: flap-reveal;
-    animation-timing-function: linear;
-  }
-
-  .cell.is-flipping::after {
-    animation-name: flap-land;
-  }
-
-  .exit::before {
-    animation-name: flap-fall;
-  }
-
-  .exit::after {
-    animation-name: flap-fade;
-    animation-timing-function: linear;
-  }
-
-  @keyframes flap-fall {
-    0% {
-      opacity: 1;
-      transform: perspective(420px) rotateX(0deg);
-      filter: brightness(1) drop-shadow(0 0 0 transparent);
-      animation-timing-function: cubic-bezier(0.55, 0, 0.85, 0.45);
-    }
-    50% {
-      opacity: 1;
-      transform: perspective(420px) rotateX(-90deg);
-      filter: brightness(0.62) drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.32));
-    }
-    50.01%,
-    100% {
-      opacity: 0;
-      transform: perspective(420px) rotateX(-90deg);
-      filter: brightness(0.62) drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.32));
-    }
-  }
-
-  @keyframes flap-land {
-    0%,
-    50% {
-      opacity: 0;
-      transform: perspective(420px) rotateX(90deg);
-      filter: brightness(0.62) drop-shadow(0 -1px 1.5px rgb(0 0 0 / 0.32));
-      animation-timing-function: cubic-bezier(0.45, 0, 0.9, 0.55);
-    }
-    50.01% {
-      opacity: 1;
-    }
-    80% {
-      opacity: 1;
-      transform: perspective(420px) rotateX(0deg);
-      filter: brightness(1.08) drop-shadow(0 0 0 transparent);
-      animation-timing-function: cubic-bezier(0.2, 0.7, 0.4, 1);
-    }
-    90% {
-      transform: perspective(420px) rotateX(14deg);
-      animation-timing-function: cubic-bezier(0.5, 0, 0.5, 1);
-    }
-    100% {
-      opacity: 1;
-      transform: perspective(420px) rotateX(0deg);
-      filter: brightness(1) drop-shadow(0 0 0 transparent);
-    }
-  }
-
-  @keyframes flap-reveal {
+  @keyframes char-flap {
     0% {
       opacity: 0;
-      filter: brightness(1.35);
+      transform: rotateX(78deg) translateY(-2px);
     }
-    50% {
-      opacity: 1;
-    }
-    100% {
-      opacity: 1;
-      filter: brightness(1);
-    }
-  }
-
-  @keyframes flap-fade {
-    0%,
     55% {
       opacity: 1;
+      transform: rotateX(-10deg) translateY(0.5px);
     }
-    80%,
     100% {
-      opacity: 0;
+      opacity: 1;
+      transform: rotateX(0deg) translateY(0);
     }
   }
 
@@ -1304,6 +1087,7 @@
   }
 
   .sleeve-stage {
+    contain: layout style;
     --record-spring: linear(0, 0.005 1.3%, 0.028 3.2%, 0.074 5.5%, 0.142 8%, 0.226 10.7%, 0.323 13.5%, 0.425 16.5%, 0.528 19.6%, 0.625 22.9%, 0.714 26.2%, 0.792 29.7%, 0.858 33.2%, 0.911 36.9%, 0.952 40.6%, 0.982 44.4%, 1.003 48.3%, 1.016 52.3%, 1.023 56.3%, 1.025 60.4%, 1.025 64.6%, 1.022 68.8%, 1.019 73.1%, 1.015 77.4%, 1.011 81.8%, 1.008 86.3%, 1.005 90.8%, 1.003 95.4%, 1);
     display: flex;
     justify-content: center;
@@ -1374,11 +1158,11 @@
   }
 
   .sleeve-stage.is-split .face {
-    transition: transform 210ms cubic-bezier(0.33, 0, 0.2, 1);
+    transition: transform 190ms cubic-bezier(0.33, 0, 0.2, 1);
   }
 
   .sleeve-stage.is-settle .face {
-    transition: transform 270ms cubic-bezier(0.45, 0, 0.15, 1);
+    transition: transform 250ms cubic-bezier(0.45, 0, 0.15, 1);
   }
 
   .sleeve-stage.is-airborne .face.is-back {
@@ -1723,6 +1507,7 @@
   }
 
   .year-readout {
+    contain: layout style;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -1851,13 +1636,7 @@
     }
 
     .cell.is-flipping {
-      color: inherit;
-    }
-
-    .cell.is-flipping::before,
-    .cell.is-flipping::after,
-    .explain.is-exits {
-      display: none;
+      animation: none;
     }
   }
 

@@ -148,7 +148,6 @@
 
 .lens-seg .lens-opt.highlight {
   color: var(--text-primary);
-  font-weight: 600;
 }
 
 @media (prefers-reduced-motion: reduce) {

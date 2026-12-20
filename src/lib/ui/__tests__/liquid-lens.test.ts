@@ -290,14 +290,14 @@ describe('lens connection', () => {
       parentElement: { clientWidth: 252, clientHeight: 42, parentElement: null },
       transferControlToOffscreen: transfer,
     };
-    const state = { index: 0, highlight: 0 };
+    const state = { index: 0, highlight: 0, bgColor: '#11100f' };
     const rasterize = vi.fn(() => ({ close() {} }) as unknown as ImageBitmap);
     const settings = (): LensSettings => ({
       mode: 'segmented',
       count: 3,
       index: state.index,
       labels: `labels-${state.highlight}`,
-      bgColor: '#11100f',
+      bgColor: state.bgColor,
       inkColor: '#f4efe8',
       accentColor: '#d9a066',
       isDark: true,
@@ -334,6 +334,39 @@ describe('lens connection', () => {
     expect(posted.some((message) => message.type === 'layout')).toBe(false);
     expect(transfer).toHaveBeenCalledTimes(1);
     expect(rasterize).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps preview labels live during drag and flushes the latest geometry and palette once after release', () => {
+    const { lens, posted, canvas, state, transfer } = harness();
+    posted.length = 0;
+    lens.setInteracting(true);
+    lens.input({ type: 'down', x: 40, index: 0, time: 0 });
+    canvas.clientWidth++;
+    lens.update();
+    state.bgColor = '#223344';
+    state.highlight = 1;
+    lens.update();
+    canvas.clientWidth++;
+    state.index = 1;
+    lens.update();
+    expect(posted.map(({ type }) => type)).toEqual(['down', 'labels']);
+    lens.input({ type: 'up', index: 1, time: 100 });
+    lens.setInteracting(false);
+    lens.setInteracting(false);
+    lens.update();
+    expect(posted.map(({ type }) => type)).toEqual(['down', 'labels', 'up', 'layout']);
+    expect(posted.at(-1)).toMatchObject({ layout: { width: 302, bgColor: '#223344', index: 1 } });
+    expect(transfer).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops transient resize changes when the original size returns before cancellation', () => {
+    const { lens, posted, canvas } = harness();
+    lens.setInteracting(true);
+    canvas.clientWidth++;
+    lens.update();
+    canvas.clientWidth--;
+    lens.setInteracting(false);
+    expect(posted).toHaveLength(1);
   });
 
   it('only resends the layout when the canvas geometry changes', () => {
@@ -401,6 +434,11 @@ describe('lens surface on WebKit', () => {
 
   it('paints the lens canvas over a transparent backdrop', () => {
     expect(rule('.lens-seg .lens-canvas')).toContain('background: transparent');
+  });
+
+  it('keeps label metrics fixed when the preview crosses a segment boundary', () => {
+    expect(rule('.lens-seg .lens-opt')).toContain('font-weight: 500');
+    expect(rule('.lens-seg .lens-opt.highlight')).not.toContain('font-weight');
   });
 
   it('never draws a rectangular outline around the pill or its options', () => {

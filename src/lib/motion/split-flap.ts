@@ -5,19 +5,6 @@ export interface FlapCell {
   delay: number;
 }
 
-export interface FlapExit {
-  index: number;
-  char: string;
-  delay: number;
-}
-
-export interface FlapPlan {
-  cells: FlapCell[];
-  exits: FlapExit[];
-  changes: number;
-  span: number;
-}
-
 export type FlapRun =
   | { kind: 'space'; index: number; char: string }
   | { kind: 'word'; index: number; wrap: boolean; cells: FlapCell[] };
@@ -28,8 +15,8 @@ export interface FlapOptions {
   cascade?: number;
 }
 
-export const FLAP_STEP_MS = 16;
-export const FLAP_CASCADE_MS = 380;
+export const FLAP_STEP_MS = 12;
+export const FLAP_CASCADE_MS = 220;
 export const FLAP_RUN_LIMIT = 32;
 
 const GLUE = /[   ⁠﻿]/;
@@ -69,40 +56,27 @@ function breaksBetween(left: string, right: string) {
   return (isWide(left) || isWide(right)) && !OPENERS.has(left) && !CLOSERS.has(right);
 }
 
-function face(chars: readonly string[], index: number) {
-  const char = chars[index] ?? '';
-  return isBreakingSpace(char) ? '' : char;
-}
-
 export function flapStep(changed: number, step = FLAP_STEP_MS, cascade = FLAP_CASCADE_MS) {
   if (changed <= 1) return 0;
   return Math.min(step, cascade / (changed - 1));
 }
 
-export function splitFlap(previous: string, next: string, options: FlapOptions = {}): FlapPlan {
+export function splitFlap(previous: string, next: string, options: FlapOptions = {}): FlapCell[] {
   const before = graphemes(previous, options.locale);
-  const after = graphemes(next, options.locale);
-  const slots = Math.max(before.length, after.length);
-  const changed: number[] = [];
-  for (let index = 0; index < slots; index += 1) {
-    if (face(before, index) !== face(after, index)) changed.push(index);
+  const cells = settledFlap(next, options.locale);
+  let changes = 0;
+  for (const cell of cells) {
+    if (cell.char === before[cell.index] || isBreakingSpace(cell.char)) continue;
+    cell.flip = true;
+    cell.delay = changes++;
   }
-  const step = flapStep(changed.length, options.step, options.cascade);
-  const delays = new Map(changed.map((slot, order) => [slot, Math.round(order * step)]));
-  const cells = after.map((char, index) => {
-    const delay = delays.get(index);
-    const flip = delay !== undefined && face(after, index) !== '';
-    return { index, char, flip, delay: flip ? delay : 0 };
-  });
-  const exits = changed
-    .filter((index) => face(before, index) !== '')
-    .map((index) => ({ index, char: before[index], delay: delays.get(index) ?? 0 }));
-  const last = changed.at(-1);
-  return { cells, exits, changes: changed.length, span: last === undefined ? 0 : (delays.get(last) ?? 0) };
+  const step = flapStep(changes, options.step, options.cascade);
+  for (const cell of cells) cell.delay = Math.round(cell.delay * step);
+  return cells;
 }
 
 export function settledFlap(text: string, locale?: string): FlapCell[] {
-  return splitFlap(text, text, { locale }).cells;
+  return graphemes(text, locale).map((char, index) => ({ index, char, flip: false, delay: 0 }));
 }
 
 export function flapRuns(cells: readonly FlapCell[], limit = FLAP_RUN_LIMIT): FlapRun[] {

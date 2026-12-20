@@ -58,6 +58,8 @@ export function connectLens(
   const scheme = matchMedia('(prefers-color-scheme: dark)');
   let worker: Worker | undefined;
   let failed = false;
+  let interacting = false;
+  let pendingLayout = false;
   function stop() {
     worker?.terminate();
     worker = undefined;
@@ -77,7 +79,7 @@ export function connectLens(
         post({ type: 'labels', labelBitmap }, [labelBitmap]);
       }
     }
-    if (next.index !== undefined && next.index !== sent.index) {
+    if (!interacting && next.index !== undefined && next.index !== sent.index) {
       sent.index = next.index;
       post({ type: 'select', index: next.index });
     }
@@ -100,6 +102,11 @@ export function connectLens(
     try {
       const layout: LensLayout = { ...config, width, height, dpr: devicePixelRatio, reducedChroma: transparency.matches };
       const next = splitLayout(layout);
+      if (interacting) {
+        pendingLayout ||= next.frame !== sent.frame || next.index !== sent.index;
+        if (worker) refresh(next, layout.dpr);
+        return;
+      }
       if (worker && next.frame === sent.frame) {
         refresh(next, layout.dpr);
         return;
@@ -136,6 +143,13 @@ export function connectLens(
   update();
   return {
     update,
+    setInteracting(active: boolean) {
+      interacting = active;
+      if (!active && pendingLayout) {
+        pendingLayout = false;
+        update();
+      }
+    },
     input(event: LensInput) {
       if (!motion.matches) post(event);
     },
