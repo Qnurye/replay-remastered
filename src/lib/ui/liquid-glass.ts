@@ -1,5 +1,6 @@
 import type { GlassInstance, GlassOptions } from '@liquidglassjs/core';
 import { prefersReducedMotion } from '../motion/reduced-motion';
+import { createBackdropSampler, type BackdropKind, type GlassBackdrop } from './glass-backdrop';
 import {
   RESTING_LIGHT,
   ambientLuma,
@@ -14,6 +15,7 @@ export type LiquidGlassVariant = 'pill' | 'control' | 'sheet' | 'card';
 
 export interface LiquidGlassActionOptions extends Partial<GlassOptions> {
   variant?: LiquidGlassVariant;
+  backdrop?: BackdropKind;
   optical?: boolean;
   disabled?: boolean;
 }
@@ -137,12 +139,14 @@ function deferOptics(node: HTMLElement, options: GlassOptions) {
 interface LitSurface {
   current: CornerLighting;
   target: CornerLighting;
+  kind: BackdropKind;
+  backdrop?: GlassBackdrop;
   visible: boolean;
 }
 
 const SAMPLE_INTERVAL_MS = 48;
 const LIGHT_EASE = 0.3;
-const LIGHT_TRIGGERS = ['style', 'class', 'src', 'hidden', 'data-surface', 'data-glass-emitter'];
+const LIGHT_TRIGGERS = ['style', 'class', 'src', 'hidden', 'data-surface', 'data-glass-emitter', 'data-artwork-color'];
 const LIGHT_VAR_NAMES = lightingVars(RESTING_LIGHT).map(([name]) => name);
 const surfaces = new Map<HTMLElement, LitSurface>();
 let lightFrame = 0;
@@ -170,24 +174,22 @@ function requestLighting(resample: boolean) {
 }
 
 function resampleLighting() {
-  const sample = createEmitterSampler();
+  const sample = lightingAllowed() ? createEmitterSampler() : null;
+  const backdrop = createBackdropSampler();
   for (const [node, surface] of surfaces) {
     if (!surface.visible || !node.isConnected) continue;
     const box = node.getBoundingClientRect();
     if (!box.width || !box.height) continue;
-    surface.target = computeCornerLighting(box, sample(node, box), ambientLuma(node));
+    const ambient = ambientLuma(node);
+    surface.backdrop = backdrop(node, box, surface.kind, ambient, surface.backdrop?.tone);
+    surface.target = sample && node.classList.contains('lg-surface')
+      ? computeCornerLighting(box, sample(node, box), ambient)
+      : RESTING_LIGHT;
   }
 }
 
 function paintLighting(now: number) {
   lightFrame = 0;
-  if (!lightingAllowed()) {
-    for (const [node, surface] of surfaces) {
-      surface.current = surface.target = RESTING_LIGHT;
-      clearLighting(node);
-    }
-    return;
-  }
   let pending = false;
   if (lightStale) {
     if (now - lastSample >= SAMPLE_INTERVAL_MS) {
@@ -199,7 +201,17 @@ function paintLighting(now: number) {
     }
   }
   for (const [node, surface] of surfaces) {
+    const backdrop = surface.backdrop;
+    if (backdrop) {
+      if (node.dataset.glassTone !== backdrop.tone) node.dataset.glassTone = backdrop.tone;
+      node.toggleAttribute('data-glass-mixed', backdrop.mixed);
+    }
     if (surface.current === surface.target) continue;
+    if (surface.target === RESTING_LIGHT) {
+      clearLighting(node);
+      surface.current = RESTING_LIGHT;
+      continue;
+    }
     surface.current = easeLighting(surface.current, surface.target, LIGHT_EASE);
     writeLighting(node, surface.current);
     pending ||= surface.current !== surface.target;
@@ -236,8 +248,9 @@ function assembleField() {
   mutations.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: LIGHT_TRIGGERS });
   const queries = ['(prefers-reduced-motion: reduce)', '(prefers-reduced-transparency: reduce)', '(prefers-contrast: more)']
     .map((query) => window.matchMedia(query));
-  const events = ['scroll', 'transitionend', 'animationend', 'load'] as const;
+  const events = ['scroll', 'transitionend', 'animationend'] as const;
   for (const name of events) window.addEventListener(name, refresh, listen);
+  document.addEventListener('load', refresh, listen);
   window.addEventListener('resize', refresh, { passive: true });
   for (const query of queries) query.addEventListener('change', refresh);
   return {
@@ -254,6 +267,7 @@ function assembleField() {
       sizes.disconnect();
       mutations.disconnect();
       for (const name of events) window.removeEventListener(name, refresh, listen);
+      document.removeEventListener('load', refresh, listen);
       window.removeEventListener('resize', refresh);
       for (const query of queries) query.removeEventListener('change', refresh);
       cancelAnimationFrame(lightFrame);
@@ -264,7 +278,7 @@ function assembleField() {
 
 let field: ReturnType<typeof assembleField> | undefined;
 
-export function glassLighting(node: HTMLElement) {
+export function glassLighting(node: HTMLElement, kind: BackdropKind = 'surface') {
   if (
     typeof window === 'undefined'
     || typeof IntersectionObserver === 'undefined'
@@ -275,13 +289,15 @@ export function glassLighting(node: HTMLElement) {
     return () => {};
   }
   field ??= assembleField();
-  surfaces.set(node, { current: RESTING_LIGHT, target: RESTING_LIGHT, visible: true });
+  surfaces.set(node, { current: RESTING_LIGHT, target: RESTING_LIGHT, visible: true, kind });
   field.observe(node);
   requestLighting(true);
   return () => {
     if (!surfaces.delete(node)) return;
     field?.unobserve(node);
     clearLighting(node);
+    delete node.dataset.glassTone;
+    delete node.dataset.glassMixed;
     if (surfaces.size) return;
     field?.dismantle();
     field = undefined;
@@ -292,10 +308,10 @@ export function liquidGlass(node: HTMLElement, options: LiquidGlassActionOptions
   let stopOptics: (() => void) | undefined;
   let stopLighting: (() => void) | undefined;
 
-  function setup({ variant = 'pill', disabled, optical, ...overrides }: LiquidGlassActionOptions) {
+  function setup({ variant = 'pill', backdrop, disabled, optical, ...overrides }: LiquidGlassActionOptions) {
     if (disabled) return;
     node.classList.add('lg-surface', `lg-${variant}`);
-    stopLighting = glassLighting(node);
+    stopLighting = glassLighting(node, backdrop);
     if (optical === true && supportsBackdropUrl() && allowOptics()) {
       stopOptics = deferOptics(node, { ...PRESETS[variant], ...overrides });
     }

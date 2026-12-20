@@ -41,17 +41,22 @@
 
 <style>
   .glass {
+    --veil: 26%;
     position: relative;
     display: inline-grid;
     place-items: center;
     border-radius: 999px;
     isolation: isolate;
-    color: var(--text-primary);
+    color: var(--lg-ink);
     box-shadow:
       0 0 0 0.5px rgb(0 0 0 / 14%),
       0 2px 4px rgb(0 0 0 / 5%),
       0 6px 16px -5px rgb(0 0 0 / 18%);
     pointer-events: none;
+  }
+
+  :global([data-glass-mixed]) .glass {
+    --veil: 72%;
   }
 
   .optics,
@@ -67,13 +72,15 @@
     overflow: hidden;
     -webkit-backdrop-filter: blur(10px);
     backdrop-filter: blur(10px);
-    background: color-mix(in srgb, var(--bg) 45%, transparent);
+    background: color-mix(in srgb, var(--lg-base) 26%, transparent);
   }
 
   .lens::after {
     content: '';
     border-radius: inherit;
-    background: linear-gradient(180deg, rgb(255 255 255 / 12%), transparent 20% 80%, rgb(255 255 255 / 9%));
+    background:
+      linear-gradient(180deg, rgb(255 255 255 / 12%), transparent 20% 80%, rgb(255 255 255 / 9%)),
+      radial-gradient(ellipse 64% 61% at center, color-mix(in srgb, var(--lg-base) var(--veil), transparent) 52%, transparent);
     box-shadow:
       inset 0 1px 0 rgb(255 255 255 / 46%),
       inset 0 -0.8px 0 rgb(255 255 255 / 32%),
@@ -89,7 +96,7 @@
 
   :global([data-optics='backdrop']) .ready {
     backdrop-filter: var(--lens);
-    background: color-mix(in srgb, var(--bg) 9%, transparent);
+    background: transparent;
   }
 
   :global([data-optics='projection']) .ready canvas {
@@ -103,14 +110,14 @@
     align-items: center;
     justify-content: center;
     gap: 9px;
-    text-shadow: 0 1px 3px var(--bg);
+    text-shadow: 0 1px 3px var(--lg-base);
   }
 
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
     .lens {
       -webkit-backdrop-filter: none;
       backdrop-filter: none;
-      background: var(--bg-elevated);
+      background: var(--lg-base);
       border: 1px solid currentColor;
     }
     .lens::after {

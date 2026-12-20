@@ -710,7 +710,7 @@
                       hex: song.artwork.bgColor,
                     }}
                   >
-                    <img src={song.artwork.url} alt={index === 0 ? heroTitle : ''} width={sleeveSize} height={sleeveSize} decoding="async" draggable="false" />
+                    <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt={index === 0 ? heroTitle : ''} width={sleeveSize} height={sleeveSize} decoding="async" draggable="false" />
                     <span class="crate-shade" aria-hidden="true"></span>
                     {#if canPreviewTrack(song)}
                       <CoverPlayButton
@@ -724,7 +724,7 @@
                   </span>
                 {:else}
                   <span class="crate-sleeve" style={`background: ${normalizeHex(song.artwork.bgColor)}`}>
-                    <img src={song.artwork.url} alt="" width={sleeveSize} height={sleeveSize} decoding="async" draggable="false" />
+                    <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt="" width={sleeveSize} height={sleeveSize} decoding="async" draggable="false" />
                     <span class="crate-shade" aria-hidden="true"></span>
                   </span>
                 {/if}

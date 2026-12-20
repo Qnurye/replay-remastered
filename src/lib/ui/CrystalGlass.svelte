@@ -130,7 +130,7 @@
     hostHeight = shellEl.clientHeight;
     hostDpr = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
     const surface = shellEl.closest<HTMLElement>('[data-surface]');
-    hostDark = surface?.getAttribute('data-surface') !== 'light';
+    hostDark = (shellEl.parentElement?.dataset.glassTone ?? surface?.dataset.surface) !== 'light';
     const computed = getComputedStyle(shellEl);
     hostBg = computed.getPropertyValue('--bg').trim();
     hostAccent = computed.getPropertyValue('--accent').trim();
@@ -245,6 +245,9 @@
       : undefined;
     if (mutationObserver && surfaceHost) {
       mutationObserver.observe(surfaceHost, { attributes: true, attributeFilter: ['data-surface', 'style', 'class'] });
+      if (shellEl?.parentElement) {
+        mutationObserver.observe(shellEl.parentElement, { attributes: true, attributeFilter: ['data-glass-tone'] });
+      }
     }
 
     const onResize = () => readHostContext();

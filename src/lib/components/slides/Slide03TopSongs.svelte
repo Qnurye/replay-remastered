@@ -333,6 +333,7 @@
   {#if hasArt(song)}
     <img
       class={`art ${variant}`}
+      data-artwork-color={song.artwork.bgColor}
       src={song.artwork.url}
       alt=""
       width={size}

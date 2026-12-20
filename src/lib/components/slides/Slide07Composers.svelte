@@ -304,7 +304,7 @@
                 class="tile"
                 style={`grid-area: ${tile.area}; --i: ${index}; --tone: ${tile.tone}; --origin: ${tile.origin}`}
               >
-                <img src={tile.url} alt="" decoding="async" draggable="false" />
+                <img data-artwork-color={tile.tone} src={tile.url} alt="" decoding="async" draggable="false" />
                 {#if tile.artist}
                   <span class="tile-artist">{tile.artist}</span>
                 {/if}
@@ -379,7 +379,7 @@
                       {#each focus.songs as song (song.id)}
                         <li>
                           <a data-action="song-link" class="detail-row" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
-                            <img class="detail-art" src={song.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
+                            <img class="detail-art" data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
                             <span class="detail-copy">
                               <span class="detail-name">{song.name}</span>
                               <span class="detail-meta">{song.artistName}</span>
@@ -395,7 +395,7 @@
                         {@const sample = artist.songs[0]}
                         <li class="detail-row is-static">
                           {#if sample}
-                            <img class="detail-art" src={sample.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
+                            <img class="detail-art" data-artwork-color={sample.artwork.bgColor} src={sample.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
                           {/if}
                           <span class="detail-copy">
                             <span class="detail-name">{artist.name}</span>
@@ -446,7 +446,7 @@
                   class="sleeve"
                   style={`--i: ${index}; --r: ${STACK_ANGLES[index % STACK_ANGLES.length]}; --tone: ${album.bgColor}`}
                 >
-                  <img src={album.artworkUrl} alt="" width="36" height="36" loading="lazy" decoding="async" />
+                  <img data-artwork-color={album.bgColor} src={album.artworkUrl} alt="" width="36" height="36" loading="lazy" decoding="async" />
                 </span>
               {/each}
             </span>

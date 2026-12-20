@@ -230,6 +230,7 @@
                     <span class="tile" style={tileStyle(tile, territory.content, tone, Math.min(order * 60 + index * 14, 720))}>
                       {#if hasCover(tile.song.artwork.url)}
                         <img
+                          data-artwork-color={tile.song.artwork.bgColor}
                           src={tile.song.artwork.url}
                           alt=""
                           width={Math.round(tile.rect.width)}
@@ -280,7 +281,7 @@
             <span class="stack" style={`--n: ${covers.length}`} aria-hidden="true">
               {#each covers as song, index (song.artwork.url)}
                 <span class="sleeve" style={`--i: ${index}`}>
-                  <img src={song.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
+                  <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
                 </span>
               {/each}
             </span>
@@ -291,7 +292,7 @@
               {#each genre.songs.slice(0, 3) as song (song.id)}
                 <li>
                   <a data-action="song-link" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
-                    <img src={song.artwork.url} alt="" width="40" height="40" loading="lazy" decoding="async" />
+                    <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt="" width="40" height="40" loading="lazy" decoding="async" />
                     <span class="track">
                       <span class="track-name">{song.name}</span>
                       <span class="track-meta track-meta-row">
@@ -323,6 +324,7 @@
       <a data-action="song-link" class="island-body" href={islandTrack.appleMusicUrl} target="_blank" rel="noopener noreferrer">
         <img
           class="island-cover"
+          data-artwork-color={islandTrack.artwork.bgColor}
           src={islandTrack.artwork.url}
           alt={islandTrack.name}
           width="48"

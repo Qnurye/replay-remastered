@@ -711,7 +711,7 @@
           }}
         >
           <span class="body">
-            <img src={sideA.artwork.url} alt="" width="248" height="248" decoding="async" draggable="false" />
+            <img data-artwork-color={sideA.artwork.bgColor} src={sideA.artwork.url} alt="" width="248" height="248" decoding="async" draggable="false" />
             <span class="gloss" aria-hidden="true"></span>
             {#if activeFace === 'a' && canPreview(sideA)}
               <CoverPlayButton
@@ -750,7 +750,7 @@
             }}
           >
             <span class="body">
-              <img src={sideB.artwork.url} alt="" width="248" height="248" decoding="async" draggable="false" />
+              <img data-artwork-color={sideB.artwork.bgColor} src={sideB.artwork.url} alt="" width="248" height="248" decoding="async" draggable="false" />
               <span class="gloss" aria-hidden="true"></span>
               {#if activeFace === 'b' && canPreview(sideB)}
                 <CoverPlayButton

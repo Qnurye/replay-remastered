@@ -194,7 +194,10 @@ a {
 }
 
 :root,
-[data-surface='dark'] {
+[data-surface='dark'],
+[data-glass-tone='dark'] {
+  --lg-ink: #fcfcfd;
+  --lg-base: #111114;
   --lg-tone: rgba(24, 24, 26, 0.34);
   --lg-filter: blur(22px) saturate(185%);
   --lg-rim-gain: 0.42;
@@ -231,7 +234,7 @@ a {
     0 0 0 0.5px rgba(0, 0, 0, 0.34),
     0 6px 14px -4px rgba(0, 0, 0, 0.20);
 
-  --lg-sheet-tone: rgba(24, 24, 26, 0.72);
+  --lg-sheet-tone: rgba(24, 24, 26, 0.92);
   --lg-sheet-filter: blur(44px) saturate(185%);
   --lg-sheet-rim-gain: 0.34;
   --lg-sheet-rim-floor: 8%;
@@ -248,7 +251,10 @@ a {
   --lg-spec-gain: 0.14;
 }
 
-[data-surface='light'] {
+[data-surface='light'],
+[data-glass-tone='light'] {
+  --lg-ink: #101013;
+  --lg-base: #ffffff;
   --lg-tone: rgba(255, 255, 255, 0.44);
   --lg-filter: blur(22px) saturate(180%);
   --lg-rim-gain: 0.72;
@@ -285,7 +291,7 @@ a {
     0 0 0 0.5px rgba(0, 0, 0, 0.10),
     0 6px 14px -4px rgba(0, 0, 0, 0.06);
 
-  --lg-sheet-tone: rgba(252, 252, 254, 0.78);
+  --lg-sheet-tone: rgba(252, 252, 254, 0.93);
   --lg-sheet-filter: blur(44px) saturate(185%);
   --lg-sheet-rim-gain: 0.64;
   --lg-sheet-rim-floor: 26%;
@@ -300,6 +306,15 @@ a {
     0 2px 6px rgba(0, 0, 0, 0.04);
 
   --lg-spec-gain: 0.24;
+}
+
+[data-surface='dark'] [data-glass-tone='light'],
+[data-surface='light'] [data-glass-tone='dark'] {
+  --text-primary: var(--lg-ink);
+  --text-secondary: color-mix(in srgb, var(--lg-ink) 84%, var(--lg-base));
+  --text-muted: color-mix(in srgb, var(--lg-ink) 74%, var(--lg-base));
+  --bg-elevated: var(--lg-base);
+  --border: color-mix(in srgb, var(--lg-ink) 16%, transparent);
 }
 
 :root,
@@ -394,6 +409,12 @@ a {
   --glass-rim: var(--lg-sheet-rim);
   --glass-shadow: var(--lg-sheet-shadow);
   border-radius: 28px;
+}
+
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
+  .lg-surface.lg-pill[data-glass-mixed] {
+    --glass-fill: color-mix(in srgb, var(--lg-base) 65%, transparent);
+  }
 }
 
 :root .lg-surface:is(.lg-pill, .lg-control, .lg-card, .lg-sheet),

@@ -32,7 +32,7 @@
   import ReportEntryNotice, { entryNoticeDue } from './ReportEntryNotice.svelte';
   import DockGlass from '../ui/DockGlass.svelte';
   import { trackDock } from '../ui/dock-optics';
-  import { liquidGlass } from '../ui/liquid-glass';
+  import { glassLighting, liquidGlass } from '../ui/liquid-glass';
   import { coverReveal, ghostReveal, revealExtent, type RevealItem } from '../ui/cover-reveal';
   import { playThreadWave, type ThreadWaveHandle, type WaveCrest } from '../motion/thread-wave';
   import LanguagePicker from '../ui/LanguagePicker.svelte';
@@ -566,7 +566,7 @@
       aria-label={`${i18n.t('coverage.button')}, ${activeLabel}`}
       aria-haspopup="dialog"
       data-interactive
-      use:liquidGlass={{ variant: 'pill' }}
+      use:liquidGlass={{ variant: 'pill', backdrop: 'floating' }}
       onclick={openFacts}
     >
       <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
@@ -620,6 +620,7 @@
       data-action="chapters-open"
       type="button"
       class="dock-pill tabular"
+      {@attach node => glassLighting(node, 'floating')}
       aria-haspopup="dialog"
       aria-expanded={chaptersOpen}
       aria-label={`${i18n.t('common.chapters')}, ${currentIndex + 1} / ${slides.length}, ${activeLabel}`}
@@ -643,6 +644,7 @@
       data-action="menu-open"
       type="button"
       class="dock-menu"
+      {@attach node => glassLighting(node, 'floating')}
       aria-label={i18n.t('common.menu')}
       aria-haspopup="dialog"
       aria-expanded={menuOpen}

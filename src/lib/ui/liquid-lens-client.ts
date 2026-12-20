@@ -135,7 +135,7 @@ export function connectLens(
   resize.observe(canvas);
   const theme = new MutationObserver(update);
   for (let node = canvas.parentElement; node; node = node.parentElement) {
-    theme.observe(node, { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-surface'] });
+    theme.observe(node, { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-surface', 'data-glass-tone'] });
   }
   const queries = [motion, transparency, scheme];
   for (const query of queries) query.addEventListener('change', update);

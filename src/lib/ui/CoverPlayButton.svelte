@@ -34,7 +34,7 @@
     data-page-swipe
     onpointerdown={stopPointer}
     onclick={handleClick}
-    use:liquidGlass={{ variant: 'pill', radius: 999, blur: 6, tint: 18, strength: 14 }}
+    use:liquidGlass={{ variant: 'pill', backdrop: 'artwork', radius: 999, blur: 6, tint: 18, strength: 14 }}
   ></button>
 {:else}
   <span
@@ -42,7 +42,7 @@
     class:is-playing={playing}
     class:is-sm={size === 'sm'}
     aria-hidden="true"
-    use:liquidGlass={{ variant: 'pill', radius: 999, blur: 6, tint: 18, strength: 14 }}
+    use:liquidGlass={{ variant: 'pill', backdrop: 'artwork', radius: 999, blur: 6, tint: 18, strength: 14 }}
   ></span>
 {/if}
 
@@ -52,9 +52,7 @@
     right: 12px;
     bottom: 12px;
     z-index: 3;
-    --glass-paper: #0b0b0c;
-    --glass-ink: #ffffff;
-    --glass-fill: rgba(20, 19, 18, 0.56);
+    color: var(--lg-ink);
     --glass-filter: blur(18px) saturate(185%) brightness(1.08);
     --glass-shadow:
       inset 0 0.5px 0 rgba(255, 255, 255, 0.42),
@@ -90,7 +88,7 @@
   }
 
   .play-glyph.is-button:focus-visible {
-    outline: 2px solid #fff;
+    outline: 2px solid currentColor;
     outline-offset: 2px;
   }
 
@@ -102,7 +100,7 @@
     left: 16px;
     border-top: 6px solid transparent;
     border-bottom: 6px solid transparent;
-    border-left: 10px solid #fff;
+    border-left: 10px solid currentColor;
   }
 
   .play-glyph.is-sm::before {
@@ -110,7 +108,7 @@
     left: 13px;
     border-top: 5px solid transparent;
     border-bottom: 5px solid transparent;
-    border-left: 8px solid #fff;
+    border-left: 8px solid currentColor;
   }
 
   .play-glyph.is-playing::before {
@@ -119,8 +117,8 @@
     width: 3px;
     height: 12px;
     border: 0;
-    background: #fff;
-    box-shadow: 7px 0 0 #fff;
+    background: currentColor;
+    box-shadow: 7px 0 0 currentColor;
   }
 
   .play-glyph.is-sm.is-playing::before {
@@ -128,6 +126,6 @@
     left: 11.5px;
     width: 2.5px;
     height: 10px;
-    box-shadow: 6px 0 0 #fff;
+    box-shadow: 6px 0 0 currentColor;
   }
 </style>

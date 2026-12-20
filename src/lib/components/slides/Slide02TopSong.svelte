@@ -100,12 +100,12 @@
           data-interactive
           onclick={() => player.toggle(song)}
         >
-          <img src={song.artwork.url} alt="" width="340" height="340" decoding="async" />
+          <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt="" width="340" height="340" decoding="async" />
           <CoverPlayButton playing={isPlaying} />
         </button>
       {:else}
         <span class="cover">
-          <img src={song.artwork.url} alt={song.albumName} width="340" height="340" decoding="async" />
+          <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt={song.albumName} width="340" height="340" decoding="async" />
         </span>
       {/if}
       <span class="hairline" style={`transform: scaleX(${progress})`} aria-hidden="true"></span>

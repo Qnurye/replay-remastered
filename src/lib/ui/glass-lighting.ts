@@ -58,20 +58,31 @@ function channelAlpha(raw: string | undefined) {
   return raw.endsWith('%') ? Number.parseFloat(raw) / 100 : Number.parseFloat(raw);
 }
 
-export function lumaOfColor(css: string, minAlpha = 0.5): number | undefined {
+export function colorLayer(css: string) {
   const value = css.trim();
-  if (value.startsWith('#')) return lumaOfHex(value);
+  if (value.startsWith('#')) {
+    const luma = lumaOfHex(value);
+    if (luma === undefined) return;
+    const alpha = value.length === 5 ? value[4].repeat(2) : value.slice(7, 9);
+    return { luma, alpha: alpha ? Number.parseInt(alpha, 16) / 255 : 1 };
+  }
   const rgb = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i.exec(value);
   if (rgb) {
-    return channelAlpha(rgb[4]) < minAlpha ? undefined : lumaOfRgb(Number(rgb[1]), Number(rgb[2]), Number(rgb[3]));
+    return { luma: lumaOfRgb(Number(rgb[1]), Number(rgb[2]), Number(rgb[3])), alpha: channelAlpha(rgb[4]) };
   }
   const srgb = /^color\(\s*srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+%?))?\s*\)$/i.exec(value);
   if (srgb) {
-    return channelAlpha(srgb[4]) < minAlpha
-      ? undefined
-      : lumaOfRgb(Number(srgb[1]) * 255, Number(srgb[2]) * 255, Number(srgb[3]) * 255);
+    return {
+      luma: lumaOfRgb(Number(srgb[1]) * 255, Number(srgb[2]) * 255, Number(srgb[3]) * 255),
+      alpha: channelAlpha(srgb[4]),
+    };
   }
   return undefined;
+}
+
+export function lumaOfColor(css: string, minAlpha = 0.5): number | undefined {
+  const layer = colorLayer(css);
+  return layer && layer.alpha >= minAlpha ? layer.luma : undefined;
 }
 
 export function lightReach(glass: Pick<GlassRect, 'width' | 'height'>) {
@@ -182,7 +193,7 @@ export function lightingStyle(lighting: CornerLighting) {
   return lightingVars(lighting).map(([name, value]) => `${name}: ${value}`).join('; ');
 }
 
-const imageGrids = new Map<string, number[] | null>();
+const imageGrids = new Map<string, ReturnType<typeof readImageGrid>>();
 
 function readImageGrid(image: HTMLImageElement) {
   try {
@@ -192,12 +203,14 @@ function readImageGrid(image: HTMLImageElement) {
     if (!context) return null;
     context.drawImage(image, 0, 0, 8, 8);
     const { data } = context.getImageData(0, 0, 8, 8);
-    const sums = [0, 0, 0, 0];
+    const quadrants = [0, 0, 0, 0];
+    const samples = new Float32Array(64);
     for (let pixel = 0; pixel < 64; pixel++) {
       const quadrant = (Math.floor(pixel / 8) >= 4 ? 2 : 0) + (pixel % 8 >= 4 ? 1 : 0);
-      sums[quadrant] += lumaOfRgb(data[pixel * 4], data[pixel * 4 + 1], data[pixel * 4 + 2]);
+      samples[pixel] = lumaOfRgb(data[pixel * 4], data[pixel * 4 + 1], data[pixel * 4 + 2]);
+      quadrants[quadrant] += samples[pixel] / 16;
     }
-    return sums.map((sum) => sum / 16);
+    return { quadrants, samples };
   } catch {
     return null;
   }
@@ -206,8 +219,24 @@ function readImageGrid(image: HTMLImageElement) {
 function imageGrid(image: HTMLImageElement) {
   const source = image.currentSrc || image.src;
   if (!source || !image.complete || !image.naturalWidth) return undefined;
-  if (!imageGrids.has(source)) imageGrids.set(source, readImageGrid(image));
+  if (!imageGrids.has(source)) {
+    const oldest = imageGrids.keys().next().value;
+    if (imageGrids.size >= 128 && oldest) imageGrids.delete(oldest);
+    imageGrids.set(source, readImageGrid(image));
+  }
   return imageGrids.get(source) ?? undefined;
+}
+
+export function artworkSampler(image: HTMLImageElement) {
+  const rect = image.getBoundingClientRect();
+  const grid = imageGrid(image);
+  const fallback = lumaOfHex(image.dataset.artworkColor ?? '');
+  return (x: number, y: number) => {
+    if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) return;
+    const col = Math.floor((x - rect.left) * 8 / rect.width);
+    const row = Math.floor((y - rect.top) * 8 / rect.height);
+    return grid?.samples[row * 8 + col] ?? fallback;
+  };
 }
 
 function quadrantOf(rect: GlassRect, quadrant: number): GlassRect {
@@ -228,7 +257,7 @@ function emittersOf(element: Element): GlassEmitter[] {
     const numeric = Number(declared);
     luma = Number.isFinite(numeric) ? clamp(numeric, 0, 1) : lumaOfColor(declared, 0);
   }
-  const grid = luma === undefined && element instanceof HTMLImageElement ? imageGrid(element) : undefined;
+  const grid = luma === undefined && element instanceof HTMLImageElement ? imageGrid(element)?.quadrants : undefined;
   if (!grid) luma ??= lumaOfColor(getComputedStyle(element).backgroundColor);
   if (!grid && luma === undefined) return [];
   const rect = element.getBoundingClientRect();

@@ -322,7 +322,7 @@
           mode: 'segmented',
           count,
           index: activeIndex,
-          isDark: track.closest('[data-surface]')?.getAttribute('data-surface') !== 'light',
+          isDark: (track.dataset.glassTone ?? track.closest('[data-surface]')?.getAttribute('data-surface')) !== 'light',
           labels: JSON.stringify([
             options,
             compact,
@@ -394,8 +394,7 @@
   });
 
   $effect(() => {
-    if (active || !track) return;
-    return glassLighting(track);
+    if (track) return glassLighting(track);
   });
 </script>
 
