@@ -489,7 +489,9 @@ vec4 crystalColor(vec2 here) {
       );
       refracted = boundedFringe(split, middle, 0.42);
     }
-    seen = mix(calm, refracted, smoothstep(0.0, 0.92, pow(edge, 1.45)));
+    vec3 dispersion = refracted - middle;
+    vec3 rim = mix(calm, middle, 0.32) + dispersion * 0.86;
+    seen = mix(calm, rim, pow(edge, 5.8));
   }
   vec3 toned = bodyTone(seen);
   vec3 finished = glassFinish(toned, normal, within);
