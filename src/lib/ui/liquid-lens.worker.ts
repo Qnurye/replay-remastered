@@ -466,15 +466,17 @@ function webgl(gl: WebGLRenderingContext | WebGL2RenderingContext, modern: boole
   };
 }
 
+export const LENS_CONTEXT: WebGLContextAttributes = Object.freeze({
+  alpha: true,
+  premultipliedAlpha: true,
+  preserveDrawingBuffer: true,
+  antialias: true,
+  powerPreference: 'high-performance',
+});
+
 function renderer(surface: OffscreenCanvas): Draw {
-  const attributes: WebGLContextAttributes = {
-    alpha: true,
-    premultipliedAlpha: true,
-    antialias: true,
-    powerPreference: 'high-performance',
-  };
-  const modern = surface.getContext('webgl2', attributes);
-  const gl = modern ?? surface.getContext('webgl', attributes);
+  const modern = surface.getContext('webgl2', LENS_CONTEXT);
+  const gl = modern ?? surface.getContext('webgl', LENS_CONTEXT);
   if (gl) {
     surface.addEventListener('webglcontextlost', () => self.postMessage('failed'));
     return webgl(gl, Boolean(modern));

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   HDR_PEAK,
@@ -9,7 +10,7 @@ import {
   seamLighting,
   type GlassEmitter,
 } from '../glass-lighting';
-import { createLensMachine, stepLensMachine } from '../liquid-lens.worker';
+import { LENS_CONTEXT, createLensMachine, stepLensMachine } from '../liquid-lens.worker';
 import { connectLens, segmentPress, settleOn, type LensMessage, type LensSettings } from '../liquid-lens-client';
 
 import {
@@ -383,5 +384,37 @@ describe('tab retargeting', () => {
     const options = [{ value: 'a' }, { value: 'b' }, { value: 'c' }];
     expect(segmentPress(options, { value: 'c', offsetWidth: 96 }, 300, 12)).toEqual({ index: 2, extent: 96 });
     expect(segmentPress(options, null, 300, 151)).toEqual({ index: 1, extent: 98 });
+  });
+});
+
+describe('lens surface on WebKit', () => {
+  const css = readFileSync('src/lib/styles/liquid-lens-segmented.css', 'utf8');
+  const rule = (selector: string) => {
+    const start = css.indexOf(`${selector} {`);
+    expect(start, selector).toBeGreaterThanOrEqual(0);
+    return css.slice(start, css.indexOf('}', start));
+  };
+
+  it('keeps the drawing buffer so the offscreen canvas never flashes an opaque frame', () => {
+    expect(LENS_CONTEXT).toMatchObject({ alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true });
+  });
+
+  it('paints the lens canvas over a transparent backdrop', () => {
+    expect(rule('.lens-seg .lens-canvas')).toContain('background: transparent');
+  });
+
+  it('never draws a rectangular outline around the pill or its options', () => {
+    expect(css).not.toMatch(/outline:\s*\d/);
+    expect(rule('.lens-seg')).toContain('outline: none');
+    expect(rule('.lens-seg .lens-opt')).toContain('outline: none');
+    expect(rule('.lens-seg .lens-opt')).toContain('-webkit-tap-highlight-color: transparent');
+  });
+
+  it('shows a rounded accent ring only for keyboard focus outside a press', () => {
+    const ring = rule('.lens-seg::after');
+    expect(ring).toContain('border-radius: inherit');
+    expect(ring).toContain('box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent)');
+    expect(ring).toContain('opacity: 0');
+    expect(rule('.lens-seg:not(.is-pressed):has(.lens-opt:focus-visible)::after')).toContain('opacity: 1');
   });
 });

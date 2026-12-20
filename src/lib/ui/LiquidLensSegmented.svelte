@@ -34,6 +34,7 @@
 
   let { bar, options, value, ariaLabel, onChange, compact = false, revealed = true }: Props = $props();
 
+  const TOUCH_FOCUS_WINDOW_MS = 800;
   const activeIndex = $derived(Math.max(0, options.findIndex((item) => item.value === value)));
   const count = $derived(Math.max(1, options.length));
 
@@ -54,6 +55,7 @@
   let suppressClick = false;
   let isPressed = $state(false);
   let inViewport = $state(false);
+  let touchReleasedAt = -Infinity;
   const highlighted = $derived(preview ?? activeIndex);
 
   $effect(() => {
@@ -251,6 +253,18 @@
       startDomLoop();
     }
     commit(released ? index : pressedIndex, dragged ? 'drag' : 'tap', event, !released);
+    if (event.pointerType === 'mouse') return;
+    touchReleasedAt = performance.now();
+    dropTouchFocus();
+  }
+
+  function dropTouchFocus() {
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && track.contains(focused) && !focused.matches(':focus-visible')) focused.blur();
+  }
+
+  function settleTouchFocus() {
+    if (performance.now() - touchReleasedAt < TOUCH_FOCUS_WINDOW_MS) dropTouchFocus();
   }
 
   function rasterize(dpr: number) {
@@ -341,6 +355,7 @@
     track.addEventListener('pointerup', finish);
     track.addEventListener('pointercancel', finish);
     track.addEventListener('lostpointercapture', finish);
+    track.addEventListener('focusin', settleTouchFocus);
     for (const name of touches) track.addEventListener(name, contain, { passive: true });
     void import('../motion/promotion').then(({ attachScrollController }) => {
       if (destroyed) return;
@@ -389,6 +404,7 @@
       track.removeEventListener('pointerup', finish);
       track.removeEventListener('pointercancel', finish);
       track.removeEventListener('lostpointercapture', finish);
+      track.removeEventListener('focusin', settleTouchFocus);
       for (const name of touches) track.removeEventListener(name, contain);
       document.fonts.removeEventListener('loadingdone', refresh);
     };

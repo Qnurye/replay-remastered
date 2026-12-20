@@ -36,15 +36,13 @@
 </script>
 
 <script lang="ts">
-  import { tick } from 'svelte';
-  import { cubicIn, quintOut } from 'svelte/easing';
-  import type { TransitionConfig } from 'svelte/transition';
+  import { tick, untrack } from 'svelte';
   import { datedMinimum } from '../../eligibility';
   import type { PreviewPlayerSnapshot, ReleaseYearBucket, SlidePalette } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette, normalizeHex, relativeLuminance } from '../../color';
   import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
-  import { autoHeight } from '../../motion/auto-height';
+  import { flapRuns, settledFlap, splitFlap, type FlapExit, type FlapRun } from '../../motion/split-flap';
   import { heroCover } from '../../motion/ribbon-drop';
   import { acquireProMotionBoost } from '../../motion/promotion';
   import { liquidGlass } from '../../ui/liquid-glass';
@@ -64,6 +62,19 @@
     player?: PreviewPlayerController;
     onOpenFacts?: () => void;
     onTintOverride?: (palette: SlidePalette | null) => void;
+  }
+
+  interface SlotBox {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  }
+
+  interface Board {
+    generation: number;
+    runs: FlapRun[];
+    exits: Array<FlapExit & SlotBox>;
   }
 
   interface Press {
@@ -93,10 +104,10 @@
   const MAX_DRAG_TURN = 6;
   const REST_FRONT = 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)';
   const REST_BACK = 'translate3d(-32px, 6px, 0) scale(0.9) rotate(-2.5deg)';
-  const FLAP_TILT = 82;
-  const FLAP_OUT_MS = 220;
-  const FLAP_IN_DELAY_MS = 150;
-  const FLAP_IN_MS = 560;
+  const FLAP_MS = 300;
+  const FLAP_REST_SLACK_MS = 40;
+  const GLIDE_MS = 360;
+  const GLIDE_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
   const RAIL_GAP = 2;
   const SCRUB_SLOP = 3;
 
@@ -107,6 +118,7 @@
   let settled = $state(prefersReducedMotion());
   let shownAge = $state(START_AGE);
   let frontFace = $state<Face>('a');
+  let selectedFace = $state<Face>('a');
   let swapping = $state<null | 'to-a' | 'to-b'>(null);
   let phase = $state<Phase | null>(null);
   let swapDirection = $state<Side>(-1);
@@ -118,6 +130,7 @@
   let scrubbing = $state(false);
   let rail = $state<HTMLElement>();
   let stage = $state<HTMLElement>();
+  let explainHost = $state<HTMLElement>();
   let sleeve = $state<HTMLElement>();
   let trackListEl = $state<HTMLElement>();
   let canScrollUp = $state(false);
@@ -167,9 +180,10 @@
   }));
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
   const activeFace = $derived<Face>(frontFace === 'b' && sideB ? 'b' : 'a');
+  const chosenFace = $derived<Face>(selectedFace === 'b' && sideB ? 'b' : 'a');
   const tucked = $derived(Boolean(sideB) && !opened);
   const waiting = $derived(Boolean(sideB) && !settled);
-  const front = $derived(activeFace === 'b' && sideB ? sideB : sideA);
+  const front = $derived(chosenFace === 'b' && sideB ? sideB : sideA);
   const tagA = $derived(i18n.t('slide05.topOne'));
   const tagB = $derived(sideB ? i18n.t('slide05.sideB', { rank: sideB.rank }) : '');
   const ageUnit = $derived(i18n.t('slide05.ageUnit'));
@@ -188,13 +202,96 @@
     return report.portrait.age.effectiveYears[song.rank]?.year ?? song.releaseYear;
   }
 
+  function explainFor(face: Face, song: RankedSong | null) {
+    if (!song || sides.birthYear === null) return '';
+    const year = effectiveYear(song);
+    if (year <= 0) return '';
+    const origin = report.portrait.age.effectiveYears[song.rank]?.source === 'composition' ? 'composition' : 'release';
+    return eraExplain(i18n.locale, face, origin, song.name, year);
+  }
+
   const frontYear = $derived(effectiveYear(front));
-  const frontComposed = $derived(report.portrait.age.effectiveYears[front.rank]?.source === 'composition');
-  const explanation = $derived(
-    sides.birthYear !== null && frontYear > 0
-      ? eraExplain(i18n.locale, activeFace, frontComposed ? 'composition' : 'release', front.name, frontYear)
-      : '',
+  const explanationA = $derived(explainFor('a', sideA));
+  const explanationB = $derived(explainFor('b', sideB));
+  const explanation = $derived(chosenFace === 'b' ? explanationB : explanationA);
+  const explainSizers = $derived(
+    [explanationA, explanationB].filter(Boolean).map((text) => flapRuns(settledFlap(text, i18n.locale))),
   );
+
+  let flapText = '';
+  let flapGeneration = 0;
+  let glideFrom: Map<number, SlotBox> | null = null;
+  let board = $state.raw<Board>({ generation: 0, runs: [], exits: [] });
+
+  function layBoard(runs: FlapRun[], exits: Board['exits'] = []) {
+    flapGeneration += 1;
+    board = { generation: flapGeneration, runs, exits };
+  }
+
+  function slotBoxes(host: HTMLElement, selector: string) {
+    const boxes = new Map<number, SlotBox>();
+    const frame = host.getBoundingClientRect();
+    const scale = frame.width / (host.offsetWidth || frame.width) || 1;
+    for (const cell of host.querySelectorAll<HTMLElement>(selector)) {
+      const box = cell.getBoundingClientRect();
+      boxes.set(Number(cell.dataset.slot), {
+        x: (box.left - frame.left) / scale,
+        y: (box.top - frame.top) / scale,
+        w: box.width / scale,
+        h: box.height / scale,
+      });
+    }
+    return boxes;
+  }
+
+  $effect.pre(() => {
+    const next = explanation;
+    const locale = i18n.locale;
+    const previous = flapText;
+    flapText = next;
+    const host = untrack(() => explainHost);
+    const animate = Boolean(host && previous && previous !== next) && !untrack(() => reducedMotion);
+    if (!host || !animate) {
+      glideFrom = null;
+      layBoard(flapRuns(settledFlap(next, locale)));
+      return;
+    }
+    const plan = splitFlap(previous, next, { locale });
+    const from = slotBoxes(host, '.explain.is-live .cell');
+    const exits = plan.exits.flatMap((exit) => {
+      const box = from.get(exit.index);
+      return box ? [{ ...exit, ...box }] : [];
+    });
+    glideFrom = from;
+    layBoard(flapRuns(plan.cells), exits);
+    const timer = setTimeout(
+      () => layBoard(flapRuns(settledFlap(next, locale))),
+      Math.max(plan.span + FLAP_MS, GLIDE_MS) + FLAP_REST_SLACK_MS,
+    );
+    return () => clearTimeout(timer);
+  });
+
+  $effect(() => {
+    void board.generation;
+    const from = glideFrom;
+    glideFrom = null;
+    const host = untrack(() => explainHost);
+    if (!from || !host) return;
+    const to = slotBoxes(host, '.explain.is-live .cell:not(.is-flipping)');
+    for (const [slot, box] of to) {
+      const origin = from.get(slot);
+      if (!origin) continue;
+      const dx = origin.x - box.x;
+      const dy = origin.y - box.y;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+      host
+        .querySelector<HTMLElement>(`.explain.is-live .cell[data-slot="${slot}"]`)
+        ?.animate([{ transform: `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px)` }, { transform: 'none' }], {
+          duration: GLIDE_MS,
+          easing: GLIDE_EASE,
+        });
+    }
+  });
 
   const buckets = $derived(report.releaseEra.buckets);
   const homeYear = $derived.by(() => {
@@ -311,27 +408,6 @@
     return `translate3d(${dragX.toFixed(1)}px, ${(-Math.min(6, Math.abs(dragX) * 0.04)).toFixed(2)}px, 0) scale(1) rotate(${turn.toFixed(2)}deg)`;
   }
 
-  function flapOut(_node: Element): TransitionConfig {
-    if (reducedMotion) return { duration: 0 };
-    return {
-      duration: FLAP_OUT_MS,
-      easing: cubicIn,
-      css: (t, u) =>
-        `transform: perspective(640px) rotateX(${(u * FLAP_TILT).toFixed(2)}deg); opacity: ${t.toFixed(3)}; filter: brightness(${(1 - u * 0.55).toFixed(3)})`,
-    };
-  }
-
-  function flapIn(_node: Element): TransitionConfig {
-    if (reducedMotion) return { duration: 0 };
-    return {
-      delay: FLAP_IN_DELAY_MS,
-      duration: FLAP_IN_MS,
-      easing: quintOut,
-      css: (t, u) =>
-        `transform: perspective(640px) rotateX(${(-u * FLAP_TILT).toFixed(2)}deg); opacity: ${Math.min(1, t * 2.5).toFixed(3)}; --flap-light: ${Math.sin(Math.min(1, t * 1.4) * Math.PI).toFixed(3)}`,
-    };
-  }
-
   function later(ms: number, run: () => void) {
     const timer = setTimeout(() => {
       timers = timers.filter((entry) => entry !== timer);
@@ -370,28 +446,26 @@
     run();
   }
 
-  function shuffle(direction: Side = -1) {
-    if (!sideB || !opened || swapping) return;
-    const target = other(activeFace);
-    dragging = false;
-    peekYear = null;
-    revealing = false;
-    settled = true;
-    if (reducedMotion) {
-      dragX = 0;
-      frontFace = target;
-      return;
-    }
+  function swapTo(face: Face) {
+    return face === 'a' ? 'to-a' : 'to-b';
+  }
+
+  function swap(direction: Side) {
+    if (chosenFace === activeFace) return;
     swapDirection = direction;
     split = measureSplit();
-    swapping = target === 'a' ? 'to-a' : 'to-b';
+    swapping = swapTo(chosenFace);
     phase = 'split';
     dragX = 0;
     afterTransform('face', () => {
-      frontFace = target;
+      if (chosenFace !== activeFace) frontFace = chosenFace;
       phase = 'settle';
       afterTransform('face', () => {
         swapping = null;
+        if (chosenFace !== activeFace) {
+          swap(swapDirection);
+          return;
+        }
         phase = 'arrive';
         later(ARRIVE_MS, () => {
           if (phase === 'arrive') phase = null;
@@ -400,11 +474,31 @@
     });
   }
 
+  function select(face: Face, direction: Side) {
+    selectedFace = face;
+    dragging = false;
+    peekYear = null;
+    revealing = false;
+    settled = true;
+    if (reducedMotion) {
+      dragX = 0;
+      frontFace = face;
+      return;
+    }
+    if (swapping) swapping = swapTo(chosenFace);
+    else swap(direction);
+  }
+
+  function shuffle(direction: Side = -1) {
+    if (!sideB || !opened || swapping) return;
+    select(other(activeFace), direction);
+  }
+
   function show(face: Face) {
     peekYear = null;
-    if (!sideB || !opened || swapping) return 'blocked';
-    if (face === activeFace) return 'reselect';
-    shuffle(-1);
+    if (!sideB || !opened) return 'blocked';
+    if (face === chosenFace) return 'reselect';
+    select(face, -1);
     return 'switch';
   }
 
@@ -596,6 +690,8 @@
   const stop = (event: Event) => event.stopPropagation();
 </script>
 
+{#snippet flapLine(runs: FlapRun[])}{#each runs as run (run.index)}{#if run.kind === 'space'}{run.char}{:else}{#if run.wrap}<wbr />{/if}<span class="run">{#each run.cells as cell (cell.index)}{#if cell.flip}<span class="cell is-flipping" data-slot={cell.index} data-char={cell.char} style:--flap-delay={`${cell.delay}ms`}>{cell.char}</span>{:else}<span class="cell" data-slot={cell.index}>{cell.char}</span>{/if}{/each}</span>{/if}{/each}{/snippet}
+
 <article class="slide" data-locale={i18n.locale}>
   <header class="age-block">
     <button
@@ -628,11 +724,30 @@
         <span class="basis tabular">{i18n.t('slide05.avgYear', { year: sides.birthYear })}</span>
       {/if}
     </button>
-    {#if explanation}
-      <div class="explain-slot" {@attach autoHeight()}>
-        <p class="explain-host">
-          {#key explanation}
-            <span class="explain" in:flapIn out:flapOut>{explanation}</span>
+    {#if explainSizers.length}
+      <div class="explain-slot">
+        <p class="explain-host" bind:this={explainHost} style:--flap-ms={`${FLAP_MS}ms`}>
+          <span class="sr-only">{explanation}</span>
+          {#each explainSizers as runs, index (index)}
+            <span class="explain is-sizer" aria-hidden="true">{@render flapLine(runs)}</span>
+          {/each}
+          {#key board.generation}
+            <span class="explain is-live" aria-hidden="true">{@render flapLine(board.runs)}</span>
+            {#if board.exits.length}
+              <span class="explain is-exits" aria-hidden="true">
+                {#each board.exits as exit (exit.index)}
+                  <span
+                    class="exit"
+                    data-char={exit.char}
+                    style:left={`${exit.x.toFixed(2)}px`}
+                    style:top={`${exit.y.toFixed(2)}px`}
+                    style:width={`${exit.w.toFixed(2)}px`}
+                    style:height={`${exit.h.toFixed(2)}px`}
+                    style:--flap-delay={`${exit.delay}ms`}
+                  ></span>
+                {/each}
+              </span>
+            {/if}
           {/key}
         </p>
       </div>
@@ -645,7 +760,7 @@
         bar="release-era"
         revealed={!waiting}
         options={faceOptions}
-        value={activeFace}
+        value={chosenFace}
         ariaLabel={toggleAria}
         onChange={(value) => show(value as Face)}
       />
@@ -896,9 +1011,18 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 8px;
+    gap: 0;
     width: 100%;
     min-width: 0;
+  }
+
+  .basis,
+  .explain {
+    font-family: var(--font-ui);
+    font-size: 13px;
+    line-height: 1.5;
+    letter-spacing: 0.01em;
+    color: var(--text-secondary);
   }
 
   .explain-slot {
@@ -906,43 +1030,190 @@
     width: 100%;
     max-width: 34em;
     min-width: 0;
+    overflow: visible;
   }
 
   .explain-host {
+    position: relative;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     margin: 0;
     padding: 0 8px;
+    overflow: visible;
   }
 
   .explain {
-    position: relative;
+    --flap-ink: var(--text-secondary);
     grid-area: 1 / 1;
     display: block;
-    font-family: var(--font-ui);
-    font-size: 13px;
-    line-height: 1.5;
+    min-width: 0;
     text-align: center;
     text-wrap: balance;
-    overflow-wrap: anywhere;
-    color: var(--text-secondary);
-    transform-origin: 50% 50%;
-    backface-visibility: hidden;
-    -webkit-backface-visibility: hidden;
+    overflow: visible;
   }
 
-  .explain::after {
-    content: '';
-    position: absolute;
-    inset: -2px -6px;
-    border-radius: 6px;
-    background: linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--text-primary) 14%, transparent),
-      transparent 55%,
-      color-mix(in srgb, #000 10%, transparent)
-    );
-    opacity: var(--flap-light, 0);
+  .explain.is-sizer {
+    visibility: hidden;
     pointer-events: none;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .run {
+    white-space: nowrap;
+  }
+
+  .cell {
+    position: relative;
+    display: inline-block;
+    white-space: pre;
+    overflow: visible;
+  }
+
+  .cell.is-flipping {
+    color: transparent;
+  }
+
+  .explain.is-exits {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .exit {
+    position: absolute;
+    display: block;
+    overflow: visible;
+  }
+
+  .cell.is-flipping::before,
+  .cell.is-flipping::after,
+  .exit::before,
+  .exit::after {
+    content: attr(data-char);
+    position: absolute;
+    inset: 0;
+    display: flex;
+    justify-content: center;
+    color: var(--flap-ink);
+    white-space: pre;
+    pointer-events: none;
+    transform-origin: 50% 50%;
+    animation-duration: var(--flap-ms);
+    animation-delay: var(--flap-delay, 0ms);
+    animation-fill-mode: both;
+    will-change: transform, opacity;
+  }
+
+  .cell.is-flipping::before,
+  .exit::before {
+    clip-path: inset(-0.6em -0.6em 50% -0.6em);
+  }
+
+  .cell.is-flipping::after,
+  .exit::after {
+    clip-path: inset(50% -0.6em -0.6em -0.6em);
+  }
+
+  .cell.is-flipping::before {
+    animation-name: flap-reveal;
+    animation-timing-function: linear;
+  }
+
+  .cell.is-flipping::after {
+    animation-name: flap-land;
+  }
+
+  .exit::before {
+    animation-name: flap-fall;
+  }
+
+  .exit::after {
+    animation-name: flap-fade;
+    animation-timing-function: linear;
+  }
+
+  @keyframes flap-fall {
+    0% {
+      opacity: 1;
+      transform: perspective(420px) rotateX(0deg);
+      filter: brightness(1) drop-shadow(0 0 0 transparent);
+      animation-timing-function: cubic-bezier(0.55, 0, 0.85, 0.45);
+    }
+    50% {
+      opacity: 1;
+      transform: perspective(420px) rotateX(-90deg);
+      filter: brightness(0.62) drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.32));
+    }
+    50.01%,
+    100% {
+      opacity: 0;
+      transform: perspective(420px) rotateX(-90deg);
+      filter: brightness(0.62) drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.32));
+    }
+  }
+
+  @keyframes flap-land {
+    0%,
+    50% {
+      opacity: 0;
+      transform: perspective(420px) rotateX(90deg);
+      filter: brightness(0.62) drop-shadow(0 -1px 1.5px rgb(0 0 0 / 0.32));
+      animation-timing-function: cubic-bezier(0.45, 0, 0.9, 0.55);
+    }
+    50.01% {
+      opacity: 1;
+    }
+    80% {
+      opacity: 1;
+      transform: perspective(420px) rotateX(0deg);
+      filter: brightness(1.08) drop-shadow(0 0 0 transparent);
+      animation-timing-function: cubic-bezier(0.2, 0.7, 0.4, 1);
+    }
+    90% {
+      transform: perspective(420px) rotateX(14deg);
+      animation-timing-function: cubic-bezier(0.5, 0, 0.5, 1);
+    }
+    100% {
+      opacity: 1;
+      transform: perspective(420px) rotateX(0deg);
+      filter: brightness(1) drop-shadow(0 0 0 transparent);
+    }
+  }
+
+  @keyframes flap-reveal {
+    0% {
+      opacity: 0;
+      filter: brightness(1.35);
+    }
+    50% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 1;
+      filter: brightness(1);
+    }
+  }
+
+  @keyframes flap-fade {
+    0%,
+    55% {
+      opacity: 1;
+    }
+    80%,
+    100% {
+      opacity: 0;
+    }
   }
 
   .age {
@@ -1013,18 +1284,13 @@
     color: var(--text-secondary);
   }
 
-  .basis {
-    font-family: var(--font-ui);
-    font-size: 12px;
-    letter-spacing: 0.04em;
-    color: var(--text-muted);
-  }
-
   .controls {
     display: flex;
     align-items: center;
     justify-content: center;
     font-family: var(--font-ui);
+    outline: none;
+    -webkit-tap-highlight-color: transparent;
     transition: opacity 320ms ease;
   }
 
@@ -1582,6 +1848,16 @@
     .sleeve-stage.is-settle .face,
     .sleeve-stage.is-revealing .face.is-back {
       transition: none;
+    }
+
+    .cell.is-flipping {
+      color: inherit;
+    }
+
+    .cell.is-flipping::before,
+    .cell.is-flipping::after,
+    .explain.is-exits {
+      display: none;
     }
   }
 

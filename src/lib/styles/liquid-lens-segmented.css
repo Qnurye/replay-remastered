@@ -1,5 +1,6 @@
 .lens-seg {
   position: relative;
+  outline: none;
   touch-action: none;
   -webkit-user-select: none;
   user-select: none;
@@ -38,8 +39,25 @@
   inset: -24px;
   width: calc(100% + 48px);
   height: calc(100% + 48px);
+  background: transparent;
   opacity: 0;
   pointer-events: none;
+}
+
+.lens-seg::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+}
+
+.lens-seg:not(.is-pressed):has(.lens-opt:focus-visible)::after {
+  opacity: 1;
 }
 
 .lens-seg.active .lens-canvas {
@@ -107,6 +125,7 @@
 .lens-seg .lens-opt {
   position: relative;
   z-index: 2;
+  outline: none;
   -webkit-tap-highlight-color: transparent;
   -webkit-touch-callout: none;
   touch-action: none;
@@ -132,19 +151,10 @@
   font-weight: 600;
 }
 
-.lens-seg:focus:not(:focus-visible),
-.lens-seg .lens-opt:focus:not(:focus-visible) {
-  outline: none;
-}
-
-.lens-seg.active:has(.lens-opt:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .lens-seg .seg-thumb,
-  .lens-seg .lens-opt {
+  .lens-seg .lens-opt,
+  .lens-seg::after {
     transition: none;
   }
 }
