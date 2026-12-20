@@ -806,6 +806,12 @@
     transform: translateX(calc((var(--i) - var(--n) + 1) * 3px)) translateY(-2px) rotate(calc(var(--r) * 1.6));
   }
 
+  @media (prefers-reduced-motion: no-preference) {
+    .sleeve {
+      will-change: transform;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .slice,
     .slice-artist,
