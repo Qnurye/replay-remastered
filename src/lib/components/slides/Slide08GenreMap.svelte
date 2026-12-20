@@ -380,9 +380,15 @@
     font-size: 1.18em;
   }
 
+  .slogan-em:lang(zh) {
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
+
   .slogan-pct {
     color: var(--accent);
     font-size: 1.22em;
+    white-space: nowrap;
   }
 
   .hero-empty {
@@ -422,8 +428,8 @@
   }
 
   .territory.is-dim {
-    opacity: 0.28;
-    filter: saturate(0.45);
+    opacity: 0.52;
+    filter: saturate(0.7);
   }
 
   .territory:focus:not(:focus-visible) {
