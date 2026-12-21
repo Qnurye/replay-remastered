@@ -52,6 +52,7 @@
 
 <style>
   .facts-sheet {
+    --text-secondary: color-mix(in srgb, var(--lg-ink) 82%, var(--lg-base));
     display: contents;
   }
 

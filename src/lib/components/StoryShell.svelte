@@ -772,6 +772,16 @@
     </ul>
   </NativeSheet>
 
+  {#if FactsSheetComponent}
+    <FactsSheetComponent
+      open={factsOpen}
+      {report}
+      slide={activeSlide}
+      onClose={() => (factsOpen = false)}
+      onOpenTierB={openTierB}
+    />
+  {/if}
+
   <ReportEntryNotice open={entryOpen} onDismiss={() => (entryOpen = false)} />
 </div>
 
@@ -780,16 +790,6 @@
     <path d="M9 5.5l6.5 6.5L9 18.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
   </svg>
 {/snippet}
-
-{#if FactsSheetComponent}
-  <FactsSheetComponent
-    open={factsOpen}
-    {report}
-    slide={activeSlide}
-    onClose={() => (factsOpen = false)}
-    onOpenTierB={openTierB}
-  />
-{/if}
 
 <style>
   .stage {
