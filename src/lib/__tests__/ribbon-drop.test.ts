@@ -29,7 +29,8 @@ class MockElement {
   isConnected = true;
   inert = false;
   opacity = '1';
-  style = { visibility: '' };
+  dataset: Record<string, string> = {};
+  style = { visibility: '', boxShadow: 'none' };
   children: MockElement[] = [];
   parentElement?: MockElement;
   frame?: MockElement;
@@ -91,7 +92,7 @@ beforeEach(() => {
   vi.stubGlobal('DOMRect', Rect);
   vi.stubGlobal('document', { body, createElement: () => new MockElement() });
   vi.stubGlobal('window', { matchMedia: () => ({ matches: reduced }) });
-  vi.stubGlobal('getComputedStyle', (element: MockElement) => ({ opacity: element.opacity }));
+  vi.stubGlobal('getComputedStyle', (element: MockElement) => ({ opacity: element.opacity, boxShadow: element.style.boxShadow }));
   vi.stubGlobal('requestAnimationFrame', (callback: () => void) => setTimeout(callback, 16));
   vi.stubGlobal('cancelAnimationFrame', clearTimeout);
   teardown.push(registerRibbonTrack(new MockElement(new Rect(10, 0, 400, 4)).element));
@@ -129,6 +130,34 @@ describe('ribbon cover transitions', () => {
     }
   });
 
+  it('keeps the same edge finish on the way out, on the way in and on a shared cover', () => {
+    mount(first);
+    const outgoing = captureOutgoingHero();
+    mount(first);
+    runCoverTransition(outgoing);
+    animations[0].onfinish?.();
+    const next = captureOutgoingHero();
+    mount(second);
+    runCoverTransition(next);
+    vi.runAllTimers();
+    expect(animations).toHaveLength(3);
+    for (const { node } of animations) {
+      expect(node.element.style.borderRadius).toBe('var(--sleeve-radius)');
+      expect(node.children).toHaveLength(2);
+      expect(node.children[0].src).toBeTruthy();
+      expect(node.children[1].element.className).toBe('cover-glass');
+      expect(node.children[1].src).toBe('');
+    }
+  });
+
+  it('measures the final cover size after the brief delay before drawing', () => {
+    const { node } = mount(first);
+    runCoverTransition(null);
+    node.rect = new Rect(80, 185, 230, 230);
+    vi.runAllTimers();
+    expect(animations[0].node.style).toMatchObject({ left: '80px', top: '185px', width: '230px', height: '230px' });
+  });
+
   it('captures the newest eligible hero with current options across overlapping mounts', () => {
     const older = mount(first);
     const active = mount(first);
@@ -148,6 +177,7 @@ describe('ribbon cover transitions', () => {
     const from = mount(first);
     const outgoing = captureOutgoingHero();
     const to = mount(first, new Rect(130, 160, 100, 150));
+    to.node.style.boxShadow = '0 12px 22px #0004';
     to.node.frame = new MockElement(new Rect(60, 0, 400, 600));
     to.node.frame.parentElement = new MockElement(new Rect(10, 0, 400, 600));
     runCoverTransition(outgoing);
@@ -155,11 +185,12 @@ describe('ribbon cover transitions', () => {
     expect(animations).toHaveLength(1);
     const [glide] = animations;
     expect(glide.timing).toMatchObject({ duration: 620, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
-    expect(glide.node.style).toMatchObject({ position: 'fixed', left: '20px', top: '100px', width: '200px' });
+    expect(glide.node.style).toMatchObject({ position: 'fixed', left: '80px', top: '160px', width: '100px', height: '150px' });
     expect(glide.node.children[0].src).toBe(first.artworkUrl);
     expect(glide.frames.map((frame) => frame.offset)).toEqual([0, 0.35, 1]);
-    expect(glide.node.element.style.boxShadow).toBe('0 22px 48px -18px rgba(0, 0, 0, 0.55)');
-    expect(glide.frames[2].transform).toBe('translate3d(10px, 35px, 0) scale(0.5, 0.75)');
+    expect(glide.node.element.style.boxShadow).toBe(to.node.style.boxShadow);
+    expect(glide.frames[0].transform).toBe(`translate3d(-10px, -35px, 0) scale(2, ${4 / 3})`);
+    expect(glide.frames[2].transform).toBe('translate3d(0, 0, 0) scale(1, 1)');
     expect(to.node.style.visibility).toBe('hidden');
     from.destroy();
     expect(captureOutgoingHero()?.rect).toEqual(to.node.rect);
@@ -167,6 +198,21 @@ describe('ribbon cover transitions', () => {
     expect(to.node.style.visibility).toBe('');
     expect(body.children).toHaveLength(0);
     expect(pulses).toEqual([]);
+  });
+
+  it('finishes from the visible pose when a layout shift moves the landing area', () => {
+    mount(first);
+    const outgoing = captureOutgoingHero();
+    const { node } = mount(first);
+    runCoverTransition(outgoing);
+    expect(node.dataset.coverMoving).toBe('');
+    node.rect = new Rect(40, 130, 160, 160);
+    animations[0].onfinish?.();
+    expect(node.dataset.coverMoving).toBeUndefined();
+    expect(animations[1].node).toBe(node);
+    expect(animations[1].frames[0]).toMatchObject({ translate: '0px -10px', scale: '1.25 1.25' });
+    expect(animations[1].frames[1]).toMatchObject({ translate: '0px 0px', scale: '1 1' });
+    expect(body.children).toHaveLength(0);
   });
 
   it('returns and draws different covers at their own ribbon pixels and pulses on draw and return', () => {
@@ -268,6 +314,32 @@ describe('ribbon cover transitions', () => {
     expect(pulses).toEqual([{ index: 1, total: 10, hex: first.hex }]);
   });
 
+  it('releases a moving cover when a different song gains focus before landing', () => {
+    mount(first);
+    const outgoing = captureOutgoingHero();
+    const target = mount(first);
+    runCoverTransition(outgoing);
+    const glide = animations[0];
+    glide.node.rect = new Rect(10, 70, 180, 180);
+    target.update(second);
+    expect(glide.cancel).toHaveBeenCalledOnce();
+    expect(body.children).toHaveLength(0);
+    expect(target.node.style.visibility).toBe('');
+    expect(target.node.dataset.coverMoving).toBeUndefined();
+    expect(animations[1].node).toBe(target.node);
+    expect(captureOutgoingHero()?.key).toBe(second.key);
+  });
+
+  it('does not draw an old sleeve after the rack moves during a pending entrance', () => {
+    const target = mount(first);
+    runCoverTransition(null);
+    target.update({ ...first, disabled: true });
+    vi.runAllTimers();
+    expect(body.children).toHaveLength(0);
+    expect(target.node.style.visibility).toBe('');
+    expect(animations.every(animation => animation.node === target.node)).toBe(true);
+  });
+
   it('hands a moving sleeve to its page when a drag begins mid-flight', () => {
     const landed = vi.fn();
     const { node } = mount({ ...first, onLanding: landed });
@@ -338,7 +410,7 @@ describe('ribbon cover transitions', () => {
     expect(drawing.cancel).toHaveBeenCalledOnce();
     expect(glide.timing.duration).toBe(620);
     expect(glide.node.children[0].src).toBe(first.artworkUrl);
-    expect(glide.node.style).toMatchObject({ left: '30px', top: '20px', width: '80px' });
+    expect(glide.frames[0].transform).toBe('translate3d(-50px, -140px, 0) scale(0.4, 0.4)');
     expect(glide.frames[0].opacity).toBe(0.4);
     expect(homing.timing.duration).toBe(460);
     expect(body.children).toEqual([glide.node, homing.node]);
@@ -366,7 +438,7 @@ describe('ribbon cover transitions', () => {
     expect(old.node.style.visibility).toBe('hidden');
     expect(body.children).toEqual([returning.node, glide.node]);
     expect(glide.timing.duration).toBe(620);
-    expect(glide.node.style).toMatchObject({ left: '60px', top: '40px', width: '50px' });
+    expect(glide.frames[0].transform).toBe('translate3d(-35px, -135px, 0) scale(0.25, 0.25)');
     expect(last.node.style.visibility).toBe('hidden');
     glide.onfinish?.();
     returning.onfinish?.();

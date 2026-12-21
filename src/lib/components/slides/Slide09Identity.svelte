@@ -276,7 +276,7 @@
             }}
           >
             <img src={sideA.artwork.url} alt="" width="212" height="212" decoding="async" draggable="false" />
-            <SleeveGlass artwork={sideA.artwork.url} active={shown === sideA} />
+            <SleeveGlass active={shown === sideA} />
             <span class="dim" aria-hidden="true"></span>
           </span>
           <span
@@ -295,7 +295,7 @@
             }}
           >
             <img src={sideB.artwork.url} alt="" width="212" height="212" decoding="async" draggable="false" />
-            <SleeveGlass artwork={sideB.artwork.url} active={shown === sideB} />
+            <SleeveGlass active={shown === sideB} />
             <span class="dim" aria-hidden="true"></span>
           </span>
         </button>
@@ -319,7 +319,7 @@
             }}
           >
             <img src={sideA.artwork.url} alt={sideA.name} width="212" height="212" decoding="async" />
-            <SleeveGlass artwork={sideA.artwork.url} active={shown === sideA} />
+            <SleeveGlass active={shown === sideA} />
           </span>
         </span>
       {/if}

@@ -107,7 +107,6 @@
   const REVEAL_PAUSE = 140;
   const SPAN_BIN_COUNT = 24;
   const RANK_BIN_MAX = 24;
-  const THUMB_RADIUS = 6;
   const REFLECTION_WATCH_MS = 2400;
 
   let windowEl = $state<HTMLElement>();
@@ -848,10 +847,6 @@
     return windowEl ? rectOf(windowEl) : null;
   }
 
-  function windowRadius() {
-    return windowEl ? parseFloat(getComputedStyle(windowEl).borderTopLeftRadius) || 0 : 0;
-  }
-
   function coverDepartureRect() {
     if (arrival) return arrival.rect();
     return coverShown ? windowRect() : null;
@@ -882,8 +877,6 @@
       src: album.artwork.url,
       from,
       to: () => (home?.isConnected ? rectOf(home) : fade),
-      fromRadius: windowRadius(),
-      toRadius: home ? THUMB_RADIUS : windowRadius(),
       vanish: !home,
       onLand: () => {
         restore();
@@ -944,8 +937,6 @@
       src: album.artwork.url,
       from: start,
       to: windowRect,
-      fromRadius: THUMB_RADIUS,
-      toRadius: windowRadius(),
       onLand: () => {
         arrival = null;
         coverShown = true;
@@ -1206,7 +1197,7 @@
         }}
       >
         <img class="side" src={tracks[0].artwork.url} alt={tracks[0].name} decoding="async" />
-        <SleeveGlass artwork={tracks[0].artwork.url} />
+        <SleeveGlass />
       </div>
     </div>
   {/if}
@@ -1666,7 +1657,7 @@
     aspect-ratio: 1;
     overflow: hidden;
     transform: scaleY(-1);
-    border-radius: 6px;
+    border-radius: var(--sleeve-radius);
   }
 
   .cards {
@@ -2120,7 +2111,7 @@
   .axis-album-art {
     width: 36px;
     height: 36px;
-    border-radius: 6px;
+    border-radius: var(--sleeve-radius);
     object-fit: cover;
     background: color-mix(in srgb, var(--text-primary) 10%, transparent);
   }

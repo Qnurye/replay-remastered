@@ -2,6 +2,7 @@ export { observeReducedMotion, prefersReducedMotion, tiltCard, type TiltOptions 
 
 export interface ScrubHandlers {
   onProgress?: (progress: number) => void;
+  onSwipe?: () => void;
   onCommit: (direction: -1 | 1) => void;
   onCancel?: () => void;
   onTapEdge?: (direction: -1 | 1) => void;
@@ -224,7 +225,9 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
       const direction: -1 | 1 = dx < 0 ? 1 : -1;
       const flicked = Math.abs(dx) >= FLICK_DISTANCE && Math.abs(velocity) > FLICK_VELOCITY && Math.sign(velocity) === Math.sign(dx);
       const threshold = finished.touchId === undefined ? COMMIT_DISTANCE : PHONE_COMMIT_DISTANCE;
-      if ((Math.abs(dx) >= threshold || flicked) && current.canStep(direction)) {
+      const swiped = Math.abs(dx) >= threshold || flicked;
+      if (swiped) current.onSwipe?.();
+      if (swiped && current.canStep(direction)) {
         current.onCommit(direction);
       } else {
         current.onProgress?.(0);

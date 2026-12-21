@@ -30,6 +30,7 @@
 
   type Slot = 'long' | 'short';
 
+  let slide: HTMLElement;
   let strip = $state<HTMLElement>();
   let activeIndex = $state(0);
   let brokenCoverIds = $state<Record<string, boolean>>({});
@@ -236,12 +237,13 @@
   }
 
   function flightCard(song: RankedSong, source: HTMLElement, rect: DOMRect) {
+    const bounds = slide.getBoundingClientRect();
     const styles = getComputedStyle(source);
     const card = document.createElement('div');
     card.className = 's03-flight';
     card.setAttribute('aria-hidden', 'true');
-    card.style.left = `${rect.left.toFixed(1)}px`;
-    card.style.top = `${rect.top.toFixed(1)}px`;
+    card.style.left = `${(rect.left - bounds.left).toFixed(1)}px`;
+    card.style.top = `${(rect.top - bounds.top).toFixed(1)}px`;
     card.style.width = `${rect.width.toFixed(1)}px`;
     card.style.height = `${rect.height.toFixed(1)}px`;
     card.style.transformOrigin = 'top left';
@@ -280,7 +282,7 @@
     time.textContent = seconds(song);
     face.append(rank, name, time);
 
-    document.body.append(card);
+    slide.append(card);
     clones.add(card);
     return card;
   }
@@ -351,7 +353,7 @@
   {/if}
 {/snippet}
 
-<article class="slide" data-locale={i18n.locale}>
+<article bind:this={slide} class="slide" data-locale={i18n.locale}>
   <div class="hero">
     {#if active}
       <div
@@ -381,7 +383,7 @@
         {:else}
           {@render art(active, 118, 'is-hero')}
         {/if}
-        <SleeveGlass artwork={active.artwork.url} />
+        <SleeveGlass />
         <span class="hairline" style={`transform: scaleX(${activeProgress})`} aria-hidden="true"></span>
       </div>
     {/if}
@@ -535,6 +537,7 @@
 
 <style>
   .slide {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 22px;
@@ -776,7 +779,7 @@
     z-index: 1;
     width: 40px;
     height: 40px;
-    border-radius: 4px 0 0 4px;
+    border-radius: var(--sleeve-radius);
     box-shadow: 4px 0 10px -4px rgba(0, 0, 0, 0.5);
   }
 
@@ -915,7 +918,7 @@
   .art.is-pill-art {
     width: 28px;
     height: 28px;
-    border-radius: 4px;
+    border-radius: var(--sleeve-radius);
   }
 
   .counter {
@@ -1101,7 +1104,7 @@
   }
 
   :global(.s03-flight) {
-    position: fixed;
+    position: absolute;
     z-index: 60;
     pointer-events: none;
   }
@@ -1131,7 +1134,7 @@
   :global(.s03-flight-art) {
     width: 24px;
     height: 24px;
-    border-radius: 4px;
+    border-radius: var(--sleeve-radius);
     object-fit: cover;
     flex: none;
   }

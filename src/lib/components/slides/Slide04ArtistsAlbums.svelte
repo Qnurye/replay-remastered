@@ -716,38 +716,31 @@
               >
                 <span class="crate-floor" aria-hidden="true"></span>
                 <span class="crate-shadow" aria-hidden="true"></span>
-                {#if isFocused}
-                  <span
-                    class="crate-sleeve"
-                    style={`background: ${normalizeHex(song.artwork.bgColor)}`}
-                    use:heroCover={{
-                      key: song.artwork.url,
-                      artworkUrl: song.artwork.url,
-                      rank: song.rank,
-                      total: ribbonTotal,
-                      hex: song.artwork.bgColor,
-                    }}
-                  >
-                    <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt={index === 0 ? heroTitle : ''} width={sleeveSize} height={sleeveSize} decoding="async" draggable="false" />
-                    <SleeveGlass artwork={song.artwork.url} active={isFocused} />
-                    <span class="crate-shade" aria-hidden="true"></span>
-                    {#if canPreviewTrack(song)}
-                      <CoverPlayButton
-                        interactive
-                        playing={isTrackPlaying(song)}
-                        ariaLabel={`${i18n.t(isTrackPlaying(song) ? 'slide02.pause' : 'slide02.play')} ${song.name}`}
-                        onToggle={() => player?.toggle(song)}
-                      />
-                      <span class="hairline" style={`transform: scaleX(${trackProgress(song)})`} aria-hidden="true"></span>
-                    {/if}
-                  </span>
-                {:else}
-                  <span class="crate-sleeve" style={`background: ${normalizeHex(song.artwork.bgColor)}`}>
-                    <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt="" width={sleeveSize} height={sleeveSize} decoding="async" draggable="false" />
-                    <SleeveGlass artwork={song.artwork.url} active={isFocused} />
-                    <span class="crate-shade" aria-hidden="true"></span>
-                  </span>
-                {/if}
+                <span
+                  class="crate-sleeve"
+                  style={`background: ${normalizeHex(song.artwork.bgColor)}`}
+                  use:heroCover={{
+                    key: song.artwork.url,
+                    artworkUrl: song.artwork.url,
+                    rank: song.rank,
+                    total: ribbonTotal,
+                    hex: song.artwork.bgColor,
+                    disabled: !isFocused,
+                  }}
+                >
+                  <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt={isFocused && index === 0 ? heroTitle : ''} width={sleeveSize} height={sleeveSize} decoding="async" draggable="false" />
+                  <SleeveGlass active={isFocused} />
+                  <span class="crate-shade" aria-hidden="true"></span>
+                  {#if isFocused && canPreviewTrack(song)}
+                    <CoverPlayButton
+                      interactive
+                      playing={isTrackPlaying(song)}
+                      ariaLabel={`${i18n.t(isTrackPlaying(song) ? 'slide02.pause' : 'slide02.play')} ${song.name}`}
+                      onToggle={() => player?.toggle(song)}
+                    />
+                    <span class="hairline" style={`transform: scaleX(${trackProgress(song)})`} aria-hidden="true"></span>
+                  {/if}
+                </span>
               </div>
             {/each}
           {:else}
@@ -766,7 +759,7 @@
                 }}
               >
                 <img src={heroArtwork.url} alt={heroTitle} width={sleeveSize} height={sleeveSize} decoding="async" draggable="false" />
-                <SleeveGlass artwork={heroArtwork.url} />
+                <SleeveGlass />
                 <span class="crate-shade" aria-hidden="true"></span>
               </span>
             </div>
@@ -1127,7 +1120,7 @@
   .crate-shadow {
     position: absolute;
     inset: 0;
-    border-radius: 3px;
+    border-radius: var(--sleeve-radius);
     opacity: var(--cast, 0);
     box-shadow:
       0 0.5px 1px rgba(0, 0, 0, 0.55),

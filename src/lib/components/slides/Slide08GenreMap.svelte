@@ -514,7 +514,7 @@
     position: absolute;
     inset: calc(var(--tile-gap) / 2);
     display: block;
-    border-radius: clamp(5px, calc(var(--side) * 0.045cqw), 8px);
+    border-radius: var(--sleeve-radius);
   }
 
   .tile::before {
@@ -685,7 +685,7 @@
     height: 34px;
     margin-left: -10px;
     border: 0;
-    border-radius: 4px;
+    border-radius: var(--sleeve-radius);
     overflow: hidden;
     box-shadow: 0 4px 10px -2px rgba(0, 0, 0, 0.34);
   }
@@ -738,7 +738,7 @@
     width: 40px;
     height: 40px;
     object-fit: cover;
-    border-radius: 6px;
+    border-radius: var(--sleeve-radius);
   }
 
   .track {
@@ -817,7 +817,7 @@
     height: 48px;
     object-fit: cover;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--sleeve-radius);
     box-shadow: 0 6px 14px -4px rgba(0, 0, 0, 0.36);
   }
 

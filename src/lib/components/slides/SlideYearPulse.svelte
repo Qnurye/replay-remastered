@@ -714,7 +714,7 @@
     width: 100%;
     height: auto;
     aspect-ratio: 1;
-    border-radius: 6px;
+    border-radius: var(--sleeve-radius);
     object-fit: cover;
     pointer-events: none;
   }
@@ -768,7 +768,7 @@
     width: 56px;
     height: 56px;
     margin-inline-end: 12px;
-    border-radius: 8px;
+    border-radius: var(--sleeve-radius);
     object-fit: cover;
   }
 
@@ -926,7 +926,7 @@
     display: block;
     width: 40px;
     height: 40px;
-    border-radius: 6px;
+    border-radius: var(--sleeve-radius);
     object-fit: cover;
   }
 
@@ -994,7 +994,7 @@
     display: block;
     width: 36px;
     height: 36px;
-    border-radius: 5px;
+    border-radius: var(--sleeve-radius);
     object-fit: cover;
     box-shadow: 4px 0 10px -4px rgba(0, 0, 0, 0.5);
   }

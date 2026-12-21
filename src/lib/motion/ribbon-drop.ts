@@ -1,3 +1,4 @@
+import { createFloatingCover } from './floating-cover';
 import { prefersReducedMotion } from './transition';
 
 export interface RibbonDropOptions {
@@ -44,6 +45,7 @@ interface Sighting {
 }
 
 interface Flight {
+  destination?: HTMLElement;
   clone: HTMLElement | null;
   homing: boolean;
   stop: () => void;
@@ -86,10 +88,16 @@ export function heroCover(node: HTMLElement, options: HeroCoverOptions) {
   lastMountedNode = node;
   return {
     update(next: HeroCoverOptions) {
+      if (next.disabled || next.key !== heroNodes.get(node)?.key) {
+        const flight = holders.get(node);
+        if (flight?.destination === node) returnToSlide(node, flight);
+      }
       heroNodes.set(node, next);
     },
     destroy() {
+      const flight = holders.get(node);
       heroNodes.delete(node);
+      if (flight?.destination === node) flight.stop();
       holders.delete(node);
       concealed.delete(node);
       if (lastMountedNode === node) lastMountedNode = null;
@@ -149,6 +157,7 @@ function canAnimate() {
 
 function conceal(node: HTMLElement, flight: Flight) {
   if (!concealed.has(node)) concealed.set(node, node.style.visibility);
+  node.dataset.coverMoving = '';
   node.style.visibility = 'hidden';
   holders.set(node, flight);
 }
@@ -158,6 +167,7 @@ function reveal(node: HTMLElement) {
   const visibility = concealed.get(node);
   if (visibility === undefined) return;
   concealed.delete(node);
+  delete node.dataset.coverMoving;
   node.style.visibility = visibility;
 }
 
@@ -184,7 +194,10 @@ export function carryCoverWithFrame() {
   if (!hero) return;
   const { node } = hero;
   const flight = holders.get(node);
-  if (!flight || flight.homing) return;
+  if (flight?.destination === node) returnToSlide(node, flight);
+}
+
+function returnToSlide(node: HTMLElement, flight: Flight) {
   const from = flight.clone && seen(flight.clone);
   const to = node.getBoundingClientRect();
   flight.stop();
@@ -194,6 +207,10 @@ export function carryCoverWithFrame() {
     node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: drawEasing });
     return;
   }
+  settleCover(node, from, to, 220);
+}
+
+function settleCover(node: HTMLElement, from: Sighting, to: DOMRect, duration: number) {
   const dx = from.rect.left - to.left + (from.rect.width - to.width) / 2;
   const dy = from.rect.top - to.top + (from.rect.height - to.height) / 2;
   node.animate([
@@ -203,7 +220,7 @@ export function carryCoverWithFrame() {
       opacity: from.opacity,
     },
     { translate: '0px 0px', scale: '1 1', opacity: 1 },
-  ], { duration: 220, easing: drawEasing });
+  ], { duration, easing: drawEasing });
 }
 
 function sighting(node: HTMLElement, resting: Sighting): Sighting | null {
@@ -212,29 +229,18 @@ function sighting(node: HTMLElement, resting: Sighting): Sighting | null {
   return concealed.has(node) ? null : resting;
 }
 
-function floatingCover(rect: DOMRect, { artworkUrl, hex }: Artwork) {
-  const clone = document.createElement('div');
-  clone.setAttribute('aria-hidden', 'true');
+function floatingCover(rect: DOMRect, { artworkUrl, hex }: Artwork, node: HTMLElement) {
+  const clone = createFloatingCover(artworkUrl, hex ?? '#181614');
   clone.setAttribute('data-ribbon-flight', '');
   Object.assign(clone.style, {
-    position: 'fixed',
     left: `${rect.left}px`,
     top: `${rect.top}px`,
     width: `${rect.width}px`,
     height: `${rect.height}px`,
     zIndex: '35',
-    pointerEvents: 'none',
-    overflow: 'hidden',
-    borderRadius: '3px',
     willChange: 'transform, opacity',
-    boxShadow: '0 22px 48px -18px rgba(0, 0, 0, 0.55)',
-    background: hex ?? '#181614',
+    boxShadow: getComputedStyle(node).boxShadow,
   });
-  const image = document.createElement('img');
-  image.alt = '';
-  if (artworkUrl) image.src = artworkUrl;
-  Object.assign(image.style, { width: '100%', height: '100%', objectFit: 'cover', display: 'block' });
-  clone.append(image);
   document.body.append(clone);
   return clone;
 }
@@ -257,9 +263,10 @@ function launch(
   timing: KeyframeAnimationOptions,
   { homing = false, onFinish, onEnd }: { homing?: boolean; onFinish?: () => void; onEnd?: () => void } = {},
 ) {
-  const clone = floatingCover(rect, artwork);
+  const destination = held[held.length - 1];
+  const clone = floatingCover(rect, artwork, destination);
   const animation = clone.animate(frames, { fill: 'forwards', ...timing });
-  const flight: Flight = { clone, homing, stop };
+  const flight: Flight = { clone, homing, stop, destination: homing ? undefined : destination };
   flights.add(flight);
   for (const node of held) conceal(node, flight);
 
@@ -279,32 +286,42 @@ function launch(
 
   animation.oncancel = () => end(revealHeld);
   animation.onfinish = () => {
+    if (!homing && destination.isConnected && !destination.closest('[inert]') && !prefersReducedMotion()) {
+      const to = landingRect(destination);
+      const drift = Math.max(
+        Math.abs(rect.left - to.left),
+        Math.abs(rect.top - to.top),
+        Math.abs(rect.width - to.width),
+        Math.abs(rect.height - to.height),
+      );
+      if (drift > 0.75 && to.width && to.height) settleCover(destination, { rect, opacity: 1 }, to, 160);
+    }
     end(revealHeld);
     onFinish?.();
   };
 }
 
 function glideFrames({ rect: from, opacity }: Sighting, to: DOMRect): Keyframe[] {
-  const dx = to.left - from.left + (to.width - from.width) / 2;
-  const dy = to.top - from.top + (to.height - from.height) / 2;
-  const sx = to.width / from.width;
-  const sy = to.height / from.height;
-  const sxMid = 1 + (sx - 1) * 0.32;
-  const syMid = 1 + (sy - 1) * 0.32;
+  const dx = from.left - to.left + (from.width - to.width) / 2;
+  const dy = from.top - to.top + (from.height - to.height) / 2;
+  const sx = from.width / to.width;
+  const sy = from.height / to.height;
+  const sxMid = (1 + (sx - 1) * 0.68) * 1.07;
+  const syMid = (1 + (sy - 1) * 0.68) * 1.07;
   return [
     {
       offset: 0,
-      transform: 'translate3d(0, 0, 0) scale(1, 1)',
+      transform: `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`,
       opacity,
     },
     {
       offset: 0.35,
-      transform: `translate3d(${dx * 0.32}px, ${dy * 0.32 - 14}px, 0) scale(${sxMid * 1.07}, ${syMid * 1.07})`,
+      transform: `translate3d(${dx * 0.68}px, ${dy * 0.68 - 14}px, 0) scale(${sxMid}, ${syMid})`,
       opacity: 1,
     },
     {
       offset: 1,
-      transform: `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`,
+      transform: 'translate3d(0, 0, 0) scale(1, 1)',
       opacity: 1,
     },
   ];
@@ -369,22 +386,23 @@ function sendHome(node: HTMLElement, cover: OutgoingHeroSnapshot, from: Sighting
 }
 
 function drawIn(node: HTMLElement, options: HeroCoverOptions, target: DOMRect, delay: number) {
-  const origin = ribbonOrigin(options, target);
-  if (!origin) return;
+  if (!ribbonOrigin(options, target)) return;
   const landed = landingSignal(node);
-  const flight: Flight = { clone: null, homing: false, stop };
+  const flight: Flight = { clone: null, homing: false, stop, destination: node };
   flights.add(flight);
   conceal(node, flight);
   const timer = setTimeout(() => {
     flights.delete(flight);
     const current = heroNodes.get(node);
-    if (!node.isConnected || !current || current.disabled || current.key !== options.key || prefersReducedMotion()) {
+    const destination = landingRect(node);
+    const origin = current && ribbonOrigin(current, destination);
+    if (!origin || !node.isConnected || !current || current.disabled || current.key !== options.key || prefersReducedMotion()) {
       revealHeld(flight);
       landed();
       return;
     }
     origin.pulse();
-    launch(target, options, [node], drawFrames(origin.dx, origin.dy), { duration: drawDuration, easing: drawEasing }, { onEnd: landed });
+    launch(destination, current, [node], drawFrames(origin.dx, origin.dy), { duration: drawDuration, easing: drawEasing }, { onEnd: landed });
   }, delay);
 
   function stop() {
@@ -416,7 +434,7 @@ export function runCoverTransition(outgoing: OutgoingHeroSnapshot | null): void 
 
   if (incoming && target && arriving) {
     launch(
-      arriving.rect,
+      target,
       incoming.options,
       matched && outgoing ? [outgoing.node, incoming.node] : [incoming.node],
       glideFrames(arriving, target),
@@ -453,7 +471,7 @@ export function triggerRibbonCloneDrop(node: HTMLElement, options: RibbonCloneDr
     const freshOrigin = ribbonOrigin(options, freshTarget);
     if (!freshOrigin) return stop();
     freshOrigin.pulse();
-    clone = floatingCover(freshTarget, options);
+    clone = floatingCover(freshTarget, options, node);
     if (options.clipPath) clone.style.clipPath = options.clipPath;
     animation = clone.animate(drawFrames(freshOrigin.dx, freshOrigin.dy), {
       duration: drawDuration,

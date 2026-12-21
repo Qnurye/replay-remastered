@@ -517,7 +517,7 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    border-radius: 10px;
+    border-radius: var(--sleeve-radius);
     background: var(--tone);
     transform: scale(1);
     transform-origin: var(--origin);
@@ -773,7 +773,7 @@
   .detail-art {
     width: 34px;
     height: 34px;
-    border-radius: 6px;
+    border-radius: var(--sleeve-radius);
     object-fit: cover;
   }
 
@@ -933,7 +933,7 @@
     height: 36px;
     margin-left: -12px;
     border: 0;
-    border-radius: 4px;
+    border-radius: var(--sleeve-radius);
     background: var(--tone);
     box-shadow: 0 4px 10px -2px rgba(0, 0, 0, 0.36);
     transform: rotate(var(--r));

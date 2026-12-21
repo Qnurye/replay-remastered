@@ -628,7 +628,7 @@
     {#key song.id}
       <img src={song.artwork.url} data-artwork-color={song.artwork.bgColor} alt="" draggable="false" />
     {/key}
-    <SleeveGlass artwork={song.artwork.url} />
+    <SleeveGlass />
   </div>
 {/snippet}
 
@@ -754,7 +754,7 @@
         >
           <span class="body">
             <img data-artwork-color={sideA.artwork.bgColor} src={sideA.artwork.url} alt="" width="248" height="248" decoding="async" draggable="false" />
-            <SleeveGlass artwork={sideA.artwork.url} active={activeFace === 'a'} />
+            <SleeveGlass active={activeFace === 'a'} />
             {#if activeFace === 'a' && canPreview(sideA)}
               <CoverPlayButton
                 playing={activePreview?.id === sideA.id && snapshot.isPlaying}
@@ -793,7 +793,7 @@
           >
             <span class="body">
               <img data-artwork-color={sideB.artwork.bgColor} src={sideB.artwork.url} alt="" width="248" height="248" decoding="async" draggable="false" />
-              <SleeveGlass artwork={sideB.artwork.url} active={activeFace === 'b'} />
+              <SleeveGlass active={activeFace === 'b'} />
               {#if activeFace === 'b' && canPreview(sideB)}
                 <CoverPlayButton
                   playing={activePreview?.id === sideB.id && snapshot.isPlaying}
@@ -1236,18 +1236,9 @@
       visibility 0s linear 0s;
   }
 
-  .face::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    border-radius: inherit;
-    pointer-events: none;
-    box-shadow: 0 22px 44px -18px rgba(0, 0, 0, 0.62);
-  }
-
   .face.is-front {
     z-index: 3;
+    box-shadow: 0 22px 44px -18px rgba(0, 0, 0, 0.62);
   }
 
   .face.is-front.is-draggable {
@@ -1257,9 +1248,6 @@
   .face.is-back {
     z-index: 1;
     cursor: pointer;
-  }
-
-  .face.is-back::after {
     box-shadow: 0 14px 28px -18px rgba(0, 0, 0, 0.6);
   }
 

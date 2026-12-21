@@ -25,7 +25,8 @@ function setup(scrollable?: boolean, startX = 200) {
   vi.stubGlobal('Element', Surface);
   vi.stubGlobal('getComputedStyle', (element: Surface) => element);
   const handlers = {
-    canStep: () => true,
+    canStep: vi.fn(() => true),
+    onSwipe: vi.fn(),
     isVerticallyScrollable: scrollable === undefined ? undefined : () => scrollable,
     onCommit: vi.fn(),
     onProgress: vi.fn(),
@@ -56,7 +57,7 @@ afterEach(() => {
 
 describe('stage gestures', () => {
   it('claims a diagonal on a single screen and commits once across both event streams', () => {
-    const { send, stage, onProgress, onCommit } = setup(false);
+    const { send, stage, onProgress, onCommit, onSwipe } = setup(false);
     send('pointerdown');
     send('touchstart');
     send('pointermove', -70, -60);
@@ -65,8 +66,34 @@ describe('stage gestures', () => {
     expect(onProgress).toHaveBeenCalledTimes(1);
     send('pointerup', -70, -60);
     send('touchend', -70, -60);
+    expect(onSwipe).toHaveBeenCalledOnce();
     expect(onCommit).toHaveBeenCalledExactlyOnceWith(1);
     expect(send('click')).toBe(true);
+  });
+
+  it('recognises a deliberate swipe at the first-page boundary without navigating', () => {
+    const { send, canStep, onSwipe, onCommit, onCancel } = setup(false);
+    canStep.mockReturnValue(false);
+    send('touchstart');
+    send('touchmove', 72);
+    expect(onSwipe).not.toHaveBeenCalled();
+    send('touchend', 72);
+    expect(onSwipe).toHaveBeenCalledOnce();
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(onCancel).toHaveBeenCalledOnce();
+  });
+
+  it('does not count taps, vertical scrolling, small movements or interrupted swipes', () => {
+    const { send, onSwipe } = setup(true);
+    for (const [dx, dy] of [[0, 0], [-9, 0], [8, 90]]) {
+      send('touchstart');
+      send('touchmove', dx, dy);
+      send('touchend', dx, dy);
+    }
+    send('touchstart');
+    send('touchmove', -90);
+    send('touchcancel', -90);
+    expect(onSwipe).not.toHaveBeenCalled();
   });
 
   it('prevents bounce without claiming pure vertical motion', () => {
@@ -118,13 +145,14 @@ describe('stage gestures', () => {
   });
 
   it.each(['[data-gesture]', '[data-local-drag]', '[role="slider"]', 'input', 'dialog'])('leaves %s alone', (selector) => {
-    const { send, inner, onProgress, onCommit } = setup(false);
+    const { send, inner, onProgress, onCommit, onSwipe } = setup(false);
     inner.selector = selector;
     send('pointerdown');
     send('touchstart');
     expect(send('touchmove', 80, 0)).toBe(false);
     send('touchend', 80, 0);
     send('pointerup', 80, 0);
+    expect(onSwipe).not.toHaveBeenCalled();
     expect(onProgress).not.toHaveBeenCalled();
     expect(onCommit).not.toHaveBeenCalled();
   });

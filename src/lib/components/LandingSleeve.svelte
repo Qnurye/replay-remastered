@@ -598,7 +598,7 @@
     width: var(--size);
     aspect-ratio: 1;
     overflow: hidden;
-    border-radius: 1.2%;
+    border-radius: var(--sleeve-radius);
     background: #f2ede4;
     box-shadow:
       var(--shadow-x) var(--shadow-y) 34px -10px rgb(0 0 0 / 58%),

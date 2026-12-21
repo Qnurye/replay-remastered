@@ -104,16 +104,17 @@
           onclick={() => player.toggle(song)}
         >
           <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt="" width="340" height="340" decoding="async" />
-          <SleeveGlass artwork={song.artwork.url} />
+          <SleeveGlass />
+          <span class="hairline" style={`transform: scaleX(${progress})`} aria-hidden="true"></span>
           <CoverPlayButton playing={isPlaying} />
         </button>
       {:else}
         <span class="cover">
           <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt={song.albumName} width="340" height="340" decoding="async" />
-          <SleeveGlass artwork={song.artwork.url} />
+          <SleeveGlass />
+          <span class="hairline" style={`transform: scaleX(${progress})`} aria-hidden="true"></span>
         </span>
       {/if}
-      <span class="hairline" style={`transform: scaleX(${progress})`} aria-hidden="true"></span>
     </figure>
   </div>
 
@@ -167,6 +168,8 @@
   .sleeve {
     position: relative;
     width: min(340px, 100%);
+    border-radius: var(--sleeve-radius);
+    box-shadow: 0 30px 60px -30px rgba(0, 0, 0, 0.6);
     aspect-ratio: 1;
     margin: 0;
   }
@@ -178,12 +181,11 @@
     height: 100%;
     padding: 0;
     border: 0;
-    border-radius: var(--sleeve-radius);
+    border-radius: inherit;
     overflow: hidden;
     background: var(--bg-elevated);
     cursor: pointer;
     isolation: isolate;
-    box-shadow: 0 30px 60px -30px rgba(0, 0, 0, 0.6);
   }
 
   .cover::before {

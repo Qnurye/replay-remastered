@@ -1,4 +1,5 @@
 import { createSpring, retargetSpring, stepSpring } from '../ui/rida-physics';
+import { createFloatingCover } from './floating-cover';
 import { acquireProMotionBoost } from './promotion';
 import type { SpringTuning } from './spring-rig';
 
@@ -13,8 +14,6 @@ export interface CoverFlightOptions {
   src: string;
   from: FlightRect;
   to: () => FlightRect | null;
-  fromRadius: number;
-  toRadius: number;
   tuning?: SpringTuning;
   vanish?: boolean;
   onLand?: () => void;
@@ -48,25 +47,14 @@ export function isOnScreen(rect: FlightRect) {
 }
 
 export function flyCover(options: CoverFlightOptions): CoverFlight {
-  const shell = document.createElement('div');
-  const image = document.createElement('img');
-  shell.setAttribute('aria-hidden', 'true');
+  const shell = createFloatingCover(options.src, '#100f0e');
   Object.assign(shell.style, {
-    position: 'fixed',
     left: '0',
     top: '0',
     zIndex: '40',
-    overflow: 'hidden',
-    pointerEvents: 'none',
     willChange: 'transform, width, height, opacity',
     boxShadow: '0 18px 40px -12px rgba(0, 0, 0, 0.6)',
-    background: '#100f0e',
   });
-  Object.assign(image.style, { display: 'block', width: '100%', height: '100%', objectFit: 'cover' });
-  image.src = options.src;
-  image.alt = '';
-  image.decoding = 'sync';
-  shell.append(image);
   document.body.append(shell);
 
   const spring = createSpring(0);
@@ -88,7 +76,6 @@ export function flyCover(options: CoverFlightOptions): CoverFlight {
     shell.style.transform = `translate3d(${current.x}px, ${current.y}px, 0)`;
     shell.style.width = `${current.width}px`;
     shell.style.height = `${current.height}px`;
-    shell.style.borderRadius = `${mix(options.fromRadius, options.toRadius, Math.min(1, Math.max(0, progress)))}px`;
     if (options.vanish) shell.style.opacity = String(Math.max(0, 1 - progress * progress));
   };
 

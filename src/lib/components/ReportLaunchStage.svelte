@@ -697,7 +697,7 @@
   .sleeve-shadow {
     position: absolute;
     inset: 2px;
-    border-radius: 3px;
+    border-radius: var(--sleeve-radius);
     opacity: var(--lit, 0);
     box-shadow:
       0 28px 36px -14px rgba(0, 0, 0, 0.65),
@@ -708,7 +708,7 @@
     position: absolute;
     inset: 0;
     overflow: hidden;
-    border-radius: 3px;
+    border-radius: var(--sleeve-radius);
     background: var(--tone);
     border: 1px solid rgba(255, 255, 255, 0.06);
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.34);

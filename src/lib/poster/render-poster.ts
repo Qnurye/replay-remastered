@@ -1,3 +1,4 @@
+import { coverRadius } from '../cover-geometry';
 import { sanitizeDisplayText as posterText } from '../copy/display-text';
 import { prepareCanvasFonts } from '../styles/font-loading';
 import { fontFamilies, latinDisplay, signature } from '../styles/font-stacks';
@@ -434,11 +435,6 @@ export function posterSilhouette(
   return { palette: layout.palette, shapes: silhouetteOf(layout, ctx), description };
 }
 
-function coverRadius(edition: PosterEdition, thumbnail: boolean) {
-  if (edition === 'modern' || edition === 'programme') return 0;
-  return thumbnail ? 4 : 8;
-}
-
 function silhouetteOf(layout: PosterLayout, ctx: CanvasRenderingContext2D | null): PosterShape[] {
   const shapes: PosterShape[] = [];
   for (const block of artwork(layout)) {
@@ -464,7 +460,7 @@ function silhouetteOf(layout: PosterLayout, ctx: CanvasRenderingContext2D | null
         break;
       case 'cover':
       case 'album':
-        shapes.push({ x, y, width, height, radius: coverRadius(layout.edition, block.kind === 'album') });
+        shapes.push({ x, y, width, height, radius: coverRadius(width, height) });
         break;
     }
   }
@@ -561,7 +557,7 @@ function paintCover(ctx: CanvasRenderingContext2D, block: CoverBlock, layout: Po
   const { x, y, width, height } = block;
   const thumbnail = block.kind === 'album';
   const tucked = !thumbnail && block.tucked;
-  const radius = coverRadius(edition, thumbnail);
+  const radius = coverRadius(width, height);
   const rich = hasPathApi(ctx);
   if (rich) {
     if (!thumbnail && !tucked && (edition === 'vinyl' || edition === 'modern')) record(ctx, block, edition === 'modern');

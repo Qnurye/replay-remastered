@@ -488,7 +488,7 @@ it('traces a skeleton silhouette from the same layout as the drawn poster', () =
   for (const block of blocks) {
     if (block.kind === 'text') continue;
     const { x, y, width, height } = block;
-    expect(shapes).toContainEqual({ x, y, width, height, radius: block.kind === 'album' ? 4 : 8 });
+    expect(shapes).toContainEqual({ x, y, width, height, radius: Math.min(width, height) * 4.5 / 100 });
   }
   for (const shape of shapes) {
     expect([shape.x, shape.y, shape.width, shape.height, shape.radius].every(Number.isFinite)).toBe(true);

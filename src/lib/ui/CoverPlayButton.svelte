@@ -63,7 +63,12 @@
     border: 0;
     border-radius: 50%;
     background: var(--glass-fill);
-    transition: transform 200ms var(--ease-tactile, ease), var(--glass-color-transition);
+    transition: opacity 180ms var(--ease-glass-rise), transform 200ms var(--ease-tactile, ease), var(--glass-color-transition);
+  }
+
+  :global([data-cover-moving]) .play-glyph {
+    opacity: 0;
+    transition: none;
   }
 
   .play-glyph.is-sm {

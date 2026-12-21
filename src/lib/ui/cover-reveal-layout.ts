@@ -1,3 +1,5 @@
+import { coverRadius } from '../cover-geometry';
+
 export type RevealMode = 'dock' | 'fan';
 export type RevealDirection = 'up' | 'down';
 
@@ -42,7 +44,6 @@ const VISIBLE_WEIGHT = 0.002;
 const SETTLED_WEIGHT = 0.02;
 const SETTLED_PRESENCE = 0.2;
 const RISE_SPAN = 0.7;
-const COVER_RADIUS_SHARE = 0.16;
 const WAVE_REACH_SLOTS = 2;
 
 export const unit = (value: number) => Math.min(1, Math.max(0, value));
@@ -112,7 +113,7 @@ function growPose(index: number, cell: RevealBox, strip: RevealBox, settings: Sh
   const cellHalf = Math.min(cellWidth, cellHeight) / 2;
   const roundness = cellHalf > 0 ? Math.min(settings.cellRadius, cellHalf) / cellHalf : 0;
   const half = Math.min(width, height) / 2;
-  const radius = Math.min(mix(roundness * half, settings.size * COVER_RADIUS_SHARE, unit(weight)), half);
+  const radius = Math.min(mix(roundness * half, coverRadius(settings.size), unit(weight)), half);
   return { index, weight, presence, x: centerX - width / 2, y, width, height, radius };
 }
 

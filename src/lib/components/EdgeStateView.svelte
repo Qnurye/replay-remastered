@@ -143,7 +143,7 @@
     height: 72px;
     margin-bottom: 28px;
     border: 1px dashed var(--border);
-    border-radius: 3px;
+    border-radius: var(--sleeve-radius);
   }
 
   .title {

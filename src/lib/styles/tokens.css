@@ -80,7 +80,6 @@
   --dur-glass-settle: 540ms;
   --dur-glass-glow-rise: 70ms;
   --dur-glass-glow-fall: 400ms;
-  --sleeve-radius: 6%;
   --lg-filter: blur(22px) saturate(135%);
   --lg-card-filter: blur(22px) saturate(108%);
   --glass-clear-opacity: 10%;
@@ -396,6 +395,40 @@ a {
       color-mix(in srgb, var(--lg-tint-edge) var(--lg-sheet-rim-floor), transparent) 78%,
       color-mix(in srgb, var(--lg-tint-edge) var(--lg-sheet-rim-bottom), transparent) 100%
     );
+}
+
+.cover-glass {
+  position: absolute;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0.65px 0 rgba(255, 255, 255, 0.32),
+    inset 0 -0.8px 1px rgba(0, 0, 0, 0.12),
+    inset 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+}
+
+@supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
+  .cover-glass::after {
+    position: absolute;
+    inset: 0;
+    content: '';
+    padding: 0.9px;
+    border-radius: inherit;
+    background: var(--lg-spec), var(--lg-rim);
+    opacity: 0.58;
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .cover-glass {
+    display: none;
+  }
 }
 
 .lg-surface,

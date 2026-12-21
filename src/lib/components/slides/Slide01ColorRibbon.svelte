@@ -667,47 +667,31 @@
         >
           <span class="disc" style={`--label: ${stripe.hex}`}></span>
           <span class="sleeve-shadow" aria-hidden="true"></span>
-          {#if index === center}
-            <span
-              class="sleeve"
-              style={`background: ${stripe.hex}`}
-              use:heroCover={{
-                key: stripe.song.artwork.url,
-                artworkUrl: stripe.song.artwork.url,
-                rank: stripe.song.rank,
-                total: stripes.length,
-                hex: stripe.hex,
-              }}
-            >
-              <img
-                data-glass-emitter
-                data-artwork-color={stripe.hex}
-                src={stripe.song.artwork.url}
-                alt=""
-                width={sleeve}
-                height={sleeve}
-                decoding="async"
-                draggable="false"
-              />
-              <SleeveGlass artwork={stripe.song.artwork.url} active={index === center} />
-              <span class="shade"></span>
-            </span>
-          {:else}
-            <span class="sleeve" style={`background: ${stripe.hex}`}>
-              <img
-                data-glass-emitter={Math.abs(index - center) === 1 ? '' : undefined}
-                data-artwork-color={stripe.hex}
-                src={stripe.song.artwork.url}
-                alt=""
-                width={sleeve}
-                height={sleeve}
-                decoding="async"
-                draggable="false"
-              />
-              <SleeveGlass artwork={stripe.song.artwork.url} active={index === center} />
-              <span class="shade"></span>
-            </span>
-          {/if}
+          <span
+            class="sleeve"
+            style={`background: ${stripe.hex}`}
+            use:heroCover={{
+              key: stripe.song.artwork.url,
+              artworkUrl: stripe.song.artwork.url,
+              rank: stripe.song.rank,
+              total: stripes.length,
+              hex: stripe.hex,
+              disabled: index !== center,
+            }}
+          >
+            <img
+              data-glass-emitter={Math.abs(index - center) <= 1 ? '' : undefined}
+              data-artwork-color={stripe.hex}
+              src={stripe.song.artwork.url}
+              alt=""
+              width={sleeve}
+              height={sleeve}
+              decoding="async"
+              draggable="false"
+            />
+            <SleeveGlass active={index === center} />
+            <span class="shade"></span>
+          </span>
         </div>
       {/each}
     </div>
@@ -845,10 +829,6 @@
 
   :global([data-edition='modern']) .disc {
     background: var(--disc-finish);
-  }
-
-  :global([data-edition='modern']) .sleeve {
-    border-radius: 1px;
   }
 
   :global([data-edition='gatefold']) .slide[data-locale^='zh'] .mood-word.is-second {
@@ -1042,7 +1022,7 @@
   .sleeve-shadow {
     position: absolute;
     inset: 2px;
-    border-radius: 3px;
+    border-radius: var(--sleeve-radius);
     pointer-events: none;
     opacity: var(--lit, 0);
     box-shadow:
@@ -1220,6 +1200,10 @@
   }
 
   @media (max-height: 620px) and (max-width: 719px) {
+    .rail-block {
+      gap: 5px;
+    }
+
     .slide[data-locale] .shelf {
       flex-direction: row;
       font-size: clamp(24px, 10cqi, 32px);

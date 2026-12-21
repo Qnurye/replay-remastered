@@ -119,7 +119,9 @@ function paintLayer(layer: SlideLayer, root: Element, rect: DOMRect, from: numbe
     const clip = image || css.overflow !== 'visible';
     if (rect.width && (clip || css.backgroundColor !== 'rgba(0, 0, 0, 0)')) {
       ctx.beginPath();
-      ctx.roundRect(rect.x, rect.y, rect.width, rect.height, parseFloat(css.borderTopLeftRadius) || 0);
+      const radius = css.borderTopLeftRadius;
+      const factor = radius.endsWith('%') ? Math.min(rect.width, rect.height) / 100 : 1;
+      ctx.roundRect(rect.x, rect.y, rect.width, rect.height, (parseFloat(radius) || 0) * factor);
       ctx.fillStyle = css.backgroundColor;
       ctx.fill();
       if (clip) ctx.clip();

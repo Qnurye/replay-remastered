@@ -4,7 +4,8 @@
   import { onMount, tick, untrack, type Component } from 'svelte';
   import '../styles/fonts-mono.css';
   import '../styles/liquid-lens-segmented.css';
-  import { expoOut } from 'svelte/easing';
+  import { cubicOut, expoOut } from 'svelte/easing';
+  import { fade } from 'svelte/transition';
   import type { TransitionConfig } from 'svelte/transition';
   import type { ReplayReport, SlideId, SlidePalette } from '../types';
   import type { ReportAction } from '../metrics';
@@ -278,8 +279,9 @@
   let chromeLeft = $state<HTMLElement | null>(null);
   let chromeYield = $state(false);
   let helpButton = $state<HTMLButtonElement>();
-  let hintPlayed = false;
-  let hintVisible = $state(false);
+  let hintLearned = $state(false);
+  let hintReady = $state(false);
+  const hintVisible = $derived(hintReady && !hintLearned && activeSlide === 'color-ribbon' && !overlayOpen && !pendingNavigation);
 
   let wavePlayed = $state(false);
   let waveHandle: ThreadWaveHandle | null = null;
@@ -355,7 +357,8 @@
     activeIndex = 0;
     pendingNavigation = null;
     wavePlayed = false;
-    hintPlayed = false;
+    hintLearned = false;
+    hintReady = false;
     waving = false;
   });
 
@@ -368,11 +371,8 @@
 
   $effect(() => {
     void reportIdentity;
-    if (activeSlide !== 'color-ribbon' || !lastIndex || overlayOpen || pendingNavigation || hintPlayed) return;
-    return watchSwipeHint(document, visible => {
-      if (visible) hintPlayed = true;
-      hintVisible = visible;
-    });
+    if (activeSlide !== 'color-ribbon' || !slideComponents[activeSlide] || !lastIndex || entryOpen || hintLearned || hintReady) return;
+    return watchSwipeHint(document, () => (hintReady = true));
   });
 
   $effect(() => () => syncThemeColor(DEFAULT_THEME_COLOR, true));
@@ -426,7 +426,6 @@
     }
     pendingNavigation = null;
     if (target === currentIndex) return;
-    hintPlayed = true;
     if (method) interactions()?.navigate(slide, method);
     if (PLAYER_SLIDES.includes(activeSlide)) player.stop();
     boostTurn();
@@ -471,6 +470,7 @@
         }
         dragProgress = progress;
       },
+      onSwipe: () => (hintLearned = true),
       onCommit: (delta) => step(delta, 'swipe'),
       onCancel: () => {
         dragging = false;
@@ -689,7 +689,13 @@
     {@attach node => content && mesh && !overlayOpen ? trackDock(node, content, mesh.backgroundLayers()) : undefined}
   >
     {#if hintVisible}
-      <div class="swipe-hint" role="status" use:liquidGlass={{ variant: 'pill' }} use:observeReveal={'swipe-hint'}>
+      <div
+        class="swipe-hint"
+        role="status"
+        out:fade={{ duration: reducedMotion ? 0 : 160, easing: cubicOut }}
+        use:liquidGlass={{ variant: 'pill' }}
+        use:observeReveal={'swipe-hint'}
+      >
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="m10 5-7 7 7 7M3 12h18" />
         </svg>
@@ -1152,9 +1158,17 @@
     flex: none;
   }
 
+  @media (max-width: 359px), (max-height: 700px) {
+    .swipe-hint {
+      gap: 6px;
+      padding: 5px 12px;
+      font-size: 12px;
+    }
+  }
+
   @media (prefers-reduced-motion: no-preference) {
     .swipe-hint {
-      animation: hint-in 320ms cubic-bezier(.22, .68, .18, 1) both;
+      animation: hint-in 320ms cubic-bezier(.22, .68, .18, 1) backwards;
     }
 
     .swipe-hint svg {
