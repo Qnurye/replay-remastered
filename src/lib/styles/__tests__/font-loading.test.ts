@@ -14,6 +14,37 @@ afterEach(() => {
 });
 
 describe('font rendering', () => {
+  it.each(['Replay Catalog TC', 'Replay Catalog'])('loads %s on demand and keeps the other catalog available', async first => {
+    const sc = vi.fn(() => ({}));
+    const tc = vi.fn(() => ({}));
+    vi.resetModules();
+    vi.doMock('noto-sans-cjk-sc/regular.css', sc);
+    vi.doMock('@fontsource/noto-sans-tc/400.css', tc);
+    try {
+      const { prepareCanvasFonts } = await import('../font-loading');
+      const faces = ['Replay Catalog', 'Replay Catalog TC'].map(family => ({ family: `"${family}"`, status: 'unloaded' }));
+      const fonts = Object.assign(faces, { ready: Promise.resolve() });
+      vi.stubGlobal('document', { fonts });
+      const ctx = { font: '12px serif', measureText: vi.fn() } as unknown as CanvasRenderingContext2D;
+      const render = () => prepareCanvasFonts(ctx, new Map([['40px Inter', 'Replay']]));
+      await render();
+      expect(tc).not.toHaveBeenCalled();
+      expect(sc).not.toHaveBeenCalled();
+      const order = first === 'Replay Catalog TC' ? [1, 0] : [0, 1];
+      faces[order[0]].status = 'loading';
+      await render();
+      expect([sc, tc][order[0]]).toHaveBeenCalledOnce();
+      expect([sc, tc][order[1]]).not.toHaveBeenCalled();
+      faces[order[1]].status = 'loaded';
+      await render();
+      expect(sc).toHaveBeenCalledOnce();
+      expect(tc).toHaveBeenCalledOnce();
+    } finally {
+      vi.doUnmock('noto-sans-cjk-sc/regular.css');
+      vi.doUnmock('@fontsource/noto-sans-tc/400.css');
+    }
+  });
+
   it('refreshes once per font batch even if the browser omits loadingdone', async () => {
     const { fonts, finish } = pendingFonts();
     const refresh = vi.fn();

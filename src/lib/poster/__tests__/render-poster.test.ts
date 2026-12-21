@@ -506,6 +506,23 @@ it('traces a skeleton silhouette from the same layout as the drawn poster', () =
   expect(posterSilhouette(report, 'b-front', 'zh', null).shapes).toHaveLength(artwork.length);
 });
 
+it('prints Traditional song credits in their own script and supplies the canvas language', async () => {
+  const report = fixture();
+  const { a } = posterSides(report);
+  a.name = '月亮代表我的心';
+  a.artistName = '鄧麗君';
+  const credits = computePosterLayout(report, 'a-front', 'zh').blocks
+    .filter(block => block.kind === 'text')
+    .filter(block => [a.name, a.artistName].includes(block.text));
+  expect(credits).toHaveLength(2);
+  for (const credit of credits) expect(credit.style.family).toContain('PingFang TC');
+  const { canvas, ctx } = mockCanvas();
+  mockImages();
+  await renderSharePoster(canvas, report, 'a-front', 'zh-TW');
+  expect(canvas.lang).toBe('zh-TW');
+  expect(ctx.fillText.mock.calls.map(([value]) => value)).toEqual(expect.arrayContaining([a.name, a.artistName]));
+});
+
 it('measures the scripts on both sides before printing and preserves musical notation', async () => {
   const report = fixture();
   const { a, b } = posterSides(report);

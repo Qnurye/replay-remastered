@@ -19,6 +19,7 @@
   import { autoHeight, reveal } from '../../motion/auto-height';
   import { trackAt } from './Slide05ReleaseEra.svelte';
   import { i18n } from '../../i18n/store.svelte';
+  import { catalogLang } from '../../i18n/catalog-language';
 
   interface Props {
     report: ReplayReport;
@@ -1151,7 +1152,7 @@
       >
         <span class="card-tag tabular">{left.tag}</span>
         <span class="card-year tabular">{effectiveYear(left.song)}</span>
-        <span class="card-title">{left.song.name}</span>
+        <span class="card-title" lang={catalogLang(i18n.locale, left.song.name, left.song.artistName)}>{left.song.name}</span>
       </button>
       <button
         data-action="compare-right"
@@ -1166,7 +1167,7 @@
       >
         <span class="card-tag tabular">{right.tag}</span>
         <span class="card-year tabular">{effectiveYear(right.song)}</span>
-        <span class="card-title">{right.song.name}</span>
+        <span class="card-title" lang={catalogLang(i18n.locale, right.song.name, right.song.artistName)}>{right.song.name}</span>
       </button>
     </div>
   {:else if tracks[0]}
@@ -1362,7 +1363,7 @@
                       onclick={(event) => selectAlbum(album, event)}
                     >
                       <img class="axis-album-art" src={album.artwork.url} alt="" decoding="async" loading="lazy" />
-                      <span class="axis-album-copy">
+                      <span class="axis-album-copy" lang={catalogLang(i18n.locale, album.albumName, album.artistName)}>
                         <span class="axis-album-name">{album.albumName}</span>
                         <span class="axis-album-artist">{album.artistName}</span>
                       </span>

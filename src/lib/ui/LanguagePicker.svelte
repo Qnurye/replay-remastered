@@ -1,6 +1,7 @@
 <script lang="ts">
   import { i18n } from '../i18n/store.svelte';
   import type { Locale } from '../i18n';
+  import { fontFamilies } from '../styles/font-stacks';
 
   const listId = $props.id();
 
@@ -100,6 +101,7 @@
               class="lang-item"
               class:is-selected={selected}
               lang={item.htmlLang}
+              style:font-family={fontFamilies(item.value).ui}
               aria-checked={selected}
               onclick={() => choose(item.value)}
             >

@@ -12,6 +12,7 @@
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { trackAt } from './Slide05ReleaseEra.svelte';
   import { i18n } from '../../i18n/store.svelte';
+  import { catalogLang } from '../../i18n/catalog-language';
 
   interface Props {
     report: ReplayReport;
@@ -789,7 +790,7 @@
             aria-hidden={crateMode}
           >
             {#key `${heroTitle}\u0000${heroMetaArtist}`}
-              <div class="caption-body" in:swapIn out:swapOut>
+              <div class="caption-body" in:swapIn out:swapOut lang={catalogLang(i18n.locale, heroTitle, heroMetaArtist)}>
                 <span class="caption-title">{heroTitle}</span>
                 {#if heroMetaArtist}
                   <span class="caption-artist">{heroMetaArtist}</span>
@@ -807,7 +808,7 @@
               aria-hidden={!crateMode}
             >
               {#key focusedTrack.id}
-                <div class="caption-body" in:swapIn={{ duration: 220, delay: 0 }} out:swapOut={{ duration: 140 }}>
+                <div class="caption-body" in:swapIn={{ duration: 220, delay: 0 }} out:swapOut={{ duration: 140 }} lang={catalogLang(i18n.locale, focusedTrack.name, focusedTrack.artistName)}>
                   <p class="crate-track">
                     <span class="crate-rank tabular">#{pad(focusedTrack.rank)}</span>
                     <span class="crate-name">{focusedTrack.name}</span>
@@ -831,7 +832,7 @@
             <span class="leader-name-slot" {@attach autoHeight()}>
               <span class="swap-host">
                 {#key leadArtistName}
-                  <span class="leader-name" in:swapIn out:swapOut>{leadArtistName}</span>
+                  <span class="leader-name" in:swapIn out:swapOut lang={catalogLang(i18n.locale, leadArtistName)}>{leadArtistName}</span>
                 {/key}
               </span>
             </span>
@@ -846,7 +847,7 @@
                 <button data-action="artist-select" type="button" class="item-btn" aria-current={isSelected ? 'true' : undefined} onclick={() => selectArtist(artist)}>
                   <span class="rank tabular">{pad(artist.rank)}</span>
                   <span class="item-text">
-                    <span class="item-name">{artist.name}</span>
+                    <span class="item-name" lang={catalogLang(i18n.locale, artist.name)}>{artist.name}</span>
                   </span>
                 </button>
                 <a data-action="artist-link" class="external" href={artist.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`${artist.name}, ${appleMusic}`}>
@@ -866,7 +867,7 @@
             <span class="leader-name-slot" {@attach autoHeight()}>
               <span class="swap-host">
                 {#key leadAlbumName}
-                  <span class="leader-name" in:swapIn out:swapOut>{leadAlbumName}</span>
+                  <span class="leader-name" in:swapIn out:swapOut lang={catalogLang(i18n.locale, leadAlbumName)}>{leadAlbumName}</span>
                 {/key}
               </span>
             </span>
@@ -880,7 +881,7 @@
               <li class:is-selected={isSelected}>
                 <button data-action="album-select" type="button" class="item-btn" aria-current={isSelected ? 'true' : undefined} onclick={() => selectAlbum(album)}>
                   <span class="rank tabular">{pad(album.rank)}</span>
-                  <span class="item-text">
+                  <span class="item-text" lang={catalogLang(i18n.locale, album.name, album.artistName)}>
                     <span class="item-name">{album.name}</span>
                     <span class="item-meta">{album.artistName}</span>
                   </span>

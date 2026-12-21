@@ -47,12 +47,13 @@ def write(source_path, target, chars, family, style='normal', ranges=None, weigh
     missing = set(chars) - {chr(point) for point in glyphs}
     if missing:
         raise ValueError(f'{target} lacks {"".join(sorted(missing))}')
+    local = "local('Noto Sans TC'), local('NotoSansTC-Regular'), " if family in ('Replay Text TC', 'Replay Catalog TC') else ''
     declarations.append(f"""@font-face {{
   font-family: '{family}';
   font-style: {style};
   font-display: swap;
   font-weight: {weight};
-  src: url('./{path.name}') format('woff2');
+  src: {local}url('./{path.name}') format('woff2');
   unicode-range: {ranges or unicode_ranges(glyphs)};
 }}""")
     print(target, len(glyphs), path.stat().st_size, flush=True)
@@ -104,6 +105,7 @@ def make_cjk(locale, region):
     write(serif, f'serif-{region}-ribbon', palette, display)
     write(serif, f'serif-{region}-stats', units, display)
     write(serif, f'serif-{region}', titles - headings - palette - units, display)
+    return text
 
 
 make_latin('ibm-plex-mono', 'IBM Plex Mono', [400, 500])
@@ -112,13 +114,13 @@ make_latin('inter', 'Inter', [400, 500, 600, 900])
 make_latin('ibm-plex-sans', 'IBM Plex Sans', [400, 500])
 make_latin('instrument-serif', 'Instrument Serif', [400])
 
-for language, code in locales.items():
-    make_cjk(language, code)
+interface_chars = {code: make_cjk(language, code) for language, code in locales.items()}
 
 demo = root / 'src/lib/demo'
 works = cjk((demo / 'datasets.ts').read_text() + (demo / 'meta.ts').read_text())
-write(source / 'NotoSansCJKsc-Regular.otf', 'catalog', works, 'Replay Catalog',
-      ranges='U+1100-11FF,U+2E80-9FFF,U+A960-A97F,U+AC00-D7FF,U+F900-FAFF,U+FE30-FE4F,U+FF01-FFEF,U+20000-323AF')
+catalog_ranges = 'U+1100-11FF,U+2E80-9FFF,U+A960-A97F,U+AC00-D7FF,U+F900-FAFF,U+FE30-FE4F,U+FF01-FFEF,U+20000-323AF'
+write(source / 'NotoSansCJKsc-Regular.otf', 'catalog', works, 'Replay Catalog', ranges=catalog_ranges)
+write(source / 'NotoSansCJKtc-Regular.otf', 'catalog-tc', works - interface_chars['tc'], 'Replay Catalog TC', ranges=catalog_ranges)
 write(source / 'NotoSansCJKsc-Regular.otf', 'signs', '№ℓ→↗↔←↑↓↖↘↙≈≥≤≠∞−×÷♩♪♫♬♭♮♯★☆♥♡▶◀', 'Replay Signs')
 write(source / 'NotoSans-Regular.ttf', 'phonogram', '℗', 'Replay Signs')
 intro = ''.join(re.findall(r"'landing\.questionFallback': '(.*)',", messages))

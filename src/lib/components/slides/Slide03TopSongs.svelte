@@ -10,6 +10,7 @@
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { coverReveal, type RevealItem } from '../../ui/cover-reveal';
   import { i18n } from '../../i18n/store.svelte';
+  import { catalogLang } from '../../i18n/catalog-language';
   import { clock } from './Slide05ReleaseEra.svelte';
 
   interface Props {
@@ -451,7 +452,7 @@
                 </span>
                 <span class="lane-label">
                   <span class="tabular">#{pad(longest.rank)}</span>
-                  <span class="slot-name">{longest.name}</span>
+                  <span class="slot-name" lang={catalogLang(i18n.locale, longest.name)}>{longest.name}</span>
                   <span class="slot-time tabular">{seconds(longest)}</span>
                 </span>
               </span>
@@ -465,7 +466,7 @@
               <button data-action="shortest-select" type="button" class="slot-face is-pill" onclick={() => focusSong(shortest)}>
                 {@render art(shortest, 28, 'is-pill-art')}
                 <span class="tabular">#{pad(shortest.rank)}</span>
-                <span class="slot-name">{shortest.name}</span>
+                <span class="slot-name" lang={catalogLang(i18n.locale, shortest.name)}>{shortest.name}</span>
                 <span class="slot-time tabular">{seconds(shortest)}</span>
               </button>
             {/if}
@@ -513,7 +514,7 @@
     <ol class="tracks">
       {#each songs as song, index (song.id)}
         <li bind:this={rowNodes[song.id]} class:is-active={index === activeIndex} class:is-launched={launched[song.id]}>
-          <button data-action="song-select" type="button" class="row" aria-current={index === activeIndex ? 'true' : undefined} onclick={() => focus(index)}>
+          <button data-action="song-select" type="button" class="row" lang={catalogLang(i18n.locale, song.name, song.artistName)} aria-current={index === activeIndex ? 'true' : undefined} onclick={() => focus(index)}>
             <span class="rank tabular">{pad(song.rank)}</span>
             <span class="name" class:is-long={song.name.length > 38}>{song.name}</span>
             <span class="artist">{song.artistName}</span>

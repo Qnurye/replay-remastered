@@ -1,17 +1,23 @@
 const subscribers = new Set<() => void>();
 const canvasFontBudget = 2200;
-let catalog: Promise<void> | undefined;
+const catalogs = new Map([
+  ['Replay Catalog', () => import('noto-sans-cjk-sc/regular.css')],
+  ['Replay Catalog TC', () => import('@fontsource/noto-sans-tc/400.css')],
+]);
+const requested = new Map<string, Promise<unknown>>();
 
 function loadCatalogIfNeeded(fonts: FontFaceSet) {
-  if (catalog) return catalog;
-  for (const face of Array.from(fonts)) {
-    if (face.status !== 'unloaded' && /^["']?Replay Catalog["']?$/.test(face.family)) {
-      catalog = import('noto-sans-cjk-sc/regular.css').then(() => undefined, () => {
-        catalog = undefined;
-      });
-      return catalog;
+  if (requested.size < catalogs.size) {
+    for (const face of Array.from(fonts)) {
+      if (face.status === 'unloaded') continue;
+      const family = face.family.replace(/^["']|["']$/g, '');
+      const load = catalogs.get(family);
+      if (load && !requested.has(family)) {
+        requested.set(family, load().catch(() => requested.delete(family)));
+      }
     }
   }
+  if (requested.size) return Promise.all(requested.values());
 }
 
 export function onFontsReady(refresh: () => void) {

@@ -91,7 +91,15 @@
     color var(--glass-ink-fade);
 }
 
-[data-vibe='bold'] {
+:where([lang='zh-Hant']) {
+  --font-body: var(--font-tc-body);
+  --font-display: var(--font-tc-display);
+  --font-ui: var(--font-tc-ui);
+  font-family: var(--font-body);
+}
+
+[data-vibe='bold'],
+[data-vibe='bold'] [lang='zh-Hant'] {
   --font-display: var(--font-body);
   --display-weight: 700;
   --display-tracking: -0.025em;

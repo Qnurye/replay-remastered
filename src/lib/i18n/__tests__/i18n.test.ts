@@ -14,6 +14,7 @@ import { reportEntry } from '../report-entry';
 import { factsSummaryCopy } from '../facts-summary';
 import { eraExplain } from '../era-explain';
 import { formatRecordSpan } from '../record-span';
+import { catalogLang } from '../catalog-language';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -134,6 +135,31 @@ it.each(LOCALE_LIST)('keeps titles, chart notices and poster text in $value', ({
   const old = buildReportState(datasetFor('edge-outdated-year'), undefined, locale);
   if (old.kind !== 'ready') throw new Error(old.kind);
   expect(old.warning?.message).toBe(t('report.previousYear', { expected: 2026, year: old.report.year }, locale));
+});
+
+it.each([
+  ['zh-Hant', 'zh-TW'], ['zh_TW', 'zh-TW'], ['zh-HK', 'zh-TW'], ['zh-MO', 'zh-TW'],
+  ['zh-Hant-CN', 'zh-TW'], ['yue-HK', 'zh-TW'], ['zh-Hans-HK', 'zh'], ['zh-SG', 'zh'], ['zh-CN', 'zh'],
+])('chooses the Chinese script for %s unless the listener chose a language', (language, locale) => {
+  const localStorage = { getItem: vi.fn<() => string | null>(() => null) };
+  vi.stubGlobal('window', { navigator: { language }, localStorage });
+  expect(detectLocale()).toBe(locale);
+  localStorage.getItem.mockReturnValue('en');
+  expect(detectLocale()).toBe('en');
+});
+
+it('recognizes Traditional catalog text without treating shared characters, kana or hangul as hints', () => {
+  expect(catalogLang('zh', '繁體中文')).toBe('zh-Hant');
+  expect(catalogLang('en', '愛的代價')).toBe('zh-Hant');
+  expect(catalogLang('zh', '風箏')).toBe('zh-Hant');
+  expect(catalogLang('zh-TW', '月光')).toBe('zh-Hant');
+  expect(catalogLang('zh-TW', 'Feather', 'Nujabes')).toBeUndefined();
+  expect(catalogLang('en', '月亮代表我的心', '鄧麗君')).toBe('zh-Hant');
+  expect(catalogLang('zh', '月亮代表我的心', '邓丽君')).toBeUndefined();
+  expect(catalogLang('ja', '坂本龍一')).toBeUndefined();
+  expect(catalogLang('zh', '降 E♭ 夜曲', '髙橋𠮷野')).toBeUndefined();
+  expect(catalogLang('zh', '華のワルツ')).toBeUndefined();
+  expect(catalogLang('zh', '음악', '樂')).toBeUndefined();
 });
 
 it('defaults to Chinese on the server and synchronizes the language, title and font families', () => {

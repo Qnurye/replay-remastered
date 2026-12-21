@@ -1,3 +1,6 @@
+import { chineseLocale } from '../i18n/chinese';
+import { catalogScript } from '../i18n/catalog-language';
+import { traditionalSystemFonts } from '../styles/font-stacks';
 import type { ResolvedArtwork } from '../types';
 
 export type ArtworkPalette = Omit<ResolvedArtwork, 'url'>;
@@ -36,15 +39,24 @@ interface MotifContext {
   artist: string;
 }
 
-function artworkFonts(title: string, artist: string) {
+function artworkLanguage(title: string, artist: string, locale?: string): keyof typeof artworkFonts {
   const text = title + artist;
-  const regional = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)
-    ? "'Hiragino Sans','Yu Gothic','Noto Sans CJK JP',"
-    : /\p{Script=Hangul}/u.test(text)
-      ? "'Apple SD Gothic Neo','Malgun Gothic','Noto Sans CJK KR',"
-      : '';
-  return `'Helvetica Neue',Helvetica,Arial,${regional}'PingFang SC','PingFang TC','Microsoft YaHei','Noto Sans CJK SC','Noto Sans CJK TC','Noto Music','Apple Symbols',sans-serif`;
+  const script = catalogScript(text);
+  if (script === 'ja' || script === 'ko') return script;
+  if (!script && !/\p{Script=Han}/u.test(text)) return 'und';
+  const language = locale || globalThis.document?.documentElement?.lang || globalThis.navigator?.language || '';
+  if (language.startsWith('ja')) return 'ja';
+  if (language.startsWith('ko')) return 'ko';
+  return script || (chineseLocale(language) === 'zh-TW' ? 'zh-Hant' : 'zh-Hans');
 }
+
+const artworkFonts = {
+  'zh-Hant': traditionalSystemFonts.map(name => `'${name}'`).join(','),
+  'zh-Hans': "'PingFang SC','Microsoft YaHei','Noto Sans CJK SC','PingFang TC'",
+  ja: "'Hiragino Sans','Yu Gothic','Noto Sans CJK JP'",
+  ko: "'Apple SD Gothic Neo','Malgun Gothic','Noto Sans CJK KR'",
+  und: 'system-ui',
+};
 
 const cache = new Map<string, string>();
 const LINEAR_LUT = new Float64Array(256);
@@ -663,18 +675,20 @@ export function motifForSeed(seed: number): ArtworkMotif {
   return ARTWORK_MOTIFS[(seed >>> 0) % ARTWORK_MOTIFS.length];
 }
 
-export function renderArtworkSvg(seed: number, title: string, artist: string, palette: ArtworkPalette): string {
+export function renderArtworkSvg(seed: number, title: string, artist: string, palette: ArtworkPalette, language = artworkLanguage(title, artist)): string {
   const ink = inkFrom(palette);
   const rand = createRng(seed ^ 0x9e3779b9);
   const body = MOTIF_RENDERERS[motifForSeed(seed)]({ rand, ink, title, artist });
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${ARTWORK_SIZE}" height="${ARTWORK_SIZE}" viewBox="0 0 ${ARTWORK_SIZE} ${ARTWORK_SIZE}" font-family="${artworkFonts(title, artist)}"><rect width="${ARTWORK_SIZE}" height="${ARTWORK_SIZE}" fill="${ink.bg}"/>${body}</svg>`;
+  const fonts = `'Helvetica Neue',Helvetica,Arial,${artworkFonts[language]},'Noto Music','Apple Symbols',sans-serif`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${ARTWORK_SIZE}" height="${ARTWORK_SIZE}" viewBox="0 0 ${ARTWORK_SIZE} ${ARTWORK_SIZE}" xml:lang="${language}" font-family="${fonts}"><rect width="${ARTWORK_SIZE}" height="${ARTWORK_SIZE}" fill="${ink.bg}"/>${body}</svg>`;
 }
 
-export function generateArtwork(seed: number, title: string, artist: string, palette: ArtworkPalette): string {
-  const key = `${seed}|${title}|${artist}|${palette.bgColor}|${palette.textColor1}|${palette.textColor2}|${palette.textColor3}|${palette.textColor4}`;
+export function generateArtwork(seed: number, title: string, artist: string, palette: ArtworkPalette, locale?: string): string {
+  const language = artworkLanguage(title, artist, locale);
+  const key = `${language}|${seed}|${title}|${artist}|${palette.bgColor}|${palette.textColor1}|${palette.textColor2}|${palette.textColor3}|${palette.textColor4}`;
   const cached = cache.get(key);
   if (cached) return cached;
-  const uri = `data:image/svg+xml;charset=utf-8,${encodeSvgUri(renderArtworkSvg(seed, title, artist, palette))}`;
+  const uri = `data:image/svg+xml;charset=utf-8,${encodeSvgUri(renderArtworkSvg(seed, title, artist, palette, language))}`;
   cache.set(key, uri);
   return uri;
 }

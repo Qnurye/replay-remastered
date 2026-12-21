@@ -9,6 +9,7 @@
   import CrystalGlass from './CrystalGlass.svelte';
   import { PLAY_PAUSE_VIEWBOX, SKIP_VIEWBOX, playPausePath, skipPath } from './transport-glyphs';
   import { i18n } from '../i18n/store.svelte';
+  import { catalogLang } from '../i18n/catalog-language';
 
   interface Props {
     song: RankedSong;
@@ -381,7 +382,7 @@
 
 <div class="now-playing" use:liquidGlass={{ variant: 'card', radius: 22, onRim: updateRim }}>
   <CrystalGlass {rim} radius={22} {reducedMotion} />
-  <div class="meta-stack" class:is-expanded={expanded}>
+  <div class="meta-stack" class:is-expanded={expanded} lang={catalogLang(i18n.locale, song.name, song.artistName)}>
     {#key song.id}
       <div
         class="meta"
@@ -512,6 +513,10 @@
   .meta-stack {
     display: grid;
     min-width: 0;
+  }
+
+  .meta-stack[lang="zh-Hant"] {
+    font-family: var(--font-body);
   }
 
   .meta-toggle {

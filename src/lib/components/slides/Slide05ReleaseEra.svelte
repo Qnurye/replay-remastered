@@ -50,6 +50,7 @@
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { coverReveal, type RevealItem } from '../../ui/cover-reveal';
   import { i18n } from '../../i18n/store.svelte';
+  import { catalogLang } from '../../i18n/catalog-language';
   import { readingUnits } from '../../i18n/typography';
   import { eraExplain, type EraFace } from '../../i18n/era-explain';
 
@@ -168,6 +169,7 @@
   const chosenFace = $derived<Face>(selectedFace === 'b' && sideB ? 'b' : 'a');
   const tucked = $derived(Boolean(sideB) && !opened);
   const front = $derived(chosenFace === 'b' && sideB ? sideB : sideA);
+  const frontLang = $derived(catalogLang(i18n.locale, front.name, front.artistName));
   const tagA = $derived(i18n.t('slide05.topOne'));
   const tagB = $derived(sideB ? i18n.t('slide05.sideB', { rank: sideB.rank }) : '');
   const ageUnit = $derived(i18n.t('slide05.ageUnit'));
@@ -785,11 +787,11 @@
       {#if !sideB}
         <p class="readout-tag">{tagA}</p>
       {/if}
-      <p class="readout-title">
+      <p class="readout-title" lang={frontLang}>
         <span class="readout-name" class:is-long={front.name.length > 32}>{front.name}</span>
       </p>
       <p class="readout-meta tabular">
-        <span class="readout-artist">{front.artistName}</span>
+        <span class="readout-artist" lang={frontLang}>{front.artistName}</span>
         {#if frontYear > 0}
           <span class="readout-year">{frontYear}</span>
         {/if}
@@ -867,12 +869,13 @@
       </div>
 
       {#if activeBucket}
+        {@const albumTitle = activeBucket.topSong.albumName || activeBucket.topSong.name}
         <div class="year-readout" use:liquidGlass={{ variant: 'card', radius: 16 }}>
           <div class="year-top">
             <span class="year-number tabular">{i18n.t('slide05.yearLabel', { year: activeBucket.year })}</span>
-            <span class="year-artist">{activeBucket.topSong.artistName}</span>
+            <span class="year-artist" lang={catalogLang(i18n.locale, activeBucket.topSong.artistName)}>{activeBucket.topSong.artistName}</span>
           </div>
-          <p class="year-album">{activeBucket.topSong.albumName || activeBucket.topSong.name}</p>
+          <p class="year-album" lang={catalogLang(i18n.locale, albumTitle, activeBucket.topSong.artistName)}>{albumTitle}</p>
           <div class="year-tracks-wrap">
             <ul
               bind:this={trackListEl}
@@ -887,7 +890,7 @@
               {#each activeBucketTracks as song (song.id)}
                 <li class="year-track">
                   <span class="year-track-rank tabular">#{String(song.rank).padStart(2, '0')}</span>
-                  <span class="year-track-title">{song.name}</span>
+                  <span class="year-track-title" lang={catalogLang(i18n.locale, song.name, song.artistName)}>{song.name}</span>
                 </li>
               {/each}
             </ul>

@@ -9,10 +9,10 @@ const proxy = {
 export default defineConfig({
   plugins: [svelte()],
   build: {
-    assetsInlineLimit: file => file.endsWith('.woff2') ? false : undefined,
+    assetsInlineLimit: file => /\.woff2?$/.test(file) ? false : undefined,
     rollupOptions: {
       output: {
-        assetFileNames: asset => asset.names.some(name => name.endsWith('.woff2'))
+        assetFileNames: asset => asset.names.some(name => /\.woff2?$/.test(name))
           ? 'assets/fonts/[name]-[hash][extname]'
           : 'assets/[name]-[hash][extname]',
       },

@@ -1,7 +1,8 @@
 import { sanitizeDisplayText as posterText } from '../copy/display-text';
 import { prepareCanvasFonts } from '../styles/font-loading';
 import { fontFamilies, latinDisplay, signature } from '../styles/font-stacks';
-import { getLocale, t, type Locale } from '../i18n';
+import { getLocale, getLocaleMeta, t, type Locale } from '../i18n';
+import { catalogLang } from '../i18n/catalog-language';
 import { balancedLines } from '../ui/reading-measure';
 import { listenerTitle } from '../i18n/listener-titles';
 import { buildSlidePalette } from '../color';
@@ -242,12 +243,13 @@ export function computePosterLayout(
     text(rank, left, y, 90, programme ? 34 : 30, numbers, textPrimary, 'left', 1, weight, 26);
     text(role, left + 100, y + 2, width - 216, 26, body, textSecondary, 'left', 1, modern ? '800' : '500', 20);
     if (year) text(String(year), right - 112, y, 112, programme ? 34 : 30, numbers, textSecondary, 'right', 1, weight);
-    const title = text(song.name, left, y + 42, width, 42, body, textPrimary, 'left', 2, modern ? '900' : '', 26);
+    const trackFont = catalogLang(locale, song.name, song.artistName) ? fontFamilies('zh-TW').body : body;
+    const title = text(song.name, left, y + 42, width, 42, trackFont, textPrimary, 'left', 2, modern ? '900' : '', 26);
     if (measure) {
       const { lines, leading } = setText(measure, title);
       title.height = lines.length * leading;
     }
-    const artist = text(song.artistName, left, title.y + title.height + 4, width, 28, body, textSecondary, 'left', 2, '', 21);
+    const artist = text(song.artistName, left, title.y + title.height + 4, width, 28, trackFont, textSecondary, 'left', 2, '', 21);
     artist.height = Math.min(artist.height, y + 196 - artist.y);
     if (measure) {
       const { lines, leading } = setText(measure, artist);
@@ -592,6 +594,7 @@ export async function renderSharePoster(
   loadImage = createImageLoader(),
   onLateFonts?: () => void,
 ): Promise<{ clippedText: string[]; sign: () => HTMLCanvasElement }> {
+  canvas.lang = getLocaleMeta(locale).htmlLang;
   const draft = computePosterLayout(report, variant, locale);
   const images: PosterImages = new Map();
   async function load(block: CoverBlock) {

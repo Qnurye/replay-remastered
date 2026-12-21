@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createPreviewPlayer } from '../../audio/preview-player';
 import type { DemoScenarioId, PreviewPlayerSnapshot, RankedSong, ReplayDataset } from '../../types';
 import { ARTWORK_MOTIFS, derivePalette, generateArtwork, motifForSeed } from '../artwork-generator';
@@ -370,13 +370,31 @@ describe('artwork generator', () => {
     expect(svg).not.toContain('<Live>');
   });
 
+  it('uses the selected script for ambiguous artwork without reusing the previous language from cache', () => {
+    const documentElement = { lang: 'zh-CN' };
+    vi.stubGlobal('document', { documentElement });
+    try {
+      const draw = () => decodeSvg(generateArtwork(3, '月光', '夜曲', palette));
+      expect(draw()).toContain('xml:lang="zh-Hans"');
+      documentElement.lang = 'zh-TW';
+      expect(draw()).toContain('xml:lang="zh-Hant"');
+      expect(draw()).not.toContain('PingFang SC');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('uses embedded artwork font stacks without external requests', () => {
+    const tc = decodeSvg(generateArtwork(3, '月亮代表我的心', '鄧麗君', palette));
+    expect(tc).toContain('xml:lang="zh-Hant"');
+    expect(tc).toMatch(/PingFang TC.*Microsoft JhengHei.*Noto Sans CJK TC/);
+    expect(tc).not.toMatch(/PingFang SC|CJK SC|Hiragino/);
     const jp = decodeSvg(generateArtwork(3, 'ピアノ ♯', '髙橋𠮷野', palette));
     const ko = decodeSvg(generateArtwork(3, '서울', '연주자', palette));
     expect(jp).toContain('Hiragino Sans');
     expect(jp).toContain('ピアノ ♯');
     expect(ko).toContain('Apple SD Gothic Neo');
-    for (const art of [jp, ko]) {
+    for (const art of [jp, ko, tc]) {
       expect(art.match(/font-family=/g)).toHaveLength(1);
       expect(art).not.toMatch(/@font-face|@import|href=/);
     }

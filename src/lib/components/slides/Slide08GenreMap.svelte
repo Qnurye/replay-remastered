@@ -7,6 +7,7 @@
   import { liquidGlass } from '../../ui/liquid-glass';
   import { genreTreemap, type CoverTile, type Rect } from '../../genre-treemap';
   import { i18n } from '../../i18n/store.svelte';
+  import { catalogLang } from '../../i18n/catalog-language';
   import { trackAt } from './Slide05ReleaseEra.svelte';
   import { countLabel } from './Slide07Composers.svelte';
 
@@ -293,7 +294,7 @@
                 <li>
                   <a data-action="song-link" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
                     <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt="" width="40" height="40" loading="lazy" decoding="async" />
-                    <span class="track">
+                    <span class="track" lang={catalogLang(i18n.locale, song.name, song.artistName)}>
                       <span class="track-name">{song.name}</span>
                       <span class="track-meta track-meta-row">
                         <span class="tabular">#{song.rank}</span>
@@ -332,7 +333,7 @@
           decoding="async"
           use:dropFromRibbon={{ rank: island.rank, total: ribbonTotal, hex: islandTrack.artwork.bgColor, delay: 120 }}
         />
-        <span class="track">
+        <span class="track" lang={catalogLang(i18n.locale, islandTrack.name, islandTrack.artistName)}>
           <span class="island-name">{songTitle(islandTrack.name)}</span>
           <span class="track-meta track-meta-row">
             <span class="tabular">{i18n.t('pulse.annualRank', { rank: island.rank })}</span>

@@ -7,6 +7,7 @@
   import { liquidGlass } from '../../ui/liquid-glass';
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { i18n } from '../../i18n/store.svelte';
+  import { catalogLang } from '../../i18n/catalog-language';
   import { resolveSides } from './Slide05ReleaseEra.svelte';
 
   interface Props {
@@ -29,6 +30,7 @@
   $effect(() => player.subscribe((next) => (snapshot = next)));
 
   const song = $derived(resolveSides(report).a);
+  const songLang = $derived(catalogLang(i18n.locale, song.name, song.artistName));
   const canPreview = $derived((report.source !== 'apple-music' && report.source !== 'local') || Boolean(song.previewUrl));
   const isActive = $derived(snapshot.activeSongId === song.id);
   const isPlaying = $derived(isActive && snapshot.isPlaying);
@@ -114,19 +116,19 @@
 
   {#if tripleFirst}
     <header class="title-block" {@attach node => fitReading(node, i18n.locale, '.title, .credit-title, .artist', 'title')}>
-      <h1 class="title is-artist">{song.artistName}</h1>
+      <h1 class="title is-artist" lang={songLang}>{song.artistName}</h1>
       <ul class="pills">
         <li class="pill is-solid">{i18n.t('slide02.tripleSong')}</li>
         <li class="pill">{i18n.t('slide02.tripleAlbum')}</li>
         <li class="pill">{i18n.t('slide02.tripleArtist')}</li>
       </ul>
-      <p class="credit-title">{quoted}</p>
+      <p class="credit-title" lang={songLang}>{quoted}</p>
     </header>
   {:else}
     <header class="title-block" {@attach node => fitReading(node, i18n.locale, '.title, .credit-title, .artist', 'title')}>
       <p class="rank-kicker">{rankLabel}</p>
-      <h1 class="title is-song">{song.name}</h1>
-      <p class="artist">{song.artistName}</p>
+      <h1 class="title is-song" lang={songLang}>{song.name}</h1>
+      <p class="artist" lang={songLang}>{song.artistName}</p>
     </header>
   {/if}
 

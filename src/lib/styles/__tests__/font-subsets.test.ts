@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { MESSAGES } from '../../i18n/messages';
 import { APP_TITLE } from '../../season';
+import { fontFamilies } from '../font-stacks';
 
 const folder = 'src/lib/styles/fonts/';
 const sheets = ['subsets.css', 'mono.css'].map(file => readFileSync(folder + file, 'utf8')).join('\n');
@@ -17,6 +18,17 @@ for (const [, file, points] of sheets.matchAll(/url\('\.\/([^']+\.woff2)'\)[^;]*
   }
   ranges.set(file, characters);
 }
+
+it('keeps Traditional Chinese in the same script when native or web fonts are missing', () => {
+  const families = fontFamilies('zh-TW');
+  for (const role of ['body', 'ui', 'mono', 'display', 'lead'] as const) {
+    const family = families[role];
+    expect(family).toMatch(/PingFang TC.*PingFang HK.*Microsoft JhengHei.*Noto Sans CJK TC.*Replay Text TC.*Replay Catalog TC.*Noto Sans TC/);
+    expect(family).not.toMatch(/PingFang SC|CJK SC|Hiragino|Apple SD Gothic Neo|"Replay Catalog"/);
+  }
+  expect(families.display).toMatch(/Songti TC.*PMingLiU.*Noto Serif CJK TC.*Replay Display TC/);
+  expect(fontFamilies('zh').body).not.toContain('Replay Catalog TC');
+});
 
 it('keeps the first paint independent of the large catalog fonts', () => {
   const imprint = ranges.get('imprint.woff2')!;

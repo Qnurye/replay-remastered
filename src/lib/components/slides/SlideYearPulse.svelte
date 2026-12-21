@@ -7,6 +7,7 @@
   import { liquidGlass } from '../../ui/liquid-glass';
   import { fitReading } from '../../ui/reading-layout';
   import { i18n } from '../../i18n/store.svelte';
+  import { catalogLang } from '../../i18n/catalog-language';
   import type { Locale } from '../../i18n';
   import { trackAt } from './Slide05ReleaseEra.svelte';
 
@@ -265,9 +266,9 @@
                 />
                 <div class="readout-text">
                   <span class="type">{i18n.t('pulse.monthTop', { month: i18n.month(activeMonth.month) })}</span>
-                  <span class="value" {@attach node => fitReading(node, i18n.locale, '', 'title')}>{songTitle(song.name)}</span>
+                  <span class="value" lang={catalogLang(i18n.locale, song.name, song.artistName)} {@attach node => fitReading(node, i18n.locale, '', 'title')}>{songTitle(song.name)}</span>
                   <span class="meta">
-                    <span class="meta-artist">{song.artistName}</span>
+                    <span class="meta-artist" lang={catalogLang(i18n.locale, song.artistName)}>{song.artistName}</span>
                     {#if activeMatch}
                       <span class="rank tabular">{i18n.t('pulse.annualRank', { rank: activeMatch.rank })}</span>
                     {/if}
@@ -290,7 +291,7 @@
                 <span class="readout-cover month-swatch" aria-hidden="true"></span>
                 <div class="readout-text">
                   <span class="type">{i18n.month(activeMonth.month)}</span>
-                  <span class="value">{activeMonth.topArtist.name}</span>
+                  <span class="value" lang={catalogLang(i18n.locale, activeMonth.topArtist.name)}>{activeMonth.topArtist.name}</span>
                 </div>
               {:else}
                 <span class="readout-cover month-swatch" aria-hidden="true"></span>
@@ -346,8 +347,8 @@
               />
               <span class="row-text">
                 <span class="type">{i18n.t('pulse.unlovedHighest')}</span>
-                <span class="row-title">{songTitle(unloved.name)}</span>
-                <span class="row-meta">{unloved.artistName}</span>
+                <span class="row-title" lang={catalogLang(i18n.locale, unloved.name, unloved.artistName)}>{songTitle(unloved.name)}</span>
+                <span class="row-meta" lang={catalogLang(i18n.locale, unloved.artistName)}>{unloved.artistName}</span>
               </span>
               <span class="rank tabular">{i18n.t('pulse.annualRank', { rank: unloved.rank })}</span>
             </a>
@@ -376,7 +377,7 @@
             {#if previous.highestNewArtist}
               <div class="stat artists">
                 <dt class="type">{i18n.t('pulse.highestNewArtist')}</dt>
-                <dd class="artist-names">{previous.highestNewArtist}</dd>
+                <dd class="artist-names" lang={catalogLang(i18n.locale, previous.highestNewArtist)}>{previous.highestNewArtist}</dd>
               </div>
             {/if}
           </dl>
@@ -408,7 +409,7 @@
                     decoding="async"
                     style={`background: ${normalizeHex(item.artwork.bgColor)}`}
                   />
-                  <span class="row-text">
+                  <span class="row-text" lang={catalogLang(i18n.locale, item.name, item.artistName)}>
                     <span class="row-title">{item.name}</span>
                     <span class="row-meta">{item.artistName}</span>
                   </span>
@@ -439,7 +440,7 @@
                     <span class="stack-cover month-swatch"></span>
                   {/each}
                 </span>
-                <span class="label-name">{label.name}</span>
+                <span class="label-name" lang={catalogLang(i18n.locale, label.name)}>{label.name}</span>
                 <span class="label-count tabular">{i18n.t('pulse.itemsUnit', { count: label.count })}</span>
               </li>
             {/each}
@@ -503,7 +504,7 @@
                   <span class="era-line"></span>
                 </span>
                 {#if entry.name}
-                  <span class="era-name">{entry.name}</span>
+                  <span class="era-name" lang={catalogLang(i18n.locale, entry.name)}>{entry.name}</span>
                 {/if}
               </li>
             {/each}

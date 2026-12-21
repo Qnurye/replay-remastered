@@ -9,6 +9,7 @@
   import { fitReading } from '../../ui/reading-layout';
   import { liquidGlass } from '../../ui/liquid-glass';
   import { i18n } from '../../i18n/store.svelte';
+  import { catalogLang } from '../../i18n/catalog-language';
   import { formatRecordSpan } from '../../i18n/record-span';
   import { resolveSides } from './Slide05ReleaseEra.svelte';
 
@@ -324,7 +325,7 @@
     <div class="readout" aria-live="polite" use:liquidGlass={{ variant: 'card', radius: 18 }}>
       {#each faces as face}
         {@const year = yearOf(face)}
-        <div class="face" class:is-shown={face === shown} aria-hidden={face !== shown}>
+        <div class="face" class:is-shown={face === shown} lang={catalogLang(i18n.locale, face.name, face.artistName)} aria-hidden={face !== shown}>
           <p class="readout-name">{face.name}</p>
           <p class="readout-meta tabular">
             <span class="readout-artist">{face.artistName}</span>

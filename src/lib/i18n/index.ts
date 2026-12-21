@@ -1,4 +1,5 @@
 import { fontFamilies } from '../styles/font-stacks';
+import { chineseLocale } from './chinese';
 import { LOCALE_LIST, MESSAGES, type Locale, type LocaleMeta, type MessageKey } from './messages';
 
 export { LOCALE_LIST };
@@ -26,9 +27,9 @@ export function detectLocale(): Locale {
       const saved = window.localStorage.getItem(STORAGE_KEY);
       if (isLocale(saved)) return saved;
     } catch {}
-    const lang = window.navigator?.language?.toLowerCase() ?? '';
-    if (lang.startsWith('zh-tw') || lang.startsWith('zh-hk') || lang.startsWith('zh-hant')) return 'zh-TW';
-    if (lang.startsWith('zh')) return 'zh';
+    const lang = (window.navigator?.language || window.navigator?.languages?.[0] || '').toLowerCase();
+    const chinese = chineseLocale(lang);
+    if (chinese) return chinese;
     if (lang.startsWith('ja')) return 'ja';
     if (lang.startsWith('ko')) return 'ko';
     if (lang.startsWith('fr')) return 'fr';
@@ -55,6 +56,12 @@ function updateDocument(next: Locale) {
   }
 }
 
+if (typeof document !== 'undefined') {
+  const traditional = fontFamilies('zh-TW');
+  for (const name of ['body', 'ui', 'display'] as const) {
+    document.documentElement.style.setProperty(`--font-tc-${name}`, traditional[name]);
+  }
+}
 updateDocument(currentLocale);
 
 export function setLocale(next: Locale): void {

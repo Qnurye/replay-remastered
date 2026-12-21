@@ -1,5 +1,6 @@
 <script lang="ts" module>
   import { i18n } from '../../i18n/store.svelte';
+  import { catalogLang } from '../../i18n/catalog-language';
   import type { MessageKey } from '../../i18n';
 
   export function countLabel(key: MessageKey, params: Record<string, number>): string {
@@ -306,14 +307,14 @@
               >
                 <img data-artwork-color={tile.tone} src={tile.url} alt="" decoding="async" draggable="false" />
                 {#if tile.artist}
-                  <span class="tile-artist">{tile.artist}</span>
+                  <span class="tile-artist" lang={catalogLang(i18n.locale, tile.artist)}>{tile.artist}</span>
                 {/if}
               </span>
             {/each}
           </div>
         {/key}
         <div class="credit-name" inert={view !== 'credit'}>
-          <span class="credit-value" class:has-quotes={useCornerQuotes}>
+          <span class="credit-value" lang={catalogLang(i18n.locale, focus.name)} class:has-quotes={useCornerQuotes}>
             {#if useCornerQuotes}
               <span class="credit-quote is-open" aria-hidden="true">「</span>
             {/if}
@@ -380,7 +381,7 @@
                         <li>
                           <a data-action="song-link" class="detail-row" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
                             <img class="detail-art" data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
-                            <span class="detail-copy">
+                            <span class="detail-copy" lang={catalogLang(i18n.locale, song.name, song.artistName)}>
                               <span class="detail-name">{song.name}</span>
                               <span class="detail-meta">{song.artistName}</span>
                             </span>
@@ -397,7 +398,7 @@
                           {#if sample}
                             <img class="detail-art" data-artwork-color={sample.artwork.bgColor} src={sample.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
                           {/if}
-                          <span class="detail-copy">
+                          <span class="detail-copy" lang={catalogLang(i18n.locale, artist.name, sample?.name)}>
                             <span class="detail-name">{artist.name}</span>
                             {#if sample}
                               <span class="detail-meta">{sample.name}</span>
@@ -433,7 +434,7 @@
             onclick={() => pick(credit)}
             use:liquidGlass={{ variant: 'card', radius: 18, tint: 18, blur: 8 }}
           >
-            <span class="who">
+            <span class="who" lang={catalogLang(i18n.locale, credit.name)}>
               <span class="who-name">{credit.name}</span>
               {#if credit.albums.length && !active}
                 <span class="who-albums" transition:reveal>{albumLine(credit, 2)}</span>
