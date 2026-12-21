@@ -4,7 +4,7 @@ import { fontFamilies, latinDisplay, signature } from '../styles/font-stacks';
 import { getLocale, getLocaleMeta, t, type Locale } from '../i18n';
 import { catalogLang } from '../i18n/catalog-language';
 import { balancedLines } from '../ui/reading-measure';
-import { listenerTitle } from '../i18n/listener-titles';
+import { listenerTitles } from '../i18n/listener-titles';
 import { buildSlidePalette } from '../color';
 import { reportCoverage } from '../coverage';
 import { printSleeve, rankLabel, type Sleeve } from '../pressing';
@@ -106,7 +106,7 @@ export function computePosterLayout(
   images?: PosterImages,
 ): PosterLayout {
   const locale = requestedLocale ?? getLocale();
-  const { display, body, mono } = fontFamilies(locale);
+  const { display, body, mono, heavy } = fontFamilies(locale);
   const blocks: PosterBlock[] = [];
   const { a, b, bByAge, canFlip } = posterSides(report);
   const [front, back] = canFlip && b && variant === 'b-front' ? [b, a] : [a, b];
@@ -179,13 +179,11 @@ export function computePosterLayout(
   });
 
   const { imprint } = reportCoverage(report, locale);
-  const title = verdict.archetypeKey
-    ? listenerTitle(locale, verdict.archetypeKey, report.portrait.repertoire)
-    : demo ? posterText(verdict.title) || report.identity.label : t('poster.personalTitle', undefined, locale);
+  const title = verdict.preference ? listenerTitles[locale][verdict.preference] : t('poster.personalTitle', undefined, locale);
   const duo = canFlip && back;
   const loyal = verdict.archetypeKey?.endsWith('-loyal');
   const programme = edition === 'programme';
-  const heading = modern ? body : display;
+  const heading = modern ? heavy : display;
   const numbers = modern ? body : programme ? signature : mono;
   const weight = modern ? '900' : programme ? '' : '500';
 
@@ -194,9 +192,9 @@ export function computePosterLayout(
   brand(text(APP_TITLE, left, 72, logoWidth, modern ? 54 : 46, modern ? body : signature, textPrimary, 'left', 1, modern ? '900' : 'italic', 36));
   if (imprint) text(imprint, right - imprintWidth, 72, imprintWidth, 25, body, textSecondary, 'right', 2, modern ? '800' : '500', 20);
   if (modern) {
-    text(title, left, 976, width, 160, body, textPrimary, 'left', 1, '900', 42);
+    text(title, left, 968, width, 184, heavy, textPrimary, 'left', 1, '900', 42);
   } else {
-    text(title, left, programme ? 1030 : 157, width, programme ? 94 : 101, display, textPrimary, programme ? 'center' : 'left', 1, '', 46);
+    text(title, left, programme ? 1030 : 157, width, programme ? 113 : 115, display, textPrimary, 'left', 1, '', 46);
   }
 
   if (modern) {

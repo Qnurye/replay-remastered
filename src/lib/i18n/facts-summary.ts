@@ -30,7 +30,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       composers: '按署名统计作曲人。每首歌对同一人只计一次，合作曲计入每位作者。',
       'genre-map': '每首歌只取第一个具体流派，再按歌曲数归组。',
       'year-pulse': '按月份列出每月第一。缺月只代表没有数据，不代表没听歌。',
-      identity: '专辑命中、新歌占比和前五位艺人的集中度，共同决定你的听众类型。',
+      identity: '根据年榜里常听的曲风、发行年份、专辑和艺人判断听歌偏好。',
       'share-poster': 'A 面是年度第一，B 面是最接近平均年份的歌。海报在本机绘制。',
     },
     history: '本机记录覆盖 {from} 至 {to}，共 {plays} 次播放。',
@@ -51,7 +51,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       composers: '依署名統計作曲人。每首歌對同一人只計一次，合作曲計入每位作者。',
       'genre-map': '每首歌只取第一個具體曲風，再依歌曲數歸組。',
       'year-pulse': '依月份列出每月第一。缺月只代表沒有資料，不代表沒聽歌。',
-      identity: '專輯命中、新歌占比與前五位藝人的集中度，共同決定你的聽眾類型。',
+      identity: '根據年榜裡常聽的曲風、發行年份、專輯和藝人判斷聽歌偏好。',
       'share-poster': 'A 面是年度第一，B 面是最接近平均年份的歌。海報在本機繪製。',
     },
     history: '本機紀錄涵蓋 {from} 至 {to}，共 {plays} 次播放。',
@@ -72,7 +72,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       composers: 'Composers come from credits. Each person counts once per track, and co-writes credit everyone.',
       'genre-map': 'Each track keeps its first specific genre, grouped by song count.',
       'year-pulse': 'Each month shows its #1. A missing month means missing data, not silence.',
-      identity: 'Album matches, new release share and how tight your top five artists are decide your listener type.',
+      identity: 'Your top tracks show which genres, release years, albums and artists you return to.',
       'share-poster': 'Side A is your #1. Side B is the song closest to your average year. The poster is drawn on this device.',
     },
     history: 'Local history runs {from} to {to}, {plays} plays in all.',
@@ -93,7 +93,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       composers: 'クレジットから作曲者を集計します。1 曲につき同じ人は 1 回、共作は全員に数えます。',
       'genre-map': '各曲の最初の具体的なジャンルを使い、曲数でまとめます。',
       'year-pulse': '月ごとの 1 位を並べます。欠けた月はデータがないだけで、聴いていないわけではありません。',
-      identity: 'アルバム一致率、新曲の割合、上位 5 組への集中度から、リスナータイプを決めます。',
+      identity: '年間ランキングのジャンル、発売年、アルバム、アーティストから好みを読み取ります。',
       'share-poster': 'A 面は年間 1 位、B 面は平均の年に最も近い曲です。ポスターはこの端末で描画します。',
     },
     history: 'ローカル履歴は {from} から {to} まで、計 {plays} 回の再生です。',
@@ -114,7 +114,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       composers: '크레디트로 작곡가를 집계합니다. 한 곡에서 같은 사람은 한 번, 공동 작곡은 모두에게 셉니다.',
       'genre-map': '곡마다 첫 번째 구체적 장르를 쓰고, 곡 수로 묶습니다.',
       'year-pulse': '달마다 1위를 보여 줍니다. 빈 달은 데이터가 없다는 뜻일 뿐입니다.',
-      identity: '앨범 일치율, 신곡 비율, 상위 5팀 집중도로 리스너 유형을 정합니다.',
+      identity: '연간 순위에 오른 곡의 장르, 발매 연도, 앨범과 아티스트를 살펴봤어요.',
       'share-poster': 'A면은 올해의 1위, B면은 평균 연도에 가장 가까운 곡입니다. 포스터는 이 기기에서 그립니다.',
     },
     history: '로컬 기록은 {from}부터 {to}까지, 총 {plays}회 재생입니다.',
@@ -135,7 +135,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       composers: 'Les compositeurs viennent des crédits. Une personne compte une fois par titre, chaque coauteur est crédité.',
       'genre-map': 'Chaque titre garde son premier genre précis, regroupé par nombre de titres.',
       'year-pulse': 'Chaque mois affiche son n° 1. Un mois absent signale des données manquantes, pas du silence.',
-      identity: 'Part d’albums, part de nouveautés et concentration de vos cinq artistes phares donnent votre profil d’auditeur.',
+      identity: 'Vos goûts ressortent des genres, des années de sortie, des albums et des artistes de votre classement.',
       'share-poster': 'Face A, votre n° 1. Face B, le titre le plus proche de votre année moyenne. L’affiche est dessinée sur cet appareil.',
     },
     history: 'Historique local du {from} au {to} : {plays} écoutes au total.',
@@ -156,7 +156,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       composers: 'Los compositores salen de los créditos. Cada persona cuenta una vez por canción y las coautorías suman a todos.',
       'genre-map': 'Cada canción usa su primer género concreto, agrupado por número de canciones.',
       'year-pulse': 'Cada mes muestra su n.º 1. Un mes vacío significa que faltan datos, no que no escuchaste.',
-      identity: 'Coincidencia de álbumes, cuota de estrenos y concentración de tus cinco artistas principales definen tu tipo de oyente.',
+      identity: 'Tus preferencias se basan en los géneros, años de lanzamiento, álbumes y artistas de tu lista.',
       'share-poster': 'Cara A, tu n.º 1. Cara B, la canción más cercana a tu año medio. El póster se dibuja en este dispositivo.',
     },
     history: 'Historial local del {from} al {to}: {plays} reproducciones en total.',
@@ -173,7 +173,10 @@ export function summarizeFacts(report: ReplayReport, slide: SlideId, locale: Loc
         .replace('{plays}', formatNumber(tierB.totalPlays, locale))
     : null;
   const source = copy.source[report.source];
-  const chapter = copy.chapters[slide];
+  const { verdict } = report.portrait;
+  const method = slide === 'identity' && verdict.preference === 'mixed' ? 'genre-map' : slide;
+  const evidence = slide === 'identity' ? verdict.evidence : '';
+  const chapter = [copy.chapters[method], evidence].filter(Boolean).join(isZhLocale(locale) ? '' : ' ');
   if (isZhLocale(locale)) {
     return { paragraphs: [chapter + source], history };
   }

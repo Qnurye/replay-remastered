@@ -68,6 +68,9 @@
   let crateCtrlEl = $state<HTMLElement>();
   let rail = $state<HTMLElement>();
   let paletteEl = $state<HTMLElement>();
+  let headingWidth = $state(0);
+  let wordsWidth = $state(0);
+  let swatchWidth = $state(0);
   let viewportWidth = $state(390);
   let stageWidth = $state(390);
   let stageHeight = $state(844);
@@ -156,6 +159,8 @@
     return picked;
   });
   const swatchCovers = $derived<RevealItem[]>(paletteSwatches.map((swatch) => ({ hex: swatch.hex, artwork: swatch.song.artwork.url })));
+  const titleSpace = $derived(headingWidth - (paletteSwatches.length ? swatchWidth + 12 : 0));
+  const titleScale = $derived(titleSpace > 0 && wordsWidth > titleSpace ? titleSpace / wordsWidth : null);
   const currentSwatch = $derived(paletteSwatches.findIndex((swatch) => swatch.index === center));
   const canPreview = $derived(canPreviewSong(active?.song));
   const hasPreviews = $derived(stripes.some(({ song }) => canPreviewSong(song)));
@@ -556,14 +561,22 @@
 
 <article class="slide" data-locale={i18n.locale}>
   <header class="copy">
-    <div class="copy-row">
-      <h1 class="mood" class:shelf={mood === 'shelf'} aria-label={`${words[0]} ${words[1]}`}>
+    <div class="copy-row" bind:clientWidth={headingWidth}>
+      <h1
+        class="mood"
+        bind:offsetWidth={wordsWidth}
+        style:scale={titleScale}
+        style:--characters={[...words.join('')].length}
+        class:shelf={mood === 'shelf'}
+        aria-label={`${words[0]} ${words[1]}`}
+      >
         <span class="mood-word">{words[0]}</span>
         <span class="mood-word is-second">{words[1]}</span>
       </h1>
       {#if paletteSwatches.length}
         <div
           bind:this={paletteEl}
+          bind:offsetWidth={swatchWidth}
           class="swatch-strip"
           class:is-open={paletteOpen}
           role="toolbar"
@@ -786,6 +799,8 @@
 
   .mood {
     display: flex;
+    flex: none;
+    transform-origin: left 70%;
     flex-direction: column;
     margin: 0;
     font-family: var(--font-display);
@@ -814,6 +829,44 @@
 
   .slide[data-locale='en'] .mood-word.is-second {
     word-spacing: normal;
+  }
+
+  :global([data-edition='modern']) .slide .mood {
+    font-family: var(--font-heavy);
+    font-weight: 900;
+    letter-spacing: -0.045em;
+    line-height: 1;
+  }
+
+  :global([data-edition='modern']) .disc {
+    background: var(--disc-finish);
+  }
+
+  :global([data-edition='modern']) .sleeve {
+    border-radius: 1px;
+  }
+
+  :global([data-edition='gatefold']) .slide[data-locale^='zh'] .mood-word.is-second {
+    margin-inline-start: 0.9em;
+  }
+
+  :global([data-edition='programme']) .slide[data-locale^='zh'] .mood,
+  :global([data-edition='modern']) .slide[data-locale^='zh'] .mood {
+    flex-direction: row;
+    align-items: baseline;
+    word-spacing: normal;
+    gap: 0;
+  }
+
+  :global([data-edition='modern']) .slide[data-locale^='zh'] .mood {
+    font-size: min(18cqi, 72px, (100cqi - 72px) / var(--characters));
+    padding-block: 0.1em;
+  }
+
+  :global([data-edition='programme']) .slide[data-locale^='zh'] .mood {
+    font-size: min(12cqi, 50px, (100cqi - 72px) / var(--characters) * 0.86);
+    letter-spacing: 0.1em;
+    padding-block: 0.37em;
   }
 
   .swatch-strip {
@@ -1160,6 +1213,17 @@
   @media (max-height: 700px) {
     .mood {
       font-size: clamp(34px, 10vw, 44px);
+    }
+  }
+
+  @media (max-height: 680px) and (max-width: 719px) {
+    .slide {
+      gap: 5px;
+    }
+
+    .crate {
+      --record-top: 14px;
+      height: calc(var(--sleeve) + 31px);
     }
   }
 

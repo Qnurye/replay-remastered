@@ -20,7 +20,7 @@ function fixture(scenario: 'curator-2026' | 'edge-sparse' = 'curator-2026') {
   const sparse = scenario === 'edge-sparse';
   report.portrait.sides = { a: 1, b: sparse ? 3 : 91, match: 'same', sideYearGap: sparse ? 0 : 9 };
   report.portrait.age.listeningAge = sparse ? 24 : 30;
-  report.portrait.verdict.title = '唱片架的两面';
+  report.portrait.verdict.title = '什么都听';
   return report;
 }
 
@@ -135,7 +135,7 @@ describe.each(['a-front', 'b-front'] as const)('%s poster', variant => {
     const text = blocks.filter(block => block.kind === 'text').map(block => block.text);
     expect(text.filter(label => label.startsWith('#'))).toEqual(['#01', '#91']);
     expect(text).toEqual(expect.arrayContaining([
-      APP_TITLE, '唱片架的两面', '示例', '年度最常听', 'Feather', '音乐年龄代表曲', 'Looped', '2005', '2014',
+      APP_TITLE, '什么都听', '示例', '年度最常听', 'Feather', '音乐年龄代表曲', 'Looped', '2005', '2014',
       '音乐年龄', '30 岁', '作品跨度', 'replay.qnury.es/26',
     ]));
     expect(text).not.toContain('2026');
@@ -270,7 +270,7 @@ it('keeps private data out, prints masthead wordmark for non-demo, and omits mis
   report.portrait.age.effectiveYears = {};
   report.portrait.tracks.forEach(track => track.releaseYear = 0);
   const printed = labels(report);
-  expect(printed).toContain('唱片架的两面');
+  expect(printed).toContain('什么都听');
   expect(printed).toContain('Replay ’26 Remastered');
   expect(printed.join('')).not.toMatch(/示例|12345|分钟|private|音乐年龄|作品跨度|×|同年/);
   expect(printed).toContain('也在循环');
@@ -291,7 +291,7 @@ it.each(LOCALE_LIST)('prints chart data without a share prompt in $value', ({ va
   report.source = 'apple-music';
   const copy = labels(report, locale);
   expect(copy).toEqual([
-    APP_TITLE, listenerTitles[locale]['album-balanced-open'], 'A', 'B',
+    APP_TITLE, listenerTitles[locale].mixed, 'A', 'B',
     '#01', t('poster.mostPlayed', undefined, locale), '2005',
     '#91', t('poster.ageSong', undefined, locale), '2014',
     t('poster.ageLabel', undefined, locale), t('poster.ageValue', { age: 30 }, locale),
@@ -422,7 +422,7 @@ it('wraps long CJK titles in full and clips only titles too long for three lines
   const report = fixture();
   const { a, b } = posterSides(report);
   const symbols = '\u{1F469}\u200D\u{1F3A4}\u{1F3FD}\uFE0F\u{1F1EF}\u{1F1F5}1\uFE0F\u20E3';
-  report.portrait.verdict.title = symbols + '唱片架的两面';
+  report.portrait.verdict.title = symbols + '什么都听';
   a.artistName = '乐队42' + symbols;
   a.name = symbols + '夜曲'.repeat(50);
   b!.name = 'e\u0301'.repeat(400) + symbols;
@@ -438,7 +438,7 @@ it('wraps long CJK titles in full and clips only titles too long for three lines
   expect(clippedText).toEqual(['e\u0301'.repeat(400)]);
   const printed = ctx.fillText.mock.calls.map(([value]) => value);
   expect(printed).toContain('乐队42');
-  expect(printed).toContain('唱片架的两面');
+  expect(printed).toContain('什么都听');
   expect(printed.join('')).not.toMatch(/[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u200D\uFE0F\u20E3]/u);
   const titles = ctx.fillText.mock.calls.flatMap(([value, x, y, width], index) =>
     /^[夜曲e]/u.test(value) ? [{ value, x, y, width: width!, font: fonts[index] }] : []);

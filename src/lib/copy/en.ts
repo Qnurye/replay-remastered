@@ -1,11 +1,8 @@
-import { listenerTitles } from '../i18n/listener-titles';
 import { formatMonth, formatPercent } from '../i18n';
 import type { FactsSheetSection, Portrait, PortraitCue, SlideId, TierBEnrichment } from '../types';
 import { sanitizeDisplayText } from './zh';
 
 export { sanitizeDisplayText };
-
-export const ARCHETYPE_TITLES_EN = listenerTitles.en;
 
 type Track = Portrait['tracks'][number];
 type SongAt = (rank: number) => Track;
@@ -149,10 +146,10 @@ function factsFor({ tracks, verdict, age, sides, light, credits, craft, pulse }:
   const covered = new Set(credits.flatMap(entry => entry.ranks)).size;
   const sections: FactsSheetSection[] = [
     {
-      title: 'Listener title',
+      title: 'Listening preferences',
       rows: [
         { label: 'Album matches', value: share(format.hits, format.base), detail: 'Album listeners match at least 45% of eligible top 50 songs to their top ten albums by title and artist.' },
-        { label: 'New releases', value: share(recency.hits, recency.base), detail: `${year} releases account for up to 15% for catalog fans and at least 35% for new music fans. The rest mix eras.` },
+        { label: 'New releases', value: share(recency.hits, recency.base), detail: `New releases are tracks from ${year}. We compare them with all tracks with a known release year.` },
         { label: 'Top five artists', value: share(focus.hits, focus.base), detail: `Loyal listeners get at least 35% of their credited tracks from five artists. ${focusNames.join(', ')}` },
       ],
       footnote: 'A title takes 20 tracks, 80% artist coverage and enough dates to compare eras. With fewer than ten albums, at least ten songs and 80% of the top 50 need album details.',
@@ -230,8 +227,7 @@ export function buildPortraitCopyEn(portrait: Portrait, year: number, slides: Sl
   const a = song(sides.a);
   const b = sides.b === null ? undefined : song(sides.b);
   const ranks = b ? [a.rank, b.rank] : [a.rank];
-  const title = verdict.title || sanitizeDisplayText(`“${a.name}” on Repeat`);
-  const aside = sanitizeDisplayText(verdict.aside || `“${a.name}” led your chart of ${count(tracks.length, 'song')}.`);
+  const { title, aside } = verdict;
   const chapters: Record<SlideId, () => PortraitCue> = {
     'color-ribbon': () => colorCue(portrait),
     'top-song': () => leadCue(portrait, year),

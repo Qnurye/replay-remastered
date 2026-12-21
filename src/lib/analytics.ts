@@ -2,6 +2,7 @@ import { getLocale, t, type Locale } from './i18n';
 import { buildSlidePalette, hexToRgb, normalizeHex, rgbToHsl } from './color';
 import { sanitizeDisplayText } from './copy/zh';
 import { buildPortrait, composerCoverage, localizeGenres } from './portrait';
+import { factsSummaryCopy } from './i18n/facts-summary';
 import type {
   GenreCell, IdentityAxis, Portrait, RankedSong, ReplayDataset, ReplayReport,
   ReportState, SlideId, TierBEnrichment, TreemapRect,
@@ -112,14 +113,14 @@ function recency(dated: RankedSong[], year: number, portrait: Portrait, locale: 
   const stance = portrait.split.stance ?? 'balanced';
   const stanceLabel = locale === 'en'
     ? { fresh: 'New releases', archival: 'Catalog', balanced: 'Mixed eras' }
-    : { fresh: '追新', archival: '守旧', balanced: '新旧并置' };
+    : { fresh: '常听新歌', archival: '往年歌曲为主', balanced: '新旧歌都听' };
   const representativeNew = current[0] ?? recent[0];
   const representativeOld = catalog[0];
   return {
     currentYearCount: current.length, currentYearShare,
     recentFiveYearsCount: recent.length, recentFiveYearsShare: recent.length / count,
     catalogCount: catalog.length, catalogShare: catalog.length / count,
-    stance, stanceLabel: stanceLabel[stance] as ReplayReport['newVsOld']['stanceLabel'], representativeNew, representativeOld,
+    stance, stanceLabel: stanceLabel[stance], representativeNew, representativeOld,
     headline: locale === 'en'
       ? dated.length ? `${percent(currentYearShare)} came out in ${year}` : 'No release dates to compare'
       : dated.length ? `${year} 年的新歌占 ${percent(currentYearShare)}` : '暂时无法区分新歌与旧歌',
@@ -250,29 +251,28 @@ function identity({ verdict, tracks, split }: Portrait, locale: Locale): ReplayR
     },
     axis(locale, 'focus', 'Regulars', 'Wide mix', focus.ratio, 0.35, 'Tracks by your five most frequent artists'),
   ] : [
-    axis(locale, 'format', '专辑型', '单曲型', format.ratio, 0.45, '前 50 名中来自前 10 张专辑的比例'),
+    axis(locale, 'format', '偏爱专辑', '偏爱单曲', format.ratio, 0.45, '前 50 名中来自前 10 张专辑的比例'),
     {
-      ...axis(locale, 'recency', '追新', '守旧', recency.ratio, 0.35, '有发行年份的歌中当年新歌的比例'),
-      chosenLabel: split.stance === 'fresh' ? '追新' : split.stance === 'archival' ? '守旧' : '新旧并置',
-      formulaText: '当年新歌不超过 15% 为守旧，达到 35% 为追新，其余为新旧并置。',
+      ...axis(locale, 'recency', '常听新歌', '往年歌曲为主', recency.ratio, 0.35, '有发行年份的歌中当年新歌的比例'),
+      chosenLabel: split.stance === 'fresh' ? '常听新歌' : split.stance === 'archival' ? '往年歌曲为主' : '新旧歌都听',
+      formulaText: '当年新歌占比不超过 15% 时以往年歌曲为主，达到 35% 时常听新歌，介于两者之间时新旧歌都听。',
     },
     axis(locale, 'focus', '集中', '分散', focus.ratio, 0.35, '曲数前五组艺人合计的曲目比例'),
   ];
   return {
     axes, label: title, subtitle: aside,
-    ruleSummary: locale === 'en'
-      ? 'Album matches, release years and your top five artists determine your title. Short charts use the top song.'
-      : '对照专辑榜、当年新歌和曲数前五组艺人。榜单资料不足时，只写下榜首的名字。',
+    ruleSummary: factsSummaryCopy[locale].chapters.identity,
     palette: buildSlidePalette(tracks[0].artwork),
   };
 }
 
 function personaName({ personaId, personaLabel }: ReplayDataset, locale: Locale) {
+  if (personaId === 'curator-2026') return t('landing.personaCurator', undefined, locale);
+  if (personaId === 'classical-archivist') return t('landing.personaClassical', undefined, locale);
+  if (personaId === 'singles-chaser') return t('landing.personaSingles', undefined, locale);
+  if (personaId === 'catalog-favorites') return t('landing.personaOldies', undefined, locale);
   if (locale === 'en') {
     switch (personaId) {
-      case 'curator-2026': return t('landing.personaCurator', undefined, locale);
-      case 'classical-archivist': return t('landing.personaClassical', undefined, locale);
-      case 'singles-chaser': return t('landing.personaSingles', undefined, locale);
       case 'edge-sparse': return 'Short chart';
       case 'edge-outdated-year': return 'Previous year';
     }

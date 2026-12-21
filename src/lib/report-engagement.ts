@@ -1,10 +1,17 @@
-import { listenerType } from './i18n/listener-titles';
 import { posterEdition } from './poster/edition';
 import type { Engagement } from './engagement';
 import type { Variant } from './interaction-fields';
 import type { ScreenContext } from './interaction-schema';
 import type { DemoVariant } from './season';
-import type { ReplayReport, SlideId } from './types';
+import type { Portrait, ReplayReport, SlideId } from './types';
+
+function listenerType({ verdict: { archetypeKey }, repertoire }: Portrait) {
+  if (!archetypeKey) return 'unclassified';
+  if (repertoire === 'recent-pop' && archetypeKey.includes('-archival-')) {
+    return archetypeKey.startsWith('album-') ? 'album-pop' : 'single-pop';
+  }
+  return archetypeKey;
+}
 
 function variant(report: ReplayReport, screen: SlideId): Variant {
   const { portrait } = report;
@@ -26,12 +33,11 @@ export function reportTracker() {
   let number = 0;
   return (timeline: Engagement, report: ReplayReport, index: number, demo?: DemoVariant) => {
     const { portrait, source, slides } = report;
-    const key = portrait.verdict.archetypeKey;
     const context: ScreenContext = {
       screen: slides[index],
       source,
       demo_variant: source === 'demo' ? demo : undefined,
-      listener_type: key ? listenerType(key, portrait.repertoire) : 'unclassified',
+      listener_type: listenerType(portrait),
       report_kind: report.isOutdatedYear ? 'outdated' : report.summaryCounts.songs < 10 ? 'sparse' : 'current',
       has_history: !!report.tierB,
       content_variant: variant(report, slides[index]),

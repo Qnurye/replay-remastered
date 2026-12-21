@@ -97,6 +97,9 @@ def make_cjk(locale, region):
     text = cjk(''.join(localized.values()) + '简体中文繁體中文日本語한국어年月日次首张張岁歲面曲')
     sans = source / f'NotoSansCJK{region}-Regular.otf'
     serif = source / f'NotoSerifCJK{region}-Regular.otf'
+    black = source / f'NotoSansCJK{region}-Black.otf'
+    bold_titles = cjk(localized['listener-titles']) | extract('slide01.mood', 'slide01.shelf', 'slide05.ageUnit',
+                                                               'poster.personalTitle', 'poster.ageValue', 'poster.spanValue', 'poster.sameYear')
     body = f'Replay Text {region.upper()}'
     display = f'Replay Display {region.upper()}'
     write(sans, f'sans-{region}-start', controls, body)
@@ -105,6 +108,7 @@ def make_cjk(locale, region):
     write(serif, f'serif-{region}-ribbon', palette, display)
     write(serif, f'serif-{region}-stats', units, display)
     write(serif, f'serif-{region}', titles - headings - palette - units, display)
+    write(black, f'black-{region}', bold_titles, f'Replay Black {region.upper()}', weight=900)
     return text
 
 

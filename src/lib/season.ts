@@ -10,6 +10,7 @@ export const sampleVariants = {
   'curator-2026': 'crate',
   'classical-archivist': 'classical',
   'singles-chaser': 'singles',
+  'catalog-favorites': 'oldies',
 } as const satisfies Partial<Record<DemoScenarioId, string>>;
 
 export type SampleId = keyof typeof sampleVariants;

@@ -8,7 +8,7 @@ import { getLandingPreview } from '../meta';
 const SVG_PREFIX = 'data:image/svg+xml;charset=utf-8,';
 const HEX = /^#[0-9a-f]{6}$/;
 const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}|\p{Emoji_Modifier}|[\u200D\u20E3\uFE0E\uFE0F\u{E0020}-\u{E007F}]/u;
-const PERSONAS: DemoScenarioId[] = ['curator-2026', 'classical-archivist', 'singles-chaser'];
+const PERSONAS = DEMO_SCENARIOS.filter(item => item.category === 'persona').map(item => item.id);
 
 function datasetOf(id: DemoScenarioId): ReplayDataset {
   const result = loadDemoScenario(id);
@@ -59,17 +59,18 @@ describe('demo scenarios', () => {
     });
   });
 
-  it('lists all seven scenarios with unique ids', () => {
+  it('lists all eight scenarios with unique ids', () => {
     expect(DEMO_SCENARIOS.map((scenario) => scenario.id)).toEqual([
       'curator-2026',
       'classical-archivist',
       'singles-chaser',
+      'catalog-favorites',
       'edge-empty',
       'edge-sparse',
       'edge-outdated-year',
       'edge-auth-error',
     ]);
-    expect(DEMO_SCENARIOS.filter((scenario) => scenario.category === 'persona')).toHaveLength(3);
+    expect(DEMO_SCENARIOS.filter((scenario) => scenario.category === 'persona')).toHaveLength(4);
     expect(DEMO_SCENARIOS.filter((scenario) => scenario.category === 'edge')).toHaveLength(4);
     DEMO_SCENARIOS.forEach((scenario) => expect(scenario.accentHex).toMatch(HEX));
   });
@@ -190,6 +191,7 @@ describe('persona listening profiles', () => {
     ['curator-2026', 7, 4, 18, 38, true, 76, 3],
     ['classical-archivist', 3, 6, 34, 11, false, 88, 4],
     ['singles-chaser', 10, 1, 4, 42, true, 34, 2],
+    ['catalog-favorites', 6, 7, 32, 29, true, 81, 4],
   ] as const)('keeps the extended profile consistent with the %s catalog',
     (id, leaders, artists, songs, loved, lovesFirst, inLibrary, recentHits) => {
       const data = datasetOf(id);

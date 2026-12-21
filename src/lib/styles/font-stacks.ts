@@ -43,8 +43,10 @@ export function fontFamilies(locale: Locale) {
   const fallback = new Set([...sans, `Replay Text ${code}`, ...catalog]);
   const text = [...fallback].map(name => `"${name}"`).join(', ');
   const heading = `${symbols}, ${serif}, "Replay Display ${code}", ${text}, Georgia, serif`;
+  const fallbackSans = `${symbols}, ${text}, -apple-system, BlinkMacSystemFont, sans-serif`;
   return {
-    body: `Inter, ${symbols}, ${text}, -apple-system, BlinkMacSystemFont, sans-serif`,
+    body: `Inter, ${fallbackSans}`,
+    heavy: `Inter, "Replay Black ${code}", ${fallbackSans}`,
     display: `${latinDisplay}, ${heading}`,
     lead: `Ogg, "Replay Lead", "Instrument Serif", ${heading}`,
     ui: `"IBM Plex Sans", Inter, ${symbols}, ${text}, sans-serif`,

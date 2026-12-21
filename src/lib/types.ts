@@ -455,6 +455,11 @@ export interface PortraitPulse {
   recentRotation: RecentRotationItem[];
 }
 
+export type ListeningGenre = 'classical' | 'jazz' | 'rock' | 'metal' | 'hipHop' | 'electronic' | 'dance'
+  | 'pop' | 'rnb' | 'folk' | 'country' | 'soundtrack' | 'ambient';
+
+export type ListeningPreference = ListeningGenre | 'fresh' | 'older' | 'mixed' | 'albums' | 'favorites' | 'artists';
+
 export interface Portrait {
   tracks: RankedSong[];
   isClassical: boolean;
@@ -541,6 +546,7 @@ export interface Portrait {
     focus: PortraitAxisValue;
     focusNames: string[];
     archetypeKey: PortraitArchetypeKey | null;
+    preference: ListeningPreference | null;
     title: string;
     aside: string;
     evidence: string;
@@ -607,7 +613,7 @@ export interface ReplayReport {
     catalogCount: number;
     catalogShare: number;
     stance: PortraitStance;
-    stanceLabel: '追新' | '新旧并置' | '守旧';
+    stanceLabel: string;
     headline: string;
     judgment: string;
     representativeNew?: RankedSong;
@@ -677,6 +683,7 @@ export type DemoScenarioId =
   | 'curator-2026'
   | 'classical-archivist'
   | 'singles-chaser'
+  | 'catalog-favorites'
   | 'edge-empty'
   | 'edge-sparse'
   | 'edge-outdated-year'

@@ -19,6 +19,13 @@ export function posterEdition({ portrait }: ReplayReport): PosterEdition {
   const { repertoire, split, tracks, verdict } = portrait;
   if (repertoire === 'classical') return 'programme';
   const dated = split.current.length + split.earlier.length;
+  switch (verdict.preference) {
+    case 'electronic':
+    case 'dance':
+    case 'hipHop':
+    case 'metal':
+      return 'modern';
+  }
   if (repertoire === 'recent-pop' || (split.stance === 'fresh' && dated >= datedMinimum(tracks.length))) return 'modern';
   if (verdict.archetypeKey && split.stance === 'balanced') return 'gatefold';
   return 'vinyl';

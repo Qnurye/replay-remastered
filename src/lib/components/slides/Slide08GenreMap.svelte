@@ -395,6 +395,24 @@
     white-space: nowrap;
   }
 
+  :global([data-edition='modern']) .slogan {
+    font-size: clamp(24px, 7vw, 32px);
+    overflow-wrap: anywhere;
+  }
+
+  :global([data-edition='modern']) .slogan-soft {
+    font-size: 0.78em;
+    font-weight: 500;
+    letter-spacing: 0;
+  }
+
+  :global([data-edition='modern']) .slogan-pct {
+    font-family: var(--font-heavy);
+    font-size: 1.55em;
+    letter-spacing: -0.055em;
+    color: var(--text-primary);
+  }
+
   .hero-empty {
     margin: 2px 0 0;
     font-family: var(--font-display);

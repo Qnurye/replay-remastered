@@ -1,5 +1,6 @@
 import { appleSearchUrl } from '../api/apple-search';
 import { annualSnapshot } from '../api/apple-music';
+import type { SampleId } from '../season';
 import type {
   AppleMusicAlbumResource,
   AppleMusicArtistResource,
@@ -678,10 +679,42 @@ const SINGLES_OTHERS: AlbumSpec[] = singles([
   ['Moth & Moon', 'Ceiling Stars', '2026-12-04', [GENRE.alt, GENRE.indiePop], '#5f6270'],
 ]);
 
-const PERSONA_SPECS: Record<'curator-2026' | 'classical-archivist' | 'singles-chaser', PersonaSpec> = {
+const catalog = [...CURATOR_TOP, ...CURATOR_OTHERS, ...CLASSICAL_TOP, ...CLASSICAL_OTHERS]
+  .filter(record => record.date < '2000' || (record.date < String(CURRENT_YEAR) && !record.genres.includes(GENRE.classical)))
+  .sort((a, b) => a.date.localeCompare(b.date));
+const earlyAlbums = catalog.filter(record => !record.genres.includes(GENRE.classical)).slice(0, 12);
+
+const PERSONA_SPECS: Record<SampleId, PersonaSpec> = {
+  'catalog-favorites': {
+    id: 'catalog-favorites',
+    label: '爱听老歌',
+    year: CURRENT_YEAR,
+    expectedYear: CURRENT_YEAR,
+    albumCount: 12,
+    artistCount: 12,
+    songLimit: 100,
+    topAlbums: earlyAlbums,
+    otherAlbums: catalog.filter(record => !earlyAlbums.includes(record)),
+    topWeight: 1,
+    otherWeight: 0.6,
+    freshBoost: 1,
+    pulse: {
+      history: [
+        { year: 2024, topSongName: '浮躁', topArtistName: '王菲', songCount: 100, averageYear: 2002.3 },
+        { year: 2025, topSongName: '高级动物', topArtistName: '窦唯', songCount: 100, averageYear: 2004.5 },
+      ],
+      monthly: [[1, 1], [5, 2], [9, 4], [1, 1], [14, 5], [6, 3], [12, 7], [3, 3], [4, 4], [6, 3], [2, 1], [1, 1]],
+      returningArtists: [1, 2, 3, 4, 5, 6, 7],
+      returningSongs: [1, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15, 18, 20, 21, 22, 23, 27, 28, 30, 32, 35, 38, 44, 48, 51, 63, 66, 68, 71, 79, 81],
+      loved: 29,
+      lovesFirst: true,
+      inLibrary: 81,
+      recent: [6, 1, 13, 24],
+    },
+  },
   'curator-2026': {
     id: 'curator-2026',
-    label: '2026 唱片漫游者',
+    label: '什么都听',
     year: CURRENT_YEAR,
     expectedYear: CURRENT_YEAR,
     albumCount: 12,
@@ -708,7 +741,7 @@ const PERSONA_SPECS: Record<'curator-2026' | 'classical-archivist' | 'singles-ch
   },
   'classical-archivist': {
     id: 'classical-archivist',
-    label: '古典与配乐收藏家',
+    label: '古典乐迷',
     year: CURRENT_YEAR,
     expectedYear: CURRENT_YEAR,
     albumCount: 10,
@@ -738,7 +771,7 @@ const PERSONA_SPECS: Record<'curator-2026' | 'classical-archivist' | 'singles-ch
   },
   'singles-chaser': {
     id: 'singles-chaser',
-    label: '2026 追新单曲派',
+    label: '爱听新歌',
     year: CURRENT_YEAR,
     expectedYear: CURRENT_YEAR,
     albumCount: 12,

@@ -1,7 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { buildReplayReport, buildReportState } from '../../analytics';
-import { ARCHETYPE_TITLES_EN } from '../../copy/en';
-import { ARCHETYPE_TITLES, sanitizeDisplayText } from '../../copy/zh';
+import { sanitizeDisplayText } from '../../copy/zh';
 import { loadDemoScenario } from '../../demo/datasets';
 import { computePosterLayout } from '../../poster/render-poster';
 import { LOCALE_LIST, detectLocale, formatCountryName, getLocale, setLocale, t } from '../index';
@@ -54,8 +53,6 @@ it('matches all translation keys, values and placeholders across every locale', 
       expect(placeholders(localized), `${locale}.${key}`).toEqual(placeholders(zh));
     }
   }
-  expect(Object.keys(ARCHETYPE_TITLES_EN).sort()).toEqual(Object.keys(ARCHETYPE_TITLES).sort());
-  expect(new Set(Object.values(ARCHETYPE_TITLES_EN)).size).toBe(12);
 });
 
 it.each(LOCALE_LIST)('keeps play and most played labels independent of counts and ranks in $value', ({ value: locale }) => {
@@ -90,13 +87,17 @@ it('spaces Latin composer names and keeps the Chinese version question unquoted'
   expect(listenerNotes['zh-TW'].versions('巴赫')).toBe('和朋友聊到巴赫，你可能會問你聽的哪個版本');
 });
 
-it.each(LOCALE_LIST)('has distinct listening habits and working personal details in $value', ({ value: locale }) => {
+it.each(LOCALE_LIST)('uses actual counts and names for listening preferences in $value', ({ value: locale }) => {
   const notes = listenerNotes[locale];
-  const descriptions = Object.values(notes).filter(note => typeof note === 'string');
-  expect(new Set(descriptions).size).toBe(14);
-  expect(descriptions.every(note => note.trim() && !/[{}]/.test(note))).toBe(true);
+  for (const fact of [notes.genre(43, 82, 'R&B'), notes.mix(43, 82), notes.favorites(43, 82), notes.album('Example', 43, 82)]) {
+    expect(fact).toContain('43');
+    expect(fact).toContain('82');
+    expect(fact).not.toMatch(/[{}·—]|undefined/);
+  }
+  expect(notes.newLeader('Example Track', 25)).toContain('Example Track');
+  expect(notes.newLeader('Example Track', 25)).toContain('25');
   expect(notes.versions('Example Composer')).toContain('Example Composer');
-  expect(notes.gap('Example Album')).toContain('Example Album');
+  expect(notes.album('Example Album', 5, 50)).toContain('Example Album');
   expect(notes.champion('Example Track', 1992)).toContain('Example Track');
   expect(notes.champion('Example Track', 1992)).toContain('1992');
   expect(notes.catalog('Example Artist')).toContain('Example Artist');
@@ -118,9 +119,10 @@ it('states the report benefit before giving import instructions', () => {
 it.each(LOCALE_LIST)('keeps titles, chart notices and poster text in $value', ({ value: locale }) => {
   const titles = Object.values(listenerTitles[locale]);
   expect(titles.every(label => label.trim().length > 0)).toBe(true);
-  expect(new Set(titles).size).toBe(12);
+  expect(Object.keys(listenerTitles[locale]).sort()).toEqual(Object.keys(listenerTitles.zh).sort());
+  expect(new Set(titles).size).toBe(titles.length);
   const report = buildReplayReport(datasetFor('curator-2026'), undefined, locale);
-  const title = listenerTitles[locale]['album-balanced-open'];
+  const title = listenerTitles[locale].mixed;
   expect(report.identity.label).toBe(title);
   expect(report.portrait.verdict.title).toBe(title);
   report.source = 'local';

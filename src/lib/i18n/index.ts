@@ -58,7 +58,7 @@ function updateDocument(next: Locale) {
 
 if (typeof document !== 'undefined') {
   const traditional = fontFamilies('zh-TW');
-  for (const name of ['body', 'ui', 'display'] as const) {
+  for (const name of ['body', 'ui', 'display', 'heavy'] as const) {
     document.documentElement.style.setProperty(`--font-tc-${name}`, traditional[name]);
   }
 }

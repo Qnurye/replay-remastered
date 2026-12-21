@@ -1,27 +1,35 @@
 import type { DemoScenarioId, DemoScenarioMeta } from '../types';
+import type { SampleId } from '../season';
 import { derivePalette, generateArtwork, hashString } from './artwork-generator';
 
 export const DEMO_SCENARIOS: DemoScenarioMeta[] = [
   {
     id: 'curator-2026',
     category: 'persona',
-    title: '2026 唱片漫游者',
-    subtitle: '华语独立、后摇、爵士与现代古典交织，整张专辑听下来的一年',
+    title: '什么都听',
+    subtitle: '从摇滚、爵士到现代古典，曲风多样',
     accentHex: '#b8862f',
   },
   {
     id: 'classical-archivist',
     category: 'persona',
-    title: '古典与配乐收藏家',
-    subtitle: '演奏者与作曲者分开记账，作曲者榜比歌手榜更真实',
+    title: '古典乐迷',
+    subtitle: '古典和配乐为主，同一作品有多种演绎',
     accentHex: '#7e8f99',
   },
   {
     id: 'singles-chaser',
     category: 'persona',
-    title: '2026 追新单曲派',
+    title: '爱听新歌',
     subtitle: '电子、独立流行与另类 R&B，一半以上是今年的新歌',
     accentHex: '#ff6f61',
+  },
+  {
+    id: 'catalog-favorites',
+    category: 'persona',
+    title: '爱听老歌',
+    subtitle: '从七八十年代的电子乐到九十年代的摇滚',
+    accentHex: '#e6c84f',
   },
   {
     id: 'edge-empty',
@@ -53,8 +61,6 @@ export const DEMO_SCENARIOS: DemoScenarioMeta[] = [
   },
 ];
 
-type PreviewPersonaId = 'curator-2026' | 'classical-archivist' | 'singles-chaser';
-
 interface PreviewSpec {
   title: string;
   artist: string;
@@ -63,7 +69,15 @@ interface PreviewSpec {
   ribbon: string;
 }
 
-const PREVIEW_SPECS: Record<PreviewPersonaId, PreviewSpec> = {
+const PREVIEW_SPECS: Record<SampleId, PreviewSpec> = {
+  'catalog-favorites': {
+    title: 'Sports Men',
+    artist: '細野晴臣',
+    album: 'Philharmony',
+    bg: '#e6c84f',
+    ribbon:
+      'e6c84f2f48582f4858e8e2d2d6a5b39c3d2fe8e2d2d9b04f9c3d2f355c4b17161c1f2a33c9302cc9302c1f2a33d98a6cf0ece29fb3ad262b4f17161c40243ad9b04f25404fb9c7a54d5b3a4d5b3a0d11174d5b3a262b4f1f2a3340243a3a3a3886a8c4262b4f5e4b6b7a2e3b10141817161c3e5a738fa3b5d7cfbf4d5b3ae2dfd6d7cfbfa4492f4d5b3a17161c0d1117262b4f0d1117f0ece23b4a3fc2683fc2683ff0ece240243a8fa3b540243a8fa3b5e2dfd6d7cfbff0ece25e6f63a4492fe2dfd65e6f633e5a733e5a73a4492fa4492ff0ece2a4492f9fb3add7cfbf40243a1f2a3340243a262b4fc2683ff0ece24d5b3ac2683f5e4b6bd7cfbf3e5a73c7b28ac5d1c0d98a6cd7cfbf3e5a7340243ad7cfbf3a3a38f0ece2c2683f9fb3ad3e5a73d7cfbf9fb3ad1f2a33',
+  },
   'curator-2026': {
     title: 'Feather',
     artist: 'Nujabes',
@@ -96,7 +110,7 @@ export interface LandingPreview {
   ribbon: string[];
 }
 
-const previewCache = new Map<PreviewPersonaId, LandingPreview>();
+const previewCache = new Map<SampleId, LandingPreview>();
 
 function unpackRibbon(packed: string): string[] {
   const colors: string[] = [];
@@ -107,12 +121,7 @@ function unpackRibbon(packed: string): string[] {
 }
 
 export function getLandingPreview(selectedScenarioId: DemoScenarioId): LandingPreview {
-  const id: PreviewPersonaId =
-    selectedScenarioId === 'curator-2026' ||
-    selectedScenarioId === 'classical-archivist' ||
-    selectedScenarioId === 'singles-chaser'
-      ? selectedScenarioId
-      : 'curator-2026';
+  const id = (Object.hasOwn(PREVIEW_SPECS, selectedScenarioId) ? selectedScenarioId : 'curator-2026') as SampleId;
   const cached = previewCache.get(id);
   if (cached) return cached;
   const spec = PREVIEW_SPECS[id];

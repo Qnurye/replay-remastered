@@ -214,7 +214,7 @@
   const overlayOpen = $derived(factsOpen || menuOpen || chaptersOpen || entryOpen);
   const reportIdentity = $derived(`${report.source}:${report.year}:${report.summaryCounts.songs}`);
   const activeLabel = $derived(chapterLabel(activeSlide));
-  const vibe = $derived(posterEdition(report) === 'modern' ? 'bold' : 'editorial');
+  const edition = $derived(posterEdition(report));
 
   function chapterLabel(slide: SlideId) {
     return i18n.t(`chapter.${slide}`);
@@ -551,7 +551,7 @@
 
 <AmbientMesh bind:this={mesh} palette={effectivePalette} {reducedMotion} />
 
-<div class="stage" data-scroll-lock={slideFitsViewport && !overlayOpen} data-surface={effectivePalette.isDark ? 'dark' : 'light'} data-vibe={vibe} data-reveal-bounds style={cssVars} {@attach trackPress} {@attach stageGestures}>
+<div class="stage" data-scroll-lock={slideFitsViewport && !overlayOpen} data-surface={effectivePalette.isDark ? 'dark' : 'light'} data-edition={edition} data-reveal-bounds style={cssVars} {@attach trackPress} {@attach stageGestures}>
   <div
     class="thread"
     data-gesture="thread"

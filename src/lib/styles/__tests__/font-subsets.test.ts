@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { listenerTitles } from '../../i18n/listener-titles';
 import { MESSAGES } from '../../i18n/messages';
 import { APP_TITLE } from '../../season';
 import { fontFamilies } from '../font-stacks';
@@ -21,7 +22,7 @@ for (const [, file, points] of sheets.matchAll(/url\('\.\/([^']+\.woff2)'\)[^;]*
 
 it('keeps Traditional Chinese in the same script when native or web fonts are missing', () => {
   const families = fontFamilies('zh-TW');
-  for (const role of ['body', 'ui', 'mono', 'display', 'lead'] as const) {
+  for (const role of ['body', 'ui', 'mono', 'display', 'lead', 'heavy'] as const) {
     const family = families[role];
     expect(family).toMatch(/PingFang TC.*PingFang HK.*Microsoft JhengHei.*Noto Sans CJK TC.*Replay Text TC.*Replay Catalog TC.*Noto Sans TC/);
     expect(family).not.toMatch(/PingFang SC|CJK SC|Hiragino|Apple SD Gothic Neo|"Replay Catalog"/);
@@ -53,6 +54,11 @@ it.each([
   const heading = ranges.get('serif-' + code + '-start.woff2')!;
   const body = ranges.get('sans-' + code + '.woff2')!;
   const eastAsian = (text: string) => [...new Set([...text].filter(c => c.charCodeAt(0) >= 0x3000))];
+  const heavy = ranges.get('black-' + code + '.woff2')!;
+  const display = ['-start', '-stats', '-ribbon', ''].map(suffix => ranges.get(`serif-${code}${suffix}.woff2`)!);
+  const titles = eastAsian(Object.values(listenerTitles[locale]).join(''));
+  expect(titles.filter(c => !heavy.has(c) || !display.some(face => face.has(c)))).toEqual([]);
+  expect(readFileSync(folder + 'black-' + code + '.woff2').length).toBeLessThan(48 * 1024);
   expect([...body].filter(c => start.has(c))).toEqual([]);
   expect(eastAsian(copy['landing.questionFallback']).filter(c => !heading.has(c))).toEqual([]);
   expect(eastAsian(Object.values(copy).join('')).filter(c => !start.has(c) && !body.has(c))).toEqual([]);

@@ -3,7 +3,7 @@ import { buildReplayReport } from '../../analytics';
 import { buildSlidePalette, contrastRatio } from '../../color';
 import { loadDemoScenario } from '../../demo/datasets';
 import { LOCALE_LIST } from '../../i18n';
-import { listenerNotes } from '../../i18n/listener-notes';
+import { genreLabels, listenerNotes } from '../../i18n/listener-notes';
 import { APP_TITLE, POSTER_ADDRESS } from '../../season';
 import type { DemoScenarioId } from '../../types';
 import { posterEdition } from '../edition';
@@ -134,12 +134,14 @@ it('gives the modern edition a large, tightly tracked headline below the lifted 
 
 it.each(['流行音乐', '流行樂', '華語流行', '粤语流行', 'K-Pop', 'J-Pop', 'Mandopop', 'Indie Pop', 'ポップ', '팝'])('recognizes recent %s even with no releases this year', genre => {
   for (const locale of ['zh', 'en'] as const) {
-    const report = buildReplayReport(popChart(75, genre, 40), undefined, locale);
+    const data = popChart(75, genre, 40);
+    data.songs.slice(70).forEach(song => song.genreNames = ['Jazz']);
+    const report = buildReplayReport(data, undefined, locale);
     expect(report.portrait.split.current).toHaveLength(0);
     expect(posterEdition(report)).toBe('modern');
-    expect(report.identity.label).toBe(locale === 'zh' ? '流行单曲派' : 'Pop Singles Collector');
+    expect(report.identity.label).toBe(locale === 'zh' ? '爱听流行乐' : 'Pop fan');
     expect(report.portrait.verdict.title).toBe(report.identity.label);
-    expect(report.identity.subtitle).toBe(listenerNotes[locale]['single-pop']);
+    expect(report.identity.subtitle).toBe(listenerNotes[locale].genre(40, 100, genreLabels[locale].pop));
     const text = computePosterLayout(report, 'a-front', locale).blocks.flatMap(block => block.kind === 'text' ? [block.text] : []);
     expect(text).toContain(report.identity.label);
   }
@@ -156,7 +158,7 @@ it.each(LOCALE_LIST)('gives recent pop albums a consistent title in $value witho
   expect(split.current).toHaveLength(0);
   expect(verdict.archetypeKey).toBe('album-archival-open');
   expect(verdict.title).toMatch(/pop|流行|ポップ|팝/i);
-  expect(report.identity.subtitle).toBe(listenerNotes[locale]['album-pop']);
+  expect(report.identity.subtitle).toBe(listenerNotes[locale].genre(100, 100, genreLabels[locale].pop));
   const copy = computePosterLayout(report, 'b-front', locale).blocks.flatMap(block => block.kind === 'text' ? [block.text] : []);
   expect(copy).toContain(verdict.title);
 });

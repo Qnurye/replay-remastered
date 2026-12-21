@@ -2,7 +2,6 @@
   import ReadingText from '../../ui/ReadingText.svelte';
   import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { buildSlidePalette, normalizeHex } from '../../color';
-  import { titleTrackMinimum } from '../../eligibility';
   import { turnRecord, type RecordTurn } from '../../motion/record-turn';
   import { heroCover } from '../../motion/ribbon-drop';
   import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
@@ -84,14 +83,8 @@
     onTintOverride?.(buildSlidePalette(shown.artwork));
   });
 
-  const archetype = $derived(verdict.archetypeKey);
-  const total = $derived(report.portrait.tracks.length);
-  const portraitLine = $derived(archetype
-    ? verdict.aside
-    : total < titleTrackMinimum
-      ? i18n.t('coverage.trackGap', { count: total, n: titleTrackMinimum - total })
-      : i18n.t('coverage.partial'));
-  const title = $derived(archetype ? verdict.title : i18n.t('poster.personalTitle'));
+  const portraitLine = $derived(verdict.preference === 'mixed' ? verdict.evidence : verdict.aside);
+  const title = $derived(verdict.title);
 
   const yearOf = (song: RankedSong) => report.portrait.age.effectiveYears[song.rank]?.year ?? song.releaseYear;
   const span = $derived.by(() => {
@@ -152,11 +145,11 @@
         ? `translate3d(${shift}%, 4px, 0) scale(0.93) rotate(${swapDir * 4}deg)`
         : `translate3d(${shift}%, -4px, 0) scale(0.96) rotate(${-swapDir * 2.5}deg)`;
     }
-    if (!isFront) return 'translate3d(-24px, 6px, 0) scale(0.9) rotate(-2.8deg)';
+    if (!isFront) return 'translate3d(var(--back-x, -24px), var(--back-y, 6px), 0) scale(var(--back-scale, 0.9)) rotate(var(--back-tilt, -2.8deg))';
     return 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)';
   }
 
-  const vinylShift = $derived(opened ? 'translate3d(0%, 0, 0)' : 'translate3d(-28%, 0, 0)');
+  const vinylShift = $derived(opened ? 'translate3d(0%, 0, 0)' : 'translate3d(var(--disc-inset, -28%), 0, 0)');
   const vinylTransform = $derived(`${vinylShift} rotate(${opened ? vinylTurn : -32}deg)`);
 
   function recordDown(event: PointerEvent) {
@@ -227,13 +220,11 @@
 <article class="slide">
   <header class="persona">
     <p class="kicker">{i18n.t('slide09.kicker')}</p>
-    <h1 class="title" {@attach node => fitReading(node, i18n.locale, '', 'title')}>{title}</h1>
+    <h1 class="title" style:--characters={[...title].length} {@attach node => fitReading(node, i18n.locale, '', 'title')}>{title}</h1>
     <p class="portrait" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={portraitLine} /></p>
   </header>
 
   <section class="record" aria-label={i18n.t('slide09.doubleSide')}>
-    <p class="section-label">{i18n.t('slide09.doubleSide')}</p>
-
     <div class="sleeve-row">
       {#if sideB}
         <button
@@ -350,13 +341,14 @@
   }
 
   .persona {
+    container-type: inline-size;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 8px;
   }
 
-  .kicker,
-  .section-label {
+  .kicker {
     margin: 0;
     font-family: var(--font-ui);
     font-size: 12px;
@@ -380,8 +372,7 @@
   .portrait {
     margin: 4px 0 0;
     max-width: 32em;
-    font-family: var(--font-display);
-    font-weight: 400;
+    font-family: var(--font-body);
     font-size: clamp(15px, 4.1vw, 18px);
     line-height: 1.58;
     letter-spacing: 0;
@@ -393,14 +384,11 @@
   }
 
   .record {
+    min-width: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 12px;
-  }
-
-  .section-label {
-    align-self: stretch;
   }
 
   .sleeve-row {
@@ -446,7 +434,7 @@
   .vinyl-sheen {
     position: absolute;
     top: 4%;
-    left: 33%;
+    left: var(--disc-left, 33%);
     z-index: 0;
     width: 92%;
     height: 92%;
@@ -454,6 +442,10 @@
     pointer-events: none;
     will-change: transform;
     transition: transform 620ms var(--spin-ease);
+  }
+
+  button.deck .vinyl-disc {
+    pointer-events: auto;
   }
 
   .vinyl-shadow {
@@ -690,6 +682,110 @@
     letter-spacing: normal;
   }
 
+  :global([data-edition='modern']) .slide .title {
+    font-family: var(--font-heavy);
+    font-size: clamp(36px, 14cqi, 62px);
+    letter-spacing: -0.05em;
+    line-height: 1.03;
+  }
+
+  :global([data-edition='modern']) .slide .title:lang(zh) {
+    font-size: min(19cqi, 80px, 99cqi / var(--characters));
+    line-height: 1.16;
+  }
+
+  :global([data-edition='modern']) .vinyl-disc {
+    background: var(--disc-finish);
+    box-shadow: inset 0 0 0 1px #fff8;
+  }
+
+  :global([data-edition='modern']) .engraving {
+    color: #17191f;
+    text-shadow: 0 1px 1px #fffa;
+  }
+
+  :global([data-edition='modern']) .readout-name {
+    font-weight: 600;
+    font-size: 18px;
+    letter-spacing: -0.025em;
+  }
+
+  :global([data-edition='programme']) .title {
+    font-size: clamp(38px, 13cqi, 60px);
+    line-height: 1.2;
+  }
+
+  :global([data-edition='programme']) .title:lang(zh) {
+    letter-spacing: 0.05em;
+  }
+
+  :global([data-edition='programme']) .readout-name {
+    font-family: var(--font-display);
+    font-size: 20px;
+    line-height: 1.22;
+  }
+
+  :global([data-edition='vinyl']) .record {
+    container-type: inline-size;
+  }
+
+  :global([data-edition='vinyl']) .sleeve-row {
+    --size: min(59cqi, 30dvh, 256px);
+    padding-inline: calc(var(--size) * 0.06) calc(var(--size) * 0.42);
+  }
+
+  :global([data-edition='vinyl']) .deck {
+    --disc-left: 56%;
+    --disc-inset: -53%;
+    width: var(--size);
+  }
+
+  :global([data-edition='gatefold']) .title {
+    font-size: clamp(36px, 14cqi, 60px);
+    line-height: 1.16;
+  }
+
+  :global([data-edition='gatefold']) .sleeve-row:has(button) {
+    --size: min(51vw, 26dvh, 218px);
+    padding: calc(var(--size) * 0.35) 0 6px calc(var(--size) * 0.16);
+  }
+
+  :global([data-edition='gatefold']) button.deck {
+    --back-x: -46%;
+    --back-y: -35%;
+    --back-scale: 0.85;
+    --back-tilt: -5deg;
+    width: var(--size);
+  }
+
+  :global([data-edition='gatefold']) .sleeve-card.is-back .dim {
+    opacity: 0.09;
+  }
+
+  @media (max-width: 719px) {
+    .slide {
+      padding-top: clamp(0px, 10dvh - 68px, 32px);
+      gap: clamp(16px, 6dvh - 20px, 40px);
+    }
+
+    :global([data-edition='modern']) .record {
+      display: contents;
+    }
+
+    :global([data-edition='modern']) .sleeve-row {
+      order: -1;
+      padding: 6px 16% 0 2%;
+    }
+
+    :global([data-edition='modern']) .deck {
+      width: min(68vw, 33dvh, 298px);
+    }
+
+    :global([data-edition='programme']) .record {
+      gap: clamp(16px, 5dvh - 12px, 36px);
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .deck.is-split .sleeve-card,
     .deck.is-settle .sleeve-card,
@@ -709,7 +805,7 @@
     }
   }
 
-  @media (max-height: 680px) and (max-width: 719px) {
+  @media (max-height: 680px) {
     .slide {
       gap: 14px;
     }
@@ -724,9 +820,71 @@
     }
   }
 
+  @media (max-width: 719px) and (max-height: 630px), (max-height: 480px) {
+    .kicker {
+      display: none;
+    }
+
+    :global([data-edition='vinyl']) .sleeve-row {
+      padding-block: 4px 0;
+    }
+
+    .persona {
+      gap: 5px;
+    }
+
+    .portrait {
+      margin-top: 0;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    :global([data-edition='programme']) .readout-name {
+      font-size: 17px;
+    }
+
+    :global([data-edition='programme']) .record {
+      gap: 10px;
+    }
+
+    :global([data-edition='programme']) .deck {
+      width: clamp(124px, 27dvh, 210px);
+    }
+
+    :global([data-edition='gatefold']) .title,
+    :global([data-edition='programme']) .title {
+      font-size: clamp(32px, 11.5cqi, 42px);
+    }
+  }
+
   @media (min-width: 720px) {
     .slide {
       align-items: center;
+    }
+
+    :global([data-edition='modern']) .record {
+      grid-column: 1;
+      grid-row: 1;
+    }
+
+    :global([data-edition='modern']) .deck {
+      width: min(31vw, 38dvh, 302px);
+    }
+
+    :global([data-edition='gatefold']) .sleeve-row:has(button) {
+      --size: min(23vw, 31dvh, 238px);
+    }
+  }
+
+  @media (min-width: 720px) and (max-height: 480px) {
+    .deck,
+    :global([data-edition='modern']) .deck,
+    :global([data-edition='programme']) .deck {
+      width: clamp(108px, 33dvh, 158px);
+    }
+
+    :global([data-edition='gatefold']) .sleeve-row:has(button) {
+      --size: 28dvh;
     }
   }
 </style>

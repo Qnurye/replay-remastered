@@ -272,6 +272,35 @@
     font-size: clamp(34px, 10vw, 48px);
   }
 
+  :global([data-edition='modern']) .title {
+    line-height: 1.05;
+    text-wrap: balance;
+  }
+
+  :global([data-edition='modern']) .artist {
+    font-size: 18px;
+    font-weight: 600;
+  }
+
+  :global([data-edition='programme']) .title {
+    line-height: 1.14;
+    text-wrap: pretty;
+  }
+
+  @media (max-width: 719px) {
+    :global([data-edition='gatefold']) .title-block {
+      order: -1;
+    }
+
+    :global([data-edition='gatefold']) .sleeve-row {
+      justify-content: flex-start;
+    }
+
+    :global([data-edition='programme']) .sleeve {
+      width: min(74vw, 35dvh, 310px);
+    }
+  }
+
   .pills {
     display: flex;
     flex-wrap: wrap;

@@ -1043,6 +1043,33 @@
     letter-spacing: -0.04em;
   }
 
+  :global([data-edition='modern']) .numeral,
+  :global([data-edition='modern']) .unit {
+    font-family: var(--font-heavy);
+    font-weight: 900;
+    letter-spacing: -0.045em;
+  }
+
+  :global([data-edition='modern']) .unit {
+    font-size: 24px;
+  }
+
+  :global([data-edition='modern']) .age-block:lang(zh):has(.explain-slot) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: clamp(14px, 4vw, 22px);
+  }
+
+  :global([data-edition='modern']) .age-block:lang(zh):has(.explain-slot) .numeral {
+    font-size: clamp(60px, 17vw, 78px);
+  }
+
+  :global([data-edition='modern']) .readout-name {
+    font-weight: 900;
+    letter-spacing: -0.025em;
+  }
+
   .digit-window {
     display: inline-block;
     height: 1em;
