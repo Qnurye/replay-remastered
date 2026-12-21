@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fitReading } from '../ui/reading-layout';
+  import ReadingText from '../ui/ReadingText.svelte';
   import type { ReportState } from '../types';
   import type { MessageKey } from '../i18n';
   import { i18n } from '../i18n/store.svelte';
@@ -64,9 +66,9 @@
 
   <div class="body" role="status">
     <span class="sleeve" aria-hidden="true"></span>
-    <h1 class="title">{i18n.t(copy.title)}</h1>
+    <h1 class="title" {@attach node => fitReading(node, i18n.locale, '', 'title')}>{i18n.t(copy.title)}</h1>
     {#if copy.line}
-      <p class="line">{i18n.t(copy.line)}</p>
+      <p class="line" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={i18n.t(copy.line)} /></p>
     {/if}
     {#if edgeState.kind === 'error' && edgeState.code === 'auth-unavailable'}
       {#if manualLink}
@@ -126,7 +128,7 @@
   }
 
   .wordmark {
-    font-family: var(--font-display);
+    font-family: var(--font-wordmark);
     font-style: italic;
     font-size: 21px;
   }
@@ -141,7 +143,7 @@
     height: 72px;
     margin-bottom: 28px;
     border: 1px dashed var(--border);
-    border-radius: 3px;
+    border-radius: var(--sleeve-radius);
   }
 
   .title {
@@ -153,6 +155,10 @@
     text-wrap: balance;
     word-break: keep-all;
     overflow-wrap: anywhere;
+  }
+
+  .title:lang(zh) {
+    word-break: normal;
   }
 
   .line {

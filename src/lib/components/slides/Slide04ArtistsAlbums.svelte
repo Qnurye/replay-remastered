@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { observeReveal } from '../../interactions';
+  import SleeveGlass from '../../ui/SleeveGlass.svelte';
+  import { fitReading } from '../../ui/reading-layout';
+  import ReadingText from '../../ui/ReadingText.svelte';
   import { untrack } from 'svelte';
   import type { PreviewPlayerSnapshot, RankedAlbum, RankedArtist, RankedSong, ReplayReport, SlidePalette } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
@@ -6,9 +10,11 @@
   import { heroCover } from '../../motion/ribbon-drop';
   import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
   import { autoHeight, reveal, swapIn, swapOut } from '../../motion/auto-height';
+  import { liquidGlass } from '../../ui/liquid-glass';
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { trackAt } from './Slide05ReleaseEra.svelte';
   import { i18n } from '../../i18n/store.svelte';
+  import { catalogLang } from '../../i18n/catalog-language';
 
   interface Props {
     report: ReplayReport;
@@ -16,7 +22,17 @@
     onTintOverride?: (palette: SlidePalette | null) => void;
   }
 
-  interface Pose {
+  interface Shadow {
+    cast: number;
+    castX: number;
+    castY: number;
+    blur: number;
+    floor: number;
+    reach: number;
+    skew: number;
+  }
+
+  interface Pose extends Shadow {
     x: number;
     y: number;
     z: number;
@@ -25,7 +41,6 @@
     scale: number;
     opacity: number;
     shade: number;
-    lit: number;
   }
 
   interface DragState {
@@ -40,12 +55,13 @@
 
   let { report, player, onTintOverride }: Props = $props();
 
+  const SLEEVE_PERCENT = 55;
+  const SLEEVE_LIMIT = 204;
   const PX_PER_RECORD = 42;
   const DRAG_SLOP = 10;
   const VISIBLE_RADIUS = 5;
-  const MAX_STACK_BACK = 14;
+  const MAX_STACK_BACK = 3;
   const PERSPECTIVE = 780;
-  const STACK_FRONT_Z = 24;
   const VELOCITY_WINDOW_MS = 90;
   const FRICTION_MS = 190;
   const MAX_FLING = 6;
@@ -78,7 +94,8 @@
   });
 
   let stageViewportNode = $state<HTMLElement>();
-  let readoutNode = $state<HTMLElement>();
+  let trackList = $state<HTMLOListElement>();
+  let trackPanel = $state<HTMLElement>();
   let drag: DragState | null = null;
   let morphTarget = 0;
   let morphVel = 0;
@@ -150,7 +167,6 @@
     selectedArtist ? selectedArtist.name : selectedAlbum ? i18n.quote(selectedAlbum.name) : '',
   );
   const heroMetaArtist = $derived(selectedArtist ? '' : selectedAlbum?.artistName ?? '');
-  const heroRecordLabel = $derived(selectedArtist ? '' : selectedAlbum?.recordLabel ?? '');
   const kicker = $derived(
     selectedArtist
       ? i18n.t('slide04.artistKicker', { base: eligibleCount })
@@ -170,17 +186,16 @@
       ? Math.min(1, snapshot.currentTime / snapshot.duration)
       : 0;
 
-  const sleeveSize = $derived(Math.min(204, Math.round(stageWidth * 0.55)));
+  const sleeveSize = $derived(Math.min(SLEEVE_LIMIT, Math.round((stageWidth * SLEEVE_PERCENT) / 100)));
   const fanCount = $derived(Math.min(Math.max(0, spines.length - 1), MAX_STACK_BACK));
   const stackPeek = $derived.by(() => {
     if (fanCount === 0) return 0;
     const rest = Math.min(58, Math.round(stageWidth * 0.145), 14 + fanCount * 7);
     const hovered = Math.min(92, Math.round(stageWidth * 0.23), 24 + fanCount * 11);
-    return lerp(rest, hovered, hoverMorph);
+    return 2 * lerp(Math.round(rest / 2), Math.round(hovered / 2), hoverMorph);
   });
   const stackShift = $derived(fanCount > 0 ? -stackPeek * 0.5 : 0);
-  const stackFrontScale = PERSPECTIVE / (PERSPECTIVE - STACK_FRONT_Z);
-  const stackFrontRightEdge = $derived((stackShift + sleeveSize * 0.5) * stackFrontScale);
+  const stackFrontRightEdge = $derived(stackShift + sleeveSize * 0.5);
   const stackRightEdge = $derived(stackFrontRightEdge + stackPeek);
   const stackOverlayOpacity = $derived(clamp01(1 - morph * 2.2));
   const captionStackOpacity = $derived(clamp01(1 - morph * 1.8));
@@ -222,10 +237,24 @@
   });
 
   $effect(() => {
+    const list = trackList;
+    if (!list || !crateMode || crateDragging) return;
+    const item = list.children[activeIndex] as HTMLElement | undefined;
+    if (!item) return;
+    const frame = requestAnimationFrame(() => {
+      const top = item.offsetTop;
+      const bottom = top + item.offsetHeight;
+      if (top < list.scrollTop) list.scrollTop = top;
+      else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+
+  $effect(() => {
     if (!crateMode) return;
     const handleOutside = (event: PointerEvent) => {
       const target = event.target;
-      if (target instanceof Node && (stageViewportNode?.contains(target) || readoutNode?.contains(target))) {
+      if (target instanceof Node && (stageViewportNode?.contains(target) || trackPanel?.contains(target))) {
         return;
       }
       collapseCrate();
@@ -418,28 +447,53 @@
     expanded = expanded === panel ? null : panel;
   }
 
+  function stackShadow(depth: number): Shadow {
+    const reach = 1 - depth * 0.45;
+    return {
+      cast: 1 - depth * 0.35,
+      castX: (3 + hoverMorph * 5) * reach,
+      castY: (6 + hoverMorph * 6) * reach,
+      blur: (12 + hoverMorph * 10) * reach,
+      floor: 1 - depth * 0.55,
+      reach: (12 + hoverMorph * 6) * reach,
+      skew: 14 + hoverMorph * 10,
+    };
+  }
+
+  function crateShadow(side: number, near: number, far: number): Shadow {
+    return {
+      cast: clamp01(1 - near * 0.3 - far * 0.12),
+      castX: side * near * 8,
+      castY: 16 - near * 6,
+      blur: 26 - near * 10,
+      floor: clamp01(1 - near * 0.35 - far * 0.15),
+      reach: 18 - near * 6,
+      skew: side * near * 16,
+    };
+  }
+
   function stackPose(index: number): Pose {
     if (index === 0 || fanCount === 0) {
       return {
         x: stackShift,
         y: 0,
-        z: STACK_FRONT_Z,
+        z: 0,
         rotY: 0,
         rotZ: 0,
         scale: 1,
         opacity: 1,
         shade: 0,
-        lit: 1,
+        ...stackShadow(0),
       };
     }
     const clampedIndex = Math.min(index, fanCount);
     const t = clampedIndex / fanCount;
-    const minPeek = Math.min(12, stackPeek * 0.36);
+    const minPeek = Math.min(12, stackPeek * 0.32);
     const desiredPeek = fanCount > 1 ? lerp(minPeek, stackPeek, (clampedIndex - 1) / (fanCount - 1)) : stackPeek;
     const z = -10 - clampedIndex * 4.5;
     const scale = 0.96 - t * 0.06;
     const rotY = -(4 + t * (8 + hoverMorph * 7));
-    const rotZ = t * (2 + hoverMorph * 3.6);
+    const rotZ = t * (5 + hoverMorph * 3);
     const zScale = PERSPECTIVE / (PERSPECTIVE - z);
     const projectedHalfWidth = sleeveSize * 0.5 * scale * Math.cos((rotY * Math.PI) / 180);
     const x = (stackFrontRightEdge + desiredPeek) / zScale - projectedHalfWidth;
@@ -454,7 +508,7 @@
       scale,
       opacity: visibleInStack ? 1 : 0,
       shade: 0.14 + t * 0.34,
-      lit: 0,
+      ...stackShadow(t),
     };
   }
 
@@ -467,31 +521,36 @@
     return {
       x: side * (near * 136 + far * 42 + Math.sin(near * Math.PI) * 16),
       y: 0,
-      z: abs < 1 ? (1 - abs) * 30 - abs * 58 : -58 - far * 16,
+      z: -near * 58 - far * 16,
       rotY: -side * near * 50,
       rotZ: 0,
       scale: abs < 1 ? 1 - abs * 0.14 : Math.max(0.72, 0.86 - far * 0.04),
       opacity: clamp01(VISIBLE_RADIUS + 0.5 - abs),
       shade: Math.min(0.66, near * 0.35 + far * 0.06),
-      lit: Math.max(0, 1 - abs * 1.15),
+      ...crateShadow(side, near, far),
     };
   }
 
   function recordStyle(index: number) {
     const stack = stackPose(index);
     const crate = cratePose(index);
-    const x = lerp(stack.x, crate.x, morph);
-    const y = lerp(stack.y, crate.y, morph);
-    const z = lerp(stack.z, crate.z, morph);
-    const rotY = lerp(stack.rotY, crate.rotY, morph);
-    const rotZ = lerp(stack.rotZ, crate.rotZ, morph);
-    const scale = lerp(stack.scale, crate.scale, morph);
-    const opacity = clamp01(lerp(stack.opacity, crate.opacity, morph));
-    const shade = clamp01(lerp(stack.shade, crate.shade, morph));
-    const lit = clamp01(lerp(stack.lit, crate.lit, morph));
-    const zIndex = Math.round(120 + z);
-    const pointerEvents = opacity > 0.06 ? 'auto' : 'none';
-    return `transform: translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, ${z.toFixed(2)}px) rotateY(${rotY.toFixed(2)}deg) rotateZ(${rotZ.toFixed(2)}deg) scale(${scale.toFixed(4)}); z-index: ${zIndex}; opacity: ${opacity.toFixed(3)}; pointer-events: ${pointerEvents}; --shade: ${shade.toFixed(3)}; --lit: ${lit.toFixed(3)}`;
+    const at = (key: keyof Pose) => lerp(stack[key], crate[key], morph);
+    const z = at('z');
+    const opacity = clamp01(at('opacity'));
+    return [
+      `transform: translate3d(${at('x').toFixed(2)}px, ${at('y').toFixed(2)}px, ${z.toFixed(2)}px) rotateY(${at('rotY').toFixed(2)}deg) rotateZ(${at('rotZ').toFixed(2)}deg) scale(${at('scale').toFixed(4)})`,
+      `z-index: ${Math.round(120 + z)}`,
+      `opacity: ${opacity.toFixed(3)}`,
+      `pointer-events: ${opacity > 0.06 ? 'auto' : 'none'}`,
+      `--shade: ${clamp01(at('shade')).toFixed(3)}`,
+      `--cast: ${clamp01(at('cast')).toFixed(3)}`,
+      `--cast-x: ${at('castX').toFixed(2)}`,
+      `--cast-y: ${at('castY').toFixed(2)}`,
+      `--cast-blur: ${at('blur').toFixed(2)}`,
+      `--floor: ${clamp01(at('floor')).toFixed(3)}`,
+      `--floor-reach: ${at('reach').toFixed(2)}`,
+      `--floor-skew: ${at('skew').toFixed(2)}`,
+    ].join('; ');
   }
 
   function releaseVelocity(samples: DragState['samples']) {
@@ -510,7 +569,7 @@
 
   function stageDown(event: PointerEvent) {
     if (spines.length <= 1) return;
-    if (event.target instanceof Element && event.target.closest('button.play-glyph, button.count-chip')) return;
+    if (event.target instanceof Element && event.target.closest('button.play-glyph')) return;
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     const startPos = crateMode ? displayPos : 0;
@@ -603,7 +662,7 @@
     <div class="kicker-slot" {@attach autoHeight()}>
       <div class="swap-host">
         {#key kicker}
-          <p class="kicker" in:swapIn out:swapOut>{kicker}</p>
+          <p class="kicker" in:swapIn out:swapOut {@attach node => fitReading(node, i18n.locale, '', 'caption')}><ReadingText text={kicker} /></p>
         {/key}
       </div>
     </div>
@@ -621,7 +680,12 @@
   </section>
 
   {#if heroArtwork}
-    <figure class="stage" bind:clientWidth={stageWidth}>
+    <figure
+      class="stage"
+      bind:clientWidth={stageWidth}
+      style:--sleeve={`${sleeveSize}px`}
+      style:--sleeve-fit={`min(${SLEEVE_LIMIT}px, ${SLEEVE_PERCENT}cqw)`}
+    >
       <div
         bind:this={stageViewportNode}
         class="stage-viewport"
@@ -630,20 +694,19 @@
         class:is-dragging={crateDragging}
         role="group"
         aria-label={heroTitle}
-        style={`--sleeve: ${sleeveSize}px; --spotlight: ${normalizeHex(heroArtwork.bgColor)}`}
+        style:--spotlight={normalizeHex(heroArtwork.bgColor)}
         data-interactive={spines.length > 1 ? '' : undefined}
         onpointerenter={(event) => {
           if (event.pointerType === 'mouse' && !crateMode && spines.length > 1) fanHover = true;
         }}
         onpointerleave={() => (fanHover = false)}
-        data-gesture="crate"
+        data-gesture={spines.length > 1 ? 'crate' : undefined}
         onpointerdown={stageDown}
         onpointermove={stageMove}
         onpointerup={stageUp}
         onpointercancel={stageCancel}
       >
         <div class="spotlight" style={`opacity: ${(0.35 + morph * 0.65).toFixed(3)}`} aria-hidden="true"></div>
-        <div class="bin" aria-hidden="true"></div>
 
         <div class="crate-row">
           {#if spines.length > 0}
@@ -656,41 +719,38 @@
                 data-record-index={index}
                 style={recordStyle(index)}
               >
+                <span class="crate-floor" aria-hidden="true"></span>
                 <span class="crate-shadow" aria-hidden="true"></span>
-                {#if isFocused}
-                  <span
-                    class="crate-sleeve"
-                    style={`background: ${normalizeHex(song.artwork.bgColor)}`}
-                    use:heroCover={{
-                      key: song.artwork.url,
-                      artworkUrl: song.artwork.url,
-                      rank: song.rank,
-                      total: ribbonTotal,
-                      hex: song.artwork.bgColor,
-                    }}
-                  >
-                    <img src={song.artwork.url} alt={index === 0 ? heroTitle : ''} width={sleeveSize} height={sleeveSize} decoding="async" draggable="false" />
-                    <span class="crate-shade" aria-hidden="true"></span>
-                    {#if canPreviewTrack(song)}
-                      <CoverPlayButton
-                        interactive
-                        playing={isTrackPlaying(song)}
-                        ariaLabel={`${i18n.t(isTrackPlaying(song) ? 'slide02.pause' : 'slide02.play')} ${song.name}`}
-                        onToggle={() => player?.toggle(song)}
-                      />
-                      <span class="hairline" style={`transform: scaleX(${trackProgress(song)})`} aria-hidden="true"></span>
-                    {/if}
-                  </span>
-                {:else}
-                  <span class="crate-sleeve" style={`background: ${normalizeHex(song.artwork.bgColor)}`}>
-                    <img src={song.artwork.url} alt="" width={sleeveSize} height={sleeveSize} decoding="async" draggable="false" />
-                    <span class="crate-shade" aria-hidden="true"></span>
-                  </span>
-                {/if}
+                <span
+                  class="crate-sleeve"
+                  style={`background: ${normalizeHex(song.artwork.bgColor)}`}
+                  use:heroCover={{
+                    key: song.artwork.url,
+                    artworkUrl: song.artwork.url,
+                    rank: song.rank,
+                    total: ribbonTotal,
+                    hex: song.artwork.bgColor,
+                    disabled: !isFocused,
+                  }}
+                >
+                  <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt={isFocused && index === 0 ? heroTitle : ''} width={sleeveSize} height={sleeveSize} decoding="async" draggable="false" />
+                  <SleeveGlass active={isFocused} />
+                  <span class="crate-shade" aria-hidden="true"></span>
+                  {#if isFocused && canPreviewTrack(song)}
+                    <CoverPlayButton
+                      interactive
+                      playing={isTrackPlaying(song)}
+                      ariaLabel={`${i18n.t(isTrackPlaying(song) ? 'slide02.pause' : 'slide02.play')} ${song.name}`}
+                      onToggle={() => player?.toggle(song)}
+                    />
+                    <span class="hairline" style={`transform: scaleX(${trackProgress(song)})`} aria-hidden="true"></span>
+                  {/if}
+                </span>
               </div>
             {/each}
           {:else}
             <div class="crate-record is-focused" style={recordStyle(0)}>
+              <span class="crate-floor" aria-hidden="true"></span>
               <span class="crate-shadow" aria-hidden="true"></span>
               <span
                 class="crate-sleeve"
@@ -704,27 +764,12 @@
                 }}
               >
                 <img src={heroArtwork.url} alt={heroTitle} width={sleeveSize} height={sleeveSize} decoding="async" draggable="false" />
+                <SleeveGlass />
                 <span class="crate-shade" aria-hidden="true"></span>
               </span>
             </div>
           {/if}
         </div>
-
-        {#if spines.length > 1 && stackOverlayOpacity > 0.01}
-          <button
-            data-action="crate-open"
-            type="button"
-            class="count-chip tabular"
-            style={`transform: translate3d(${(stackRightEdge - 14).toFixed(2)}px, 0, 0) scale(${(0.84 + stackOverlayOpacity * 0.16).toFixed(3)}); opacity: ${stackOverlayOpacity.toFixed(3)}; pointer-events: ${crateMode ? 'none' : 'auto'}`}
-            aria-label={`${spines.length}${countUnit ? ` ${countUnit}` : ''}`}
-            onclick={(event) => {
-              event.stopPropagation();
-              openCrate(0);
-            }}
-          >
-            {spines.length}
-          </button>
-        {/if}
 
         {#if outlier && stackOverlayOpacity > 0.01}
           <span
@@ -738,63 +783,95 @@
         {/if}
       </div>
 
-      <figcaption class="caption-frame" {@attach autoHeight()}>
-        <div class="caption-slot">
-          <div
-            class="caption-layer caption"
-            class:is-resting={crateMode}
-            style={`opacity: ${captionStackOpacity.toFixed(3)}; transform: translate3d(0, ${(-morph * 5).toFixed(2)}px, 0); pointer-events: ${crateMode ? 'none' : 'auto'}`}
-            aria-hidden={crateMode}
-          >
-            {#key `${heroTitle}\u0000${heroMetaArtist}\u0000${heroRecordLabel}`}
-              <div class="caption-body" in:swapIn out:swapOut>
-                <span class="caption-title">{heroTitle}</span>
-                <span class="caption-meta">
+      <figcaption class="caption-frame" bind:this={trackPanel}>
+        <div class="caption-main">
+          <div class="caption-slot">
+            <div
+              class="caption-layer caption"
+              class:is-resting={crateMode}
+              style={`opacity: ${captionStackOpacity.toFixed(3)}; transform: translate3d(0, ${(-morph * 5).toFixed(2)}px, 0); pointer-events: ${crateMode ? 'none' : 'auto'}`}
+              aria-hidden={crateMode}
+            >
+              {#key `${heroTitle}\u0000${heroMetaArtist}`}
+                <div class="caption-body" in:swapIn out:swapOut lang={catalogLang(i18n.locale, heroTitle, heroMetaArtist)}>
+                  <span class="caption-title">{heroTitle}</span>
                   {#if heroMetaArtist}
                     <span class="caption-artist">{heroMetaArtist}</span>
                   {/if}
-                  {#if heroRecordLabel}
-                    <span class="label-pill">{heroRecordLabel}</span>
-                  {/if}
-                </span>
-              </div>
-            {/key}
-          </div>
-
-          {#if focusedTrack}
-            <div
-              bind:this={readoutNode}
-              class="caption-layer crate-readout"
-              class:is-resting={!crateMode}
-              style={`opacity: ${captionReadoutOpacity.toFixed(3)}; transform: translate3d(0, ${((1 - morph) * 5).toFixed(2)}px, 0); pointer-events: ${crateMode ? 'auto' : 'none'}`}
-              aria-hidden={!crateMode}
-            >
-              {#key focusedTrack.id}
-                <div class="caption-body" in:swapIn={{ duration: 220, delay: 0 }} out:swapOut={{ duration: 140 }}>
-                  <p class="crate-track">
-                    <span class="crate-rank tabular">#{pad(focusedTrack.rank)}</span>
-                    <span class="crate-name">{focusedTrack.name}</span>
-                  </p>
-                  <p class="crate-sub">{focusedTrack.artistName}</p>
                 </div>
               {/key}
             </div>
+
+            {#if focusedTrack}
+              <div
+                class="caption-layer crate-readout"
+                class:is-resting={!crateMode}
+                style={`opacity: ${captionReadoutOpacity.toFixed(3)}; transform: translate3d(0, ${((1 - morph) * 5).toFixed(2)}px, 0); pointer-events: ${crateMode ? 'auto' : 'none'}`}
+                aria-hidden={!crateMode}
+              >
+                {#key focusedTrack.id}
+                  <div class="caption-body" in:swapIn={{ duration: 220, delay: 0 }} out:swapOut={{ duration: 140 }} lang={catalogLang(i18n.locale, focusedTrack.name, focusedTrack.artistName)}>
+                    <p class="crate-track">
+                      <span class="crate-rank tabular">#{pad(focusedTrack.rank)}</span>
+                      <span class="crate-name">{focusedTrack.name}</span>
+                    </p>
+                    <p class="crate-sub">{focusedTrack.artistName}</p>
+                  </div>
+                {/key}
+              </div>
+            {/if}
+          </div>
+          {#if spines.length > 1}
+            <button
+              type="button"
+              class="show-tracks"
+              aria-expanded={crateMode}
+              data-action={crateMode ? 'crate-close' : 'crate-open'}
+              use:liquidGlass={{ variant: 'pill' }}
+              onclick={() => crateMode ? collapseCrate() : openCrate(0)}
+            >
+              <svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M2 5h8M2 10h7M2 15h4M14 13V4l4-1" stroke="currentColor" stroke-linecap="round" stroke-width="1.65" />
+                <ellipse cx="11.8" cy="14" rx="3" ry="2.45" fill="currentColor" />
+              </svg>
+              {i18n.t(crateMode ? 'slide04.collapseCrate' : 'slide04.viewTracks')}
+            </button>
           {/if}
         </div>
+        {#if crateMode}
+          <div class="tracks" use:liquidGlass={{ variant: 'card' }} transition:reveal>
+            <ol class="track-list" bind:this={trackList} use:observeReveal={'album-tracks'} aria-label={heroTitle}>
+              {#each spines as song, index (song.id)}
+                <li>
+                  <button
+                    type="button"
+                    data-action="crate-track"
+                    aria-current={index === activeIndex ? 'true' : undefined}
+                    onclick={() => aimCrate(index)}
+                    lang={catalogLang(i18n.locale, song.name, song.artistName)}
+                  >
+                    <span class="rank tabular">#{pad(song.rank)}</span>
+                    <span>{song.name}</span>
+                  </button>
+                </li>
+              {/each}
+            </ol>
+          </div>
+        {/if}
       </figcaption>
     </figure>
   {/if}
 
   <div class="leaders">
     {#if artists.length}
-      <div class="leader">
+      <div class="leader" use:liquidGlass={{ variant: 'card', radius: 18, tint: 18, blur: 8 }}>
         <button data-action="artists-toggle" type="button" class="leader-row" aria-expanded={expanded === 'artists'} onclick={() => toggle('artists')}>
           <span class="leader-body">
             <span class="leader-label">{i18n.t('slide04.topArtist')}</span>
             <span class="leader-name-slot" {@attach autoHeight()}>
               <span class="swap-host">
                 {#key leadArtistName}
-                  <span class="leader-name" in:swapIn out:swapOut>{leadArtistName}</span>
+                  <span class="leader-name" in:swapIn out:swapOut lang={catalogLang(i18n.locale, leadArtistName)}>{leadArtistName}</span>
                 {/key}
               </span>
             </span>
@@ -809,7 +886,7 @@
                 <button data-action="artist-select" type="button" class="item-btn" aria-current={isSelected ? 'true' : undefined} onclick={() => selectArtist(artist)}>
                   <span class="rank tabular">{pad(artist.rank)}</span>
                   <span class="item-text">
-                    <span class="item-name">{artist.name}</span>
+                    <span class="item-name" lang={catalogLang(i18n.locale, artist.name)}>{artist.name}</span>
                   </span>
                 </button>
                 <a data-action="artist-link" class="external" href={artist.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`${artist.name}, ${appleMusic}`}>
@@ -822,14 +899,14 @@
       </div>
     {/if}
     {#if albums.length}
-      <div class="leader">
+      <div class="leader" use:liquidGlass={{ variant: 'card', radius: 18, tint: 18, blur: 8 }}>
         <button data-action="albums-toggle" type="button" class="leader-row" aria-expanded={expanded === 'albums'} onclick={() => toggle('albums')}>
           <span class="leader-body">
             <span class="leader-label">{i18n.t('slide04.topAlbum')}</span>
             <span class="leader-name-slot" {@attach autoHeight()}>
               <span class="swap-host">
                 {#key leadAlbumName}
-                  <span class="leader-name" in:swapIn out:swapOut>{leadAlbumName}</span>
+                  <span class="leader-name" in:swapIn out:swapOut lang={catalogLang(i18n.locale, leadAlbumName)}>{leadAlbumName}</span>
                 {/key}
               </span>
             </span>
@@ -843,7 +920,7 @@
               <li class:is-selected={isSelected}>
                 <button data-action="album-select" type="button" class="item-btn" aria-current={isSelected ? 'true' : undefined} onclick={() => selectAlbum(album)}>
                   <span class="rank tabular">{pad(album.rank)}</span>
-                  <span class="item-text">
+                  <span class="item-text" lang={catalogLang(i18n.locale, album.name, album.artistName)}>
                     <span class="item-name">{album.name}</span>
                     <span class="item-meta">{album.artistName}</span>
                   </span>
@@ -969,12 +1046,28 @@
     -webkit-touch-callout: none;
   }
 
+  @supports (width: round(nearest, 1cqw, 1px)) {
+    .stage {
+      container-type: inline-size;
+    }
+
+    .stage-viewport {
+      --sleeve: round(nearest, var(--sleeve-fit), 1px);
+    }
+  }
+
   .stage-viewport.is-interactive {
     cursor: pointer;
   }
 
   .stage-viewport.is-expanded {
     cursor: grab;
+  }
+
+  @media (pointer: coarse) {
+    .stage-viewport {
+      pointer-events: none;
+    }
   }
 
   .stage-viewport.is-dragging {
@@ -992,17 +1085,6 @@
     background: radial-gradient(closest-side, color-mix(in srgb, var(--spotlight) 34%, transparent), transparent 74%);
     pointer-events: none;
     transition: background 380ms var(--ease-color);
-  }
-
-  .bin {
-    position: absolute;
-    left: 16%;
-    right: 16%;
-    bottom: 14px;
-    height: 20px;
-    border-radius: 50%;
-    background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.28) 0%, transparent 72%);
-    pointer-events: none;
   }
 
   .crate-row {
@@ -1029,14 +1111,38 @@
     cursor: inherit;
   }
 
+  .crate-floor {
+    position: absolute;
+    left: 2px;
+    right: 2px;
+    top: calc(100% - 1px);
+    height: calc(var(--floor-reach, 12) * 1px);
+    opacity: var(--floor, 0);
+    background: linear-gradient(
+      180deg,
+      rgba(0, 0, 0, 0.5) 0,
+      rgba(0, 0, 0, 0.26) 2px,
+      rgba(0, 0, 0, 0.1) 45%,
+      transparent
+    );
+    transform: skewX(calc(var(--floor-skew, 0) * 1deg));
+    transform-origin: 50% 0;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+    pointer-events: none;
+  }
+
   .crate-shadow {
     position: absolute;
-    inset: 2px;
-    border-radius: 3px;
-    opacity: var(--lit, 0);
+    inset: 0;
+    border-radius: var(--sleeve-radius);
+    opacity: var(--cast, 0);
     box-shadow:
-      0 26px 36px -14px rgba(0, 0, 0, 0.72),
-      0 10px 18px -6px rgba(0, 0, 0, 0.44);
+      0 0.5px 1px rgba(0, 0, 0, 0.55),
+      0 1.5px 3px -1px rgba(0, 0, 0, 0.42),
+      calc(var(--cast-x, 0) * 0.4px) calc(var(--cast-y, 0) * 0.4px) calc(var(--cast-blur, 0) * 0.4px) rgba(0, 0, 0, 0.3),
+      calc(var(--cast-x, 0) * 1px) calc(var(--cast-y, 0) * 1px) calc(var(--cast-blur, 0) * 1px) -2px rgba(0, 0, 0, 0.36),
+      calc(var(--cast-x, 0) * 2px) calc(var(--cast-y, 0) * 2px) calc(var(--cast-blur, 0) * 2px) -6px rgba(0, 0, 0, 0.2);
     pointer-events: none;
   }
 
@@ -1044,25 +1150,7 @@
     position: absolute;
     inset: 0;
     overflow: hidden;
-    border-radius: 3px;
-    box-shadow:
-      0 0 0 1px rgba(0, 0, 0, 0.42),
-      2px 0 6px -2px rgba(0, 0, 0, 0.45);
-  }
-
-  .crate-sleeve::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background:
-      linear-gradient(135deg, rgba(255, 255, 255, 0.16), transparent 34%),
-      linear-gradient(90deg, rgba(0, 0, 0, 0.2), transparent 5%, transparent 94%, rgba(255, 255, 255, 0.16) 98%, rgba(0, 0, 0, 0.28));
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.24),
-      inset -1px 0 0 rgba(255, 255, 255, 0.18),
-      inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-    pointer-events: none;
+    border-radius: var(--sleeve-radius);
   }
 
   .crate-sleeve img {
@@ -1091,27 +1179,6 @@
     background: var(--accent);
     transform-origin: left center;
     pointer-events: none;
-  }
-
-  .count-chip {
-    position: absolute;
-    top: 24px;
-    left: 50%;
-    z-index: 220;
-    min-width: 28px;
-    padding: 3px 8px;
-    border: 0;
-    border-radius: 999px;
-    background: var(--text-primary);
-    box-shadow: 0 4px 10px -4px rgba(0, 0, 0, 0.6);
-    font-family: var(--font-ui);
-    font-size: 11px;
-    font-weight: 600;
-    line-height: 16px;
-    text-align: center;
-    color: var(--bg);
-    cursor: pointer;
-    will-change: transform, opacity;
   }
 
   .loose {
@@ -1156,6 +1223,71 @@
     min-width: 0;
   }
 
+  .caption-main {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    min-height: 66px;
+  }
+
+  .show-tracks {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    gap: 7px;
+    padding: 8px 14px;
+    color: var(--lg-ink);
+    font: 550 13px/1.3 var(--font-ui);
+    border: none;
+    cursor: pointer;
+  }
+
+  .tracks {
+    overflow: hidden;
+    margin: 12px 0 0;
+    padding: 6px;
+  }
+
+  .track-list {
+    position: relative;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: min(36dvh, 288px);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .track-list button {
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr);
+    align-items: center;
+    min-height: 44px;
+    width: 100%;
+    padding: 8px 12px;
+    text-align: start;
+    font: 500 14px/1.4 var(--font-ui);
+    color: var(--text-primary);
+    background: none;
+    border: none;
+    border-radius: 14px;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+
+  .track-list button[aria-current] {
+    background: color-mix(in srgb, currentColor 11%, transparent);
+  }
+
+  .track-list button:focus-visible,
+  .show-tracks:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+  }
+
   .caption-slot {
     position: relative;
     display: grid;
@@ -1164,7 +1296,7 @@
     justify-items: center;
     width: 100%;
     min-width: 0;
-    min-height: 76px;
+    min-height: 48px;
   }
 
   .caption-layer {
@@ -1178,9 +1310,8 @@
     width: 100%;
     max-width: 100%;
     min-width: 0;
-    padding: 0 4px;
     box-sizing: border-box;
-    text-align: center;
+    text-align: start;
     will-change: opacity, transform;
   }
 
@@ -1194,7 +1325,7 @@
   .caption-body {
     display: flex;
     flex-direction: column;
-    align-items: center;
+    align-items: flex-start;
     gap: 6px;
     width: 100%;
     min-width: 0;
@@ -1203,7 +1334,7 @@
   .crate-track {
     display: flex;
     flex-direction: column;
-    align-items: center;
+    align-items: flex-start;
     gap: 5px;
     width: 100%;
     max-width: 100%;
@@ -1268,17 +1399,6 @@
     color: var(--text-primary);
   }
 
-  .caption-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 6px 8px;
-    width: 100%;
-    max-width: 100%;
-    min-width: 0;
-  }
-
   .caption-artist {
     max-width: 100%;
     min-width: 0;
@@ -1291,26 +1411,16 @@
     color: var(--text-secondary);
   }
 
-  .label-pill {
-    max-width: 100%;
-    padding: 2px 10px;
-    border: 0;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
-    font-family: var(--font-ui);
-    font-size: 11px;
-    letter-spacing: 0.04em;
-    line-height: 1.45;
-    overflow-wrap: break-word;
-    word-break: normal;
+  .caption-title:lang(zh),
+  .crate-name:lang(zh) {
     text-wrap: pretty;
-    color: var(--text-muted);
+    line-height: 1.4;
   }
 
   .leaders {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
     width: 100%;
     min-width: 0;
   }
@@ -1320,8 +1430,7 @@
     width: 100%;
     min-width: 0;
     border: 0;
-    border-radius: 16px;
-    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+    border-radius: 18px;
   }
 
   .leader-row {
@@ -1394,11 +1503,10 @@
     width: 100%;
     min-width: 0;
     margin: 0;
-    padding: 6px 10px 8px;
-    border-top: 1px solid color-mix(in srgb, var(--text-primary) 10%, transparent);
+    padding: 0 8px 10px;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 4px;
   }
 
   .list li {
@@ -1414,6 +1522,12 @@
 
   .list li.is-selected {
     background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  }
+
+  @media (hover: hover) {
+    .list li:not(.is-selected):hover {
+      background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+    }
   }
 
   .item-btn {
@@ -1497,6 +1611,25 @@
     .chevron,
     .spotlight {
       transition: none;
+    }
+  }
+
+  @media (width < 720px) {
+    .slide {
+      --stack-gap: clamp(8px, 5dvh - 26px, 12px);
+      gap: calc(1.5 * var(--stack-gap));
+    }
+
+    .stage {
+      gap: var(--stack-gap);
+    }
+
+    .stage-viewport {
+      height: calc(var(--sleeve) + clamp(24px, 40dvh - 248px, 56px));
+    }
+
+    .leader-row {
+      padding-block: calc(var(--stack-gap) + 1px);
     }
   }
 

@@ -61,14 +61,14 @@ it('uses chart ranks and real denominators for all ten slides', () => {
   expect(report.newVsOld).toMatchObject({
     currentYearCount: 20, recentFiveYearsCount: 20, catalogCount: 60,
     currentYearShare: 0.2, recentFiveYearsShare: 0.2, catalogShare: 0.6,
-    stance: 'balanced', stanceLabel: '新旧并置',
+    stance: 'balanced', stanceLabel: '新旧歌都听',
     representativeNew: { id: '0' }, representativeOld: { id: '2' },
   });
   expect(report.composers).toMatchObject({ enabled: true, coverageRatio: 0.5, coveredCount: 50 });
   expect(report.composers.items).toHaveLength(3);
   expect(report.composers.items[0]).toMatchObject({ songCount: 50, albumCount: 10 });
   expect(report.genreMap.genres.some(genre => genre.name === '其他')).toBe(true);
-  expect(report.identity.axes.map(axis => axis.chosenLabel)).toEqual(['专辑型', '新旧并置', '集中']);
+  expect(report.identity.axes.map(axis => axis.chosenLabel)).toEqual(['偏爱专辑', '新旧歌都听', '集中']);
   expect(report.identity.axes.map(axis => axis.score)).toEqual([0.6, 0.2, 0.5]);
   expect(report.identity.axes.every(axis => axis.metricText && axis.formulaText)).toBe(true);
   expect(report.identity.ruleSummary).toBeTruthy();
@@ -93,9 +93,9 @@ it('applies the coverage and name thresholds separately, with one credit per son
   expect(reportFor(data).slides).toHaveLength(9);
 });
 
-it('distinguishes the twelve identities and includes exact cutoffs', () => {
+it('preserves all twelve analytics buckets while describing shared tastes in plain language', () => {
   const labels = new Set<string>();
-  const readings = new Set<string>();
+  const buckets = new Set<string>();
   for (const matches of [8, 9]) {
     for (const recent of [3, 4, 7]) {
       for (const repeated of [1, 2]) {
@@ -109,16 +109,17 @@ it('distinguishes the twelve identities and includes exact cutoffs', () => {
         expect(portrait.verdict.archetypeKey).not.toBeNull();
         expect(identity).toMatchObject({ label: portrait.verdict.title, subtitle: portrait.verdict.aside });
         expect(identity.axes.map(axis => axis.chosenLabel)).toEqual([
-          matches === 9 ? '专辑型' : '单曲型', recent === 7 ? '追新' : recent === 3 ? '守旧' : '新旧并置', repeated === 2 ? '集中' : '分散',
+          matches === 9 ? '偏爱专辑' : '偏爱单曲', recent === 7 ? '常听新歌' : recent === 3 ? '往年歌曲为主' : '新旧歌都听', repeated === 2 ? '集中' : '分散',
         ]);
         expect(identity.label).toBeTruthy();
         labels.add(identity.label);
-        readings.add(identity.subtitle);
+        expect(identity.subtitle).toBeTruthy();
+        buckets.add(portrait.verdict.archetypeKey!);
       }
     }
   }
-  expect(labels.size).toBe(12);
-  expect(readings.size).toBe(12);
+  expect(buckets.size).toBe(12);
+  expect(labels).toEqual(new Set(['什么都听', '爱听新歌']));
 });
 
 it.each([[3, 'archival'], [4, 'balanced'], [7, 'fresh']] as const)(

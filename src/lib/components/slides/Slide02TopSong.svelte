@@ -1,4 +1,6 @@
 <script lang="ts">
+  import SleeveGlass from '../../ui/SleeveGlass.svelte';
+  import { fitReading } from '../../ui/reading-layout';
   import type { PreviewPlayerSnapshot, ReplayReport, SlidePalette } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette } from '../../color';
@@ -6,6 +8,7 @@
   import { liquidGlass } from '../../ui/liquid-glass';
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { i18n } from '../../i18n/store.svelte';
+  import { catalogLang } from '../../i18n/catalog-language';
   import { resolveSides } from './Slide05ReleaseEra.svelte';
 
   interface Props {
@@ -28,6 +31,7 @@
   $effect(() => player.subscribe((next) => (snapshot = next)));
 
   const song = $derived(resolveSides(report).a);
+  const songLang = $derived(catalogLang(i18n.locale, song.name, song.artistName));
   const canPreview = $derived((report.source !== 'apple-music' && report.source !== 'local') || Boolean(song.previewUrl));
   const isActive = $derived(snapshot.activeSongId === song.id);
   const isPlaying = $derived(isActive && snapshot.isPlaying);
@@ -99,33 +103,36 @@
           data-interactive
           onclick={() => player.toggle(song)}
         >
-          <img src={song.artwork.url} alt="" width="340" height="340" decoding="async" />
+          <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt="" width="340" height="340" decoding="async" />
+          <SleeveGlass />
+          <span class="hairline" style={`transform: scaleX(${progress})`} aria-hidden="true"></span>
           <CoverPlayButton playing={isPlaying} />
         </button>
       {:else}
         <span class="cover">
-          <img src={song.artwork.url} alt={song.albumName} width="340" height="340" decoding="async" />
+          <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt={song.albumName} width="340" height="340" decoding="async" />
+          <SleeveGlass />
+          <span class="hairline" style={`transform: scaleX(${progress})`} aria-hidden="true"></span>
         </span>
       {/if}
-      <span class="hairline" style={`transform: scaleX(${progress})`} aria-hidden="true"></span>
     </figure>
   </div>
 
   {#if tripleFirst}
-    <header class="title-block">
-      <h1 class="title is-artist">{song.artistName}</h1>
+    <header class="title-block" {@attach node => fitReading(node, i18n.locale, '.title, .credit-title, .artist', 'title')}>
+      <h1 class="title is-artist" lang={songLang}>{song.artistName}</h1>
       <ul class="pills">
         <li class="pill is-solid">{i18n.t('slide02.tripleSong')}</li>
         <li class="pill">{i18n.t('slide02.tripleAlbum')}</li>
         <li class="pill">{i18n.t('slide02.tripleArtist')}</li>
       </ul>
-      <p class="credit-title">{quoted}</p>
+      <p class="credit-title" lang={songLang}>{quoted}</p>
     </header>
   {:else}
-    <header class="title-block">
+    <header class="title-block" {@attach node => fitReading(node, i18n.locale, '.title, .credit-title, .artist', 'title')}>
       <p class="rank-kicker">{rankLabel}</p>
-      <h1 class="title is-song">{song.name}</h1>
-      <p class="artist">{song.artistName}</p>
+      <h1 class="title is-song" lang={songLang}>{song.name}</h1>
+      <p class="artist" lang={songLang}>{song.artistName}</p>
     </header>
   {/if}
 
@@ -160,9 +167,18 @@
 
   .sleeve {
     position: relative;
-    width: min(340px, 100%);
+    --cover-size: min(340px, 100%);
+    width: var(--cover-size);
+    border-radius: var(--sleeve-radius);
+    box-shadow: 0 30px 60px -30px rgba(0, 0, 0, 0.6);
     aspect-ratio: 1;
     margin: 0;
+  }
+
+  @supports (width: round(nearest, 2.5px, 1px)) {
+    .sleeve {
+      width: round(nearest, var(--cover-size), 1px);
+    }
   }
 
   .cover {
@@ -172,12 +188,11 @@
     height: 100%;
     padding: 0;
     border: 0;
-    border-radius: 4px;
+    border-radius: inherit;
     overflow: hidden;
     background: var(--bg-elevated);
     cursor: pointer;
     isolation: isolate;
-    box-shadow: 0 30px 60px -30px rgba(0, 0, 0, 0.6);
   }
 
   .cover::before {
@@ -267,6 +282,81 @@
 
   .title.is-song {
     font-size: clamp(34px, 10vw, 48px);
+  }
+
+  :global([data-heavy]) .title {
+    line-height: 1.05;
+    text-wrap: balance;
+  }
+
+  :global([data-heavy]) .artist {
+    font-size: 18px;
+    font-weight: 600;
+  }
+
+  :global([data-edition='programme']) .title {
+    line-height: 1.14;
+    text-wrap: pretty;
+  }
+
+  @media (max-width: 719px) {
+    :global([data-edition='gatefold']) .title-block {
+      order: -1;
+    }
+
+    :global([data-edition='gatefold']) .sleeve-row {
+      justify-content: flex-start;
+    }
+
+    :global([data-edition='programme']) .sleeve {
+      --cover-size: min(74vw, 35dvh, 310px);
+    }
+  }
+
+  :global(:is([data-genre='rock'], [data-genre='metal'])) .title {
+    transform: skewX(-9deg);
+    transform-origin: left bottom;
+    width: 95%;
+  }
+
+  :global([data-genre='hipHop']) .title {
+    width: fit-content;
+    max-width: 100%;
+    color: var(--bg);
+    background: var(--text-primary);
+    padding: 0.09em 0.14em 0.12em;
+    letter-spacing: -0.05em;
+  }
+
+  :global([data-genre='electronic']) .title {
+    letter-spacing: -0.055em;
+    text-shadow: 0 0.1em 0 color-mix(in srgb, currentColor 22%, transparent);
+  }
+
+  :global([data-genre='jazz']) .title,
+  :global([data-genre='soul']) .title {
+    font-size: clamp(40px, 14vw, 72px);
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+  }
+
+  @media (max-width: 719px) {
+    :global(:is([data-genre='hipHop'], [data-genre='electronic'], [data-genre='metal'])) .title-block {
+      order: -1;
+    }
+
+    :global([data-genre='rock']) .sleeve {
+      --cover-size: min(90%, 39dvh);
+      rotate: -4deg;
+    }
+
+    :global([data-genre='pop']) .sleeve-row {
+      justify-content: end;
+    }
+
+    :global([data-genre='pop']) .sleeve {
+      --cover-size: min(82%, 41dvh);
+    }
   }
 
   .pills {
@@ -368,7 +458,7 @@
     }
 
     .sleeve {
-      width: min(100%, 50dvh);
+      --cover-size: min(100%, 50dvh);
     }
 
     .title-block {

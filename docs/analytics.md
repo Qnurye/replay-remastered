@@ -64,7 +64,7 @@
 | --- | --- |
 | `page_view` | 每次页面挂载一次。`entry` 为 `home`、`demo` 或 `poster`，示例开始加载前就计数 |
 | `landing_view` | 首次打开普通首页（含海报回流），直接打开示例或应用内返回首页不计 |
-| `demo_start` / `demo_end` | 成功打开示例 / 该示例首次到达海报页。示例版本 `demo_variant` 为 `crate`、`classical` 或 `singles` |
+| `demo_start` / `demo_end` | 成功打开示例 / 该示例首次到达海报页。示例版本 `demo_variant` 为 `crate`、`classical`、`singles` 或 `oldies` |
 | `chapter_view` | 每份示例或当年非空报告首次显示该章。只记录章序号 `chapter` 和来源 `source`，不记录内容。预加载和重复查看不计 |
 | `connect_click` / `connect_result` | 主动连接和最终结果。复用授权和手动重试计入，预热和内部自动重试不增加点击。从示例直接连接时带示例版本 |
 | `import_start` / `import_success` / `import_error` | 选择文件 / 读入完成 / 失败。取消或被取代的操作没有完成事件 |
@@ -93,11 +93,12 @@
 | `screen_dwell` | `visible_ms` 为前台可见时间，`active_ms` 为其中的活跃时间。每条都是增量，`end_reason` 标记离开、弹层、隐藏、空闲、检查点或卸载 |
 | `screen_navigation` | 用户发起的有效章节跳转，记录目标和滑动、边缘轻点、按键、选章或重看。跳转意图与实际抵达分别计数 |
 | `ui_action` | 按钮、外链、展开项和文件选择入口的触发。仅发送固定控件名和触发方式，键盘或辅助技术触发的无指针点击归为 `keyboard` |
+| `feature_reveal` | 首页滑动提示 `swipe-hint`、专辑曲目列表 `album-tracks`、年份大封面 `year-preview` 进入视口，或用户第一次把对比唱片切到右侧 `comparison-change`。每次进入对应章节最多记一次，开场自动露出右侧不计。只传预设的 `feature` 名，不传曲名、封面或选择的年份 |
 | `tab_exposure` | 音乐年龄、作曲人、分享海报的分段控件进入视口或首次实际操作。每访次最多一次 |
 | `tab_interaction` | 每次轻点、拖动或键盘操作的起止选项、结果、间隔、本访次累计有效切换次数 `switch_no` 和快速切回标记 `backtrack`。自动演示不计 |
 | `gesture` | 受信任的主指针操作，按下至释放或取消记一次。包含指针类型、目标类别、持续时间、粗网格路径、路径长度、转向次数、禁用状态与连续点击标记 |
 
-匿名访客和会话沿用已有编号。`page_instance` 是每次页面加载在内存里新建的随机编号。`report_no` 和 `view_no` 分别在同一页面内区分报告版本和页面访次。报告场景附带 `source`、`listener_type`、`content_variant`、`report_kind`、`has_history` 和章节位置。画像使用展示层的类别键，样本不足时为 `unclassified`。弹层用 `parent_screen` 关联底层页面。不要把画像类别当成用户标识。
+匿名访客和会话沿用已有编号。`page_instance` 是每次页面加载在内存里新建的随机编号。`report_no` 和 `view_no` 分别在同一页面内区分报告版本和页面访次。报告场景附带 `source`、`listener_type`、`content_variant`、`report_kind`、`has_history` 和章节位置。`listener_type` 保留原有的统计分组，样本不足时为 `unclassified`。个人报告不会发送画像标题、具体曲风或判断依据。弹层用 `parent_screen` 关联底层页面。不要把画像类别当成用户标识。
 
 离开前台、窗口失焦、打开弹层或离开页面时暂停原页面。返回后重新计时。连续 30 秒没有操作后活跃时间停止累加，下次操作才恢复。阅读、长时间听歌时可能低估活跃时长。前台计时按最长约 30 秒切片，切到后台时立即尝试发送。浏览器强制退出可能丢失尾段。查询先按 `page_instance` 和 `view_no` 合并片段，缺失计时的访问不按零秒处理。
 

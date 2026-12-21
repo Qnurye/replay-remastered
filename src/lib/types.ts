@@ -455,6 +455,18 @@ export interface PortraitPulse {
   recentRotation: RecentRotationItem[];
 }
 
+export type ListeningGenre = 'classical' | 'jazz' | 'rock' | 'metal' | 'hipHop' | 'electronic' | 'dance'
+  | 'pop' | 'rnb' | 'folk' | 'country' | 'soundtrack' | 'ambient'
+  | 'blues' | 'reggae' | 'latin' | 'alternative' | 'soul';
+
+export type Subgenre = 'K-Pop' | 'J-Pop' | 'Mandopop' | 'Cantopop' | 'Indie Pop' | 'Synth Pop'
+  | 'Post-Rock' | 'Indie Rock' | 'Britpop' | 'Punk' | 'Grunge' | 'Shoegaze' | 'Heavy Metal'
+  | 'Trap' | 'Techno' | 'House' | 'Trance' | 'Disco' | 'Bebop' | 'Bossa Nova' | 'Reggaeton';
+
+export type ListeningTrait = 'superfan' | 'albumFan' | 'liveFan' | 'remixFan' | 'nostalgic';
+
+export type ListeningPreference = ListeningGenre | 'fresh' | 'older' | 'mixed' | 'albums' | 'favorites' | 'artists';
+
 export interface Portrait {
   tracks: RankedSong[];
   isClassical: boolean;
@@ -541,6 +553,9 @@ export interface Portrait {
     focus: PortraitAxisValue;
     focusNames: string[];
     archetypeKey: PortraitArchetypeKey | null;
+    preference: ListeningPreference | null;
+    subgenre: Subgenre | null;
+    trait: ListeningTrait | null;
     title: string;
     aside: string;
     evidence: string;
@@ -607,7 +622,7 @@ export interface ReplayReport {
     catalogCount: number;
     catalogShare: number;
     stance: PortraitStance;
-    stanceLabel: '追新' | '新旧并置' | '守旧';
+    stanceLabel: string;
     headline: string;
     judgment: string;
     representativeNew?: RankedSong;
@@ -674,9 +689,11 @@ export type ReportState =
     };
 
 export type DemoScenarioId =
+  | import('./demo/genre-samples').GenreSampleId
   | 'curator-2026'
   | 'classical-archivist'
   | 'singles-chaser'
+  | 'catalog-favorites'
   | 'edge-empty'
   | 'edge-sparse'
   | 'edge-outdated-year'

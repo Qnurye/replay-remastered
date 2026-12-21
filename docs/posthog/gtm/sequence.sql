@@ -29,6 +29,7 @@ FROM (
             event) AS action,
         multiIf(event = 'tab_interaction', concat(toString(properties.from_tab), ' → ', toString(properties.to_tab)),
             event = 'screen_navigation', toString(properties.destination),
+            event = 'feature_reveal', toString(properties.feature),
             event = 'screen_dwell', toString(properties.end_reason),
             coalesce(toString(properties.control), '')) AS detail,
         toInt(properties.interval_ms) AS gap,
@@ -37,7 +38,7 @@ FROM (
         properties.path_grid AS trajectory,
         timestamp AS recorded
     FROM events
-    WHERE {filters} AND event IN ('screen_view', 'screen_dwell', 'screen_navigation', 'gesture', 'ui_action', 'tab_interaction')
+    WHERE {filters} AND event IN ('screen_view', 'screen_dwell', 'screen_navigation', 'gesture', 'ui_action', 'tab_interaction', 'feature_reveal')
     ORDER BY recorded DESC, ordinal DESC
     LIMIT 200
 )

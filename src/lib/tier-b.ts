@@ -8,6 +8,7 @@ export interface HistoryRequest {
   file: File;
   year: number;
   includeDataset: boolean;
+  language?: string;
 }
 
 async function parseHistory(request: HistoryRequest): Promise<TierBEnrichment | PlayHistoryImportResult> {
@@ -36,7 +37,8 @@ export async function parseTierBFile(file: File, year = REPORT_YEAR): Promise<Ti
 }
 
 export async function parsePlayHistoryImport(file: File, year = REPORT_YEAR): Promise<PlayHistoryImportResult> {
-  const result = await parseHistory({ file, year, includeDataset: true });
+  const language = globalThis.document?.documentElement?.lang;
+  const result = await parseHistory({ file, year, includeDataset: true, language });
   if (!('dataset' in result)) throw new Error('missing-history-dataset');
   return result;
 }

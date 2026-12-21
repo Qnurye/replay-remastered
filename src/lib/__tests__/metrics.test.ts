@@ -17,6 +17,7 @@ it.each([
   ['?demo=crate', 'curator-2026'],
   ['?demo=classical', 'classical-archivist'],
   ['?demo=singles', 'singles-chaser'],
+  ['?demo=oldies', 'catalog-favorites'],
   ['?demo=crate&demo=classical', undefined],
   ['?demo=edge-auth-error', undefined],
   ['?demo=constructor', undefined],

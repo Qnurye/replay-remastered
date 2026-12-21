@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import SleeveGlass from '../../ui/SleeveGlass.svelte';
+  import { onMount, untrack } from 'svelte';
   import type { ReportAction } from '../../metrics';
   import type { PosterVariant, ReplayReport, SlidePalette } from '../../types';
   import type { Locale } from '../../i18n';
-  import { buildSlidePalette } from '../../color';
   import { createImageLoader } from '../../poster/images';
   import { tiltCard } from '../../motion/transition';
   import {
@@ -61,26 +61,45 @@
   const preview = $derived({ report, variant: sides.canFlip ? variant : 'a-front' } as const);
   const frontSong = $derived(preview.variant === 'b-front' && sides.b ? sides.b : sides.a);
 
-  $effect(() => {
-    onTintOverride?.(buildSlidePalette(frontSong.artwork));
-  });
-
-  $effect(() => () => onTintOverride?.(null));
-
   let prints = $state.raw<PosterPrint[]>([]);
   let phases = $state<Record<number, PrintPhase>>({});
   const loadImage = createImageLoader();
   let serial = 0;
   const current = $derived(prints.at(-1));
   const drawn = $derived(current !== undefined && (phases[current.id] === 'quick' || phases[current.id] === 'drawn'));
-  let readyPrint = $state.raw<{ canvas: HTMLCanvasElement; png: Blob | null; clippedText: string[] }>();
+  let readyPrint = $state.raw<{
+    preview: HTMLCanvasElement;
+    sign: () => HTMLCanvasElement;
+    png: Blob | null;
+    clippedText: string[];
+  }>();
   let viewer: HTMLDialogElement;
+  let enlarged = $state.raw<HTMLCanvasElement>();
   let imageUrl = $state<string>();
 
   $effect(() => {
-    if (imageUrl) return interactions()?.overlay('poster-preview');
+    if (current) onTintOverride?.(current.palette);
   });
-  onDestroy(releaseImage);
+
+  $effect(() => () => onTintOverride?.(null));
+
+  $effect(() => {
+    if (!enlarged) return;
+    const close = interactions()?.overlay('poster-preview');
+    let active = true;
+    let url: string | undefined;
+    void canvasToPngBlob(enlarged).then(blob => {
+      if (!active) return;
+      url = URL.createObjectURL(blob);
+      imageUrl = url;
+    }).catch(() => {});
+    return () => {
+      active = false;
+      if (url) URL.revokeObjectURL(url);
+      imageUrl = undefined;
+      close?.();
+    };
+  });
   let exporting = $state(false);
   let status = $state<'idle' | 'busy' | 'failed'>('idle');
   const statusText = $derived(
@@ -95,6 +114,11 @@
 
   function queuePrint(source: ReplayReport, chosen: PosterVariant, locale: Locale) {
     const print = { id: ++serial, report: source, variant: chosen, locale, ...posterSilhouette(source, chosen, locale) };
+    const previous = prints.at(-1);
+    if (previous && phases[previous.id] === 'pending') {
+      delete phases[previous.id];
+      prints = prints.slice(0, -1);
+    }
     phases[print.id] = 'pending';
     prints = [...prints, print];
     readyPrint = undefined;
@@ -112,26 +136,34 @@
     return (canvas: HTMLCanvasElement) => untrack(() => {
       let live = true;
       const latest = () => live && prints.at(-1) === print;
+      let retirement: ReturnType<typeof setTimeout> | undefined;
+      function revealAs(phase: PrintPhase) {
+        phases[print.id] = phase;
+        retirement ??= setTimeout(() => retire(print.id), CROSSFADE);
+      }
       const reveal = setTimeout(() => {
-        if (latest() && phases[print.id] === 'pending') phases[print.id] = 'skeleton';
+        if (latest() && phases[print.id] === 'pending') revealAs('skeleton');
       }, REVEAL_DELAY);
-      renderSharePoster(canvas, print.report, print.variant, print.locale, loadImage).then(async clippedText => {
+      const refreshFonts = () => {
+        if (latest()) queuePrint(print.report, print.variant, print.locale);
+      };
+      renderSharePoster(canvas, print.report, print.variant, print.locale, loadImage, refreshFonts).then(async ({ clippedText, sign }) => {
         if (!latest()) return;
         clearTimeout(reveal);
-        phases[print.id] = phases[print.id] === 'skeleton' ? 'drawn' : 'quick';
-        setTimeout(() => retire(print.id), CROSSFADE);
-        const png = await canvasToPngBlob(canvas).catch(() => null);
-        if (latest()) readyPrint = { canvas, png, clippedText };
+        revealAs(phases[print.id] === 'skeleton' ? 'drawn' : 'quick');
+        const png = await canvasToPngBlob(sign()).catch(() => null);
+        if (latest()) readyPrint = { preview: canvas, sign, png, clippedText };
       }).catch(error => {
         if (!latest()) return;
         clearTimeout(reveal);
-        phases[print.id] = 'skeleton';
+        revealAs('skeleton');
         status = 'failed';
         onReportAction({ event: 'poster_export_error', stage: 'render', ...diagnostics('poster', error) });
       });
       return () => {
         live = false;
         clearTimeout(reveal);
+        clearTimeout(retirement);
       };
     });
   }
@@ -146,14 +178,15 @@
   }
 
   function enlarge() {
-    if (!readyPrint?.png || viewer.open) return;
-    imageUrl = URL.createObjectURL(readyPrint.png);
+    if (!readyPrint || viewer.open) return;
+    enlarged = readyPrint.preview;
     viewer.showModal();
   }
 
-  function releaseImage() {
-    if (imageUrl) URL.revokeObjectURL(imageUrl);
-    imageUrl = undefined;
+  function reprint(source: HTMLCanvasElement) {
+    return (canvas: HTMLCanvasElement) => {
+      canvas.getContext('2d')?.drawImage(source, 0, 0);
+    };
   }
 
   async function exportPoster(action: 'download' | 'share') {
@@ -162,12 +195,12 @@
     const fileName = `replay-remastered-${report.year}-rank-${String(frontSong.rank).padStart(2, '0')}.png`;
     const shareTitle = report.year === REPORT_YEAR
       ? i18n.t('app.title')
-      : `${i18n.t('app.title')} · ${report.year}`;
+      : `${i18n.t('app.title')} ${report.year}`;
     exporting = true;
     status = 'idle';
     const slow = setTimeout(() => (status = 'busy'), REVEAL_DELAY);
     try {
-      const blob = print.png ?? await canvasToPngBlob(print.canvas);
+      const blob = print.png ?? await canvasToPngBlob(print.sign());
       clearTimeout(slow);
       status = 'idle';
       const result = action === 'share'
@@ -200,30 +233,39 @@
         {#each prints as print (print.id)}
           {@const phase = phases[print.id]}
           <div class="sheet" data-phase={phase} aria-hidden={print !== current} style:background-color={print.palette.bg}>
-            <div class="face">
-              <PosterSkeleton shapes={print.shapes} ink={print.palette.textPrimary} settled={phase === 'quick' || phase === 'drawn'} />
-              <canvas {@attach paint(print)} width={POSTER_WIDTH} height={POSTER_HEIGHT} aria-label={print.description}></canvas>
-            </div>
+            {#if phase === 'skeleton' || phase === 'drawn'}
+              <PosterSkeleton shapes={print.shapes} ink={print.palette.textPrimary} settled={phase === 'drawn'} />
+            {/if}
+            <canvas {@attach paint(print)} width={POSTER_WIDTH} height={POSTER_HEIGHT} aria-label={print.description}></canvas>
           </div>
         {/each}
       </div>
-      <button data-action="poster-enlarge" class="enlarge" type="button" aria-label={i18n.t('slide10.enlarge')} aria-haspopup="dialog" disabled={!readyPrint?.png} onclick={enlarge}>
-        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
+      <SleeveGlass />
+      <button data-action="poster-enlarge" class="enlarge" type="button" aria-label={i18n.t('slide10.enlarge')} aria-haspopup="dialog" disabled={!readyPrint} onclick={enlarge}>
+        <span class="zoom-icon" use:liquidGlass={{ variant: 'pill' }}>
+          <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </span>
       </button>
     </div>
   </div>
 
-  <dialog bind:this={viewer} aria-label={i18n.t('slide10.enlarge')} onclose={releaseImage}>
+  <dialog data-surface="dark" bind:this={viewer} aria-label={i18n.t('slide10.enlarge')} onclose={() => (enlarged = undefined)}>
     <button data-action="poster-close" class="dismiss" type="button" aria-label={i18n.t('common.close')} onclick={() => viewer.close()}>
-      <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
-        <circle cx="18" cy="18" r="18" fill="white" fill-opacity=".14" />
-        <path d="M12 12l12 12m0-12L12 24" stroke="white" stroke-width="1.8" stroke-linecap="round" />
-      </svg>
+      <span class="dismiss-icon" use:liquidGlass={{ variant: 'pill' }}>
+        <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+          <path d="M12 12l12 12m0-12L12 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+        </svg>
+      </span>
     </button>
-    {#if imageUrl}
-      <img src={imageUrl} width={POSTER_WIDTH} height={POSTER_HEIGHT} alt={current?.description ?? ''} />
+    {#if enlarged}
+      <div class="zoomed">
+        <canvas {@attach reprint(enlarged)} width={POSTER_WIDTH} height={POSTER_HEIGHT} aria-hidden={!!imageUrl} aria-label={current?.description}></canvas>
+        {#if imageUrl}
+          <img src={imageUrl} alt={current?.description ?? ''} width={POSTER_WIDTH} height={POSTER_HEIGHT} />
+        {/if}
+      </div>
       {#if readyPrint?.clippedText.length}
         <div class="transcript">
           {#each readyPrint.clippedText as line}
@@ -235,13 +277,13 @@
   </dialog>
 
   {#if demo}
-    <button data-action="poster-connect" type="button" class="make-mine" data-interactive onclick={onConnectAppleMusic}>
+    <button data-action="poster-connect" type="button" class="make-mine" use:liquidGlass={{ variant: 'control' }} data-interactive onclick={onConnectAppleMusic}>
       {i18n.t('landing.connect')}
     </button>
   {/if}
 
   <div class="actions" data-interactive>
-    <button data-action="poster-save" type="button" data-interactive disabled={!readyPrint || exporting} onclick={() => exportPoster('download')}>
+    <button data-action="poster-save" type="button" use:liquidGlass={{ variant: 'control' }} data-interactive disabled={!readyPrint || exporting} onclick={() => exportPoster('download')}>
       {i18n.t('slide10.save')}
     </button>
     <button
@@ -260,13 +302,18 @@
   <p role="status">{statusText}</p>
 
   <div class="navigation" data-interactive>
-    <button data-action="rewatch" type="button" data-interactive onclick={onRestart}>{i18n.t('slide10.rewatch')}</button>
+    <button data-action="rewatch" type="button" use:liquidGlass={{ variant: 'pill' }} data-interactive onclick={onRestart}>
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3.5 9a8.5 8.5 0 1 1 .5 7M3.5 3.5V9H9" />
+      </svg>
+      {i18n.t('slide10.rewatch')}
+    </button>
     {#if !report.tierB && onOpenTierB}
-      <button data-action="history-open" type="button" data-interactive aria-haspopup="dialog" onclick={onOpenTierB}>
+      <button data-action="history-open" type="button" use:liquidGlass={{ variant: 'pill' }} data-interactive aria-haspopup="dialog" onclick={onOpenTierB}>
         {i18n.t('slide10.richerReport')}
       </button>
     {:else}
-      <button data-action="home" type="button" data-interactive onclick={onBackToLanding}>{i18n.t('common.home')}</button>
+      <button data-action="home" type="button" use:liquidGlass={{ variant: 'pill' }} data-interactive onclick={onBackToLanding}>{i18n.t('common.home')}</button>
     {/if}
   </div>
 </section>
@@ -338,15 +385,23 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  .enlarge svg {
+  .zoom-icon {
     display: none;
   }
 
-  @container (min-aspect-ratio: 2/3) {
-    .enlarge:enabled svg {
-      display: block;
+  .dismiss-icon,
+  .zoom-icon {
+    color: var(--lg-ink);
+  }
+
+  @container (min-aspect-ratio: 3/4) and (min-width: 320px) {
+    .enlarge:enabled .zoom-icon {
+      display: grid;
+      place-items: center;
       position: absolute;
-      bottom: 2px;
+      width: 32px;
+      height: 32px;
+      bottom: 0;
       left: calc(100% + 8px);
     }
   }
@@ -369,7 +424,7 @@
     container-type: size;
   }
 
-  dialog:has(.transcript) img {
+  dialog:has(.transcript) .zoomed {
     width: min(100cqw, 42cqh, 1080px);
   }
 
@@ -386,7 +441,7 @@
   }
 
   dialog::backdrop {
-    background: rgb(0 0 0 / 92%);
+    background: #000;
   }
 
   .dismiss {
@@ -395,8 +450,9 @@
     cursor: zoom-out;
   }
 
-  .dismiss svg {
+  .dismiss-icon {
     position: absolute;
+    display: grid;
     right: calc(10px + env(safe-area-inset-right));
     top: calc(6px + env(safe-area-inset-top));
   }
@@ -405,21 +461,30 @@
     outline: none;
   }
 
-  .dismiss:focus-visible svg {
+  .dismiss:focus-visible .dismiss-icon {
     outline: 2px solid white;
     border-radius: 50%;
   }
 
-  dialog img {
+  .zoomed {
     position: relative;
-    display: block;
     width: min(100cqw, 56.25cqh, 1080px);
+  }
+
+  .zoomed canvas, .zoomed img {
+    display: block;
+    width: 100%;
     height: auto;
+  }
+
+  .zoomed img {
+    position: absolute;
+    inset: 0;
     -webkit-touch-callout: default;
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    dialog[open] img {
+    dialog[open] .zoomed {
       animation: enlarge-print 240ms var(--ease-editorial);
     }
   }
@@ -437,21 +502,16 @@
 
   .sheet {
     position: absolute;
-    inset: -1px;
+    inset: 0;
     opacity: 0;
     transition: opacity 420ms var(--ease-editorial);
-  }
-
-  .face {
-    position: absolute;
-    inset: 1px;
   }
 
   .sheet:not([data-phase='pending']) {
     opacity: 1;
   }
 
-  canvas {
+  .sheet canvas {
     position: absolute;
     inset: 0;
     display: block;
@@ -500,7 +560,7 @@
     color: var(--text-primary);
     border: 0;
     border-radius: 24px;
-    transition: opacity 200ms var(--ease-editorial), transform 200ms var(--ease-tactile);
+    transition: opacity 200ms var(--ease-editorial), transform 200ms var(--ease-tactile), var(--glass-color-transition);
   }
 
   .actions button:disabled {
@@ -508,8 +568,15 @@
   }
 
   .make-mine, .poster:not(.demo) .actions button:first-child {
-    color: var(--bg);
-    background: var(--text-primary);
+    --glass-fill: color-mix(in srgb, var(--lg-ink) 84%, transparent);
+    color: var(--lg-base);
+  }
+
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    .make-mine, .poster:not(.demo) .actions button:first-child {
+      --glass-fill: var(--text-primary);
+      color: var(--bg);
+    }
   }
 
   .make-mine {
@@ -520,17 +587,11 @@
     margin-bottom: 10px;
   }
 
-  .demo .actions button:first-child {
-    border: 1px solid var(--border);
-  }
-
-  .actions .share {
-    border: 0;
-    background: transparent;
-  }
-
-  .actions .share:active {
-    transform: scale(0.96);
+  .navigation {
+    width: min(100%, 342px);
+    align-items: center;
+    gap: clamp(14px, 5vw, 24px);
+    margin-top: 8px;
   }
 
   p {
@@ -542,9 +603,21 @@
   }
 
   .navigation button {
-    padding: 0 clamp(5px, 2vw, 10px);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 6px 14px;
     font-size: 13px;
     text-wrap: balance;
+    color: var(--lg-ink);
+  }
+
+  .navigation button:first-child {
+    flex: none;
+  }
+
+  .navigation button:hover {
     text-decoration: underline;
     text-underline-offset: 4px;
     text-decoration-color: var(--border);
@@ -567,7 +640,7 @@
       margin-block: 0;
     }
 
-    .enlarge svg, .enlarge:enabled svg, p:empty {
+    .enlarge .zoom-icon, .enlarge:enabled .zoom-icon, p:empty {
       display: none;
     }
 
@@ -585,7 +658,7 @@
     }
 
     .navigation button {
-      padding-inline: 5px;
+      padding-inline: 10px;
       font-size: 12px;
     }
   }

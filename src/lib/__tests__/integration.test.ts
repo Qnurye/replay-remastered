@@ -5,8 +5,8 @@ import { computePosterLayout } from '../poster/render-poster';
 import { parseTierBCsvText } from '../tier-b';
 
 describe('end-to-end demo and v0.2 portrait integration', () => {
-  it('builds valid reports, portraits, facts, and double-sided posters across all 7 scenarios', () => {
-    expect(DEMO_SCENARIOS).toHaveLength(7);
+  it('builds valid reports, portraits, facts, and double-sided posters for the original examples', () => {
+    expect(DEMO_SCENARIOS).toHaveLength(16);
 
     const curator = loadDemoScenario('curator-2026');
     expect(curator.kind).toBe('dataset');
@@ -24,7 +24,7 @@ describe('end-to-end demo and v0.2 portrait integration', () => {
         expect(state.report.portrait.age.listeningAge).toBe(30);
         expect(state.report.portrait.sides.b).toBe(91);
         expect(state.report.portrait.verdict.archetypeKey).toBe('album-balanced-open');
-        expect(state.report.portrait.verdict.title).toBe('唱片架的两面');
+        expect(state.report.portrait.verdict.title).toBe('什么都听');
         expect(state.report.portrait.facts.length).toBeGreaterThan(0);
         expect(state.report.masterPalette.contrastPrimary).toBeGreaterThanOrEqual(4.5);
 
@@ -45,7 +45,7 @@ describe('end-to-end demo and v0.2 portrait integration', () => {
         expect(state.report.portrait.pulse.available).toBe(true);
         expect(state.report.portrait.age.listeningAge).toBe(105);
         expect(state.report.portrait.sides.b).toBe(63);
-        expect(state.report.portrait.verdict.title).toBe('旧唱片的长期租客');
+        expect(state.report.portrait.verdict.title).toBe('古典乐迷');
       }
     }
 
@@ -59,13 +59,24 @@ describe('end-to-end demo and v0.2 portrait integration', () => {
         expect(state.report.portrait.pulse.available).toBe(true);
         expect(state.report.portrait.age.listeningAge).toBe(20);
         expect(state.report.portrait.sides.b).toBe(20);
-        expect(state.report.portrait.verdict.title).toBe('新歌榜常客');
+        expect(state.report.portrait.verdict.title).toBe('爱听新歌');
       }
     }
 
     const empty = loadDemoScenario('edge-empty');
     if (empty.kind === 'dataset') {
       expect(buildReportState(empty.dataset).kind).toBe('empty');
+    }
+
+    const oldies = loadDemoScenario('catalog-favorites');
+    expect(oldies.kind).toBe('dataset');
+    if (oldies.kind === 'dataset') {
+      const state = buildReportState(oldies.dataset);
+      expect(state.kind).toBe('ready');
+      if (state.kind === 'ready') {
+        expect(state.report.identity.label).toBe('爱听老歌');
+        expect(computePosterLayout(state.report, 'a-front').edition).toBe('vinyl');
+      }
     }
 
     const sparse = loadDemoScenario('edge-sparse');

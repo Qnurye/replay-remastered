@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { lightingStyle, lumaOfColor, seamLighting } from './glass-lighting';
   import { connectLens } from './liquid-lens-client';
 
   interface Props {
@@ -18,6 +19,10 @@
 
   let pressed = $state(false);
 
+  const lighting = $derived(
+    seamLighting(lumaOfColor(leftColor, 0) ?? 0.5, lumaOfColor(rightColor, 0) ?? 0.5, seamPercent),
+  );
+
   onMount(() => {
     const slider = canvas.closest<HTMLElement>('[role="slider"]');
     let upgraded = false;
@@ -31,6 +36,7 @@
       );
     }
     function press(event: PointerEvent) {
+      if (event.target instanceof Element && event.target.hasAttribute('data-page-swipe')) return;
       upgrade();
       if (event.isPrimary && event.button === 0) pressed = true;
     }
@@ -59,6 +65,7 @@
   class:lg-pill={!active}
   class:active
   class:is-dragging={dragging}
+  style={active ? undefined : lightingStyle(lighting.corners)}
   aria-hidden="true"
 >
   <canvas bind:this={canvas} class="lens-canvas" aria-hidden="true"></canvas>

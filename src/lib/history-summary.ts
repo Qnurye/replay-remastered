@@ -6,7 +6,7 @@ export function historyHint(history: TierBEnrichment | undefined | null, locale:
   const plays = formatNumber(history.totalPlays, locale);
   if (history.totalMinutes === null) {
     const count = t('facts.playsUnit', { value: plays }, locale);
-    return includeFile ? `${history.sourceFileName} · ${count}` : count;
+    return includeFile ? `${history.sourceFileName} (${count})` : count;
   }
   const minutes = formatNumber(history.totalMinutes, locale);
   return includeFile
@@ -23,13 +23,13 @@ export function historyStats(history: TierBEnrichment, locale: Locale): FactsShe
   return [
     {
       label: t('facts.totalMinutes', undefined, locale),
-      value: totalMinutes === null ? '—' : unit('facts.minutesUnit', totalMinutes),
+      value: totalMinutes === null ? '-' : unit('facts.minutesUnit', totalMinutes),
       detail: gap(timedPlays),
     },
     { label: t('facts.totalPlays', undefined, locale), value: unit('facts.playsUnit', totalPlays) },
     {
       label: t('facts.skipRate', undefined, locale),
-      value: skipRate === null ? '—' : formatPercent(skipRate, locale),
+      value: skipRate === null ? '-' : formatPercent(skipRate, locale),
       detail: gap(playsWithSkipData),
     },
     { label: t('facts.longestStreak', undefined, locale), value: unit('facts.daysUnit', longestStreakDays) },

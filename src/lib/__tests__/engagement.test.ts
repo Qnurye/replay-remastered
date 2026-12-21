@@ -69,6 +69,37 @@ describe('screen visits', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('records discoveries only in the foreground on their own chapter and once per view', () => {
+    const { timeline, select } = setup();
+    timeline.screen({ screen: 'color-ribbon' });
+    const close = timeline.overlay('chapters');
+    timeline.reveal('swipe-hint');
+    close();
+    timeline.visible(false);
+    timeline.reveal('swipe-hint');
+    timeline.visible(true);
+    advance(4300);
+    timeline.reveal('swipe-hint');
+    timeline.reveal('swipe-hint');
+    timeline.reveal('year-preview');
+    timeline.screen({ screen: 'artists-albums' });
+    timeline.reveal('album-tracks');
+    timeline.screen({ screen: 'release-era' });
+    timeline.reveal('year-preview');
+    timeline.reveal('year-preview');
+    timeline.screen({ screen: 'new-vs-old' });
+    timeline.reveal('comparison-change');
+    timeline.screen({ screen: 'release-era' });
+    timeline.reveal('year-preview');
+    timeline.destroy();
+    const exposures = select('feature_reveal');
+    expect(exposures.map(e => [e.view_no, e.feature])).toEqual([
+      [1, 'swipe-hint'], [3, 'album-tracks'], [4, 'year-preview'], [5, 'comparison-change'], [6, 'year-preview'],
+    ]);
+    expect(exposures[0].elapsed_ms).toBe(4300);
+    expect(select('ui_action')).toHaveLength(0);
+  });
+
   it('sends a checkpoint while reading and stops scheduling when idle', () => {
     const { timeline, select } = setup();
     timeline.screen({ screen: 'identity' });

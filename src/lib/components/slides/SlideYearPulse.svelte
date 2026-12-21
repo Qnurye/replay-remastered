@@ -5,7 +5,9 @@
   import { animateDetails } from '../../motion/animate-details';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
   import { liquidGlass } from '../../ui/liquid-glass';
+  import { fitReading } from '../../ui/reading-layout';
   import { i18n } from '../../i18n/store.svelte';
+  import { catalogLang } from '../../i18n/catalog-language';
   import type { Locale } from '../../i18n';
   import { trackAt } from './Slide05ReleaseEra.svelte';
 
@@ -166,7 +168,7 @@
 </script>
 
 {#snippet arrow()}
-  <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+  <svg viewBox="0 0 12 12" width="16" height="16" aria-hidden="true">
     <path d="M3.5 2.5h6v6M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.1" />
   </svg>
 {/snippet}
@@ -188,7 +190,7 @@
     </header>
 
     {#if showMonths}
-      <section class="block" aria-labelledby="pulse-months">
+      <section class="block" use:liquidGlass={{ variant: 'card' }} aria-labelledby="pulse-months">
         <h2 class="label" id="pulse-months">{i18n.t('pulse.monthlyTitle')}</h2>
         <div
           class="months"
@@ -264,11 +266,11 @@
                 />
                 <div class="readout-text">
                   <span class="type">{i18n.t('pulse.monthTop', { month: i18n.month(activeMonth.month) })}</span>
-                  <span class="value">{songTitle(song.name)}</span>
+                  <span class="value" lang={catalogLang(i18n.locale, song.name, song.artistName)} {@attach node => fitReading(node, i18n.locale, '', 'title')}>{songTitle(song.name)}</span>
                   <span class="meta">
-                    <span class="meta-artist">{song.artistName}</span>
+                    <span class="meta-artist" lang={catalogLang(i18n.locale, song.artistName)}>{song.artistName}</span>
                     {#if activeMatch}
-                      <span class="badge tabular">{i18n.t('pulse.annualRank', { rank: activeMatch.rank })}</span>
+                      <span class="rank tabular">{i18n.t('pulse.annualRank', { rank: activeMatch.rank })}</span>
                     {/if}
                   </span>
                 </div>
@@ -281,16 +283,15 @@
                   aria-label={`${i18n.t('common.appleMusic')}: ${song.name}`}
                   data-interactive
                   onpointerdown={stop}
-                  use:liquidGlass={{ variant: 'pill' }}
                 >
-                  {@render arrow()}
                   <span>{i18n.t('common.appleMusic')}</span>
+                  {@render arrow()}
                 </a>
               {:else if activeMonth.topArtist}
                 <span class="readout-cover month-swatch" aria-hidden="true"></span>
                 <div class="readout-text">
                   <span class="type">{i18n.month(activeMonth.month)}</span>
-                  <span class="value">{activeMonth.topArtist.name}</span>
+                  <span class="value" lang={catalogLang(i18n.locale, activeMonth.topArtist.name)}>{activeMonth.topArtist.name}</span>
                 </div>
               {:else}
                 <span class="readout-cover month-swatch" aria-hidden="true"></span>
@@ -306,9 +307,9 @@
   </div>
 
   {#if hasDetails}
-    <div class="details">
+    <div class="details" {@attach node => fitReading(node, i18n.locale, '.row-title, .row-meta, .artist-names, .label-name', 'title')}>
       {#if showSignals}
-        <details class="block" open={firstDetail === 'signals'}>
+        <details class="block" use:liquidGlass={{ variant: 'card' }} open={firstDetail === 'signals'}>
           {@render summary('pulse-library', i18n.t('pulse.libraryTitle'), `${signals.libraryAvailable ? signals.inLibraryRanks.length : signals.lovedRanks.length} / ${totalTracks}`)}
           <dl class="stats">
             {#if signals.ratingsAvailable}
@@ -327,7 +328,7 @@
           {#if unloved}
             <a
               data-action="song-link"
-              class="row highlight"
+              class="row"
               href={unloved.appleMusicUrl}
               target="_blank"
               rel="noopener noreferrer"
@@ -346,17 +347,17 @@
               />
               <span class="row-text">
                 <span class="type">{i18n.t('pulse.unlovedHighest')}</span>
-                <span class="row-title">{songTitle(unloved.name)}</span>
-                <span class="row-meta">{unloved.artistName}</span>
+                <span class="row-title" lang={catalogLang(i18n.locale, unloved.name, unloved.artistName)}>{songTitle(unloved.name)}</span>
+                <span class="row-meta" lang={catalogLang(i18n.locale, unloved.artistName)}>{unloved.artistName}</span>
               </span>
-              <span class="badge tabular">{i18n.t('pulse.annualRank', { rank: unloved.rank })}</span>
+              <span class="rank tabular">{i18n.t('pulse.annualRank', { rank: unloved.rank })}</span>
             </a>
           {/if}
         </details>
       {/if}
 
       {#if previous}
-        <details class="block" open={firstDetail === 'previous'}>
+        <details class="block" use:liquidGlass={{ variant: 'card' }} open={firstDetail === 'previous'}>
           {@render summary('pulse-previous', i18n.t('pulse.vsPrevTitle', { year: previous.year }), i18n.t('slide05.songsCount', { count: previous.returningSongRanks.length }))}
           <dl class="stats">
             <div class="stat">
@@ -367,28 +368,24 @@
               <dt class="type">{i18n.t('pulse.returningArtists')}</dt>
               <dd class="stat-value tabular">{previous.returningArtists.length}</dd>
             </div>
+            {#if returningArtists.length}
+              <div class="stat artists">
+                <dt class="type">{i18n.t('pulse.familiar')}</dt>
+                <dd class="artist-names">{returningArtists.join(i18n.isZh || i18n.locale === 'ja' ? '、' : ', ')}</dd>
+              </div>
+            {/if}
+            {#if previous.highestNewArtist}
+              <div class="stat artists">
+                <dt class="type">{i18n.t('pulse.highestNewArtist')}</dt>
+                <dd class="artist-names" lang={catalogLang(i18n.locale, previous.highestNewArtist)}>{previous.highestNewArtist}</dd>
+              </div>
+            {/if}
           </dl>
-          {#if returningArtists.length}
-            <div class="familiar">
-              <span class="type">{i18n.t('pulse.familiar')}</span>
-              <ul class="pills">
-                {#each returningArtists as name (name)}
-                  <li class="pill">{name}</li>
-                {/each}
-              </ul>
-            </div>
-          {/if}
-          {#if previous.highestNewArtist}
-            <p class="newcomer">
-              <span class="type">{i18n.t('pulse.highestNewArtist')}</span>
-              <span class="newcomer-name">{previous.highestNewArtist}</span>
-            </p>
-          {/if}
         </details>
       {/if}
 
       {#if rotation.length}
-        <details class="block" open={firstDetail === 'rotation'}>
+        <details class="block" use:liquidGlass={{ variant: 'card' }} open={firstDetail === 'rotation'}>
           {@render summary('pulse-recent', i18n.t('pulse.recentTitle'), rotation[0].artistName)}
           <ul class="rotation">
             {#each rotation as item (item.id)}
@@ -412,11 +409,11 @@
                     decoding="async"
                     style={`background: ${normalizeHex(item.artwork.bgColor)}`}
                   />
-                  <span class="row-text">
+                  <span class="row-text" lang={catalogLang(i18n.locale, item.name, item.artistName)}>
                     <span class="row-title">{item.name}</span>
                     <span class="row-meta">{item.artistName}</span>
                   </span>
-                  <span class="badge tabular" class:is-outside={item.inAnnualRank === null}>
+                  <span class="rank tabular" class:is-outside={item.inAnnualRank === null}>
                     {item.inAnnualRank !== null
                       ? i18n.t('pulse.annualRank', { rank: item.inAnnualRank })
                       : i18n.t('pulse.outsideTop', { total: totalTracks })}
@@ -429,7 +426,7 @@
       {/if}
 
       {#if labels.length}
-        <details class="block" open={firstDetail === 'labels'}>
+        <details class="block" use:liquidGlass={{ variant: 'card' }} open={firstDetail === 'labels'}>
           {@render summary('pulse-labels', i18n.t('pulse.labelsTitle'), labels[0].name)}
           <ol class="labels">
             {#each labels as label, index (label.name)}
@@ -443,7 +440,7 @@
                     <span class="stack-cover month-swatch"></span>
                   {/each}
                 </span>
-                <span class="label-name">{label.name}</span>
+                <span class="label-name" lang={catalogLang(i18n.locale, label.name)}>{label.name}</span>
                 <span class="label-count tabular">{i18n.t('pulse.itemsUnit', { count: label.count })}</span>
               </li>
             {/each}
@@ -452,7 +449,7 @@
       {/if}
 
       {#if origins.length}
-        <details class="block" open={firstDetail === 'origins'}>
+        <details class="block" use:liquidGlass={{ variant: 'card' }} open={firstDetail === 'origins'}>
           {@render summary('pulse-origins', i18n.t('pulse.originsTitle'), regionName(origins[0].code, origins[0].name))}
           <div class="origin-bar" aria-hidden="true">
             {#each origins as origin, index (origin.code)}
@@ -472,7 +469,7 @@
       {/if}
 
       {#if qualities.length}
-        <details class="block" open={firstDetail === 'quality'}>
+        <details class="block" use:liquidGlass={{ variant: 'card' }} open={firstDetail === 'quality'}>
           {@render summary('pulse-audio', i18n.t('pulse.audioTitle'), qualities[0].label)}
           <ul class="qualities" style={`--quality-count: ${qualities.length}`}>
             {#each qualities as quality (quality.key)}
@@ -496,7 +493,7 @@
       {/if}
 
       {#if chronicle.length}
-        <details class="block" open={firstDetail === 'chronicle'}>
+        <details class="block" use:liquidGlass={{ variant: 'card' }} open={firstDetail === 'chronicle'}>
           {@render summary('pulse-history', i18n.t('pulse.historyTitle'), `${chronicle[0].year}–${chronicle[chronicle.length - 1].year}`)}
           <ol class="chronicle">
             {#each chronicle as entry (entry.year)}
@@ -507,7 +504,7 @@
                   <span class="era-line"></span>
                 </span>
                 {#if entry.name}
-                  <span class="era-name">{entry.name}</span>
+                  <span class="era-name" lang={catalogLang(i18n.locale, entry.name)}>{entry.name}</span>
                 {/if}
               </li>
             {/each}
@@ -522,19 +519,21 @@
 
 <style>
   .slide {
-    --card-fill: color-mix(in srgb, var(--text-primary) 5.5%, transparent);
-    --card-raised: rgba(255, 255, 255, 0.11);
     --hairline: color-mix(in srgb, var(--text-primary) 10%, transparent);
-    --chip-fill: color-mix(in srgb, var(--text-primary) 8%, transparent);
+    --press-fill: color-mix(in srgb, var(--text-primary) 5%, transparent);
     display: flex;
     flex-direction: column;
     gap: 14px;
     min-width: 0;
+    -webkit-tap-highlight-color: transparent;
   }
 
-  :global([data-surface='light']) .slide {
-    --card-fill: rgba(255, 255, 255, 0.45);
-    --card-raised: rgba(255, 255, 255, 0.72);
+  .slide :is(summary, button, a, .block, .row, .month, .readout-link) {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .slide :is(summary, button, a):focus:not(:focus-visible) {
+    outline: none;
   }
 
   .hero {
@@ -562,8 +561,8 @@
     min-width: 0;
     padding: 14px 16px 16px;
     border: 0;
-    border-radius: 20px;
-    background: var(--card-fill);
+    --glass-filter: blur(12px) saturate(120%);
+    --glass-shadow: var(--lg-shadow);
   }
 
   .overview,
@@ -572,6 +571,10 @@
     flex-direction: column;
     gap: 10px;
     min-width: 0;
+  }
+
+  .overview {
+    container-type: inline-size;
   }
 
   details.block {
@@ -585,7 +588,7 @@
   }
 
   details[open] > :not(summary) {
-    margin-top: 12px;
+    margin-top: 6px;
   }
 
   details[open]:not([data-closing]) .hint {
@@ -606,14 +609,38 @@
     align-items: center;
     gap: 10px;
     min-height: 46px;
-    padding-block: 8px;
+    margin-inline: -10px;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 14px;
+    background: transparent;
+    outline: none;
     cursor: pointer;
     list-style: none;
     overflow-wrap: anywhere;
+    appearance: none;
+    -webkit-appearance: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color var(--dur-micro) ease;
+  }
+
+  summary.label:active {
+    background: var(--press-fill);
+  }
+
+  summary.label:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
 
   summary::-webkit-details-marker {
     display: none;
+  }
+
+  summary::marker {
+    content: '';
   }
 
   .hint {
@@ -664,11 +691,7 @@
     background: transparent;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition: background-color var(--dur-micro) ease;
-  }
-
-  .month:hover {
-    background: var(--chip-fill);
+    transition: transform var(--dur-micro) var(--ease-tactile);
   }
 
   .month:focus-visible {
@@ -676,22 +699,33 @@
     outline-offset: -2px;
   }
 
-  .month.is-active {
-    background: var(--card-raised);
-    box-shadow: 0 6px 16px -8px rgba(0, 0, 0, 0.32);
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .month:hover {
+      transform: translateY(-2px);
+    }
+  }
+
+  .month:active {
+    transform: scale(0.95);
   }
 
   .month-cover {
     display: block;
     width: 100%;
+    height: auto;
     aspect-ratio: 1;
-    border-radius: 6px;
+    border-radius: var(--sleeve-radius);
     object-fit: cover;
     pointer-events: none;
   }
 
   .month-swatch {
-    background: var(--chip-fill);
+    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  }
+
+  .month.is-active .month-cover {
+    outline: 1.5px solid var(--text-primary);
+    outline-offset: 2px;
   }
 
   .month.is-empty .month-label {
@@ -708,15 +742,13 @@
 
   .month.is-active .month-label {
     color: var(--text-primary);
+    font-weight: 600;
   }
 
   .readout {
     display: grid;
-    grid-template-columns: 56px minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    gap: 12px;
-    padding-top: 12px;
-    border-top: 0.5px solid var(--hairline);
     animation: reveal 260ms var(--ease-editorial);
   }
 
@@ -735,9 +767,9 @@
     display: block;
     width: 56px;
     height: 56px;
-    border-radius: 8px;
+    margin-inline-end: 12px;
+    border-radius: var(--sleeve-radius);
     object-fit: cover;
-    box-shadow: 0 10px 22px -12px rgba(0, 0, 0, 0.55);
   }
 
   .readout-text,
@@ -774,22 +806,26 @@
   .readout-link {
     display: inline-flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 5px;
-    min-height: 34px;
-    padding: 0 12px 0 10px;
-    border-radius: 999px;
-    background: transparent;
+    min-width: 44px;
+    min-height: 44px;
+    padding-inline-start: 12px;
     font-family: var(--font-ui);
     font-size: 11px;
     font-weight: 500;
     letter-spacing: 0.02em;
     white-space: nowrap;
+    color: var(--text-secondary);
+    transition: color var(--dur-micro) ease, transform 200ms var(--ease-tactile);
+  }
+
+  .readout-link:hover {
     color: var(--text-primary);
-    transition: transform 200ms var(--ease-tactile, ease);
   }
 
   .readout-link:active {
-    transform: scale(0.95);
+    transform: scale(0.92);
   }
 
   .readout-link:focus-visible {
@@ -797,28 +833,28 @@
     outline-offset: -2px;
   }
 
-  .badge {
-    flex-shrink: 0;
-    padding: 2px 8px;
-    border: 0;
-    border-radius: 999px;
-    background: var(--chip-fill);
+  .rank {
     font-family: var(--font-ui);
-    font-size: 10px;
+    font-size: 11px;
+    line-height: 1.4;
     letter-spacing: 0.02em;
-    white-space: nowrap;
-    color: var(--text-primary);
+    color: var(--text-secondary);
   }
 
-  .badge.is-outside {
-    background: transparent;
+  .row .rank {
+    text-align: end;
+    text-wrap: balance;
+  }
+
+  .meta .rank,
+  .rank.is-outside {
     color: var(--text-muted);
   }
 
   .stats {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
     margin: 0;
   }
 
@@ -829,11 +865,24 @@
     min-width: 0;
   }
 
+  .stat:only-child,
+  .artists {
+    grid-column: 1 / -1;
+  }
+
+  .artist-names {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    color: var(--text-primary);
+  }
+
   .stat-value {
     display: flex;
     align-items: baseline;
     gap: 6px;
-    margin: 0;
+    margin: auto 0 0;
     font-family: var(--font-display);
     font-size: 30px;
     line-height: 1.05;
@@ -848,31 +897,36 @@
 
   .row {
     display: grid;
-    grid-template-columns: 40px minmax(0, 1fr) auto;
+    grid-template-columns: 40px minmax(0, 1fr) fit-content(36%);
     align-items: center;
     gap: 12px;
     min-height: 56px;
-    padding: 8px 0;
+    margin-inline: -10px;
+    padding: 8px 10px;
+    border-radius: 14px;
     color: var(--text-primary);
     -webkit-tap-highlight-color: transparent;
+    transition: background-color var(--dur-micro) ease;
+  }
+
+  .row:active {
+    background: var(--press-fill);
   }
 
   .row:focus-visible {
     outline: 2px solid var(--accent);
-    outline-offset: 2px;
-    border-radius: 10px;
+    outline-offset: -2px;
   }
 
-  .highlight {
-    padding: 12px 0 0;
-    border-top: 0.5px solid var(--hairline);
+  details[open] > .row {
+    margin-block: 12px -6px;
   }
 
   .thumb {
     display: block;
     width: 40px;
     height: 40px;
-    border-radius: 6px;
+    border-radius: var(--sleeve-radius);
     object-fit: cover;
   }
 
@@ -893,65 +947,20 @@
     color: var(--text-secondary);
   }
 
-  .familiar {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding-top: 12px;
-    border-top: 0.5px solid var(--hairline);
-  }
-
-  .pills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .pill {
-    max-width: 100%;
-    overflow-wrap: anywhere;
-    padding: 4px 11px;
-    border: 0;
-    border-radius: 999px;
-    background: var(--chip-fill);
-    font-size: 12px;
-    color: var(--text-primary);
-  }
-
-  .newcomer {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    margin: 0;
-    padding-top: 12px;
-    border-top: 0.5px solid var(--hairline);
-    overflow-wrap: anywhere;
-  }
-
-  .newcomer-name {
-    font-size: 15px;
-    color: var(--text-primary);
-  }
-
   .rotation {
-    margin: -4px 0 -8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: -4px 0 -6px;
     padding: 0;
     list-style: none;
   }
-
-  .rotation li + li {
-    border-top: 0.5px solid var(--hairline);
-  }
-
 
   .labels {
     display: flex;
     flex-direction: column;
-    margin: -4px 0 -6px;
+    gap: 4px;
+    margin: -2px 0 -4px;
     padding: 0;
     list-style: none;
   }
@@ -963,10 +972,6 @@
     gap: 12px;
     min-height: 52px;
     padding: 6px 0;
-  }
-
-  .label-row + .label-row {
-    border-top: 0.5px solid var(--hairline);
   }
 
   .label-rank {
@@ -989,7 +994,7 @@
     display: block;
     width: 36px;
     height: 36px;
-    border-radius: 5px;
+    border-radius: var(--sleeve-radius);
     object-fit: cover;
     box-shadow: 4px 0 10px -4px rgba(0, 0, 0, 0.5);
   }
@@ -1162,20 +1167,18 @@
     }
 
     .month,
+    .readout-link,
+    .row,
+    summary.label,
     summary svg,
     .hint {
       transition: none;
     }
   }
-  @media (max-width: 420px) {
+
+  @container (max-width: 390px) {
     .readout-link span {
       display: none;
-    }
-
-    .readout-link {
-      min-width: 40px;
-      min-height: 40px;
-      padding: 0;
     }
   }
 

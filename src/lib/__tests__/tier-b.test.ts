@@ -42,6 +42,19 @@ it('opens a regional catalog search with the local song and artist in one parame
   expect(url.hash).toBe('');
 });
 
+it('carries the selected script into local covers without a document in the CSV worker', () => {
+  const reader = createCsvReader('daily.csv', { includeDataset: true, language: 'zh-TW' });
+  reader.write('Date Played,Play Duration Milliseconds,Track Description\n20260101,180000,林 - 月光');
+  const { dataset } = reader.finishFull();
+  const [song] = dataset.songs;
+  expect(song.name).toBe('月光');
+  expect(song.artistName).toBe('林');
+  const svg = decodeURIComponent(song.artwork.url);
+  expect(svg).toContain('xml:lang="zh-Hant"');
+  expect(svg).toContain('PingFang TC');
+  expect(svg).not.toContain('PingFang SC');
+});
+
 it('supports aggregate play counts, skipped plays and separate hours', () => {
   const text = [
     'Play Date UTC;Play Duration (ms);Song Name;Artist Name;Hours;Play Count;Skip Count',
@@ -137,8 +150,8 @@ it('does not invent plays, time or skip rates for missing, malformed or partial 
   expect(busiestDayFact(tierB, 'zh')).toMatchObject({ label: '播放次数最多的一天', detail: '5 次，Untimed' });
   for (const { value: locale } of LOCALE_LIST) {
     const stats = historyStats(tierB, locale);
-    expect(stats[0].value).toBe('—');
-    expect(stats[2].value).toBe('—');
+    expect(stats[0].value).toBe('-');
+    expect(stats[2].value).toBe('-');
     expect(stats[2].detail).toContain('6');
     expect(historyHint(tierB, locale)).toContain('8');
     expect(historyHint(tierB, locale, true)).toContain('partial.csv');

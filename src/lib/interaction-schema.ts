@@ -1,6 +1,6 @@
 import * as z from 'zod/mini';
 import {
-  actions, baseScreens, batchLimit, contentVariants, grid, listenerTypes, overlays, reportScreens, surfaces, tabs,
+  actions, baseScreens, batchLimit, contentVariants, featureScreens, type Feature, grid, listenerTypes, overlays, reportScreens, surfaces, tabs,
 } from './interaction-fields';
 import { sampleVariants } from './season';
 
@@ -26,7 +26,9 @@ const context = {
   report_no: z.optional(counter),
 };
 const position = { ...context, view_no: counter, seq: counter, elapsed_ms: time };
+const feature = z.enum(Object.keys(featureScreens) as Feature[]);
 const interaction = z.discriminatedUnion('event', [
+  z.strictObject({ ...position, event: z.literal('feature_reveal'), feature }),
   z.strictObject({
     ...position, event: z.literal('report_exposure'),
     available_screens: z.array(z.enum(reportScreens)).check(z.minLength(1), z.maxLength(reportScreens.length)),
@@ -64,6 +66,7 @@ const interaction = z.discriminatedUnion('event', [
     return available.has(item.screen) && available.size === item.available_screens.length;
   }
   if (item.event === 'screen_dwell') return item.active_ms <= item.visible_ms;
+  if (item.event === 'feature_reveal') return !item.parent_screen && featureScreens[item.feature] === item.screen;
   if (item.event === 'tab_exposure') return item.tab_bar === item.screen;
   if (item.event === 'tab_interaction') {
     const options: readonly string[] = tabs[item.tab_bar];

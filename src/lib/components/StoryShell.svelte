@@ -1,24 +1,41 @@
 <script lang="ts">
-  import { onMount, tick, type Component } from 'svelte';
+  import { fitReading } from '../ui/reading-layout';
+  import ReadingText from '../ui/ReadingText.svelte';
+  import { onMount, tick, untrack, type Component } from 'svelte';
   import '../styles/fonts-mono.css';
   import '../styles/liquid-lens-segmented.css';
-  import { expoOut } from 'svelte/easing';
+  import { cubicOut, expoOut } from 'svelte/easing';
+  import { fade } from 'svelte/transition';
   import type { TransitionConfig } from 'svelte/transition';
   import type { ReplayReport, SlideId, SlidePalette } from '../types';
   import type { ReportAction } from '../metrics';
   import type { DemoVariant } from '../season';
   import type { Navigation } from '../engagement';
-  import { interactions } from '../interactions';
+  import { interactions, observeReveal } from '../interactions';
+  import { watchSwipeHint } from '../motion/swipe-hint';
   import { reportTracker } from '../report-engagement';
   import type { PreviewPlayerController } from '../audio/preview-player';
   import { i18n } from '../i18n/store.svelte';
-  import { historyHint } from '../history-summary';
   import { buildSlidePalette, paletteToCssVars, plainSleeve } from '../color';
-  import { reportCoverage } from '../coverage';
   import { acquireProMotionBoost } from '../motion/promotion';
-  import { attachStageGestures, observeReducedMotion } from '../motion/transition';
+  import { loadFactsSheet, warmReportOverlays } from '../preload';
+  import { genreDesign, usesHeavyType } from '../genre-design';
+  import { posterEdition } from '../poster/edition';
+  import { DEFAULT_THEME_COLOR, syncThemeColor } from '../theme-color';
+  import {
+    attachStageGestures,
+    blendPose,
+    framePose,
+    observeReducedMotion,
+    pageScrollsVertically,
+    poseStyle,
+    RESTING_POSE,
+    seizeFrame,
+    type FramePose,
+  } from '../motion/transition';
   import {
     captureOutgoingHero,
+    carryCoverWithFrame,
     registerRibbonTrack,
     runCoverTransition,
     subscribeRibbonPulse,
@@ -26,7 +43,10 @@
   } from '../motion/ribbon-drop';
   import AmbientMesh from './AmbientMesh.svelte';
   import NativeSheet, { trackPress } from './NativeSheet.svelte';
-  import { liquidGlass } from '../ui/liquid-glass';
+  import ReportEntryNotice, { entryNoticeDue } from './ReportEntryNotice.svelte';
+  import DockGlass from '../ui/DockGlass.svelte';
+  import { DOCK_HEIGHT, DOCK_PROGRESS_WIDTH, trackDock } from '../ui/dock-optics';
+  import { glassLighting, liquidGlass, prioritizeFloatingGlass } from '../ui/liquid-glass';
   import { coverReveal, ghostReveal, revealExtent, type RevealItem } from '../ui/cover-reveal';
   import { playThreadWave, type ThreadWaveHandle, type WaveCrest } from '../motion/thread-wave';
   import LanguagePicker from '../ui/LanguagePicker.svelte';
@@ -71,7 +91,7 @@
     'share-poster': () => import('./slides/Slide10SharePoster.svelte'),
   };
 
-  let slideComponents = $state.raw<Partial<Record<SlideId, Component<any>>>>({
+  const slideComponents = $state<Partial<Record<SlideId, Component<any>>>>({
     'color-ribbon': ColorRibbonSlide,
   });
   let FactsSheetComponent = $state.raw<Component<any> | null>(null);
@@ -83,11 +103,12 @@
     if (!loader) return;
     pendingSlides.add(slide);
     void loader().then((mod) => {
-      slideComponents = { ...slideComponents, [slide]: mod.default };
+      pendingSlides.delete(slide);
+      slideComponents[slide] = mod.default;
     }).catch(error => {
       pendingSlides.delete(slide);
-      if (slide === activeSlide) {
-        goTo(slides.indexOf(lastLoadedSlide));
+      if (slide === pendingNavigation?.slide) {
+        pendingNavigation = null;
         onLoadError(error);
       }
     });
@@ -95,7 +116,7 @@
 
   async function showFacts() {
     if (!FactsSheetComponent) {
-      const module = await import('./FactsSheet.svelte').catch(onLoadError);
+      const module = await loadFactsSheet().catch(onLoadError);
       if (!module) return;
       FactsSheetComponent = module.default;
     }
@@ -120,6 +141,12 @@
 
   onMount(() => onReportAction('report_ready'));
 
+  onMount(() => {
+    void warmReportOverlays().then((module) => {
+      if (module) FactsSheetComponent ??= module.default;
+    });
+  });
+
   const PLAYER_SLIDES: SlideId[] = ['color-ribbon', 'top-song', 'top-songs', 'artists-albums', 'release-era'];
   const COMMIT_MS = 440;
   const SCRUB_TRAVEL = 68;
@@ -130,16 +157,18 @@
   const WAVE_DELAY_MS = 900;
   const WAVE_PULSE_GAP_MS = 400;
   const YIELD_MARGIN_PX = 8;
-  const DEFAULT_THEME_COLOR = '#11100f';
 
   let activeIndex = $state(0);
-  let lastLoadedSlide: SlideId = 'color-ribbon';
+  let pendingNavigation = $state.raw<{ index: number; slide: SlideId; method?: Navigation } | null>(null);
   let direction = $state<-1 | 1>(1);
   let dragProgress = $state(0);
+  let slideFitsViewport = $state(false);
   let dragging = $state(false);
-  let releaseOffset = 0;
-  let tintOverride = $state<{ slide: SlideId; palette: SlidePalette } | null>(null);
+  let grip = $state.raw<FramePose>(RESTING_POSE);
+  const leavingFrames = new WeakSet<Element>();
+  const slideTints = $state<Partial<Record<SlideId, { identity: string; palette: SlidePalette }>>>({});
   let factsOpen = $state(false);
+  let entryOpen = $state(entryNoticeDue());
   let menuOpen = $state(false);
   let chaptersOpen = $state(false);
   let reducedMotion = $state(false);
@@ -174,13 +203,10 @@
   const lastIndex = $derived(slides.length - 1);
   const currentIndex = $derived(Math.min(activeIndex, lastIndex));
   const activeSlide = $derived(slides[currentIndex]);
+  const requestedIndex = $derived(pendingNavigation?.index ?? currentIndex);
   const measureReport = reportTracker();
   $effect(() => {
     const timeline = interactions();
-    if (!slideComponents[activeSlide]) {
-      timeline?.screen({ screen: 'loading' });
-      return;
-    }
     if (timeline) measureReport(timeline, report, currentIndex, demoVariant);
     onReportAction({ event: 'chapter_view', chapter: currentIndex + 1 });
   });
@@ -188,10 +214,12 @@
     if (report.source === 'demo' && activeSlide === 'share-poster') onPrepareAppleMusic();
   });
   const notice = $derived(warning?.message ?? sparseNotice);
-  const overlayOpen = $derived(factsOpen || menuOpen || chaptersOpen);
+  const overlayOpen = $derived(factsOpen || menuOpen || chaptersOpen || entryOpen);
   const reportIdentity = $derived(`${report.source}:${report.year}:${report.summaryCounts.songs}`);
   const activeLabel = $derived(chapterLabel(activeSlide));
-  const coverage = $derived(reportCoverage(report, i18n.locale));
+  const edition = $derived(posterEdition(report));
+  const design = $derived(genreDesign(report.portrait.verdict));
+  const heavy = $derived(design ? usesHeavyType(design) : edition === 'modern');
 
   function chapterLabel(slide: SlideId) {
     return i18n.t(`chapter.${slide}`);
@@ -199,8 +227,10 @@
 
   function paletteFor(slide: SlideId): SlidePalette {
     switch (slide) {
-      case 'color-ribbon':
-        return report.masterPalette;
+      case 'color-ribbon': {
+        const artwork = report.portrait.tracks[0]?.artwork;
+        return artwork ? buildSlidePalette(artwork) : report.masterPalette;
+      }
       case 'top-song':
         return report.topSong.palette;
       case 'top-songs':
@@ -226,11 +256,9 @@
     }
   }
 
-  const activePalette = $derived(paletteFor(activeSlide));
-  const effectivePalette = $derived(
-    tintOverride && tintOverride.slide === activeSlide ? tintOverride.palette : activePalette,
-  );
-  const cssVars = $derived(paletteToCssVars(effectivePalette));
+  const activeTint = $derived(slideTints[activeSlide]);
+  const effectivePalette = $derived(activeTint?.identity === reportIdentity ? activeTint.palette : paletteFor(activeSlide));
+  const cssVars = $derived(`${paletteToCssVars(effectivePalette)}; --glass-scene: ${effectivePalette.bg}`);
 
   const threadGradient = $derived.by(() => {
     const stops = report.colorRibbon;
@@ -244,13 +272,18 @@
   const showChromaticThread = $derived(activeSlide !== 'color-ribbon' && threadGradient !== null);
   const threadCovers = $derived<RevealItem[]>(report.colorRibbon.map((stop) => ({ hex: stop.hex, artwork: stop.artworkUrl })));
   let threadEngaged = $state(false);
+  let content = $state<HTMLElement>();
+  let mesh = $state<ReturnType<typeof AmbientMesh>>();
   let threadNode = $state<HTMLElement | null>(null);
   let waving = $state(false);
   let chromeLeft = $state<HTMLElement | null>(null);
   let chromeYield = $state(false);
   let helpButton = $state<HTMLButtonElement>();
-  let helpYield = $state(false);
-  let wavePlayed = false;
+  let hintLearned = $state(false);
+  let hintReady = $state(false);
+  const hintVisible = $derived(hintReady && !hintLearned && activeSlide === 'color-ribbon' && !overlayOpen && !pendingNavigation);
+
+  let wavePlayed = $state(false);
   let waveHandle: ThreadWaveHandle | null = null;
 
   function engageThread(engaged: boolean) {
@@ -268,7 +301,7 @@
         && covers.left < bounds.right + YIELD_MARGIN_PX;
     };
     chromeYield = intersects(chromeLeft);
-    helpYield = intersects(helpButton);
+    if (intersects(helpButton)) waveHandle?.release();
   }
 
   function runWave(surface: HTMLElement) {
@@ -288,7 +321,7 @@
   }
 
   $effect(() => {
-    if (!showChromaticThread || reducedMotion || threadEngaged || wavePlayed) return;
+    if (currentIndex !== 1 || !showChromaticThread || reducedMotion || threadEngaged || wavePlayed || overlayOpen || dragging || pendingNavigation) return;
     let timer = setTimeout(function begin() {
       const quiet = performance.now() - lastPulseAt;
       if (quiet < WAVE_PULSE_GAP_MS) {
@@ -303,56 +336,58 @@
 
   $effect(() => {
     if (!showChromaticThread || reducedMotion) waving = false;
+    else if (dragging || overlayOpen || currentIndex !== 1) waveHandle?.release();
   });
 
   const frameStyle = $derived(
     dragging
-      ? `transform: translate3d(${(dragProgress * SCRUB_TRAVEL).toFixed(2)}%, 0, 0); opacity: ${(1 - Math.abs(dragProgress) * 0.4).toFixed(3)}; transition: none;`
+      ? `${poseStyle({ x: grip.x + dragProgress * SCRUB_TRAVEL, opacity: 1 - Math.abs(dragProgress) * 0.4 })}; transition: none; --caught-opacity: ${grip.opacity};`
       : '',
   );
 
   $effect(() => {
     preloadSlide(slides[currentIndex]);
     preloadSlide(slides[currentIndex + 1]);
-    preloadSlide(slides[currentIndex + 2]);
     preloadSlide(slides[currentIndex - 1]);
-  });
-
-  $effect(() => {
-    const queue = slides.slice();
-    const frame = requestAnimationFrame(() => {
-      for (const slide of queue) preloadSlide(slide);
-    });
-    return () => cancelAnimationFrame(frame);
+    for (const slide of slides) preloadSlide(slide);
   });
 
   $effect(() => {
     void reportIdentity;
     activeIndex = 0;
-    tintOverride = null;
+    pendingNavigation = null;
     wavePlayed = false;
+    hintLearned = false;
+    hintReady = false;
     waving = false;
   });
 
   $effect(() => () => {
     navigation += 1;
+    pendingNavigation = null;
     player.stop();
     releaseTurnBoost();
   });
 
-  $effect(() => setThemeColor(effectivePalette.bg));
-
-  $effect(() => () => setThemeColor(DEFAULT_THEME_COLOR));
-
   $effect(() => {
-    if (dragging) return acquireProMotionBoost();
+    void reportIdentity;
+    if (activeSlide !== 'color-ribbon' || !slideComponents[activeSlide] || !lastIndex || entryOpen || hintLearned || hintReady) return;
+    return watchSwipeHint(document, () => (hintReady = true));
   });
 
-  function setThemeColor(color: string) {
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color);
-    document.documentElement.style.setProperty('--bg', color);
-    document.documentElement.style.backgroundColor = color;
-    document.body.style.backgroundColor = color;
+  $effect(() => () => syncThemeColor(DEFAULT_THEME_COLOR, true));
+
+  $effect(() => {
+    if (dragging && !reducedMotion) return boostSlideMotion();
+  });
+
+  function boostSlideMotion() {
+    const release = acquireProMotionBoost();
+    const restoreLighting = prioritizeFloatingGlass();
+    return () => {
+      release();
+      restoreLighting();
+    };
   }
 
   function releaseTurnBoost() {
@@ -364,46 +399,78 @@
 
   function boostTurn() {
     releaseTurnBoost();
-    turnBoost = { release: acquireProMotionBoost(), timer: setTimeout(releaseTurnBoost, COMMIT_MS + BOOST_TAIL_MS) };
+    if (reducedMotion) return;
+    turnBoost = { release: boostSlideMotion(), timer: setTimeout(releaseTurnBoost, COMMIT_MS + BOOST_TAIL_MS) };
   }
+
+  $effect(() => {
+    const next = pendingNavigation;
+    if (!next || dragging || !slideComponents[next.slide]) return;
+    untrack(() => goTo(next.index, next.method));
+  });
 
   function goTo(index: number, method?: Navigation) {
     const target = Math.max(0, Math.min(lastIndex, index));
-    if (target === currentIndex) return;
-    if (method) interactions()?.navigate(slides[target], method);
-    if (slideComponents[activeSlide]) lastLoadedSlide = activeSlide;
-    if (PLAYER_SLIDES.includes(activeSlide)) player.stop();
-    boostTurn();
-    releaseOffset = dragging ? dragProgress * SCRUB_TRAVEL : 0;
+    const slide = slides[target];
+    chaptersOpen = false;
     dragging = false;
     dragProgress = 0;
+    if (currentIndex > 0 || target !== 1) {
+      wavePlayed = true;
+      waveHandle?.release();
+    }
+    if (!slideComponents[slide]) {
+      pendingNavigation = { index: target, slide, method };
+      preloadSlide(slide);
+      return;
+    }
+    pendingNavigation = null;
+    if (target === currentIndex) return;
+    if (method) interactions()?.navigate(slide, method);
+    if (PLAYER_SLIDES.includes(activeSlide)) player.stop();
+    boostTurn();
     direction = target > currentIndex ? 1 : -1;
-    tintOverride = null;
-    chaptersOpen = false;
     const outgoing = captureOutgoingHero();
     const turn = ++navigation;
     activeIndex = target;
     void tick().then(() =>
       requestAnimationFrame(() => {
-        if (turn === navigation) runCoverTransition(outgoing);
+        if (turn !== navigation) return;
+        runCoverTransition(outgoing);
+        if (dragging) carryCoverWithFrame();
       }),
     );
-    if (window.scrollY > 0) {
-      window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
-    }
   }
 
-  const step = (delta: -1 | 1, method: Navigation) => goTo(currentIndex + delta, method);
-  const canStep = (delta: -1 | 1) => (delta === 1 ? currentIndex < lastIndex : currentIndex > 0);
+  function measureSlide() {
+    slideFitsViewport = !pageScrollsVertically();
+  }
+
+  $effect(() => {
+    void activeSlide;
+    if (window.scrollY !== 0) window.scrollTo({ top: 0, behavior: 'instant' });
+    const frame = requestAnimationFrame(measureSlide);
+    return () => cancelAnimationFrame(frame);
+  });
+
+  const step = (delta: -1 | 1, method: Navigation) => goTo(requestedIndex + delta, method);
+  const canStep = (delta: -1 | 1) => (delta === 1 ? requestedIndex < lastIndex : requestedIndex > 0);
 
   function stageGestures(node: HTMLElement) {
+    const observer = new ResizeObserver(measureSlide);
+    observer.observe(node);
     const gesture = attachStageGestures(node, {
+      isVerticallyScrollable: () => !slideFitsViewport,
       canStep,
       isBlocked: () => overlayOpen,
       onProgress: (progress) => {
-        dragging = progress !== 0;
+        if (!dragging && progress !== 0) {
+          grip = holdActiveFrame();
+          dragging = true;
+        }
         dragProgress = progress;
       },
+      onSwipe: () => (hintLearned = true),
       onCommit: (delta) => step(delta, 'swipe'),
       onCancel: () => {
         dragging = false;
@@ -411,26 +478,39 @@
       },
       onTapEdge: (delta) => step(delta, 'edge'),
     });
-    return gesture.destroy;
-  }
-
-  function enterSlide(_node: Element): TransitionConfig {
-    return {
-      duration: reducedMotion ? 0 : COMMIT_MS,
-      easing: expoOut,
-      css: (t, u) => `transform: translate3d(${(direction * ENTER_TRAVEL * u).toFixed(2)}%, 0, 0); opacity: ${t}`,
+    return () => {
+      observer.disconnect();
+      gesture.destroy();
     };
   }
 
-  function exitSlide(_node: Element): TransitionConfig {
-    const from = releaseOffset;
-    const to = -direction * EXIT_TRAVEL;
-    const startOpacity = 1 - Math.min(1, Math.abs(from) / SCRUB_TRAVEL) * 0.4;
-    return {
-      duration: reducedMotion ? 0 : COMMIT_MS,
-      easing: expoOut,
-      css: (t, u) =>
-        `transform: translate3d(${(from * t + to * u).toFixed(2)}%, 0, 0); opacity: ${(startOpacity * t).toFixed(3)}`,
+  function holdActiveFrame() {
+    const frame = content?.querySelector<HTMLElement>(':scope > .slide-frame:not([inert])');
+    carryCoverWithFrame();
+    return frame && !reducedMotion ? seizeFrame(frame) : RESTING_POSE;
+  }
+
+  function primeGlass(node: HTMLElement) {
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => delete node.dataset.priming);
+    });
+    return () => cancelAnimationFrame(frame);
+  }
+
+  function enterSlide(node: HTMLElement): TransitionConfig {
+    const resumed = leavingFrames.delete(node);
+    if (reducedMotion) return { duration: 0 };
+    const from = resumed ? framePose(node) : { x: direction * ENTER_TRAVEL, opacity: 0 };
+    return { duration: COMMIT_MS, easing: expoOut, css: (t) => poseStyle(blendPose(from, RESTING_POSE, t)) };
+  }
+
+  function exitSlide(node: HTMLElement) {
+    leavingFrames.add(node);
+    return (): TransitionConfig => {
+      if (reducedMotion) return { duration: 0 };
+      const from = framePose(node);
+      const to = { x: -direction * Math.max(EXIT_TRAVEL, -direction * from.x + ENTER_TRAVEL), opacity: 0 };
+      return { duration: COMMIT_MS, easing: expoOut, css: (t) => poseStyle(blendPose(to, from, t)) };
     };
   }
 
@@ -480,19 +560,23 @@
     goTo(index, 'chapters');
   }
 
-  function setTintFor(slide: SlideId, palette: SlidePalette | null) {
-    if (slide !== activeSlide) return;
-    tintOverride = palette ? { slide, palette } : null;
+  function setTintFor(slide: SlideId): TintHandler {
+    const identity = reportIdentity;
+    return (palette) => {
+      if (identity !== reportIdentity) return;
+      if (palette) slideTints[slide] = { identity, palette };
+      else delete slideTints[slide];
+    };
   }
   const openFacts = () => void showFacts();
   const pad = (value: number) => String(value).padStart(2, '0');
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
+<svelte:window onresize={measureSlide} onkeydown={handleKeydown} />
 
-<AmbientMesh palette={effectivePalette} {reducedMotion} />
+<AmbientMesh bind:this={mesh} palette={effectivePalette} {reducedMotion} />
 
-<div class="stage" data-surface={effectivePalette.isDark ? 'dark' : 'light'} data-reveal-bounds style={cssVars} {@attach trackPress}>
+<div class="stage" data-scroll-lock={slideFitsViewport && !overlayOpen} data-surface={effectivePalette.isDark ? 'dark' : 'light'} data-edition={edition} data-genre={design?.treatment} data-heavy={heavy || undefined} data-reveal-bounds style={cssVars} {@attach trackPress} {@attach stageGestures}>
   <div
     class="thread"
     data-gesture="thread"
@@ -544,43 +628,37 @@
 
   <header class="chrome">
     <div class="chrome-left" class:is-yielding={chromeYield} bind:this={chromeLeft}>
-      <span class="year tabular">{report.year}</span>
-      <span class="badge">{coverage.source}</span>
-      {#if currentIndex === 0}
-        <span class="range">{coverage.range}</span>
-      {/if}
+      <span class="wordmark">{i18n.t('app.title')}</span>
     </div>
     <button
       data-action="facts-open"
       type="button"
       class="method"
-      class:is-yielding={helpYield}
       bind:this={helpButton}
-      aria-label={`${i18n.t('coverage.button')} · ${activeLabel}`}
+      aria-label={`${i18n.t('coverage.button')}, ${activeLabel}`}
       aria-haspopup="dialog"
       data-interactive
+      use:liquidGlass={{ variant: 'pill', backdrop: 'floating' }}
       onclick={openFacts}
     >
-      <svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-        <circle cx="10" cy="10" r="8.5" stroke="currentColor" stroke-width="1.4" />
-        <circle cx="10" cy="6.1" r="1" fill="currentColor" />
-        <path d="M10 9v5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <path d="M6.5 6.7a3.5 3.5 0 1 1 5.3 3c-1.2.7-1.8 1.2-1.8 2.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+        <circle cx="10" cy="15.8" r="1.1" fill="currentColor" />
       </svg>
-      <span>{i18n.t('coverage.button')}</span>
     </button>
   </header>
 
   {#if notice && currentIndex === 0}
-    <p class="notice" role="status">{notice}</p>
+    <p class="notice" role="status" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={notice} /></p>
   {/if}
 
-  <main class="canvas" aria-label={activeLabel} onerrorcapture={replaceUnavailableCover} {@attach stageGestures}>
+  <main bind:this={content} class="canvas" aria-label={activeLabel} aria-busy={!!pendingNavigation} onerrorcapture={replaceUnavailableCover}>
     {#key activeSlide}
-      {@const ActiveSlideComponent = slideComponents[activeSlide]}
-      <div class="slide-frame" style={frameStyle} in:enterSlide out:exitSlide>
+      {@const slideId = untrack(() => activeSlide)}
+      {@const ActiveSlideComponent = slideComponents[slideId]}
+      <div class="slide-frame" data-priming {@attach primeGlass} class:catching={dragging && grip.opacity < 1} class:has-era={slideId === 'release-era'} style={frameStyle} in:enterSlide out:exitSlide onintroend={measureSlide}>
         {#if ActiveSlideComponent}
-          {@const slideId = activeSlide}
-          {@const onTintOverride = (palette: SlidePalette | null) => setTintFor(slideId, palette)}
+          {@const onTintOverride = setTintFor(slideId)}
           {#if slideId === 'color-ribbon' || slideId === 'top-song' || slideId === 'top-songs' || slideId === 'artists-albums'}
             <ActiveSlideComponent {report} {player} {onTintOverride} />
           {:else if slideId === 'release-era'}
@@ -605,40 +683,64 @@
     {/key}
   </main>
 
-  <nav class="dock-bar" aria-label={i18n.t('common.chapters')}>
+  <nav
+    class="dock-bar"
+    aria-label={i18n.t('common.chapters')}
+    {@attach node => content && mesh && !overlayOpen ? trackDock(node, content, mesh.backgroundLayers()) : undefined}
+  >
+    {#if hintVisible}
+      <div
+        class="swipe-hint"
+        role="status"
+        out:fade={{ duration: reducedMotion ? 0 : 160, easing: cubicOut }}
+        use:liquidGlass={{ variant: 'pill' }}
+        use:observeReveal={'swipe-hint'}
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m10 5-7 7 7 7M3 12h18" />
+        </svg>
+        {i18n.t('slide01.nextHint')}
+      </div>
+    {/if}
     <button
       data-action="chapters-open"
       type="button"
       class="dock-pill tabular"
-      use:liquidGlass={{ variant: 'pill' }}
+      {@attach node => glassLighting(node, 'floating')}
       aria-haspopup="dialog"
       aria-expanded={chaptersOpen}
       aria-label={`${i18n.t('common.chapters')}, ${currentIndex + 1} / ${slides.length}, ${activeLabel}`}
       onclick={() => (chaptersOpen = true)}
     >
-      <svg class="dock-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-        <path d="M2.5 4h1M6 4h7.5M2.5 8h1M6 8h7.5M2.5 12h1M6 12h7.5" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" />
-      </svg>
-      <span class="dock-count">
-        <span class="dock-current">{pad(currentIndex + 1)}</span>
-        <span class="dock-slash" aria-hidden="true">/</span>
-        <span class="dock-total">{pad(slides.length)}</span>
-      </span>
+      <DockGlass width={DOCK_PROGRESS_WIDTH}>
+        <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
+          <path d="M2 4h.25M6 4h10M2 9h.25M6 9h10M2 14h.25M6 14h10" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
+        </svg>
+        <span class="dock-track" class:is-loading={!!pendingNavigation} aria-hidden="true">
+          <span style:width={`${100 * (requestedIndex + 1) / slides.length}%`}></span>
+        </span>
+        <span class="dock-count">
+          <span class="dock-current">{pad(currentIndex + 1)}</span>
+          <span class="dock-slash" aria-hidden="true">/</span>
+          <span class="dock-total">{pad(slides.length)}</span>
+        </span>
+      </DockGlass>
     </button>
-
     <button
       data-action="menu-open"
       type="button"
       class="dock-menu"
+      {@attach node => glassLighting(node, 'floating')}
       aria-label={i18n.t('common.menu')}
       aria-haspopup="dialog"
       aria-expanded={menuOpen}
-      use:liquidGlass={{ variant: 'pill' }}
       onclick={() => (menuOpen = true)}
     >
-      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-        <path d="M5 9h14M5 15h14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-      </svg>
+      <DockGlass width={DOCK_HEIGHT}>
+        <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
+          <path d="M4 9h16M4 15h16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" />
+        </svg>
+      </DockGlass>
     </button>
   </nav>
 </div>
@@ -685,16 +787,8 @@
         </button>
       </li>
       <li>
-        <button data-action="history-open" type="button" class="option option-stack" aria-haspopup="dialog" onclick={openTierB}>
-          <span class="option-copy">
-            <span class="option-top">
-              <span class="option-title">{i18n.t('common.localHistory')}</span>
-              <span class="option-value" class:is-loaded={Boolean(report.tierB)}>
-                {i18n.t(report.tierB ? 'common.loaded' : 'common.import')}
-              </span>
-            </span>
-            <span class="option-sub">{historyHint(report.tierB, i18n.locale)}</span>
-          </span>
+        <button data-action="history-open" type="button" class="option" aria-haspopup="dialog" onclick={openTierB}>
+          <span class="option-title">{i18n.t('tierB.title')}</span>
           {@render chevron()}
         </button>
       </li>
@@ -716,6 +810,18 @@
       {/if}
     </ul>
   </NativeSheet>
+
+  {#if FactsSheetComponent}
+    <FactsSheetComponent
+      open={factsOpen}
+      {report}
+      slide={activeSlide}
+      onClose={() => (factsOpen = false)}
+      onOpenTierB={openTierB}
+    />
+  {/if}
+
+  <ReportEntryNotice open={entryOpen} onDismiss={() => (entryOpen = false)} />
 </div>
 
 {#snippet chevron()}
@@ -724,21 +830,12 @@
   </svg>
 {/snippet}
 
-{#if FactsSheetComponent}
-  <FactsSheetComponent
-    open={factsOpen}
-    {report}
-    slide={activeSlide}
-    onClose={() => (factsOpen = false)}
-    onOpenTierB={openTierB}
-  />
-{/if}
-
 <style>
   .stage {
     position: relative;
     z-index: 1;
     max-width: var(--stage-max-width);
+    touch-action: pan-y pinch-zoom;
     min-height: 100dvh;
     margin: 0 auto;
     display: flex;
@@ -903,113 +1000,109 @@
   }
 
   .chrome {
-    position: sticky;
-    top: 3px;
-    z-index: 7;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    min-height: 44px;
-    padding: env(safe-area-inset-top) clamp(16px, 5vw, 24px) 0;
-    background: transparent;
-    font-family: var(--font-ui);
-    pointer-events: none;
+    --chrome-gutter: clamp(16px, 5vw, 24px);
+    --chrome-inset: max(3px, env(safe-area-inset-top));
+    --help-size: 38px;
+    display: contents;
   }
 
   .chrome-left {
+    position: absolute;
+    top: calc(3px + var(--chrome-inset));
+    left: var(--chrome-gutter);
+    z-index: 5;
     display: flex;
     align-items: center;
-    gap: 8px;
-    min-width: 0;
-    pointer-events: auto;
+    height: var(--help-size);
+    max-width: calc(100% - 2 * var(--chrome-gutter) - var(--help-size) - 8px);
+    pointer-events: none;
     transition: opacity 240ms ease;
+  }
+
+  .wordmark {
+    overflow: hidden;
+    padding-inline-end: 0.08em;
+    font-family: var(--font-wordmark);
+    font-style: italic;
+    font-size: 19px;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   .method {
+    --glass-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 10%, transparent);
+    --glass-press-scale: 1.1;
+    position: sticky;
+    top: calc(3px + var(--chrome-inset));
+    z-index: 10;
     display: inline-flex;
     justify-content: center;
     align-items: center;
-    gap: 5px;
     flex: none;
-    min-width: 44px;
-    min-height: 44px;
-    margin: 0 -6px 0 0;
-    padding: 0 6px;
+    width: var(--help-size);
+    height: var(--help-size);
+    margin: var(--chrome-inset) var(--chrome-gutter) 3px auto;
+    padding: 0;
     border: 0;
+    border-radius: 50%;
     background: none;
-    font: 500 12px/1.2 var(--font-ui);
     color: var(--text-secondary);
     cursor: pointer;
     pointer-events: auto;
-    transition: opacity 240ms ease;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      opacity 240ms ease,
+      var(--glass-color-transition),
+      transform var(--dur-glass-settle) var(--ease-glass-settle);
   }
 
-  .method:hover, .method:focus-visible {
+  .method:hover,
+  .method:focus-visible {
     color: var(--text-primary);
+  }
+
+  .method:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
+    outline-offset: 2px;
   }
 
   .is-yielding {
     opacity: 0;
-    pointer-events: none;
-  }
-
-  @media (max-width: 380px) {
-    .chrome-left:has(.range) + .method span {
-      display: none;
-    }
-    .chrome-left:has(.range) + .method {
-      margin-right: -12px;
-    }
-  }
-
-  .year {
-    font-size: 14px;
-    font-weight: 500;
-    letter-spacing: 0.02em;
-    color: var(--text-secondary);
-  }
-
-  .badge {
-    display: inline-flex;
-    align-items: center;
-    height: 19px;
-    padding: 0 8px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
-    font-size: 10px;
-    font-weight: 500;
-    letter-spacing: 0.04em;
-    color: var(--text-secondary);
-    white-space: nowrap;
-  }
-
-  .range {
-    font-size: 12px;
-    line-height: 1.2;
-    font-variant-numeric: tabular-nums;
-    color: var(--text-secondary);
-    text-wrap: balance;
   }
 
   .notice {
     margin: 0 clamp(16px, 5vw, 24px);
-    padding: 8px 0;
-    border-top: 1px solid var(--border);
-    border-bottom: 1px solid var(--border);
+    padding: 8px 12px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
     font-family: var(--font-ui);
     font-size: 12px;
     line-height: 1.5;
     color: var(--text-secondary);
   }
 
+  :global(html):has(.stage[data-scroll-lock='true']) {
+    overscroll-behavior-y: none;
+    overflow-y: hidden;
+  }
+
+  .stage[data-scroll-lock='true'] {
+    touch-action: pinch-zoom;
+    overscroll-behavior-y: none;
+  }
+
   .canvas {
     position: relative;
     flex: 1;
     display: grid;
-    overflow-x: hidden;
-    overflow-y: visible;
-    touch-action: pan-y pinch-zoom;
+    overflow-x: clip;
+  }
+
+  .slide-frame[data-priming] {
+    --glass-color-transition: color 0s;
   }
 
   .slide-frame {
@@ -1032,12 +1125,64 @@
       align-self: center;
     }
 
+    .slide-frame.has-era {
+      align-self: start;
+      padding-top: clamp(8px, 50dvh - 24rem, 14dvh);
+    }
+
     .slide-frame :global(article.slide) {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       column-gap: clamp(28px, 5vw, 56px);
       align-content: center;
     }
+  }
+
+  .swipe-hint {
+    position: absolute;
+    inset-inline-start: 50%;
+    bottom: calc(100% + 2px);
+    translate: -50% 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: max-content;
+    max-width: calc(100% - 32px);
+    padding: 9px 16px;
+    color: var(--lg-ink);
+    font: 550 13px/18px var(--font-ui);
+    pointer-events: none;
+  }
+
+  .swipe-hint svg {
+    flex: none;
+  }
+
+  @media (max-width: 359px), (max-height: 700px) {
+    .swipe-hint {
+      gap: 6px;
+      padding: 5px 12px;
+      font-size: 12px;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .swipe-hint {
+      animation: hint-in 320ms cubic-bezier(.22, .68, .18, 1) backwards;
+    }
+
+    .swipe-hint svg {
+      animation: hint-left 1.5s cubic-bezier(.32, .72, 0, 1) 3;
+    }
+  }
+
+  @keyframes hint-in {
+    from { opacity: 0; transform: translateY(5px); }
+  }
+
+  @keyframes hint-left {
+    0%, 85%, 100% { transform: translateX(1px); }
+    42% { transform: translateX(-4px); }
   }
 
   .dock-bar {
@@ -1047,77 +1192,82 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 10px clamp(16px, 5vw, 24px) max(12px, env(safe-area-inset-bottom));
+    padding: 8px clamp(16px, 5vw, 24px) max(8px, env(safe-area-inset-bottom));
     pointer-events: none;
   }
 
   .dock-pill,
   .dock-menu {
-    position: relative;
     display: inline-flex;
-    align-items: center;
-    justify-content: center;
     padding: 0;
     border: 0;
+    border-radius: 999px;
     background: none;
-    color: var(--text-secondary);
-    opacity: 0.84;
+    color: var(--text-primary);
     cursor: pointer;
     pointer-events: auto;
-    -webkit-tap-highlight-color: transparent;
-    transition:
-      opacity 180ms ease,
-      color 180ms ease,
-      transform var(--dur-glass-settle) var(--ease-glass-settle);
+    touch-action: manipulation;
+    transition: transform var(--dur-glass-settle) var(--ease-glass-settle);
   }
 
-  .dock-pill:hover,
-  .dock-menu:hover,
-  .dock-pill:focus-visible,
-  .dock-menu:focus-visible {
-    opacity: 1;
-    color: var(--text-primary);
+  @media (prefers-reduced-motion: no-preference) {
+    .dock-pill:active,
+    .dock-menu:active {
+      transform: scale(1.055);
+      transition: transform var(--dur-glass-rise) var(--ease-glass-rise);
+    }
+
+    .slide-frame.catching {
+      animation: restore-opacity 140ms var(--ease-tactile);
+    }
+
+    .dock-track.is-loading span {
+      animation: loading 740ms ease-in-out 150ms alternate infinite;
+    }
+
+    .dock-track span {
+      transition: width var(--dur-chapter) var(--ease-stage);
+    }
   }
 
-  .dock-pill {
-    gap: 6px;
-    height: 34px;
-    padding: 0 12px 0 11px;
+  @keyframes restore-opacity {
+    from { opacity: var(--caught-opacity); }
+  }
+
+  @keyframes loading {
+    to { opacity: 0.4; }
+  }
+
+  .dock-track {
+    width: 44px;
+    height: 5px;
     border-radius: 999px;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
+    background: color-mix(in srgb, currentColor 22%, transparent);
   }
 
-  .dock-icon {
-    flex-shrink: 0;
+  .dock-track span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    min-width: 5px;
+    background: currentColor;
   }
 
   .dock-count {
     display: inline-flex;
-    align-items: center;
+    align-items: baseline;
     gap: 3px;
-  }
-
-  .dock-current {
-    color: var(--text-primary);
+    font-size: 12px;
     font-weight: 500;
+    font-variant-numeric: tabular-nums;
   }
 
   .dock-slash {
-    color: var(--text-muted);
-    opacity: 0.65;
+    opacity: 0.55;
   }
 
   .dock-total {
-    color: var(--text-muted);
-  }
-
-  .dock-menu {
-    --glass-press-scale: 1.1;
-    width: 34px;
-    height: 34px;
-    border-radius: 50%;
+    opacity: 0.78;
   }
 
   .dock-pill:focus-visible,
@@ -1147,24 +1297,6 @@
     margin-top: 16px;
   }
 
-  .group li {
-    position: relative;
-  }
-
-  .group li + li::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 16px;
-    right: 0;
-    z-index: 1;
-    height: 1px;
-    background: color-mix(in srgb, var(--text-primary) 14%, transparent);
-    transform: scaleY(0.5);
-    transform-origin: top;
-    pointer-events: none;
-  }
-
   .option {
     display: flex;
     align-items: center;
@@ -1181,31 +1313,6 @@
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     transition: background-color 120ms ease;
-  }
-
-  .option-stack {
-    padding: 12px 16px;
-  }
-
-  .option-copy {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .option-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .option-sub {
-    font-size: 12px;
-    line-height: 1.45;
-    color: var(--text-muted);
   }
 
   .option:hover,
@@ -1234,21 +1341,6 @@
     flex: 1;
     min-width: 0;
     overflow-wrap: anywhere;
-  }
-
-  .option-value {
-    flex-shrink: 0;
-    font-size: 13px;
-    font-weight: 400;
-    color: var(--text-muted);
-  }
-
-  .option-value.is-loaded {
-    color: #5ea87b;
-  }
-
-  [data-surface='dark'] .option-value.is-loaded {
-    color: #7fc79a;
   }
 
   .option-destructive .option-title {

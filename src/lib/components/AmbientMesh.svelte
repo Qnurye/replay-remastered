@@ -25,8 +25,11 @@
 </script>
 
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
+  import { prefersReducedMotion } from '../motion/reduced-motion';
   import { hexToRgb, normalizeHex } from '../color';
+
+  import { concreteThemeColor, syncThemeColor } from '../theme-color';
 
   interface Props {
     palette: SlidePalette;
@@ -45,50 +48,79 @@
     return `#${((1 << 24) | (r << 16) | (g << 8) | bl).toString(16).slice(1)}`;
   }
 
-  function buildGradientStyle(target: SlidePalette): string {
-    const bg = normalizeHex(target.bg, '#11100f');
+  type Stops = readonly [bg: string, a: string, b: string, c: string];
+
+  function gradientStops(target: SlidePalette): Stops {
+    const bg = concreteThemeColor(target.bg);
     const a = mixHex(target.sourceBg || target.accent, bg, 0.44);
     const b = mixHex(target.accent, bg, 0.32);
     const c = mixHex(bg, target.isDark ? '#ffffff' : '#000000', 0.78);
-    return `background-color: ${bg}; background-image: radial-gradient(ellipse 78% 58% at 22% 16%, ${a} 0%, transparent 64%), radial-gradient(ellipse 74% 62% at 84% 46%, ${b} 0%, transparent 66%), radial-gradient(ellipse 80% 54% at 32% 88%, ${c} 0%, transparent 62%);`;
+    return [bg, a, b, c];
   }
 
-  const nextStyle = $derived(buildGradientStyle(palette));
+  function buildGradientStyle([bg, a, b, c]: Stops) {
+    return `background-color: ${bg}; background-image: linear-gradient(to bottom, transparent 54%, ${bg} 82%), radial-gradient(ellipse 78% 58% at 22% 16%, ${a} 0%, transparent 64%), radial-gradient(ellipse 74% 62% at 84% 46%, ${b} 0%, transparent 66%), radial-gradient(ellipse 80% 48% at 30% 70%, ${c} 0%, transparent 62%);`;
+  }
 
-  let baseStyle = $state(untrack(() => buildGradientStyle(palette)));
-  let topStyle = $state(untrack(() => buildGradientStyle(palette)));
-  let topVisible = $state(false);
-  let lastCommitted = untrack(() => buildGradientStyle(palette));
+  const background = $derived(concreteThemeColor(palette.bg));
+  const isDark = $derived(palette.isDark);
 
   $effect(() => {
-    const target = nextStyle;
-    if (target === lastCommitted) return;
-    lastCommitted = target;
-    if (reducedMotion) {
-      baseStyle = target;
-      topStyle = target;
-      topVisible = false;
+    syncThemeColor(background, isDark);
+  });
+
+  const stops = $derived(gradientStops(palette));
+  let base = $state.raw<Stops>(untrack(() => stops));
+  let top = $state.raw<Stops>(untrack(() => stops));
+  let baseLayer: HTMLDivElement;
+  let topLayer: HTMLDivElement;
+  let fade: Animation | undefined;
+
+  export function backgroundLayers() {
+    return [baseLayer, topLayer] as const;
+  }
+
+  function transitionTo(next: Stops, instant: boolean) {
+    if (instant || !topLayer?.animate) {
+      fade?.cancel();
+      fade = undefined;
+      base = top = next;
       return;
     }
-    if (topVisible) {
-      baseStyle = target;
-      topVisible = false;
-    } else {
-      topStyle = target;
-      topVisible = true;
-    }
+    if (top.every((value, i) => value === next[i])) return;
+    const progress = fade && fade.playState !== 'finished' ? Number(getComputedStyle(topLayer).opacity) : 1;
+    const inFlight = progress < 1;
+    const blend = (i: number) => mixHex(top[i], base[i], progress);
+    base = inFlight ? [blend(0), blend(1), blend(2), blend(3)] : top;
+    top = next;
+    fade?.cancel();
+    fade = topLayer.animate([{ opacity: 0 }, { opacity: 1 }], {
+      duration: inFlight ? 300 : 520,
+      easing: inFlight ? 'cubic-bezier(0.22, 0.61, 0.36, 1)' : 'cubic-bezier(0.4, 0, 0.2, 1)',
+      fill: 'backwards',
+    });
+  }
+
+  $effect.pre(() => {
+    const target = stops;
+    const instant = reducedMotion ?? prefersReducedMotion();
+    untrack(() => transitionTo(target, instant));
   });
+
+  onDestroy(() => fade?.cancel());
 </script>
 
-<div class="ambient-mesh" class:reduced={reducedMotion} aria-hidden="true">
-  <div class="mesh-layer" style={baseStyle}></div>
-  <div class="mesh-layer mesh-top" class:is-visible={topVisible} style={topStyle}></div>
+<div class="ambient-mesh" aria-hidden="true">
+  <div bind:this={baseLayer} class="mesh-layer" style={buildGradientStyle(base)}></div>
+  <div bind:this={topLayer} class="mesh-layer mesh-top" style={buildGradientStyle(top)}></div>
 </div>
+<div class="theme-edge top" aria-hidden="true"></div>
+<div class="theme-edge bottom" aria-hidden="true"></div>
 
 <style>
   .ambient-mesh {
     position: fixed;
-    inset: -80px;
+    inset: 0;
     z-index: 0;
     contain: strict;
     pointer-events: none;
@@ -96,26 +128,33 @@
 
   .mesh-layer {
     position: absolute;
-    inset: 0;
+    inset: -120px;
     will-change: opacity;
   }
 
-  .mesh-top {
-    opacity: 0;
-    transition: opacity 520ms var(--ease-color);
+  .theme-edge {
+    display: none;
   }
 
-  .mesh-top.is-visible {
-    opacity: 1;
-  }
+  @supports (-webkit-touch-callout: none) and (-webkit-background-clip: text) {
+    .theme-edge {
+      display: block;
+      position: fixed;
+      inset-inline: 0;
+      z-index: 50;
+      height: 12px;
+      pointer-events: none;
+      background-color: var(--bg);
+      -webkit-background-clip: text;
+      background-clip: text;
+    }
 
-  .ambient-mesh.reduced .mesh-top {
-    transition: none;
-  }
+    .theme-edge.top {
+      top: 0;
+    }
 
-  @media (prefers-reduced-motion: reduce) {
-    .mesh-top {
-      transition: none;
+    .theme-edge.bottom {
+      bottom: 0;
     }
   }
 </style>

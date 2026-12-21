@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fitReading } from './lib/ui/reading-layout';
   import { onDestroy, onMount, tick, type Component } from 'svelte';
   import type {
     ReplayDataset,
@@ -9,10 +10,13 @@
   import type { MessageKey } from './lib/i18n';
   import { i18n } from './lib/i18n/store.svelte';
   import LandingView from './lib/components/LandingView.svelte';
+  import ReportLaunchStage, { type BlastOrigin } from './lib/components/ReportLaunchStage.svelte';
+  import type { LaunchStage } from './lib/motion/launch-progress';
   import { linkedSample, REPORT_YEAR, sampleVariants, type DemoVariant, type SampleId } from './lib/season';
   import { count, countPage, startVisit } from './lib/count';
   import { interactions, startInteractions } from './lib/interactions';
   import { diagnostics, type ComponentName } from './lib/diagnostics';
+  import { loadEdgeStateView, loadTierBModal, loadTierBParser, scheduleWarm, warmLandingOverlays } from './lib/preload';
   import { beginConnection, importContext, importReason, reportCounter, reportResult } from './lib/metrics';
 
   const SESSION_KEY = 'replay-rewritten:apple-music-session:v1';
@@ -59,8 +63,14 @@
   let forcedErrorState = $state<Extract<ReportState, { kind: 'error' }> | null>(null);
   let tierB = $state<TierBEnrichment | null>(null);
   let isLoading = $state(false);
+  let launchActive = $state(false);
+  let launchOrigin = $state<BlastOrigin | null>(null);
+  let launchMode = $state<'reveal' | 'abort'>('reveal');
+  let launchStage = $state<LaunchStage>('opening');
+  let launchHasPreviews = $state(false);
   let appleConnected = $state(hasStoredAppleSession());
   let currentSample = $state<DemoVariant>();
+  const launchLabel = $derived(i18n.t(appleConnected ? 'landing.loading' : 'landing.connecting'));
 
   let tierBOpen = $state(false);
   let isParsingTierB = $state(false);
@@ -120,9 +130,9 @@
     void ensureReportDeps().catch(error => recordLoadError(error, 'report'));
   }
 
-  async function ensureEdgeStateView() {
+  async function ensureEdgeStateView(onError: typeof recordLoadError = showLoadError) {
     if (EdgeStateViewComponent) return true;
-    const module = await import('./lib/components/EdgeStateView.svelte').catch(error => showLoadError(error, 'error-page'));
+    const module = await loadEdgeStateView().catch(error => onError(error, 'error-page'));
     if (!module) return false;
     EdgeStateViewComponent = module.default;
     return true;
@@ -130,8 +140,9 @@
 
   async function openTierBModal() {
     if (isLoading) return;
+    void loadTierBParser().catch(() => {});
     if (!TierBModalComponent) {
-      const module = await import('./lib/components/TierBModal.svelte').catch(error => showLoadError(error, 'import'));
+      const module = await loadTierBModal().catch(error => showLoadError(error, 'import'));
       if (!module) return;
       TierBModalComponent = module.default;
     }
@@ -161,7 +172,17 @@
       count({ event: 'landing_view' });
       prepareAppleMusic();
     }
-    return stop;
+    const cancelWarm = scheduleWarm(() => {
+      void warmLandingOverlays().then(module => {
+        if (module) TierBModalComponent = module.default;
+      });
+      void ensureEdgeStateView(recordLoadError);
+      warmReport();
+    });
+    return () => {
+      cancelWarm();
+      stop?.();
+    };
   });
 
   function prepareAppleMusic() {
@@ -230,6 +251,7 @@
   async function loadLiveDataset(connection: ReturnType<typeof beginConnection>, forceReauth = false): Promise<ReplayDataset | undefined> {
     const mk = await loadMusicKit().catch(error => showLoadError(error, 'musickit'));
     if (!mk) return;
+    launchStage = 'connecting';
     const [session, api] = await Promise.all([
       connection.measure('auth_ms', () => mk.authorizeAppleMusic(availability.tokenEndpoint, {
         forceReauth, onAuthMethod: connection.onAuthMethod,
@@ -238,8 +260,14 @@
     ]);
     appleConnected = true;
     if (!api) return;
+    launchStage = 'fetching';
     try {
-      return await connection.measure('fetch_ms', () => api.fetchMusicSummaries(session, REPORT_YEAR, connection.onApiFailure));
+      return await connection.measure('fetch_ms', () =>
+        api.fetchMusicSummaries(session, REPORT_YEAR, connection.onApiFailure, progress => {
+          launchStage = progress.stage;
+          launchHasPreviews = progress.stage === 'tracks' && progress.hasPreviews;
+        }),
+      );
     } catch (error) {
       if (forceReauth || !api.isAppleMusicAuthError(error)) throw error;
       mk.invalidateSavedAppleSession();
@@ -248,10 +276,15 @@
     }
   }
 
-  async function connectAppleMusic() {
+  async function connectAppleMusic(origin?: BlastOrigin) {
     if (isLoading) return;
     const connection = beginConnection(count, activeDataset?.source === 'demo' ? currentSample : undefined);
     const { finish } = connection;
+    launchOrigin = origin ?? null;
+    launchMode = 'reveal';
+    launchStage = 'opening';
+    launchHasPreviews = false;
+    launchActive = true;
     isLoading = true;
     clearSampleLink();
     closeTierBModal();
@@ -263,6 +296,7 @@
     forcedErrorState = null;
     try {
       if (!availability.configured) {
+        launchMode = 'abort';
         if (!(await ensureEdgeStateView())) return finish('load-error');
         forcedErrorState = errorState('no-developer-token');
         view = 'report';
@@ -272,7 +306,11 @@
         loadLiveDataset(connection),
         ensureReportDeps().then(() => true).catch(error => showLoadError(error, 'report')),
       ]);
-      if (!dataset || !loaded || (!dataset.songs.length && !(await ensureEdgeStateView()))) return finish('load-error');
+      if (!dataset || !loaded || (!dataset.songs.length && !(await ensureEdgeStateView()))) {
+        launchMode = 'abort';
+        return finish('load-error');
+      }
+      if (!dataset.songs.length) launchMode = 'abort';
       await connection.measure('render_ms', () => {
         activeDataset = dataset;
         view = 'report';
@@ -280,6 +318,7 @@
       });
       finish(reportResult(dataset));
     } catch (error) {
+      launchMode = 'abort';
       const modules = await Promise.all([loadMusicKit(), import('./lib/api/apple-music')]).catch(showLoadError);
       if (!modules) return finish('load-error');
       const [mk, api] = modules;
@@ -299,6 +338,7 @@
       finish(error instanceof mk.PopupBlockedError ? 'popup-blocked' : code);
     } finally {
       isLoading = false;
+      launchActive = false;
     }
   }
 
@@ -340,7 +380,7 @@
     const context = importContext(file, enrich);
     count({ event: 'import_start', ...context });
     try {
-      const [history] = await Promise.all([import('./lib/tier-b'), ensureReportDeps()]).catch(cause => {
+      const [history] = await Promise.all([loadTierBParser(), ensureReportDeps()]).catch(cause => {
         throw new Error('history-load-failed', { cause });
       });
       if (version !== importVersion) return;
@@ -390,11 +430,10 @@
 {#if view === 'landing' || !reportState}
   <LandingView
     {isLoading}
-    onConnectAppleMusic={() => void connectAppleMusic()}
+    onConnectAppleMusic={(origin) => void connectAppleMusic(origin)}
     onOpenTierB={() => void openTierBModal()}
     onWarmReport={warmReport}
     onLoadError={error => showLoadError(error, 'landing')}
-    {tierB}
     {appleConnected}
     onDisconnectAppleMusic={() => void handleDisconnectAppleMusic()}
   />
@@ -439,8 +478,17 @@
   />
 {/if}
 
+<ReportLaunchStage
+  active={launchActive}
+  origin={launchOrigin}
+  label={launchLabel}
+  mode={launchMode}
+  stage={launchStage}
+  hasPreviews={launchHasPreviews}
+/>
+
 <dialog class="reload" bind:this={reloadNotice} aria-labelledby="reload-message" onclose={() => stopReload?.()}>
-  <p id="reload-message">{i18n.t(activeDataset ? 'common.reportLoadFailed' : 'common.loadFailed')}</p>
+  <p id="reload-message" {@attach node => fitReading(node, i18n.locale)}>{i18n.t(activeDataset ? 'common.reportLoadFailed' : 'common.loadFailed')}</p>
   <form method="dialog">
     <button data-action="reload-cancel" type="submit">{i18n.t('common.close')}</button>
     <button data-action="reload-confirm" type="button" onclick={() => location.reload()}>{i18n.t('common.reload')}</button>

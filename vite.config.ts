@@ -8,6 +8,16 @@ const proxy = {
 
 export default defineConfig({
   plugins: [svelte()],
+  build: {
+    assetsInlineLimit: file => /\.woff2?$/.test(file) ? false : undefined,
+    rollupOptions: {
+      output: {
+        assetFileNames: asset => asset.names.some(name => /\.woff2?$/.test(name))
+          ? 'assets/fonts/[name]-[hash][extname]'
+          : 'assets/[name]-[hash][extname]',
+      },
+    },
+  },
   define: {
     'import.meta.env.VITE_BUILD_SHA': JSON.stringify(process.env.GITHUB_SHA?.match(/^[a-f0-9]{12}/)?.[0] ?? ''),
   },

@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { buildReplayReport } from '../../analytics';
+import { buildSlidePalette, contrastRatio } from '../../color';
 import { loadDemoScenario } from '../../demo/datasets';
 import { LOCALE_LIST } from '../../i18n';
-import { listenerNotes } from '../../i18n/listener-notes';
+import { genreLabels, listenerNotes } from '../../i18n/listener-notes';
+import { APP_TITLE, POSTER_ADDRESS } from '../../season';
 import type { DemoScenarioId } from '../../types';
-import { posterEdition, posterPalette, type PosterEdition } from '../edition';
-import { computePosterLayout, posterSides } from '../render-poster';
+import { posterEdition } from '../edition';
+import { computePosterLayout, posterSides, posterSilhouette } from '../render-poster';
 
 function dataset(id: DemoScenarioId) {
   const demo = loadDemoScenario(id);
@@ -28,6 +30,51 @@ describe.each([
   ['singles-chaser', 'modern'],
   ['edge-outdated-year', 'vinyl'],
 ] as const)('%s artwork', (id, edition) => {
+  it('uses the selected record theme on both the loading preview and the poster', () => {
+    const report = buildReplayReport(dataset(id));
+    const { a, b, canFlip } = posterSides(report);
+    expect(canFlip).toBe(true);
+    for (const [variant, track] of [['a-front', a], ['b-front', b!]] as const) {
+      for (const bgColor of ['#000000', '#ffffff', '#cc3740', '#0c6456', '#8f34bb', '#191fed', '#ffbb22']) {
+        track.artwork = { ...track.artwork, bgColor };
+        const { palette } = computePosterLayout(report, variant);
+        expect(palette).toEqual(buildSlidePalette(track.artwork));
+        expect(posterSilhouette(report, variant, 'zh', null).palette).toEqual(palette);
+        expect(palette.contrastPrimary).toBeGreaterThanOrEqual(4.5);
+        expect(palette.contrastSecondary).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it('keeps one top-left wordmark and a continuous two-tone address clear of other content', () => {
+    const report = buildReplayReport(dataset(id));
+    for (const side of ['a-front', 'b-front'] as const) {
+      const { blocks, palette } = computePosterLayout(report, side);
+      const labels = blocks.filter(block => block.kind === 'text');
+      expect(labels.filter(label => label.text === APP_TITLE)).toMatchObject([
+        { x: 72, y: 72, align: 'left', style: edition === 'modern' ? { weight: '900', size: 54 } : { weight: 'italic', size: 46 } },
+      ]);
+      expect(labels.some(label => label.y < 150 && label.text === String(report.year))).toBe(false);
+      const [prefix, address] = labels.slice(-2);
+      expect(prefix).toMatchObject({ text: 'https://', x: 72, width: 8 * 24 * 0.6 });
+      expect(address).toMatchObject({ text: POSTER_ADDRESS, x: prefix.x + prefix.width });
+      for (const label of [prefix, address]) {
+        expect(label).toMatchObject({ y: 1808, align: 'left', style: { size: 24, family: expect.stringContaining('Mono') } });
+        expect(label.color).toMatch(/^#[a-f0-9]{6}$/);
+      }
+      const contrast = (color: string) => contrastRatio(palette.bg, color);
+      expect(contrast(prefix.color)).toBeGreaterThan(1);
+      expect(contrast(prefix.color)).toBeLessThan(contrast(address.color));
+      expect(contrast(address.color)).toBeLessThan(contrast(palette.textPrimary));
+      for (const label of labels) {
+        const collisions = blocks.filter(other => other !== label
+          && label.x < other.x + other.width && label.x + label.width > other.x
+          && label.y < other.y + other.height && label.y + label.height > other.y);
+        expect(collisions, label.text).toEqual([]);
+      }
+    }
+  });
+
   it('uses the same layout for both sides and keeps chart data private in all languages', () => {
     const data = dataset(id);
     data.source = 'apple-music';
@@ -70,14 +117,33 @@ describe.each([
   });
 });
 
+it('gives the modern edition a large, tightly tracked headline below the lifted sleeves', () => {
+  const report = buildReplayReport(dataset('singles-chaser'));
+  const { blocks } = computePosterLayout(report);
+  const [cover, inset] = blocks.filter(block => block.kind === 'cover');
+  const labels = blocks.filter(block => block.kind === 'text');
+  const title = labels.find(block => block.text === report.portrait.verdict.title)!;
+  expect(cover.y).toBeLessThan(220);
+  expect(inset.y + inset.height).toBeLessThan(title.y);
+  expect(title.style.size).toBeGreaterThan(120);
+  for (const label of [labels[0], title, labels.find(block => block.text === '#01')!]) {
+    expect(label.style.weight).toBe('900');
+    expect(label.style.tracking).toBeLessThan(0);
+  }
+});
+
 it.each(['流行音乐', '流行樂', '華語流行', '粤语流行', 'K-Pop', 'J-Pop', 'Mandopop', 'Indie Pop', 'ポップ', '팝'])('recognizes recent %s even with no releases this year', genre => {
   for (const locale of ['zh', 'en'] as const) {
-    const report = buildReplayReport(popChart(75, genre, 40), undefined, locale);
+    const data = popChart(75, genre, 40);
+    data.songs.slice(70).forEach(song => song.genreNames = ['Jazz']);
+    const report = buildReplayReport(data, undefined, locale);
     expect(report.portrait.split.current).toHaveLength(0);
     expect(posterEdition(report)).toBe('modern');
-    expect(report.identity.label).toBe(locale === 'zh' ? '流行单曲派' : 'Pop Singles Collector');
+    expect(report.portrait.verdict.preference).toBe('pop');
     expect(report.portrait.verdict.title).toBe(report.identity.label);
-    expect(report.identity.subtitle).toBe(listenerNotes[locale]['single-pop']);
+    expect(report.portrait.verdict.evidence).toContain(listenerNotes[locale].genre(40, 100, genreLabels[locale].pop));
+    expect(report.identity.subtitle).toContain('Northbound');
+    expect(report.identity.subtitle).toContain('Hollow Pines');
     const text = computePosterLayout(report, 'a-front', locale).blocks.flatMap(block => block.kind === 'text' ? [block.text] : []);
     expect(text).toContain(report.identity.label);
   }
@@ -94,7 +160,9 @@ it.each(LOCALE_LIST)('gives recent pop albums a consistent title in $value witho
   expect(split.current).toHaveLength(0);
   expect(verdict.archetypeKey).toBe('album-archival-open');
   expect(verdict.title).toMatch(/pop|流行|ポップ|팝/i);
-  expect(report.identity.subtitle).toBe(listenerNotes[locale]['album-pop']);
+  expect(verdict.evidence).toBe(listenerNotes[locale].genre(100, 100, genreLabels[locale].pop));
+  expect(report.identity.subtitle).toContain('坂本龍一');
+  expect(report.identity.subtitle).toContain('20210310');
   const copy = computePosterLayout(report, 'b-front', locale).blocks.flatMap(block => block.kind === 'text' ? [block.text] : []);
   expect(copy).toContain(verdict.title);
 });
@@ -126,16 +194,4 @@ it('keeps the programme for a new recording of classical works', () => {
   const report = buildReplayReport(data);
   expect(report.portrait.split.stance).toBe('fresh');
   expect(posterEdition(report)).toBe('programme');
-});
-
-it('keeps ink readable for saturated, neutral and near-black covers', () => {
-  const art = dataset('curator-2026').songs[0].artwork;
-  const editions: PosterEdition[] = ['programme', 'modern', 'vinyl', 'gatefold'];
-  for (const edition of editions) {
-    for (const bgColor of ['#000000', '#ffffff', '#cc3740', '#0c6456', '#8f34bb', '#191fed', '#ffbb22']) {
-      const palette = posterPalette(edition, { ...art, bgColor });
-      expect(palette.contrastPrimary).toBeGreaterThanOrEqual(4.5);
-      expect(palette.contrastSecondary).toBeGreaterThanOrEqual(4.5);
-    }
-  }
 });

@@ -1,12 +1,7 @@
-import { listenerTitles } from '../i18n/listener-titles';
+import { sanitizeDisplayText } from './display-text';
 import type { FactsSheetSection, Portrait, PortraitCue, SlideId, TierBEnrichment } from '../types';
 
-export const ARCHETYPE_TITLES = listenerTitles.zh;
-
-export function sanitizeDisplayText(text: string): string {
-  return text.replace(/[#*0-9]\uFE0F?\u20E3|[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u200D\u20E3\uFE0E\uFE0F\u{E0020}-\u{E007F}]/gu, '')
-    .replace(/\s+/gu, ' ').trim();
-}
+export { sanitizeDisplayText };
 
 type Track = Portrait['tracks'][number];
 type SongAt = (rank: number) => Track;
@@ -40,15 +35,15 @@ function colorCue({ light, tracks }: Portrait) {
   ];
   const [leader, most] = tones.reduce((best, tone) => tone[1] > best[1] ? tone : best);
   const lines: Record<Portrait['light']['paletteMood'], [string, string]> = {
-    muted: [`今年 ${n} 张封面很克制，超过一半都是黑白和低饱和灰调。`, `低饱和 ${mutedCount} 张 · 共 ${n} 张`],
+    muted: [`今年 ${n} 张封面很克制，超过一半都是黑白和低饱和灰调。`, `低饱和 ${mutedCount} 张，共 ${n} 张`],
     dark: [
       tenths < 10 ? `十张里有 ${tenths} 张封面偏暗。` : '今年听的歌里，超过一半的封面底色偏暗。',
-      `深色 ${darkCount} 张 · 浅色 ${lightCount} 张`,
+      `深色 ${darkCount} 张，浅色 ${lightCount} 张`,
     ],
-    light: ['今年的唱片架很明亮，多半是浅色封面。', `浅色 ${lightCount} 张 · 深色 ${darkCount} 张`],
-    warm: ['今年最常听的封面里，暖色调占了上风。', `暖色 ${warmCount} 张 · 冷色 ${coolCount} 张`],
-    cool: ['今年最常听的封面里，冷色调占了上风。', `冷色 ${coolCount} 张 · 暖色 ${warmCount} 张`],
-    balanced: [`今年 ${n} 张封面冷暖明暗都有，${leader}的最多，有 ${most} 张。`, `深色 ${darkCount} 张 · 浅色 ${lightCount} 张`],
+    light: ['今年的唱片架很明亮，多半是浅色封面。', `浅色 ${lightCount} 张，深色 ${darkCount} 张`],
+    warm: ['今年最常听的封面里，暖色调占了上风。', `暖色 ${warmCount} 张，冷色 ${coolCount} 张`],
+    cool: ['今年最常听的封面里，冷色调占了上风。', `冷色 ${coolCount} 张，暖色 ${warmCount} 张`],
+    balanced: [`今年 ${n} 张封面冷暖明暗都有，${leader}的最多，有 ${most} 张。`, `深色 ${darkCount} 张，浅色 ${lightCount} 张`],
   };
   const [line, proof] = lines[paletteMood];
   return cue(line, proof, validRanks);
@@ -78,10 +73,10 @@ function mixCue({ mix, tracks }: Portrait, song: SongAt) {
   const short = song(shortest);
   if (shortestFitsInLongest >= 2) {
     if (long.name.length + short.name.length > 24) {
-      return cue(`${front}里最长的一首放完一遍，够循环听 ${shortestFitsInLongest} 遍最短的那首。`,
+      return cue(`听得最多的 ${ranks.length} 首歌里，最长一首够循环播放最短这首 ${shortestFitsInLongest} 次。`,
         `#${long.rank}《${long.name}》${songClock(long)} 对比 #${short.rank}《${short.name}》${songClock(short)}`, [long.rank, short.rank]);
     }
-    return cue(`放完一遍《${long.name}》的时间，够循环听 ${shortestFitsInLongest} 遍《${short.name}》。`,
+    return cue(`听一遍《${long.name}》的时间，够听 ${shortestFitsInLongest} 遍《${short.name}》。`,
       `#${long.rank} ${songClock(long)} 对比 #${short.rank} ${songClock(short)}`, [long.rank, short.rank]);
   }
   const proof = `${front.replace('前', '')}连播 ${clock(totalSeconds)}`;
@@ -113,7 +108,7 @@ function overlapCue({ overlap }: Portrait, song: SongAt) {
   if (count < 2) return cue(`${front}里，有 ${hits.length} 首来自你的年度前十专辑。`, null, hits);
   if (second && second.songRanks.length === count) {
     const pair = [first.songRanks[0], second.songRanks[0]].sort((x, y) => x - y);
-    return cue(`${front}里，这两张专辑各占了 ${count} 首。`, pair.map(rank => `《${song(rank).albumName}》`).join(' · '), pair);
+    return cue(`${front}里，这两张专辑各占了 ${count} 首。`, pair.map(rank => `《${song(rank).albumName}》`).join('、'), pair);
   }
   return cue(`${front}里，有 ${count} 首来自《${song(first.songRanks[0]).albumName}》。`,
     `占前 ${total} 单曲的 ${Math.round((count / total) * 100)}%`, first.songRanks);
@@ -123,7 +118,7 @@ function ageCue({ age, sides }: Portrait, b?: Track) {
   const { birthYear, listeningAge, basis, effectiveYears } = age;
   const ranks = b ? [sides.a, b.rank] : [sides.a];
   const bYear = b ? effectiveYears[b.rank]?.year : undefined;
-  const reveal = b ? `年度单曲第 ${b.rank} 名 · ${b.name} · ${b.artistName}${bYear ? `（${bYear} 年）` : ''}` : null;
+  const reveal = b ? `年度单曲第 ${b.rank} 名《${b.name}》，${b.artistName}${bYear ? `（${bYear} 年）` : ''}` : null;
   if (listeningAge === null || birthYear === null) {
     return cue('上榜的歌大多缺少年份，这次算不出音乐年龄。', b ? `年度单曲第 ${b.rank} 名` : null, ranks, reveal);
   }
@@ -151,8 +146,8 @@ function splitCue({ split, age }: Portrait, song: SongAt, year: number) {
       return cue(`你今年听的歌都发行于 ${newestYear} 年。`, null, span);
     }
     const oldestYear = effectiveYear(oldest);
-    return cue(`你今年听的最新一首歌发行于 ${newestYear} 年，离最老那首隔了 ${yearSpan} 年。`,
-      `最新 #${newest.rank}（${newestYear}） · 最老 #${oldest.rank}（${oldestYear}）`, span);
+    return cue(`你今年听的歌里，最新的发行于 ${newestYear} 年，和最早的相隔 ${yearSpan} 年。`,
+      `最新 #${newest.rank}（${newestYear}），最老 #${oldest.rank}（${oldestYear}）`, span);
   }
   const line = `今年榜单里 ${year} 年新歌占 ${Math.round((current.length / released) * 100)}%（${current.length} 首）。`;
   if (boundary) {
@@ -169,9 +164,9 @@ function creditCue({ credits }: Portrait) {
   const { artists, ranks, name } = first;
   if (artists.length > 1) {
     return cue(`不管谁在演奏或演唱，有 ${ranks.length} 首歌的作曲人都是 ${name}。`,
-      `${artists.length} 组演奏/演唱者 · 共 ${ranks.length} 首`, ranks, name);
+      `${artists.length} 组演奏，共 ${ranks.length} 首`, ranks, name);
   }
-  const albums = first.albums.slice(0, 2).map(album => `《${album.albumName}》`).join(' · ');
+  const albums = first.albums.slice(0, 2).map(album => `《${album.albumName}》`).join('、');
   if (artists[0]?.name === name) return cue(`${name} 在 ${ranks.length} 首歌里署名作曲，也出现在演出名单上。`, albums || null, ranks, name);
   return cue(`今年有 ${ranks.length} 首歌由 ${name} 作曲。`, albums || null, ranks, name);
 }
@@ -182,10 +177,10 @@ function genreCue({ territories, tracks }: Portrait) {
   if (!second) return cue(`今年听的全是「${first.name}」，共 ${first.ranks.length} 首。`, null, first.ranks);
   const share = first.ranks.length / tracks.length;
   const pair = [first.ranks[0], second.ranks[0]];
-  const both = `${first.name} ${first.ranks.length} 首 · ${second.name} ${second.ranks.length} 首`;
+  const both = `${first.name} ${first.ranks.length} 首，${second.name} ${second.ranks.length} 首`;
   if (share >= 0.45) {
     return cue(`榜上曲目最多的是「${first.name}」，占了上榜歌曲的 ${Math.round(share * 100)}%。`,
-      `${first.name} ${first.ranks.length} 首 · 共 ${territories.groups.length} 种流派`, first.ranks);
+      `${first.name} ${first.ranks.length} 首，共 ${territories.groups.length} 种流派`, first.ranks);
   }
   if (second.ranks.length >= 0.75 * first.ranks.length) {
     return cue(`「${first.name}」和「${second.name}」是你榜上曲目最多的两种流派。`, both, pair);
@@ -261,10 +256,10 @@ function factsFor({ tracks, verdict, age, credits, sides, light, pulse, craft }:
   const formula = ageFormula(age, year);
   const sections: FactsSheetSection[] = [
     {
-      title: '听众称号',
+      title: '听歌偏好',
       rows: [
-        { label: '专辑命中', value: fraction(format), detail: '前 50 名中，按专辑名和艺人名对照专辑前十。命中至少 45% 归为专辑型。' },
-        { label: '当年新歌', value: fraction(recency), detail: `有发行年的歌里，${year} 年发行的不超过 15% 为守旧，达到 35% 为追新，其余为新旧并置。` },
+        { label: '专辑命中', value: fraction(format), detail: '按专辑名和艺人名对照专辑榜前十，统计单曲榜前 50 名里有多少首来自这些专辑。' },
+        { label: '当年新歌', value: fraction(recency), detail: `只看有发行年份的歌，统计其中有多少首发行于 ${year} 年。` },
         { label: '前五组艺人', value: fraction(focus), detail: `有艺人署名的歌里，曲数前五组合计达到 35% 为集中。${focusNames.join('、')}` },
       ],
       footnote: '至少 20 首歌，八成有艺人署名，且至少五首、六成有发行年。专辑榜不足 10 张时，前 50 名中至少 10 首可对照，且达到八成。',
@@ -331,7 +326,7 @@ function factsFor({ tracks, verdict, age, credits, sides, light, pulse, craft }:
     rows: [
       { label: '导入记录', value: `${tierB.rowCount} 行`, detail: tierB.sourceFileName },
       { label: '播放', value: tierB.totalMinutes === null ? `${tierB.totalPlays} 次` : `${tierB.totalPlays} 次 ${tierB.totalMinutes} 分钟` },
-      { label: '跳过', value: tierB.skipRate === null ? '—' : percent(tierB.skipRate) },
+      { label: '跳过', value: tierB.skipRate === null ? '-' : percent(tierB.skipRate) },
       { label: '最长连续收听', value: `${tierB.longestStreakDays} 天` },
       {
         label: tierB.busiestDay.minutes === null ? '播放次数最多的一天' : '听得最久的一天',
@@ -356,8 +351,7 @@ export function buildPortraitCopy(portrait: Portrait, year: number, slides: Slid
   const a = song(sides.a);
   const b = sides.b === null ? undefined : song(sides.b);
   const ranks = b ? [a.rank, b.rank] : [a.rank];
-  const title = verdict.title || sanitizeDisplayText(`《${a.name}》的选曲人`);
-  const aside = sanitizeDisplayText(verdict.aside || `上榜的 ${tracks.length} 首歌里，你听得最多的是《${a.name}》。`);
+  const { title, aside } = verdict;
   const posterLine = !b ? `年度单曲第一名《${a.name}》，独占这张海报。`
     : a.name.length + b.name.length > 32 ? `年度单曲第一名和第 ${b.rank} 名，印在同一张海报上。`
     : `年度单曲第一名《${a.name}》，背面是第 ${b.rank} 名《${b.name}》。`;

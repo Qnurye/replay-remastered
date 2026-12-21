@@ -295,18 +295,18 @@ function parseYear(value: string): number {
   return match ? Number(match[1]) : 0;
 }
 
-function buildArtwork(title: string, artist: string): ResolvedArtwork {
+function buildArtwork(title: string, artist: string, language?: string): ResolvedArtwork {
   const seed = hashString(`${artist}\0${title}`);
   const bgHex = PALETTE_SEEDS[seed % PALETTE_SEEDS.length];
   const palette = derivePalette(bgHex);
   return {
     ...palette,
     hasSourceBg: false,
-    url: generateArtwork(seed, title, artist, palette),
+    url: generateArtwork(seed, title, artist, palette, language),
   };
 }
 
-function history(sourceFileName: string, includeDataset: boolean, year: number) {
+function history(sourceFileName: string, includeDataset: boolean, year: number, language?: string) {
   let header: ReturnType<typeof columns> | undefined;
   const days = new Map<string, DayPeriod>();
   const months = new Map<string, Period>();
@@ -569,7 +569,7 @@ function history(sourceFileName: string, includeDataset: boolean, year: number) 
       const artistName = track.artist || 'Unknown Artist';
       const albumName = track.album.trim();
       const albumKey = `${artistName.toLowerCase()}\0${albumName.toLowerCase()}`;
-      const artwork = buildArtwork(albumName || track.name, artistName);
+      const artwork = buildArtwork(albumName || track.name, artistName, language);
       const avgDuration =
         track.durationSamples > 0
           ? Math.round(track.durationSampleMs / track.durationSamples)
@@ -669,7 +669,7 @@ function history(sourceFileName: string, includeDataset: boolean, year: number) 
             name: entry.topTrack,
             artistName,
             albumName: matched?.albumName ?? entry.topTrack,
-            artwork: matched?.artwork ?? buildArtwork(entry.topTrack, artistName),
+            artwork: matched?.artwork ?? buildArtwork(entry.topTrack, artistName, language),
             appleMusicUrl: matched?.appleMusicUrl ?? appleSearchUrl(`${entry.topTrack} ${artistName}`),
           },
           topArtist: { id: `local-month-artist-${entry.month}`, name: artistName },
@@ -711,8 +711,8 @@ function history(sourceFileName: string, includeDataset: boolean, year: number) 
   };
 }
 
-export function createCsvReader(fileName: string, options?: { includeDataset?: boolean; year?: number }) {
-  const stats = history(fileName, Boolean(options?.includeDataset), options?.year ?? REPORT_YEAR);
+export function createCsvReader(fileName: string, options?: { includeDataset?: boolean; year?: number; language?: string }) {
+  const stats = history(fileName, Boolean(options?.includeDataset), options?.year ?? REPORT_YEAR, options?.language);
   const row: string[] = [];
   let field = '';
   let quoted = false;

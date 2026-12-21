@@ -20,9 +20,9 @@ async function extractHistoryBlob(file: File): Promise<Blob> {
   });
 }
 
-export async function readHistory({ file, includeDataset, year }: HistoryRequest) {
+export async function readHistory({ file, includeDataset, year, language }: HistoryRequest) {
   const csv = await extractHistoryBlob(file);
-  const reader = createCsvReader(file.name, { includeDataset, year });
+  const reader = createCsvReader(file.name, { includeDataset, year, language });
   const stream = csv.stream().pipeThrough(new TextDecoderStream()).getReader();
   while (true) {
     const { done, value } = await stream.read();

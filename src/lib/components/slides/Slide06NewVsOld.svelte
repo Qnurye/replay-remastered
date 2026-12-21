@@ -1,8 +1,12 @@
 <script lang="ts">
+  import { interactions } from '../../interactions';
+  import SleeveGlass from '../../ui/SleeveGlass.svelte';
+  import { fitReading } from '../../ui/reading-layout';
+  import ReadingText from '../../ui/ReadingText.svelte';
   import { untrack } from 'svelte';
   import type { RankedSong, ReplayReport, ResolvedArtwork, SlidePalette } from '../../types';
   import { buildSlidePalette, normalizeHex } from '../../color';
-  import { heroCover, triggerRibbonCloneDrop } from '../../motion/ribbon-drop';
+  import { heroCover } from '../../motion/ribbon-drop';
   import {
     acquireProMotionBoost,
     attachScrollController,
@@ -12,10 +16,13 @@
   import { liquidGlass } from '../../ui/liquid-glass';
   import LiquidLensHandle from '../../ui/LiquidLensHandle.svelte';
   import { prefersReducedMotion } from '../../motion/reduced-motion';
+  import { lockScroll } from '../../motion/scroll-lock';
   import { flyCover, isOnScreen, rectOf, type CoverFlight, type FlightRect } from '../../motion/cover-flight';
   import { autoHeight, reveal } from '../../motion/auto-height';
   import { trackAt } from './Slide05ReleaseEra.svelte';
   import { i18n } from '../../i18n/store.svelte';
+  import { releaseSummary } from '../../i18n/release-summary';
+  import { catalogLang } from '../../i18n/catalog-language';
 
   interface Props {
     report: ReplayReport;
@@ -37,7 +44,7 @@
     kicker: string;
     hero: string;
     unit: string;
-    sub: string[] | null;
+    sub: string | null;
   }
 
   interface SeamGesture {
@@ -91,21 +98,25 @@
   const LEFT_FOCUS = 88;
   const RIGHT_FOCUS = 12;
   const TAP_SLOP = 4;
+  const AXIS_SLOP = 8;
+  const AXIS_BIAS = 1.2;
   const SEAM_MIN = 4;
   const SEAM_MAX = 96;
   const SNAP_MS = 520;
   const VELOCITY_WINDOW_MS = 90;
-  const AFTER_DROP_DELAY = 260;
-  const AFTER_DROP_DURATION = 980;
+  const REVEAL_PAUSE = 140;
   const SPAN_BIN_COUNT = 24;
   const RANK_BIN_MAX = 24;
-  const THUMB_RADIUS = 6;
   const REFLECTION_WATCH_MS = 2400;
 
   let windowEl = $state<HTMLElement>();
-  let afterDropEl = $state<HTMLElement>();
+  let grip = $state<HTMLElement>();
+  let seamRail = $state<HTMLElement>();
   let axisEl = $state<HTMLElement>();
-  let seam = $state(50);
+  let seam = $state(prefersReducedMotion() ? LEFT_FOCUS : 100);
+  let opening = !prefersReducedMotion();
+  let arriving = false;
+  let peekTimer: ReturnType<typeof setTimeout> | undefined;
   let dragging = $state(false);
   let seamVelocity = $state(0);
   let hoveredBinIndex = $state<number | null>(null);
@@ -124,9 +135,7 @@
   let reflectionFrame = 0;
   let reflectionDeadline = 0;
   let leftSteady = 0;
-  let rightSteady = 0;
   let leftSeenHidden = false;
-  let rightSeenHidden = false;
   const ghosts = new Map<HTMLElement, HTMLElement>();
   const ownFlights = new Set<HTMLElement>();
   let controller: ScrollControllerHandle | null = null;
@@ -134,8 +143,9 @@
   let fallback: FallbackPress | null = null;
   let axisPointerId: number | null = null;
   let axisStartX = 0;
-  let axisMoved = false;
+  let axisStartY = 0;
   let axisWasPinnedIndex: number | null = null;
+  const handleHolds = new Map<string, () => void>();
   let releaseBoost: (() => void) | null = null;
   let boostTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -215,25 +225,26 @@
   });
 
   const header = $derived.by<Header>(() => {
-    if (comparison?.mode === 'boundary' || currentCount > 0) {
+    const change = comparison?.mode === 'boundary' ? comparison.right.song : undefined;
+    const sub = releaseSummary(i18n.locale, {
+      count: currentCount,
+      from: oldestYear,
+      to: newestYear,
+      boundary: change && { rank: change.rank, isNew: isCurrent(change) },
+    });
+    if (currentCount > 0) {
       return {
         kicker: i18n.t('slide06.kickerCurrent', { year: report.year }),
         hero: String(released.length ? Math.round((currentCount / released.length) * 100) : 0),
         unit: i18n.t('slide06.unitPercent'),
-        sub: [
-          i18n.t('slide06.newCount', { count: currentCount }),
-          ...(comparison?.mode === 'boundary' ? [i18n.t('slide06.boundaryAt', { rank: comparison.right.song.rank })] : []),
-          ...(oldestYear !== null && newestYear !== null && span > 1
-            ? [i18n.t('slide06.spanRange', { from: oldestYear, to: newestYear })]
-            : []),
-        ],
+        sub,
       };
     }
     return {
       kicker: i18n.t('slide06.kickerSpan'),
       hero: String(span),
       unit: i18n.t('slide06.unitYears'),
-      sub: oldestYear !== null && newestYear !== null ? [i18n.t('slide06.spanRange', { from: oldestYear, to: newestYear })] : null,
+      sub,
     };
   });
 
@@ -391,7 +402,7 @@
   $effect(() => () => dropBoost());
 
   $effect(() => {
-    const surface = windowEl;
+    const surface = grip;
     if (!surface) return;
     const handle = attachScrollController(surface, {
       mode: 'trackpad',
@@ -409,10 +420,59 @@
   });
 
   $effect(() => {
+    const surface = grip;
+    if (!surface) return;
+    const grab = (event: TouchEvent) => {
+      event.stopPropagation();
+      holdHandle('touch');
+    };
+    const pin = (event: TouchEvent) => {
+      if (!handleHolds.size) return;
+      event.stopPropagation();
+      if (event.cancelable) event.preventDefault();
+    };
+    const lift = (event: TouchEvent) => {
+      if (!event.targetTouches.length) releaseHandle('touch');
+    };
+    const drop = (event: PointerEvent) => releaseHandle(pointerHold(event.pointerId));
+    surface.addEventListener('touchstart', grab, { passive: true });
+    surface.addEventListener('touchmove', pin, { passive: false });
+    surface.addEventListener('touchend', lift);
+    surface.addEventListener('touchcancel', lift);
+    surface.addEventListener('lostpointercapture', drop);
+    window.addEventListener('pointerup', drop);
+    window.addEventListener('pointercancel', drop);
+    window.addEventListener('blur', releaseAllHandles);
+    return () => {
+      surface.removeEventListener('touchstart', grab);
+      surface.removeEventListener('touchmove', pin);
+      surface.removeEventListener('touchend', lift);
+      surface.removeEventListener('touchcancel', lift);
+      surface.removeEventListener('lostpointercapture', drop);
+      window.removeEventListener('pointerup', drop);
+      window.removeEventListener('pointercancel', drop);
+      window.removeEventListener('blur', releaseAllHandles);
+      releaseAllHandles();
+    };
+  });
+
+  $effect(() => {
+    const axis = axisEl;
+    if (!axis) return;
+    const pin = (event: TouchEvent) => {
+      if (!axisDragging) return;
+      event.stopPropagation();
+      if (event.cancelable) event.preventDefault();
+    };
+    axis.addEventListener('touchmove', pin, { passive: false });
+    return () => axis.removeEventListener('touchmove', pin);
+  });
+
+  $effect(() => {
     if (!windowEl || !mirrorEl) return;
     untrack(() => {
-      leftSteady = rightSteady = 0;
-      leftSeenHidden = rightSeenHidden = false;
+      leftSteady = 0;
+      leftSeenHidden = false;
       watchReflections();
     });
   });
@@ -425,37 +485,60 @@
     ownFlights.clear();
   });
 
+  function interruptOpening() {
+    opening = false;
+    clearTimeout(peekTimer);
+  }
+
+  function revealOtherSide() {
+    if (!opening || arriving) return;
+    clearTimeout(peekTimer);
+    peekTimer = setTimeout(() => {
+      if (!opening || arriving || !windowEl?.isConnected) return;
+      opening = false;
+      seam = LEFT_FOCUS;
+    }, REVEAL_PAUSE);
+  }
+
+  function coverLanding(phase: 'pending' | 'landed') {
+    arriving = phase === 'pending';
+    watchReflections();
+    if (arriving) clearTimeout(peekTimer);
+    else revealOtherSide();
+  }
+
   $effect(() => {
-    const target = afterDropEl;
-    const song = comparison?.right.song;
-    if (!target || !song) return;
-    untrack(() => watchReflections());
-    const total = untrack(() => ribbonTotal || tracks.length);
-    const clipPath = untrack(() => `inset(0 0 0 ${seam.toFixed(2)}%)`);
-    let cancelDrop: (() => void) | null = null;
-    let reveal: ReturnType<typeof setTimeout> | undefined;
+    const pair = comparison;
+    if (!pair) return;
+    opening = !prefersReducedMotion();
+    seam = opening ? 100 : LEFT_FOCUS;
+    arriving = false;
     let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => {
-        cancelDrop = triggerRibbonCloneDrop(target, {
-          artworkUrl: song.artwork.url,
-          rank: song.rank,
-          total,
-          hex: song.artwork.bgColor,
-          delay: AFTER_DROP_DELAY,
-          clipPath,
-        });
-        reveal = setTimeout(() => (target.style.visibility = ''), AFTER_DROP_DELAY + AFTER_DROP_DURATION);
-      });
+      frame = requestAnimationFrame(revealOtherSide);
     });
     return () => {
       cancelAnimationFrame(frame);
-      clearTimeout(reveal);
-      cancelDrop?.();
-      target.style.visibility = '';
+      interruptOpening();
     };
   });
 
   const paneLabel = (pane: Pane) => `${pane.tag}, ${effectiveYear(pane.song)}, ${pane.song.name}`;
+
+  const pointerHold = (pointerId: number) => `pointer:${pointerId}`;
+
+  function holdHandle(key: string) {
+    if (!handleHolds.has(key)) handleHolds.set(key, lockScroll());
+  }
+
+  function releaseHandle(key: string) {
+    handleHolds.get(key)?.();
+    handleHolds.delete(key);
+  }
+
+  function releaseAllHandles() {
+    for (const release of handleHolds.values()) release();
+    handleHolds.clear();
+  }
 
   function clampSeam(value: number) {
     return Math.min(SEAM_MAX, Math.max(SEAM_MIN, value));
@@ -473,9 +556,15 @@
     releaseBoost = null;
   }
 
-  function focusSeam(value: number) {
-    if (selectedAlbum) deselect();
+  function moveSeam(value: number) {
+    if (seam >= 50 && value < 50) interactions()?.reveal('comparison-change');
     seam = clampSeam(value);
+  }
+
+  function focusSeam(value: number) {
+    interruptOpening();
+    if (selectedAlbum) deselect();
+    moveSeam(value);
     boostFor(SNAP_MS);
   }
 
@@ -491,7 +580,13 @@
   }
 
   function beginGesture() {
-    gesture ??= { origin: seam, travel: 0 };
+    if (gesture) return;
+    interruptOpening();
+    const bounds = windowEl?.getBoundingClientRect();
+    const origin = bounds?.width && seamRail
+      ? (seamRail.getBoundingClientRect().left - bounds.left) * 100 / bounds.width
+      : seam;
+    gesture = { origin, travel: 0 };
   }
 
   function advanceGesture(dx: number, vx: number) {
@@ -504,7 +599,7 @@
       boostFor(null);
     }
     seamVelocity = vx;
-    seam = clampSeam(gesture.origin + (gesture.travel / windowEl.clientWidth) * 100);
+    moveSeam(gesture.origin + (gesture.travel / windowEl.clientWidth) * 100);
   }
 
   function endGesture() {
@@ -512,6 +607,7 @@
     gesture = null;
     dragging = false;
     seamVelocity = 0;
+    if (!dragged && seam === 100) seam = LEFT_FOCUS;
     if (dragged) dropBoost();
     return dragged;
   }
@@ -538,14 +634,15 @@
 
   function abandonFallback(pointerId: number) {
     fallback = null;
-    if (windowEl?.hasPointerCapture(pointerId)) windowEl.releasePointerCapture(pointerId);
+    if (grip?.hasPointerCapture(pointerId)) grip.releasePointerCapture(pointerId);
   }
 
   function down(event: PointerEvent) {
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
+    holdHandle(pointerHold(event.pointerId));
     if (controllerOwnsGesture()) return;
-    windowEl?.setPointerCapture(event.pointerId);
+    grip?.setPointerCapture(event.pointerId);
     fallback = { pointerId: event.pointerId, lastX: event.clientX, samples: [{ t: event.timeStamp, x: event.clientX }] };
     beginGesture();
   }
@@ -577,8 +674,12 @@
   }
 
   function key(event: KeyboardEvent) {
-    if (event.key === 'Home') focusSeam(LEFT_FOCUS);
-    if (event.key === 'End') focusSeam(RIGHT_FOCUS);
+    if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      event.stopPropagation();
+      focusSeam(event.key === 'Home' ? LEFT_FOCUS : RIGHT_FOCUS);
+      return;
+    }
     const step = event.key === 'ArrowRight' ? 8 : event.key === 'ArrowLeft' ? -8 : 0;
     if (!step) return;
     event.preventDefault();
@@ -639,31 +740,43 @@
   function axisDown(event: PointerEvent) {
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
-    const index = axisBinFromClientX(event.clientX);
-    if (index === null) return;
-    axisEl?.setPointerCapture(event.pointerId);
+    if (axisBinFromClientX(event.clientX) === null) return;
     axisPointerId = event.pointerId;
     axisStartX = event.clientX;
-    axisMoved = false;
+    axisStartY = event.clientY;
     axisWasPinnedIndex = pinnedBinIndex;
+  }
+
+  function axisTravel(event: PointerEvent) {
+    return { dx: Math.abs(event.clientX - axisStartX), dy: Math.abs(event.clientY - axisStartY) };
+  }
+
+  function classifyAxisGesture(event: PointerEvent) {
+    const { dx, dy } = axisTravel(event);
+    if (Math.hypot(dx, dy) < AXIS_SLOP) return;
+    if (dy >= dx) {
+      axisPointerId = null;
+      return;
+    }
+    if (dx <= dy * AXIS_BIAS) return;
     axisDragging = true;
-    hoveredBinIndex = index;
+    axisEl?.setPointerCapture(event.pointerId);
+  }
+
+  function scrubAxis(clientX: number) {
+    const index = axisBinFromClientX(clientX);
+    if (index !== null) hoveredBinIndex = index;
   }
 
   function axisMove(event: PointerEvent) {
-    if (axisDragging && event.pointerId === axisPointerId) {
+    const tracking = event.pointerId === axisPointerId;
+    if (tracking && !axisDragging) classifyAxisGesture(event);
+    if (tracking && axisDragging) {
       event.stopPropagation();
-      if (!axisMoved && Math.abs(event.clientX - axisStartX) >= TAP_SLOP) {
-        axisMoved = true;
-      }
-      const index = axisBinFromClientX(event.clientX);
-      if (index !== null) hoveredBinIndex = index;
+      scrubAxis(event.clientX);
       return;
     }
-    if (!axisDragging && event.pointerType === 'mouse') {
-      const index = axisBinFromClientX(event.clientX);
-      if (index !== null) hoveredBinIndex = index;
-    }
+    if (!axisDragging && event.pointerType === 'mouse') scrubAxis(event.clientX);
   }
 
   function releaseAxisPointer(pointerId: number) {
@@ -674,16 +787,18 @@
 
   function axisUp(event: PointerEvent) {
     if (event.pointerId !== axisPointerId) return;
+    const scrubbed = axisDragging;
+    const { dx, dy } = axisTravel(event);
     const index = axisBinFromClientX(event.clientX) ?? hoveredBinIndex;
-    const moved = axisMoved;
-    const wasPinned = axisWasPinnedIndex;
     releaseAxisPointer(event.pointerId);
-    if (!moved && index !== null && wasPinned === index) {
-      pinnedBinIndex = null;
+    if (index === null) return;
+    if (scrubbed) {
+      pinnedBinIndex = index;
       hoveredBinIndex = null;
       return;
     }
-    if (index !== null) pinnedBinIndex = index;
+    if (Math.hypot(dx, dy) >= AXIS_SLOP) return;
+    pinnedBinIndex = axisWasPinnedIndex === index ? null : index;
     hoveredBinIndex = null;
   }
 
@@ -732,10 +847,6 @@
     return windowEl ? rectOf(windowEl) : null;
   }
 
-  function windowRadius() {
-    return windowEl ? parseFloat(getComputedStyle(windowEl).borderTopLeftRadius) || 0 : 0;
-  }
-
   function coverDepartureRect() {
     if (arrival) return arrival.rect();
     return coverShown ? windowRect() : null;
@@ -766,8 +877,6 @@
       src: album.artwork.url,
       from,
       to: () => (home?.isConnected ? rectOf(home) : fade),
-      fromRadius: windowRadius(),
-      toRadius: home ? THUMB_RADIUS : windowRadius(),
       vanish: !home,
       onLand: () => {
         restore();
@@ -828,8 +937,6 @@
       src: album.artwork.url,
       from: start,
       to: windowRect,
-      fromRadius: THUMB_RADIUS,
-      toRadius: windowRadius(),
       onLand: () => {
         arrival = null;
         coverShown = true;
@@ -917,15 +1024,10 @@
       const baseline = surface.getBoundingClientRect().bottom;
       for (const source of sources) reflect(source, host, mirror, baseline);
       const leftHidden = isHidden(surface);
-      const rightHidden = isHidden(afterDropEl);
       leftSeenHidden ||= leftHidden;
-      rightSeenHidden ||= rightHidden;
       leftSteady = leftHidden ? 0 : leftSteady + 1;
-      rightSteady = rightHidden ? 0 : rightSteady + 1;
       const settle = prefersReducedMotion() ? 1 : 2;
       inner.style.visibility = leftSteady >= (leftSeenHidden ? 1 : settle) ? '' : 'hidden';
-      const reveal = inner.querySelector<HTMLElement>(':scope > .reveal');
-      if (reveal) reveal.style.visibility = rightSteady >= (rightSeenHidden ? 1 : settle) ? '' : 'hidden';
     }
     for (const [source, ghost] of ghosts) {
       if (sources.includes(source)) continue;
@@ -961,16 +1063,14 @@
   <span class="halo" aria-hidden="true"></span>
 
   <header class="head">
-    <p class="kicker">{header.kicker}</p>
+    <p class="kicker" {@attach node => fitReading(node, i18n.locale, '', 'caption')}><ReadingText text={header.kicker} /></p>
     <p class="hero tabular">
       <span class="hero-number">{header.hero}</span>
       <span class="hero-unit">{header.unit}</span>
     </p>
     {#if header.sub}
-      <p class="sub tabular">
-        {#each header.sub as part, index (index)}
-          <span>{part}</span>
-        {/each}
+      <p class="sub tabular" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>
+        <ReadingText text={header.sub} />
       </p>
     {/if}
   </header>
@@ -994,10 +1094,9 @@
         aria-valuenow={Math.round(seam)}
         aria-valuetext={leftActive ? paneLabel(left) : paneLabel(right)}
         data-interactive
-        onpointerdown={down}
-        onpointermove={move}
-        onpointerup={up}
-        onpointercancel={cancel}
+        onclick={(event) => {
+          if (event.target instanceof Element && event.target.hasAttribute('data-page-swipe')) tapAt(event.clientX);
+        }}
         onkeydown={key}
         style={`--seam: ${seam.toFixed(2)}%`}
         use:heroCover={{
@@ -1006,18 +1105,29 @@
           rank: left.song.rank,
           total: ribbonTotal || tracks.length,
           hex: left.song.artwork.bgColor,
-          onLanding: () => watchReflections(),
+          onLanding: coverLanding,
         }}
       >
         <img class="side" src={left.song.artwork.url} alt="" decoding="async" draggable="false" />
-        <span bind:this={afterDropEl} class="reveal-anchor">
+        <span class="reveal-anchor">
           <span class="reveal">
             <img class="side" src={right.song.artwork.url} alt="" decoding="async" draggable="false" />
           </span>
         </span>
         {@render cover()}
-        <span class="sheen" aria-hidden="true"></span>
-        <span class="seam-rail" aria-hidden="true">
+        <SleeveGlass />
+        <span class="sheen" aria-hidden="true" data-page-swipe></span>
+        <span
+          bind:this={grip}
+          class="compare-grip"
+          data-gesture="compare-grip"
+          role="presentation"
+          onpointerdown={down}
+          onpointermove={move}
+          onpointerup={up}
+          onpointercancel={cancel}
+        ></span>
+        <span class="seam-rail" bind:this={seamRail} aria-hidden="true">
           <span class="seam">
             <LiquidLensHandle
               leftColor={beforeColor}
@@ -1056,7 +1166,7 @@
       >
         <span class="card-tag tabular">{left.tag}</span>
         <span class="card-year tabular">{effectiveYear(left.song)}</span>
-        <span class="card-title">{left.song.name}</span>
+        <span class="card-title" lang={catalogLang(i18n.locale, left.song.name, left.song.artistName)}>{left.song.name}</span>
       </button>
       <button
         data-action="compare-right"
@@ -1071,7 +1181,7 @@
       >
         <span class="card-tag tabular">{right.tag}</span>
         <span class="card-year tabular">{effectiveYear(right.song)}</span>
-        <span class="card-title">{right.song.name}</span>
+        <span class="card-title" lang={catalogLang(i18n.locale, right.song.name, right.song.artistName)}>{right.song.name}</span>
       </button>
     </div>
   {:else if tracks[0]}
@@ -1087,7 +1197,7 @@
         }}
       >
         <img class="side" src={tracks[0].artwork.url} alt={tracks[0].name} decoding="async" />
-        <span class="sheen" aria-hidden="true"></span>
+        <SleeveGlass />
       </div>
     </div>
   {/if}
@@ -1138,6 +1248,7 @@
         onpointermove={axisMove}
         onpointerup={axisUp}
         onpointercancel={axisCancel}
+        onlostpointercapture={axisCancel}
         onkeydown={axisKey}
       >
         {#each rankBins as bin (bin.index)}
@@ -1159,9 +1270,6 @@
       </div>
       <div class="ledger-scale">
         <span>{i18n.t('slide01.mostPlayed')}</span>
-        {#if comparison?.mode === 'boundary'}
-          <span class="ledger-mid tabular">{i18n.t('slide06.boundaryAt', { rank: comparison.right.song.rank })}</span>
-        {/if}
         <span>{i18n.t('slide01.leastPlayed')}</span>
       </div>
     {:else}
@@ -1183,6 +1291,7 @@
         onpointermove={axisMove}
         onpointerup={axisUp}
         onpointercancel={axisCancel}
+        onlostpointercapture={axisCancel}
         onkeydown={axisKey}
       >
         <span class="span-rail"></span>
@@ -1239,6 +1348,7 @@
               data-interactive
               onpointerdown={stop}
               onwheel={stop}
+              use:liquidGlass={{ variant: 'card', radius: 18, tint: 20, blur: 8 }}
             >
               <div class="axis-albums-head tabular">
                 <span class="axis-albums-range">{shownInspect.label}</span>
@@ -1264,7 +1374,7 @@
                       onclick={(event) => selectAlbum(album, event)}
                     >
                       <img class="axis-album-art" src={album.artwork.url} alt="" decoding="async" loading="lazy" />
-                      <span class="axis-album-copy">
+                      <span class="axis-album-copy" lang={catalogLang(i18n.locale, album.albumName, album.artistName)}>
                         <span class="axis-album-name">{album.albumName}</span>
                         <span class="axis-album-artist">{album.artistName}</span>
                       </span>
@@ -1346,16 +1456,20 @@
   }
 
   .sub {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 4px 12px;
-    margin: 4px 0 0;
-    font-family: var(--font-ui);
-    font-size: 13px;
-    line-height: 1.4;
-    letter-spacing: 0.02em;
-    color: var(--text-muted);
+    margin: 6px 0 0;
+    font: 400 14px/1.5 var(--font-ui);
+    color: var(--text-secondary);
+    text-wrap: pretty;
+  }
+
+  .head:lang(zh) {
+    width: 100%;
+    align-items: flex-start;
+    text-align: start;
+  }
+
+  .sub:lang(zh) {
+    line-height: 1.6;
   }
 
   .frame {
@@ -1401,9 +1515,9 @@
     width: 100%;
     aspect-ratio: 1;
     overflow: hidden;
-    border-radius: 6px;
+    border-radius: var(--sleeve-radius);
     cursor: ew-resize;
-    touch-action: pan-y;
+    touch-action: pan-y pinch-zoom;
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
@@ -1416,6 +1530,7 @@
 
   .window.is-static {
     cursor: default;
+    touch-action: pan-y;
   }
 
   .window:focus-visible {
@@ -1460,10 +1575,31 @@
     position: absolute;
     inset: 0;
     pointer-events: none;
-    background:
-      linear-gradient(128deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.06) 26%, rgba(255, 255, 255, 0) 44%),
-      linear-gradient(to top, rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0) 30%);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+
+  .compare-grip {
+    position: absolute;
+    inset: 0;
+    touch-action: none;
+  }
+
+  @media (pointer: coarse) {
+    .window .sheen {
+      pointer-events: auto;
+    }
+
+    .compare-grip {
+      clip-path: inset(0 max(0px, 100% - var(--seam) - 34px) 0 max(0px, var(--seam) - 34px));
+      transition: clip-path 520ms var(--glass-ease);
+    }
+
+    .window.is-dragging .compare-grip {
+      transition: none;
+    }
+
+    .window.is-covered .compare-grip {
+      pointer-events: none;
+    }
   }
 
   .seam-rail {
@@ -1521,7 +1657,7 @@
     aspect-ratio: 1;
     overflow: hidden;
     transform: scaleY(-1);
-    border-radius: 6px;
+    border-radius: var(--sleeve-radius);
   }
 
   .cards {
@@ -1537,7 +1673,6 @@
     align-items: flex-start;
     gap: 2px;
     min-width: 0;
-    --glass-fill: color-mix(in srgb, var(--text-primary) 7%, transparent);
     padding: 10px 12px 11px;
     border: 0;
     border-radius: 18px;
@@ -1547,23 +1682,21 @@
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     transition:
-      background-color 240ms ease,
-      transform 240ms var(--ease-tactile);
-  }
-
-  .card:active {
-    transform: scale(0.97);
+      var(--glass-color-transition),
+      transform var(--dur-glass-settle) var(--ease-glass-settle);
   }
 
   .card.is-active {
-    --glass-fill: color-mix(in srgb, var(--text-primary) 16%, transparent);
-    --glass-rim: linear-gradient(
-      135deg,
-      rgba(255, 255, 255, 0.72) 0%,
-      rgba(255, 255, 255, 0.18) 36%,
-      rgba(255, 255, 255, 0.12) 64%,
-      rgba(255, 255, 255, 0.48) 100%
-    );
+    --glass-fill: color-mix(in srgb, var(--lg-card-tone) 68%, color-mix(in srgb, var(--text-primary) 22%, transparent));
+    --glass-rim:
+      linear-gradient(
+        135deg,
+        color-mix(in srgb, var(--lg-tint-edge) 58%, transparent) 0%,
+        transparent 38%,
+        transparent 62%,
+        color-mix(in srgb, var(--lg-tint-edge) 42%, transparent) 100%
+      ),
+      var(--lg-card-rim);
   }
 
   .card:focus-visible {
@@ -1662,7 +1795,7 @@
     padding: 6px 0 3px;
     box-sizing: border-box;
     cursor: ew-resize;
-    touch-action: none;
+    touch-action: pan-y;
     user-select: none;
     -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
@@ -1766,7 +1899,7 @@
     padding: 6px 5px 6px;
     box-sizing: border-box;
     cursor: ew-resize;
-    touch-action: none;
+    touch-action: pan-y;
     user-select: none;
     -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
@@ -1886,9 +2019,9 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    margin-top: 2px;
-    padding-top: 10px;
-    border-top: 1px solid color-mix(in srgb, var(--text-primary) 12%, transparent);
+    margin-top: 4px;
+    padding: 10px 8px 8px;
+    border-radius: 18px;
   }
 
   .axis-albums-head {
@@ -1896,6 +2029,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    padding: 0 6px;
     font-family: var(--font-ui);
     font-size: 11px;
     line-height: 1.3;
@@ -1921,12 +2055,6 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     touch-action: pan-y;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-  }
-
-  .axis-albums-list::-webkit-scrollbar {
-    display: none;
   }
 
   .axis-albums-list.is-scrollable {
@@ -1977,7 +2105,7 @@
   .axis-album-art {
     width: 36px;
     height: 36px;
-    border-radius: 6px;
+    border-radius: var(--sleeve-radius);
     object-fit: cover;
     background: color-mix(in srgb, var(--text-primary) 10%, transparent);
   }
@@ -2012,6 +2140,10 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .reveal,
+    .reveal .side,
+    .window .compare-grip,
+    .seam-rail,
     .rank-bin,
     .rank-tick,
     .span-bar,
@@ -2024,6 +2156,28 @@
   @media (width < 720px) {
     .cards {
       margin-top: -32px;
+    }
+  }
+
+  @media (width < 720px) and (height < 760px) {
+    .slide {
+      gap: 12px;
+    }
+
+    .frame {
+      width: min(100%, clamp(202px, 100svh - 438px, 300px));
+    }
+
+    .hero-number {
+      font-size: clamp(60px, 100svh - 570px, min(24vw, 104px));
+    }
+
+    .cards {
+      margin-top: -42px;
+    }
+
+    .card {
+      padding-block: 8px;
     }
   }
 

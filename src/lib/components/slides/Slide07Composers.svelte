@@ -1,5 +1,6 @@
 <script lang="ts" module>
   import { i18n } from '../../i18n/store.svelte';
+  import { catalogLang } from '../../i18n/catalog-language';
   import type { MessageKey } from '../../i18n';
 
   export function countLabel(key: MessageKey, params: Record<string, number>): string {
@@ -15,6 +16,8 @@
   import { acquireProMotionBoost } from '../../motion/promotion';
   import { autoHeight, reveal, swapIn, swapOut } from '../../motion/auto-height';
   import { buildSlidePalette, normalizeHex } from '../../color';
+  import { fitReading } from '../../ui/reading-layout';
+  import { liquidGlass } from '../../ui/liquid-glass';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
   import { trackAt } from './Slide05ReleaseEra.svelte';
 
@@ -30,12 +33,51 @@
   const ROW_LIMIT = 6;
   const STACK_LIMIT = 4;
   const STACK_ANGLES = ['-3deg', '2deg', '-1.5deg', '2.5deg'];
+  const MOSAIC_COLUMNS = 12;
+  const MOSAIC_ROWS = 6;
+  const CAPTION_AREA = 10;
+
+  type Cell = readonly [column: number, row: number, width: number, height: number];
+
+  const MOSAIC_LAYOUTS: ReadonlyArray<ReadonlyArray<Cell>> = [
+    [[1, 1, 12, 6]],
+    [[1, 1, 8, 6], [9, 1, 4, 6]],
+    [[1, 1, 8, 6], [9, 1, 4, 3], [9, 4, 4, 3]],
+    [[1, 1, 6, 6], [7, 1, 6, 3], [7, 4, 3, 3], [10, 4, 3, 3]],
+    [[1, 1, 7, 4], [8, 1, 5, 4], [1, 5, 4, 2], [5, 5, 4, 2], [9, 5, 4, 2]],
+    [[1, 1, 7, 4], [8, 1, 5, 2], [8, 3, 5, 2], [1, 5, 4, 2], [5, 5, 4, 2], [9, 5, 4, 2]],
+    [[1, 1, 7, 4], [8, 1, 5, 2], [8, 3, 5, 2], [1, 5, 3, 2], [4, 5, 3, 2], [7, 5, 3, 2], [10, 5, 3, 2]],
+    [[1, 1, 6, 4], [7, 1, 6, 2], [7, 3, 3, 2], [10, 3, 3, 2], [1, 5, 3, 2], [4, 5, 3, 2], [7, 5, 3, 2], [10, 5, 3, 2]],
+    [[1, 1, 6, 4], [7, 1, 6, 2], [7, 3, 3, 2], [10, 3, 3, 2], [1, 5, 3, 2], [4, 5, 3, 2], [7, 5, 2, 2], [9, 5, 2, 2], [11, 5, 2, 2]],
+  ];
 
   interface Credit {
     name: string;
     songs: RankedSong[];
     artists: Array<{ name: string; songs: RankedSong[] }>;
     albums: PortraitComposerAlbum[];
+  }
+
+  interface Cover {
+    url: string;
+    tone: string;
+    count: number;
+    rank: number;
+  }
+
+  interface Shelf {
+    artist: string;
+    count: number;
+    rank: number;
+    covers: Cover[];
+  }
+
+  interface Tile {
+    url: string;
+    tone: string;
+    artist: string | null;
+    area: string;
+    origin: string;
   }
 
   const viewOptions = $derived([
@@ -112,7 +154,7 @@
 
   const lead = $derived<Credit | undefined>(credits[0]);
   const focus = $derived<Credit | undefined>(credits.find((credit) => credit.name === focusName) ?? lead);
-  const slices = $derived(focus ? focus.artists.slice(0, 3).map((artist) => ({ name: artist.name, song: artist.songs[0] })) : []);
+  const tiles = $derived(focus ? mosaicOf(focus.songs) : []);
 
   const bloom = $derived(normalizeHex(focus?.albums[0]?.bgColor ?? focus?.songs[0]?.artwork.bgColor ?? '#8a7f72'));
   const useCornerQuotes = $derived(i18n.locale === 'zh' || i18n.locale === 'zh-TW' || i18n.locale === 'ja');
@@ -171,6 +213,68 @@
     detailTab = tab;
   }
 
+  function shelvesOf(songs: RankedSong[]): Shelf[] {
+    const shelves = new Map<string, Shelf & { byAlbum: Map<string, Cover> }>();
+    for (const song of songs) {
+      const artistKey = canonical(song.artistName);
+      const shelf = shelves.get(artistKey) ?? {
+        artist: song.artistName,
+        count: 0,
+        rank: song.rank,
+        covers: [],
+        byAlbum: new Map<string, Cover>(),
+      };
+      shelf.count += 1;
+      shelf.rank = Math.min(shelf.rank, song.rank);
+      const albumKey = canonical(song.albumName) || song.artwork.url;
+      const cover = shelf.byAlbum.get(albumKey) ?? { url: song.artwork.url, tone: song.artwork.bgColor, count: 0, rank: song.rank };
+      cover.count += 1;
+      if (song.rank < cover.rank) Object.assign(cover, { url: song.artwork.url, tone: song.artwork.bgColor, rank: song.rank });
+      shelf.byAlbum.set(albumKey, cover);
+      shelves.set(artistKey, shelf);
+    }
+    const byProminence = (a: { count: number; rank: number }, b: { count: number; rank: number }) =>
+      b.count - a.count || a.rank - b.rank;
+    return [...shelves.values()]
+      .map(({ byAlbum, ...shelf }) => ({ ...shelf, covers: [...byAlbum.values()].sort(byProminence) }))
+      .sort(byProminence);
+  }
+
+  function originOf([column, row, width, height]: Cell) {
+    const x = ((MOSAIC_COLUMNS / 2 - (column - 1)) / width) * 100;
+    const y = ((MOSAIC_ROWS / 2 - (row - 1)) / height) * 100;
+    return `${x.toFixed(1)}% ${y.toFixed(1)}%`;
+  }
+
+  function mosaicOf(songs: RankedSong[]): Tile[] {
+    const shelves = shelvesOf(songs);
+    const limit = MOSAIC_LAYOUTS.length;
+    const seen = new Set<string>();
+    const picks: Array<{ cover: Cover; artist: string | null }> = [];
+    const depth = Math.max(0, ...shelves.map((shelf) => shelf.covers.length));
+    for (let round = 0; round < depth && picks.length < limit; round += 1) {
+      for (const shelf of shelves) {
+        const cover = shelf.covers[round];
+        if (!cover || seen.has(cover.url) || picks.length >= limit) continue;
+        seen.add(cover.url);
+        picks.push({ cover, artist: round === 0 ? shelf.artist : null });
+      }
+    }
+    if (!picks.length) return [];
+    const layout = MOSAIC_LAYOUTS[picks.length - 1];
+    return picks.map(({ cover, artist }, index) => {
+      const cell = layout[index];
+      const [column, row, width, height] = cell;
+      return {
+        url: cover.url,
+        tone: cover.tone,
+        artist: width * height >= CAPTION_AREA ? artist : null,
+        area: `${row} / ${column} / span ${height} / span ${width}`,
+        origin: originOf(cell),
+      };
+    });
+  }
+
   const albumTitle = (name: string) => i18n.quote(name);
 
   const albumLine = (credit: Credit, limit: number) =>
@@ -194,20 +298,27 @@
         class:is-credit={view === 'credit'}
         style={`--bloom: ${bloom}`}
       >
-        {#each slices as slice, index (slice.name)}
-          <span class="slice" aria-hidden={view === 'credit'} style={`--i: ${index}; --n: ${slices.length}`}>
-            {#if slice.song}
-              <img src={slice.song.artwork.url} alt="" decoding="async" />
-            {/if}
-            <span class="slice-artist">{slice.name}</span>
-          </span>
-        {/each}
+        {#key focus.name}
+          <div class="mosaic" aria-hidden={view === 'credit'} style={`--n: ${tiles.length}`}>
+            {#each tiles as tile, index (tile.url)}
+              <span
+                class="tile"
+                style={`grid-area: ${tile.area}; --i: ${index}; --tone: ${tile.tone}; --origin: ${tile.origin}`}
+              >
+                <img data-artwork-color={tile.tone} src={tile.url} alt="" decoding="async" draggable="false" />
+                {#if tile.artist}
+                  <span class="tile-artist" lang={catalogLang(i18n.locale, tile.artist)}>{tile.artist}</span>
+                {/if}
+              </span>
+            {/each}
+          </div>
+        {/key}
         <div class="credit-name" inert={view !== 'credit'}>
-          <span class="credit-value" class:has-quotes={useCornerQuotes}>
+          <span class="credit-value" lang={catalogLang(i18n.locale, focus.name)} class:has-quotes={useCornerQuotes}>
             {#if useCornerQuotes}
               <span class="credit-quote is-open" aria-hidden="true">「</span>
             {/if}
-            <span class="credit-label">{focus.name}</span>
+            <span class="credit-label" {@attach node => fitReading(node, i18n.locale, '', 'title', 132)}>{focus.name}</span>
             {#if useCornerQuotes}
               <span class="credit-quote is-close" aria-hidden="true">」</span>
             {/if}
@@ -239,6 +350,16 @@
         </div>
       </div>
 
+      <div class="switch">
+        <LiquidLensSegmented
+          bar="composers"
+          options={viewOptions}
+          value={view}
+          ariaLabel={i18n.t('slide07.switchAria')}
+          onChange={(value) => show(value as 'performers' | 'credit')}
+        />
+      </div>
+
       {#if expanded}
         <div class="detail-shell" transition:reveal>
           <div {@attach autoHeight()}>
@@ -249,17 +370,18 @@
                   aria-label={i18n.t(detailTab === 'tracks' ? 'slide07.tracksTitle' : 'slide07.performersTitle')}
                   in:swapIn
                   out:swapOut
+                  use:liquidGlass={{ variant: 'card', radius: 18, tint: 18, blur: 8 }}
                 >
                   <p class="detail-title">
                     {i18n.t(detailTab === 'tracks' ? 'slide07.tracksTitle' : 'slide07.performersTitle')}
                   </p>
                   {#if detailTab === 'tracks'}
-                    <ol class="detail-list">
+                    <ol class="detail-list" class:is-scrollable={focus.songs.length > 4}>
                       {#each focus.songs as song (song.id)}
                         <li>
                           <a data-action="song-link" class="detail-row" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
-                            <img class="detail-art" src={song.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
-                            <span class="detail-copy">
+                            <img class="detail-art" data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
+                            <span class="detail-copy" lang={catalogLang(i18n.locale, song.name, song.artistName)}>
                               <span class="detail-name">{song.name}</span>
                               <span class="detail-meta">{song.artistName}</span>
                             </span>
@@ -269,14 +391,14 @@
                       {/each}
                     </ol>
                   {:else}
-                    <ul class="detail-list">
+                    <ul class="detail-list" class:is-scrollable={focus.artists.length > 4}>
                       {#each focus.artists as artist (artist.name)}
                         {@const sample = artist.songs[0]}
                         <li class="detail-row is-static">
                           {#if sample}
-                            <img class="detail-art" src={sample.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
+                            <img class="detail-art" data-artwork-color={sample.artwork.bgColor} src={sample.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
                           {/if}
-                          <span class="detail-copy">
+                          <span class="detail-copy" lang={catalogLang(i18n.locale, artist.name, sample?.name)}>
                             <span class="detail-name">{artist.name}</span>
                             {#if sample}
                               <span class="detail-meta">{sample.name}</span>
@@ -294,16 +416,6 @@
         </div>
       {/if}
     </div>
-
-    <div class="switch">
-      <LiquidLensSegmented
-        bar="composers"
-        options={viewOptions}
-        value={view}
-        ariaLabel={i18n.t('slide07.switchAria')}
-        onChange={(value) => show(value as 'performers' | 'credit')}
-      />
-    </div>
   {/if}
 
   {#if credits.length}
@@ -320,8 +432,9 @@
             aria-pressed={active}
             aria-label={`${credit.name}, ${countLabel('slide07.songs', { count: credit.songs.length })}`}
             onclick={() => pick(credit)}
+            use:liquidGlass={{ variant: 'card', radius: 18, tint: 18, blur: 8 }}
           >
-            <span class="who">
+            <span class="who" lang={catalogLang(i18n.locale, credit.name)}>
               <span class="who-name">{credit.name}</span>
               {#if credit.albums.length && !active}
                 <span class="who-albums" transition:reveal>{albumLine(credit, 2)}</span>
@@ -334,13 +447,13 @@
                   class="sleeve"
                   style={`--i: ${index}; --r: ${STACK_ANGLES[index % STACK_ANGLES.length]}; --tone: ${album.bgColor}`}
                 >
-                  <img src={album.artworkUrl} alt="" width="36" height="36" loading="lazy" decoding="async" />
+                  <img data-artwork-color={album.bgColor} src={album.artworkUrl} alt="" width="36" height="36" loading="lazy" decoding="async" />
                 </span>
               {/each}
             </span>
             {#if active && credit.albums.length}
               <span class="row-albums" transition:reveal>
-                <span class="row-albums-text">{albumLine(credit, credit.albums.length)}</span>
+                <span class="row-albums-text" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{albumLine(credit, credit.albums.length)}</span>
               </span>
             {/if}
           </button>
@@ -390,54 +503,79 @@
     background: color-mix(in srgb, var(--text-primary) 5%, transparent);
   }
 
-  .slice {
+  .mosaic {
     position: absolute;
-    top: 0;
-    bottom: 0;
-    left: calc(100% / var(--n) * var(--i));
-    width: calc(100% / var(--n));
-    overflow: hidden;
-    transform: translate3d(0, 0, 0) scaleX(1);
-    opacity: 1;
-    will-change: transform, opacity;
-    animation: slice-in 240ms var(--ease-editorial) backwards;
-    animation-delay: calc(var(--i) * 60ms);
-    transition:
-      transform 560ms cubic-bezier(0.16, 1, 0.3, 1) 180ms,
-      opacity 320ms ease 180ms;
+    inset: 0;
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-rows: repeat(6, minmax(0, 1fr));
+    gap: 5px;
   }
 
-  .slice img {
+  .tile {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    border-radius: var(--sleeve-radius);
+    background: var(--tone);
+    transform: scale(1);
+    transform-origin: var(--origin);
+    opacity: 1;
+    will-change: transform, opacity;
+    animation: tile-in 320ms var(--ease-editorial) backwards;
+    animation-delay: calc(var(--i) * 45ms);
+    transition:
+      transform 560ms cubic-bezier(0.16, 1, 0.3, 1) calc(180ms + var(--i) * 28ms),
+      opacity 320ms ease calc(180ms + var(--i) * 28ms);
+  }
+
+  .tile::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.22), transparent 42%);
+    pointer-events: none;
+  }
+
+  .tile img {
     display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
+    -webkit-user-drag: none;
   }
 
-  .slice-artist {
+  .tile-artist {
     position: absolute;
     left: 0;
     right: 0;
     bottom: 0;
-    padding: 28px 10px 10px;
-    background: linear-gradient(to top, rgba(0, 0, 0, 0.66), transparent);
-    font-size: clamp(10px, 3vw, 12px);
+    z-index: 1;
+    padding: 24px 10px 8px;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.58), transparent);
+    font-family: var(--font-ui);
+    font-size: 11px;
+    font-weight: 500;
     line-height: 1.25;
+    letter-spacing: 0.01em;
     text-align: left;
     color: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     transition: opacity 240ms ease 260ms;
-    overflow-wrap: anywhere;
   }
 
-  .liner.is-credit .slice {
-    transform: translate3d(calc(((var(--n) - 1) / 2 - var(--i)) * 100%), 0, 0) scaleX(0);
+  .liner.is-credit .tile {
+    transform: scale(0.2);
     opacity: 0;
     transition:
-      transform 340ms cubic-bezier(0.4, 0, 0.2, 1),
-      opacity 300ms cubic-bezier(0.4, 0, 0.2, 1) 40ms;
+      transform 360ms cubic-bezier(0.4, 0, 0.2, 1) calc((var(--n) - 1 - var(--i)) * 18ms),
+      opacity 300ms cubic-bezier(0.4, 0, 0.2, 1) calc(40ms + (var(--n) - 1 - var(--i)) * 18ms);
   }
 
-  .liner.is-credit .slice-artist {
+  .liner.is-credit .tile-artist {
     opacity: 0;
     transition: opacity 140ms ease;
   }
@@ -477,7 +615,7 @@
     box-sizing: border-box;
     font-family: var(--font-display);
     font-size: clamp(34px, 10vw, 48px);
-    line-height: 1.04;
+    line-height: 1.12;
     letter-spacing: -0.01em;
     overflow-wrap: anywhere;
     text-wrap: balance;
@@ -488,7 +626,8 @@
   }
 
   .credit-label {
-    display: inline;
+    display: block;
+    font-size: var(--reading-size, inherit);
   }
 
   .credit-quote {
@@ -569,9 +708,7 @@
   }
 
   .detail-shell {
-    margin-top: 16px;
-    border-radius: 16px;
-    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+    margin-top: 14px;
   }
 
   .detail-content {
@@ -582,14 +719,7 @@
     display: grid;
     gap: 8px;
     padding: 12px 14px;
-    max-height: 240px;
-    overflow-y: auto;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-  }
-
-  .detail-drawer::-webkit-scrollbar {
-    display: none;
+    border-radius: 18px;
   }
 
   .detail-title {
@@ -608,6 +738,15 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
+    max-height: 204px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .detail-list.is-scrollable {
+    padding-bottom: 14px;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 18px), transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 18px), transparent 100%);
   }
 
   .detail-row {
@@ -628,7 +767,7 @@
   .detail-art {
     width: 34px;
     height: 34px;
-    border-radius: 6px;
+    border-radius: var(--sleeve-radius);
     object-fit: cover;
   }
 
@@ -657,7 +796,7 @@
     white-space: nowrap;
   }
 
-  @keyframes slice-in {
+  @keyframes tile-in {
     from {
       clip-path: inset(0 0 100% 0);
     }
@@ -669,6 +808,7 @@
   .switch {
     display: flex;
     justify-content: center;
+    margin-top: 16px;
     font-family: var(--font-ui);
   }
 
@@ -676,12 +816,13 @@
     list-style: none;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
     margin: 0;
     padding: 0;
   }
 
   .row {
+    --glass-press-scale: 1.015;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto clamp(74px, 22vw, 112px);
     align-items: center;
@@ -690,18 +831,12 @@
     min-height: 62px;
     padding: 10px 12px 10px 16px;
     border: 0;
-    border-radius: 16px;
-    background: color-mix(in srgb, var(--text-primary) 5.5%, transparent);
+    border-radius: 18px;
     color: var(--text-primary);
     font-family: var(--font-ui);
     text-align: left;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition: background-color var(--dur-micro) ease;
-  }
-
-  .row:hover {
-    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
   }
 
   .row:focus-visible {
@@ -710,13 +845,20 @@
   }
 
   .row.is-active {
-    background: rgba(255, 255, 255, 0.11);
-    box-shadow: 0 10px 28px -14px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.08);
+    --glass-fill: color-mix(in srgb, var(--lg-card-tone) 68%, color-mix(in srgb, var(--text-primary) 18%, transparent));
+    --glass-rim:
+      linear-gradient(
+        135deg,
+        color-mix(in srgb, var(--lg-tint-edge) 54%, transparent) 0%,
+        transparent 38%,
+        transparent 62%,
+        color-mix(in srgb, var(--lg-tint-edge) 38%, transparent) 100%
+      ),
+      var(--lg-card-rim);
   }
 
   :global([data-surface='light']) .row.is-active {
-    background: rgba(255, 255, 255, 0.42);
-    box-shadow: 0 10px 28px -14px rgba(0, 0, 0, 0.18), 0 1px 3px rgba(0, 0, 0, 0.05);
+    --glass-fill: rgba(255, 255, 255, 0.56);
   }
 
   .who {
@@ -749,13 +891,11 @@
   .row-albums {
     grid-column: 1 / -1;
     display: block;
-    margin-top: 12px;
+    margin-top: 10px;
   }
 
   .row-albums-text {
     display: block;
-    padding-top: 10px;
-    border-top: 0.5px solid color-mix(in srgb, var(--text-primary) 14%, transparent);
     font-size: 12px;
     line-height: 1.55;
     color: var(--text-secondary);
@@ -787,7 +927,7 @@
     height: 36px;
     margin-left: -12px;
     border: 0;
-    border-radius: 4px;
+    border-radius: var(--sleeve-radius);
     background: var(--tone);
     box-shadow: 0 4px 10px -2px rgba(0, 0, 0, 0.36);
     transform: rotate(var(--r));
@@ -819,11 +959,11 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .slice,
-    .slice-artist,
+    .tile,
+    .tile-artist,
     .credit-name,
-    .liner.is-credit .slice,
-    .liner.is-credit .slice-artist,
+    .liner.is-credit .tile,
+    .liner.is-credit .tile-artist,
     .liner.is-credit .credit-name,
     .sleeve {
       animation: none;
@@ -833,20 +973,20 @@
 
   @media (min-width: 720px) {
     .slide {
-      grid-template-rows: 1fr auto 1fr;
+      grid-template-rows: auto 1fr;
     }
 
     .head {
       align-self: end;
     }
 
-    .roster {
-      grid-area: 1 / 2 / 4 / 3;
-      align-self: center;
+    .spotlight {
+      align-self: start;
     }
 
-    .switch {
-      align-self: start;
+    .roster {
+      grid-area: 1 / 2 / 3 / 3;
+      align-self: center;
     }
   }
 </style>

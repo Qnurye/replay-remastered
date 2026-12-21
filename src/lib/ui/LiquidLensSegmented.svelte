@@ -1,13 +1,15 @@
 <script lang="ts">
+  import { onFontsReady } from '../styles/font-loading';
   import { onMount } from 'svelte';
   import { interactions } from '../interactions';
   import type { TabOutcome } from '../engagement';
   import type { TabBar, TabValue } from '../interaction-fields';
-  import type { ScrollControllerHandle } from '../motion/promotion';
+  import { acquireProMotionBoost } from '../motion/promotion';
   import { prefersReducedMotion } from '../motion/reduced-motion';
-  import { connectLens, segmentPress } from './liquid-lens-client';
+  import { glassLighting } from './liquid-glass';
+  import { connectLens, segmentPress, settleOn } from './liquid-lens-client';
   import {
-    createDockSimulation,
+    fitDockSimulation,
     pressDock,
     pullDock,
     releaseDock,
@@ -28,11 +30,11 @@
     ariaLabel: string;
     onChange: (value: string) => Exclude<TabOutcome, 'cancelled'>;
     compact?: boolean;
-    revealed?: boolean;
   }
 
-  let { bar, options, value, ariaLabel, onChange, compact = false, revealed = true }: Props = $props();
+  let { bar, options, value, ariaLabel, onChange, compact = false }: Props = $props();
 
+  const TOUCH_FOCUS_WINDOW_MS = 800;
   const activeIndex = $derived(Math.max(0, options.findIndex((item) => item.value === value)));
   const count = $derived(Math.max(1, options.length));
 
@@ -40,25 +42,26 @@
   let canvas: HTMLCanvasElement;
   let active = $state(false);
   let lens = $state.raw<ReturnType<typeof connectLens>>();
-  let controller: ScrollControllerHandle | undefined;
   let pointer: number | undefined;
   let origin = 0;
   let extent = 1;
   let dragged = false;
-  let touchX = 0;
-  let touchY = 0;
   let pressedIndex = 0;
   let fonts = $state(0);
   let preview = $state<number>();
   let suppressClick = false;
   let isPressed = $state(false);
   let inViewport = $state(false);
+  let touchReleasedAt = -Infinity;
+  const highlighted = $derived(preview ?? activeIndex);
 
   $effect(() => {
-    if (revealed && inViewport) interactions()?.tabVisible(bar);
+    if (inViewport) interactions()?.tabVisible(bar);
   });
 
-  let domDock: ReturnType<typeof createDockSimulation> | null = null;
+  $effect(() => (isPressed ? acquireProMotionBoost() : undefined));
+
+  let domDock: ReturnType<typeof fitDockSimulation> | null = null;
   let domRaf = 0;
   let domLast = 0;
   let thumbTransform = $state('');
@@ -68,18 +71,12 @@
   let glowAlpha = $state(0);
 
   function ensureDomDock() {
-    if (!track) return null;
+    if (!track || active) return null;
+    if (domDock?.pressed) return domDock;
     const width = track.clientWidth;
     const height = track.clientHeight;
     if (!width || !height) return null;
-    if (
-      !domDock ||
-      Math.abs(domDock.width - width) > 0.5 ||
-      Math.abs(domDock.height - height) > 0.5 ||
-      Math.abs(domDock.extent - (width - 6) / count) > 0.5
-    ) {
-      domDock = createDockSimulation(width, height, count, activeIndex, false);
-    }
+    domDock = fitDockSimulation(domDock, width, height, count, activeIndex);
     return domDock;
   }
 
@@ -152,7 +149,7 @@
     lens?.input({ type: 'down', x: cx, index, time: performance.now() });
     lens?.input({ type: 'up', index, time: performance.now() });
     const dock = ensureDomDock();
-    if (dock && !active) {
+    if (dock) {
       pressDock(dock, index);
       pullDock(dock, cx, dock.height / 2);
       releaseDock(dock, index, false);
@@ -198,17 +195,18 @@
     if (!event.isPrimary || event.button !== 0 || pointer !== undefined) return;
     pointer = event.pointerId;
     isPressed = true;
+    lens?.setInteracting(true);
     const position = point(event);
-    touchX = origin = position.x;
-    touchY = position.y;
+    origin = position.x;
     const button = event.target instanceof Element ? event.target.closest('button') : null;
     const press = segmentPress(options, button, track.clientWidth, origin);
     extent = press.extent;
     pressedIndex = press.index;
     dragged = suppressClick = false;
+    preview = pressedIndex;
     lens?.input({ type: 'down', ...position, index: pressedIndex });
     const dock = ensureDomDock();
-    if (dock && !active) {
+    if (dock) {
       pressDock(dock, pressedIndex);
       pullDock(dock, position.x, position.y);
       startDomLoop();
@@ -224,7 +222,7 @@
     if (dragged) preview = nearest(position.x);
     lens?.input({ type: 'move', ...position });
     const dock = ensureDomDock();
-    if (dock && !active && dock.pressed) {
+    if (dock?.pressed) {
       targetDock(dock, continuousIndex(position.x), true);
       pullDock(dock, position.x, position.y);
       startDomLoop();
@@ -239,14 +237,30 @@
     preview = undefined;
     suppressClick = true;
     const position = point(event);
-    const index = event.type === 'pointerup' ? nearest(position.x) : activeIndex;
+    const released = event.type === 'pointerup';
+    const index = !released ? activeIndex : dragged ? nearest(position.x) : pressedIndex;
     lens?.input({ type: 'up', ...position, dragged, index });
     const dock = ensureDomDock();
-    if (dock && !active) {
+    if (dock) {
       releaseDock(dock, index, dragged);
       startDomLoop();
     }
-    commit(event.type === 'pointerup' ? index : pressedIndex, dragged ? 'drag' : 'tap', event, event.type !== 'pointerup');
+    commit(released ? index : pressedIndex, dragged ? 'drag' : 'tap', event, !released);
+    queueMicrotask(() => {
+      if (pointer === undefined) lens?.setInteracting(false);
+    });
+    if (event.pointerType === 'mouse') return;
+    touchReleasedAt = performance.now();
+    dropTouchFocus();
+  }
+
+  function dropTouchFocus() {
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && track.contains(focused) && !focused.matches(':focus-visible')) focused.blur();
+  }
+
+  function settleTouchFocus() {
+    if (performance.now() - touchReleasedAt < TOUCH_FOCUS_WINDOW_MS) dropTouchFocus();
   }
 
   function rasterize(dpr: number) {
@@ -284,7 +298,7 @@
         ctx.fill();
       }
       ctx.fillStyle =
-        style.getPropertyValue(index === activeIndex ? '--text-primary' : '--text-secondary').trim() || style.color;
+        style.getPropertyValue(index === highlighted ? '--text-primary' : '--text-secondary').trim() || style.color;
       ctx.fillText(label, center + shift, height / 2);
     });
     return surface.transferToImageBitmap();
@@ -309,8 +323,15 @@
           mode: 'segmented',
           count,
           index: activeIndex,
-          isDark: track.closest('[data-surface]')?.getAttribute('data-surface') !== 'light',
-          labels: JSON.stringify([options, compact, fonts, style.getPropertyValue('--text-secondary'), style.fontFamily]),
+          isDark: (track.dataset.glassTone ?? track.closest('[data-surface]')?.getAttribute('data-surface')) !== 'light',
+          labels: JSON.stringify([
+            options,
+            compact,
+            fonts,
+            highlighted,
+            style.getPropertyValue('--text-secondary'),
+            style.fontFamily,
+          ]),
           bgColor: style.getPropertyValue('--bg').trim() || '#11100f',
           inkColor: style.getPropertyValue('--text-primary').trim() || '#f4efe8',
           accentColor: style.getPropertyValue('--accent').trim() || '#d9a066',
@@ -318,46 +339,24 @@
       },
       (ready) => {
         active = ready;
-        if (ready) stopDomLoop();
+        if (ready) {
+          stopDomLoop();
+          domDock = null;
+        }
       },
       rasterize,
     );
     const refresh = () => fonts++;
-    document.fonts.addEventListener('loadingdone', refresh);
+    const stopFonts = onFontsReady(refresh);
     const touches = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
     track.addEventListener('pointerdown', down);
     track.addEventListener('pointermove', move);
     track.addEventListener('pointerup', finish);
     track.addEventListener('pointercancel', finish);
     track.addEventListener('lostpointercapture', finish);
+    track.addEventListener('focusin', settleTouchFocus);
     for (const name of touches) track.addEventListener(name, contain, { passive: true });
-    void import('../motion/promotion').then(({ attachScrollController }) => {
-      if (destroyed) return;
-      controller = attachScrollController(track, {
-        mode: 'trackpad',
-        axis: 'both',
-        itemCount: count,
-        initialIndex: activeIndex,
-        itemExtent: (track.clientWidth - 6) / count,
-        rubberBand: true,
-        snap: true,
-        dprScale: true,
-        onSample(sample) {
-          if (pointer === undefined || !sample.pressed || !(sample.dx || sample.dy)) return;
-          touchX += sample.dx;
-          touchY += sample.dy;
-          lens?.input({ type: 'move', x: touchX, y: touchY, time: sample.timestamp });
-          const dock = ensureDomDock();
-          if (dock && !active && dock.pressed) {
-            targetDock(dock, continuousIndex(touchX), true);
-            pullDock(dock, touchX, touchY);
-            startDomLoop();
-          }
-        },
-      });
-    });
     const resize = new ResizeObserver(() => {
-      controller?.update({ itemExtent: (track.clientWidth - 6) / count });
       lens?.update();
       if (!active && domDock && !domDock.pressed) {
         domDock = null;
@@ -371,31 +370,32 @@
       exposure?.disconnect();
       stopDomLoop();
       resize.disconnect();
-      controller?.destroy();
       lens?.destroy();
       track.removeEventListener('pointerdown', down);
       track.removeEventListener('pointermove', move);
       track.removeEventListener('pointerup', finish);
       track.removeEventListener('pointercancel', finish);
       track.removeEventListener('lostpointercapture', finish);
+      track.removeEventListener('focusin', settleTouchFocus);
       for (const name of touches) track.removeEventListener(name, contain);
-      document.fonts.removeEventListener('loadingdone', refresh);
+      stopFonts();
     };
   });
 
   $effect(() => {
     void options;
     void activeIndex;
+    void highlighted;
     void count;
     lens?.update();
-    controller?.update({ itemCount: count, initialIndex: activeIndex });
-    if (!active && track && !isPressed) {
+    if (!active && track) {
       const dock = ensureDomDock();
-      if (dock) {
-        targetDock(dock, activeIndex, false);
-        startDomLoop();
-      }
+      if (dock && settleOn(dock, activeIndex)) startDomLoop();
     }
+  });
+
+  $effect(() => {
+    if (track) return glassLighting(track);
   });
 </script>
 
@@ -419,7 +419,7 @@
     class="seg-thumb"
     class:is-lifted={liftAmount > 0.15}
     aria-hidden="true"
-    style={`transform: ${thumbTransform || `translate3d(${(preview ?? activeIndex) * 100}%, 0, 0)`}`}
+    style={`transform: ${thumbTransform || `translate3d(${highlighted * 100}%, 0, 0)`}`}
   ></span>
   {#each options as option, index (option.value)}
     <button
@@ -428,7 +428,7 @@
       value={option.value}
       class="lens-opt"
       aria-pressed={option.value === value}
-      class:highlight={(preview ?? activeIndex) === index}
+      class:highlight={highlighted === index}
       onkeydown={(event) => keydown(event, index)}
       onclick={(event) => {
         if (!suppressClick || event.detail === 0) choose(index, event);

@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@chenglou/pretext':
+        specifier: ^1.0.0
+        version: 1.0.0
       '@fontsource/ibm-plex-mono':
         specifier: ^5.1.1
         version: 5.3.2
@@ -20,6 +23,24 @@ importers:
       '@fontsource/inter':
         specifier: ^5.1.1
         version: 5.3.2
+      '@fontsource/noto-music':
+        specifier: 5.3.2
+        version: 5.3.2
+      '@fontsource/noto-sans-arabic':
+        specifier: 5.3.1
+        version: 5.3.1
+      '@fontsource/noto-sans-devanagari':
+        specifier: 5.3.2
+        version: 5.3.2
+      '@fontsource/noto-sans-hebrew':
+        specifier: 5.3.1
+        version: 5.3.1
+      '@fontsource/noto-sans-tc':
+        specifier: 5.3.2
+        version: 5.3.2
+      '@fontsource/noto-sans-thai':
+        specifier: 5.3.1
+        version: 5.3.1
       '@liquidglassjs/core':
         specifier: ^0.6.3
         version: 0.6.3
@@ -29,6 +50,9 @@ importers:
       jszip:
         specifier: ^3.10.1
         version: 3.10.2
+      noto-sans-cjk-sc:
+        specifier: 1.3.0
+        version: 1.3.0
       zod:
         specifier: 4.6.6
         version: 4.6.6
@@ -65,6 +89,9 @@ importers:
         version: 4.176.0(@types/node@22.20.8)(vitest@3.2.7(@types/node@22.20.8))
 
 packages:
+
+  '@chenglou/pretext@1.0.0':
+    resolution: {integrity: sha512-BxKiDMxWJhyzL8asvcgg3T9YnUU7OUFsKO8oRaR2SYAPX4Sh2wM9gqTBjrBaZ4fnl84cEQ8czC0Q1M83z3chsA==}
 
   '@cloudflare/kv-asset-handler@0.5.1':
     resolution: {integrity: sha512-48OysfSW3MkQY1XjkhkpPkgrEkOvgfoyHzA2eyX5wpzFpijC02uWigv3hkNdJdT3C7ybW/U17yYHXeR68pLeww==}
@@ -451,6 +478,24 @@ packages:
 
   '@fontsource/inter@5.3.2':
     resolution: {integrity: sha512-I+pXQo1WKffhFiryhbijhnUhoTYAy5WXaAXrRWe7VzMFEKUyQEnSrbNB3IogsYpw1rD0RUNm5SzrV5CCuBMQ7w==}
+
+  '@fontsource/noto-music@5.3.2':
+    resolution: {integrity: sha512-XRYMcolUiYCS1Y0I31CHw6D9NWdmzokHcFpEus0SxYD5cweFHRpCvqt6fDyXBIQdEIJ9m38hFvmdMMm0IhCY5w==}
+
+  '@fontsource/noto-sans-arabic@5.3.1':
+    resolution: {integrity: sha512-kQoLozJlnAR0r5FUiY/oeZ1B73CDFvETdtgG4nmmDaZli8R4jWWxoBQbeq2LB/jDmf9k35/NwgnZe4xfwBITcg==}
+
+  '@fontsource/noto-sans-devanagari@5.3.2':
+    resolution: {integrity: sha512-+Xavw/t+nCMCdfY/SF0HSkObUjBK09I60fKTy4JMK8jEHKy1ihXJksO47qyiwN9ZH3JviQubvIKJCA3yfHiPHA==}
+
+  '@fontsource/noto-sans-hebrew@5.3.1':
+    resolution: {integrity: sha512-Rd/EtsNcgRZcemhBIuJcKQs8xVjkulaV2YHW+75dS37fA4Q+ASw82++JuM+9WVWjjUqMb3JphGnYosh5V05ryw==}
+
+  '@fontsource/noto-sans-tc@5.3.2':
+    resolution: {integrity: sha512-72g+qYPu8cJwpz8jCm1Gv8OxKFh0HVLm+SMtGCW6IZwRbxLwqClCFhtQ9Fdm32m8ffNcq3bawvJqFXUrw/fEYQ==}
+
+  '@fontsource/noto-sans-thai@5.3.1':
+    resolution: {integrity: sha512-M+qikKwXc9QFa788AL0/ML9/4YMM9FZ5+sJw7d0N3IzhV6n4qcau+aLVuHhMb1jKl0Eyv5qDvtWoC5Pv2+iBFg==}
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -1157,6 +1202,9 @@ packages:
       encoding:
         optional: true
 
+  noto-sans-cjk-sc@1.3.0:
+    resolution: {integrity: sha512-ALm8weyMd7i+xG7+8oZt+b3lYpJX67PjKdZrGbtMmfrKEcU7mjtivlcCWURUw6bPyKr50ysmu5ZxZfKaf0Vquw==}
+
   pako@1.0.11:
     resolution: {integrity: sha512-4hLB8Py4zZce5s4yd9XzopqwVv/yGNhV1Bl8NTmCq1763HeK2+EwVTv+leGeL13Dnh2wfbqowVPXCIO0z4taYw==}
 
@@ -1436,6 +1484,8 @@ packages:
 
 snapshots:
 
+  '@chenglou/pretext@1.0.0': {}
+
   '@cloudflare/kv-asset-handler@0.5.1': {}
 
   '@cloudflare/unenv-preset@2.16.2(unenv@2.0.0-rc.24)(workerd@1.20261216.1)':
@@ -1642,6 +1692,18 @@ snapshots:
   '@fontsource/instrument-serif@5.3.1': {}
 
   '@fontsource/inter@5.3.2': {}
+
+  '@fontsource/noto-music@5.3.2': {}
+
+  '@fontsource/noto-sans-arabic@5.3.1': {}
+
+  '@fontsource/noto-sans-devanagari@5.3.2': {}
+
+  '@fontsource/noto-sans-hebrew@5.3.1': {}
+
+  '@fontsource/noto-sans-tc@5.3.2': {}
+
+  '@fontsource/noto-sans-thai@5.3.1': {}
 
   '@img/colour@1.1.0': {}
 
@@ -2281,6 +2343,8 @@ snapshots:
   node-fetch@2.7.0:
     dependencies:
       whatwg-url: 5.0.0
+
+  noto-sans-cjk-sc@1.3.0: {}
 
   pako@1.0.11: {}
 

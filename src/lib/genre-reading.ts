@@ -1,0 +1,154 @@
+import { nameKey, validDuration } from './catalog-name';
+import { sanitizeDisplayText } from './copy/display-text';
+import { olderReleaseAge } from './listening-preference';
+import { t, type Locale } from './i18n';
+import { genreNotes } from './i18n/genre-notes';
+import { genreLabels, listenerNotes } from './i18n/listener-notes';
+import type { ListeningGenre, ListeningTrait, Portrait, RankedSong, Subgenre } from './types';
+
+export function shortLabel(raw: string) {
+  const label = sanitizeDisplayText(raw);
+  if (!nameKey(label) || /[{}《》\p{Cc}\p{Cf}]/u.test(label)) return '';
+  if (/^(?:unknown (?:song|track)|various artists|未命名曲目|未知歌曲|群星)$/i.test(label)) return '';
+  const width = label.replace(/[^\x00-\x7f]/gu, '  ').length;
+  return width <= 22 ? label : '';
+}
+
+export function rankedPair(a: RankedSong, b: RankedSong) {
+  return {
+    label: `#${a.rank}, #${b.rank}`, value: `${a.releaseYear}, ${b.releaseYear}`,
+    detail: sanitizeDisplayText(`${a.name}, ${b.name}`),
+  };
+}
+
+function groupBy(tracks: RankedSong[], key: (track: RankedSong) => string) {
+  const groups = new Map<string, RankedSong[]>();
+  for (const song of tracks) {
+    const id = key(song);
+    if (!id) continue;
+    const group = groups.get(id);
+    if (group) group.push(song);
+    else groups.set(id, [song]);
+  }
+  return [...groups.values()].sort((a, b) => b.length - a.length || a[0].rank - b[0].rank);
+}
+
+function albumKey(song: RankedSong) {
+  const name = nameKey(song.albumName);
+  if (!name || / - single$/u.test(name)) return '';
+  return song.albumId || JSON.stringify([nameKey(song.artistName), name]);
+}
+
+type Reading = Pick<Portrait['verdict'], 'aside' | 'example'> & { trait?: ListeningTrait };
+
+const live = /(?:[(（\[]|\s[-–]\s)(?:live\b|现场版?|現場版?|ライブ|라이브|en vivo|en directo)/iu;
+const remix = /(?:[(（\[]|\s[-–]\s)[^()（）\[\]]*(?:\bremix\b|混音版|リミックス|리믹스)/iu;
+
+export function genreReading(
+  genre: ListeningGenre, tracks: RankedSong[], ranks: number[], style: Subgenre | null, year: number, locale: Locale,
+): Reading | null {
+  const selected = new Set(ranks);
+  const songs = tracks.filter(song => selected.has(song.rank));
+  if (!songs.length) return null;
+  const notes = genreNotes[locale];
+  const example = (label: string, entries: RankedSong[]) => ({
+    label, value: t('slide07.songs', { count: entries.length }, locale),
+    detail: entries.map(song => `#${song.rank}`).join(', '),
+  });
+
+  if (genre === 'jazz' || genre === 'blues' || genre === 'folk' || genre === 'soul') {
+    const takes = groupBy(songs, song => {
+      const writer = nameKey(song.composerName);
+      const title = nameKey(shortLabel(song.name));
+      return writer && title ? JSON.stringify([writer, title]) : '';
+    });
+    for (const [first, ...others] of takes) {
+      const a = shortLabel(first.artistName);
+      const other = others.find(song => shortLabel(song.artistName) && nameKey(song.artistName) !== nameKey(a));
+      if (a && other) {
+        const b = shortLabel(other.artistName);
+        const title = shortLabel(first.name);
+        return {
+          aside: notes.recordings(title, a, b),
+          example: { label: title, value: `#${first.rank}, #${other.rank}`, detail: `${a}, ${b}` },
+        };
+      }
+    }
+  }
+
+  for (const [trait, pattern, describe] of [['remixFan', remix, notes.remix], ['liveFan', live, notes.live]] as const) {
+    const versions = songs.filter(song => pattern.test(song.name));
+    if (versions.length < Math.max(5, songs.length / 3)) continue;
+    const title = shortLabel(versions[0].name.split(pattern)[0].trim());
+    if (title) return { trait, aside: describe(versions.length, title), example: example(title, versions) };
+  }
+
+  const [artistSongs] = groupBy(songs, song => nameKey(shortLabel(song.artistName)));
+  if (artistSongs?.length >= Math.max(5, songs.length * 0.16)) {
+    const albums = groupBy(artistSongs, albumKey);
+    if (albums.length >= 3) {
+      const known = artistSongs.filter(song => albumKey(song));
+      const artist = shortLabel(artistSongs[0].artistName);
+      if (known.length >= 5) return {
+        trait: 'superfan', aside: notes.discography(artist, known.length, albums.length), example: example(artist, known),
+      };
+    }
+  }
+
+  const top = songs.filter(song => song.rank <= 10);
+  if (genre === 'electronic' || genre === 'ambient' || genre === 'dance' || genre === 'jazz') {
+    const extended = top.find(song => validDuration(song) && song.durationInMillis > 360_000 && shortLabel(song.name));
+    if (extended) {
+      const seconds = Math.floor(extended.durationInMillis / 1000);
+      const duration = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+      const title = shortLabel(extended.name);
+      return {
+        aside: notes.long(title, duration, extended.rank),
+        example: { label: title, value: `#${extended.rank}`, detail: sanitizeDisplayText(extended.artistName) },
+      };
+    }
+  }
+
+  const dated = songs.filter(song => song.releaseYear > 1900 && song.releaseYear <= year && shortLabel(song.name));
+  const first = dated.reduce<RankedSong | undefined>((a, b) => !a || b.releaseYear < a.releaseYear ? b : a, undefined);
+  const last = dated.reduce<RankedSong | undefined>((a, b) => !a || b.releaseYear > a.releaseYear ? b : a, undefined);
+  if (first && last && last.releaseYear - first.releaseYear >= 15 && nameKey(first.name) !== nameKey(last.name)) {
+    const old = songs.filter(song => song.releaseYear > 1900 && song.releaseYear <= year - olderReleaseAge);
+    const nostalgic = old.length >= songs.length * 0.75;
+    if (nostalgic || ['rock', 'metal', 'blues', 'folk', 'country', 'alternative'].includes(genre)) return {
+      trait: nostalgic ? 'nostalgic' : undefined,
+      aside: notes.decades(shortLabel(first.name), first.releaseYear, shortLabel(last.name), last.releaseYear),
+      example: rankedPair(first, last),
+    };
+  }
+
+  const [hits] = groupBy(top, song => nameKey(shortLabel(song.artistName)));
+  const artist = hits?.length >= 3 ? shortLabel(hits[0].artistName) : '';
+  const sameArtistOutsideGenre = artist && tracks.some(song =>
+    song.rank <= 10 && !selected.has(song.rank) && nameKey(song.artistName) === nameKey(artist));
+  const hit = artist && !sameArtistOutsideGenre ? shortLabel(hits[0].name) : '';
+  const [album] = groupBy(songs.filter(song => song.rank <= 50), albumKey);
+  if (album?.length >= 3 && shortLabel(album[0].albumName)) {
+    const title = shortLabel(album[0].albumName);
+    if (genre === 'soundtrack' && shortLabel(album[0].name)) {
+      return { aside: notes.score(title, album.length, shortLabel(album[0].name)), example: example(title, album) };
+    }
+    if ((genre !== 'hipHop' || !hit) && album.length >= 5 && album.length >= Math.min(50, tracks.length) * 0.18) return {
+      trait: 'albumFan', aside: listenerNotes[locale].album(title, album.length, Math.min(50, tracks.length)),
+      example: example(title, album),
+    };
+  }
+
+  if (hit) {
+    return { aside: notes.top(artist, hits.length, hit, hits[0].rank), example: example(artist, hits) };
+  }
+
+  const [lead] = songs;
+  const title = shortLabel(lead.name);
+  const leadArtist = shortLabel(lead.artistName);
+  if (!title || !leadArtist) return null;
+  return {
+    aside: notes.lead(style ?? genreLabels[locale][genre], title, leadArtist),
+    example: { label: title, value: `#${lead.rank}`, detail: leadArtist },
+  };
+}

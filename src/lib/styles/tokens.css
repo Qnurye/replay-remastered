@@ -10,11 +10,45 @@
   initial-value: #d9a066;
 }
 
+@property --lg-tl {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
+}
+
+@property --lg-tr {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0.16;
+}
+
+@property --lg-bl {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0.16;
+}
+
+@property --lg-br {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0.66;
+}
+
+@property --lg-spec-x {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 24%;
+}
+
+@property --lg-spec-y {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 0%;
+}
+
 :root {
-  --font-display: 'Ogg', 'Instrument Serif', 'YanSong', 'Songti SC', 'STSong', 'Noto Serif CJK SC', 'Noto Serif SC', Georgia, serif;
-  --font-body: 'Inter', 'YouHei', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: 'IBM Plex Mono', 'IBM Plex Sans', ui-monospace, monospace;
-  --font-ui: 'IBM Plex Sans', 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif;
+  --display-weight: 400;
+  --display-tracking: -0.01em;
 
   --stage-max-width: 430px;
   --stage-min-height: 100dvh;
@@ -46,12 +80,63 @@
   --dur-glass-settle: 540ms;
   --dur-glass-glow-rise: 70ms;
   --dur-glass-glow-fall: 400ms;
+  --lg-filter: blur(22px) saturate(135%);
+  --lg-card-filter: blur(22px) saturate(108%);
+  --glass-clear-opacity: 10%;
+  --glass-tone-fade: 180ms var(--ease-color);
+  --glass-ink-fade: 140ms cubic-bezier(0.32, 0, 0.18, 1);
+  --glass-color-transition:
+    background-color var(--glass-tone-fade),
+    box-shadow var(--glass-tone-fade),
+    color var(--glass-ink-fade);
+}
+
+:where([lang='zh-Hant']) {
+  --font-body: var(--font-tc-body);
+  --font-display: var(--font-tc-display);
+  --font-ui: var(--font-tc-ui);
+  --font-heavy: var(--font-tc-heavy);
+  font-family: var(--font-body);
+}
+
+[data-heavy],
+[data-heavy] [lang='zh-Hant'] {
+  --font-display: var(--font-heavy);
+  --display-weight: 900;
+  --display-tracking: -0.045em;
+}
+
+[data-edition='modern'] {
+  --disc-finish:
+    radial-gradient(closest-side, transparent 96%, #fff9 97%, #6669 98.5%, #fefefed9 99%),
+    conic-gradient(from 9deg, #9399a4, #f9fcff 13%, #cbd4ff 16%, #b0ebef 18%, #f9f4db 19.5%,
+      #e8d6ea 21%, #aeb4c4 28%, #f4f4fa 38%, #9399a4 50%, #f9fcff 63%, #d1dcff 66%,
+      #b0ebef 68%, #fff8dc 69.5%, #e6d6eb 71%, #acb3c3 78%, #f4f4fa 88%, #9399a4);
+}
+
+[data-heavy] .slide h1 {
+  font-family: var(--font-display);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
 }
 
 *,
 *::before,
 *::after {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media not (forced-colors: active) {
+  * {
+    scrollbar-width: none;
+  }
+
+  ::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
 }
 
 html,
@@ -67,11 +152,52 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
   transition: background-color var(--dur-color-bleed) var(--ease-color);
 }
 
 body {
   overflow-x: hidden;
+  line-break: strict;
+  overflow-wrap: break-word;
+}
+
+:root [data-reading]:lang(zh) {
+  line-break: strict;
+  text-rendering: auto;
+  text-autospace: no-autospace;
+  text-spacing-trim: space-all;
+  letter-spacing: var(--reading-spacing);
+}
+
+:root [data-reading='justify']:lang(zh) {
+  text-wrap: wrap;
+  text-align: justify;
+  text-align-last: start;
+}
+
+:root [data-reading='prose']:lang(zh) {
+  text-wrap: wrap;
+  text-align: start;
+}
+
+:root [data-reading='title']:lang(zh) {
+  text-wrap: balance;
+}
+
+input,
+textarea,
+[contenteditable]:not([contenteditable='false']) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+:where(button, a, summary, [role='button']):focus:not(:focus-visible) {
+  outline: none;
 }
 
 button,
@@ -91,8 +217,11 @@ a {
   font-variant-numeric: tabular-nums;
 }
 
-.font-display {
+.font-display,
+[data-heavy] :where(h1, h2, h3) {
   font-family: var(--font-display);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
 }
 
 .font-ui {
@@ -100,99 +229,218 @@ a {
 }
 
 :root,
-[data-surface='dark'] {
-  --lg-tone: rgba(33, 32, 31, 0.48);
-  --lg-filter: blur(34px) saturate(195%) brightness(1.12);
-  --lg-rim: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.52) 0%,
-    rgba(255, 255, 255, 0.06) 26%,
-    rgba(255, 255, 255, 0.06) 74%,
-    rgba(255, 255, 255, 0.34) 100%
-  );
+[data-surface='dark'],
+[data-glass-tone='dark'] {
+  --lg-ink: #fcfcfd;
+  --lg-base: #111114;
+  --lg-tone: rgba(24, 24, 26, 0.24);
+  --lg-rim-gain: 0.42;
+  --lg-rim-floor: 11%;
+  --lg-rim-top: 28%;
+  --lg-rim-bottom: 18%;
   --lg-shadow:
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.28),
-    0 0 0 0.5px rgba(0, 0, 0, 0.18),
-    0 2px 6px rgba(0, 0, 0, 0.14),
-    0 10px 26px -8px rgba(0, 0, 0, 0.32);
-  --lg-press-core: rgba(255, 255, 255, 0.34);
-  --lg-press-mid: rgba(255, 255, 255, 0.08);
-
-  --lg-card-tone: rgba(30, 29, 28, 0.52);
-  --lg-card-filter: blur(30px) saturate(190%) brightness(1.08);
-  --lg-card-rim: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.4) 0%,
-    rgba(255, 255, 255, 0.05) 28%,
-    rgba(255, 255, 255, 0.05) 72%,
-    rgba(255, 255, 255, 0.24) 100%
-  );
-  --lg-card-shadow:
     inset 0 0.5px 0 rgba(255, 255, 255, 0.22),
-    0 0 0 0.5px rgba(0, 0, 0, 0.16),
-    0 8px 24px -8px rgba(0, 0, 0, 0.34);
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.08),
+    inset 0 6px 12px -8px rgba(255, 255, 255, 0.08),
+    0 0 0 0.5px rgba(0, 0, 0, 0.34),
+    0 6px 14px -4px rgba(0, 0, 0, 0.20);
+  --lg-press-core: rgba(255, 255, 255, 0.28);
+  --lg-press-mid: rgba(255, 255, 255, 0.07);
 
-  --lg-sheet-tone: rgba(28, 28, 30, 0.66);
-  --lg-sheet-filter: blur(48px) saturate(195%) brightness(1.1);
-  --lg-sheet-rim: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.36) 0%,
-    rgba(255, 255, 255, 0.05) 24%,
-    rgba(255, 255, 255, 0.05) 76%,
-    rgba(255, 255, 255, 0.22) 100%
+  --lg-card-tone: rgba(26, 26, 28, 0.25);
+  --lg-card-sheen: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.065) 0%,
+    rgba(255, 255, 255, 0.015) 16%,
+    transparent 45%,
+    transparent 84%,
+    rgba(255, 255, 255, 0.045) 100%
   );
-  --lg-sheet-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.26);
+  --lg-card-rim-gain: 0.46;
+  --lg-card-rim-floor: 10%;
+  --lg-card-rim-top: 30%;
+  --lg-card-rim-bottom: 20%;
+  --lg-card-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.09),
+    inset 0 8px 14px -10px rgba(255, 255, 255, 0.09),
+    0 0 0 0.5px rgba(0, 0, 0, 0.34),
+    0 6px 14px -4px rgba(0, 0, 0, 0.20);
+
+  --lg-sheet-tone: rgba(17, 17, 21, 0.67);
+  --lg-sheet-filter: blur(32px) saturate(148%);
+  --lg-sheet-rim-gain: 0.34;
+  --lg-sheet-rim-floor: 8%;
+  --lg-sheet-rim-top: 26%;
+  --lg-sheet-rim-bottom: 10%;
+  --lg-sheet-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.22),
+    inset 0 6px 12px -10px rgba(255, 255, 255, 0.06);
   --lg-sheet-elevation:
-    0 0 0 0.5px rgba(0, 0, 0, 0.3),
-    0 24px 60px -18px rgba(0, 0, 0, 0.58),
-    0 2px 10px rgba(0, 0, 0, 0.2);
+    0 0 0 0.5px rgba(0, 0, 0, 0.36),
+    0 10px 28px -10px rgba(0, 0, 0, 0.30),
+    0 2px 6px rgba(0, 0, 0, 0.14);
+
+  --lg-spec-gain: 0.14;
 }
 
-[data-surface='light'] {
-  --lg-tone: rgba(253, 253, 253, 0.62);
-  --lg-filter: blur(32px) saturate(190%) brightness(1.02);
-  --lg-rim: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.95) 0%,
-    rgba(255, 255, 255, 0.18) 28%,
-    rgba(255, 255, 255, 0.18) 72%,
-    rgba(255, 255, 255, 0.78) 100%
-  );
+[data-surface='light'],
+[data-glass-tone='light'] {
+  --lg-ink: #101013;
+  --lg-base: #ffffff;
+  --lg-tone: rgba(255, 255, 255, 0.3);
+  --lg-rim-gain: 0.72;
+  --lg-rim-floor: 30%;
+  --lg-rim-top: 78%;
+  --lg-rim-bottom: 52%;
   --lg-shadow:
-    0 0 0 0.5px rgba(0, 0, 0, 0.06),
-    0 2px 6px rgba(0, 0, 0, 0.045),
-    0 10px 26px -8px rgba(0, 0, 0, 0.08);
-  --lg-press-core: rgba(255, 255, 255, 0.72);
-  --lg-press-mid: rgba(255, 255, 255, 0.22);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.45),
+    inset 0 6px 12px -8px rgba(255, 255, 255, 0.36),
+    0 0 0 0.5px rgba(0, 0, 0, 0.10),
+    0 6px 14px -4px rgba(0, 0, 0, 0.06);
+  --lg-press-core: rgba(255, 255, 255, 0.68);
+  --lg-press-mid: rgba(255, 255, 255, 0.18);
 
-  --lg-card-tone: rgba(253, 253, 253, 0.56);
-  --lg-card-filter: blur(30px) saturate(185%) brightness(1.02);
-  --lg-card-rim: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.92) 0%,
-    rgba(255, 255, 255, 0.2) 30%,
-    rgba(255, 255, 255, 0.2) 70%,
-    rgba(255, 255, 255, 0.72) 100%
+  --lg-card-tone: rgba(255, 255, 255, 0.34);
+  --lg-card-sheen: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.32) 0%,
+    rgba(255, 255, 255, 0.06) 18%,
+    transparent 48%,
+    transparent 82%,
+    rgba(255, 255, 255, 0.18) 100%
   );
+  --lg-card-rim-gain: 0.78;
+  --lg-card-rim-floor: 34%;
+  --lg-card-rim-top: 84%;
+  --lg-card-rim-bottom: 58%;
   --lg-card-shadow:
-    0 0 0 0.5px rgba(0, 0, 0, 0.05),
-    0 2px 8px rgba(0, 0, 0, 0.04),
-    0 10px 26px -10px rgba(0, 0, 0, 0.08);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.90),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.50),
+    inset 0 8px 14px -10px rgba(255, 255, 255, 0.40),
+    0 0 0 0.5px rgba(0, 0, 0, 0.10),
+    0 6px 14px -4px rgba(0, 0, 0, 0.06);
 
-  --lg-sheet-tone: color-mix(in srgb, rgba(253, 253, 253, 0.78) 92%, var(--bg) 8%);
-  --lg-sheet-filter: blur(48px) saturate(200%);
-  --lg-sheet-rim: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.98) 0%,
-    rgba(255, 255, 255, 0.3) 24%,
-    rgba(255, 255, 255, 0.3) 76%,
-    rgba(255, 255, 255, 0.74) 100%
-  );
-  --lg-sheet-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --lg-sheet-tone: rgba(255, 255, 255, 0.72);
+  --lg-sheet-filter: blur(32px) saturate(148%);
+  --lg-sheet-rim-gain: 0.64;
+  --lg-sheet-rim-floor: 26%;
+  --lg-sheet-rim-top: 86%;
+  --lg-sheet-rim-bottom: 32%;
+  --lg-sheet-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.92),
+    inset 0 6px 12px -10px rgba(255, 255, 255, 0.42);
   --lg-sheet-elevation:
-    0 0 0 0.5px rgba(0, 0, 0, 0.05),
-    0 18px 48px -16px rgba(0, 0, 0, 0.16),
-    0 2px 8px rgba(0, 0, 0, 0.04);
+    0 0 0 0.5px rgba(0, 0, 0, 0.10),
+    0 10px 28px -10px rgba(0, 0, 0, 0.10),
+    0 2px 6px rgba(0, 0, 0, 0.04);
+
+  --lg-spec-gain: 0.24;
+}
+
+[data-surface='dark'] [data-glass-tone='light'],
+[data-surface='light'] [data-glass-tone='dark'] {
+  --text-primary: var(--lg-ink);
+  --text-secondary: color-mix(in srgb, var(--lg-ink) 84%, var(--lg-base));
+  --text-muted: color-mix(in srgb, var(--lg-ink) 74%, var(--lg-base));
+  --bg-elevated: var(--lg-base);
+  --border: color-mix(in srgb, var(--lg-ink) 16%, transparent);
+}
+
+:root,
+[data-surface],
+.lg-surface,
+.cover-glass,
+.lg-seg,
+.lens-seg {
+  --lg-tint-edge: #ffffff;
+  --lg-glow-tl: calc(var(--lg-tl) * 44%);
+  --lg-glow-tr: calc(var(--lg-tr) * 44%);
+  --lg-glow-bl: calc(var(--lg-bl) * 44%);
+  --lg-glow-br: calc(var(--lg-br) * 44%);
+  --lg-spec: radial-gradient(
+    120% 150% at var(--lg-spec-x) var(--lg-spec-y),
+    color-mix(
+      in srgb,
+      var(--lg-tint-edge) clamp(0%, calc((max(var(--lg-tl), var(--lg-tr), var(--lg-bl), var(--lg-br)) - 1) * var(--lg-spec-gain) * 100%), 100%),
+      transparent
+    ),
+    transparent 68%
+  );
+  --lg-rim:
+    radial-gradient(30% 44% at 0% 0%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-tl) * var(--lg-rim-gain))), transparent), transparent),
+    radial-gradient(30% 44% at 100% 0%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-tr) * var(--lg-rim-gain))), transparent), transparent),
+    radial-gradient(30% 44% at 0% 100%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-bl) * var(--lg-rim-gain))), transparent), transparent),
+    radial-gradient(30% 44% at 100% 100%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-br) * var(--lg-rim-gain))), transparent), transparent),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--lg-tint-edge) var(--lg-rim-top), transparent) 0%,
+      color-mix(in srgb, var(--lg-tint-edge) var(--lg-rim-floor), transparent) 24%,
+      color-mix(in srgb, var(--lg-tint-edge) calc(var(--lg-rim-floor) * 0.55), transparent) 50%,
+      color-mix(in srgb, var(--lg-tint-edge) var(--lg-rim-floor), transparent) 76%,
+      color-mix(in srgb, var(--lg-tint-edge) var(--lg-rim-bottom), transparent) 100%
+    );
+  --lg-card-rim:
+    radial-gradient(28% 42% at 0% 0%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-tl) * var(--lg-card-rim-gain))), transparent), transparent),
+    radial-gradient(28% 42% at 100% 0%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-tr) * var(--lg-card-rim-gain))), transparent), transparent),
+    radial-gradient(28% 42% at 0% 100%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-bl) * var(--lg-card-rim-gain))), transparent), transparent),
+    radial-gradient(28% 42% at 100% 100%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-br) * var(--lg-card-rim-gain))), transparent), transparent),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--lg-tint-edge) var(--lg-card-rim-top), transparent) 0%,
+      color-mix(in srgb, var(--lg-tint-edge) var(--lg-card-rim-floor), transparent) 24%,
+      color-mix(in srgb, var(--lg-tint-edge) calc(var(--lg-card-rim-floor) * 0.55), transparent) 50%,
+      color-mix(in srgb, var(--lg-tint-edge) var(--lg-card-rim-floor), transparent) 76%,
+      color-mix(in srgb, var(--lg-tint-edge) var(--lg-card-rim-bottom), transparent) 100%
+    );
+  --lg-sheet-rim:
+    radial-gradient(30% 44% at 0% 0%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-tl) * var(--lg-sheet-rim-gain))), transparent), transparent),
+    radial-gradient(30% 44% at 100% 0%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-tr) * var(--lg-sheet-rim-gain))), transparent), transparent),
+    radial-gradient(30% 44% at 0% 100%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-bl) * var(--lg-sheet-rim-gain))), transparent), transparent),
+    radial-gradient(30% 44% at 100% 100%, color-mix(in srgb, var(--lg-tint-edge) min(100%, calc(var(--lg-glow-br) * var(--lg-sheet-rim-gain))), transparent), transparent),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--lg-tint-edge) var(--lg-sheet-rim-top), transparent) 0%,
+      color-mix(in srgb, var(--lg-tint-edge) var(--lg-sheet-rim-floor), transparent) 22%,
+      color-mix(in srgb, var(--lg-tint-edge) calc(var(--lg-sheet-rim-floor) * 0.5), transparent) 50%,
+      color-mix(in srgb, var(--lg-tint-edge) var(--lg-sheet-rim-floor), transparent) 78%,
+      color-mix(in srgb, var(--lg-tint-edge) var(--lg-sheet-rim-bottom), transparent) 100%
+    );
+}
+
+.cover-glass {
+  position: absolute;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0.65px 0 rgba(255, 255, 255, 0.32),
+    inset 0 -0.8px 1px rgba(0, 0, 0, 0.12),
+    inset 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+}
+
+@supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
+  .cover-glass::after {
+    position: absolute;
+    inset: 0;
+    content: '';
+    padding: 0.9px;
+    border-radius: inherit;
+    background: var(--lg-spec), var(--lg-rim);
+    opacity: 0.58;
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .cover-glass {
+    display: none;
+  }
 }
 
 .lg-surface,
@@ -214,26 +462,52 @@ a {
 
 .lg-card {
   --glass-filter: var(--lg-card-filter);
-  --glass-fill: var(--lg-card-tone);
+  --glass-fill: color-mix(in srgb, var(--lg-card-tone) 68%, var(--glass-scene, var(--bg)));
   --glass-rim: var(--lg-card-rim);
   --glass-shadow: var(--lg-card-shadow);
   --glass-press-scale: 1.03;
-  border-radius: 18px;
+  border-radius: 20px;
 }
 
 .lg-sheet {
   --glass-filter: var(--lg-sheet-filter);
-  --glass-fill: var(--lg-sheet-tone);
+  --glass-fill: color-mix(in srgb, var(--lg-sheet-tone) 84%, var(--glass-scene, var(--bg)));
   --glass-rim: var(--lg-sheet-rim);
   --glass-shadow: var(--lg-sheet-shadow);
-  border-radius: 26px;
+  --lg-sheet-sheen: linear-gradient(144deg, rgba(255, 255, 255, 0.11), transparent 38%, rgba(255, 255, 255, 0.025));
+  border-radius: 28px;
+}
+
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
+  .lg-surface.lg-pill[data-glass-mixed] {
+    --glass-fill: color-mix(in srgb, var(--lg-base) 52%, transparent);
+  }
 }
 
 :root .lg-surface:is(.lg-pill, .lg-control, .lg-card, .lg-sheet),
 :root .lg-seg {
-  background: var(--glass-fill);
+  background: var(--lg-spec), var(--glass-fill);
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
+}
+
+:root .lg-surface.lg-sheet {
+  background: var(--lg-spec), var(--lg-sheet-sheen), var(--glass-fill);
+}
+
+:root .lg-surface.lg-card {
+  background: var(--lg-spec), var(--lg-card-sheen), var(--glass-fill);
+}
+
+:root .lg-surface:has(> .cg-shell.is-live) {
+  background: color-mix(in srgb, var(--lg-base) var(--glass-clear-opacity), transparent);
+  box-shadow: none;
+  -webkit-backdrop-filter: blur(20px) saturate(120%);
+  backdrop-filter: blur(20px) saturate(120%);
+}
+
+:root .lg-surface:has(> .cg-shell.is-live)::before {
+  display: none;
 }
 
 :root .lens-seg.lg-surface.active {
@@ -280,7 +554,7 @@ a {
   z-index: 2;
 }
 
-.lg-surface > :where(:not(.lg-optics, .lg-seg-thumb, .seg-thumb)),
+.lg-surface > :where(:not(.lg-optics, .lg-seg-thumb, .seg-thumb, .cg-shell)),
 .lg-seg > button {
   position: relative;
   z-index: 1;
@@ -290,12 +564,16 @@ a.lg-surface.lg-pill {
   display: inline-flex;
 }
 
-.lg-surface:is(button.lg-pill, a.lg-pill, button.lg-control, button.lg-card) {
-  transform-origin: center;
-  transition: transform var(--dur-glass-settle) var(--ease-glass-settle);
+:where(.lg-surface:is(.lg-pill, .lg-control, .lg-card)) {
+  transition: var(--glass-color-transition);
 }
 
-.lg-surface:is(button.lg-pill, a.lg-pill, button.lg-control, button.lg-card)::after {
+.lg-surface:is(button.lg-pill, a.lg-pill, button.lg-control, button.lg-card, a.lg-card) {
+  transform-origin: center;
+  transition: transform var(--dur-glass-settle) var(--ease-glass-settle), var(--glass-color-transition);
+}
+
+.lg-surface:is(button.lg-pill, a.lg-pill, button.lg-control, button.lg-card, a.lg-card)::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -312,12 +590,12 @@ a.lg-surface.lg-pill {
   transition: opacity var(--dur-glass-glow-fall) var(--ease-glass-rise);
 }
 
-.lg-surface:is(button.lg-pill, a.lg-pill, button.lg-control, button.lg-card):active:not(:disabled) {
+.lg-surface:is(button.lg-pill, a.lg-pill, button.lg-control, button.lg-card, a.lg-card):active:not(:disabled) {
   transform: scale(var(--glass-press-scale));
-  transition: transform var(--dur-glass-rise) var(--ease-glass-rise);
+  transition: transform var(--dur-glass-rise) var(--ease-glass-rise), var(--glass-color-transition);
 }
 
-.lg-surface:is(button.lg-pill, a.lg-pill, button.lg-control, button.lg-card):active:not(:disabled)::after {
+.lg-surface:is(button.lg-pill, a.lg-pill, button.lg-control, button.lg-card, a.lg-card):active:not(:disabled)::after {
   opacity: 1;
   transition-duration: var(--dur-glass-glow-rise);
 }
@@ -336,12 +614,12 @@ a.lg-surface.lg-pill {
   z-index: 0;
   pointer-events: none;
   border-radius: inherit;
-  background: linear-gradient(165deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.08)),
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.08)),
     color-mix(in srgb, var(--bg-elevated, #1c1a18) 52%, transparent);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.78),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.28),
-    0 2px 6px rgba(0, 0, 0, 0.18);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.72),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.22),
+    0 2px 6px rgba(0, 0, 0, 0.16);
   transform: translate3d(calc(var(--seg-index, 0) * 100%), 0, 0);
   transition: transform 340ms cubic-bezier(0.32, 1.15, 0.48, 1);
 }
@@ -352,17 +630,41 @@ a.lg-surface.lg-pill {
   border-radius: inherit;
 }
 
+@media (prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  :root {
+    --glass-tone-fade: 0s;
+    --glass-ink-fade: 0s;
+  }
+}
+
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .lg-surface,
+  .lg-surface.lg-card,
+  .lg-surface.lg-sheet,
   .lg-seg {
     --glass-fill: var(--bg-elevated, var(--bg));
     --glass-filter: none;
+    --glass-rim: none;
+    --glass-shadow: inset 0 0 0 1px var(--border);
+    --lg-card-sheen: none;
+    --lg-spec: none;
     box-shadow: inset 0 0 0 1px var(--border);
   }
 
+  :root .lg-surface:is(.lg-pill, .lg-control, .lg-card, .lg-sheet),
+  :root .lg-surface.lg-card,
+  :root .lg-surface:has(> .cg-shell.is-live),
+  :root .lg-seg {
+    background: var(--glass-fill);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+
+  .cg-shell,
   .lg-optics,
   .lg-surface:not(.play-glyph)::before,
-  .lg-surface:is(button.lg-pill, a.lg-pill, button.lg-control, button.lg-card)::after,
+  .lg-surface:is(button.lg-pill, a.lg-pill, button.lg-control, button.lg-card, a.lg-card)::after,
   .lg-seg::before {
     display: none;
   }
@@ -375,6 +677,7 @@ a.lg-surface.lg-pill {
 
 @media (prefers-contrast: more) {
   .lg-surface,
+  .lg-surface.lg-card,
   .lg-seg {
     --glass-fill: var(--bg);
     color: var(--text-primary);
@@ -397,7 +700,7 @@ a.lg-surface.lg-pill {
     --dur-micro: 1ms;
   }
 
-  .lg-surface:is(button.lg-pill, a.lg-pill, button.lg-control, button.lg-card):active:not(:disabled) {
+  .lg-surface:is(button.lg-pill, a.lg-pill, button.lg-control, button.lg-card, a.lg-card):active:not(:disabled) {
     transform: none;
   }
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createPreviewPlayer } from '../../audio/preview-player';
 import type { DemoScenarioId, PreviewPlayerSnapshot, RankedSong, ReplayDataset } from '../../types';
 import { ARTWORK_MOTIFS, derivePalette, generateArtwork, motifForSeed } from '../artwork-generator';
@@ -8,7 +8,7 @@ import { getLandingPreview } from '../meta';
 const SVG_PREFIX = 'data:image/svg+xml;charset=utf-8,';
 const HEX = /^#[0-9a-f]{6}$/;
 const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}|\p{Emoji_Modifier}|[\u200D\u20E3\uFE0E\uFE0F\u{E0020}-\u{E007F}]/u;
-const PERSONAS: DemoScenarioId[] = ['curator-2026', 'classical-archivist', 'singles-chaser'];
+const PERSONAS = DEMO_SCENARIOS.filter(item => item.category === 'persona').map(item => item.id);
 
 function datasetOf(id: DemoScenarioId): ReplayDataset {
   const result = loadDemoScenario(id);
@@ -59,17 +59,19 @@ describe('demo scenarios', () => {
     });
   });
 
-  it('lists all seven scenarios with unique ids', () => {
+  it('lists the four original examples, eight genre examples and four edge cases with unique ids', () => {
     expect(DEMO_SCENARIOS.map((scenario) => scenario.id)).toEqual([
       'curator-2026',
       'classical-archivist',
       'singles-chaser',
+      'catalog-favorites',
+      'rock', 'jazz', 'hiphop', 'electronic', 'kpop', 'rnb', 'soundtrack', 'cantopop',
       'edge-empty',
       'edge-sparse',
       'edge-outdated-year',
       'edge-auth-error',
     ]);
-    expect(DEMO_SCENARIOS.filter((scenario) => scenario.category === 'persona')).toHaveLength(3);
+    expect(DEMO_SCENARIOS.filter((scenario) => scenario.category === 'persona')).toHaveLength(12);
     expect(DEMO_SCENARIOS.filter((scenario) => scenario.category === 'edge')).toHaveLength(4);
     DEMO_SCENARIOS.forEach((scenario) => expect(scenario.accentHex).toMatch(HEX));
   });
@@ -190,6 +192,7 @@ describe('persona listening profiles', () => {
     ['curator-2026', 7, 4, 18, 38, true, 76, 3],
     ['classical-archivist', 3, 6, 34, 11, false, 88, 4],
     ['singles-chaser', 10, 1, 4, 42, true, 34, 2],
+    ['catalog-favorites', 6, 7, 32, 29, true, 81, 4],
   ] as const)('keeps the extended profile consistent with the %s catalog',
     (id, leaders, artists, songs, loved, lovesFirst, inLibrary, recentHits) => {
       const data = datasetOf(id);
@@ -368,6 +371,36 @@ describe('artwork generator', () => {
     const svg = decodeSvg(generateArtwork(3, 'A & B <Live> "Extended" Version That Keeps Going For A Very Long Time', 'Artist', palette));
     expect(svg).toContain('&amp;');
     expect(svg).not.toContain('<Live>');
+  });
+
+  it('uses the selected script for ambiguous artwork without reusing the previous language from cache', () => {
+    const documentElement = { lang: 'zh-CN' };
+    vi.stubGlobal('document', { documentElement });
+    try {
+      const draw = () => decodeSvg(generateArtwork(3, '月光', '夜曲', palette));
+      expect(draw()).toContain('xml:lang="zh-Hans"');
+      documentElement.lang = 'zh-TW';
+      expect(draw()).toContain('xml:lang="zh-Hant"');
+      expect(draw()).not.toContain('PingFang SC');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('uses embedded artwork font stacks without external requests', () => {
+    const tc = decodeSvg(generateArtwork(3, '月亮代表我的心', '鄧麗君', palette));
+    expect(tc).toContain('xml:lang="zh-Hant"');
+    expect(tc).toMatch(/PingFang TC.*Microsoft JhengHei.*Noto Sans CJK TC/);
+    expect(tc).not.toMatch(/PingFang SC|CJK SC|Hiragino/);
+    const jp = decodeSvg(generateArtwork(3, 'ピアノ ♯', '髙橋𠮷野', palette));
+    const ko = decodeSvg(generateArtwork(3, '서울', '연주자', palette));
+    expect(jp).toContain('Hiragino Sans');
+    expect(jp).toContain('ピアノ ♯');
+    expect(ko).toContain('Apple SD Gothic Neo');
+    for (const art of [jp, ko, tc]) {
+      expect(art.match(/font-family=/g)).toHaveLength(1);
+      expect(art).not.toMatch(/@font-face|@import|href=/);
+    }
   });
 });
 

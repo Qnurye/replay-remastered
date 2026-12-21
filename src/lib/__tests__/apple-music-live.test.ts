@@ -31,7 +31,11 @@ describe('apple music live adapter resilience', () => {
     };
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(month));
     try {
-      const dataset = await fetchMusicSummaries({ developerToken: 'dev', musicUserToken: 'user', storefront: 'cn' });
+      const progress = vi.fn();
+      const dataset = await fetchMusicSummaries(
+        { developerToken: 'dev', musicUserToken: 'user', storefront: 'cn' }, 2026, undefined, progress,
+      );
+      expect(progress).not.toHaveBeenCalled();
       expect(dataset).toMatchObject({ year: 2026, period: 'year', songs: [], albums: [], artists: [] });
       expect(fetchMock).toHaveBeenCalledTimes(1);
     } finally {
@@ -170,10 +174,14 @@ describe('apple music live adapter resilience', () => {
     }) as typeof fetch;
 
     try {
+      const progress = vi.fn();
       const dataset = await fetchMusicSummaries(
         { developerToken: 'dev-tok', musicUserToken: 'user-tok', storefront: 'cn' },
         2026,
+        undefined,
+        progress,
       );
+      expect(progress.mock.calls).toEqual([[{ stage: 'summary' }], [{ stage: 'tracks', hasPreviews: false }]]);
       expect(calledUrls.some((u) => u.includes('include=songs,albums,artists'))).toBe(true);
       expect(dataset.songs[0]?.name).toBe('Hydrated Song');
       expect(dataset.albums[0]?.name).toBe('Hydrated Album');

@@ -1,12 +1,15 @@
 <script lang="ts">
+  import { fitReading } from './reading-layout';
   import { untrack } from 'svelte';
   import { fade } from 'svelte/transition';
   import type { PreviewPlayerSnapshot, RankedSong } from '../types';
   import { PREVIEW_SECONDS, isPlaybackEngaged, type PreviewPlayerController } from '../audio/preview-player';
   import { createSpringRig, type SpringTuning } from '../motion/spring-rig';
   import { liquidGlass } from './liquid-glass';
+  import CrystalGlass from './CrystalGlass.svelte';
   import { PLAY_PAUSE_VIEWBOX, SKIP_VIEWBOX, playPausePath, skipPath } from './transport-glyphs';
   import { i18n } from '../i18n/store.svelte';
+  import { catalogLang } from '../i18n/catalog-language';
 
   interface Props {
     song: RankedSong;
@@ -49,7 +52,7 @@
   const REACH_RELEASE: SpringTuning = { dampingRatio: 0.52, response: 0.46 };
   const MORPH: SpringTuning = { dampingRatio: 0.8, response: 0.34 };
   const SKIP: SpringTuning = { dampingRatio: 0.9, response: 0.48 };
-  const REACH_LIMIT = 16;
+  const REACH_LIMIT = 12;
   const DRAG_SLOP = 3;
   const KEY_STEP_SECONDS = 5;
   const HOVER_HALO = 0.55;
@@ -60,6 +63,11 @@
   const META_IN_MS = 200;
   const META_IN_DELAY_MS = 60;
   const META_OUT_MS = 120;
+
+  let rim = $state.raw<Uint8Array>();
+  function updateRim(next: Uint8Array) {
+    rim = next;
+  }
 
   let zoneEl = $state<HTMLElement>();
   let trackEl = $state<HTMLElement>();
@@ -121,9 +129,9 @@
     const start = Math.max(0, motion.reachStart);
     const end = Math.max(0, motion.reachEnd);
     return [
-      `--track-height: ${((7 + grow * 5) * (1 - (start + end) * 0.011)).toFixed(3)}px`,
-      `--track-start: ${(-(grow * 4) - start).toFixed(3)}px`,
-      `--track-end: ${(-(grow * 4) - end).toFixed(3)}px`,
+      `--track-height: ${((6 + grow * 4.5) * (1 - (start + end) * 0.011)).toFixed(3)}px`,
+      `--track-start: ${(-(grow * 3) - start).toFixed(3)}px`,
+      `--track-end: ${(-(grow * 3) - end).toFixed(3)}px`,
       `--progress: ${displayedProgress.toFixed(4)}`,
       `--grow: ${Math.min(1, grow).toFixed(4)}`,
     ].join('; ');
@@ -372,8 +380,9 @@
   }
 </script>
 
-<div class="now-playing" use:liquidGlass={{ variant: 'card', radius: 22 }}>
-  <div class="meta-stack" class:is-expanded={expanded}>
+<div class="now-playing" use:liquidGlass={{ variant: 'card', radius: 22, onRim: updateRim }}>
+  <CrystalGlass {rim} radius={22} {reducedMotion} />
+  <div class="meta-stack" class:is-expanded={expanded} lang={catalogLang(i18n.locale, song.name, song.artistName)}>
     {#key song.id}
       <div
         class="meta"
@@ -383,14 +392,17 @@
       >
         {#each LINES as line (line)}
           {@const text = line === 'title' ? song.name : song.artistName}
-          <p class="line is-{line}" class:is-overflowing={fits[line].overflow} {@attach fitLine(line)}>
-            <span class="run" style:column-gap={`${MARQUEE_GAP_PX}px`} bind:this={runs[line]}>
-              <span class="copy">{text}</span>
-              {#if fits[line].overflow && !reducedMotion}
-                <span class="copy" aria-hidden="true">{text}</span>
-              {/if}
-            </span>
-          </p>
+          {@const gliding = fits[line].overflow && !reducedMotion}
+          <div class="lane is-{line}" class:is-overflowing={fits[line].overflow}>
+            <p class="line" {@attach fitLine(line)}>
+              <span class="run" style:column-gap={`${MARQUEE_GAP_PX}px`} bind:this={runs[line]}>
+                <span class="copy">{text}</span>
+                {#if gliding}
+                  <span class="copy" aria-hidden="true">{text}</span>
+                {/if}
+              </span>
+            </p>
+          </div>
         {/each}
       </div>
     {/key}
@@ -399,14 +411,14 @@
         data-action="player-expand"
         type="button"
         class="meta-toggle"
-        aria-label={`${song.name} · ${song.artistName}`}
+        aria-label={`${song.name}, ${song.artistName}`}
         aria-expanded={expanded}
         data-interactive
         onclick={() => (expandedSong = expanded ? null : song.id)}
       >
         {#if expanded}
-          <strong>{song.name}</strong>
-          <span>{song.artistName}</span>
+          <strong {@attach node => fitReading(node, i18n.locale, '', 'title')}>{song.name}</strong>
+          <span {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{song.artistName}</span>
         {/if}
         <svg width="12" height="8" viewBox="0 0 12 8" aria-hidden="true">
           <path d="M1 1.5L6 6.5L11 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
@@ -480,19 +492,19 @@
 
 <style>
   .now-playing {
-    --np-font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'PingFang SC', 'Hiragino Sans GB',
-      'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif;
-    --np-secondary: color-mix(in srgb, var(--text-primary) 56%, transparent);
-    --np-track: color-mix(in srgb, var(--text-primary) 18%, transparent);
-    --np-halo: color-mix(in srgb, var(--text-primary) 13%, transparent);
-    --glass-fill: color-mix(in srgb, var(--text-primary) 7%, transparent);
-    --glass-filter: blur(22px) saturate(160%);
+    --np-font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', var(--font-body);
+    --np-secondary: color-mix(in srgb, currentColor 66%, transparent);
+    --np-track: color-mix(in srgb, currentColor 16%, transparent);
+    --np-halo: color-mix(in srgb, currentColor 12%, transparent);
+    --np-inset: 18px;
+    --np-edge-pad: 8px;
+    --np-bleed: calc(var(--np-inset) - var(--np-edge-pad));
     position: relative;
-    overflow: hidden;
+    overflow: visible;
     display: flex;
     flex-direction: column;
     min-width: 0;
-    padding: 16px 18px 4px;
+    padding: 16px var(--np-inset) 6px;
     border-radius: 22px;
     font-family: var(--np-font);
     color: var(--text-primary);
@@ -503,12 +515,16 @@
     min-width: 0;
   }
 
+  .meta-stack[lang="zh-Hant"] {
+    font-family: var(--font-body);
+  }
+
   .meta-toggle {
     position: relative;
     grid-area: 1 / 1;
     min-width: 0;
     padding: 0 22px 0 0;
-    color: var(--np-secondary);
+    color: inherit;
     background: none;
     border: 0;
     font: inherit;
@@ -516,6 +532,11 @@
     text-align: left;
     overflow-wrap: anywhere;
     cursor: pointer;
+  }
+
+  .meta-toggle span,
+  .meta-toggle svg {
+    color: var(--np-secondary);
   }
 
   .meta-toggle svg {
@@ -532,7 +553,6 @@
     display: block;
     font-size: 16px;
     font-weight: 600;
-    color: var(--text-primary);
   }
 
   .is-expanded .meta {
@@ -546,15 +566,21 @@
     min-width: 0;
   }
 
-  .line {
+  .lane {
     --np-line: 22px;
-    --np-fade: 12px;
     --np-ink: 3px;
+    --np-tail: 16px;
+    --np-tail-fade: 24px;
+    position: relative;
+    margin-inline: calc(var(--np-bleed) * -1);
+  }
+
+  .line {
     display: block;
     box-sizing: border-box;
     height: calc(var(--np-line) + var(--np-ink) * 2);
-    margin: calc(var(--np-ink) * -1) 0 calc(var(--np-ink) * -1) calc(var(--np-fade) * -1);
-    padding: var(--np-ink) 0 var(--np-ink) var(--np-fade);
+    margin: calc(var(--np-ink) * -1) 0;
+    padding: var(--np-ink) var(--np-bleed);
     overflow: hidden;
     font-size: 18px;
     line-height: var(--np-line);
@@ -562,22 +588,16 @@
     white-space: nowrap;
   }
 
-  .line.is-overflowing {
-    --np-fade: 22px;
-    -webkit-mask-image: linear-gradient(
+  .is-overflowing > .line {
+    --np-mask: linear-gradient(
       to right,
       transparent 0,
-      #000 var(--np-fade),
-      #000 calc(100% - 40px),
-      transparent calc(100% - 16px)
+      #000 var(--np-bleed),
+      #000 calc(100% - var(--np-bleed) - var(--np-tail) - var(--np-tail-fade)),
+      transparent calc(100% - var(--np-bleed) - var(--np-tail))
     );
-    mask-image: linear-gradient(
-      to right,
-      transparent 0,
-      #000 var(--np-fade),
-      #000 calc(100% - 40px),
-      transparent calc(100% - 16px)
-    );
+    -webkit-mask-image: var(--np-mask);
+    mask-image: var(--np-mask);
   }
 
   .run {
@@ -589,14 +609,23 @@
     flex: none;
   }
 
-  .line.is-title {
+  .lane.is-title {
     font-weight: 600;
-    color: var(--text-primary);
   }
 
-  .line.is-subtitle {
+  .lane.is-title .line {
+    font-size: 17.5px;
+    letter-spacing: -0.016em;
+  }
+
+  .lane.is-subtitle {
     font-weight: 400;
     color: var(--np-secondary);
+  }
+
+  .lane.is-subtitle .line {
+    font-size: 15.5px;
+    letter-spacing: -0.008em;
   }
 
   .scrubber {
@@ -648,6 +677,15 @@
   .track::before {
     content: '';
     background: var(--np-track);
+    box-shadow:
+      inset 0 0.5px 1px rgba(0, 0, 0, 0.22),
+      inset 0 -0.5px 0 rgba(255, 255, 255, 0.14);
+  }
+
+  :global([data-surface='light']) .track::before {
+    box-shadow:
+      inset 0 0.5px 1px rgba(0, 0, 0, 0.10),
+      inset 0 -0.5px 0 rgba(255, 255, 255, 0.65);
   }
 
   .fill {
@@ -659,8 +697,9 @@
     content: '';
     position: absolute;
     inset: 0;
-    background: var(--text-primary);
-    opacity: calc(0.56 + var(--grow) * 0.44);
+    border-radius: inherit;
+    background: currentColor;
+    opacity: calc(0.78 + var(--grow) * 0.22);
     transform: scaleX(var(--progress));
     transform-origin: left center;
   }
@@ -668,24 +707,23 @@
   .times {
     display: flex;
     justify-content: space-between;
-    padding-top: 3px;
-    font-size: 11.5px;
+    padding-top: 4px;
+    font-size: 11px;
     font-weight: 600;
     line-height: 1.2;
     font-variant-numeric: tabular-nums;
-    letter-spacing: 0.01em;
-    color: var(--text-primary);
-    opacity: calc(0.5 + var(--grow) * 0.42);
+    letter-spacing: 0.012em;
+    opacity: calc(0.64 + var(--grow) * 0.32);
     transform: translateY(calc(var(--grow) * 2.5px));
     pointer-events: none;
   }
 
   .transport {
     display: grid;
-    grid-template-columns: repeat(3, 84px);
+    grid-template-columns: repeat(3, 80px);
     justify-content: center;
     align-items: center;
-    height: 68px;
+    height: 62px;
     margin-top: 2px;
   }
 
@@ -695,21 +733,21 @@
     align-items: center;
     justify-content: center;
     justify-self: center;
-    width: 62px;
-    height: 62px;
+    width: 56px;
+    height: 56px;
     padding: 0;
     border: 0;
     border-radius: 50%;
     background: transparent;
-    color: var(--text-primary);
+    color: inherit;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     transition: opacity 220ms ease;
   }
 
   .control.is-play {
-    width: 68px;
-    height: 68px;
+    width: 64px;
+    height: 64px;
   }
 
   .halo {
@@ -717,6 +755,7 @@
     inset: 4px;
     border-radius: 50%;
     background: var(--np-halo);
+    box-shadow: inset 0 0 0 0.5px var(--np-halo);
     opacity: var(--halo);
     transform: scale(var(--halo-scale));
     pointer-events: none;
@@ -725,15 +764,15 @@
   .glyph {
     position: relative;
     display: block;
-    width: 36px;
-    height: 22.5px;
+    width: 32px;
+    height: 20px;
     overflow: visible;
     transform: scale(var(--glyph-x), var(--glyph-y));
   }
 
   .control.is-play .glyph {
-    width: 38px;
-    height: 38px;
+    width: 34px;
+    height: 34px;
   }
 
   .control:disabled {
@@ -748,11 +787,15 @@
 
   @media (max-height: 700px) {
     .now-playing {
-      padding: 12px 16px 2px;
+      --np-inset: 16px;
+      padding: 12px var(--np-inset) 2px;
+    }
+
+    .lane {
+      --np-line: 20px;
     }
 
     .line {
-      --np-line: 20px;
       font-size: 16px;
     }
 

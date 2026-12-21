@@ -1,13 +1,19 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { buildReplayReport, buildReportState } from '../../analytics';
-import { ARCHETYPE_TITLES_EN } from '../../copy/en';
-import { ARCHETYPE_TITLES, sanitizeDisplayText } from '../../copy/zh';
+import { sanitizeDisplayText } from '../../copy/zh';
 import { loadDemoScenario } from '../../demo/datasets';
 import { computePosterLayout } from '../../poster/render-poster';
 import { LOCALE_LIST, detectLocale, formatCountryName, getLocale, setLocale, t } from '../index';
 import { MESSAGES, type MessageKey } from '../messages';
 import { listenerNotes } from '../listener-notes';
 import { listenerTitles } from '../listener-titles';
+import { privacyPolicy } from '../privacy-policy';
+import { methods } from '../methods';
+import { reportEntry } from '../report-entry';
+import { factsSummaryCopy } from '../facts-summary';
+import { eraExplain } from '../era-explain';
+import { formatRecordSpan } from '../record-span';
+import { catalogLang } from '../catalog-language';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -19,6 +25,18 @@ function datasetFor(id: Parameters<typeof loadDemoScenario>[0]) {
   if (demo.kind !== 'dataset') throw new Error(id);
   return demo.dataset;
 }
+
+it('formats poster spans as durations only', () => {
+  expect(Object.fromEntries(Object.entries(MESSAGES).map(([locale, bundle]) => [locale, bundle['poster.spanValue']]))).toEqual({
+    zh: '{span} 年',
+    'zh-TW': '{span} 年',
+    en: '{span} yrs',
+    ja: '{span} 年',
+    ko: '{span}년',
+    fr: '{span} ans',
+    es: '{span} años',
+  });
+});
 
 it('matches all translation keys, values and placeholders across every locale', () => {
   const keys = Object.keys(MESSAGES.zh) as MessageKey[];
@@ -35,17 +53,51 @@ it('matches all translation keys, values and placeholders across every locale', 
       expect(placeholders(localized), `${locale}.${key}`).toEqual(placeholders(zh));
     }
   }
-  expect(Object.keys(ARCHETYPE_TITLES_EN).sort()).toEqual(Object.keys(ARCHETYPE_TITLES).sort());
-  expect(new Set(Object.values(ARCHETYPE_TITLES_EN)).size).toBe(12);
 });
 
-it.each(LOCALE_LIST)('has distinct listening habits and working personal details in $value', ({ value: locale }) => {
+it.each(LOCALE_LIST)('keeps play and most played labels independent of counts and ranks in $value', ({ value: locale }) => {
+  expect(t('slide03.runtime', undefined, locale)).not.toMatch(/[{}]/);
+  expect(t('slide05.topOne', undefined, locale)).not.toMatch(/[0-9#]/);
+  expect(t('slide05.avgYear', { year: 1992 }, locale)).toContain('1992');
+});
+
+it.each([
+  ['zh', '听得最多的 10 首歌中，最长一首的时长', '可以循环播放最短这首',
+    '听得最多的 50 首歌中，来自这张专辑的有', '听得最多的 50 首歌中，来自这位艺人的有',
+    '其中听得最多的是来自 2020 年的《Track》', '其中最能代表你音乐年龄的是来自 2020 年的《Track》'],
+  ['zh-TW', '聽得最多的 10 首歌中，最長一首的時長', '可以循環播放最短這首',
+    '聽得最多的 50 首歌中，來自這張專輯的有', '聽得最多的 50 首歌中，來自這位藝人的有',
+    '其中聽得最多的是來自 2020 年的《Track》', '其中最能代表你音樂年齡的是來自 2020 年的《Track》'],
+] as const)('connects song durations, chart counts and listening age in %s', (locale, lead, bridge, album, artist, most, age) => {
+  expect(t('slide03.longestLead', { count: 10 }, locale)).toBe(lead);
+  expect(t('slide03.shortestBridge', undefined, locale)).toBe(bridge);
+  expect(t('slide03.loopUnit', undefined, locale)).toBe('次');
+  expect(t('slide03.fitsTimes', { count: 3 }, locale)).toBe(`${bridge} 3 次`);
+  expect(t('slide04.kicker', { base: 50 }, locale)).toBe(album);
+  expect(t('slide04.artistKicker', { base: 50 }, locale)).toBe(artist);
+  expect(eraExplain(locale, 'a', 'release', 'Track', 2020)).toBe(most);
+  for (const origin of ['release', 'composition'] as const) {
+    expect(eraExplain(locale, 'b', origin, 'Track', 2020)).toBe(age);
+  }
+});
+
+it('spaces Latin composer names and keeps the Chinese version question unquoted', () => {
+  expect(listenerNotes.zh.versions('Bach')).toBe('和朋友聊到 Bach，你可能会问你听的哪个版本');
+  expect(listenerNotes['zh-TW'].versions('Bach')).toBe('和朋友聊到 Bach，你可能會問你聽的哪個版本');
+  expect(listenerNotes['zh-TW'].versions('巴赫')).toBe('和朋友聊到巴赫，你可能會問你聽的哪個版本');
+});
+
+it.each(LOCALE_LIST)('uses actual counts and names for listening preferences in $value', ({ value: locale }) => {
   const notes = listenerNotes[locale];
-  const descriptions = Object.values(notes).filter(note => typeof note === 'string');
-  expect(new Set(descriptions).size).toBe(14);
-  expect(descriptions.every(note => note.trim() && !/[{}]/.test(note))).toBe(true);
+  for (const fact of [notes.genre(43, 82, 'R&B'), notes.mix(43, 82), notes.favorites(43, 82), notes.album('Example', 43, 82)]) {
+    expect(fact).toContain('43');
+    expect(fact).toContain('82');
+    expect(fact).not.toMatch(/[{}·—]|undefined/);
+  }
+  expect(notes.newLeader('Example Track', 25)).toContain('Example Track');
+  expect(notes.newLeader('Example Track', 25)).toContain('25');
   expect(notes.versions('Example Composer')).toContain('Example Composer');
-  expect(notes.gap('Example Album')).toContain('Example Album');
+  expect(notes.album('Example Album', 5, 50)).toContain('Example Album');
   expect(notes.champion('Example Track', 1992)).toContain('Example Track');
   expect(notes.champion('Example Track', 1992)).toContain('1992');
   expect(notes.catalog('Example Artist')).toContain('Example Artist');
@@ -54,18 +106,23 @@ it.each(LOCALE_LIST)('has distinct listening habits and working personal details
 it('states the report benefit before giving import instructions', () => {
   expect(t('slide10.richerReport')).toBe('查看更丰富的报告');
   for (const { value: locale } of LOCALE_LIST) {
-    const details = t('coverage.button', undefined, locale);
-    expect(t('slide10.richerReport', undefined, locale)).not.toBe(t('tierB.title', undefined, locale));
-    expect(t('tierB.guideSubtitle', { details }, locale)).toContain(details);
+    const title = t('tierB.title', undefined, locale);
+    const subtitle = t('tierB.guideSubtitle', undefined, locale).trim();
+    expect(t('slide10.richerReport', undefined, locale), locale).not.toBe(title);
+    expect(subtitle, locale).toBeTruthy();
+    expect(subtitle, locale).not.toBe(title);
+    expect(subtitle, locale).not.toContain('{details}');
+    expect(t('tierB.guideStep1', undefined, locale), locale).toContain('privacy.apple.com');
   }
 });
 
 it.each(LOCALE_LIST)('keeps titles, chart notices and poster text in $value', ({ value: locale }) => {
   const titles = Object.values(listenerTitles[locale]);
   expect(titles.every(label => label.trim().length > 0)).toBe(true);
-  expect(new Set(titles).size).toBe(12);
+  expect(Object.keys(listenerTitles[locale]).sort()).toEqual(Object.keys(listenerTitles.zh).sort());
+  expect(new Set(titles).size).toBe(titles.length);
   const report = buildReplayReport(datasetFor('curator-2026'), undefined, locale);
-  const title = listenerTitles[locale]['album-balanced-open'];
+  const title = listenerTitles[locale].mixed;
   expect(report.identity.label).toBe(title);
   expect(report.portrait.verdict.title).toBe(title);
   report.source = 'local';
@@ -82,17 +139,47 @@ it.each(LOCALE_LIST)('keeps titles, chart notices and poster text in $value', ({
   expect(old.warning?.message).toBe(t('report.previousYear', { expected: 2026, year: old.report.year }, locale));
 });
 
-it('defaults to Chinese on the server and synchronizes browser language and title', () => {
+it.each([
+  ['zh-Hant', 'zh-TW'], ['zh_TW', 'zh-TW'], ['zh-HK', 'zh-TW'], ['zh-MO', 'zh-TW'],
+  ['zh-Hant-CN', 'zh-TW'], ['yue-HK', 'zh-TW'], ['zh-Hans-HK', 'zh'], ['zh-SG', 'zh'], ['zh-CN', 'zh'],
+])('chooses the Chinese script for %s unless the listener chose a language', (language, locale) => {
+  const localStorage = { getItem: vi.fn<() => string | null>(() => null) };
+  vi.stubGlobal('window', { navigator: { language }, localStorage });
+  expect(detectLocale()).toBe(locale);
+  localStorage.getItem.mockReturnValue('en');
+  expect(detectLocale()).toBe('en');
+});
+
+it('recognizes Traditional catalog text without treating shared characters, kana or hangul as hints', () => {
+  expect(catalogLang('zh', '繁體中文')).toBe('zh-Hant');
+  expect(catalogLang('en', '愛的代價')).toBe('zh-Hant');
+  expect(catalogLang('zh', '風箏')).toBe('zh-Hant');
+  expect(catalogLang('zh-TW', '月光')).toBe('zh-Hant');
+  expect(catalogLang('zh-TW', 'Feather', 'Nujabes')).toBeUndefined();
+  expect(catalogLang('en', '月亮代表我的心', '鄧麗君')).toBe('zh-Hant');
+  expect(catalogLang('zh', '月亮代表我的心', '邓丽君')).toBeUndefined();
+  expect(catalogLang('ja', '坂本龍一')).toBeUndefined();
+  expect(catalogLang('zh', '降 E♭ 夜曲', '髙橋𠮷野')).toBeUndefined();
+  expect(catalogLang('zh', '華のワルツ')).toBeUndefined();
+  expect(catalogLang('zh', '음악', '樂')).toBeUndefined();
+});
+
+it('defaults to Chinese on the server and synchronizes the language, title and font families', () => {
   expect(detectLocale()).toBe('zh');
   const localStorage = { getItem: vi.fn(() => null), setItem: vi.fn() };
   vi.stubGlobal('window', { navigator: { language: 'en-US' }, localStorage });
-  vi.stubGlobal('document', { documentElement: { lang: '' }, title: '' });
+  const setProperty = vi.fn();
+  vi.stubGlobal('document', { documentElement: { lang: '', style: { setProperty } }, title: '' });
   expect(detectLocale()).toBe('en');
-  for (const locale of ['zh', 'en', 'zh'] as const) {
+  for (const { value: locale, htmlLang } of LOCALE_LIST) {
+    setProperty.mockClear();
     document.title = '';
     setLocale(locale);
-    expect(document.documentElement.lang).toBe(locale === 'zh' ? 'zh-CN' : 'en');
+    expect(document.documentElement.lang).toBe(htmlLang);
     expect(document.title).toBe(t('app.title'));
+    const region = locale === 'zh-TW' ? 'TC' : locale === 'ja' ? 'JP' : locale === 'ko' ? 'KR' : 'SC';
+    expect(setProperty).toHaveBeenCalledWith('--font-display', expect.stringContaining('Replay Display ' + region));
+    expect(setProperty).toHaveBeenCalledWith('--font-body', expect.stringContaining('Replay Text ' + region));
     expect(localStorage.setItem).toHaveBeenCalledWith(expect.any(String), locale);
   }
   expect(formatCountryName('US', 'en')).toBe('United States');
@@ -145,4 +232,16 @@ it('uses an explicit locale without changing the active locale', () => {
   expect(old.warning?.message).toContain(String(old.report.year));
   expect(old.warning?.message).not.toMatch(cjk);
   expect(JSON.stringify(buildReportState(datasetFor('edge-empty')))).not.toMatch(cjk);
+});
+
+it('keeps middle dots and em dashes out of every locale bundle', () => {
+  const bundles = [MESSAGES, listenerTitles, privacyPolicy, methods, reportEntry, factsSummaryCopy];
+  for (const bundle of bundles) {
+    expect(JSON.stringify(bundle)).not.toMatch(/[·—]/);
+  }
+  for (const { value: locale } of LOCALE_LIST) {
+    expect(eraExplain(locale, 'a', 'release', 'Track', 2020)).not.toMatch(/[·—]/);
+    expect(eraExplain(locale, 'b', 'composition', 'Work', 1741)).not.toMatch(/[·—]/);
+    expect(formatRecordSpan(locale, 2020, 1741, 279)).not.toMatch(/[·—]/);
+  }
 });
