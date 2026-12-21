@@ -431,7 +431,7 @@
   }
 
   dialog::backdrop {
-    background: rgb(0 0 0 / 92%);
+    background: #000;
   }
 
   .dismiss {
