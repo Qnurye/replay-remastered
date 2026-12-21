@@ -3,9 +3,11 @@
   import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { titleTrackMinimum } from '../../eligibility';
+  import { turnRecord, type RecordTurn } from '../../motion/record-turn';
   import { heroCover } from '../../motion/ribbon-drop';
   import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
   import { fitReading } from '../../ui/reading-layout';
+  import { liquidGlass } from '../../ui/liquid-glass';
   import { i18n } from '../../i18n/store.svelte';
   import { formatRecordSpan } from '../../i18n/record-span';
   import { resolveSides } from './Slide05ReleaseEra.svelte';
@@ -18,30 +20,43 @@
 
   let { report, onTintOverride }: Props = $props();
 
-  const SPLIT_MS = 200;
-  const SETTLE_MS = 260;
   const REVEAL_MS = 1000;
+  const PHASE_MS = { split: 200, settle: 260 } as const;
   const SPLIT_SHIFT = 50;
   const DRAG_SLOP = 8;
   const SWAP_DISTANCE = 44;
-  let flipped = $state(false);
-  let phase = $state<'split' | 'settle' | null>(null);
+  let turn = $state.raw<RecordTurn>({ flipped: false, phase: null });
+  const flipped = $derived(turn.flipped);
+  const phase = $derived(turn.phase);
   let swapDir = $state<-1 | 1>(-1);
   let vinylTurn = $state(0);
   let dragX = $state(0);
-  let dragging = $state(false);
+  let held = $state.raw<{ front: string; back: string }>();
+  const dragging = $derived(held !== undefined);
+  let queuedFlip: -1 | 1 | undefined;
   let reducedMotion = $state(prefersReducedMotion());
   let airborne = $state(false);
   let opened = $state(prefersReducedMotion());
   let revealing = $state(false);
   let recordStage = $state<HTMLElement>();
   let press: { pointerId: number; startX: number; startY: number } | null = null;
-  let timers: ReturnType<typeof setTimeout>[] = [];
 
   $effect(() => observeReducedMotion((value) => (reducedMotion = value)));
-  $effect(() => () => {
-    timers.forEach(clearTimeout);
-    onTintOverride?.(null);
+  $effect(() => () => onTintOverride?.(null));
+
+  $effect(() => {
+    if (!revealing) return;
+    const timer = setTimeout(() => (revealing = false), REVEAL_MS);
+    return () => clearTimeout(timer);
+  });
+
+  $effect(() => {
+    const step = phase;
+    if (!step || dragging) return;
+    const timer = setTimeout(() => {
+      turn = turnRecord(turn, step === 'split' ? 'swap' : 'rest');
+    }, reducedMotion ? 0 : PHASE_MS[step]);
+    return () => clearTimeout(timer);
   });
 
   $effect(() => {
@@ -61,6 +76,7 @@
   const sideA = $derived(sides.a);
   const sideB = $derived(sides.b);
   const shown = $derived(flipped && sideB ? sideB : sideA);
+  const faces = $derived(sideB ? [sideA, sideB] : [sideA]);
   const verdict = $derived(report.portrait.verdict);
 
   $effect(() => {
@@ -77,7 +93,6 @@
   const title = $derived(archetype ? verdict.title : i18n.t('poster.personalTitle'));
 
   const yearOf = (song: RankedSong) => report.portrait.age.effectiveYears[song.rank]?.year ?? song.releaseYear;
-  const shownYear = $derived(yearOf(shown));
   const span = $derived.by(() => {
     if (!sideB) return null;
     const yearA = yearOf(sideA);
@@ -91,23 +106,16 @@
   const activeLabel = $derived(flipped && markB ? markB : markA);
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
 
-  function later(ms: number, run: () => void) {
-    const id = setTimeout(() => {
-      timers = timers.filter((entry) => entry !== id);
-      run();
-    }, ms);
-    timers.push(id);
-  }
-
   function openRecord() {
     airborne = false;
     if (opened) return;
     opened = true;
-    if (reducedMotion) return;
-    revealing = true;
-    later(REVEAL_MS, () => {
-      revealing = false;
-    });
+    if (queuedFlip) {
+      flipRecord(queuedFlip);
+      queuedFlip = undefined;
+    } else {
+      revealing = !reducedMotion;
+    }
   }
 
   function trackLanding(state: 'pending' | 'landed') {
@@ -116,28 +124,26 @@
   }
 
   function flipRecord(direction: -1 | 1 = -1) {
-    if (!sideB || !opened || phase !== null) return;
-    dragging = false;
-    dragX = 0;
-    revealing = false;
-    vinylTurn += direction * 360;
-    if (reducedMotion) {
-      flipped = !flipped;
+    if (!sideB) return;
+    if (!opened) {
+      queuedFlip = queuedFlip ? undefined : direction;
       return;
     }
+    held = undefined;
+    dragX = 0;
+    revealing = false;
+    vinylTurn += (phase === 'split' ? -swapDir : direction) * 360;
     swapDir = direction;
-    phase = 'split';
-    later(SPLIT_MS, () => {
-      flipped = !flipped;
-      phase = 'settle';
-      later(SETTLE_MS, () => {
-        phase = null;
-      });
-    });
+    turn = turnRecord(turn, reducedMotion ? 'instant' : 'flip');
   }
 
   function sleeveTransform(face: 'a' | 'b') {
     const isFront = (face === 'b') === flipped;
+    if (held) {
+      if (!isFront) return held.back;
+      const angle = Math.max(-6, Math.min(6, dragX * 0.04));
+      return `translate3d(${dragX.toFixed(1)}px, 0, 0) ${held.front} rotate(${angle.toFixed(2)}deg)`;
+    }
     if (!isFront && !opened) return 'translate3d(0px, 0px, 0) scale(0.9) rotate(0deg)';
     if (phase === 'split') {
       const shift = isFront ? swapDir * SPLIT_SHIFT : -swapDir * SPLIT_SHIFT;
@@ -146,16 +152,14 @@
         : `translate3d(${shift}%, -4px, 0) scale(0.96) rotate(${-swapDir * 2.5}deg)`;
     }
     if (!isFront) return 'translate3d(-24px, 6px, 0) scale(0.9) rotate(-2.8deg)';
-    if (!dragX) return 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)';
-    const turn = Math.max(-6, Math.min(6, dragX * 0.04));
-    return `translate3d(${dragX.toFixed(1)}px, 0px, 0) scale(1) rotate(${turn.toFixed(2)}deg)`;
+    return 'translate3d(0px, 0px, 0) scale(1) rotate(0deg)';
   }
 
   const vinylShift = $derived(opened ? 'translate3d(0%, 0, 0)' : 'translate3d(-28%, 0, 0)');
   const vinylTransform = $derived(`${vinylShift} rotate(${opened ? vinylTurn : -32}deg)`);
 
   function recordDown(event: PointerEvent) {
-    if (!sideB) return;
+    if (!sideB || !event.isPrimary || press) return;
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     recordStage?.setPointerCapture(event.pointerId);
@@ -163,10 +167,16 @@
   }
 
   function recordMove(event: PointerEvent) {
-    if (!press || press.pointerId !== event.pointerId || !opened || phase !== null) return;
+    if (!press || press.pointerId !== event.pointerId || !opened || !recordStage) return;
     const dx = event.clientX - press.startX;
-    if (!dragging && Math.abs(dx) < DRAG_SLOP) return;
-    dragging = true;
+    if (!dragging) {
+      if (Math.abs(dx) < DRAG_SLOP || Math.abs(dx) < Math.abs(event.clientY - press.startY)) return;
+      const front = recordStage.querySelector('.is-front');
+      const back = recordStage.querySelector('.is-back');
+      if (!front || !back) return;
+      held = { front: getComputedStyle(front).transform, back: getComputedStyle(back).transform };
+      revealing = false;
+    }
     dragX = dx;
   }
 
@@ -181,18 +191,18 @@
       flipRecord(-1);
       return;
     }
-    if (Math.abs(dx) >= SWAP_DISTANCE) {
+    if (Math.abs(dx) >= SWAP_DISTANCE && (dragging || Math.abs(dx) > Math.abs(dy))) {
       flipRecord(dx < 0 ? -1 : 1);
       return;
     }
-    dragging = false;
+    held = undefined;
     dragX = 0;
   }
 
   function recordCancel(event: PointerEvent) {
     if (press?.pointerId !== event.pointerId) return;
     press = null;
-    dragging = false;
+    held = undefined;
     dragX = 0;
   }
 
@@ -236,6 +246,7 @@
           class:is-dragging={dragging}
           class:is-split={phase === 'split'}
           class:is-settle={phase === 'settle'}
+          style:--phase-duration={phase ? `${PHASE_MS[phase]}ms` : null}
           aria-pressed={flipped}
           aria-label={`${activeLabel}: ${shown.name}, ${i18n.t('slide09.flip')}`}
           data-interactive
@@ -244,6 +255,7 @@
           onpointermove={recordMove}
           onpointerup={recordUp}
           onpointercancel={recordCancel}
+          onlostpointercapture={recordCancel}
           onclick={recordKey}
         >
           {@render vinyl(shown.artwork.bgColor)}
@@ -309,21 +321,23 @@
       {/if}
     </div>
 
-    <div class="readout" aria-live="polite">
-      <p class="readout-title">
-        <span class="readout-name">{shown.name}</span>
-      </p>
-      <p class="readout-meta tabular">
-        <span class="readout-artist">{shown.artistName}</span>
-        {#if shownYear > 0}
-          <span class="readout-year">{shownYear}</span>
-        {/if}
-      </p>
+    <div class="readout" aria-live="polite" use:liquidGlass={{ variant: 'card', radius: 18 }}>
+      {#each faces as face}
+        {@const year = yearOf(face)}
+        <div class="face" class:is-shown={face === shown} aria-hidden={face !== shown}>
+          <p class="readout-name">{face.name}</p>
+          <p class="readout-meta tabular">
+            <span class="readout-artist">{face.artistName}</span>
+            {#if year > 0}
+              <span class="readout-year">{year}</span>
+            {/if}
+          </p>
+        </div>
+      {/each}
+      {#if spanNote}
+        <p class="span-note tabular" {@attach node => fitReading(node, i18n.locale, '', 'caption')}><ReadingText text={spanNote} /></p>
+      {/if}
     </div>
-
-    {#if spanNote}
-      <p class="span-note tabular" {@attach node => fitReading(node, i18n.locale, '', 'caption')}><ReadingText text={spanNote} /></p>
-    {/if}
   </section>
 </article>
 
@@ -370,7 +384,7 @@
     font-size: clamp(15px, 4.1vw, 18px);
     line-height: 1.58;
     letter-spacing: 0;
-    color: var(--text-secondary);
+    color: color-mix(in srgb, var(--lg-ink) 88%, var(--lg-base));
     text-wrap: pretty;
     word-break: normal;
     overflow-wrap: break-word;
@@ -382,12 +396,10 @@
     flex-direction: column;
     align-items: center;
     gap: 12px;
-    text-align: center;
   }
 
   .section-label {
     align-self: stretch;
-    text-align: left;
   }
 
   .sleeve-row {
@@ -402,13 +414,13 @@
     position: relative;
     isolation: isolate;
     display: block;
-    width: 212px;
-    height: 212px;
+    width: clamp(164px, min(62vw, 29dvh), 260px);
+    aspect-ratio: 1;
     padding: 0;
     border: 0;
     background: none;
     cursor: grab;
-    touch-action: none;
+    touch-action: pan-y pinch-zoom;
     user-select: none;
     -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
@@ -420,6 +432,7 @@
 
   .deck.is-solo {
     cursor: default;
+    touch-action: auto;
   }
 
   .deck:focus-visible {
@@ -543,16 +556,16 @@
     transition: transform 380ms var(--ease-tactile);
   }
 
-  .deck.is-dragging .sleeve-card.is-front {
-    transition: none;
-  }
-
   .deck.is-split .sleeve-card {
-    transition: transform 200ms cubic-bezier(0.33, 0, 0.2, 1);
+    transition: transform var(--phase-duration) cubic-bezier(0.33, 0, 0.2, 1);
   }
 
   .deck.is-settle .sleeve-card {
-    transition: transform 260ms cubic-bezier(0.45, 0, 0.15, 1);
+    transition: transform var(--phase-duration) cubic-bezier(0.45, 0, 0.15, 1);
+  }
+
+  .deck.is-dragging .sleeve-card {
+    transition: none;
   }
 
   .sleeve-card.is-front {
@@ -590,43 +603,55 @@
   }
 
   .readout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 10px;
+    align-self: stretch;
+    min-width: 0;
+    padding: 14px 16px;
+    border-radius: 18px;
+    text-align: start;
+  }
+
+  .face {
+    grid-area: 1 / 1;
     display: flex;
     flex-direction: column;
-    align-items: center;
     gap: 3px;
-    width: 100%;
     min-width: 0;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 120ms ease, visibility 0s linear 120ms;
   }
 
-  .readout p {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    max-width: 100%;
+  .face.is-shown {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 220ms ease 60ms, visibility 0s;
+  }
+
+  .readout-name,
+  .readout-meta {
     min-width: 0;
     margin: 0;
-    text-wrap: balance;
-  }
-
-  .readout p.readout-title {
-    align-items: flex-start;
+    text-wrap: pretty;
   }
 
   .readout-name {
-    min-width: 0;
     overflow-wrap: anywhere;
-    text-align: center;
     font-size: 15px;
     line-height: 1.4;
     color: var(--text-primary);
   }
 
   .readout-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
     font-family: var(--font-ui);
     font-size: 12px;
     line-height: 1.4;
-    color: var(--text-muted);
+    color: color-mix(in srgb, var(--lg-ink) 76%, var(--lg-base));
   }
 
   .readout-artist {
@@ -639,14 +664,13 @@
   }
 
   .span-note {
-    max-width: 28em;
-    margin: 2px 0 0;
+    margin: 0;
     font-family: var(--font-ui);
     font-size: 12px;
     line-height: 1.5;
     letter-spacing: 0.01em;
-    color: var(--text-secondary);
-    text-wrap: balance;
+    color: color-mix(in srgb, var(--lg-ink) 88%, var(--lg-base));
+    text-wrap: pretty;
   }
 
   .portrait:lang(zh) {
@@ -655,39 +679,47 @@
     text-autospace: no-autospace;
   }
 
-  .record:lang(zh),
-  .readout-name:lang(zh) {
-    text-align: start;
-  }
-
-  .readout:lang(zh) {
-    align-items: flex-start;
-  }
-
-  .readout:lang(zh) p,
+  .readout-meta:lang(zh),
   .span-note:lang(zh) {
-    text-wrap: pretty;
     line-height: 1.55;
   }
 
   .span-note:lang(zh) {
-    align-self: flex-start;
     font-size: 13px;
     letter-spacing: normal;
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .deck.is-split .sleeve-card,
+    .deck.is-settle .sleeve-card,
     .sleeve-card,
     .vinyl-shadow,
     .vinyl-disc,
     .vinyl-sheen,
     .engraving,
+    .face,
+    .face.is-shown,
     .deck.is-revealing .vinyl-shadow,
     .deck.is-revealing .vinyl-disc,
     .deck.is-revealing .vinyl-sheen,
     .deck.is-revealing .engraving,
     .deck.is-revealing .sleeve-card.is-back {
       transition: none;
+    }
+  }
+
+  @media (max-height: 680px) and (max-width: 719px) {
+    .slide {
+      gap: 14px;
+    }
+
+    .record {
+      gap: 8px;
+    }
+
+    .readout {
+      row-gap: 6px;
+      padding: 10px 14px;
     }
   }
 
