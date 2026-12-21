@@ -83,6 +83,14 @@ function mockCanvas(withPathApi = false) {
   };
 }
 
+const brand = [APP_TITLE, 'https://', POSTER_ADDRESS];
+
+function exportTarget(canvas: HTMLCanvasElement, withPathApi = false) {
+  const target = mockCanvas(withPathApi);
+  Object.assign(canvas, { ownerDocument: { createElement: () => target.canvas } });
+  return target;
+}
+
 function mockImages(failedUrl?: string) {
   const requests: string[] = [];
   vi.stubGlobal('Image', class {
@@ -162,21 +170,34 @@ describe.each(['a-front', 'b-front'] as const)('%s poster', variant => {
     expect(coordinates.flat().every(Number.isFinite)).toBe(true);
   });
 
-  it('prints the address immediately after the measured protocol on one baseline', async () => {
+  it('keeps the masthead and address off the preview and stamps them on the exported poster', async () => {
     const report = fixture();
     const { canvas, ctx } = mockCanvas();
+    const exported = exportTarget(canvas);
     mockImages();
     const { blocks } = computePosterLayout(report, variant, 'zh', ctx);
-    const prefix = blocks.at(-2)!;
-    const address = blocks.at(-1)!;
+    const [masthead, prefix, address] = blocks.flatMap(block => block.kind === 'text' && block.brand ? [block] : []);
+    expect([masthead.text, prefix.text, address.text]).toEqual(brand);
     const advance = ctx.measureText('https://').width;
     expect(prefix.width).toBe(advance);
     expect(address.x).toBe(prefix.x + advance);
-    await renderSharePoster(canvas, report, variant, 'zh');
-    const [start, end] = ctx.fillText.mock.calls.slice(-2);
-    expect(start).toEqual(['https://', 72, 1808 + prefix.height / 2, advance]);
-    expect(end).toEqual([POSTER_ADDRESS, start[1] + advance, start[2], address.width]);
-    expect(posterSilhouette(report, variant, 'zh', ctx).description).toMatch(/https:\/\/replay\.qnury\.es\/26$/);
+    const { sign } = await renderSharePoster(canvas, report, variant, 'zh');
+    const preview = ctx.fillText.mock.calls.map(([value]) => value);
+    expect(preview).toContain('#01');
+    for (const value of brand) expect(preview).not.toContain(value);
+    expect(posterSilhouette(report, variant, 'zh', ctx).description).not.toMatch(/Remastered|https|qnury/);
+    const painted = [ctx.fillText.mock.calls.length, ctx.drawImage.mock.calls.length];
+    expect(sign()).toBe(exported.canvas);
+    expect([exported.canvas.width, exported.canvas.height]).toEqual([1080, 1920]);
+    expect(exported.ctx.fillRect).not.toHaveBeenCalled();
+    expect(exported.ctx.drawImage.mock.calls).toEqual([[canvas, 0, 0]]);
+    const baseline = 1808 + prefix.height / 2;
+    expect(exported.ctx.fillText.mock.calls).toEqual([
+      [APP_TITLE, 72, 72 + masthead.height / 2, masthead.width],
+      ['https://', 72, baseline, advance],
+      [POSTER_ADDRESS, 72 + advance, baseline, address.width],
+    ]);
+    expect([ctx.fillText.mock.calls.length, ctx.drawImage.mock.calls.length]).toEqual(painted);
   });
 
   it.each(['local', 'apple-music'] as const)('prints %s covers without extra track text in every language', async source => {
@@ -194,14 +215,17 @@ describe.each(['a-front', 'b-front'] as const)('%s poster', variant => {
     expect(posterSides(report).canFlip).toBe(true);
     for (const { value: locale } of LOCALE_LIST) {
       const { canvas, ctx } = mockCanvas(true);
+      const exported = exportTarget(canvas, true);
       const { blocks } = computePosterLayout(report, variant, locale, ctx);
       const covers = blocks.filter(block => block.kind === 'cover');
       expect(covers.map(item => item.sleeve.rank)).toEqual(variant === 'a-front' ? [1, 91] : [91, 1]);
       expect(posterSilhouette(report, variant, locale, ctx).description).not.toContain('Private');
-      await renderSharePoster(canvas, report, variant, locale);
+      const { sign } = await renderSharePoster(canvas, report, variant, locale);
       const printed = ctx.fillText.mock.calls.map(([value]) => value);
       expect(printed).toContain('#91');
-      expect(printed.at(-1)).toBe('replay.qnury.es/26');
+      for (const value of brand) expect(printed).not.toContain(value);
+      sign();
+      expect(exported.ctx.fillText.mock.calls.map(([value]) => value)).toEqual(brand);
       expect(printed.join('')).not.toContain('Private');
       expect(printed).not.toContain(t('privacy.independent', undefined, locale));
       expect(printed.join('')).not.toContain(t('coverage.unknown', undefined, locale));
@@ -284,16 +308,22 @@ it.each(editions)('prints %s artwork edge to edge on the front record theme', as
   mockImages();
   for (const [variant, track] of [['a-front', a], ['b-front', b!]] as const) {
     const { canvas, ctx } = mockCanvas(true);
+    const exported = exportTarget(canvas, true);
     const layout = computePosterLayout(report, variant, 'zh', ctx);
     expect(layout.edition).toBe(edition);
     const bounds = layout.blocks.filter(block => block.kind !== 'text')
       .map(({ x, y, width, height }) => [x, y, width, height]);
-    await renderSharePoster(canvas, report, variant, 'zh');
+    const { sign } = await renderSharePoster(canvas, report, variant, 'zh');
     expect(ctx.fillRect.mock.calls).toEqual([[0, 0, layout.width, layout.height]]);
     expect(ctx.fillRect.mock.results[0].value).toBe(buildSlidePalette(track.artwork).bg);
     expect(ctx.drawImage.mock.calls.map(args => args.slice(1))).toEqual(bounds);
     expect(ctx.roundRect?.mock.calls.map(args => args.slice(0, 4))).toEqual(bounds);
     expect(vi.mocked(ctx.stroke).mock.results.every(result => Number(result.value) <= 2)).toBe(true);
+    for (const value of brand) expect(ctx.fillText.mock.calls.map(([text]) => text)).not.toContain(value);
+    sign();
+    expect(exported.ctx.drawImage.mock.calls).toEqual([[canvas, 0, 0]]);
+    expect(exported.ctx.roundRect).not.toHaveBeenCalled();
+    expect(exported.ctx.fillText.mock.calls.map(([text]) => text)).toEqual(brand);
   }
 });
 
@@ -404,8 +434,8 @@ it('wraps long CJK titles in full and clips only titles too long for three lines
     fonts.push(ctx.font);
     return fillText?.(...args);
   });
-  const clipped = await renderSharePoster(canvas, report);
-  expect(clipped).toEqual(['e\u0301'.repeat(400)]);
+  const { clippedText } = await renderSharePoster(canvas, report);
+  expect(clippedText).toEqual(['e\u0301'.repeat(400)]);
   const printed = ctx.fillText.mock.calls.map(([value]) => value);
   expect(printed).toContain('乐队42');
   expect(printed).toContain('唱片架的两面');
@@ -439,13 +469,13 @@ it('wraps long artist credits before shrinking them and never offers private tex
   a.artistName = artist;
   b!.artistName = 'another'.repeat(100);
   const { canvas, ctx } = mockCanvas(true);
-  expect(await renderSharePoster(canvas, report)).toEqual([b!.artistName]);
+  expect((await renderSharePoster(canvas, report)).clippedText).toEqual([b!.artistName]);
   const credits = ctx.fillText.mock.calls.map(([value]) => value).filter(value => artist.includes(value));
   expect(credits).toHaveLength(2);
   expect(credits.join('')).toBe(artist);
   report.source = 'apple-music';
   ctx.fillText.mockClear();
-  expect(await renderSharePoster(canvas, report)).toEqual([]);
+  expect((await renderSharePoster(canvas, report)).clippedText).toEqual([]);
   expect(ctx.fillText.mock.calls.flat().join('')).not.toMatch(/交响乐团|another/);
 });
 
@@ -469,7 +499,11 @@ it('traces a skeleton silhouette from the same layout as the drawn poster', () =
   const caption = shapes.find(shape => shape.y > 1244 && shape.y < 1280 && shape.x === 172)!;
   ctx.font = '500 26px sans-serif';
   expect(caption.width).toBe(ctx.measureText('年度最常听').width);
-  expect(posterSilhouette(report, 'b-front', 'zh', null).shapes).toHaveLength(blocks.length);
+  expect(Math.max(...shapes.map(shape => shape.y + shape.height))).toBeLessThan(1808);
+  expect(shapes.some(shape => shape.x === 72 && shape.y < 150)).toBe(false);
+  const artwork = blocks.filter(block => block.kind !== 'text' || !block.brand);
+  expect(artwork).toHaveLength(blocks.length - brand.length);
+  expect(posterSilhouette(report, 'b-front', 'zh', null).shapes).toHaveLength(artwork.length);
 });
 
 it('waits for fonts and replaces a failed image with its rank', async () => {

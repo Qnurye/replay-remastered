@@ -33,6 +33,7 @@
           height={shape.height}
           rx={shape.radius}
           fill="white"
+          style:--arrive="{Math.floor(shape.y / 300) * 90}ms"
         />
       {/each}
     </mask>
@@ -56,12 +57,25 @@
     opacity: 0;
   }
 
-  .sheen {
-    animation: sweep 1700ms cubic-bezier(0.45, 0, 0.35, 1) infinite;
+  @media (prefers-reduced-motion: no-preference) {
+    .skeleton mask rect {
+      animation: arrive 460ms var(--ease-editorial) var(--arrive) backwards;
+    }
+
+    .sheen {
+      animation: sweep 1700ms cubic-bezier(0.45, 0, 0.35, 1) infinite;
+    }
+
+    .settled .sheen {
+      animation-play-state: paused;
+    }
   }
 
-  .settled .sheen {
-    animation-play-state: paused;
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      transform: translateY(24px);
+    }
   }
 
   @keyframes sweep {

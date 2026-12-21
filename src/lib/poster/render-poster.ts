@@ -35,12 +35,16 @@ interface TextStyle {
 }
 
 type PosterBlock = Box & (
-  | { kind: 'text'; text: string; fittedSize?: number; style: TextStyle; color: string; align: CanvasTextAlign }
+  | { kind: 'text'; text: string; fittedSize?: number; style: TextStyle; color: string; align: CanvasTextAlign; brand?: boolean }
   | { kind: 'cover'; url: string; sleeve: Sleeve; tucked: boolean }
   | { kind: 'album'; url: string }
 );
 
 type TextBlock = Extract<PosterBlock, { kind: 'text' }>;
+
+function isBrand(block: PosterBlock): boolean {
+  return block.kind === 'text' && block.brand === true;
+}
 
 interface PosterLayout {
   edition: PosterEdition;
@@ -48,6 +52,10 @@ interface PosterLayout {
   height: number;
   palette: SlidePalette;
   blocks: PosterBlock[];
+}
+
+function artwork({ blocks }: PosterLayout) {
+  return blocks.filter(block => !isBrand(block));
 }
 
 export interface PosterShape extends Box {
@@ -148,6 +156,11 @@ export function computePosterLayout(
     return block;
   }
 
+  function brand(block: TextBlock) {
+    block.brand = true;
+    return block;
+  }
+
   function cover(song: RankedSong, x: number, y: number, size: number, tucked: boolean) {
     const sleeve: Sleeve = {
       year: report.year, rank: song.rank, side: song === a ? 'A' : 'B',
@@ -182,7 +195,7 @@ export function computePosterLayout(
 
   const imprintWidth = demo ? 112 : 302;
   const logoWidth = imprint ? width - imprintWidth - 24 : width;
-  text(APP_TITLE, left, 72, logoWidth, modern ? 54 : 46, modern ? body : signature, textPrimary, 'left', 1, modern ? '900' : 'italic', 36);
+  brand(text(APP_TITLE, left, 72, logoWidth, modern ? 54 : 46, modern ? body : signature, textPrimary, 'left', 1, modern ? '900' : 'italic', 36));
   if (imprint) text(imprint, right - imprintWidth, 72, imprintWidth, 25, body, textSecondary, 'right', 2, modern ? '800' : '500', 20);
   if (modern) {
     text(title, left, 976, width, 160, body, textPrimary, 'left', 1, '900', 42);
@@ -280,14 +293,14 @@ export function computePosterLayout(
   }
 
   const ink = footerInk(palette);
-  const prefix = text(protocol, left, 1808, width, 24, mono, ink.protocol, 'left', 1, '500');
+  const prefix = brand(text(protocol, left, 1808, width, 24, mono, ink.protocol, 'left', 1, '500'));
   if (measure) {
     setText(measure, prefix);
     prefix.width = measure.measureText(protocol).width;
   } else {
     prefix.width = protocol.length * prefix.style.size * 0.6;
   }
-  text(POSTER_ADDRESS, left + prefix.width, prefix.y, width - prefix.width, prefix.style.size, mono, ink.address, 'left', 1, '500');
+  brand(text(POSTER_ADDRESS, left + prefix.width, prefix.y, width - prefix.width, prefix.style.size, mono, ink.address, 'left', 1, '500'));
   return { edition, width: POSTER_WIDTH, height: POSTER_HEIGHT, palette, blocks };
 }
 
@@ -370,7 +383,7 @@ export function posterSilhouette(
   ctx = measuringContext(),
 ) {
   const layout = computePosterLayout(report, variant, locale, ctx);
-  const description = layout.blocks.filter(block => block.kind === 'text').map(block => block.text).join(' ').replace(protocol + ' ', protocol);
+  const description = artwork(layout).flatMap(block => block.kind === 'text' ? [block.text] : []).join(' ');
   return { palette: layout.palette, shapes: silhouetteOf(layout, ctx), description };
 }
 
@@ -381,7 +394,7 @@ function coverRadius(edition: PosterEdition, thumbnail: boolean) {
 
 function silhouetteOf(layout: PosterLayout, ctx: CanvasRenderingContext2D | null): PosterShape[] {
   const shapes: PosterShape[] = [];
-  for (const block of layout.blocks) {
+  for (const block of artwork(layout)) {
     const { x, y, width, height } = block;
     switch (block.kind) {
       case 'text': {
@@ -543,15 +556,10 @@ function paintCover(ctx: CanvasRenderingContext2D, block: CoverBlock, layout: Po
   if (rich) ctx.restore();
 }
 
-function paintPoster(canvas: HTMLCanvasElement, layout: PosterLayout, images: PosterImages) {
-  const ctx = resetCanvas(canvas, layout);
+function paintBlocks(ctx: CanvasRenderingContext2D, layout: PosterLayout, blocks: PosterBlock[], images: PosterImages) {
   const clippedText: string[] = [];
-  const { palette } = layout;
-  ctx.fillStyle = palette.bg;
-  ctx.fillRect(0, 0, layout.width, layout.height);
   ctx.textBaseline = 'middle';
-
-  for (const block of layout.blocks) {
+  for (const block of blocks) {
     switch (block.kind) {
       case 'text': {
         const { width } = block;
@@ -568,7 +576,24 @@ function paintPoster(canvas: HTMLCanvasElement, layout: PosterLayout, images: Po
         break;
     }
   }
-  return { ctx, clippedText };
+  return clippedText;
+}
+
+function paintPoster(canvas: HTMLCanvasElement, layout: PosterLayout, images: PosterImages) {
+  const ctx = resetCanvas(canvas, layout);
+  ctx.fillStyle = layout.palette.bg;
+  ctx.fillRect(0, 0, layout.width, layout.height);
+  return { ctx, clippedText: paintBlocks(ctx, layout, artwork(layout), images) };
+}
+
+function signer(preview: HTMLCanvasElement, layout: PosterLayout) {
+  return () => {
+    const poster = preview.ownerDocument.createElement('canvas');
+    const ctx = resetCanvas(poster, layout);
+    ctx.drawImage(preview, 0, 0);
+    paintBlocks(ctx, layout, layout.blocks.filter(isBrand), new Map());
+    return poster;
+  };
 }
 
 export async function renderSharePoster(
@@ -577,7 +602,7 @@ export async function renderSharePoster(
   variant: PosterVariant = 'a-front',
   locale: Locale = getLocale(),
   loadImage = createImageLoader(),
-): Promise<string[]> {
+): Promise<{ clippedText: string[]; sign: () => HTMLCanvasElement }> {
   const draft = computePosterLayout(report, variant, locale);
   const images: PosterImages = new Map();
   async function load(block: CoverBlock) {
@@ -595,12 +620,12 @@ export async function renderSharePoster(
   try {
     const print = paintPoster(canvas, layout, images);
     print.ctx.getImageData?.(0, 0, 1, 1);
-    return print.clippedText;
+    return { clippedText: print.clippedText, sign: signer(canvas, layout) };
   } catch {
     const clean = canvas.ownerDocument?.createElement('canvas') ?? canvas;
     const fallback = computePosterLayout(report, variant, locale, ctx, new Map());
     const print = paintPoster(clean, fallback, new Map());
     if (clean !== canvas) resetCanvas(canvas, fallback).drawImage(clean, 0, 0);
-    return print.clippedText;
+    return { clippedText: print.clippedText, sign: signer(clean, fallback) };
   }
 }
