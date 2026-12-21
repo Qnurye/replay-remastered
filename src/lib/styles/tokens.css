@@ -80,8 +80,9 @@
   --dur-glass-settle: 540ms;
   --dur-glass-glow-rise: 70ms;
   --dur-glass-glow-fall: 400ms;
+  --sleeve-radius: 6%;
   --lg-filter: blur(22px) saturate(135%);
-  --lg-card-filter: blur(24px) saturate(135%);
+  --lg-card-filter: blur(22px) saturate(108%);
   --glass-clear-opacity: 10%;
   --glass-tone-fade: 180ms var(--ease-color);
   --glass-ink-fade: 140ms cubic-bezier(0.32, 0, 0.18, 1);
@@ -235,7 +236,7 @@ a {
   --lg-press-core: rgba(255, 255, 255, 0.28);
   --lg-press-mid: rgba(255, 255, 255, 0.07);
 
-  --lg-card-tone: rgba(26, 26, 28, 0.32);
+  --lg-card-tone: rgba(26, 26, 28, 0.25);
   --lg-card-sheen: linear-gradient(
     180deg,
     rgba(255, 255, 255, 0.065) 0%,
@@ -255,8 +256,8 @@ a {
     0 0 0 0.5px rgba(0, 0, 0, 0.34),
     0 6px 14px -4px rgba(0, 0, 0, 0.20);
 
-  --lg-sheet-tone: rgba(24, 24, 26, 0.92);
-  --lg-sheet-filter: blur(44px) saturate(185%);
+  --lg-sheet-tone: rgba(17, 17, 21, 0.67);
+  --lg-sheet-filter: blur(32px) saturate(148%);
   --lg-sheet-rim-gain: 0.34;
   --lg-sheet-rim-floor: 8%;
   --lg-sheet-rim-top: 26%;
@@ -290,7 +291,7 @@ a {
   --lg-press-core: rgba(255, 255, 255, 0.68);
   --lg-press-mid: rgba(255, 255, 255, 0.18);
 
-  --lg-card-tone: rgba(255, 255, 255, 0.4);
+  --lg-card-tone: rgba(255, 255, 255, 0.34);
   --lg-card-sheen: linear-gradient(
     180deg,
     rgba(255, 255, 255, 0.32) 0%,
@@ -310,8 +311,8 @@ a {
     0 0 0 0.5px rgba(0, 0, 0, 0.10),
     0 6px 14px -4px rgba(0, 0, 0, 0.06);
 
-  --lg-sheet-tone: rgba(252, 252, 254, 0.93);
-  --lg-sheet-filter: blur(44px) saturate(185%);
+  --lg-sheet-tone: rgba(255, 255, 255, 0.72);
+  --lg-sheet-filter: blur(32px) saturate(148%);
   --lg-sheet-rim-gain: 0.64;
   --lg-sheet-rim-floor: 26%;
   --lg-sheet-rim-top: 86%;
@@ -339,6 +340,7 @@ a {
 :root,
 [data-surface],
 .lg-surface,
+.cover-glass,
 .lg-seg,
 .lens-seg {
   --lg-tint-edge: #ffffff;
@@ -415,7 +417,7 @@ a {
 
 .lg-card {
   --glass-filter: var(--lg-card-filter);
-  --glass-fill: var(--lg-card-tone);
+  --glass-fill: color-mix(in srgb, var(--lg-card-tone) 68%, var(--glass-scene, var(--bg)));
   --glass-rim: var(--lg-card-rim);
   --glass-shadow: var(--lg-card-shadow);
   --glass-press-scale: 1.03;
@@ -424,9 +426,10 @@ a {
 
 .lg-sheet {
   --glass-filter: var(--lg-sheet-filter);
-  --glass-fill: var(--lg-sheet-tone);
+  --glass-fill: color-mix(in srgb, var(--lg-sheet-tone) 84%, var(--glass-scene, var(--bg)));
   --glass-rim: var(--lg-sheet-rim);
   --glass-shadow: var(--lg-sheet-shadow);
+  --lg-sheet-sheen: linear-gradient(144deg, rgba(255, 255, 255, 0.11), transparent 38%, rgba(255, 255, 255, 0.025));
   border-radius: 28px;
 }
 
@@ -441,6 +444,10 @@ a {
   background: var(--lg-spec), var(--glass-fill);
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
+}
+
+:root .lg-surface.lg-sheet {
+  background: var(--lg-spec), var(--lg-sheet-sheen), var(--glass-fill);
 }
 
 :root .lg-surface.lg-card {

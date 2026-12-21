@@ -1,4 +1,4 @@
-import { batchLimit, type Control, type Overlay, type TabBar, type TabValue } from './interaction-fields';
+import { batchLimit, featureScreens, type Feature, type Control, type Overlay, type TabBar, type TabValue } from './interaction-fields';
 import type { Interaction, ScreenContext } from './interaction-schema';
 import type { SlideId } from './types';
 
@@ -16,6 +16,7 @@ interface View {
   number?: number;
   available?: SlideId[];
   bar?: TabBar;
+  revealed?: Set<Feature>;
   exposed?: boolean;
   switches: number;
 }
@@ -180,6 +181,15 @@ export class Engagement {
   navigate(destination: SlideId, method: Navigation) {
     this.activity();
     this.record({ event: 'screen_navigation', destination, method });
+  }
+
+  reveal(feature: Feature) {
+    const view = this.base;
+    if (!this.foreground || !view || this.current !== view || view.context.screen !== featureScreens[feature]) return;
+    view.revealed ??= new Set();
+    if (view.revealed.has(feature)) return;
+    view.revealed.add(feature);
+    this.record({ event: 'feature_reveal', feature });
   }
 
   tabVisible(bar: TabBar) {

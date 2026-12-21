@@ -10,7 +10,8 @@
   import type { ReportAction } from '../metrics';
   import type { DemoVariant } from '../season';
   import type { Navigation } from '../engagement';
-  import { interactions } from '../interactions';
+  import { interactions, observeReveal } from '../interactions';
+  import { watchSwipeHint } from '../motion/swipe-hint';
   import { reportTracker } from '../report-engagement';
   import type { PreviewPlayerController } from '../audio/preview-player';
   import { i18n } from '../i18n/store.svelte';
@@ -256,7 +257,7 @@
 
   const activeTint = $derived(slideTints[activeSlide]);
   const effectivePalette = $derived(activeTint?.identity === reportIdentity ? activeTint.palette : paletteFor(activeSlide));
-  const cssVars = $derived(paletteToCssVars(effectivePalette));
+  const cssVars = $derived(`${paletteToCssVars(effectivePalette)}; --glass-scene: ${effectivePalette.bg}`);
 
   const threadGradient = $derived.by(() => {
     const stops = report.colorRibbon;
@@ -277,6 +278,9 @@
   let chromeLeft = $state<HTMLElement | null>(null);
   let chromeYield = $state(false);
   let helpButton = $state<HTMLButtonElement>();
+  let hintPlayed = false;
+  let hintVisible = $state(false);
+
   let wavePlayed = $state(false);
   let waveHandle: ThreadWaveHandle | null = null;
 
@@ -351,6 +355,7 @@
     activeIndex = 0;
     pendingNavigation = null;
     wavePlayed = false;
+    hintPlayed = false;
     waving = false;
   });
 
@@ -359,6 +364,15 @@
     pendingNavigation = null;
     player.stop();
     releaseTurnBoost();
+  });
+
+  $effect(() => {
+    void reportIdentity;
+    if (activeSlide !== 'color-ribbon' || !lastIndex || overlayOpen || pendingNavigation || hintPlayed) return;
+    return watchSwipeHint(document, visible => {
+      if (visible) hintPlayed = true;
+      hintVisible = visible;
+    });
   });
 
   $effect(() => () => syncThemeColor(DEFAULT_THEME_COLOR, true));
@@ -412,6 +426,7 @@
     }
     pendingNavigation = null;
     if (target === currentIndex) return;
+    hintPlayed = true;
     if (method) interactions()?.navigate(slide, method);
     if (PLAYER_SLIDES.includes(activeSlide)) player.stop();
     boostTurn();
@@ -473,6 +488,13 @@
     const frame = content?.querySelector<HTMLElement>(':scope > .slide-frame:not([inert])');
     carryCoverWithFrame();
     return frame && !reducedMotion ? seizeFrame(frame) : RESTING_POSE;
+  }
+
+  function primeGlass(node: HTMLElement) {
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => delete node.dataset.priming);
+    });
+    return () => cancelAnimationFrame(frame);
   }
 
   function enterSlide(node: HTMLElement): TransitionConfig {
@@ -634,7 +656,7 @@
     {#key activeSlide}
       {@const slideId = untrack(() => activeSlide)}
       {@const ActiveSlideComponent = slideComponents[slideId]}
-      <div class="slide-frame" class:catching={dragging && grip.opacity < 1} class:has-era={slideId === 'release-era'} style={frameStyle} in:enterSlide out:exitSlide onintroend={measureSlide}>
+      <div class="slide-frame" data-priming {@attach primeGlass} class:catching={dragging && grip.opacity < 1} class:has-era={slideId === 'release-era'} style={frameStyle} in:enterSlide out:exitSlide onintroend={measureSlide}>
         {#if ActiveSlideComponent}
           {@const onTintOverride = setTintFor(slideId)}
           {#if slideId === 'color-ribbon' || slideId === 'top-song' || slideId === 'top-songs' || slideId === 'artists-albums'}
@@ -666,6 +688,14 @@
     aria-label={i18n.t('common.chapters')}
     {@attach node => content && mesh && !overlayOpen ? trackDock(node, content, mesh.backgroundLayers()) : undefined}
   >
+    {#if hintVisible}
+      <div class="swipe-hint" role="status" use:liquidGlass={{ variant: 'pill' }} use:observeReveal={'swipe-hint'}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m10 5-7 7 7 7M3 12h18" />
+        </svg>
+        {i18n.t('slide01.nextHint')}
+      </div>
+    {/if}
     <button
       data-action="chapters-open"
       type="button"
@@ -1065,6 +1095,10 @@
     overflow-x: clip;
   }
 
+  .slide-frame[data-priming] {
+    --glass-color-transition: color 0s;
+  }
+
   .slide-frame {
     grid-area: 1 / 1;
     min-width: 0;
@@ -1096,6 +1130,45 @@
       column-gap: clamp(28px, 5vw, 56px);
       align-content: center;
     }
+  }
+
+  .swipe-hint {
+    position: absolute;
+    inset-inline-start: 50%;
+    bottom: calc(100% + 2px);
+    translate: -50% 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: max-content;
+    max-width: calc(100% - 32px);
+    padding: 9px 16px;
+    color: var(--lg-ink);
+    font: 550 13px/18px var(--font-ui);
+    pointer-events: none;
+  }
+
+  .swipe-hint svg {
+    flex: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .swipe-hint {
+      animation: hint-in 320ms cubic-bezier(.22, .68, .18, 1) both;
+    }
+
+    .swipe-hint svg {
+      animation: hint-left 1.5s cubic-bezier(.32, .72, 0, 1) 3;
+    }
+  }
+
+  @keyframes hint-in {
+    from { opacity: 0; transform: translateY(5px); }
+  }
+
+  @keyframes hint-left {
+    0%, 85%, 100% { transform: translateX(1px); }
+    42% { transform: translateX(-4px); }
   }
 
   .dock-bar {

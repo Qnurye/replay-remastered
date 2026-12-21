@@ -49,7 +49,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
       lead: '为了解哪些页面好用、哪里出了问题，本站会把使用事件发送到自己的接口，再转交 PostHog。事件只关联一个随机编号，包括：',
       items: [
         '在本浏览器中保留最长 30 天的随机访客编号',
-        '粗略的听歌画像类别和你看到的页面版本',
+        '粗略的听歌画像类别、页面版本及显示过的操作提示与预览',
         '前台停留时间、按钮与标签操作及其间隔',
         '粗网格上的手势轨迹',
         '来源、耗时和脱敏后的故障信息',
@@ -93,7 +93,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
       lead: '為了解哪些頁面好用、哪裡出了問題，本站會將使用事件傳送到自己的端點，再轉交 PostHog。事件只與一個隨機編號關聯，包括：',
       items: [
         '在本瀏覽器中保留最長 30 天的隨機訪客編號',
-        '粗略的聆聽類型和你看到的頁面版本',
+        '粗略的聆聽類型、頁面版本及顯示過的操作提示與預覽',
         '前景停留時間、按鈕與分頁操作及其間隔',
         '粗略網格上的手勢軌跡',
         '來源、耗時和去識別化的錯誤資訊',
@@ -143,7 +143,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
       lead: 'To learn which pages work and where things break, this site sends usage events to its own endpoint, which forwards them to PostHog. Events are tied only to a random ID and include:',
       items: [
         'A random visitor ID kept in this browser for up to 30 days',
-        'Your coarse listener category and the page variants you saw',
+        'Your broad listener category and which page versions, tips and previews appeared',
         'Foreground time, button and tab actions, and the intervals between them',
         'Gesture paths on a coarse grid',
         'Referral source, timings and sanitized errors',
@@ -187,7 +187,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
       lead: 'どのページが役立ち、どこで問題が起きているかを把握するため、利用イベントを当サイトのエンドポイントに送り、そこから PostHog に転送します。イベントはランダムな ID にのみ関連付けられ、次の情報を含みます。',
       items: [
         'このブラウザに最長 30 日間保存するランダムな訪問者 ID',
-        '大まかなリスナーのタイプと表示したページの形式',
+        '大まかなリスナーのタイプ、表示されたページの形式、操作ヒントやプレビューの表示状況',
         '前面での滞在時間、ボタンやタブの操作とその間隔',
         '粗いマス目で表したジェスチャーの軌跡',
         '流入元、所要時間、機密情報を除いたエラー',
@@ -231,7 +231,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
       lead: '어떤 페이지가 잘 작동하고 어디서 문제가 생기는지 파악하기 위해 사용 이벤트를 이 사이트의 엔드포인트로 보내 PostHog로 전달합니다. 이벤트는 임의 ID에만 연결되며 다음 정보를 포함합니다.',
       items: [
         '이 브라우저에 최대 30일간 보관되는 임의 방문자 ID',
-        '대략적인 청취 유형과 표시된 페이지 버전',
+        '대략적인 청취 유형, 페이지 버전, 도움말과 미리보기 표시 여부',
         '화면에 머문 시간, 버튼과 탭 조작 및 조작 간격',
         '대략적인 격자로 표시한 제스처 경로',
         '유입 경로, 소요 시간, 민감한 내용을 제거한 오류 정보',
@@ -281,7 +281,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
       lead: 'Pour savoir quelles pages fonctionnent et où surviennent les problèmes, ce site envoie des événements d’utilisation à son propre point de collecte, qui les transmet à PostHog. Ils ne sont liés qu’à un identifiant aléatoire et comprennent :',
       items: [
         'Un identifiant de visiteur aléatoire conservé jusqu’à 30 jours dans ce navigateur',
-        'Votre catégorie d’écoute approximative et les versions de page affichées',
+        'Votre profil d’écoute général, les versions des pages, les conseils et les aperçus affichés',
         'Le temps au premier plan, les actions sur les boutons et onglets, et leurs intervalles',
         'Le tracé des gestes sur une grille approximative',
         'La provenance, les durées et les erreurs filtrées',
@@ -331,7 +331,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
       lead: 'Para saber qué páginas funcionan y dónde fallan, este sitio envía eventos de uso a un punto de recogida propio, que los reenvía a PostHog. Solo se vinculan a un identificador aleatorio e incluyen:',
       items: [
         'Un identificador de visitante aleatorio guardado hasta 30 días en este navegador',
-        'Tu tipo de oyente aproximado y las versiones de página que viste',
+        'Tu tipo de oyente aproximado, las versiones de página, las sugerencias y las vistas previas que se mostraron',
         'El tiempo en primer plano, las acciones en botones y pestañas, y sus intervalos',
         'Los gestos en una cuadrícula aproximada',
         'El origen de la visita, los tiempos y los errores filtrados',

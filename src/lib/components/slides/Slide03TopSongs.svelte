@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { fitReading } from '../../ui/reading-layout';
   import ReadingText from '../../ui/ReadingText.svelte';
   import type { PreviewPlayerSnapshot, RankedSong, ReplayReport, SlidePalette } from '../../types';
@@ -380,6 +381,7 @@
         {:else}
           {@render art(active, 118, 'is-hero')}
         {/if}
+        <SleeveGlass artwork={active.artwork.url} />
         <span class="hairline" style={`transform: scaleX(${activeProgress})`} aria-hidden="true"></span>
       </div>
     {/if}
@@ -550,7 +552,7 @@
     display: block;
     width: 118px;
     height: 118px;
-    border-radius: 4px;
+    border-radius: var(--sleeve-radius);
     overflow: hidden;
     box-shadow: 0 18px 36px -18px rgba(0, 0, 0, 0.6);
   }

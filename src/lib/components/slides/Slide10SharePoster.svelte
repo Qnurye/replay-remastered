@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { onMount, untrack } from 'svelte';
   import type { ReportAction } from '../../metrics';
   import type { PosterVariant, ReplayReport, SlidePalette } from '../../types';
@@ -239,6 +240,7 @@
           </div>
         {/each}
       </div>
+      <SleeveGlass />
       <button data-action="poster-enlarge" class="enlarge" type="button" aria-label={i18n.t('slide10.enlarge')} aria-haspopup="dialog" disabled={!readyPrint} onclick={enlarge}>
         <span class="zoom-icon" use:liquidGlass={{ variant: 'pill' }}>
           <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
@@ -299,14 +301,19 @@
 
   <p role="status">{statusText}</p>
 
-  <div class="navigation" use:liquidGlass={{ variant: 'pill' }} data-interactive>
-    <button data-action="rewatch" type="button" data-interactive onclick={onRestart}>{i18n.t('slide10.rewatch')}</button>
+  <div class="navigation" data-interactive>
+    <button data-action="rewatch" type="button" use:liquidGlass={{ variant: 'pill' }} data-interactive onclick={onRestart}>
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3.5 9a8.5 8.5 0 1 1 .5 7M3.5 3.5V9H9" />
+      </svg>
+      {i18n.t('slide10.rewatch')}
+    </button>
     {#if !report.tierB && onOpenTierB}
-      <button data-action="history-open" type="button" data-interactive aria-haspopup="dialog" onclick={onOpenTierB}>
+      <button data-action="history-open" type="button" use:liquidGlass={{ variant: 'pill' }} data-interactive aria-haspopup="dialog" onclick={onOpenTierB}>
         {i18n.t('slide10.richerReport')}
       </button>
     {:else}
-      <button data-action="home" type="button" data-interactive onclick={onBackToLanding}>{i18n.t('common.home')}</button>
+      <button data-action="home" type="button" use:liquidGlass={{ variant: 'pill' }} data-interactive onclick={onBackToLanding}>{i18n.t('common.home')}</button>
     {/if}
   </div>
 </section>
@@ -581,10 +588,10 @@
   }
 
   .navigation {
-    padding-inline: 6px;
-    max-width: 100%;
-    --glass-fill: color-mix(in srgb, var(--lg-base) var(--glass-clear-opacity), transparent);
-    --glass-shadow: none;
+    width: min(100%, 342px);
+    align-items: center;
+    gap: clamp(14px, 5vw, 24px);
+    margin-top: 8px;
   }
 
   p {
@@ -596,10 +603,18 @@
   }
 
   .navigation button {
-    padding: 0 clamp(5px, 2vw, 10px);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 6px 14px;
     font-size: 13px;
     text-wrap: balance;
     color: var(--lg-ink);
+  }
+
+  .navigation button:first-child {
+    flex: none;
   }
 
   .navigation button:hover {
@@ -643,7 +658,7 @@
     }
 
     .navigation button {
-      padding-inline: 5px;
+      padding-inline: 10px;
       font-size: 12px;
     }
   }

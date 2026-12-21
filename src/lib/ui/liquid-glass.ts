@@ -188,17 +188,26 @@ export function prioritizeFloatingGlass() {
   };
 }
 
+function sceneBackdrop(node: HTMLElement): GlassBackdrop | undefined {
+  const tone = node.closest<HTMLElement>('[data-surface]')?.dataset.surface;
+  if (tone === 'dark' || tone === 'light') return { tone, mixed: false };
+}
+
 function resampleLighting() {
   const sample = !slideMotions && lightingAllowed() ? createEmitterSampler() : null;
   const backdrop = createBackdropSampler();
   for (const [node, surface] of surfaces) {
-    if (!surface.visible || !node.isConnected || (slideMotions && surface.kind !== 'floating')) continue;
+    if (!surface.visible || !node.isConnected) continue;
+    if (slideMotions && surface.kind !== 'floating') {
+      if (surface.kind === 'surface') surface.backdrop = sceneBackdrop(node);
+      continue;
+    }
     const box = node.getBoundingClientRect();
     if (!box.width || !box.height) continue;
     const ambient = ambientLuma(node);
     surface.backdrop = backdrop(node, box, surface.kind, ambient, surface.backdrop?.tone);
     if (slideMotions) continue;
-    if (!sample || !node.classList.contains('lg-surface')) {
+    if (!sample || !node.matches('.lg-surface, .cover-glass')) {
       surface.target = RESTING_LIGHT;
       continue;
     }
@@ -228,13 +237,12 @@ function paintLighting(now: number) {
     }
   }
   for (const [node, surface] of surfaces) {
-    if (slideMotions && surface.kind !== 'floating') continue;
     const backdrop = surface.backdrop;
     if (backdrop) {
       if (node.dataset.glassTone !== backdrop.tone) node.dataset.glassTone = backdrop.tone;
       node.toggleAttribute('data-glass-mixed', backdrop.mixed);
     }
-    if (surface.current === surface.target) continue;
+    if (surface.current === surface.target || (slideMotions && surface.kind !== 'floating')) continue;
     if (surface.target === RESTING_LIGHT) {
       clearLighting(node);
       surface.current = RESTING_LIGHT;
@@ -317,7 +325,9 @@ export function glassLighting(node: HTMLElement, kind: BackdropKind = 'surface',
     return () => {};
   }
   field ??= assembleField();
-  surfaces.set(node, { current: RESTING_LIGHT, target: RESTING_LIGHT, visible: true, kind, onRim });
+  const backdrop = sceneBackdrop(node);
+  if (backdrop) node.dataset.glassTone = backdrop.tone;
+  surfaces.set(node, { current: RESTING_LIGHT, target: RESTING_LIGHT, visible: true, kind, onRim, backdrop });
   field.observe(node);
   requestLighting(true);
   return () => {

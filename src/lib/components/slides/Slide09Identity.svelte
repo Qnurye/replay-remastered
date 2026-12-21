@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import GenreMark from '../../ui/GenreMark.svelte';
   import { genreDesign } from '../../genre-design';
   import ReadingText from '../../ui/ReadingText.svelte';
@@ -275,6 +276,7 @@
             }}
           >
             <img src={sideA.artwork.url} alt="" width="212" height="212" decoding="async" draggable="false" />
+            <SleeveGlass artwork={sideA.artwork.url} active={shown === sideA} />
             <span class="dim" aria-hidden="true"></span>
           </span>
           <span
@@ -293,6 +295,7 @@
             }}
           >
             <img src={sideB.artwork.url} alt="" width="212" height="212" decoding="async" draggable="false" />
+            <SleeveGlass artwork={sideB.artwork.url} active={shown === sideB} />
             <span class="dim" aria-hidden="true"></span>
           </span>
         </button>
@@ -316,6 +319,7 @@
             }}
           >
             <img src={sideA.artwork.url} alt={sideA.name} width="212" height="212" decoding="async" />
+            <SleeveGlass artwork={sideA.artwork.url} active={shown === sideA} />
           </span>
         </span>
       {/if}
@@ -546,7 +550,7 @@
     position: absolute;
     inset: 0;
     overflow: hidden;
-    border-radius: 4px;
+    border-radius: var(--sleeve-radius);
     background: var(--bg-elevated);
     box-shadow:
       0 1px 2px rgba(0, 0, 0, 0.24),

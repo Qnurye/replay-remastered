@@ -484,7 +484,7 @@
       {@attach reveal}
       {@attach modal && sheetFocus}
     >
-      <div class="sheet-glass" aria-hidden="true" use:liquidGlass={{ variant: 'sheet', radius: 28, tint, blur }}></div>
+      <div class="sheet-glass" aria-hidden="true" use:liquidGlass={{ variant: 'sheet', radius: 32, tint, blur }}></div>
       <div class="sheet-handle" bind:this={handle}>
         <span class="grabber" aria-hidden="true"></span>
         <header class="sheet-head">
@@ -549,14 +549,14 @@
   .sheet-backdrop {
     position: absolute;
     inset: 0;
-    background: rgba(8, 8, 10, 0.48);
+    background: rgba(8, 8, 10, 0.32);
     touch-action: none;
     -webkit-tap-highlight-color: transparent;
     transition: opacity var(--sheet-duration) var(--sheet-ease);
   }
 
   :global([data-surface='light']) .sheet-backdrop {
-    background: rgba(18, 18, 22, 0.24);
+    background: rgba(18, 18, 22, 0.17);
   }
 
   .sheet {
@@ -569,7 +569,7 @@
     margin: 0;
     overflow: hidden;
     isolation: isolate;
-    border-radius: 28px 28px 0 0;
+    border-radius: 32px 32px 0 0;
     box-shadow: var(--lg-sheet-elevation);
     color: var(--text-primary);
     font-family: var(--font-ui);
@@ -620,7 +620,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 8px 16px 12px 24px;
+    padding: 8px 18px 12px 24px;
   }
 
   .sheet-title {
@@ -639,8 +639,9 @@
     flex-shrink: 0;
     align-items: center;
     justify-content: center;
-    width: 32px;
-    height: 32px;
+    width: 44px;
+    height: 44px;
+    margin: -4px;
     padding: 0;
     border: 0;
     border-radius: 50%;

@@ -1,7 +1,7 @@
 import { canCount, count } from './count';
 import { Engagement, type Gesture } from './engagement';
 import { gestureTrace } from './gesture-trace';
-import { actions, surfaces, type Control, type Surface } from './interaction-fields';
+import { actions, surfaces, type Control, type Feature, type Surface } from './interaction-fields';
 
 const controls = new Set<string>(actions);
 const areas = new Set<string>(surfaces);
@@ -10,6 +10,16 @@ const privateFields = 'input, textarea, select, [contenteditable], [data-private
 let active: Engagement | undefined;
 
 export const interactions = () => active;
+
+export function observeReveal(node: HTMLElement, feature: Feature) {
+  if (!active || typeof IntersectionObserver === 'undefined') return;
+  const observer = new IntersectionObserver(entries => {
+    if (!node.isConnected || node.closest('[inert]') || !entries.some(entry => entry.isIntersecting)) return;
+    active?.reveal(feature);
+  });
+  observer.observe(node);
+  return { destroy: () => observer.disconnect() };
+}
 
 function targetOf(event: Event) {
   if (!event.isTrusted || !(event.target instanceof Element) || !event.target.closest('#app')) return;

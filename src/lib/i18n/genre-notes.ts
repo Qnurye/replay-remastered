@@ -24,7 +24,7 @@ const afterHan = (name: string) => /^[a-z0-9]/i.test(name) ? ' ' + name : name;
 export const genreNotes: Record<Locale, GenreNotes> = {
   zh: {
     style: (n, name) => `其中 ${n} 首是 ${name}。`,
-    recordings: (song, a, b) => `《${song}》你听谁的版本？${beforeHan(a)}和${beforeHan(afterHan(b))}的都上了榜。`,
+    recordings: (song, a, b) => `《${song}》你喜欢哪一个版本？${beforeHan(a)}和${beforeHan(afterHan(b))}的都上了榜。`,
     discography: (artist, n, albums) => `光是${beforeHan(afterHan(artist))}的 ${albums} 张专辑，就有 ${n} 首歌上了你的年榜。`,
     live: (n, song) => `上榜的 ${n} 首现场版里，你最常听的是《${song}》。`,
     remix: (n, song) => `上榜的 ${n} 首混音版里，你最常听的是《${song}》。`,
@@ -36,7 +36,7 @@ export const genreNotes: Record<Locale, GenreNotes> = {
   },
   'zh-TW': {
     style: (n, name) => `其中 ${n} 首是 ${name}。`,
-    recordings: (song, a, b) => `《${song}》你聽誰的版本？${beforeHan(a)}和${beforeHan(afterHan(b))}的都上了榜。`,
+    recordings: (song, a, b) => `《${song}》你喜歡哪一個版本？${beforeHan(a)}和${beforeHan(afterHan(b))}的都上了榜。`,
     discography: (artist, n, albums) => `光是${beforeHan(afterHan(artist))}的 ${albums} 張專輯，就有 ${n} 首歌上了你的年榜。`,
     live: (n, song) => `上榜的 ${n} 首現場版裡，你最常聽的是《${song}》。`,
     remix: (n, song) => `上榜的 ${n} 首混音版裡，你最常聽的是《${song}》。`,

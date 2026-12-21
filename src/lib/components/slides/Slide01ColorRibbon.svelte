@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import type { PreviewPlayerSnapshot, RankedSong, ReplayReport, SlidePalette } from '../../types';
@@ -688,6 +689,7 @@
                 decoding="async"
                 draggable="false"
               />
+              <SleeveGlass artwork={stripe.song.artwork.url} active={index === center} />
               <span class="shade"></span>
             </span>
           {:else}
@@ -702,6 +704,7 @@
                 decoding="async"
                 draggable="false"
               />
+              <SleeveGlass artwork={stripe.song.artwork.url} active={index === center} />
               <span class="shade"></span>
             </span>
           {/if}
@@ -1052,10 +1055,7 @@
     position: absolute;
     inset: 0;
     overflow: hidden;
-    border-radius: 3px;
-    box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.12),
-      0 0 0 1px rgba(0, 0, 0, 0.3);
+    border-radius: var(--sleeve-radius);
   }
 
   .sleeve img {
@@ -1063,16 +1063,6 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
-    pointer-events: none;
-  }
-
-  .sleeve::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background:
-      linear-gradient(135deg, rgba(255, 255, 255, 0.16), transparent 38%),
-      linear-gradient(90deg, rgba(0, 0, 0, 0.18), transparent 6%, transparent 94%, rgba(0, 0, 0, 0.18));
     pointer-events: none;
   }
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { fitReading } from '../../ui/reading-layout';
   import type { PreviewPlayerSnapshot, ReplayReport, SlidePalette } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
@@ -103,11 +104,13 @@
           onclick={() => player.toggle(song)}
         >
           <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt="" width="340" height="340" decoding="async" />
+          <SleeveGlass artwork={song.artwork.url} />
           <CoverPlayButton playing={isPlaying} />
         </button>
       {:else}
         <span class="cover">
           <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt={song.albumName} width="340" height="340" decoding="async" />
+          <SleeveGlass artwork={song.artwork.url} />
         </span>
       {/if}
       <span class="hairline" style={`transform: scaleX(${progress})`} aria-hidden="true"></span>
@@ -175,7 +178,7 @@
     height: 100%;
     padding: 0;
     border: 0;
-    border-radius: 4px;
+    border-radius: var(--sleeve-radius);
     overflow: hidden;
     background: var(--bg-elevated);
     cursor: pointer;

@@ -36,6 +36,8 @@
 </script>
 
 <script lang="ts">
+  import { observeReveal } from '../../interactions';
+  import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { datedMinimum } from '../../eligibility';
   import type { PreviewPlayerSnapshot, ReleaseYearBucket, SlidePalette } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
@@ -48,6 +50,8 @@
   import { liquidGlass } from '../../ui/liquid-glass';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import { locate, spansOf } from '../../ui/cover-reveal-layout';
   import { coverReveal, type RevealItem } from '../../ui/cover-reveal';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
@@ -113,6 +117,13 @@
   let dragX = $state(0);
   let dragging = $state(false);
   let peekYear = $state<number | null>(null);
+  const compactPreview = new MediaQuery('(pointer: coarse), (max-width: 719px)');
+  let railSpans: ReturnType<typeof spansOf> = [];
+  let railPointer: number | null = null;
+  let touchPreview = $state(false);
+  let railLayout = $state.raw<{ height: number; size: number; inline: boolean }>();
+  let yearsPanel = $state<HTMLElement>();
+  let trackCaption = $state<HTMLElement>();
   let railActive = $state(false);
   let scrubbing = $state(false);
   let rail = $state<HTMLElement>();
@@ -216,6 +227,8 @@
   });
   const activeYear = $derived(peekYear ?? homeYear);
   const activeBucket = $derived<ReleaseYearBucket | undefined>(buckets.find((bucket) => bucket.year === activeYear));
+  const largePreview = $derived(compactPreview.current || touchPreview);
+  const previewSong = $derived(railActive && largePreview ? activeBucket?.topSong : undefined);
   const activeBucketTracks = $derived.by(() => {
     if (!activeBucket) return [];
     const source = report.portrait.tracks.length ? report.portrait.tracks : report.topSongs;
@@ -256,7 +269,9 @@
   $effect(() => {
     const switched = previousFace !== undefined && previousFace !== chosenFace;
     previousFace = chosenFace;
-    const focusArtwork = peekYear !== null && activeBucket ? activeBucket.topSong.artwork : front.artwork;
+    const focusArtwork = peekYear !== null && activeBucket && (!largePreview || railActive)
+      ? activeBucket.topSong.artwork
+      : front.artwork;
     const override = onTintOverride;
     if (!override) return;
     const applyTint = () => override(buildSlidePalette(focusArtwork));
@@ -510,41 +525,51 @@
   });
 
   function yearAt(event: PointerEvent) {
-    if (!rail || !buckets.length) return;
-    const bounds = rail.getBoundingClientRect();
-    const ratio = clamp((event.clientX - bounds.left) / bounds.width, 0, 1);
-    const target = ratio * railTotal;
-    let cursor = 0;
-    for (const bucket of buckets) {
-      cursor += bucket.count;
-      if (target <= cursor) {
-        peekYear = bucket.year;
-        return;
-      }
-    }
-    peekYear = buckets[buckets.length - 1].year;
+    if (!railSpans.length) return;
+    const bucket = buckets[locate(railSpans, event.clientX).index];
+    if (bucket) peekYear = bucket.year;
+  }
+
+  function measurePreview() {
+    if (!yearsPanel || !sleeve || !trackCaption) return;
+    const cover = sleeve.getBoundingClientRect();
+    const visible = Math.max(0, cover.bottom - 14);
+    const inline = visible < Math.min(152, cover.width * 0.8);
+    const size = inline
+      ? Math.max(48, Math.min(144, trackCaption.getBoundingClientRect().bottom - 14))
+      : Math.min(visible, cover.width);
+    return { height: yearsPanel.offsetHeight, size, inline };
   }
 
   function railDown(event: PointerEvent) {
     event.stopPropagation();
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if (!rail || railPointer !== null || event.button !== 0) return;
+    railSpans = spansOf(Array.from(rail.querySelectorAll('.year-cell'), cell => cell.getBoundingClientRect()));
+    railLayout = measurePreview();
+    railPointer = event.pointerId;
+    touchPreview = event.pointerType === 'touch';
     railActive = true;
     scrubbing = false;
     railStartX = event.clientX;
-    rail?.setPointerCapture(event.pointerId);
+    rail.setPointerCapture(railPointer);
     yearAt(event);
   }
 
   function railMove(event: PointerEvent) {
-    if (!rail?.hasPointerCapture(event.pointerId)) return;
+    if (railPointer !== event.pointerId) return;
     if (Math.abs(event.clientX - railStartX) > SCRUB_SLOP) scrubbing = true;
     yearAt(event);
   }
 
   function railUp(event: PointerEvent) {
+    if (railPointer !== event.pointerId) return;
+    railPointer = null;
+    railSpans = [];
     if (rail?.hasPointerCapture(event.pointerId)) rail.releasePointerCapture(event.pointerId);
+    railLayout = undefined;
     railActive = false;
     scrubbing = false;
+    touchPreview = false;
   }
 
   function railKey(event: KeyboardEvent) {
@@ -591,6 +616,21 @@
 
   const stop = (event: Event) => event.stopPropagation();
 </script>
+
+{#snippet previewCover(song: RankedSong)}
+  <div
+    class="year-cover"
+    use:observeReveal={'year-preview'}
+    style:background-color={normalizeHex(song.artwork.bgColor)}
+    style:width={railLayout ? `${railLayout.size}px` : undefined}
+    aria-hidden="true"
+  >
+    {#key song.id}
+      <img src={song.artwork.url} data-artwork-color={song.artwork.bgColor} alt="" draggable="false" />
+    {/key}
+    <SleeveGlass artwork={song.artwork.url} />
+  </div>
+{/snippet}
 
 <article class="slide" data-locale={i18n.locale}>
   <header class="age-block">
@@ -690,7 +730,7 @@
       onpointerup={stageUp}
       onpointercancel={stageCancel}
     >
-      <div class="sleeve" bind:this={sleeve}>
+      <div class="sleeve" class:is-previewing={!!previewSong} bind:this={sleeve}>
         <div
           role="group"
           class="face"
@@ -714,7 +754,7 @@
         >
           <span class="body">
             <img data-artwork-color={sideA.artwork.bgColor} src={sideA.artwork.url} alt="" width="248" height="248" decoding="async" draggable="false" />
-            <span class="gloss" aria-hidden="true"></span>
+            <SleeveGlass artwork={sideA.artwork.url} active={activeFace === 'a'} />
             {#if activeFace === 'a' && canPreview(sideA)}
               <CoverPlayButton
                 playing={activePreview?.id === sideA.id && snapshot.isPlaying}
@@ -753,7 +793,7 @@
           >
             <span class="body">
               <img data-artwork-color={sideB.artwork.bgColor} src={sideB.artwork.url} alt="" width="248" height="248" decoding="async" draggable="false" />
-              <span class="gloss" aria-hidden="true"></span>
+              <SleeveGlass artwork={sideB.artwork.url} active={activeFace === 'b'} />
               {#if activeFace === 'b' && canPreview(sideB)}
                 <CoverPlayButton
                   playing={activePreview?.id === sideB.id && snapshot.isPlaying}
@@ -780,10 +820,13 @@
             ></button>
           {/if}
         {/if}
+        {#if previewSong && !railLayout?.inline}
+          {@render previewCover(previewSong)}
+        {/if}
       </div>
     </div>
 
-    <div class="readout" aria-live="polite">
+    <div class="readout" bind:this={trackCaption} class:is-previewing={!!previewSong} aria-live="polite">
       {#if !sideB}
         <p class="readout-tag">{tagA}</p>
       {/if}
@@ -796,11 +839,24 @@
           <span class="readout-year">{frontYear}</span>
         {/if}
       </p>
+      {#if previewSong}
+        {@const language = catalogLang(i18n.locale, previewSong.name, previewSong.artistName)}
+        <div class="year-caption" class:inline={railLayout?.inline}>
+          {#if railLayout?.inline}
+            {@render previewCover(previewSong)}
+          {/if}
+          <span class="readout-name" lang={language}>{previewSong.name}</span>
+          <p class="readout-meta tabular">
+            <span class="readout-artist" lang={language}>{previewSong.artistName}</span>
+            <span class="readout-year">{activeYear}</span>
+          </p>
+        </div>
+      {/if}
     </div>
   </div>
 
   {#if buckets.length > 1}
-    <section class="years" class:is-dark-page={pageIsDark}>
+    <section class="years" bind:this={yearsPanel} style:min-height={railLayout ? `${railLayout.height}px` : undefined} class:is-dark-page={pageIsDark}>
       <p class="timeline-label">{i18n.t('slide05.timelineTitle')}</p>
       <div
         bind:this={rail}
@@ -822,8 +878,9 @@
         onpointermove={railMove}
         onpointerup={railUp}
         onpointercancel={railUp}
+        onlostpointercapture={railUp}
         onkeydown={railKey}
-        use:coverReveal={{ items: yearCovers, cells: '.year-cell', size: 46, reach: 3.2, lift: 12, cellRadius: 4 }}
+        use:coverReveal={{ items: yearCovers, cells: '.year-cell', disabled: largePreview, size: 68, reach: 2.6, lift: 12, cellRadius: 4 }}
       >
         <div class="rail-bars">
           {#each buckets as bucket, index (bucket.year)}
@@ -1165,7 +1222,7 @@
   .face {
     position: absolute;
     inset: 0;
-    border-radius: 4px;
+    border-radius: var(--sleeve-radius);
     background: var(--bg-elevated);
     cursor: default;
     transform-origin: 50% 60%;
@@ -1249,16 +1306,6 @@
     -webkit-user-drag: none;
   }
 
-  .gloss {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    opacity: 0.3;
-    background:
-      radial-gradient(circle at 50% 28%, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 52%),
-      linear-gradient(100deg, rgba(255, 255, 255, 0) 30%, rgba(255, 255, 255, 0.12) 48%, rgba(255, 255, 255, 0) 62%);
-  }
-
   .dim {
     position: absolute;
     inset: 0;
@@ -1337,6 +1384,90 @@
     cursor: pointer;
     touch-action: none;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  .sleeve.is-previewing :is(.face, .peek-hit),
+  .readout.is-previewing > p {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: none;
+  }
+
+  .year-cover {
+    position: absolute;
+    inset: auto 0 0;
+    margin-inline: auto;
+    aspect-ratio: 1;
+    z-index: 6;
+    overflow: hidden;
+    border-radius: var(--sleeve-radius);
+    box-shadow: 0 16px 32px -13px rgba(0, 0, 0, 0.38);
+    pointer-events: none;
+  }
+
+  .year-cover img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .year-cover {
+      animation: focus-cover 230ms var(--ease-glass-rise);
+    }
+  }
+
+  @keyframes focus-cover {
+    from { transform: translateY(6px) scale(0.955); }
+  }
+
+  .readout.is-previewing {
+    position: relative;
+  }
+
+  .year-caption {
+    position: absolute;
+    inset: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: inherit;
+    gap: 2px;
+    pointer-events: none;
+  }
+
+  .year-caption.inline {
+    top: auto;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: 1fr 1fr;
+    column-gap: 12px;
+    align-items: start;
+  }
+
+  .year-caption.inline .year-cover {
+    position: relative;
+    grid-row: 1 / -1;
+  }
+
+  .year-caption.inline .readout-name {
+    align-self: end;
+    font-size: 17px;
+    text-align: start;
+  }
+
+  .year-caption.inline .readout-meta {
+    justify-content: start;
+  }
+
+  .year-caption .readout-name,
+  .year-caption .readout-artist {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-wrap: nowrap;
   }
 
   .readout {
@@ -1726,6 +1857,24 @@
     font-size: 13px;
     line-height: 1.5;
     letter-spacing: normal;
+  }
+
+  @media (width < 720px) and (height < 760px) {
+    .slide {
+      gap: 8px;
+    }
+
+    .sleeve-stage {
+      padding-block: 2px;
+    }
+
+    .sleeve {
+      width: min(64vw, clamp(182px, 100svh - 486px, 248px));
+    }
+
+    .numeral {
+      font-size: clamp(58px, 100svh - 622px, min(24vw, 104px));
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { interactions } from '../../interactions';
+  import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { fitReading } from '../../ui/reading-layout';
   import ReadingText from '../../ui/ReadingText.svelte';
   import { untrack } from 'svelte';
   import type { RankedSong, ReplayReport, ResolvedArtwork, SlidePalette } from '../../types';
   import { buildSlidePalette, normalizeHex } from '../../color';
-  import { heroCover, triggerRibbonCloneDrop } from '../../motion/ribbon-drop';
+  import { heroCover } from '../../motion/ribbon-drop';
   import {
     acquireProMotionBoost,
     attachScrollController,
@@ -19,6 +21,7 @@
   import { autoHeight, reveal } from '../../motion/auto-height';
   import { trackAt } from './Slide05ReleaseEra.svelte';
   import { i18n } from '../../i18n/store.svelte';
+  import { releaseSummary } from '../../i18n/release-summary';
   import { catalogLang } from '../../i18n/catalog-language';
 
   interface Props {
@@ -41,7 +44,7 @@
     kicker: string;
     hero: string;
     unit: string;
-    sub: string[] | null;
+    sub: string | null;
   }
 
   interface SeamGesture {
@@ -101,8 +104,7 @@
   const SEAM_MAX = 96;
   const SNAP_MS = 520;
   const VELOCITY_WINDOW_MS = 90;
-  const AFTER_DROP_DELAY = 260;
-  const AFTER_DROP_DURATION = 980;
+  const REVEAL_PAUSE = 140;
   const SPAN_BIN_COUNT = 24;
   const RANK_BIN_MAX = 24;
   const THUMB_RADIUS = 6;
@@ -110,9 +112,12 @@
 
   let windowEl = $state<HTMLElement>();
   let grip = $state<HTMLElement>();
-  let afterDropEl = $state<HTMLElement>();
+  let seamRail = $state<HTMLElement>();
   let axisEl = $state<HTMLElement>();
-  let seam = $state(50);
+  let seam = $state(prefersReducedMotion() ? LEFT_FOCUS : 100);
+  let opening = !prefersReducedMotion();
+  let arriving = false;
+  let peekTimer: ReturnType<typeof setTimeout> | undefined;
   let dragging = $state(false);
   let seamVelocity = $state(0);
   let hoveredBinIndex = $state<number | null>(null);
@@ -131,9 +136,7 @@
   let reflectionFrame = 0;
   let reflectionDeadline = 0;
   let leftSteady = 0;
-  let rightSteady = 0;
   let leftSeenHidden = false;
-  let rightSeenHidden = false;
   const ghosts = new Map<HTMLElement, HTMLElement>();
   const ownFlights = new Set<HTMLElement>();
   let controller: ScrollControllerHandle | null = null;
@@ -223,25 +226,26 @@
   });
 
   const header = $derived.by<Header>(() => {
-    if (comparison?.mode === 'boundary' || currentCount > 0) {
+    const change = comparison?.mode === 'boundary' ? comparison.right.song : undefined;
+    const sub = releaseSummary(i18n.locale, {
+      count: currentCount,
+      from: oldestYear,
+      to: newestYear,
+      boundary: change && { rank: change.rank, isNew: isCurrent(change) },
+    });
+    if (currentCount > 0) {
       return {
         kicker: i18n.t('slide06.kickerCurrent', { year: report.year }),
         hero: String(released.length ? Math.round((currentCount / released.length) * 100) : 0),
         unit: i18n.t('slide06.unitPercent'),
-        sub: [
-          i18n.t('slide06.newCount', { count: currentCount }),
-          ...(comparison?.mode === 'boundary' ? [i18n.t('slide06.boundaryAt', { rank: comparison.right.song.rank })] : []),
-          ...(oldestYear !== null && newestYear !== null && span > 1
-            ? [i18n.t('slide06.spanRange', { from: oldestYear, to: newestYear })]
-            : []),
-        ],
+        sub,
       };
     }
     return {
       kicker: i18n.t('slide06.kickerSpan'),
       hero: String(span),
       unit: i18n.t('slide06.unitYears'),
-      sub: oldestYear !== null && newestYear !== null ? [i18n.t('slide06.spanRange', { from: oldestYear, to: newestYear })] : null,
+      sub,
     };
   });
 
@@ -468,8 +472,8 @@
   $effect(() => {
     if (!windowEl || !mirrorEl) return;
     untrack(() => {
-      leftSteady = rightSteady = 0;
-      leftSeenHidden = rightSeenHidden = false;
+      leftSteady = 0;
+      leftSeenHidden = false;
       watchReflections();
     });
   });
@@ -482,33 +486,40 @@
     ownFlights.clear();
   });
 
+  function interruptOpening() {
+    opening = false;
+    clearTimeout(peekTimer);
+  }
+
+  function revealOtherSide() {
+    if (!opening || arriving) return;
+    clearTimeout(peekTimer);
+    peekTimer = setTimeout(() => {
+      if (!opening || arriving || !windowEl?.isConnected) return;
+      opening = false;
+      seam = LEFT_FOCUS;
+    }, REVEAL_PAUSE);
+  }
+
+  function coverLanding(phase: 'pending' | 'landed') {
+    arriving = phase === 'pending';
+    watchReflections();
+    if (arriving) clearTimeout(peekTimer);
+    else revealOtherSide();
+  }
+
   $effect(() => {
-    const target = afterDropEl;
-    const song = comparison?.right.song;
-    if (!target || !song) return;
-    untrack(() => watchReflections());
-    const total = untrack(() => ribbonTotal || tracks.length);
-    const clipPath = untrack(() => `inset(0 0 0 ${seam.toFixed(2)}%)`);
-    let cancelDrop: (() => void) | null = null;
-    let reveal: ReturnType<typeof setTimeout> | undefined;
+    const pair = comparison;
+    if (!pair) return;
+    opening = !prefersReducedMotion();
+    seam = opening ? 100 : LEFT_FOCUS;
+    arriving = false;
     let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => {
-        cancelDrop = triggerRibbonCloneDrop(target, {
-          artworkUrl: song.artwork.url,
-          rank: song.rank,
-          total,
-          hex: song.artwork.bgColor,
-          delay: AFTER_DROP_DELAY,
-          clipPath,
-        });
-        reveal = setTimeout(() => (target.style.visibility = ''), AFTER_DROP_DELAY + AFTER_DROP_DURATION);
-      });
+      frame = requestAnimationFrame(revealOtherSide);
     });
     return () => {
       cancelAnimationFrame(frame);
-      clearTimeout(reveal);
-      cancelDrop?.();
-      target.style.visibility = '';
+      interruptOpening();
     };
   });
 
@@ -546,9 +557,15 @@
     releaseBoost = null;
   }
 
-  function focusSeam(value: number) {
-    if (selectedAlbum) deselect();
+  function moveSeam(value: number) {
+    if (seam >= 50 && value < 50) interactions()?.reveal('comparison-change');
     seam = clampSeam(value);
+  }
+
+  function focusSeam(value: number) {
+    interruptOpening();
+    if (selectedAlbum) deselect();
+    moveSeam(value);
     boostFor(SNAP_MS);
   }
 
@@ -564,7 +581,13 @@
   }
 
   function beginGesture() {
-    gesture ??= { origin: seam, travel: 0 };
+    if (gesture) return;
+    interruptOpening();
+    const bounds = windowEl?.getBoundingClientRect();
+    const origin = bounds?.width && seamRail
+      ? (seamRail.getBoundingClientRect().left - bounds.left) * 100 / bounds.width
+      : seam;
+    gesture = { origin, travel: 0 };
   }
 
   function advanceGesture(dx: number, vx: number) {
@@ -577,7 +600,7 @@
       boostFor(null);
     }
     seamVelocity = vx;
-    seam = clampSeam(gesture.origin + (gesture.travel / windowEl.clientWidth) * 100);
+    moveSeam(gesture.origin + (gesture.travel / windowEl.clientWidth) * 100);
   }
 
   function endGesture() {
@@ -585,6 +608,7 @@
     gesture = null;
     dragging = false;
     seamVelocity = 0;
+    if (!dragged && seam === 100) seam = LEFT_FOCUS;
     if (dragged) dropBoost();
     return dragged;
   }
@@ -651,8 +675,12 @@
   }
 
   function key(event: KeyboardEvent) {
-    if (event.key === 'Home') focusSeam(LEFT_FOCUS);
-    if (event.key === 'End') focusSeam(RIGHT_FOCUS);
+    if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      event.stopPropagation();
+      focusSeam(event.key === 'Home' ? LEFT_FOCUS : RIGHT_FOCUS);
+      return;
+    }
     const step = event.key === 'ArrowRight' ? 8 : event.key === 'ArrowLeft' ? -8 : 0;
     if (!step) return;
     event.preventDefault();
@@ -1005,15 +1033,10 @@
       const baseline = surface.getBoundingClientRect().bottom;
       for (const source of sources) reflect(source, host, mirror, baseline);
       const leftHidden = isHidden(surface);
-      const rightHidden = isHidden(afterDropEl);
       leftSeenHidden ||= leftHidden;
-      rightSeenHidden ||= rightHidden;
       leftSteady = leftHidden ? 0 : leftSteady + 1;
-      rightSteady = rightHidden ? 0 : rightSteady + 1;
       const settle = prefersReducedMotion() ? 1 : 2;
       inner.style.visibility = leftSteady >= (leftSeenHidden ? 1 : settle) ? '' : 'hidden';
-      const reveal = inner.querySelector<HTMLElement>(':scope > .reveal');
-      if (reveal) reveal.style.visibility = rightSteady >= (rightSeenHidden ? 1 : settle) ? '' : 'hidden';
     }
     for (const [source, ghost] of ghosts) {
       if (sources.includes(source)) continue;
@@ -1055,10 +1078,8 @@
       <span class="hero-unit">{header.unit}</span>
     </p>
     {#if header.sub}
-      <p class="sub tabular">
-        {#each header.sub as part, index (index)}
-          <span>{part}</span>
-        {/each}
+      <p class="sub tabular" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>
+        <ReadingText text={header.sub} />
       </p>
     {/if}
   </header>
@@ -1093,27 +1114,29 @@
           rank: left.song.rank,
           total: ribbonTotal || tracks.length,
           hex: left.song.artwork.bgColor,
-          onLanding: () => watchReflections(),
+          onLanding: coverLanding,
         }}
       >
         <img class="side" src={left.song.artwork.url} alt="" decoding="async" draggable="false" />
-        <span bind:this={afterDropEl} class="reveal-anchor">
+        <span class="reveal-anchor">
           <span class="reveal">
             <img class="side" src={right.song.artwork.url} alt="" decoding="async" draggable="false" />
           </span>
         </span>
         {@render cover()}
+        <SleeveGlass />
         <span class="sheen" aria-hidden="true" data-page-swipe></span>
         <span
           bind:this={grip}
           class="compare-grip"
+          data-gesture="compare-grip"
           role="presentation"
           onpointerdown={down}
           onpointermove={move}
           onpointerup={up}
           onpointercancel={cancel}
         ></span>
-        <span class="seam-rail" aria-hidden="true">
+        <span class="seam-rail" bind:this={seamRail} aria-hidden="true">
           <span class="seam">
             <LiquidLensHandle
               leftColor={beforeColor}
@@ -1183,7 +1206,7 @@
         }}
       >
         <img class="side" src={tracks[0].artwork.url} alt={tracks[0].name} decoding="async" />
-        <span class="sheen" aria-hidden="true"></span>
+        <SleeveGlass artwork={tracks[0].artwork.url} />
       </div>
     </div>
   {/if}
@@ -1256,9 +1279,6 @@
       </div>
       <div class="ledger-scale">
         <span>{i18n.t('slide01.mostPlayed')}</span>
-        {#if comparison?.mode === 'boundary'}
-          <span class="ledger-mid tabular">{i18n.t('slide06.boundaryAt', { rank: comparison.right.song.rank })}</span>
-        {/if}
         <span>{i18n.t('slide01.leastPlayed')}</span>
       </div>
     {:else}
@@ -1445,16 +1465,10 @@
   }
 
   .sub {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 4px 12px;
-    margin: 4px 0 0;
-    font-family: var(--font-ui);
-    font-size: 13px;
-    line-height: 1.4;
-    letter-spacing: 0.02em;
-    color: var(--text-muted);
+    margin: 6px 0 0;
+    font: 400 14px/1.5 var(--font-ui);
+    color: var(--text-secondary);
+    text-wrap: pretty;
   }
 
   .head:lang(zh) {
@@ -1464,14 +1478,7 @@
   }
 
   .sub:lang(zh) {
-    justify-content: flex-start;
-    letter-spacing: normal;
-    line-height: 1.55;
-    color: var(--text-secondary);
-  }
-
-  .sub:lang(zh) span {
-    white-space: nowrap;
+    line-height: 1.6;
   }
 
   .frame {
@@ -1517,7 +1524,7 @@
     width: 100%;
     aspect-ratio: 1;
     overflow: hidden;
-    border-radius: 6px;
+    border-radius: var(--sleeve-radius);
     cursor: ew-resize;
     touch-action: pan-y pinch-zoom;
     user-select: none;
@@ -1577,10 +1584,6 @@
     position: absolute;
     inset: 0;
     pointer-events: none;
-    background:
-      linear-gradient(128deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.06) 26%, rgba(255, 255, 255, 0) 44%),
-      linear-gradient(to top, rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0) 30%);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
   }
 
   .compare-grip {
@@ -1688,7 +1691,7 @@
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     transition:
-      background-color 240ms ease,
+      var(--glass-color-transition),
       transform var(--dur-glass-settle) var(--ease-glass-settle);
   }
 
@@ -2152,6 +2155,10 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .reveal,
+    .reveal .side,
+    .window .compare-grip,
+    .seam-rail,
     .rank-bin,
     .rank-tick,
     .span-bar,
@@ -2164,6 +2171,28 @@
   @media (width < 720px) {
     .cards {
       margin-top: -32px;
+    }
+  }
+
+  @media (width < 720px) and (height < 760px) {
+    .slide {
+      gap: 12px;
+    }
+
+    .frame {
+      width: min(100%, clamp(202px, 100svh - 438px, 300px));
+    }
+
+    .hero-number {
+      font-size: clamp(60px, 100svh - 570px, min(24vw, 104px));
+    }
+
+    .cards {
+      margin-top: -42px;
+    }
+
+    .card {
+      padding-block: 8px;
     }
   }
 

@@ -62,6 +62,15 @@ describe('production counters', () => {
     from_tab: 'a', to_tab: 'b', input_method: 'drag', outcome: 'switch', switch_no: 1, backtrack: false,
   };
 
+  it('forwards feature discovery without accepting song metadata', async () => {
+    const reveal = { ...view, event: 'feature_reveal', feature: 'year-preview' };
+    expect((await worker.fetch(post({ ...batch, items: [reveal] }), env, ctx)).status).toBe(204);
+    const delivered = JSON.parse(String(send.mock.calls[0][1]?.body)).batch;
+    expect(delivered).toMatchObject([{
+      event: 'feature_reveal', properties: { feature: 'year-preview', screen: 'release-era' },
+    }]);
+  });
+
   it('delivers one PostHog event per action, preserving relative order and anonymous context', async () => {
     const items = [gesture, tab, { ...view, event: 'screen_dwell', seq: 7, elapsed_ms: 20100, active_ms: 140, visible_ms: 220, end_reason: 'hidden' }];
     expect((await worker.fetch(post({ ...batch, items }), env, ctx)).status).toBe(204);
@@ -94,6 +103,10 @@ describe('production counters', () => {
       [{ ...tab, from_tab: 'performers' }], [{ ...tab, to_tab: 'a' }], [{ ...tab, outcome: 'reselect' }],
       [{ ...tab, tab_bar: 'composers' }], [{ ...tab, outcome: 'blocked', backtrack: true }],
       [{ ...tab, backtrack: true }], [{ ...tab, switch_no: 0 }],
+      [{ ...view, event: 'feature_reveal', feature: 'year-preview', song: 'Private title' }],
+      [{ ...view, event: 'feature_reveal', feature: 'Private title' }],
+      [{ ...view, event: 'feature_reveal', feature: 'year-preview', parent_screen: 'top-song' }],
+      [{ ...view, event: 'feature_reveal', feature: 'swipe-hint' }],
       [{ ...view, event: 'report_exposure', available_screens: ['identity'] }],
       [{ ...view, event: 'report_exposure', available_screens: ['release-era', 'release-era'] }],
       Array.from({ length: 9 }, (_, i) => ({ ...gesture, seq: i + 1 })),

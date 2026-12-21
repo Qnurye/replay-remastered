@@ -20,6 +20,14 @@ export const contentVariants = [
   'programme', 'gatefold', 'modern', 'vinyl', 'monthly', 'highlights', 'classified', 'unclassified',
 ] as const;
 
+export const featureScreens = {
+  'swipe-hint': 'color-ribbon',
+  'album-tracks': 'artists-albums',
+  'year-preview': 'release-era',
+  'comparison-change': 'new-vs-old',
+} as const satisfies Record<string, SlideId>;
+export type Feature = keyof typeof featureScreens;
+
 export const actions = [
   'menu-open', 'connect', 'reconnect', 'history-open', 'sign-out-arm', 'sign-out', 'privacy-open', 'language-open',
   'language-select', 'sheet-close', 'sheet-backdrop', 'copy-link', 'retry', 'try-demo', 'home',
@@ -27,7 +35,7 @@ export const actions = [
   'facts-open', 'facts-more', 'chapters-open', 'chapter-select', 'rewatch', 'preview-toggle',
   'player-expand', 'player-back', 'player-play', 'player-forward', 'player-pause',
   'song-link', 'artist-link', 'album-link', 'palette-open', 'swatch-select', 'mix-replay',
-  'longest-select', 'shortest-select', 'song-select', 'crate-open', 'artists-toggle', 'albums-toggle',
+  'longest-select', 'shortest-select', 'song-select', 'crate-open', 'crate-close', 'crate-track', 'artists-toggle', 'albums-toggle',
   'artist-select', 'album-select', 'age-facts', 'era-flip', 'compare-left', 'compare-right',
   'credit-tracks', 'credit-performers', 'credit-select', 'genre-select', 'genre-key', 'month-select',
   'pulse-library', 'pulse-previous', 'pulse-recent', 'pulse-labels', 'pulse-origins', 'pulse-audio',
@@ -36,7 +44,7 @@ export const actions = [
 ] as const;
 export const surfaces = [
   'background', 'tab-bar', 'thread', 'player-seek', 'ribbon-dial', 'ribbon-cover', 'ribbon-rail',
-  'song-dial', 'crate', 'era-stage', 'era-rail', 'compare-slider', 'compare-axis', 'month-rail',
+  'song-dial', 'crate', 'era-stage', 'era-rail', 'compare-slider', 'compare-grip', 'compare-axis', 'month-rail',
 ] as const;
 export const tabs = {
   'release-era': ['a', 'b'],
