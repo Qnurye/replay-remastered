@@ -1,3 +1,4 @@
+import { fontFamilies } from '../styles/font-stacks';
 import { LOCALE_LIST, MESSAGES, type Locale, type LocaleMeta, type MessageKey } from './messages';
 
 export { LOCALE_LIST };
@@ -47,6 +48,9 @@ export function getLocale(): Locale {
 function updateDocument(next: Locale) {
   if (typeof document !== 'undefined') {
     document.documentElement.lang = getLocaleMeta(next).htmlLang;
+    for (const [name, family] of Object.entries(fontFamilies(next))) {
+      document.documentElement.style.setProperty(`--font-${name}`, family);
+    }
     document.title = MESSAGES[next]['app.title'];
   }
 }

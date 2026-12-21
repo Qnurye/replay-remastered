@@ -1,3 +1,4 @@
+import { onFontsReady } from '../styles/font-loading';
 import { isZhLocale, type Locale } from '../i18n';
 
 type Style = 'prose' | 'title' | 'caption';
@@ -113,12 +114,12 @@ function observeText(root: HTMLElement, selector: string, style: Style, metrics:
   const mutations = new MutationObserver(observe);
   mutations.observe(root, { subtree: true, childList: true, characterData: true });
   observe();
-  document.fonts.addEventListener('loadingdone', onFonts);
+  const stopFonts = onFontsReady(onFonts);
   return () => {
     cancelAnimationFrame(frame);
     mutations.disconnect();
     observer.disconnect();
-    document.fonts.removeEventListener('loadingdone', onFonts);
+    stopFonts();
     for (const node of paragraphs) reset(node);
   };
 }

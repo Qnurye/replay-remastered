@@ -61,7 +61,7 @@
 
   const question = $derived(i18n.t('landing.questionFallback')
     .replace(/(\p{L})-(\p{L})/gu, '$1\u2011$2')
-    .replace('，', '，\n'));
+    .replace(/[，、]/u, '$&\n'));
   const primaryLabel = $derived(i18n.t(appleConnected ? 'landing.openMine' : 'landing.connect'));
 
   function openTierB() {
@@ -320,7 +320,7 @@
 
   .wordmark {
     margin: 0;
-    font-family: var(--font-display);
+    font-family: var(--font-wordmark);
     font-style: italic;
     font-size: clamp(17px, 5.9vw, 21px);
     letter-spacing: -0.01em;
@@ -362,7 +362,7 @@
 
   .question {
     margin: 0;
-    font-family: var(--font-display);
+    font-family: var(--font-lead);
     font-weight: 400;
     font-size: clamp(28px, min(8vw, 4.7dvh), 35px);
     line-height: 1.16;
@@ -383,6 +383,19 @@
     font-size: clamp(24px, min(7.9vw, 4.5dvh), 32px);
     line-height: 1.32;
     white-space: pre-line;
+  }
+
+  .question:lang(ja) {
+    font-size: clamp(20px, min(6.5vw, 4.4dvh), 31px);
+    line-height: 1.35;
+    white-space: pre-line;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+
+  .question:lang(ko) {
+    word-break: keep-all;
+    line-height: 1.32;
   }
 
   footer {

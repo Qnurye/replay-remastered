@@ -1,3 +1,6 @@
+import { sanitizeDisplayText as posterText } from '../copy/display-text';
+import { prepareCanvasFonts } from '../styles/font-loading';
+import { fontFamilies, latinDisplay, signature } from '../styles/font-stacks';
 import { getLocale, t, type Locale } from '../i18n';
 import { balancedLines } from '../ui/reading-measure';
 import { listenerTitle } from '../i18n/listener-titles';
@@ -13,10 +16,6 @@ import type { PosterVariant, RankedSong, ReplayReport, SlidePalette } from '../t
 export const POSTER_WIDTH = 1080;
 export const POSTER_HEIGHT = 1920;
 
-const display = '"Ogg", "Instrument Serif", "YanSong", "Songti SC", "Noto Serif SC", Georgia, serif';
-const signature = '"Instrument Serif", Georgia, serif';
-const body = '"Inter", "YouHei", "Noto Sans SC", sans-serif';
-const mono = '"IBM Plex Mono", "IBM Plex Sans", monospace';
 const protocol = 'https://';
 
 interface Box {
@@ -62,12 +61,7 @@ export interface PosterShape extends Box {
   radius: number;
 }
 
-export function posterText(value: string) {
-  return value
-    .replace(/[0-9#*]\uFE0F?\u20E3|[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u200D\uFE0E\uFE0F\u20E3\u{E0020}-\u{E007F}]/gu, '')
-    .replace(/\s+/gu, ' ')
-    .trim();
-}
+export { posterText };
 
 export function posterSides(report: ReplayReport) {
   const { tracks, sides } = report.portrait;
@@ -111,6 +105,7 @@ export function computePosterLayout(
   images?: PosterImages,
 ): PosterLayout {
   const locale = requestedLocale ?? getLocale();
+  const { display, body, mono } = fontFamilies(locale);
   const blocks: PosterBlock[] = [];
   const { a, b, bByAge, canFlip } = posterSides(report);
   const [front, back] = canFlip && b && variant === 'b-front' ? [b, a] : [a, b];
@@ -421,22 +416,15 @@ function silhouetteOf(layout: PosterLayout, ctx: CanvasRenderingContext2D | null
   return shapes;
 }
 
-async function loadFonts(blocks: PosterBlock[]) {
-  if (typeof document === 'undefined' || !document.fonts) return;
-  const fonts = document.fonts;
-  const seen = new Set<string>();
-  const loads: Promise<FontFace[]>[] = [];
-  if (typeof fonts.load === 'function') {
-    for (const block of blocks) {
-      if (block.kind !== 'text') continue;
-      const font = fontOf(block.style, block.style.size);
-      if (seen.has(font)) continue;
-      seen.add(font);
-      loads.push(fonts.load(font, block.text));
-    }
+function posterFontRuns(blocks: PosterBlock[]) {
+  const runs = new Map<string, string>();
+  for (const block of blocks) {
+    if (block.kind !== 'text' || !block.text) continue;
+    const font = fontOf(block.style, block.style.size);
+    const previous = runs.get(font);
+    runs.set(font, previous ? previous + ' ' + block.text : block.text);
   }
-  if (loads.length) await Promise.allSettled(loads);
-  await fonts.ready;
+  return runs;
 }
 
 function resetCanvas(canvas: HTMLCanvasElement, layout: PosterLayout) {
@@ -547,7 +535,7 @@ function paintCover(ctx: CanvasRenderingContext2D, block: CoverBlock, layout: Po
     } else {
       ctx.fillStyle = palette.bgElevated;
       ctx.fillRect(x, y, width, height);
-      ctx.font = `${Math.round(width * 0.25)}px ${display}`;
+      ctx.font = `${Math.round(width * 0.25)}px ${latinDisplay}, Georgia, serif`;
       ctx.fillStyle = palette.textPrimary;
       ctx.textAlign = 'center';
       ctx.fillText(rankLabel(block.sleeve.rank), x + width / 2, y + height / 2, width);
@@ -602,6 +590,7 @@ export async function renderSharePoster(
   variant: PosterVariant = 'a-front',
   locale: Locale = getLocale(),
   loadImage = createImageLoader(),
+  onLateFonts?: () => void,
 ): Promise<{ clippedText: string[]; sign: () => HTMLCanvasElement }> {
   const draft = computePosterLayout(report, variant, locale);
   const images: PosterImages = new Map();
@@ -610,12 +599,13 @@ export async function renderSharePoster(
     const image = await loadImage(block.url, block.kind === 'album', report.source);
     images.set(block.url, image);
   }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D unavailable');
   await Promise.all([
-    loadFonts(draft.blocks),
+    prepareCanvasFonts(ctx, posterFontRuns(draft.blocks), onLateFonts),
     ...draft.blocks.filter(block => block.kind === 'cover').map(load),
     ...draft.blocks.filter(block => block.kind === 'album').map(load),
   ]);
-  const ctx = canvas.getContext('2d');
   const layout = computePosterLayout(report, variant, locale, ctx, images);
   try {
     const print = paintPoster(canvas, layout, images);

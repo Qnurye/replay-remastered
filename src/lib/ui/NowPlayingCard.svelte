@@ -491,8 +491,7 @@
 
 <style>
   .now-playing {
-    --np-font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'PingFang SC', 'Hiragino Sans GB',
-      'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif;
+    --np-font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', var(--font-body);
     --np-secondary: color-mix(in srgb, currentColor 66%, transparent);
     --np-track: color-mix(in srgb, currentColor 16%, transparent);
     --np-halo: color-mix(in srgb, currentColor 12%, transparent);

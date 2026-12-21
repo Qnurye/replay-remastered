@@ -128,7 +128,7 @@
   }
 
   .wordmark {
-    font-family: var(--font-display);
+    font-family: var(--font-wordmark);
     font-style: italic;
     font-size: 21px;
   }

@@ -136,17 +136,22 @@ it.each(LOCALE_LIST)('keeps titles, chart notices and poster text in $value', ({
   expect(old.warning?.message).toBe(t('report.previousYear', { expected: 2026, year: old.report.year }, locale));
 });
 
-it('defaults to Chinese on the server and synchronizes browser language and title', () => {
+it('defaults to Chinese on the server and synchronizes the language, title and font families', () => {
   expect(detectLocale()).toBe('zh');
   const localStorage = { getItem: vi.fn(() => null), setItem: vi.fn() };
   vi.stubGlobal('window', { navigator: { language: 'en-US' }, localStorage });
-  vi.stubGlobal('document', { documentElement: { lang: '' }, title: '' });
+  const setProperty = vi.fn();
+  vi.stubGlobal('document', { documentElement: { lang: '', style: { setProperty } }, title: '' });
   expect(detectLocale()).toBe('en');
-  for (const locale of ['zh', 'en', 'zh'] as const) {
+  for (const { value: locale, htmlLang } of LOCALE_LIST) {
+    setProperty.mockClear();
     document.title = '';
     setLocale(locale);
-    expect(document.documentElement.lang).toBe(locale === 'zh' ? 'zh-CN' : 'en');
+    expect(document.documentElement.lang).toBe(htmlLang);
     expect(document.title).toBe(t('app.title'));
+    const region = locale === 'zh-TW' ? 'TC' : locale === 'ja' ? 'JP' : locale === 'ko' ? 'KR' : 'SC';
+    expect(setProperty).toHaveBeenCalledWith('--font-display', expect.stringContaining('Replay Display ' + region));
+    expect(setProperty).toHaveBeenCalledWith('--font-body', expect.stringContaining('Replay Text ' + region));
     expect(localStorage.setItem).toHaveBeenCalledWith(expect.any(String), locale);
   }
   expect(formatCountryName('US', 'en')).toBe('United States');

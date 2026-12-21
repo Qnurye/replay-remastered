@@ -143,7 +143,10 @@
       const reveal = setTimeout(() => {
         if (latest() && phases[print.id] === 'pending') revealAs('skeleton');
       }, REVEAL_DELAY);
-      renderSharePoster(canvas, print.report, print.variant, print.locale, loadImage).then(async ({ clippedText, sign }) => {
+      const refreshFonts = () => {
+        if (latest()) queuePrint(print.report, print.variant, print.locale);
+      };
+      renderSharePoster(canvas, print.report, print.variant, print.locale, loadImage, refreshFonts).then(async ({ clippedText, sign }) => {
         if (!latest()) return;
         clearTimeout(reveal);
         revealAs(phases[print.id] === 'skeleton' ? 'drawn' : 'quick');

@@ -1,4 +1,5 @@
 import { hexToRgb, hslToHex, normalizeHex, rgbToHsl } from './color';
+import { signature } from './styles/font-stacks';
 import { APP_TITLE } from './season';
 
 export interface Sleeve {
@@ -38,8 +39,7 @@ const lightPaper = '#f2ede4';
 const darkPaper = '#181716';
 const lightInk = '#1c1a18';
 const darkInk = '#ece6db';
-const display = '"Instrument Serif", Georgia, serif';
-const titleFont = `italic 400 48px ${display}`;
+const titleFont = `italic 400 48px ${signature}`;
 const fallbackTones = ['#2d3a40', '#87978f', '#b85c3e', '#d6aa68', '#5e554d'];
 
 const lightSpecs: Record<InkRole, InkSpec> = {
@@ -88,7 +88,7 @@ const fiberSamples = Array.from({ length: fiberCount }, (_, i) => {
   };
 });
 
-export const SLEEVE_FONTS = [titleFont];
+export const SLEEVE_FONTS = ['italic 400 48px "Replay Imprint"'];
 export const RESTING_LIGHT = { x: 0.24, y: 0.18 };
 
 export function rankLabel(rank: number) {

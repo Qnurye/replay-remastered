@@ -47,10 +47,6 @@
 }
 
 :root {
-  --font-display: 'Ogg', 'Instrument Serif', 'YanSong', 'Songti SC', 'STSong', 'Noto Serif CJK SC', 'Noto Serif SC', Georgia, serif;
-  --font-body: 'Inter', 'YouHei', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: 'IBM Plex Mono', 'IBM Plex Sans', ui-monospace, monospace;
-  --font-ui: 'IBM Plex Sans', 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif;
   --display-weight: 400;
   --display-tracking: -0.01em;
 
@@ -96,7 +92,7 @@
 }
 
 [data-vibe='bold'] {
-  --font-display: 'Inter', 'PingFang SC', 'Hiragino Sans GB', -apple-system, sans-serif;
+  --font-display: var(--font-body);
   --display-weight: 700;
   --display-tracking: -0.025em;
 }

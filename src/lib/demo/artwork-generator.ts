@@ -36,8 +36,15 @@ interface MotifContext {
   artist: string;
 }
 
-const FONT_STACK =
-  "'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans', 'Noto Sans CJK SC', sans-serif";
+function artworkFonts(title: string, artist: string) {
+  const text = title + artist;
+  const regional = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)
+    ? "'Hiragino Sans','Yu Gothic','Noto Sans CJK JP',"
+    : /\p{Script=Hangul}/u.test(text)
+      ? "'Apple SD Gothic Neo','Malgun Gothic','Noto Sans CJK KR',"
+      : '';
+  return `'Helvetica Neue',Helvetica,Arial,${regional}'PingFang SC','PingFang TC','Microsoft YaHei','Noto Sans CJK SC','Noto Sans CJK TC','Noto Music','Apple Symbols',sans-serif`;
+}
 
 const cache = new Map<string, string>();
 const LINEAR_LUT = new Float64Array(256);
@@ -311,7 +318,7 @@ function textLine(
   const tracking = options.tracking ?? 0;
   const source = options.upper ? value.toUpperCase() : value;
   const fitted = fitText(source, maxWidth, size, Math.max(9, Math.round(size * 0.55)), tracking);
-  return `<text x="${n(x)}" y="${n(y)}" fill="${fill}" font-family="${FONT_STACK}" font-size="${fitted.size}" font-weight="${options.weight ?? 500}" letter-spacing="${n(tracking * fitted.size)}" text-anchor="${options.anchor ?? 'start'}">${escapeXml(fitted.text)}</text>`;
+  return `<text x="${n(x)}" y="${n(y)}" fill="${fill}" font-size="${fitted.size}" font-weight="${options.weight ?? 500}" letter-spacing="${n(tracking * fitted.size)}" text-anchor="${options.anchor ?? 'start'}">${escapeXml(fitted.text)}</text>`;
 }
 
 function credit(ctx: MotifContext, x: number, y: number, maxWidth: number, anchor: 'start' | 'end' = 'start'): string {
@@ -423,7 +430,7 @@ function swiss(ctx: MotifContext): string {
     `<line x1="50" y1="150" x2="550" y2="150" stroke="${ink.primary}" stroke-width="2"/>`,
     textLine(ctx.title, 50, 96, 340, 40, ctx.ink.primary, { weight: 700 }),
     textLine(ctx.artist, 50, 130, 340, 15, ctx.ink.secondary, { tracking: 0.18, upper: true }),
-    `<text x="550" y="130" fill="${ink.secondary}" font-family="${FONT_STACK}" font-size="92" font-weight="700" text-anchor="end">${numeral}</text>`,
+    `<text x="550" y="130" fill="${ink.secondary}" font-size="92" font-weight="700" text-anchor="end">${numeral}</text>`,
     bars.join(''),
     `<line x1="50" y1="520" x2="550" y2="520" stroke="${ink.muted}" stroke-width="1"/>`,
   ].join('');
@@ -660,7 +667,7 @@ export function renderArtworkSvg(seed: number, title: string, artist: string, pa
   const ink = inkFrom(palette);
   const rand = createRng(seed ^ 0x9e3779b9);
   const body = MOTIF_RENDERERS[motifForSeed(seed)]({ rand, ink, title, artist });
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${ARTWORK_SIZE}" height="${ARTWORK_SIZE}" viewBox="0 0 ${ARTWORK_SIZE} ${ARTWORK_SIZE}"><rect width="${ARTWORK_SIZE}" height="${ARTWORK_SIZE}" fill="${ink.bg}"/>${body}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${ARTWORK_SIZE}" height="${ARTWORK_SIZE}" viewBox="0 0 ${ARTWORK_SIZE} ${ARTWORK_SIZE}" font-family="${artworkFonts(title, artist)}"><rect width="${ARTWORK_SIZE}" height="${ARTWORK_SIZE}" fill="${ink.bg}"/>${body}</svg>`;
 }
 
 export function generateArtwork(seed: number, title: string, artist: string, palette: ArtworkPalette): string {

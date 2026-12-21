@@ -1,0 +1,47 @@
+import { readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import { MESSAGES } from '../../i18n/messages';
+import { APP_TITLE } from '../../season';
+
+const folder = 'src/lib/styles/fonts/';
+const sheets = ['subsets.css', 'mono.css'].map(file => readFileSync(folder + file, 'utf8')).join('\n');
+const ranges = new Map<string, Set<string>>();
+
+for (const [, file, points] of sheets.matchAll(/url\('\.\/([^']+\.woff2)'\)[^;]*;\s*unicode-range: ([^;]+);/g)) {
+  const characters = new Set<string>();
+  for (const [, first, last] of points.matchAll(/U\+([A-F0-9]+)(?:-([A-F0-9]+))?/g)) {
+    const end = parseInt(last ?? first, 16);
+    for (let point = parseInt(first, 16); point <= end; point++) {
+      characters.add(String.fromCodePoint(point));
+    }
+  }
+  ranges.set(file, characters);
+}
+
+it('keeps the first paint independent of the large catalog fonts', () => {
+  const imprint = ranges.get('imprint.woff2')!;
+  const lead = ranges.get('lead.woff2')!;
+  expect([...APP_TITLE].every(c => imprint.has(c))).toBe(true);
+  for (const messages of Object.values(MESSAGES)) {
+    const latin = [...messages['landing.questionFallback']].filter(c => c.charCodeAt(0) < 0x3000);
+    expect(latin.filter(c => !lead.has(c))).toEqual([]);
+  }
+  for (const file of ranges.keys()) {
+    const data = readFileSync(folder + file);
+    expect(data.toString('ascii', 0, 4), file).toBe('wOF2');
+    if (file.endsWith('-start.woff2')) expect(data.length, file).toBeLessThan(16 * 1024);
+  }
+});
+
+it.each([
+  ['zh', 'sc'], ['zh-TW', 'tc'], ['ja', 'jp'], ['ko', 'kr'],
+] as const)('covers %s copy in non-overlapping local subsets', (locale, code) => {
+  const copy = MESSAGES[locale];
+  const start = ranges.get('sans-' + code + '-start.woff2')!;
+  const heading = ranges.get('serif-' + code + '-start.woff2')!;
+  const body = ranges.get('sans-' + code + '.woff2')!;
+  const eastAsian = (text: string) => [...new Set([...text].filter(c => c.charCodeAt(0) >= 0x3000))];
+  expect([...body].filter(c => start.has(c))).toEqual([]);
+  expect(eastAsian(copy['landing.questionFallback']).filter(c => !heading.has(c))).toEqual([]);
+  expect(eastAsian(Object.values(copy).join('')).filter(c => !start.has(c) && !body.has(c))).toEqual([]);
+});

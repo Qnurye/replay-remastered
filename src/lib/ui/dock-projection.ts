@@ -1,3 +1,4 @@
+import { onFontsReady } from '../styles/font-loading';
 import { DOCK_HEIGHT, DOCK_SCALE, type DockBackground } from './dock-optics';
 
 type Context = CanvasRenderingContext2D;
@@ -270,11 +271,12 @@ export function projectDock(nav: HTMLElement, source: HTMLElement, [base, tint]:
       else invalidate(target, type !== 'scroll' && type !== 'introend');
     }, listen);
   }
-  document.fonts.addEventListener('loadingdone', refresh, { signal });
+  const stopFonts = onFontsReady(refresh);
   window.addEventListener('resize', refresh, { signal });
   window.addEventListener('scroll', schedule, { passive: true, signal });
   schedule();
   return () => {
+    stopFonts();
     events.abort();
     changes.disconnect();
     sizes.disconnect();

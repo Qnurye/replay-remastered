@@ -80,7 +80,7 @@
   }
 
   function sleeveFontsReady() {
-    return Promise.allSettled(SLEEVE_FONTS.map((font) => document.fonts.load(font)));
+    return Promise.allSettled(SLEEVE_FONTS.map((font) => document.fonts?.load(font)));
   }
 
   function mountSleeveCanvas(target: HTMLCanvasElement) {

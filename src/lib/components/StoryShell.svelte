@@ -983,7 +983,7 @@
   .wordmark {
     overflow: hidden;
     padding-inline-end: 0.08em;
-    font-family: var(--font-display);
+    font-family: var(--font-wordmark);
     font-style: italic;
     font-size: 19px;
     line-height: 1.2;

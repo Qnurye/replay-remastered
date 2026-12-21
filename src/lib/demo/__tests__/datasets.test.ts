@@ -369,6 +369,18 @@ describe('artwork generator', () => {
     expect(svg).toContain('&amp;');
     expect(svg).not.toContain('<Live>');
   });
+
+  it('uses embedded artwork font stacks without external requests', () => {
+    const jp = decodeSvg(generateArtwork(3, 'ピアノ ♯', '髙橋𠮷野', palette));
+    const ko = decodeSvg(generateArtwork(3, '서울', '연주자', palette));
+    expect(jp).toContain('Hiragino Sans');
+    expect(jp).toContain('ピアノ ♯');
+    expect(ko).toContain('Apple SD Gothic Neo');
+    for (const art of [jp, ko]) {
+      expect(art.match(/font-family=/g)).toHaveLength(1);
+      expect(art).not.toMatch(/@font-face|@import|href=/);
+    }
+  });
 });
 
 describe('preview player outside the browser', () => {

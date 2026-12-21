@@ -1,12 +1,10 @@
+import { sanitizeDisplayText } from './display-text';
 import { listenerTitles } from '../i18n/listener-titles';
 import type { FactsSheetSection, Portrait, PortraitCue, SlideId, TierBEnrichment } from '../types';
 
 export const ARCHETYPE_TITLES = listenerTitles.zh;
 
-export function sanitizeDisplayText(text: string): string {
-  return text.replace(/[#*0-9]\uFE0F?\u20E3|[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u200D\u20E3\uFE0E\uFE0F\u{E0020}-\u{E007F}]/gu, '')
-    .replace(/\s+/gu, ' ').trim();
-}
+export { sanitizeDisplayText };
 
 type Track = Portrait['tracks'][number];
 type SongAt = (rank: number) => Track;

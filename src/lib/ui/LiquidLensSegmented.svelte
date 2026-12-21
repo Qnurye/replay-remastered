@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onFontsReady } from '../styles/font-loading';
   import { onMount } from 'svelte';
   import { interactions } from '../interactions';
   import type { TabOutcome } from '../engagement';
@@ -346,7 +347,7 @@
       rasterize,
     );
     const refresh = () => fonts++;
-    document.fonts.addEventListener('loadingdone', refresh);
+    const stopFonts = onFontsReady(refresh);
     const touches = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
     track.addEventListener('pointerdown', down);
     track.addEventListener('pointermove', move);
@@ -377,7 +378,7 @@
       track.removeEventListener('lostpointercapture', finish);
       track.removeEventListener('focusin', settleTouchFocus);
       for (const name of touches) track.removeEventListener(name, contain);
-      document.fonts.removeEventListener('loadingdone', refresh);
+      stopFonts();
     };
   });
 

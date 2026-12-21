@@ -506,6 +506,27 @@ it('traces a skeleton silhouette from the same layout as the drawn poster', () =
   expect(posterSilhouette(report, 'b-front', 'zh', null).shapes).toHaveLength(artwork.length);
 });
 
+it('measures the scripts on both sides before printing and preserves musical notation', async () => {
+  const report = fixture();
+  const { a, b } = posterSides(report);
+  a.name = 'Étude en do ♯ 𝄞';
+  b!.name = '降 E♭ 夜曲 ♮ ♫';
+  b!.artistName = '髙橋𠮷野';
+  const { canvas, ctx } = mockCanvas();
+  mockImages();
+  const measure = vi.spyOn(ctx, 'measureText');
+  const load = vi.fn();
+  vi.stubGlobal('document', { fonts: { ready: Promise.resolve(), load } });
+  const render = renderSharePoster(canvas, report);
+  const measured = measure.mock.calls.map(([value]) => value);
+  expect(measured.some(value => value.includes(a.name) && value.includes(b!.name))).toBe(true);
+  expect(measured.join(' ')).toContain(b!.artistName);
+  expect(ctx.fillText).not.toHaveBeenCalled();
+  await render;
+  expect(load).not.toHaveBeenCalled();
+  expect(ctx.fillText.mock.calls.map(([value]) => value)).toEqual(expect.arrayContaining([a.name, b!.name, b!.artistName]));
+});
+
 it('waits for fonts and replaces a failed image with its rank', async () => {
   const report = fixture();
   const { canvas, ctx } = mockCanvas();

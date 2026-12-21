@@ -1,0 +1,76 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { onFontsReady, prepareCanvasFonts, watchFontFallbacks } from '../font-loading';
+
+function pendingFonts() {
+  let finish!: () => void;
+  const ready = new Promise<void>(resolve => { finish = resolve; });
+  const fonts = Object.assign(new EventTarget(), { ready, status: 'loading' }) as unknown as FontFaceSet;
+  return { fonts, finish };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('font rendering', () => {
+  it('refreshes once per font batch even if the browser omits loadingdone', async () => {
+    const { fonts, finish } = pendingFonts();
+    const refresh = vi.fn();
+    const unsubscribe = onFontsReady(refresh);
+    const dispose = watchFontFallbacks(fonts);
+    try {
+      fonts.dispatchEvent(new Event('loading'));
+      expect(refresh).not.toHaveBeenCalled();
+      finish();
+      await fonts.ready;
+      expect(refresh).toHaveBeenCalledOnce();
+      fonts.dispatchEvent(new Event('loadingdone'));
+      await fonts.ready;
+      expect(refresh).toHaveBeenCalledOnce();
+      const next = pendingFonts();
+      Object.assign(fonts, { ready: next.fonts.ready });
+      fonts.dispatchEvent(new Event('loading'));
+      next.finish();
+      await fonts.ready;
+      expect(refresh).toHaveBeenCalledTimes(2);
+    } finally {
+      unsubscribe();
+      dispose();
+    }
+  });
+
+  it('does not invalidate a removed surface or a disposed observer', async () => {
+    const { fonts, finish } = pendingFonts();
+    const refresh = vi.fn();
+    const unsubscribe = onFontsReady(refresh);
+    const dispose = watchFontFallbacks(fonts);
+    dispose();
+    fonts.dispatchEvent(new Event('loading'));
+    finish();
+    await fonts.ready;
+    unsubscribe();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('keeps export available on a slow connection and requests one repaint once fonts arrive', async () => {
+    vi.useFakeTimers();
+    const { fonts, finish } = pendingFonts();
+    vi.stubGlobal('document', { fonts });
+    const ctx = { font: '12px serif', measureText: vi.fn() } as unknown as CanvasRenderingContext2D;
+    const repaint = vi.fn();
+    const paint = vi.fn();
+    const prepared = prepareCanvasFonts(ctx, new Map([['40px Inter', '夜曲 ♭']]), repaint).then(paint);
+    expect(ctx.font).toBe('12px serif');
+    expect(ctx.measureText).toHaveBeenCalledWith('夜曲 ♭');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(paint).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1300);
+    await prepared;
+    expect(paint).toHaveBeenCalledOnce();
+    expect(repaint).not.toHaveBeenCalled();
+    finish();
+    await vi.runAllTimersAsync();
+    expect(repaint).toHaveBeenCalledOnce();
+  });
+});

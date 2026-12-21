@@ -1,0 +1,35 @@
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('./ibm-plex-mono-latin-400-normal.woff2') format('woff2');
+  unicode-range: U+20-7E,U+A0-A1,U+AA-AB,U+B0,U+BA-BB,U+BF-C2,U+C7,U+C9,U+D7,U+DA,U+E0-E2,U+E7-EA,U+ED-EE,U+F1,U+F3-F4,U+F9-FC,U+153,U+2013,U+2018-2019,U+201C-201D,U+2026,U+2212;
+}
+
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('./ibm-plex-mono-latin-400-normal-extra.woff2') format('woff2');
+  unicode-range: U+0,U+D,U+A2-A9,U+AC-AF,U+B1-B9,U+BC-BE,U+C3-C6,U+C8,U+CA-D6,U+D8-D9,U+DB-DF,U+E3-E6,U+EB-EC,U+EF-F0,U+F2,U+F5-F8,U+FD-FF,U+131,U+152,U+2BB-2BC,U+2C6,U+2DA,U+2DC,U+300-301,U+303-304,U+308-309,U+323,U+2014,U+201A,U+201E,U+2022,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2215;
+}
+
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url('./ibm-plex-mono-latin-500-normal.woff2') format('woff2');
+  unicode-range: U+20-7E,U+A0-A1,U+AA-AB,U+B0,U+BA-BB,U+BF-C2,U+C7,U+C9,U+D7,U+DA,U+E0-E2,U+E7-EA,U+ED-EE,U+F1,U+F3-F4,U+F9-FC,U+153,U+2013,U+2018-2019,U+201C-201D,U+2026,U+2212;
+}
+
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url('./ibm-plex-mono-latin-500-normal-extra.woff2') format('woff2');
+  unicode-range: U+0,U+D,U+A2-A9,U+AC-AF,U+B1-B9,U+BC-BE,U+C3-C6,U+C8,U+CA-D6,U+D8-D9,U+DB-DF,U+E3-E6,U+EB-EC,U+EF-F0,U+F2,U+F5-F8,U+FD-FF,U+131,U+152,U+2BB-2BC,U+2C6,U+2DA,U+2DC,U+300-301,U+303-304,U+308-309,U+323,U+2014,U+201A,U+201E,U+2022,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2215;
+}
