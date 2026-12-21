@@ -63,6 +63,11 @@
   const META_IN_DELAY_MS = 60;
   const META_OUT_MS = 120;
 
+  let rim = $state.raw<Uint8Array>();
+  function updateRim(next: Uint8Array) {
+    rim = next;
+  }
+
   let zoneEl = $state<HTMLElement>();
   let trackEl = $state<HTMLElement>();
   let scrub: Scrub | null = null;
@@ -374,15 +379,8 @@
   }
 </script>
 
-<div class="now-playing" use:liquidGlass={{ variant: 'card', radius: 22 }}>
-  <CrystalGlass
-    artworkUrl={song.artwork.url}
-    sourceBg={song.artwork.bgColor}
-    accentColor={song.artwork.textColor2}
-    secondaryColor={song.artwork.textColor1}
-    radius={22}
-    {reducedMotion}
-  />
+<div class="now-playing" use:liquidGlass={{ variant: 'card', radius: 22, onRim: updateRim }}>
+  <CrystalGlass {rim} radius={22} {reducedMotion} />
   <div class="meta-stack" class:is-expanded={expanded}>
     {#key song.id}
       <div

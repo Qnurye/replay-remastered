@@ -1,3 +1,5 @@
+import { RIM_SAMPLES } from './glass-lighting';
+
 export interface CrystalSurfaceSpec {
   readonly liftChannel: number;
   readonly gain: number;
@@ -40,9 +42,6 @@ export interface CrystalGlassInput {
   fringeReach?: number;
   isDark?: boolean;
   bgColor?: string;
-  sourceBg?: string;
-  accentColor?: string;
-  secondaryColor?: string;
   reducedChroma?: boolean;
 }
 
@@ -58,16 +57,13 @@ export interface CrystalGlassConfig {
   fringeReach: number;
   isDark: boolean;
   bgColor: string;
-  sourceBg: string;
-  accentColor: string;
-  secondaryColor: string;
   reducedChroma: boolean;
 }
 
 export type CrystalWorkerMessage =
   | { type: 'init'; canvas: OffscreenCanvas; config: CrystalGlassConfig }
   | { type: 'config'; config: CrystalGlassConfig }
-  | { type: 'backdrop'; bitmap: ImageBitmap | null }
+  | { type: 'light'; rim: Uint8Array }
   | { type: 'dispose' };
 
 export interface CrystalCapabilityEnv {
@@ -148,10 +144,10 @@ export const CRYSTAL_OPTICS_DEFAULTS: CrystalOpticsSpec = Object.freeze({
   bezel: 16.5,
   edgeScale: 0.58,
   edgeFalloff: 2.5,
-  chromaticAberration: 0.34,
-  fringeReach: 6.5,
-  rimAlphaDark: 0.72,
-  rimAlphaLight: 0.64,
+  chromaticAberration: 0.14,
+  fringeReach: 2.4,
+  rimAlphaDark: 0.58,
+  rimAlphaLight: 0.65,
 });
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -191,9 +187,6 @@ export function normalizeCrystalConfig(input: CrystalGlassInput): CrystalGlassCo
     fringeReach: clamp(input.fringeReach ?? CRYSTAL_OPTICS_DEFAULTS.fringeReach, 0, 12),
     isDark,
     bgColor: input.bgColor || (isDark ? '#141416' : '#f4f4f6'),
-    sourceBg: input.sourceBg || input.bgColor || (isDark ? '#242228' : '#e6e4ec'),
-    accentColor: input.accentColor || (isDark ? '#d9a066' : '#4a6cf7'),
-    secondaryColor: input.secondaryColor || (isDark ? '#f4efe8' : '#18181b'),
     reducedChroma: Boolean(input.reducedChroma),
   };
 }
@@ -305,17 +298,10 @@ const FRAGMENT_BODY = `
 precision highp float;
 uniform sampler2D backdropTexture;
 uniform vec2 viewport, cardCenter, cardSize;
-uniform vec3 bgColor, sourceBg, accentColor, secondaryColor;
-uniform float pixel, radius, bezel, edgeScale, edgeFalloff, chromaticAberration, fringeReach, dark, hasTexture;
+uniform vec3 bgColor;
+uniform float pixel, radius, bezel, edgeScale, edgeFalloff, chromaticAberration, fringeReach, dark;
 
-const vec2 lightAxis = vec2(0.0, -1.0);
-const float glassShinePower = 3.0;
-const float glassBevel = 1.2;
-const float glassShadeStart = 0.0;
-const float glassShadePeak = 7.0;
-const float glassShadeEnd = 18.0;
-const float glassSideShadeStart = 5.0;
-const float glassSideShadeEnd = 17.0;
+const float glassBevel = 1.25;
 const float glassEdgeWidth = 0.67;
 const float shadowOpacity = 0.012;
 const float shadowSigma = 2.2;
@@ -349,54 +335,33 @@ float cardShadow(vec2 p, vec2 halfSize, float corner) {
   return shadowOpacity * (1.0 - gaussianEdge(d / shadowSigma));
 }
 
-float bevelGleam(vec2 normal, float tilt, vec3 lightDir) {
-  vec3 surface = vec3(normal * sin(tilt), cos(tilt));
-  return pow(max(dot(surface, lightDir), 0.0), glassShinePower);
+float incident(vec2 pos, vec2 normal) {
+  vec2 uv = clamp(pos / cardSize + 0.5, 0.0, 1.0);
+  uv = (uv * ${RIM_SAMPLES - 1}.0 + 0.5) / ${RIM_SAMPLES}.0;
+  vec4 across = SAMPLE(backdropTexture, vec2(uv.x, 0.5));
+  vec4 along = SAMPLE(backdropTexture, vec2(uv.y, 0.5));
+  float vertical = normal.y < 0.0 ? across.r : across.b;
+  float lateral = normal.x < 0.0 ? along.a : along.g;
+  return (mix(lateral, vertical, normal.y * normal.y) * 255.0 - 128.0) / 127.0;
 }
 
-vec3 glassFinish(vec3 seen, vec2 normal, float within) {
-  float glassShade = mix(0.019, 0.017, dark);
-  float glassShine = mix(31.0, 44.0, dark) / 255.0;
-  float glassSheen = mix(10.0, 12.0, dark) / 255.0;
-  float sheenDepth = mix(6.0, 5.5, dark);
-  float mul = 1.0;
-  float add = 0.0;
-  float facing = dot(normal, lightAxis);
-  float darken = 0.0;
-  if (within < glassShadeEnd && facing > 0.0) {
-    float bump = smoothstep(glassShadeStart, glassShadePeak, within) * (1.0 - smoothstep(glassShadePeak, glassShadeEnd, within));
-    darken += glassShade * facing * bump;
-  }
-  if (within < glassSideShadeEnd) {
-    float flank = 1.0 - abs(facing);
-    float flankBand = 1.0 - smoothstep(glassSideShadeStart, glassSideShadeEnd, within);
-    darken += glassShade * flank * flankBand;
-  }
-  if (darken > 0.0) {
-    mul *= 1.0 - clamp(darken, 0.0, 1.0);
-  }
-  if (within < sheenDepth) {
-    float entry = facing > 0.0 ? pow(facing, glassShinePower) : 0.0;
-    float exitArc = facing < 0.0 ? pow(-facing, glassShinePower) : 0.0;
-    float carried = 1.0 - clamp(within / max(sheenDepth, 0.001), 0.0, 1.0);
-    float s = clamp(glassSheen * (entry + exitArc) * carried, 0.0, 1.0);
-    mul *= 1.0 - s;
-    add = add * (1.0 - s) + s;
-  }
-  if (within < glassBevel) {
-    float tilt = (1.0 - clamp(within / glassBevel, 0.0, 1.0)) * 1.5707963;
-    float gleam = glassShine * (
-      bevelGleam(normal, tilt, vec3(lightAxis, 0.0)) +
-      bevelGleam(normal, tilt, vec3(-lightAxis, 0.0))
-    );
-    add += gleam;
-  }
-  return min(seen * mul + add, vec3(1.0));
+vec3 glassFinish(vec3 seen, vec2 normal, float within, float light) {
+  float cap = normal.y * normal.y;
+  float shine = mix(31.0, 44.0, dark) / 255.0;
+  float facing = mix(0.38, 1.0, cap) * (1.0 - 0.18 * normal.y);
+  float reflected = max(0.0, light);
+  float shade = max(0.0, -light);
+  float crest = 1.0 - smoothstep(0.0, glassBevel, within);
+  float falloff = 1.0 - smoothstep(0.0, 6.0, within);
+  float gleam = facing * (shine * crest + 0.05 * falloff);
+  gleam = gleam * (1.0 - 0.88 * shade) + reflected * (0.55 * crest + 0.2 * falloff);
+  float inner = (0.04 + 0.28 * shade) * (1.0 - crest) * falloff;
+  return clamp(seen * (1.0 - inner) + vec3(gleam), 0.0, 1.0);
 }
 
 float glassHairline(vec2 normal, float outside) {
   if (outside <= -0.5 || outside >= glassEdgeWidth) return 0.0;
-  float flank = 1.0 - abs(dot(normal, lightAxis));
+  float flank = 1.0 - abs(normal.y);
   float sideStrength = mix(78.0, 77.0, dark) / 255.0;
   float capStrength = mix(24.0, 0.0, dark) / 255.0;
   float band = clamp(outside + 0.5, 0.0, 1.0) * (1.0 - smoothstep(0.0, glassEdgeWidth, outside));
@@ -419,30 +384,6 @@ vec3 boundedFringe(vec3 split, vec3 middle, float limit) {
   return middle + clamp(split - middle, -limit, limit);
 }
 
-vec2 mirrorUv(vec2 uv) {
-  vec2 m = mod(uv, 2.0);
-  return 1.0 - abs(m - 1.0);
-}
-
-vec3 sampleProceduralField(vec2 localPos) {
-  vec2 uv = localPos / max(cardSize, vec2(1.0)) + 0.5;
-  float waveA = sin((uv.x * 3.2 + uv.y * 2.1) * 3.14159265);
-  float waveB = cos((uv.x * 2.1 - uv.y * 3.4) * 3.14159265);
-  float band = smoothstep(-0.3, 0.3, waveA * 0.58 + waveB * 0.42);
-  float glint = smoothstep(0.35, 0.92, sin((uv.x * 4.4 - uv.y * 2.8) * 3.14159265));
-  vec3 base = mix(bgColor, sourceBg, clamp(0.32 + 0.48 * uv.y + 0.2 * waveB, 0.0, 1.0));
-  vec3 tinted = mix(base, accentColor, band * 0.62);
-  return mix(tinted, secondaryColor, glint * 0.42);
-}
-
-vec3 sampleBackdrop(vec2 localPos) {
-  if (hasTexture > 0.5) {
-    vec2 uv = (localPos / max(cardSize, vec2(1.0))) * vec2(0.88, 0.84) + 0.5;
-    return SAMPLE(backdropTexture, mirrorUv(uv)).rgb;
-  }
-  return sampleProceduralField(localPos);
-}
-
 vec4 over(vec4 topLayer, vec4 base) {
   return topLayer + base * (1.0 - topLayer.a);
 }
@@ -462,32 +403,25 @@ vec4 crystalColor(vec2 here) {
   }
   float within = max(-d, 0.0);
   float edge = 1.0 - within / band;
-  vec3 calm = mix(bgColor, sourceBg, 0.32);
   float curve = pow(edge, edgeFalloff);
   float basePull = band * (1.0 - edgeScale);
   float pull = chromaticAberration > 0.001
     ? max(basePull, min(fringeReach / (chromaticAberration * 2.0), band))
     : basePull;
-  vec2 shiftGreen = -normal * pull * curve;
+  vec2 tangent = vec2(-normal.y, normal.x);
+  vec2 ray = -normal - tangent * dot(p / halfSize, tangent) * 0.42;
+  vec2 shift = ray * pull * curve;
+  float light = incident(p + shift, normal);
   float spread = chromaticAberration * curve;
-  vec2 shiftRed = shiftGreen * (1.0 - spread);
-  vec2 shiftBlue = shiftGreen * (1.0 + spread);
-  vec3 middle = sampleBackdrop(p + shiftGreen);
-  vec3 refracted = middle;
-  if (spread > 0.0005) {
-    vec3 split = vec3(
-      sampleBackdrop(p + shiftRed).r,
-      middle.g,
-      sampleBackdrop(p + shiftBlue).b
-    );
-    refracted = boundedFringe(split, middle, 0.42);
+  vec3 fringe = vec3(0.0);
+  if (spread > 0.01) {
+    vec3 split = vec3(incident(p + shift * (1.0 - spread), normal), light, incident(p + shift * (1.0 + spread), normal));
+    fringe = boundedFringe(split, vec3(light), 0.035) - vec3(light);
   }
-  vec3 dispersion = refracted - middle;
-  vec3 rim = mix(calm, middle, 0.32) + dispersion * 0.86;
-  vec3 seen = mix(calm, rim, pow(edge, 5.8));
   float fresnel = pow(edge, 3.8);
-  vec3 toned = bodyTone(seen);
-  vec3 finished = glassFinish(toned, normal, within);
+  vec3 toned = bodyTone(bgColor);
+  vec3 finished = glassFinish(toned, normal, within, light) + fringe;
+  finished = clamp(finished, 0.0, 1.0);
   float rimAlpha = mix(${CRYSTAL_OPTICS_DEFAULTS.rimAlphaLight}, ${CRYSTAL_OPTICS_DEFAULTS.rimAlphaDark}, dark) * fresnel;
   vec4 glassLayer = vec4(finished * rimAlpha, rimAlpha) * cover;
   vec4 composited = over(glassLayer, baseShadow);
@@ -510,7 +444,7 @@ export function buildCrystalShaderSources(modern: boolean): { vertex: string; fr
 }
 
 interface CrystalRenderer {
-  render: (config: CrystalGlassConfig, bitmap?: ImageBitmap | null) => void;
+  render: (config: CrystalGlassConfig, rim: Uint8Array, bg: number[], dark: number) => void;
   dispose: () => void;
 }
 
@@ -551,7 +485,7 @@ function createWebGLRenderer(gl: WebGLRenderingContext | WebGL2RenderingContext,
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([24, 24, 26, 255]));
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, RIM_SAMPLES, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
 
   const locations = new Map<string, WebGLUniformLocation | null>();
   function uniform(name: string) {
@@ -560,22 +494,9 @@ function createWebGLRenderer(gl: WebGLRenderingContext | WebGL2RenderingContext,
   }
   gl.uniform1i(uniform('backdropTexture'), 0);
 
-  let hasTexture = false;
-
   return {
-    render(config, bitmap) {
-      if (bitmap !== undefined) {
-        if (bitmap === null) {
-          hasTexture = false;
-        } else {
-          gl.activeTexture(gl.TEXTURE0);
-          gl.bindTexture(gl.TEXTURE_2D, texture);
-          gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
-          bitmap.close();
-          hasTexture = true;
-        }
-      }
+    render(config, rim, bg, dark) {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, RIM_SAMPLES, 1, gl.RGBA, gl.UNSIGNED_BYTE, rim);
       const viewportW = config.width + CRYSTAL_MARGIN * 2;
       const viewportH = config.height + CRYSTAL_MARGIN * 2;
       gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
@@ -584,14 +505,7 @@ function createWebGLRenderer(gl: WebGLRenderingContext | WebGL2RenderingContext,
       gl.uniform2f(uniform('viewport'), viewportW, viewportH);
       gl.uniform2f(uniform('cardCenter'), viewportW * 0.5, viewportH * 0.5);
       gl.uniform2f(uniform('cardSize'), config.width, config.height);
-      const bg = parseCssRgb(config.bgColor, config.isDark ? [24, 24, 26] : [245, 245, 247]);
-      const src = parseCssRgb(config.sourceBg, bg);
-      const accent = parseCssRgb(config.accentColor, config.isDark ? [217, 160, 102] : [74, 108, 247]);
-      const secondary = parseCssRgb(config.secondaryColor, config.isDark ? [244, 239, 232] : [24, 24, 27]);
       gl.uniform3f(uniform('bgColor'), bg[0] / 255, bg[1] / 255, bg[2] / 255);
-      gl.uniform3f(uniform('sourceBg'), src[0] / 255, src[1] / 255, src[2] / 255);
-      gl.uniform3f(uniform('accentColor'), accent[0] / 255, accent[1] / 255, accent[2] / 255);
-      gl.uniform3f(uniform('secondaryColor'), secondary[0] / 255, secondary[1] / 255, secondary[2] / 255);
       gl.uniform1f(uniform('pixel'), 1 / config.dpr);
       gl.uniform1f(uniform('radius'), config.radius);
       gl.uniform1f(uniform('bezel'), config.bezel);
@@ -599,8 +513,7 @@ function createWebGLRenderer(gl: WebGLRenderingContext | WebGL2RenderingContext,
       gl.uniform1f(uniform('edgeFalloff'), config.edgeFalloff);
       gl.uniform1f(uniform('chromaticAberration'), config.chromaticAberration);
       gl.uniform1f(uniform('fringeReach'), config.fringeReach);
-      gl.uniform1f(uniform('dark'), Number(config.isDark));
-      gl.uniform1f(uniform('hasTexture'), Number(hasTexture));
+      gl.uniform1f(uniform('dark'), dark);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
     dispose() {
@@ -611,11 +524,54 @@ function createWebGLRenderer(gl: WebGLRenderingContext | WebGL2RenderingContext,
   };
 }
 
+export function easeRim(current: Uint8Array, target: Uint8Array, fraction: number) {
+  let pending = false;
+  for (let i = 0; i < current.length; i++) {
+    const distance = target[i] - current[i];
+    if (!distance) continue;
+    current[i] += Math.sign(distance) * Math.ceil(Math.abs(distance) * fraction);
+    pending ||= current[i] !== target[i];
+  }
+  return pending;
+}
+
 function run(scope: DedicatedWorkerGlobalScope) {
   let surface: OffscreenCanvas | undefined;
   let renderer: CrystalRenderer | undefined;
   let current: CrystalGlassConfig | undefined;
-  let ready = false;
+  const rim = new Uint8Array(RIM_SAMPLES * 4).fill(128);
+  let targetRim: Uint8Array = rim;
+  let background = [0, 0, 0];
+  let targetBackground = background;
+  let dark = 0;
+  let frame = 0;
+  let lastFrame = 0;
+
+  function render(now: number) {
+    frame = 0;
+    if (!renderer || !current) return;
+    const elapsed = Math.min(40, Math.max(1, now - lastFrame));
+    lastFrame = now;
+    const amount = 1 - Math.exp(-elapsed / 55);
+    let pending = easeRim(rim, targetRim, amount);
+    for (let i = 0; i < 3; i++) {
+      const delta = targetBackground[i] - background[i];
+      background[i] += Math.abs(delta) < 0.5 ? delta : delta * amount;
+      pending ||= background[i] !== targetBackground[i];
+    }
+    const change = Number(current.isDark) - dark;
+    dark += Math.abs(change) < 0.004 ? change : change * amount;
+    resize(current);
+    renderer.render(current, rim, background, dark);
+    if (pending || dark !== Number(current.isDark)) schedule();
+  }
+
+  function schedule() {
+    if (frame) return;
+    frame = scope.requestAnimationFrame
+      ? scope.requestAnimationFrame(render)
+      : scope.setTimeout(() => render(performance.now()), 16);
+  }
 
   function resize(config: CrystalGlassConfig) {
     if (!surface) return;
@@ -628,7 +584,6 @@ function run(scope: DedicatedWorkerGlobalScope) {
   function fail() {
     renderer?.dispose();
     renderer = undefined;
-    ready = false;
     scope.postMessage('failed');
   }
 
@@ -637,7 +592,6 @@ function run(scope: DedicatedWorkerGlobalScope) {
       if (data.type === 'dispose') {
         renderer?.dispose();
         renderer = undefined;
-        ready = false;
         return;
       }
       if (data.type === 'init') {
@@ -652,29 +606,22 @@ function run(scope: DedicatedWorkerGlobalScope) {
         }
         surface.addEventListener('webglcontextlost', () => fail());
         renderer = createWebGLRenderer(gl, Boolean(modern));
-        renderer.render(current);
-        if (!ready) {
-          ready = true;
-          scope.postMessage('ready');
-        }
+        background = parseCssRgb(current.bgColor);
+        targetBackground = background;
+        dark = Number(current.isDark);
+        renderer.render(current, rim, background, dark);
+        scope.postMessage('ready');
         return;
       }
+      if (!renderer || !current) return;
       if (data.type === 'config') {
-        if (!renderer) return;
         current = normalizeCrystalConfig(data.config);
-        resize(current);
-        renderer.render(current);
-        return;
+        targetBackground = parseCssRgb(current.bgColor);
+      } else if (data.type === 'light') {
+        targetRim = data.rim;
       }
-      if (data.type === 'backdrop') {
-        if (!renderer || !current) {
-          data.bitmap?.close();
-          return;
-        }
-        renderer.render(current, data.bitmap);
-      }
+      schedule();
     } catch {
-      if (data.type === 'backdrop') data.bitmap?.close();
       fail();
     }
   };

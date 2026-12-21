@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { RIM_SAMPLES, sampleRimLighting } from '../glass-lighting';
 import {
   CRYSTAL_CONTEXT,
   CRYSTAL_DARK_SPEC,
@@ -10,6 +11,7 @@ import {
   buildCrystalShaderSources,
   computeHairlineAlpha,
   computeRefraction,
+  easeRim,
   normalizeCrystalConfig,
   parseCssRgb,
   roundedRectSdf,
@@ -204,5 +206,51 @@ describe('crystal glass optical math', () => {
     expect(gl1.fragment).not.toContain('#version 300 es');
     expect(gl1.fragment).toContain('texture2D(backdropTexture');
     expect(gl1.fragment).toContain('gl_FragColor = crystalColor');
+  });
+});
+
+describe('local light on the player rim', () => {
+  const box = { left: 30, top: 200, width: 352, height: 170 };
+  const source = (left: number, top: number, luma: number) => ({ rect: { left, top, width: 32, height: 32 }, luma });
+  const last = (RIM_SAMPLES - 1) * 4;
+
+  it('keeps all four sides neutral under flat illumination and distant light', () => {
+    const neutral = sampleRimLighting(box, [], 0.6);
+    expect([...new Set(neutral)]).toEqual([128]);
+    expect(sampleRimLighting(box, [source(40, 165, 0.6), source(40, 0, 1)], 0.6)).toEqual(neutral);
+  });
+
+  it('moves the glint with a bright sleeve and dims the same area for a dark sleeve', () => {
+    const left = sampleRimLighting(box, [source(30, 165, 1)], 0.5);
+    const right = sampleRimLighting(box, [source(350, 165, 1)], 0.5);
+    const shade = sampleRimLighting(box, [source(350, 165, 0)], 0.5);
+    expect(left[0]).toBeGreaterThan(left[last]);
+    expect(right[last]).toBeGreaterThan(right[0]);
+    expect(right[last]).toBe(right[1]);
+    expect(shade[last]).toBeLessThan(128);
+    expect(right[last + 2]).toBe(128);
+  });
+
+  it('follows a moving rail along the bottom without tinting the opposite edge', () => {
+    const rail = sampleRimLighting(box, [source(190, 382, 1)], 0.45);
+    const middle = Math.floor(RIM_SAMPLES / 2) * 4;
+    expect(rail[middle + 2]).toBeGreaterThan(rail[2]);
+    expect(rail[middle]).toBe(128);
+    expect(rail[middle + 1]).toBe(128);
+    expect(rail[middle + 3]).toBe(128);
+  });
+
+  it('reverses from the current illumination, converges exactly and goes idle', () => {
+    const current = new Uint8Array([128, 128]);
+    const bright = new Uint8Array([220, 128]);
+    const shadow = new Uint8Array([46, 128]);
+    expect(easeRim(current, bright, 0.25)).toBe(true);
+    const peak = current[0];
+    expect(easeRim(current, shadow, 0.15)).toBe(true);
+    expect(current[0]).toBeGreaterThan(128);
+    expect(current[0]).toBeLessThan(peak);
+    for (let frame = 0; frame < 30; frame++) easeRim(current, shadow, 0.25);
+    expect(current).toEqual(shadow);
+    expect(easeRim(current, shadow, 0.25)).toBe(false);
   });
 });

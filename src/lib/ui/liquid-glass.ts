@@ -8,6 +8,7 @@ import {
   createEmitterSampler,
   easeLighting,
   lightingVars,
+  sampleRimLighting,
   type CornerLighting,
 } from './glass-lighting';
 
@@ -18,6 +19,7 @@ export interface LiquidGlassActionOptions extends Partial<GlassOptions> {
   backdrop?: BackdropKind;
   optical?: boolean;
   disabled?: boolean;
+  onRim?: (light: Uint8Array) => void;
 }
 
 const PRESETS: Record<LiquidGlassVariant, GlassOptions> = {
@@ -142,6 +144,8 @@ interface LitSurface {
   kind: BackdropKind;
   backdrop?: GlassBackdrop;
   visible: boolean;
+  onRim?: LiquidGlassActionOptions['onRim'];
+  rim?: Uint8Array;
 }
 
 const SAMPLE_INTERVAL_MS = 48;
@@ -194,9 +198,20 @@ function resampleLighting() {
     const ambient = ambientLuma(node);
     surface.backdrop = backdrop(node, box, surface.kind, ambient, surface.backdrop?.tone);
     if (slideMotions) continue;
-    surface.target = sample && node.classList.contains('lg-surface')
-      ? computeCornerLighting(box, sample(node, box), ambient)
-      : RESTING_LIGHT;
+    if (!sample || !node.classList.contains('lg-surface')) {
+      surface.target = RESTING_LIGHT;
+      continue;
+    }
+    const emitters = sample(node, box);
+    surface.target = computeCornerLighting(box, emitters, ambient);
+    if (surface.onRim) {
+      const next = sampleRimLighting(box, emitters, ambient);
+      const previous = surface.rim;
+      if (!previous || next.some((value, i) => previous[i] !== value)) {
+        surface.rim = next;
+        surface.onRim(next);
+      }
+    }
   }
 }
 
@@ -291,7 +306,7 @@ function assembleField() {
 
 let field: ReturnType<typeof assembleField> | undefined;
 
-export function glassLighting(node: HTMLElement, kind: BackdropKind = 'surface') {
+export function glassLighting(node: HTMLElement, kind: BackdropKind = 'surface', onRim?: LiquidGlassActionOptions['onRim']) {
   if (
     typeof window === 'undefined'
     || typeof IntersectionObserver === 'undefined'
@@ -302,7 +317,7 @@ export function glassLighting(node: HTMLElement, kind: BackdropKind = 'surface')
     return () => {};
   }
   field ??= assembleField();
-  surfaces.set(node, { current: RESTING_LIGHT, target: RESTING_LIGHT, visible: true, kind });
+  surfaces.set(node, { current: RESTING_LIGHT, target: RESTING_LIGHT, visible: true, kind, onRim });
   field.observe(node);
   requestLighting(true);
   return () => {
@@ -321,10 +336,10 @@ export function liquidGlass(node: HTMLElement, options: LiquidGlassActionOptions
   let stopOptics: (() => void) | undefined;
   let stopLighting: (() => void) | undefined;
 
-  function setup({ variant = 'pill', backdrop, disabled, optical, ...overrides }: LiquidGlassActionOptions) {
+  function setup({ variant = 'pill', backdrop, disabled, optical, onRim, ...overrides }: LiquidGlassActionOptions) {
     if (disabled) return;
     node.classList.add('lg-surface', `lg-${variant}`);
-    stopLighting = glassLighting(node, backdrop);
+    stopLighting = glassLighting(node, backdrop, onRim);
     if (optical === true && supportsBackdropUrl() && allowOptics()) {
       stopOptics = deferOptics(node, { ...PRESETS[variant], ...overrides });
     }

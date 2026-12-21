@@ -11,6 +11,7 @@
     type ScrollControllerHandle,
     type ScrollControllerSample,
   } from '../../motion/promotion';
+  import { lumaOfHex } from '../../ui/glass-lighting';
   import { liquidGlass } from '../../ui/liquid-glass';
   import NowPlayingCard from '../../ui/NowPlayingCard.svelte';
   import { coverReveal, type RevealItem } from '../../ui/cover-reveal';
@@ -121,6 +122,7 @@
           .join(', ')})`
       : 'none',
   );
+  const thumbLight = $derived(0.6 + 0.4 * (lumaOfHex(active?.hex ?? '') ?? 0));
   const thumbShare = $derived(stripes.length ? (Math.min(last, Math.max(0, displayPos)) + 0.5) / stripes.length : 0);
   const stripeCovers = $derived<RevealItem[]>(stripes.map((stripe) => ({ hex: stripe.hex, artwork: stripe.song.artwork.url })));
 
@@ -644,12 +646,30 @@
                 hex: stripe.hex,
               }}
             >
-              <img src={stripe.song.artwork.url} alt="" width={sleeve} height={sleeve} decoding="async" draggable="false" />
+              <img
+                data-glass-emitter
+                data-artwork-color={stripe.hex}
+                src={stripe.song.artwork.url}
+                alt=""
+                width={sleeve}
+                height={sleeve}
+                decoding="async"
+                draggable="false"
+              />
               <span class="shade"></span>
             </span>
           {:else}
             <span class="sleeve" style={`background: ${stripe.hex}`}>
-              <img src={stripe.song.artwork.url} alt="" width={sleeve} height={sleeve} decoding="async" draggable="false" />
+              <img
+                data-glass-emitter={Math.abs(index - center) === 1 ? '' : undefined}
+                data-artwork-color={stripe.hex}
+                src={stripe.song.artwork.url}
+                alt=""
+                width={sleeve}
+                height={sleeve}
+                decoding="async"
+                draggable="false"
+              />
               <span class="shade"></span>
             </span>
           {/if}
@@ -713,7 +733,7 @@
           style={`--thumb: ${active?.hex ?? 'transparent'}`}
           use:liquidGlass={{ variant: 'pill' }}
         >
-          <span class="thumb-core"></span>
+          <span class="thumb-core" data-glass-emitter={thumbLight}></span>
         </span>
       </span>
     </div>

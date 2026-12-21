@@ -100,6 +100,40 @@ function contrast(luma: number, ambient: number) {
   return clamp((luma - ambient) / Math.max(0.25, headroom), -1, 1);
 }
 
+export const RIM_SAMPLES = 48;
+
+export function sampleRimLighting(glass: GlassRect, emitters: readonly GlassEmitter[], ambient: number) {
+  const field = new Uint8Array(RIM_SAMPLES * 4);
+  const range = lightReach(glass) * 2;
+  const sources = emitters.map(({ rect, luma }) => ({
+    rect,
+    strength: contrast(luma, ambient),
+  }));
+  const read = (x: number, y: number) => {
+    let light = 0;
+    let weight = 0;
+    for (const source of sources) {
+      const gap = distanceToRect(x, y, source.rect);
+      if (gap >= range) continue;
+      const t = 1 - gap / range;
+      const falloff = (t * t * (3 - 2 * t)) ** 2;
+      light += source.strength * falloff;
+      weight += falloff;
+    }
+    return Math.round(128 + 127 * light / Math.max(1, weight));
+  };
+  for (let i = 0; i < RIM_SAMPLES; i++) {
+    const ratio = i / (RIM_SAMPLES - 1);
+    const x = glass.left + glass.width * ratio;
+    const y = glass.top + glass.height * ratio;
+    field[i * 4] = read(x, glass.top);
+    field[i * 4 + 1] = read(glass.left + glass.width, y);
+    field[i * 4 + 2] = read(x, glass.top + glass.height);
+    field[i * 4 + 3] = read(glass.left, y);
+  }
+  return field;
+}
+
 export function computeCornerLighting(
   glass: GlassRect,
   emitters: readonly GlassEmitter[],
@@ -258,7 +292,7 @@ function emittersOf(element: Element): GlassEmitter[] {
     luma = Number.isFinite(numeric) ? clamp(numeric, 0, 1) : lumaOfColor(declared, 0);
   }
   const grid = luma === undefined && element instanceof HTMLImageElement ? imageGrid(element)?.quadrants : undefined;
-  if (!grid) luma ??= lumaOfColor(getComputedStyle(element).backgroundColor);
+  if (!grid) luma ??= lumaOfHex(element.getAttribute('data-artwork-color') ?? '') ?? lumaOfColor(getComputedStyle(element).backgroundColor);
   if (!grid && luma === undefined) return [];
   const rect = element.getBoundingClientRect();
   if (!rect.width || !rect.height) return [];
@@ -312,8 +346,10 @@ export function createEmitterSampler() {
       }
     }
     for (const element of declared) {
-      if (seen.has(element) || node.contains(element)) continue;
+      if (seen.has(element) || node.contains(element) || element.closest('[inert]')) continue;
       for (const emitter of read(element)) {
+        const { left, top, width, height } = emitter.rect;
+        if (left + width <= 0 || left >= window.innerWidth || top + height <= 0 || top >= window.innerHeight) continue;
         if (gapBetween(box, emitter.rect) <= reach * 2) emitters.push(emitter);
       }
     }

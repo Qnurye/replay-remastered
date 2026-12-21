@@ -1,56 +1,3 @@
-<script lang="ts" module>
-  const ARTWORK_SIZE = 256;
-  const ARTWORK_CACHE_LIMIT = 24;
-  const artworkCache = new Map<string, HTMLCanvasElement>();
-
-  function rememberCanvas(url: string, canvas: HTMLCanvasElement) {
-    if (artworkCache.has(url)) artworkCache.delete(url);
-    artworkCache.set(url, canvas);
-    if (artworkCache.size > ARTWORK_CACHE_LIMIT) {
-      const oldest = artworkCache.keys().next().value;
-      if (oldest !== undefined) artworkCache.delete(oldest);
-    }
-  }
-
-  function loadImage(url: string): Promise<HTMLImageElement | null> {
-    return new Promise((resolve) => {
-      const image = new Image();
-      if (/^https?:/i.test(url)) image.crossOrigin = 'anonymous';
-      image.decoding = 'async';
-      image.onload = () => resolve(image);
-      image.onerror = () => resolve(null);
-      image.src = url;
-    });
-  }
-
-  async function rasterizeArtwork(url: string): Promise<ImageBitmap | null> {
-    if (typeof document === 'undefined' || typeof createImageBitmap !== 'function') return null;
-    const cached = artworkCache.get(url);
-    if (cached) {
-      try {
-        return await createImageBitmap(cached);
-      } catch {
-        artworkCache.delete(url);
-      }
-    }
-    const image = await loadImage(url);
-    if (!image || !image.naturalWidth || !image.naturalHeight) return null;
-    const canvas = document.createElement('canvas');
-    canvas.width = ARTWORK_SIZE;
-    canvas.height = ARTWORK_SIZE;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-    try {
-      ctx.drawImage(image, 0, 0, ARTWORK_SIZE, ARTWORK_SIZE);
-      const bitmap = await createImageBitmap(canvas);
-      rememberCanvas(url, canvas);
-      return bitmap;
-    } catch {
-      return null;
-    }
-  }
-</script>
-
 <script lang="ts">
   import { onMount } from 'svelte';
   import { prefersReducedMotion } from '../motion/reduced-motion';
@@ -64,12 +11,7 @@
   } from './crystal-glass.worker';
 
   interface Props {
-    artworkUrl?: string;
-    bgColor?: string;
-    sourceBg?: string;
-    accentColor?: string;
-    secondaryColor?: string;
-    isDark?: boolean;
+    rim?: Uint8Array;
     radius?: number;
     bezel?: number;
     edgeScale?: number;
@@ -80,12 +22,7 @@
   }
 
   let {
-    artworkUrl,
-    bgColor,
-    sourceBg,
-    accentColor,
-    secondaryColor,
-    isDark,
+    rim,
     radius = 22,
     bezel = CRYSTAL_OPTICS_DEFAULTS.bezel,
     edgeScale = CRYSTAL_OPTICS_DEFAULTS.edgeScale,
@@ -103,13 +40,10 @@
   let hostHeight = $state(0);
   let hostDark = $state(true);
   let hostBg = $state('');
-  let hostAccent = $state('');
   let hostDpr = $state(1);
 
   let worker: Worker | undefined;
   let initialized = false;
-  let artworkToken = 0;
-  let lastBackdropUrl: string | undefined;
 
   function queryEnvironment() {
     if (typeof window === 'undefined') return false;
@@ -133,11 +67,9 @@
     hostDark = (shellEl.parentElement?.dataset.glassTone ?? surface?.dataset.surface) !== 'light';
     const computed = getComputedStyle(shellEl);
     hostBg = computed.getPropertyValue('--bg').trim();
-    hostAccent = computed.getPropertyValue('--accent').trim();
   }
 
   function currentConfig(): CrystalGlassConfig {
-    const resolvedDark = isDark ?? hostDark;
     return normalizeCrystalConfig({
       width: hostWidth,
       height: hostHeight,
@@ -148,11 +80,8 @@
       edgeFalloff,
       chromaticAberration,
       fringeReach,
-      isDark: resolvedDark,
-      bgColor: bgColor || hostBg || undefined,
-      sourceBg: sourceBg || bgColor || hostBg || undefined,
-      accentColor: accentColor || hostAccent || undefined,
-      secondaryColor: secondaryColor || undefined,
+      isDark: hostDark,
+      bgColor: hostBg || undefined,
       reducedChroma: false,
     });
   }
@@ -166,30 +95,7 @@
       worker = undefined;
     }
     initialized = false;
-    lastBackdropUrl = undefined;
     live = false;
-  }
-
-  function pushArtwork(url: string | undefined) {
-    if (!worker || !initialized) return;
-    if (url === lastBackdropUrl) return;
-    lastBackdropUrl = url;
-    const token = ++artworkToken;
-    if (!url) {
-      worker.postMessage({ type: 'backdrop', bitmap: null } satisfies CrystalWorkerMessage);
-      return;
-    }
-    void rasterizeArtwork(url).then((bitmap) => {
-      if (!worker || !initialized || token !== artworkToken) {
-        bitmap?.close();
-        return;
-      }
-      if (bitmap) {
-        worker.postMessage({ type: 'backdrop', bitmap } satisfies CrystalWorkerMessage, [bitmap]);
-      } else {
-        worker.postMessage({ type: 'backdrop', bitmap: null } satisfies CrystalWorkerMessage);
-      }
-    });
   }
 
   function mountWorker() {
@@ -198,6 +104,7 @@
       const offscreen = canvasEl.transferControlToOffscreen();
       const nextWorker = new Worker(new URL('./crystal-glass.worker.ts', import.meta.url), { type: 'module' });
       nextWorker.onmessage = ({ data }: MessageEvent<string>) => {
+        if (worker !== nextWorker) return;
         if (data === 'ready') live = true;
         else if (data === 'failed') {
           supported = false;
@@ -205,13 +112,13 @@
         }
       };
       nextWorker.onerror = () => {
+        if (worker !== nextWorker) return;
         supported = false;
         teardownWorker();
       };
       worker = nextWorker;
       initialized = true;
       nextWorker.postMessage({ type: 'init', canvas: offscreen, config: currentConfig() } satisfies CrystalWorkerMessage, [offscreen]);
-      pushArtwork(artworkUrl);
     } catch {
       supported = false;
       teardownWorker();
@@ -278,11 +185,7 @@
   });
 
   $effect(() => {
-    const url = artworkUrl;
-    void sourceBg;
-    if (typeof queueMicrotask === 'function') queueMicrotask(readHostContext);
-    if (!supported || !live) return;
-    pushArtwork(url);
+    if (live && rim) worker?.postMessage({ type: 'light', rim } satisfies CrystalWorkerMessage);
   });
 </script>
 
