@@ -10,6 +10,14 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { i18n } from '../i18n/store.svelte';
+  import {
+    PART_ENTER_MS,
+    launchProgress,
+    partIndex,
+    type LaunchPart,
+    type LaunchProgress,
+    type LaunchStage,
+  } from '../motion/launch-progress';
   import { acquireProMotionBoost } from '../motion/promotion';
   import { prefersReducedMotion } from '../motion/reduced-motion';
   import {
@@ -21,7 +29,6 @@
     crateSlot,
     hairlineRingOpacity,
     revealHoldDelay,
-    skeletonEmergence,
     sleeveSize,
     veilRadius,
     veilReach,
@@ -34,6 +41,8 @@
     label?: string;
     reducedMotion?: boolean;
     mode?: 'reveal' | 'abort';
+    stage?: LaunchStage;
+    hasPreviews?: boolean;
   }
 
   interface Run {
@@ -46,7 +55,7 @@
 
   type Exit = 'reveal' | 'abort';
 
-  let { active, origin = null, label, reducedMotion, mode = 'reveal' }: Props = $props();
+  let { active, origin = null, label, reducedMotion, mode = 'reveal', stage = 'opening', hasPreviews = false }: Props = $props();
 
   const EASE_EDITORIAL = 'cubic-bezier(0.22, 1, 0.36, 1)';
   const EASE_ABORT = 'cubic-bezier(0.4, 0, 0.2, 1)';
@@ -77,12 +86,14 @@
   });
   const SKIP_GLYPH = skipPath(0);
   const PLAY_GLYPH = playPausePath(0);
-  const SHIMMER_STYLE = `--shimmer-period: ${SHIMMER_PERIOD_MS}ms`;
+  const LAUNCH_STYLE = `--shimmer-period: ${SHIMMER_PERIOD_MS}ms; --part-enter: ${PART_ENTER_MS}ms ${EASE_EDITORIAL}; --calm-fade: ${CALM_FADE_MS}ms ease-out`;
 
   let run = $state.raw<Run | null>(null);
   let exit = $state<Exit | null>(null);
   let released = $state(false);
+  let entered = $state(0);
   let serial = 0;
+  let progress: LaunchProgress | null = null;
   const timers = new Set<ReturnType<typeof setTimeout>>();
 
   $effect(() => {
@@ -90,7 +101,17 @@
     else untrack(settle);
   });
 
-  $effect(() => () => clearTimers());
+  $effect(() => {
+    const next = stage;
+    untrack(() => progress?.reach(next));
+  });
+
+  $effect(() => () => {
+    clearTimers();
+    progress?.stop();
+  });
+
+  const shows = (part: LaunchPart) => entered > partIndex(part);
 
   function later(delay: number, task: () => void) {
     const timer = setTimeout(() => {
@@ -107,9 +128,11 @@
 
   function ignite() {
     clearTimers();
+    progress?.stop();
     const point = origin ?? { x: window.innerWidth / 2, y: window.innerHeight * 0.78 };
     exit = null;
     released = false;
+    entered = 0;
     run = {
       id: ++serial,
       x: point.x,
@@ -117,12 +140,14 @@
       startedAt: performance.now(),
       calm: reducedMotion ?? prefersReducedMotion(),
     };
+    progress = launchProgress(stage, count => (entered = count));
   }
 
   function settle() {
     const current = run;
     if (!current || released) return;
     released = true;
+    progress?.stop();
     const style: Exit = mode === 'abort' ? 'abort' : 'reveal';
     const hold = style === 'reveal' ? revealHoldDelay(performance.now() - current.startedAt, current.calm) : 0;
     later(hold, () => {
@@ -159,21 +184,18 @@
 
   function unfold(node: HTMLElement, current: Run, fit: () => void) {
     const veil = node.querySelector<HTMLElement>('.veil');
-    const stage = node.querySelector<HTMLElement>('.stage');
     const hairline = node.querySelector<SVGSVGElement>('.hairline');
     const ring = hairline?.querySelector<SVGCircleElement>('circle') ?? null;
     let maxRadius = veilReach(current.x, current.y, window.innerWidth, window.innerHeight);
     const at = `${current.x.toFixed(1)}px ${current.y.toFixed(1)}px`;
 
     if (veil) veil.style.clipPath = `circle(0px at ${at})`;
-    if (stage) stage.style.opacity = '0';
 
     let releaseBoost: (() => void) | null = acquireProMotionBoost();
     let frame = 0;
 
     function finish() {
       veil?.style.removeProperty('clip-path');
-      stage?.style.removeProperty('opacity');
       if (hairline) hairline.style.display = 'none';
       releaseBoost?.();
       releaseBoost = null;
@@ -188,7 +210,6 @@
       }
       const radius = veilRadius(elapsed, maxRadius);
       if (veil) veil.style.clipPath = `circle(${radius.toFixed(1)}px at ${at})`;
-      if (stage) stage.style.opacity = skeletonEmergence(elapsed).toFixed(4);
       if (ring) {
         ring.setAttribute('r', radius.toFixed(1));
         ring.setAttribute('stroke-opacity', hairlineRingOpacity(elapsed).toFixed(4));
@@ -231,19 +252,19 @@
       class:is-released={released}
       data-surface="dark"
       data-locale={i18n.locale}
-      style={SHIMMER_STYLE}
+      style={LAUNCH_STYLE}
       {@attach launch}
       {@attach (node) => depart(node, exit)}
     >
       <div class="veil" aria-hidden="true">
         <div class="stage">
-          <div class="thread">
+          <div class="thread part" class:is-in={shows('chrome')}>
             <span class="thread-bar">
               <span class="thread-line"></span>
             </span>
           </div>
 
-          <div class="chrome">
+          <div class="chrome part" class:is-in={shows('chrome')}>
             <span class="bone wordmark"></span>
             <span class="chrome-icon"></span>
           </div>
@@ -251,7 +272,7 @@
           <div class="canvas">
             <div class="slide-frame">
               <div class="slide">
-                <div class="copy">
+                <div class="copy part" class:is-in={shows('title')}>
                   <div class="copy-row">
                     <div class="mood">
                       <span class="mood-word"><span class="bone"></span></span>
@@ -265,7 +286,7 @@
                   </div>
                 </div>
 
-                <div class="crate">
+                <div class="crate part" class:is-in={shows('crate')}>
                   <div class="bin"></div>
                   <div class="row">
                     {#each SLOTS as slot (slot.offset)}
@@ -283,24 +304,30 @@
                   </div>
                 </div>
 
-                <div class="now-playing">
+                <div class="now-playing part" class:is-in={shows('player')}>
                   <div class="meta">
                     <span class="line"><span class="bone title"></span></span>
                     <span class="line"><span class="bone subtitle"></span></span>
                   </div>
-                  <div class="scrubber">
-                    <span class="track"></span>
-                    <span class="times">
-                      <span class="bone"></span>
-                      <span class="bone"></span>
-                    </span>
+                  <div class="seek-slot" class:available={hasPreviews}>
+                    <div class="scrubber">
+                      <span class="track"></span>
+                      <span class="times">
+                        <span class="bone"></span>
+                        <span class="bone"></span>
+                      </span>
+                    </div>
                   </div>
                   <div class="transport">
                     <span class="control">
                       <svg class="glyph is-back" viewBox={SKIP_VIEWBOX}><path d={SKIP_GLYPH} fill="currentColor" /></svg>
                     </span>
                     <span class="control is-play">
-                      <svg class="glyph" viewBox={PLAY_PAUSE_VIEWBOX}><path d={PLAY_GLYPH} fill="currentColor" /></svg>
+                      {#if hasPreviews}
+                        <svg class="glyph" viewBox={PLAY_PAUSE_VIEWBOX}><path d={PLAY_GLYPH} fill="currentColor" /></svg>
+                      {:else}
+                        <span class="bone rank"></span>
+                      {/if}
                     </span>
                     <span class="control">
                       <svg class="glyph" viewBox={SKIP_VIEWBOX}><path d={SKIP_GLYPH} fill="currentColor" /></svg>
@@ -308,7 +335,7 @@
                   </div>
                 </div>
 
-                <div class="rail-block">
+                <div class="rail-block part" class:is-in={shows('rail')}>
                   <div class="rail">
                     <span class="rail-strip" style:background={RAIL_GRADIENT}><span class="shimmer-band"></span></span>
                     <span class="thumb-track">
@@ -324,7 +351,7 @@
             </div>
           </div>
 
-          <div class="dock-bar">
+          <div class="dock-bar part" class:is-in={shows('dock')}>
             <div class="dock-pill">
               <svg class="dock-icon" viewBox="0 0 18 18" width="18" height="18">
                 <path d="M2 4h.25M6 4h10M2 9h.25M6 9h10M2 14h.25M6 14h10" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
@@ -449,6 +476,30 @@
     animation: calm-shimmer var(--shimmer-period, 2200ms) ease-in-out infinite;
   }
 
+  .part {
+    --rise: 12px;
+    opacity: 0;
+    translate: 0 var(--rise);
+    transition:
+      opacity var(--part-enter),
+      translate var(--part-enter);
+  }
+
+  .thread.part,
+  .chrome.part {
+    --rise: -6px;
+  }
+
+  .part.is-in {
+    opacity: 1;
+    translate: none;
+  }
+
+  .launch.is-calm .part {
+    translate: none;
+    transition: opacity var(--calm-fade);
+  }
+
   .launch.is-calm .bone {
     background: rgba(255, 255, 255, 0.055);
   }
@@ -489,8 +540,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    min-height: 44px;
-    padding: env(safe-area-inset-top) var(--gutter) 0;
+    padding: max(3px, env(safe-area-inset-top)) var(--gutter) 3px;
   }
 
   .wordmark {
@@ -503,8 +553,8 @@
     position: relative;
     flex: none;
     overflow: hidden;
-    width: 36px;
-    height: 36px;
+    width: 38px;
+    height: 38px;
     border-radius: 50%;
     background: rgba(255, 255, 255, 0.045);
     border: 1px solid rgba(255, 255, 255, 0.07);
@@ -701,10 +751,10 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    padding: 16px 18px 4px;
+    padding: 16px 18px 6px;
     border-radius: 22px;
     background: rgba(255, 255, 255, 0.045);
-    border: 1px solid rgba(255, 255, 255, 0.07);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
   }
 
   .meta {
@@ -732,14 +782,34 @@
     opacity: 0.72;
   }
 
+  .seek-slot {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition: grid-template-rows 280ms var(--ease-editorial), opacity var(--part-enter);
+  }
+
+  .seek-slot.available {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+
+  .launch.is-calm .seek-slot {
+    transition: none;
+  }
+
   .scrubber {
-    display: flex;
-    flex-direction: column;
-    margin-top: 6px;
-    padding-top: 10px;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .rank {
+    width: 24px;
+    height: 12px;
   }
 
   .track {
+    margin-top: 16px;
     position: relative;
     display: block;
     height: 12px;
@@ -761,8 +831,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    height: 16.8px;
-    padding-top: 3px;
+    height: 17.2px;
+    padding-top: 4px;
   }
 
   .times .bone {
@@ -772,10 +842,10 @@
 
   .transport {
     display: grid;
-    grid-template-columns: repeat(3, 84px);
+    grid-template-columns: repeat(3, 80px);
     justify-content: center;
     align-items: center;
-    height: 68px;
+    height: 62px;
     margin-top: 2px;
   }
 
@@ -784,14 +854,14 @@
     align-items: center;
     justify-content: center;
     justify-self: center;
-    width: 62px;
-    height: 62px;
+    width: 56px;
+    height: 56px;
     color: rgba(255, 255, 255, 0.2);
   }
 
   .control.is-play {
-    width: 68px;
-    height: 68px;
+    width: 62px;
+    height: 62px;
     color: rgba(255, 255, 255, 0.28);
   }
 
@@ -1021,8 +1091,8 @@
       height: 12px;
     }
 
-    .scrubber {
-      margin-top: 2px;
+    .track {
+      margin-top: 12px;
     }
 
     .transport {
@@ -1041,6 +1111,11 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .part {
+      translate: none;
+      transition: opacity var(--calm-fade);
+    }
+
     .bone {
       background: rgba(255, 255, 255, 0.055);
     }

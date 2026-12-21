@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   ABORT_MS,
   CALM_FADE_MS,
-  EMERGE_END_MS,
-  EMERGE_START_MS,
   HAIRLINE_MAX_OPACITY,
   MIN_HOLD_MS,
   REVEAL_MS,
@@ -20,7 +18,6 @@ import {
   hairlineRingOpacity,
   maxCornerDistance,
   revealHoldDelay,
-  skeletonEmergence,
   sleeveSize,
   veilRadius,
   veilReach,
@@ -116,17 +113,7 @@ describe('whisper hairline ring', () => {
   });
 });
 
-describe('skeleton emergence and exit timing', () => {
-  it('holds briefly, then eases smoothly to full visibility', () => {
-    expect(skeletonEmergence(0)).toBe(0);
-    expect(skeletonEmergence(EMERGE_START_MS)).toBe(0);
-    expect(skeletonEmergence(EMERGE_END_MS)).toBe(1);
-    expect(skeletonEmergence(EMERGE_END_MS + 1000)).toBe(1);
-    for (let elapsed = EMERGE_START_MS; elapsed < EMERGE_END_MS; elapsed += 10) {
-      expect(skeletonEmergence(elapsed + 10)).toBeGreaterThanOrEqual(skeletonEmergence(elapsed));
-    }
-  });
-
+describe('exit timing', () => {
   it('holds only when a fast reveal finishes before the minimum dwell', () => {
     expect(revealHoldDelay(0, false)).toBe(MIN_HOLD_MS);
     expect(revealHoldDelay(100, false)).toBe(MIN_HOLD_MS - 100);

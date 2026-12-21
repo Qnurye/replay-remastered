@@ -1,8 +1,5 @@
 export const VEIL_MARGIN_PX = 24;
 export const VEIL_DURATION_MS = 380;
-export const EMERGE_START_MS = 80;
-export const EMERGE_DURATION_MS = 300;
-export const EMERGE_END_MS = EMERGE_START_MS + EMERGE_DURATION_MS;
 export const MIN_HOLD_MS = 260;
 export const REVEAL_MS = 320;
 export const ABORT_MS = 200;
@@ -99,10 +96,6 @@ export function hairlineRingOpacity(elapsedMs: number, durationMs = VEIL_DURATIO
   const attack = smoothstep(0, 0.06, progress);
   const decay = (1 - progress) ** 1.6;
   return HAIRLINE_MAX_OPACITY * attack * decay;
-}
-
-export function skeletonEmergence(elapsedMs: number) {
-  return editorialEase(unit((elapsedMs - EMERGE_START_MS) / EMERGE_DURATION_MS));
 }
 
 export function revealHoldDelay(elapsedMs: number, calm: boolean) {

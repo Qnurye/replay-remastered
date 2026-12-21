@@ -11,6 +11,7 @@
   import { i18n } from './lib/i18n/store.svelte';
   import LandingView from './lib/components/LandingView.svelte';
   import ReportLaunchStage, { type BlastOrigin } from './lib/components/ReportLaunchStage.svelte';
+  import type { LaunchStage } from './lib/motion/launch-progress';
   import { linkedSample, REPORT_YEAR, sampleVariants, type DemoVariant, type SampleId } from './lib/season';
   import { count, countPage, startVisit } from './lib/count';
   import { interactions, startInteractions } from './lib/interactions';
@@ -65,6 +66,8 @@
   let launchActive = $state(false);
   let launchOrigin = $state<BlastOrigin | null>(null);
   let launchMode = $state<'reveal' | 'abort'>('reveal');
+  let launchStage = $state<LaunchStage>('opening');
+  let launchHasPreviews = $state(false);
   let appleConnected = $state(hasStoredAppleSession());
   let currentSample = $state<DemoVariant>();
   const launchLabel = $derived(i18n.t(appleConnected ? 'landing.loading' : 'landing.connecting'));
@@ -248,6 +251,7 @@
   async function loadLiveDataset(connection: ReturnType<typeof beginConnection>, forceReauth = false): Promise<ReplayDataset | undefined> {
     const mk = await loadMusicKit().catch(error => showLoadError(error, 'musickit'));
     if (!mk) return;
+    launchStage = 'connecting';
     const [session, api] = await Promise.all([
       connection.measure('auth_ms', () => mk.authorizeAppleMusic(availability.tokenEndpoint, {
         forceReauth, onAuthMethod: connection.onAuthMethod,
@@ -256,8 +260,14 @@
     ]);
     appleConnected = true;
     if (!api) return;
+    launchStage = 'fetching';
     try {
-      return await connection.measure('fetch_ms', () => api.fetchMusicSummaries(session, REPORT_YEAR, connection.onApiFailure));
+      return await connection.measure('fetch_ms', () =>
+        api.fetchMusicSummaries(session, REPORT_YEAR, connection.onApiFailure, progress => {
+          launchStage = progress.stage;
+          launchHasPreviews = progress.stage === 'tracks' && progress.hasPreviews;
+        }),
+      );
     } catch (error) {
       if (forceReauth || !api.isAppleMusicAuthError(error)) throw error;
       mk.invalidateSavedAppleSession();
@@ -272,6 +282,8 @@
     const { finish } = connection;
     launchOrigin = origin ?? null;
     launchMode = 'reveal';
+    launchStage = 'opening';
+    launchHasPreviews = false;
     launchActive = true;
     isLoading = true;
     clearSampleLink();
@@ -466,7 +478,14 @@
   />
 {/if}
 
-<ReportLaunchStage active={launchActive} origin={launchOrigin} label={launchLabel} mode={launchMode} />
+<ReportLaunchStage
+  active={launchActive}
+  origin={launchOrigin}
+  label={launchLabel}
+  mode={launchMode}
+  stage={launchStage}
+  hasPreviews={launchHasPreviews}
+/>
 
 <dialog class="reload" bind:this={reloadNotice} aria-labelledby="reload-message" onclose={() => stopReload?.()}>
   <p id="reload-message" {@attach node => fitReading(node, i18n.locale)}>{i18n.t(activeDataset ? 'common.reportLoadFailed' : 'common.loadFailed')}</p>

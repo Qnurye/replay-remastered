@@ -231,6 +231,7 @@ export async function fetchMusicSummaries(
   expectedYear = REPORT_YEAR,
   onFailure: (status: ApiFailure, group: ApiGroup) => void = (status, api_group) =>
     count({ event: 'api_error', status, api_group, impact: api_group === 'annual' ? 'blocking' : 'degraded' }),
+  onProgress?: (progress: { stage: 'summary' } | { stage: 'tracks'; hasPreviews: boolean }) => void,
 ): Promise<ReplayDataset> {
   const recorded = new Set<string>();
   async function request<T>(path: string, group: ApiGroup): Promise<T> {
@@ -290,9 +291,11 @@ export async function fetchMusicSummaries(
   const response = await summaries(request, 'latest');
   const annual = annualSummary(response);
   if (!annual) return normalizeMusicSummaryResponse(response, options);
+  onProgress?.({ stage: 'summary' });
   const included = response.included ?? [];
   const dataset = await loadAnnual(annual, included, 100, 100);
   const { year, songs } = dataset;
+  if (songs.length) onProgress?.({ stage: 'tracks', hasPreviews: songs.some(song => !!song.previewUrl) });
 
   async function monthlyHighlights(): Promise<MonthlyHighlight[]> {
     let months = monthlySummaries(response, year);
