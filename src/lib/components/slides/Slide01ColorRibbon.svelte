@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import type { PreviewPlayerSnapshot, RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { PREVIEW_SECONDS, isPlaybackEngaged, type PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette, normalizeHex } from '../../color';
@@ -40,6 +41,7 @@
   const DAMPING_RATIO = 0.82;
   const SUBSTEP_MS = 4;
   const EDGE_RESISTANCE = 0.3;
+  const coarsePointer = new MediaQuery('(pointer: coarse)');
 
   type Mood = ReplayReport['portrait']['light']['paletteMood'] | 'shelf';
 
@@ -107,7 +109,7 @@
   );
   const last = $derived(Math.max(0, stripes.length - 1));
   const center = $derived(Math.min(last, Math.max(0, Math.round(displayPos))));
-  const cursor = $derived(destination ?? center);
+  const cursor = $derived(destination ?? (dragging ? center : restIndex));
   const active = $derived<Stripe | undefined>(stripes[center]);
   const visible = $derived.by(() => {
     const list: number[] = [];
@@ -163,6 +165,10 @@
   $effect(() => player?.subscribe((next) => (snapshot = next)));
 
   $effect(() => {
+    if (coarsePointer.current && dragging) return acquireProMotionBoost();
+  });
+
+  $effect(() => {
     const focusStripe = railActive || dragging ? active : stripes[Math.min(last, Math.max(0, restIndex))];
     const song = focusStripe?.song ?? null;
     if (song === tintedSong) return;
@@ -172,13 +178,13 @@
 
   $effect(() => {
     const surface = crateCtrlEl;
-    if (!surface) return;
+    if (!surface || coarsePointer.current) return;
     const handle = attachScrollController(surface, {
       mode: 'dial',
       axis: 'x',
       itemCount: untrack(() => stripes.length),
       itemExtent: PX_PER_RECORD,
-      initialIndex: 0,
+      initialIndex: untrack(() => center),
       rubberBand: true,
       snap: true,
       dprScale: true,
@@ -269,7 +275,8 @@
   }
 
   function browse(index: number) {
-    carryPlayback(glide(index));
+    const goal = glide(index);
+    if (controller) carryPlayback(goal);
   }
 
   function glide(index: number) {
@@ -344,17 +351,21 @@
     if (crateCtrlEl?.hasPointerCapture(pointerId)) crateCtrlEl.releasePointerCapture(pointerId);
   }
 
+  function canStartDrag(event: PointerEvent) {
+    if (event.pointerType === 'touch' && !event.isPrimary) return false;
+    return event.button === 0 && !drag?.claimed && railPointer === null;
+  }
+
   function surfaceDown(event: PointerEvent) {
     event.stopPropagation();
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-    if (controllerOwnsGesture()) return;
+    if (!canStartDrag(event) || controllerOwnsGesture()) return;
     drag = {
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
       startTarget: targetPos,
       claimed: false,
-      samples: [{ t: event.timeStamp, pos: targetPos }],
+      samples: [],
     };
   }
 
@@ -367,7 +378,7 @@
     const dx = event.clientX - drag.startX;
     const dy = event.clientY - drag.startY;
     if (!drag.claimed) {
-      if (Math.abs(dx) <= CLAIM_PX) return;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) <= CLAIM_PX) return;
       if (Math.abs(dx) < Math.abs(dy)) {
         drag = null;
         return;
@@ -375,8 +386,7 @@
       drag.claimed = true;
       destination = null;
       drag.startTarget = displayPos;
-      drag.samples = [];
-      drag.startX = event.clientX;
+      drag.startX += Math.sign(dx) * CLAIM_PX;
       dragging = true;
       crateCtrlEl?.setPointerCapture(event.pointerId);
     }
@@ -419,7 +429,7 @@
 
   function railDown(event: PointerEvent) {
     event.stopPropagation();
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if (!canStartDrag(event)) return;
     dragging = true;
     destination = null;
     railActive = true;
@@ -695,6 +705,7 @@
       onpointermove={surfaceMove}
       onpointerup={surfaceUp}
       onpointercancel={surfaceCancel}
+      onlostpointercapture={surfaceCancel}
     ></div>
   </div>
 
@@ -724,6 +735,7 @@
       onpointermove={railMove}
       onpointerup={railUp}
       onpointercancel={railUp}
+      onlostpointercapture={railUp}
       use:coverReveal={{ items: stripeCovers, track: '.rail-strip', size: 46, reach: 4.5, lift: 12, cellRadius: 0 }}
     >
       <span class="rail-strip" style={`background: ${railGradient}`} aria-hidden="true"></span>
@@ -877,6 +889,7 @@
   }
 
   .crate {
+    --record-top: 20px;
     position: relative;
     height: calc(var(--sleeve) + clamp(46px, 100svh - 690px, 72px));
     margin: -6px -24px;
@@ -947,14 +960,15 @@
     }
 
     .crate-ctrl {
-      inset: 20px max(0px, (100% - var(--sleeve)) / 2) auto;
-      height: var(--sleeve);
+      --touch-padding: 12px;
+      inset: calc(var(--record-top) - var(--touch-padding)) 0 auto;
+      height: calc(var(--sleeve) + 2 * var(--touch-padding));
     }
   }
 
   .record {
     position: absolute;
-    top: 20px;
+    top: var(--record-top);
     left: calc(50% - var(--sleeve) / 2);
     width: var(--sleeve);
     height: var(--sleeve);
@@ -1191,9 +1205,7 @@
       }
 
       .crate {
-        grid-row: 1 / 3;
-        align-self: center;
-        transform: translateY(-24px);
+        margin-block: -16px 48px;
       }
 
       .rail-block {

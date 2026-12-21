@@ -1052,9 +1052,7 @@
     }
 
     .crate {
-      grid-row: 1 / 3;
-      align-self: center;
-      transform: translateY(-24px);
+      margin-block: -16px 48px;
     }
 
     .rail-block {
