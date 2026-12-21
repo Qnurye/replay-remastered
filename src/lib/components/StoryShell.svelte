@@ -19,9 +19,20 @@
   import { loadFactsSheet, warmReportOverlays } from '../preload';
   import { posterEdition } from '../poster/edition';
   import { DEFAULT_THEME_COLOR, syncThemeColor } from '../theme-color';
-  import { attachStageGestures, observeReducedMotion, pageScrollsVertically } from '../motion/transition';
+  import {
+    attachStageGestures,
+    blendPose,
+    framePose,
+    observeReducedMotion,
+    pageScrollsVertically,
+    poseStyle,
+    RESTING_POSE,
+    seizeFrame,
+    type FramePose,
+  } from '../motion/transition';
   import {
     captureOutgoingHero,
+    carryCoverWithFrame,
     registerRibbonTrack,
     runCoverTransition,
     subscribeRibbonPulse,
@@ -77,7 +88,7 @@
     'share-poster': () => import('./slides/Slide10SharePoster.svelte'),
   };
 
-  let slideComponents = $state.raw<Partial<Record<SlideId, Component<any>>>>({
+  const slideComponents = $state<Partial<Record<SlideId, Component<any>>>>({
     'color-ribbon': ColorRibbonSlide,
   });
   let FactsSheetComponent = $state.raw<Component<any> | null>(null);
@@ -89,11 +100,12 @@
     if (!loader) return;
     pendingSlides.add(slide);
     void loader().then((mod) => {
-      slideComponents = { ...slideComponents, [slide]: mod.default };
+      pendingSlides.delete(slide);
+      slideComponents[slide] = mod.default;
     }).catch(error => {
       pendingSlides.delete(slide);
-      if (slide === activeSlide) {
-        goTo(slides.indexOf(lastLoadedSlide));
+      if (slide === pendingNavigation?.slide) {
+        pendingNavigation = null;
         onLoadError(error);
       }
     });
@@ -144,12 +156,13 @@
   const YIELD_MARGIN_PX = 8;
 
   let activeIndex = $state(0);
-  let lastLoadedSlide: SlideId = 'color-ribbon';
+  let pendingNavigation = $state.raw<{ index: number; slide: SlideId; method?: Navigation } | null>(null);
   let direction = $state<-1 | 1>(1);
   let dragProgress = $state(0);
   let slideFitsViewport = $state(false);
   let dragging = $state(false);
-  let releaseOffset = 0;
+  let grip = $state.raw<FramePose>(RESTING_POSE);
+  const leavingFrames = new WeakSet<Element>();
   const slideTints = $state<Partial<Record<SlideId, { identity: string; palette: SlidePalette }>>>({});
   let factsOpen = $state(false);
   let entryOpen = $state(entryNoticeDue());
@@ -187,13 +200,10 @@
   const lastIndex = $derived(slides.length - 1);
   const currentIndex = $derived(Math.min(activeIndex, lastIndex));
   const activeSlide = $derived(slides[currentIndex]);
+  const requestedIndex = $derived(pendingNavigation?.index ?? currentIndex);
   const measureReport = reportTracker();
   $effect(() => {
     const timeline = interactions();
-    if (!slideComponents[activeSlide]) {
-      timeline?.screen({ screen: 'loading' });
-      return;
-    }
     if (timeline) measureReport(timeline, report, currentIndex, demoVariant);
     onReportAction({ event: 'chapter_view', chapter: currentIndex + 1 });
   });
@@ -264,7 +274,7 @@
   let chromeLeft = $state<HTMLElement | null>(null);
   let chromeYield = $state(false);
   let helpButton = $state<HTMLButtonElement>();
-  let wavePlayed = false;
+  let wavePlayed = $state(false);
   let waveHandle: ThreadWaveHandle | null = null;
 
   function engageThread(engaged: boolean) {
@@ -302,7 +312,7 @@
   }
 
   $effect(() => {
-    if (!showChromaticThread || reducedMotion || threadEngaged || wavePlayed) return;
+    if (currentIndex !== 1 || !showChromaticThread || reducedMotion || threadEngaged || wavePlayed || overlayOpen || dragging || pendingNavigation) return;
     let timer = setTimeout(function begin() {
       const quiet = performance.now() - lastPulseAt;
       if (quiet < WAVE_PULSE_GAP_MS) {
@@ -317,11 +327,12 @@
 
   $effect(() => {
     if (!showChromaticThread || reducedMotion) waving = false;
+    else if (dragging || overlayOpen || currentIndex !== 1) waveHandle?.release();
   });
 
   const frameStyle = $derived(
     dragging
-      ? `transform: translate3d(${(dragProgress * SCRUB_TRAVEL).toFixed(2)}%, 0, 0); opacity: ${(1 - Math.abs(dragProgress) * 0.4).toFixed(3)}; transition: none;`
+      ? `${poseStyle({ x: grip.x + dragProgress * SCRUB_TRAVEL, opacity: 1 - Math.abs(dragProgress) * 0.4 })}; transition: none; --caught-opacity: ${grip.opacity};`
       : '',
   );
 
@@ -335,12 +346,14 @@
   $effect(() => {
     void reportIdentity;
     activeIndex = 0;
+    pendingNavigation = null;
     wavePlayed = false;
     waving = false;
   });
 
   $effect(() => () => {
     navigation += 1;
+    pendingNavigation = null;
     player.stop();
     releaseTurnBoost();
   });
@@ -373,24 +386,41 @@
     turnBoost = { release: boostSlideMotion(), timer: setTimeout(releaseTurnBoost, COMMIT_MS + BOOST_TAIL_MS) };
   }
 
+  $effect(() => {
+    const next = pendingNavigation;
+    if (!next || dragging || !slideComponents[next.slide]) return;
+    untrack(() => goTo(next.index, next.method));
+  });
+
   function goTo(index: number, method?: Navigation) {
     const target = Math.max(0, Math.min(lastIndex, index));
-    if (target === currentIndex) return;
-    if (method) interactions()?.navigate(slides[target], method);
-    if (slideComponents[activeSlide]) lastLoadedSlide = activeSlide;
-    if (PLAYER_SLIDES.includes(activeSlide)) player.stop();
-    boostTurn();
-    releaseOffset = dragging ? dragProgress * SCRUB_TRAVEL : 0;
+    const slide = slides[target];
+    chaptersOpen = false;
     dragging = false;
     dragProgress = 0;
+    if (currentIndex > 0 || target !== 1) {
+      wavePlayed = true;
+      waveHandle?.release();
+    }
+    if (!slideComponents[slide]) {
+      pendingNavigation = { index: target, slide, method };
+      preloadSlide(slide);
+      return;
+    }
+    pendingNavigation = null;
+    if (target === currentIndex) return;
+    if (method) interactions()?.navigate(slide, method);
+    if (PLAYER_SLIDES.includes(activeSlide)) player.stop();
+    boostTurn();
     direction = target > currentIndex ? 1 : -1;
-    chaptersOpen = false;
     const outgoing = captureOutgoingHero();
     const turn = ++navigation;
     activeIndex = target;
     void tick().then(() =>
       requestAnimationFrame(() => {
-        if (turn === navigation) runCoverTransition(outgoing);
+        if (turn !== navigation) return;
+        runCoverTransition(outgoing);
+        if (dragging) carryCoverWithFrame();
       }),
     );
   }
@@ -406,8 +436,8 @@
     return () => cancelAnimationFrame(frame);
   });
 
-  const step = (delta: -1 | 1, method: Navigation) => goTo(currentIndex + delta, method);
-  const canStep = (delta: -1 | 1) => (delta === 1 ? currentIndex < lastIndex : currentIndex > 0);
+  const step = (delta: -1 | 1, method: Navigation) => goTo(requestedIndex + delta, method);
+  const canStep = (delta: -1 | 1) => (delta === 1 ? requestedIndex < lastIndex : requestedIndex > 0);
 
   function stageGestures(node: HTMLElement) {
     const observer = new ResizeObserver(measureSlide);
@@ -417,7 +447,10 @@
       canStep,
       isBlocked: () => overlayOpen,
       onProgress: (progress) => {
-        dragging = progress !== 0;
+        if (!dragging && progress !== 0) {
+          grip = holdActiveFrame();
+          dragging = true;
+        }
         dragProgress = progress;
       },
       onCommit: (delta) => step(delta, 'swipe'),
@@ -433,23 +466,26 @@
     };
   }
 
-  function enterSlide(_node: Element): TransitionConfig {
-    return {
-      duration: reducedMotion ? 0 : COMMIT_MS,
-      easing: expoOut,
-      css: (t, u) => `transform: translate3d(${(direction * ENTER_TRAVEL * u).toFixed(2)}%, 0, 0); opacity: ${t}`,
-    };
+  function holdActiveFrame() {
+    const frame = content?.querySelector<HTMLElement>(':scope > .slide-frame:not([inert])');
+    carryCoverWithFrame();
+    return frame && !reducedMotion ? seizeFrame(frame) : RESTING_POSE;
   }
 
-  function exitSlide(_node: Element): TransitionConfig {
-    const from = releaseOffset;
-    const to = -direction * EXIT_TRAVEL;
-    const startOpacity = 1 - Math.min(1, Math.abs(from) / SCRUB_TRAVEL) * 0.4;
-    return {
-      duration: reducedMotion ? 0 : COMMIT_MS,
-      easing: expoOut,
-      css: (t, u) =>
-        `transform: translate3d(${(from * t + to * u).toFixed(2)}%, 0, 0); opacity: ${(startOpacity * t).toFixed(3)}`,
+  function enterSlide(node: HTMLElement): TransitionConfig {
+    const resumed = leavingFrames.delete(node);
+    if (reducedMotion) return { duration: 0 };
+    const from = resumed ? framePose(node) : { x: direction * ENTER_TRAVEL, opacity: 0 };
+    return { duration: COMMIT_MS, easing: expoOut, css: (t) => poseStyle(blendPose(from, RESTING_POSE, t)) };
+  }
+
+  function exitSlide(node: HTMLElement) {
+    leavingFrames.add(node);
+    return (): TransitionConfig => {
+      if (reducedMotion) return { duration: 0 };
+      const from = framePose(node);
+      const to = { x: -direction * Math.max(EXIT_TRAVEL, -direction * from.x + ENTER_TRAVEL), opacity: 0 };
+      return { duration: COMMIT_MS, easing: expoOut, css: (t) => poseStyle(blendPose(to, from, t)) };
     };
   }
 
@@ -591,11 +627,11 @@
     <p class="notice" role="status" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={notice} /></p>
   {/if}
 
-  <main bind:this={content} class="canvas" aria-label={activeLabel} onerrorcapture={replaceUnavailableCover}>
+  <main bind:this={content} class="canvas" aria-label={activeLabel} aria-busy={!!pendingNavigation} onerrorcapture={replaceUnavailableCover}>
     {#key activeSlide}
       {@const slideId = untrack(() => activeSlide)}
       {@const ActiveSlideComponent = slideComponents[slideId]}
-      <div class="slide-frame" class:has-era={slideId === 'release-era'} style={frameStyle} in:enterSlide out:exitSlide onintroend={measureSlide}>
+      <div class="slide-frame" class:catching={dragging && grip.opacity < 1} class:has-era={slideId === 'release-era'} style={frameStyle} in:enterSlide out:exitSlide onintroend={measureSlide}>
         {#if ActiveSlideComponent}
           {@const onTintOverride = setTintFor(slideId)}
           {#if slideId === 'color-ribbon' || slideId === 'top-song' || slideId === 'top-songs' || slideId === 'artists-albums'}
@@ -641,8 +677,8 @@
         <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
           <path d="M2 4h.25M6 4h10M2 9h.25M6 9h10M2 14h.25M6 14h10" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
         </svg>
-        <span class="dock-track" aria-hidden="true">
-          <span style:width={`${100 * (currentIndex + 1) / slides.length}%`}></span>
+        <span class="dock-track" class:is-loading={!!pendingNavigation} aria-hidden="true">
+          <span style:width={`${100 * (requestedIndex + 1) / slides.length}%`}></span>
         </span>
         <span class="dock-count">
           <span class="dock-current">{pad(currentIndex + 1)}</span>
@@ -1091,9 +1127,25 @@
       transition: transform var(--dur-glass-rise) var(--ease-glass-rise);
     }
 
+    .slide-frame.catching {
+      animation: restore-opacity 140ms var(--ease-tactile);
+    }
+
+    .dock-track.is-loading span {
+      animation: loading 740ms ease-in-out 150ms alternate infinite;
+    }
+
     .dock-track span {
       transition: width var(--dur-chapter) var(--ease-stage);
     }
+  }
+
+  @keyframes restore-opacity {
+    from { opacity: var(--caught-opacity); }
+  }
+
+  @keyframes loading {
+    to { opacity: 0.4; }
   }
 
   .dock-track {

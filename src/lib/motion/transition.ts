@@ -10,6 +10,38 @@ export interface ScrubHandlers {
   isBlocked?: () => boolean;
 }
 
+export interface FramePose {
+  x: number;
+  opacity: number;
+}
+
+export const RESTING_POSE: FramePose = { x: 0, opacity: 1 };
+
+function translateX(transform: string) {
+  const values = /^matrix(3d)?\((.+)\)$/.exec(transform)?.[2].split(',').map(Number) ?? [];
+  return (values.length === 16 ? values[12] : values[4]) || 0;
+}
+
+export function framePose(node: HTMLElement): FramePose {
+  const { transform, opacity } = getComputedStyle(node);
+  const width = node.offsetWidth;
+  return { x: width ? (translateX(transform) * 100) / width : 0, opacity: Number(opacity) };
+}
+
+export function seizeFrame(node: HTMLElement): FramePose {
+  const pose = framePose(node);
+  for (const animation of node.getAnimations()) animation.cancel();
+  return pose;
+}
+
+export function blendPose(from: FramePose, to: FramePose, t: number): FramePose {
+  return { x: from.x + (to.x - from.x) * t, opacity: from.opacity + (to.opacity - from.opacity) * t };
+}
+
+export function poseStyle({ x, opacity }: FramePose) {
+  return `transform: translate3d(${x.toFixed(2)}%, 0, 0); opacity: ${opacity.toFixed(3)}`;
+}
+
 export const INTERACTIVE_SELECTOR =
   'a, button, input, select, textarea, label, summary, [data-interactive], [role="dialog"], dialog';
 

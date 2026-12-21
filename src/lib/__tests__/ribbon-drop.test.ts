@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   captureOutgoingHero,
+  carryCoverWithFrame,
   dropFromRibbon,
   heroCover,
   registerRibbonTrack,
@@ -27,6 +28,7 @@ class MockAnimation {
 class MockElement {
   isConnected = true;
   inert = false;
+  opacity = '1';
   style = { visibility: '' };
   children: MockElement[] = [];
   parentElement?: MockElement;
@@ -89,6 +91,7 @@ beforeEach(() => {
   vi.stubGlobal('DOMRect', Rect);
   vi.stubGlobal('document', { body, createElement: () => new MockElement() });
   vi.stubGlobal('window', { matchMedia: () => ({ matches: reduced }) });
+  vi.stubGlobal('getComputedStyle', (element: MockElement) => ({ opacity: element.opacity }));
   vi.stubGlobal('requestAnimationFrame', (callback: () => void) => setTimeout(callback, 16));
   vi.stubGlobal('cancelAnimationFrame', clearTimeout);
   teardown.push(registerRibbonTrack(new MockElement(new Rect(10, 0, 400, 4)).element));
@@ -133,7 +136,7 @@ describe('ribbon cover transitions', () => {
     mount(first).node.remove();
     mount({ ...first, disabled: true });
     older.destroy();
-    expect(captureOutgoingHero()).toEqual({ ...second, rect: active.node.rect });
+    expect(captureOutgoingHero()).toEqual({ ...second, node: active.node, rect: active.node.rect, opacity: 1 });
     active.node.inert = true;
     expect(captureOutgoingHero()).toBeNull();
     active.node.inert = false;
@@ -242,44 +245,134 @@ describe('ribbon cover transitions', () => {
     expect(node.style.visibility).toBe('');
   });
 
-  it.each([50, 250])('cleans up a pending or active draw on a new turn after %i ms', (elapsed) => {
+  it('keeps a homebound cover flying and never launches a cover that was not drawn yet', () => {
     const from = mount(first);
     const outgoing = captureOutgoingHero();
     const to = mount(second);
-    runCoverTransition(outgoing);
-    vi.advanceTimersByTime(elapsed);
-    const previous = [...animations];
     from.node.inert = true;
+    runCoverTransition(outgoing);
+    vi.advanceTimersByTime(50);
+    const interrupted = captureOutgoingHero();
     to.node.inert = true;
-    runCoverTransition(captureOutgoingHero());
+    runCoverTransition(interrupted);
     vi.runAllTimers();
-    expect(body.children).toHaveLength(0);
+    const [returning] = animations;
+    expect(animations).toHaveLength(1);
+    expect(returning.cancel).not.toHaveBeenCalled();
+    expect(body.children).toEqual([returning.node]);
+    expect(to.node.style.visibility).toBe('hidden');
+    expect(pulses).toEqual([]);
+    returning.onfinish?.();
     expect(from.node.style.visibility).toBe('');
-    expect(to.node.style.visibility).toBe('');
-    for (const animation of previous) expect(animation.cancel).toHaveBeenCalledOnce();
-    expect(pulses.map(({ index }) => index)).toEqual(elapsed < 120 ? [] : [7]);
+    expect(body.children).toHaveLength(0);
+    expect(pulses).toEqual([{ index: 1, total: 10, hex: first.hex }]);
   });
 
-  it('replaces both active clones with one glide when the next page reuses the hidden cover', () => {
+  it('hands a moving sleeve to its page when a drag begins mid-flight', () => {
+    const landed = vi.fn();
+    const { node } = mount({ ...first, onLanding: landed });
+    runCoverTransition(null);
+    vi.advanceTimersByTime(80);
+    const draw = animations[0];
+    draw.node.rect = new Rect(10, 25, 100, 100);
+    draw.node.opacity = '0.8';
+    carryCoverWithFrame();
+    carryCoverWithFrame();
+    expect(draw.cancel).toHaveBeenCalledOnce();
+    expect(node.style.visibility).toBe('');
+    expect(body.children).toHaveLength(0);
+    expect(animations).toHaveLength(2);
+    expect(animations[1].node).toBe(node);
+    expect(animations[1].frames[0]).toMatchObject({ translate: '-60px -125px', scale: '0.5 0.5', opacity: 0.8 });
+    expect(landed.mock.calls).toEqual([['pending'], ['landed']]);
+  });
+
+  it('cancels a queued ribbon drop when the user has already grabbed the page', () => {
+    const { node } = mount(first);
+    runCoverTransition(null);
+    carryCoverWithFrame();
+    vi.runAllTimers();
+    expect(node.style.visibility).toBe('');
+    expect(animations.map(animation => animation.node)).toEqual([node]);
+    expect(body.children).toHaveLength(0);
+    expect(pulses).toEqual([]);
+  });
+
+  it('sends a cover home from where its draw was interrupted', () => {
+    const from = mount(first);
+    const outgoing = captureOutgoingHero();
+    const to = mount(second);
+    from.node.inert = true;
+    runCoverTransition(outgoing);
+    vi.advanceTimersByTime(250);
+    const [returning, drawing] = animations;
+    drawing.node.rect = new Rect(150, 30, 60, 60);
+    const interrupted = captureOutgoingHero();
+    to.node.inert = true;
+    runCoverTransition(interrupted);
+    const homing = animations[2];
+    expect(returning.cancel).not.toHaveBeenCalled();
+    expect(drawing.cancel).toHaveBeenCalledOnce();
+    expect(body.children).toEqual([returning.node, homing.node]);
+    expect(homing.timing.duration).toBe(460);
+    expect(homing.node.style).toMatchObject({ left: '150px', top: '30px', width: '60px' });
+    expect(to.node.style.visibility).toBe('hidden');
+    homing.onfinish?.();
+    expect(to.node.style.visibility).toBe('');
+    expect(pulses).toEqual([{ index: 7, total: 10, hex: second.hex }, { index: 7, total: 10, hex: second.hex }]);
+  });
+
+  it('turns a homebound cover around when the turn reverses', () => {
+    const back = mount(first);
+    const outgoing = captureOutgoingHero();
+    const ahead = mount(second);
+    runCoverTransition(outgoing);
+    vi.advanceTimersByTime(200);
+    const [returning, drawing] = animations;
+    Object.assign(returning.node, { rect: new Rect(30, 20, 80, 80), opacity: '0.4' });
+    const reversing = captureOutgoingHero();
+    ahead.node.inert = true;
+    runCoverTransition(reversing);
+    const [glide, homing] = animations.slice(2);
+    expect(returning.cancel).toHaveBeenCalledOnce();
+    expect(drawing.cancel).toHaveBeenCalledOnce();
+    expect(glide.timing.duration).toBe(620);
+    expect(glide.node.children[0].src).toBe(first.artworkUrl);
+    expect(glide.node.style).toMatchObject({ left: '30px', top: '20px', width: '80px' });
+    expect(glide.frames[0].opacity).toBe(0.4);
+    expect(homing.timing.duration).toBe(460);
+    expect(body.children).toEqual([glide.node, homing.node]);
+    expect(back.node.style.visibility).toBe('hidden');
+    glide.onfinish?.();
+    expect(back.node.style.visibility).toBe('');
+    expect(pulses).toEqual([{ index: 7, total: 10, hex: second.hex }]);
+  });
+
+  it('replaces a mid-draw cover with one glide from where it is when the next page reuses it', () => {
     const old = mount(first);
     const outgoing = captureOutgoingHero();
     const middle = mount(second);
     runCoverTransition(outgoing);
     vi.advanceTimersByTime(200);
     expect(middle.node.style.visibility).toBe('hidden');
+    const [returning, drawing] = animations;
+    drawing.node.rect = new Rect(60, 40, 50, 50);
     const next = captureOutgoingHero();
     const last = mount(second);
     runCoverTransition(next);
-    const [returning, drawing, glide] = animations;
-    expect(returning.cancel).toHaveBeenCalledOnce();
+    const glide = animations[2];
+    expect(returning.cancel).not.toHaveBeenCalled();
     expect(drawing.cancel).toHaveBeenCalledOnce();
-    expect(old.node.style.visibility).toBe('');
-    expect(body.children).toEqual([glide.node]);
+    expect(old.node.style.visibility).toBe('hidden');
+    expect(body.children).toEqual([returning.node, glide.node]);
     expect(glide.timing.duration).toBe(620);
+    expect(glide.node.style).toMatchObject({ left: '60px', top: '40px', width: '50px' });
     expect(last.node.style.visibility).toBe('hidden');
     glide.onfinish?.();
+    returning.onfinish?.();
     expect(last.node.style.visibility).toBe('');
     expect(middle.node.style.visibility).toBe('');
+    expect(old.node.style.visibility).toBe('');
     expect(body.children).toHaveLength(0);
   });
 
