@@ -88,7 +88,7 @@
       return;
     }
     if (top.every((value, i) => value === next[i])) return;
-    const progress = fade?.effect?.getComputedTiming().progress ?? 1;
+    const progress = fade && fade.playState !== 'finished' ? Number(getComputedStyle(topLayer).opacity) : 1;
     const inFlight = progress < 1;
     const blend = (i: number) => mixHex(top[i], base[i], progress);
     base = inFlight ? [blend(0), blend(1), blend(2), blend(3)] : top;
