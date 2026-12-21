@@ -4,6 +4,7 @@
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { animateDetails } from '../../motion/animate-details';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
+  import { liquidGlass } from '../../ui/liquid-glass';
   import { fitReading } from '../../ui/reading-layout';
   import { i18n } from '../../i18n/store.svelte';
   import type { Locale } from '../../i18n';
@@ -188,7 +189,7 @@
     </header>
 
     {#if showMonths}
-      <section class="block" aria-labelledby="pulse-months">
+      <section class="block" use:liquidGlass={{ variant: 'card' }} aria-labelledby="pulse-months">
         <h2 class="label" id="pulse-months">{i18n.t('pulse.monthlyTitle')}</h2>
         <div
           class="months"
@@ -307,7 +308,7 @@
   {#if hasDetails}
     <div class="details" {@attach node => fitReading(node, i18n.locale, '.row-title, .row-meta, .artist-names, .label-name', 'title')}>
       {#if showSignals}
-        <details class="block" open={firstDetail === 'signals'}>
+        <details class="block" use:liquidGlass={{ variant: 'card' }} open={firstDetail === 'signals'}>
           {@render summary('pulse-library', i18n.t('pulse.libraryTitle'), `${signals.libraryAvailable ? signals.inLibraryRanks.length : signals.lovedRanks.length} / ${totalTracks}`)}
           <dl class="stats">
             {#if signals.ratingsAvailable}
@@ -355,7 +356,7 @@
       {/if}
 
       {#if previous}
-        <details class="block" open={firstDetail === 'previous'}>
+        <details class="block" use:liquidGlass={{ variant: 'card' }} open={firstDetail === 'previous'}>
           {@render summary('pulse-previous', i18n.t('pulse.vsPrevTitle', { year: previous.year }), i18n.t('slide05.songsCount', { count: previous.returningSongRanks.length }))}
           <dl class="stats">
             <div class="stat">
@@ -383,7 +384,7 @@
       {/if}
 
       {#if rotation.length}
-        <details class="block" open={firstDetail === 'rotation'}>
+        <details class="block" use:liquidGlass={{ variant: 'card' }} open={firstDetail === 'rotation'}>
           {@render summary('pulse-recent', i18n.t('pulse.recentTitle'), rotation[0].artistName)}
           <ul class="rotation">
             {#each rotation as item (item.id)}
@@ -424,7 +425,7 @@
       {/if}
 
       {#if labels.length}
-        <details class="block" open={firstDetail === 'labels'}>
+        <details class="block" use:liquidGlass={{ variant: 'card' }} open={firstDetail === 'labels'}>
           {@render summary('pulse-labels', i18n.t('pulse.labelsTitle'), labels[0].name)}
           <ol class="labels">
             {#each labels as label, index (label.name)}
@@ -447,7 +448,7 @@
       {/if}
 
       {#if origins.length}
-        <details class="block" open={firstDetail === 'origins'}>
+        <details class="block" use:liquidGlass={{ variant: 'card' }} open={firstDetail === 'origins'}>
           {@render summary('pulse-origins', i18n.t('pulse.originsTitle'), regionName(origins[0].code, origins[0].name))}
           <div class="origin-bar" aria-hidden="true">
             {#each origins as origin, index (origin.code)}
@@ -467,7 +468,7 @@
       {/if}
 
       {#if qualities.length}
-        <details class="block" open={firstDetail === 'quality'}>
+        <details class="block" use:liquidGlass={{ variant: 'card' }} open={firstDetail === 'quality'}>
           {@render summary('pulse-audio', i18n.t('pulse.audioTitle'), qualities[0].label)}
           <ul class="qualities" style={`--quality-count: ${qualities.length}`}>
             {#each qualities as quality (quality.key)}
@@ -491,7 +492,7 @@
       {/if}
 
       {#if chronicle.length}
-        <details class="block" open={firstDetail === 'chronicle'}>
+        <details class="block" use:liquidGlass={{ variant: 'card' }} open={firstDetail === 'chronicle'}>
           {@render summary('pulse-history', i18n.t('pulse.historyTitle'), `${chronicle[0].year}–${chronicle[chronicle.length - 1].year}`)}
           <ol class="chronicle">
             {#each chronicle as entry (entry.year)}
@@ -517,7 +518,6 @@
 
 <style>
   .slide {
-    --card-fill: color-mix(in srgb, var(--text-primary) 5.5%, transparent);
     --hairline: color-mix(in srgb, var(--text-primary) 10%, transparent);
     --press-fill: color-mix(in srgb, var(--text-primary) 5%, transparent);
     display: flex;
@@ -533,10 +533,6 @@
 
   .slide :is(summary, button, a):focus:not(:focus-visible) {
     outline: none;
-  }
-
-  :global([data-surface='light']) .slide {
-    --card-fill: rgba(255, 255, 255, 0.45);
   }
 
   .hero {
@@ -564,8 +560,8 @@
     min-width: 0;
     padding: 14px 16px 16px;
     border: 0;
-    border-radius: 20px;
-    background: var(--card-fill);
+    --glass-filter: blur(12px) saturate(120%);
+    --glass-shadow: var(--lg-shadow);
   }
 
   .overview,
