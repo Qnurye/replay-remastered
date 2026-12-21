@@ -87,7 +87,7 @@
   let controller: ScrollControllerHandle | null = null;
   let drag: Drag | null = null;
   let railPointer: number | null = null;
-  let goal = 0;
+  let destination = $state<number | null>(null);
   let frame = 0;
   let velocity = 0;
   let targetPos = 0;
@@ -107,6 +107,7 @@
   );
   const last = $derived(Math.max(0, stripes.length - 1));
   const center = $derived(Math.min(last, Math.max(0, Math.round(displayPos))));
+  const cursor = $derived(destination ?? center);
   const active = $derived<Stripe | undefined>(stripes[center]);
   const visible = $derived.by(() => {
     const list: number[] = [];
@@ -268,26 +269,27 @@
   }
 
   function browse(index: number) {
-    glide(index);
-    carryPlayback();
+    carryPlayback(glide(index));
   }
 
   function glide(index: number) {
-    goal = clamp(Math.round(index));
+    const goal = clamp(Math.round(index));
+    destination = goal;
     if (controller) controller.scrollToIndex(goal, !reducedMotion);
     else settleAt(goal);
+    return goal;
   }
 
   function settleAt(index: number) {
     restIndex = clamp(Math.round(index));
-    goal = restIndex;
+    destination = null;
     dragging = false;
     aim(restIndex);
-    carryPlayback();
+    carryPlayback(restIndex);
   }
 
-  function carryPlayback() {
-    const song = stripes[goal]?.song;
+  function carryPlayback(index: number) {
+    const song = stripes[index]?.song;
     if (!player || !song || !isPlaybackEngaged(snapshot) || snapshot.activeSongId === song.id) return;
     if (canPreviewSong(song)) void player.toggle(song);
     else player.stop();
@@ -299,6 +301,7 @@
 
   function followSample(sample: ScrollControllerSample) {
     if (ownsLocalGesture()) return;
+    if (sample.pressed) destination = null;
     const live = sample.pressed || sample.coasting;
     if (live) {
       jump(sample.index);
@@ -318,7 +321,7 @@
     if (!bounds) return;
     const offset = clientX - (bounds.left + bounds.width / 2);
     if (Math.abs(offset) <= sleeve / 2) return;
-    browse(goal + Math.sign(offset));
+    browse(cursor + Math.sign(offset));
   }
 
   function controllerOwnsGesture() {
@@ -370,6 +373,9 @@
         return;
       }
       drag.claimed = true;
+      destination = null;
+      drag.startTarget = displayPos;
+      drag.samples = [];
       drag.startX = event.clientX;
       dragging = true;
       crateCtrlEl?.setPointerCapture(event.pointerId);
@@ -415,6 +421,7 @@
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     dragging = true;
+    destination = null;
     railActive = true;
     railPointer = event.pointerId;
     rail?.setPointerCapture(event.pointerId);
@@ -441,9 +448,9 @@
         : event.key === 'End'
           ? last
           : event.key === 'ArrowRight'
-            ? goal + 1
+            ? cursor + 1
             : event.key === 'ArrowLeft'
-              ? goal - 1
+              ? cursor - 1
               : null;
     if (index === null) return;
     event.preventDefault();
@@ -529,7 +536,7 @@
   }
 
   function stepTrack(delta: -1 | 1) {
-    browse(center + delta);
+    browse(cursor + delta);
   }
 
   const pad = (rank: number) => String(rank).padStart(2, '0');
@@ -698,8 +705,8 @@
       {snapshot}
       {canPreview}
       {hasPreviews}
-      hasPrevious={center > 0}
-      hasNext={center < last}
+      hasPrevious={cursor > 0}
+      hasNext={cursor < last}
       {reducedMotion}
       onStep={stepTrack}
     />

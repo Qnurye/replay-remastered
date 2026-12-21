@@ -25,7 +25,8 @@
 </script>
 
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
+  import { prefersReducedMotion } from '../motion/reduced-motion';
   import { hexToRgb, normalizeHex } from '../color';
 
   import { concreteThemeColor, syncThemeColor } from '../theme-color';
@@ -47,11 +48,17 @@
     return `#${((1 << 24) | (r << 16) | (g << 8) | bl).toString(16).slice(1)}`;
   }
 
-  function buildGradientStyle(target: SlidePalette): string {
+  type Stops = readonly [bg: string, a: string, b: string, c: string];
+
+  function gradientStops(target: SlidePalette): Stops {
     const bg = concreteThemeColor(target.bg);
     const a = mixHex(target.sourceBg || target.accent, bg, 0.44);
     const b = mixHex(target.accent, bg, 0.32);
     const c = mixHex(bg, target.isDark ? '#ffffff' : '#000000', 0.78);
+    return [bg, a, b, c];
+  }
+
+  function buildGradientStyle([bg, a, b, c]: Stops) {
     return `background-color: ${bg}; background-image: linear-gradient(to bottom, transparent 54%, ${bg} 82%), radial-gradient(ellipse 78% 58% at 22% 16%, ${a} 0%, transparent 64%), radial-gradient(ellipse 74% 62% at 84% 46%, ${b} 0%, transparent 66%), radial-gradient(ellipse 80% 48% at 30% 70%, ${c} 0%, transparent 62%);`;
   }
 
@@ -62,46 +69,50 @@
     syncThemeColor(background, isDark);
   });
 
-  function finishFade(event: TransitionEvent) {
-    if (!topVisible && event.propertyName === 'opacity') topStyle = baseStyle;
-  }
-
-  const nextStyle = $derived(buildGradientStyle(palette));
-
-  let baseStyle = $state(untrack(() => buildGradientStyle(palette)));
-  let topStyle = $state(untrack(() => buildGradientStyle(palette)));
-  let topVisible = $state(false);
-  let lastCommitted = untrack(() => buildGradientStyle(palette));
+  const stops = $derived(gradientStops(palette));
+  let base = $state.raw<Stops>(untrack(() => stops));
+  let top = $state.raw<Stops>(untrack(() => stops));
   let baseLayer: HTMLDivElement;
   let topLayer: HTMLDivElement;
+  let fade: Animation | undefined;
 
   export function backgroundLayers() {
     return [baseLayer, topLayer] as const;
   }
 
-  $effect(() => {
-    const target = nextStyle;
-    if (target === lastCommitted) return;
-    lastCommitted = target;
-    if (reducedMotion) {
-      baseStyle = target;
-      topStyle = target;
-      topVisible = false;
+  function transitionTo(next: Stops, instant: boolean) {
+    if (instant || !topLayer?.animate) {
+      fade?.cancel();
+      fade = undefined;
+      base = top = next;
       return;
     }
-    if (topVisible) {
-      baseStyle = target;
-      topVisible = false;
-    } else {
-      topStyle = target;
-      topVisible = true;
-    }
+    if (top.every((value, i) => value === next[i])) return;
+    const progress = fade?.effect?.getComputedTiming().progress ?? 1;
+    const inFlight = progress < 1;
+    const blend = (i: number) => mixHex(top[i], base[i], progress);
+    base = inFlight ? [blend(0), blend(1), blend(2), blend(3)] : top;
+    top = next;
+    fade?.cancel();
+    fade = topLayer.animate([{ opacity: 0 }, { opacity: 1 }], {
+      duration: inFlight ? 300 : 520,
+      easing: inFlight ? 'cubic-bezier(0.22, 0.61, 0.36, 1)' : 'cubic-bezier(0.4, 0, 0.2, 1)',
+      fill: 'backwards',
+    });
+  }
+
+  $effect.pre(() => {
+    const target = stops;
+    const instant = reducedMotion ?? prefersReducedMotion();
+    untrack(() => transitionTo(target, instant));
   });
+
+  onDestroy(() => fade?.cancel());
 </script>
 
-<div class="ambient-mesh" class:reduced={reducedMotion} aria-hidden="true">
-  <div bind:this={baseLayer} class="mesh-layer" style={baseStyle}></div>
-  <div bind:this={topLayer} class="mesh-layer mesh-top" class:is-visible={topVisible} style={topStyle} ontransitionend={finishFade}></div>
+<div class="ambient-mesh" aria-hidden="true">
+  <div bind:this={baseLayer} class="mesh-layer" style={buildGradientStyle(base)}></div>
+  <div bind:this={topLayer} class="mesh-layer mesh-top" style={buildGradientStyle(top)}></div>
 </div>
 <div class="theme-edge top" aria-hidden="true"></div>
 <div class="theme-edge bottom" aria-hidden="true"></div>
@@ -144,25 +155,6 @@
 
     .theme-edge.bottom {
       bottom: 0;
-    }
-  }
-
-  .mesh-top {
-    opacity: 0;
-    transition: opacity 520ms var(--ease-color);
-  }
-
-  .mesh-top.is-visible {
-    opacity: 1;
-  }
-
-  .ambient-mesh.reduced .mesh-top {
-    transition: none;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .mesh-top {
-      transition: none;
     }
   }
 </style>
