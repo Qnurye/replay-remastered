@@ -39,11 +39,12 @@
   import { observeReveal } from '../../interactions';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { datedMinimum } from '../../eligibility';
-  import type { PreviewPlayerSnapshot, ReleaseYearBucket, SlidePalette } from '../../types';
+  import type { PreviewPlayerSnapshot, SlidePalette } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette, normalizeHex, relativeLuminance } from '../../color';
   import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
   import { flapRuns, splitFlap } from '../../motion/split-flap';
+  import { eraCoverMotion, eraFocus } from '../../motion/era-focus';
   import { heroCover } from '../../motion/ribbon-drop';
   import { acquireProMotionBoost } from '../../motion/promotion';
   import { fitReading } from '../../ui/reading-layout';
@@ -52,7 +53,7 @@
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { locate, spansOf } from '../../ui/cover-reveal-layout';
-  import { coverReveal, type RevealItem } from '../../ui/cover-reveal';
+  import { coverReveal, revealTileRect, type RevealItem } from '../../ui/cover-reveal';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { readingUnits } from '../../i18n/typography';
@@ -72,7 +73,6 @@
 
   interface Press {
     pointerId: number;
-    face: Face;
     startX: number;
     startY: number;
     samples: Array<{ t: number; x: number }>;
@@ -99,7 +99,6 @@
   const REST_BACK = 'translate3d(-32px, 6px, 0) scale(0.9) rotate(-2.5deg)';
   const SPLIT_MS = 190;
   const SETTLE_MS = 250;
-  const TINT_DELAY_MS = 150;
   const RAIL_GAP = 2;
   const SCRUB_SLOP = 3;
 
@@ -116,7 +115,10 @@
   let split = $state({ shift: 0, fit: 1 });
   let dragX = $state(0);
   let dragging = $state(false);
+  let selectedYear = $state<number | null>(null);
   let peekYear = $state<number | null>(null);
+  let coverOrigin: DOMRect | undefined;
+  let liveCover: HTMLElement | undefined;
   const compactPreview = new MediaQuery('(pointer: coarse), (max-width: 719px)');
   let railSpans: ReturnType<typeof spansOf> = [];
   let railPointer: number | null = null;
@@ -124,7 +126,7 @@
   let railLayout = $state.raw<{ height: number; size: number; inline: boolean }>();
   let yearsPanel = $state<HTMLElement>();
   let trackCaption = $state<HTMLElement>();
-  let railActive = $state(false);
+  const railActive = $derived(peekYear !== null);
   let scrubbing = $state(false);
   let rail = $state<HTMLElement>();
   let stage = $state<HTMLElement>();
@@ -220,15 +222,14 @@
   );
 
   const buckets = $derived(report.releaseEra.buckets);
-  const homeYear = $derived.by(() => {
-    if (!buckets.length) return front.releaseYear;
-    if (buckets.some((bucket) => bucket.year === front.releaseYear)) return front.releaseYear;
-    return [...buckets].sort((x, y) => Math.abs(x.year - front.releaseYear) - Math.abs(y.year - front.releaseYear))[0].year;
-  });
-  const activeYear = $derived(peekYear ?? homeYear);
-  const activeBucket = $derived<ReleaseYearBucket | undefined>(buckets.find((bucket) => bucket.year === activeYear));
   const largePreview = $derived(compactPreview.current || touchPreview);
-  const previewSong = $derived(railActive && largePreview ? activeBucket?.topSong : undefined);
+  const focus = $derived(eraFocus(buckets, front, selectedYear, peekYear, largePreview));
+  const homeYear = $derived(focus.homeYear);
+  const activeBucket = $derived(focus.bucket);
+  const activeYear = $derived(activeBucket?.year ?? homeYear);
+  const yearSong = $derived(focus.live ?? focus.pinned);
+  const peekFace = $derived(focus.pinned ? activeFace : other(activeFace));
+  const palette = $derived(buildSlidePalette(focus.song.artwork));
   const activeBucketTracks = $derived.by(() => {
     if (!activeBucket) return [];
     const source = report.portrait.tracks.length ? report.portrait.tracks : report.topSongs;
@@ -236,12 +237,16 @@
     return matched.length ? matched : [activeBucket.topSong];
   });
   const railTotal = $derived(buckets.reduce((sum, bucket) => sum + bucket.count, 0) || 1);
-  const pageBg = $derived(normalizeHex(front.artwork.bgColor || report.releaseEra.palette.bg));
-  const pageIsDark = $derived(relativeLuminance(pageBg) < 0.18);
-  const cellTones = $derived(buckets.map((bucket) => ensureBarContrast(normalizeHex(bucket.topSong.artwork.bgColor), pageBg)));
   const yearCovers = $derived<RevealItem[]>(
-    buckets.map((bucket, index) => ({ hex: cellTones[index], artwork: bucket.topSong.artwork.url })),
+    buckets.map(({ topSong }) => ({ hex: normalizeHex(topSong.artwork.bgColor), artwork: topSong.artwork.url })),
   );
+  const cellLuminance = $derived(yearCovers.map(cover => relativeLuminance(cover.hex)));
+  const backgroundLuminance = $derived(relativeLuminance(palette.bg));
+  const cellTones = $derived(yearCovers.map(({ hex }, index) =>
+    Math.abs(cellLuminance[index] - backgroundLuminance) >= 0.14
+      ? hex
+      : `color-mix(in oklch, ${hex} 62%, ${palette.isDark ? '#ffffff' : '#11100f'})`,
+  ));
 
   const activeSpan = $derived.by(() => {
     let cursor = 0;
@@ -264,40 +269,14 @@
     return mid !== first && mid !== last ? [first, mid, last] : [first, last];
   });
 
-  let previousFace: Face | undefined;
-
   $effect(() => {
-    const switched = previousFace !== undefined && previousFace !== chosenFace;
-    previousFace = chosenFace;
-    const focusArtwork = peekYear !== null && activeBucket && (!largePreview || railActive)
-      ? activeBucket.topSong.artwork
-      : front.artwork;
-    const override = onTintOverride;
-    if (!override) return;
-    const applyTint = () => override(buildSlidePalette(focusArtwork));
-    if (!switched || peekYear !== null) {
-      applyTint();
-      return;
-    }
-    const timer = setTimeout(applyTint, TINT_DELAY_MS);
-    return () => clearTimeout(timer);
+    onTintOverride?.(palette);
   });
-
-  function ensureBarContrast(cellHex: string, bgHex: string) {
-    if (Math.abs(relativeLuminance(cellHex) - relativeLuminance(bgHex)) >= 0.14) return cellHex;
-    const bgIsDark = relativeLuminance(bgHex) < 0.18;
-    return `color-mix(in oklch, ${cellHex} 62%, ${bgIsDark ? '#ffffff' : '#11100f'})`;
-  }
 
   const canPreview = (song: RankedSong) =>
     Boolean(player && ((report.source !== 'apple-music' && report.source !== 'local') || Boolean(song.previewUrl)));
 
-  const activePreview = $derived(
-    snapshot.activeSongId === sideA.id ? sideA : sideB && snapshot.activeSongId === sideB.id ? sideB : null,
-  );
-  const previewProgress = $derived(
-    activePreview && snapshot.duration > 0 ? Math.min(1, snapshot.currentTime / snapshot.duration) : 0,
-  );
+  const previewProgress = $derived(snapshot.duration > 0 ? Math.min(1, snapshot.currentTime / snapshot.duration) : 0);
 
   const columnCount = $derived(age === null ? 1 : age >= 100 ? 3 : age >= 10 ? 2 : 1);
   const digitColumns = $derived.by(() => {
@@ -352,9 +331,17 @@
 
   function faceTransform(face: Face) {
     const isFront = face === activeFace;
+    if (yearSong) {
+      return isFront
+        ? 'translate3d(-24px, 4px, 0) scale(0.94) rotate(-1.8deg)'
+        : 'translate3d(-48px, 9px, 0) scale(0.88) rotate(-3.6deg)';
+    }
     if (!isFront && tucked) return REST_FRONT;
     if (phase === 'split') return splitPose(isFront, swapDirection);
-    if (!isFront) return REST_BACK;
+    return isFront ? dragTransform() : REST_BACK;
+  }
+
+  function dragTransform() {
     if (!dragX) return REST_FRONT;
     const turn = clamp(dragX * 0.035, -MAX_DRAG_TURN, MAX_DRAG_TURN);
     return `translate3d(${dragX.toFixed(1)}px, ${(-Math.min(6, Math.abs(dragX) * 0.04)).toFixed(2)}px, 0) scale(1) rotate(${turn.toFixed(2)}deg)`;
@@ -388,7 +375,7 @@
     selectedFace = face;
     dragging = false;
     dragX = 0;
-    peekYear = null;
+    clearYear();
     airborne = false;
     opened = true;
     revealing = false;
@@ -412,45 +399,45 @@
   }
 
   function show(face: Face) {
-    peekYear = null;
-    if (!sideB) return 'blocked';
-    if (face === chosenFace) return 'reselect';
+    if (!sideB || face === chosenFace) {
+      clearYear();
+      return sideB ? 'reselect' : 'blocked';
+    }
     select(face, -1);
     return 'switch';
   }
 
-  function listen(song: RankedSong | null) {
-    if (!song || !player || !canPreview(song)) return;
-    void player.toggle(song);
+  function revealNext() {
+    if (focus.pinned) clearYear();
+    else shuffle(-1);
   }
 
   function peekDown(event: PointerEvent) {
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
-    shuffle(-1);
-  }
-
-  function peekKey(event: MouseEvent) {
-    if (event.detail === 0) shuffle(-1);
+    revealNext();
   }
 
   function stageDown(event: PointerEvent) {
-    if (!sideB || !opened) return;
+    if ((!sideB && !yearSong) || !opened) return;
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     if ((event.target as Element | null)?.closest('button.play-glyph')) return;
     if (!stage || swapping) return;
     const hit = (event.target as Element | null)?.closest<HTMLElement>('[data-face]');
     const face = hit?.dataset.face === 'b' ? 'b' : hit?.dataset.face === 'a' ? 'a' : null;
-    if (!face) return;
-    if (face !== activeFace) {
+    if (face && focus.pinned) {
+      show(face);
+      return;
+    }
+    if (!face && hit?.dataset.face !== 'year') return;
+    if (face && face !== activeFace) {
       shuffle(-1);
       return;
     }
     stage.setPointerCapture(event.pointerId);
     press = {
       pointerId: event.pointerId,
-      face,
       startX: event.clientX,
       startY: event.clientY,
       samples: [{ t: event.timeStamp, x: event.clientX }],
@@ -485,18 +472,19 @@
     if (!dragging && Math.hypot(dx, dy) < DRAG_SLOP) {
       dragging = false;
       dragX = 0;
+      if (focus.pinned) clearYear();
       return;
     }
     finished.samples.push({ t: event.timeStamp, x: event.clientX });
     const velocity = releaseVelocity(finished.samples);
     const flicked =
       Math.abs(dx) >= FLICK_DISTANCE && Math.abs(velocity) > FLICK_VELOCITY && Math.sign(velocity) === Math.sign(dx);
-    if (sideB && (Math.abs(dx) >= SWAP_DISTANCE || flicked)) {
-      shuffle(dx < 0 ? -1 : 1);
-      return;
-    }
     dragging = false;
     dragX = 0;
+    if (Math.abs(dx) >= SWAP_DISTANCE || flicked) {
+      if (sideB) shuffle(dx < 0 ? -1 : 1);
+      else clearYear();
+    }
   }
 
   function stageCancel(event: PointerEvent) {
@@ -548,7 +536,6 @@
     railLayout = measurePreview();
     railPointer = event.pointerId;
     touchPreview = event.pointerType === 'touch';
-    railActive = true;
     scrubbing = false;
     railStartX = event.clientX;
     rail.setPointerCapture(railPointer);
@@ -561,25 +548,78 @@
     yearAt(event);
   }
 
-  function railUp(event: PointerEvent) {
-    if (railPointer !== event.pointerId) return;
+  function endScrub() {
+    const pointer = railPointer;
     railPointer = null;
     railSpans = [];
-    if (rail?.hasPointerCapture(event.pointerId)) rail.releasePointerCapture(event.pointerId);
+    if (pointer !== null && rail?.hasPointerCapture(pointer)) rail.releasePointerCapture(pointer);
     railLayout = undefined;
-    railActive = false;
+    peekYear = null;
     scrubbing = false;
     touchPreview = false;
   }
 
+  function clearYear() {
+    endScrub();
+    selectedYear = null;
+  }
+
+  function thumbnail(year: number) {
+    if (!rail) return;
+    const index = buckets.findIndex(bucket => bucket.year === year);
+    if (index < 0) return;
+    return revealTileRect(rail, index) ?? rail.querySelectorAll('.year-cell')[index]?.getBoundingClientRect();
+  }
+
+  function pinYear(year: number) {
+    coverOrigin = reducedMotion ? undefined : liveCover?.getBoundingClientRect() ?? thumbnail(year);
+    selectedYear = year;
+    endScrub();
+  }
+
+  function railUp(event: PointerEvent) {
+    if (railPointer !== event.pointerId) return;
+    if (event.type === 'pointerup') {
+      yearAt(event);
+      if (peekYear !== null) return pinYear(peekYear);
+    }
+    endScrub();
+  }
+
+  function chooseThumbnail(index: number) {
+    const bucket = buckets[index];
+    if (bucket && railPointer === null) pinYear(bucket.year);
+  }
+
   function railKey(event: KeyboardEvent) {
-    const index = buckets.findIndex((bucket) => bucket.year === activeYear);
-    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-    if (!step) return;
+    const index = buckets.findIndex(bucket => bucket.year === activeYear);
+    const keys: Record<string, number> = {
+      ArrowRight: index + 1,
+      ArrowUp: index + 1,
+      ArrowLeft: index - 1,
+      ArrowDown: index - 1,
+      Home: 0,
+      End: buckets.length - 1,
+    };
+    if (event.key !== 'Escape' && !Object.hasOwn(keys, event.key)) return;
     event.preventDefault();
     event.stopPropagation();
-    const next = buckets[Math.min(buckets.length - 1, Math.max(0, index + step))];
-    if (next) peekYear = next.year;
+    if (event.key === 'Escape') return clearYear();
+    const next = buckets[clamp(keys[event.key], 0, buckets.length - 1)];
+    if (next) pinYear(next.year);
+  }
+
+  function placeCover(node: HTMLElement) {
+    if (reducedMotion || !coverOrigin) return { duration: 0 };
+    return eraCoverMotion(node.getBoundingClientRect(), coverOrigin);
+  }
+
+  function returnCover(node: HTMLElement, year: number) {
+    if (reducedMotion || !sleeve || selectedYear !== null) return { duration: 0 };
+    const target = thumbnail(year);
+    return target
+      ? eraCoverMotion(sleeve.getBoundingClientRect(), target, node.getBoundingClientRect())
+      : { duration: 0 };
   }
 
   function syncTrackScroll() {
@@ -617,9 +657,25 @@
   const stop = (event: Event) => event.stopPropagation();
 </script>
 
+{#snippet playback(song: RankedSong, tag: string)}
+  {@const playing = snapshot.activeSongId === song.id && snapshot.isPlaying}
+  {#if canPreview(song)}
+    <CoverPlayButton
+      {playing}
+      interactive={true}
+      ariaLabel={`${i18n.t(playing ? 'slide05.pause' : 'slide05.listen')} ${tag} ${quote(song)}, ${song.artistName}`}
+      onToggle={() => void player?.toggle(song)}
+    />
+  {/if}
+  {#if snapshot.activeSongId === song.id}
+    <span class="hairline" style:transform={`scaleX(${previewProgress})`} aria-hidden="true"></span>
+  {/if}
+{/snippet}
+
 {#snippet previewCover(song: RankedSong)}
   <div
-    class="year-cover"
+    class="year-cover live-cover"
+    bind:this={liveCover}
     use:observeReveal={'year-preview'}
     style:background-color={normalizeHex(song.artwork.bgColor)}
     style:width={railLayout ? `${railLayout.size}px` : undefined}
@@ -724,109 +780,104 @@
       data-interactive
       role="group"
       aria-label={toggleAria}
-      data-gesture={sideB && opened ? 'era-stage' : undefined}
+      data-gesture={(sideB || focus.pinned) && opened ? 'era-stage' : undefined}
       onpointerdown={stageDown}
       onpointermove={stageMove}
       onpointerup={stageUp}
       onpointercancel={stageCancel}
     >
-      <div class="sleeve" class:is-previewing={!!previewSong} bind:this={sleeve}>
-        <div
-          role="group"
-          class="face"
-          class:is-front={activeFace === 'a'}
-          class:is-draggable={Boolean(sideB)}
-          class:is-back={activeFace !== 'a'}
-          class:is-playing={activePreview?.id === sideA.id && snapshot.isPlaying}
-          data-face="a"
-          aria-label={`${tagA} ${quote(sideA)}, ${sideA.artistName}`}
-          aria-current={activeFace === 'a'}
-          style={`transform: ${faceTransform('a')}`}
-          use:heroCover={{
-            key: sideA.artwork.url,
-            artworkUrl: sideA.artwork.url,
-            rank: sideA.rank,
-            total: ribbonTotal,
-            hex: sideA.artwork.bgColor,
-            disabled: activeFace !== 'a',
-            onLanding: trackLanding,
-          }}
-        >
-          <span class="body">
-            <img data-artwork-color={sideA.artwork.bgColor} src={sideA.artwork.url} alt="" width="248" height="248" decoding="async" draggable="false" />
-            <SleeveGlass active={activeFace === 'a'} />
-            {#if activeFace === 'a' && canPreview(sideA)}
-              <CoverPlayButton
-                playing={activePreview?.id === sideA.id && snapshot.isPlaying}
-                interactive={true}
-                ariaLabel={`${i18n.t(activePreview?.id === sideA.id && snapshot.isPlaying ? 'slide05.pause' : 'slide05.listen')} ${tagA} ${quote(sideA)}, ${sideA.artistName}`}
-                onToggle={() => listen(sideA)}
-              />
-            {/if}
-            {#if activePreview?.id === sideA.id}
-              <span class="hairline" style={`transform: scaleX(${previewProgress})`} aria-hidden="true"></span>
-            {/if}
-            <span class="dim" aria-hidden="true"></span>
-          </span>
-        </div>
-        {#if sideB}
+      <div
+        class="sleeve"
+        class:is-layered={!!yearSong}
+        class:is-scanning={!!focus.live}
+        class:is-inline={focus.live && railLayout?.inline}
+        bind:this={sleeve}
+      >
+        {#each [sideA, sideB] as song, index}
+          {#if song}
+            {@const face = index === 0 ? 'a' : 'b'}
+            {@const tag = index === 0 ? tagA : tagB}
+            {@const foremost = activeFace === face && !yearSong}
+            <div
+              role="group"
+              class="face"
+              class:is-front={activeFace === face}
+              class:is-draggable={Boolean(sideB)}
+              class:is-back={activeFace !== face}
+              class:is-playing={foremost && snapshot.activeSongId === song.id && snapshot.isPlaying}
+              data-face={face}
+              aria-label={`${tag} ${quote(song)}, ${song.artistName}`}
+              aria-current={foremost}
+              aria-hidden={!!yearSong}
+              style:transform={faceTransform(face)}
+              use:heroCover={{
+                key: song.artwork.url,
+                artworkUrl: song.artwork.url,
+                rank: song.rank,
+                total: ribbonTotal,
+                hex: song.artwork.bgColor,
+                disabled: !foremost,
+                onLanding: trackLanding,
+              }}
+            >
+              <span class="body">
+                <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt="" width="248" height="248" decoding="async" draggable="false" />
+                <SleeveGlass active={foremost} />
+                {#if foremost}
+                  {@render playback(song, tag)}
+                {/if}
+                <span class="dim" aria-hidden="true"></span>
+              </span>
+            </div>
+          {/if}
+        {/each}
+        {#if (sideB || focus.pinned) && !swapping && !focus.live}
+          <button
+            data-action="era-flip"
+            type="button"
+            class="peek-hit"
+            data-interactive
+            aria-label={peekFace === 'a' ? tagA : tagB}
+            onpointerdown={peekDown}
+            onclick={(event) => { if (event.detail === 0) revealNext(); }}
+          ></button>
+        {/if}
+        {#each focus.pinned ? [focus.pinned] : [] as song (song.id)}
           <div
             role="group"
-            class="face"
-            class:is-front={activeFace === 'b'}
-            class:is-draggable={true}
-            class:is-back={activeFace !== 'b'}
-            class:is-playing={activePreview?.id === sideB.id && snapshot.isPlaying}
-            data-face="b"
-            aria-label={`${tagB} ${quote(sideB)}, ${sideB.artistName}`}
-            aria-current={activeFace === 'b'}
-            style={`transform: ${faceTransform('b')}`}
+            class="year-cover year-focus"
+            data-face="year"
+            aria-current={!focus.live}
+            aria-hidden={!!focus.live}
+            aria-label={`${quote(song)}, ${song.artistName}, ${song.releaseYear}`}
+            style:background-color={normalizeHex(song.artwork.bgColor)}
+            style:transform={dragTransform()}
+            use:observeReveal={'year-preview'}
             use:heroCover={{
-              key: sideB.artwork.url,
-              artworkUrl: sideB.artwork.url,
-              rank: sideB.rank,
+              key: song.artwork.url,
+              artworkUrl: song.artwork.url,
+              rank: song.rank,
               total: ribbonTotal,
-              hex: sideB.artwork.bgColor,
-              disabled: activeFace !== 'b',
-              onLanding: trackLanding,
+              hex: song.artwork.bgColor,
+              disabled: !!focus.live,
             }}
+            in:placeCover
+            out:returnCover={song.releaseYear}
           >
-            <span class="body">
-              <img data-artwork-color={sideB.artwork.bgColor} src={sideB.artwork.url} alt="" width="248" height="248" decoding="async" draggable="false" />
-              <SleeveGlass active={activeFace === 'b'} />
-              {#if activeFace === 'b' && canPreview(sideB)}
-                <CoverPlayButton
-                  playing={activePreview?.id === sideB.id && snapshot.isPlaying}
-                  interactive={true}
-                  ariaLabel={`${i18n.t(activePreview?.id === sideB.id && snapshot.isPlaying ? 'slide05.pause' : 'slide05.listen')} ${tagB} ${quote(sideB)}, ${sideB.artistName}`}
-                  onToggle={() => listen(sideB)}
-                />
-              {/if}
-              {#if activePreview?.id === sideB.id}
-                <span class="hairline" style={`transform: scaleX(${previewProgress})`} aria-hidden="true"></span>
-              {/if}
-              <span class="dim" aria-hidden="true"></span>
-            </span>
+            <img src={song.artwork.url} data-artwork-color={song.artwork.bgColor} alt="" width="248" height="248" draggable="false" />
+            <SleeveGlass active={!focus.live} />
+            {#if !focus.live}
+              {@render playback(song, i18n.t('slide05.yearLabel', { year: song.releaseYear }))}
+            {/if}
           </div>
-          {#if !swapping}
-            <button
-              data-action="era-flip"
-              type="button"
-              class="peek-hit"
-              data-interactive
-              aria-label={activeFace === 'a' ? tagB : tagA}
-              onpointerdown={peekDown}
-              onclick={peekKey}
-            ></button>
-          {/if}
-        {/if}
-        {#if previewSong && !railLayout?.inline}
-          {@render previewCover(previewSong)}
+        {/each}
+        {#if focus.live && !railLayout?.inline}
+          {@render previewCover(focus.live)}
         {/if}
       </div>
     </div>
 
-    <div class="readout" bind:this={trackCaption} class:is-previewing={!!previewSong} aria-live="polite">
+    <div class="readout" bind:this={trackCaption} class:is-previewing={!!yearSong} aria-live="polite" aria-atomic="true">
       {#if !sideB}
         <p class="readout-tag">{tagA}</p>
       {/if}
@@ -839,16 +890,16 @@
           <span class="readout-year">{frontYear}</span>
         {/if}
       </p>
-      {#if previewSong}
-        {@const language = catalogLang(i18n.locale, previewSong.name, previewSong.artistName)}
+      {#if yearSong}
+        {@const language = catalogLang(i18n.locale, yearSong.name, yearSong.artistName)}
         <div class="year-caption" class:inline={railLayout?.inline}>
-          {#if railLayout?.inline}
-            {@render previewCover(previewSong)}
+          {#if railLayout?.inline && focus.live}
+            {@render previewCover(focus.live)}
           {/if}
-          <span class="readout-name" lang={language}>{previewSong.name}</span>
+          <span class="readout-name" class:is-long={yearSong.name.length > 32} lang={language} title={yearSong.name}>{yearSong.name}</span>
           <p class="readout-meta tabular">
-            <span class="readout-artist" lang={language}>{previewSong.artistName}</span>
-            <span class="readout-year">{activeYear}</span>
+            <span class="readout-artist" lang={language}>{yearSong.artistName}</span>
+            <span class="readout-year">{yearSong.releaseYear}</span>
           </p>
         </div>
       {/if}
@@ -856,7 +907,7 @@
   </div>
 
   {#if buckets.length > 1}
-    <section class="years" bind:this={yearsPanel} style:min-height={railLayout ? `${railLayout.height}px` : undefined} class:is-dark-page={pageIsDark}>
+    <section class="years" bind:this={yearsPanel} style:min-height={railLayout ? `${railLayout.height}px` : undefined} class:is-dark-page={palette.isDark}>
       <p class="timeline-label">{i18n.t('slide05.timelineTitle')}</p>
       <div
         bind:this={rail}
@@ -880,7 +931,7 @@
         onpointercancel={railUp}
         onlostpointercapture={railUp}
         onkeydown={railKey}
-        use:coverReveal={{ items: yearCovers, cells: '.year-cell', disabled: largePreview, size: 68, reach: 2.6, lift: 12, cellRadius: 4 }}
+        use:coverReveal={{ items: yearCovers, cells: '.year-cell', disabled: largePreview, size: 68, reach: 2.6, lift: 12, cellRadius: 4, onSelect: chooseThumbnail }}
       >
         <div class="rail-bars">
           {#each buckets as bucket, index (bucket.year)}
@@ -911,7 +962,7 @@
           <span
             class="thumb"
             class:is-pressed={railActive}
-            style={`--thumb: ${normalizeHex(activeBucket?.topSong.artwork.bgColor ?? front.artwork.bgColor)}`}
+            style={`--thumb: ${normalizeHex(railActive && activeBucket ? activeBucket.topSong.artwork.bgColor : focus.song.artwork.bgColor)}`}
             use:liquidGlass={{ variant: 'pill' }}
           >
             <span class="thumb-core"></span>
@@ -1307,6 +1358,15 @@
     opacity: 0.32;
   }
 
+  .sleeve.is-layered .face.is-front .dim {
+    opacity: 0.18;
+  }
+
+  .sleeve.is-layered .face {
+    cursor: pointer;
+    box-shadow: 0 12px 26px -14px rgba(0, 0, 0, 0.38);
+  }
+
   .face:focus-visible {
     outline: 1px solid var(--accent);
     outline-offset: 3px;
@@ -1374,7 +1434,12 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  .sleeve.is-previewing :is(.face, .peek-hit),
+  .sleeve.is-layered .peek-hit {
+    pointer-events: none;
+  }
+
+  .sleeve.is-inline .face,
+  .sleeve.is-scanning .year-focus,
   .readout.is-previewing > p {
     opacity: 0;
     visibility: hidden;
@@ -1391,23 +1456,73 @@
     overflow: hidden;
     border-radius: var(--sleeve-radius);
     box-shadow: 0 16px 32px -13px rgba(0, 0, 0, 0.38);
+  }
+
+  .live-cover {
+    z-index: 7;
     pointer-events: none;
   }
 
+  .year-focus {
+    width: 100%;
+    cursor: grab;
+  }
+
+  .sleeve-stage.is-dragging .year-focus {
+    cursor: grabbing;
+  }
+
+  .year-focus:global([inert]) :global(.play-glyph) {
+    visibility: hidden;
+  }
+
   .year-cover img {
+    display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
+    pointer-events: none;
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .year-cover {
-      animation: focus-cover 230ms var(--ease-glass-rise);
+    .age,
+    .kicker,
+    .basis,
+    .unit,
+    .explain,
+    .readout-name,
+    .readout-meta,
+    .readout-year,
+    .timeline-label,
+    .axis-ticks {
+      transition: color 360ms var(--ease-color);
+    }
+
+    .live-cover {
+      transform-origin: center bottom;
+      transform: scale(0.955);
+      animation: focus-cover 220ms var(--ease-glass-rise);
+    }
+
+    .year-focus {
+      transition: transform 300ms var(--ease-tactile);
+    }
+
+    .sleeve-stage.is-dragging .year-focus {
+      transition: none;
+    }
+
+    .year-focus :global(.play-glyph) {
+      animation: reveal-play 180ms 160ms ease-out backwards;
     }
   }
 
   @keyframes focus-cover {
-    from { transform: translateY(6px) scale(0.955); }
+    from { transform: translateY(8px) scale(0.86); }
+  }
+
+  @keyframes reveal-play {
+    from { opacity: 0; }
   }
 
   .readout.is-previewing {

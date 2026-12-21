@@ -81,6 +81,7 @@ const ANCHORS = { start: 0, center: 0.5, end: 1 } as const;
 interface GhostControl {
   haunt: (ghost: RevealGhost | null) => void;
   extent: () => RevealBox | null;
+  tile: (index: number) => DOMRect | undefined;
 }
 
 const ghosts = new WeakMap<HTMLElement, GhostControl>();
@@ -91,6 +92,10 @@ export function ghostReveal(node: HTMLElement, ghost: RevealGhost | null) {
 
 export function revealExtent(node: HTMLElement): RevealBox | null {
   return ghosts.get(node)?.extent() ?? null;
+}
+
+export function revealTileRect(node: HTMLElement, index: number) {
+  return ghosts.get(node)?.tile(index);
 }
 
 const toBox = (rect: DOMRect): RevealBox => ({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom });
@@ -401,10 +406,12 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
     if (options.onSelect) {
       root.addEventListener('click', () => options.onSelect?.(index));
       root.addEventListener('pointerenter', (event) => {
+        if (!controlled()) cancelLeave();
         if (event.pointerType === 'mouse') hoveredTile = index;
         schedule();
       });
       root.addEventListener('pointerleave', () => {
+        if (!controlled() && !hovering) leaveSoon();
         if (hoveredTile === index) hoveredTile = null;
         if (pressedTile === index) pressedTile = null;
         schedule();
@@ -608,7 +615,14 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
   window.addEventListener('resize', onScroll, { passive: true });
 
   setReach();
-  ghosts.set(node, { haunt, extent });
+  ghosts.set(node, {
+    haunt,
+    extent,
+    tile(index) {
+      const tile = tiles.get(index);
+      return tile?.shown ? tile.root.getBoundingClientRect() : undefined;
+    },
+  });
   if (controlled()) setOpen(Boolean(options.open));
 
   return {
