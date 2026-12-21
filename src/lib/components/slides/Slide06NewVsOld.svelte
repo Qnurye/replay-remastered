@@ -2055,12 +2055,6 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     touch-action: pan-y;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-  }
-
-  .axis-albums-list::-webkit-scrollbar {
-    display: none;
   }
 
   .axis-albums-list.is-scrollable {

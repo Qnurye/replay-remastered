@@ -741,18 +741,12 @@
     max-height: 204px;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
   }
 
   .detail-list.is-scrollable {
     padding-bottom: 14px;
     -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 18px), transparent 100%);
     mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 18px), transparent 100%);
-  }
-
-  .detail-list::-webkit-scrollbar {
-    display: none;
   }
 
   .detail-row {

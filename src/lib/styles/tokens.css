@@ -127,6 +127,18 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+@media not (forced-colors: active) {
+  * {
+    scrollbar-width: none;
+  }
+
+  ::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+}
+
 html,
 body {
   margin: 0;

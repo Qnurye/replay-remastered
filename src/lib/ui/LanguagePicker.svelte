@@ -210,8 +210,6 @@
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
     touch-action: pan-y;
-    scrollbar-width: thin;
-    scrollbar-color: color-mix(in srgb, var(--text-primary) 18%, transparent) transparent;
     -webkit-mask-image: linear-gradient(
       to bottom,
       transparent,
@@ -239,19 +237,6 @@
 
   .lang-list.fade-bottom {
     --fade-bottom: 20px;
-  }
-
-  .lang-list::-webkit-scrollbar {
-    width: 4px;
-  }
-
-  .lang-list::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  .lang-list::-webkit-scrollbar-thumb {
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 18%, transparent);
   }
 
   .is-open .lang-list {

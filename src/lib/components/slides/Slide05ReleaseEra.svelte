@@ -1738,12 +1738,6 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     touch-action: pan-y;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-  }
-
-  .year-tracks::-webkit-scrollbar {
-    display: none;
   }
 
   .year-tracks.fade-top {

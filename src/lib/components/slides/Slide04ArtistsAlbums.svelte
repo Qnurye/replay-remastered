@@ -55,6 +55,8 @@
 
   let { report, player, onTintOverride }: Props = $props();
 
+  const SLEEVE_PERCENT = 55;
+  const SLEEVE_LIMIT = 204;
   const PX_PER_RECORD = 42;
   const DRAG_SLOP = 10;
   const VISIBLE_RADIUS = 5;
@@ -184,7 +186,7 @@
       ? Math.min(1, snapshot.currentTime / snapshot.duration)
       : 0;
 
-  const sleeveSize = $derived(Math.min(204, Math.round(stageWidth * 0.55)));
+  const sleeveSize = $derived(Math.min(SLEEVE_LIMIT, Math.round((stageWidth * SLEEVE_PERCENT) / 100)));
   const fanCount = $derived(Math.min(Math.max(0, spines.length - 1), MAX_STACK_BACK));
   const stackPeek = $derived.by(() => {
     if (fanCount === 0) return 0;
@@ -678,7 +680,12 @@
   </section>
 
   {#if heroArtwork}
-    <figure class="stage" bind:clientWidth={stageWidth}>
+    <figure
+      class="stage"
+      bind:clientWidth={stageWidth}
+      style:--sleeve={`${sleeveSize}px`}
+      style:--sleeve-fit={`min(${SLEEVE_LIMIT}px, ${SLEEVE_PERCENT}cqw)`}
+    >
       <div
         bind:this={stageViewportNode}
         class="stage-viewport"
@@ -687,7 +694,7 @@
         class:is-dragging={crateDragging}
         role="group"
         aria-label={heroTitle}
-        style={`--sleeve: ${sleeveSize}px; --spotlight: ${normalizeHex(heroArtwork.bgColor)}`}
+        style:--spotlight={normalizeHex(heroArtwork.bgColor)}
         data-interactive={spines.length > 1 ? '' : undefined}
         onpointerenter={(event) => {
           if (event.pointerType === 'mouse' && !crateMode && spines.length > 1) fanHover = true;
@@ -1039,6 +1046,16 @@
     -webkit-touch-callout: none;
   }
 
+  @supports (width: round(nearest, 1cqw, 1px)) {
+    .stage {
+      container-type: inline-size;
+    }
+
+    .stage-viewport {
+      --sleeve: round(nearest, var(--sleeve-fit), 1px);
+    }
+  }
+
   .stage-viewport.is-interactive {
     cursor: pointer;
   }
@@ -1242,7 +1259,6 @@
     max-height: min(36dvh, 288px);
     overflow: auto;
     overscroll-behavior: contain;
-    scrollbar-width: thin;
   }
 
   .track-list button {
@@ -1598,17 +1614,22 @@
     }
   }
 
-  @media (width < 720px) and (height < 700px) {
+  @media (width < 720px) {
     .slide {
-      gap: 12px;
+      --stack-gap: clamp(8px, 5dvh - 26px, 12px);
+      gap: calc(1.5 * var(--stack-gap));
     }
 
     .stage {
-      gap: 8px;
+      gap: var(--stack-gap);
     }
 
     .stage-viewport {
-      height: calc(var(--sleeve) + 24px);
+      height: calc(var(--sleeve) + clamp(24px, 40dvh - 248px, 56px));
+    }
+
+    .leader-row {
+      padding-block: calc(var(--stack-gap) + 1px);
     }
   }
 
