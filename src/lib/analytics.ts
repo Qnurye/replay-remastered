@@ -266,11 +266,12 @@ function identity({ verdict, tracks, split }: Portrait, locale: Locale): ReplayR
   };
 }
 
-function personaName({ personaId, personaLabel }: ReplayDataset, locale: Locale) {
+function personaName({ personaId, personaLabel }: ReplayDataset, locale: Locale, title: string) {
   if (personaId === 'curator-2026') return t('landing.personaCurator', undefined, locale);
   if (personaId === 'classical-archivist') return t('landing.personaClassical', undefined, locale);
   if (personaId === 'singles-chaser') return t('landing.personaSingles', undefined, locale);
   if (personaId === 'catalog-favorites') return t('landing.personaOldies', undefined, locale);
+  if (personaId && !personaId.startsWith('edge-')) return title;
   if (locale === 'en') {
     switch (personaId) {
       case 'edge-sparse': return 'Short chart';
@@ -291,7 +292,7 @@ export function buildReplayReport(dataset: ReplayDataset, tierB?: TierBEnrichmen
   const topSongs = songs.slice(0, 10).map(song => ({ ...song, palette: buildSlidePalette(song.artwork) }));
   const first = topSongs[0];
   return {
-    year, expectedYear, isOutdatedYear: year < expectedYear, source, personaLabel: personaName(dataset, locale),
+    year, expectedYear, isOutdatedYear: year < expectedYear, source, personaLabel: personaName(dataset, locale, portrait.verdict.title),
     summaryCounts: { songs: songs.length, artists: dataset.artists.length, albums: dataset.albums.length },
     masterPalette: first.palette, sharePalette: first.palette,
     ...ribbon(songs, locale),

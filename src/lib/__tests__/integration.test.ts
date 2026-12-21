@@ -5,8 +5,8 @@ import { computePosterLayout } from '../poster/render-poster';
 import { parseTierBCsvText } from '../tier-b';
 
 describe('end-to-end demo and v0.2 portrait integration', () => {
-  it('builds valid reports, portraits, facts, and double-sided posters across all 8 scenarios', () => {
-    expect(DEMO_SCENARIOS).toHaveLength(8);
+  it('builds valid reports, portraits, facts, and double-sided posters for the original examples', () => {
+    expect(DEMO_SCENARIOS).toHaveLength(16);
 
     const curator = loadDemoScenario('curator-2026');
     expect(curator.kind).toBe('dataset');

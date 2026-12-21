@@ -59,18 +59,19 @@ describe('demo scenarios', () => {
     });
   });
 
-  it('lists all eight scenarios with unique ids', () => {
+  it('lists the four original examples, eight genre examples and four edge cases with unique ids', () => {
     expect(DEMO_SCENARIOS.map((scenario) => scenario.id)).toEqual([
       'curator-2026',
       'classical-archivist',
       'singles-chaser',
       'catalog-favorites',
+      'rock', 'jazz', 'hiphop', 'electronic', 'kpop', 'rnb', 'soundtrack', 'cantopop',
       'edge-empty',
       'edge-sparse',
       'edge-outdated-year',
       'edge-auth-error',
     ]);
-    expect(DEMO_SCENARIOS.filter((scenario) => scenario.category === 'persona')).toHaveLength(4);
+    expect(DEMO_SCENARIOS.filter((scenario) => scenario.category === 'persona')).toHaveLength(12);
     expect(DEMO_SCENARIOS.filter((scenario) => scenario.category === 'edge')).toHaveLength(4);
     DEMO_SCENARIOS.forEach((scenario) => expect(scenario.accentHex).toMatch(HEX));
   });

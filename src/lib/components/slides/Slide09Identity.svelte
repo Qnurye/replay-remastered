@@ -1,4 +1,6 @@
 <script lang="ts">
+  import GenreMark from '../../ui/GenreMark.svelte';
+  import { genreDesign } from '../../genre-design';
   import ReadingText from '../../ui/ReadingText.svelte';
   import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { buildSlidePalette, normalizeHex } from '../../color';
@@ -78,9 +80,11 @@
   const shown = $derived(flipped && sideB ? sideB : sideA);
   const faces = $derived(sideB ? [sideA, sideB] : [sideA]);
   const verdict = $derived(report.portrait.verdict);
+  const design = $derived(genreDesign(verdict));
+  const palette = $derived(buildSlidePalette(shown.artwork));
 
   $effect(() => {
-    onTintOverride?.(buildSlidePalette(shown.artwork));
+    onTintOverride?.(palette);
   });
 
   const portraitLine = $derived(verdict.preference === 'mixed' ? verdict.evidence : verdict.aside);
@@ -217,9 +221,13 @@
   <span class="vinyl-sheen" style={`transform: ${vinylShift}`} aria-hidden="true"></span>
 {/snippet}
 
-<article class="slide">
+<article class="slide" class:styled={!!design}>
   <header class="persona">
-    <p class="kicker">{i18n.t('slide09.kicker')}</p>
+    {#if design}
+      <GenreMark {design} {palette} />
+    {:else}
+      <p class="kicker">{i18n.t('slide09.kicker')}</p>
+    {/if}
     <h1 class="title" style:--characters={[...title].length} {@attach node => fitReading(node, i18n.locale, '', 'title')}>{title}</h1>
     <p class="portrait" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={portraitLine} /></p>
   </header>
@@ -885,6 +893,133 @@
 
     :global([data-edition='gatefold']) .sleeve-row:has(button) {
       --size: 28dvh;
+    }
+  }
+  .slide.styled .persona {
+    gap: clamp(7px, 1.3dvh, 14px);
+  }
+
+  .slide.styled .persona .title {
+    width: 100%;
+    font-family: var(--font-heavy);
+    font-weight: 900;
+    font-size: clamp(27px, 9cqi, 46px);
+    letter-spacing: -0.045em;
+    line-height: 1.12;
+  }
+
+  .slide.styled .persona .title:lang(zh) {
+    font-size: min(11cqi, 54px, 97cqi / var(--characters));
+    letter-spacing: -0.025em;
+  }
+
+  .styled .portrait {
+    margin: 0;
+    line-height: 1.45;
+  }
+
+  .styled .persona :global(.genre-mark) {
+    margin-bottom: 7px;
+  }
+
+  :global(:is([data-genre='soul'], [data-genre='folk'], [data-genre='cityPop'], [data-genre='jazz'], [data-genre='ambient'])) .slide.styled .persona .title {
+    font-family: var(--font-display);
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+
+  @media (max-width: 719px) {
+    .slide.styled {
+      gap: clamp(12px, 3dvh, 32px);
+      padding-top: clamp(2px, 8dvh - 52px, 24px);
+    }
+
+    .slide.styled .record {
+      display: contents;
+    }
+
+    .styled .sleeve-row {
+      order: 0;
+    }
+
+    :global(:is([data-genre='soul'], [data-genre='pop'], [data-genre='hipHop'])) .styled .sleeve-row {
+      order: -1;
+    }
+
+    :global(:is([data-genre='rock'], [data-genre='metal'])) .styled .sleeve-row {
+      transform: rotate(-4deg);
+      padding-block: 14px;
+    }
+
+    :global([data-edition='modern']) .styled .deck {
+      width: min(63vw, 29dvh, 260px);
+    }
+
+    :global([data-edition='gatefold']) .styled .sleeve-row:has(button) {
+      --size: min(48vw, 23dvh, 206px);
+    }
+
+    :global([data-genre='jazz']) .styled .sleeve-row:has(button) {
+      --back-tilt: 0deg;
+      --back-scale: 0.99;
+      --back-y: -31%;
+      --back-x: -56%;
+    }
+  }
+
+  @media (max-height: 710px) {
+    .slide.styled {
+      gap: 12px;
+    }
+
+    .slide.styled .persona {
+      gap: 6px;
+    }
+
+    .styled .persona :global(.genre-mark) {
+      max-height: 13dvh;
+      margin-bottom: 2px;
+    }
+
+    .slide.styled .persona .title {
+      font-size: min(9cqi, 34px);
+    }
+  }
+  @media (max-width: 719px) and (max-height: 630px) {
+    .slide.styled {
+      gap: 10px;
+    }
+
+    .slide.styled .persona .title:lang(zh) {
+      font-size: min(9cqi, 32px);
+    }
+
+    .slide.styled .face {
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0 8px;
+    }
+
+    .slide.styled .sleeve-row {
+      padding-block: 5px;
+    }
+
+    .slide.styled .deck {
+      width: min(54vw, 25dvh);
+    }
+
+    :global([data-edition='gatefold']) .slide.styled .sleeve-row:has(button) {
+      --size: min(42vw, 20dvh);
+      padding-top: calc(var(--size) * 0.36);
+    }
+
+    :global([data-edition='gatefold']) .slide.styled .deck {
+      width: var(--size, 25dvh);
+    }
+
+    .slide.styled .persona :global(.genre-mark) {
+      max-height: 10.5dvh;
     }
   }
 </style>

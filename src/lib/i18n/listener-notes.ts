@@ -14,36 +14,43 @@ interface ListenerNotes {
 
 export const genreLabels = {
   zh: {
+    blues: '布鲁斯', reggae: '雷鬼', latin: '拉丁音乐', alternative: '另类音乐', soul: '灵魂乐',
     classical: '古典音乐', jazz: '爵士乐', rock: '摇滚', metal: '金属乐', hipHop: '说唱',
     electronic: '电子乐', dance: '舞曲', pop: '流行乐', rnb: 'R&B', folk: '民谣',
     country: '乡村音乐', soundtrack: '原声音乐', ambient: '氛围音乐',
   },
   'zh-TW': {
+    blues: '藍調', reggae: '雷鬼', latin: '拉丁音樂', alternative: '另類音樂', soul: '靈魂樂',
     classical: '古典音樂', jazz: '爵士樂', rock: '搖滾', metal: '金屬樂', hipHop: '饒舌',
     electronic: '電子樂', dance: '舞曲', pop: '流行樂', rnb: 'R&B', folk: '民謠',
     country: '鄉村音樂', soundtrack: '原聲音樂', ambient: '氛圍音樂',
   },
   en: {
+    blues: 'blues', reggae: 'reggae', latin: 'Latin music', alternative: 'alternative music', soul: 'soul',
     classical: 'classical music', jazz: 'jazz', rock: 'rock', metal: 'metal', hipHop: 'hip-hop',
     electronic: 'electronic music', dance: 'dance music', pop: 'pop', rnb: 'R&B', folk: 'folk',
     country: 'country', soundtrack: 'soundtracks', ambient: 'ambient music',
   },
   ja: {
+    blues: 'ブルース', reggae: 'レゲエ', latin: 'ラテン音楽', alternative: 'オルタナティブ', soul: 'ソウル',
     classical: 'クラシック', jazz: 'ジャズ', rock: 'ロック', metal: 'メタル', hipHop: 'ヒップホップ',
     electronic: '電子音楽', dance: 'ダンスミュージック', pop: 'ポップス', rnb: 'R&B', folk: 'フォーク',
     country: 'カントリー', soundtrack: 'サウンドトラック', ambient: 'アンビエント',
   },
   ko: {
+    blues: '블루스', reggae: '레게', latin: '라틴 음악', alternative: '얼터너티브', soul: '소울',
     classical: '클래식', jazz: '재즈', rock: '록', metal: '메탈', hipHop: '힙합',
     electronic: '일렉트로닉', dance: '댄스', pop: '팝', rnb: 'R&B', folk: '포크',
     country: '컨트리', soundtrack: 'OST', ambient: '앰비언트',
   },
   fr: {
+    blues: 'blues', reggae: 'reggae', latin: 'musique latine', alternative: 'musique alternative', soul: 'soul',
     classical: 'classique', jazz: 'jazz', rock: 'rock', metal: 'métal', hipHop: 'rap',
     electronic: 'électro', dance: 'dance', pop: 'pop', rnb: 'R&B', folk: 'folk',
     country: 'country', soundtrack: 'bande originale', ambient: 'ambient',
   },
   es: {
+    blues: 'blues', reggae: 'reggae', latin: 'música latina', alternative: 'música alternativa', soul: 'soul',
     classical: 'clásica', jazz: 'jazz', rock: 'rock', metal: 'metal', hipHop: 'rap',
     electronic: 'electrónica', dance: 'dance', pop: 'pop', rnb: 'R&B', folk: 'folk',
     country: 'country', soundtrack: 'banda sonora', ambient: 'ambient',
@@ -75,7 +82,7 @@ export const listenerNotes: Record<Locale, ListenerNotes> = {
     newLeader: (track, n) => `年榜裡有 ${n} 首新歌，榜首是《${track}》。`,
   },
   en: {
-    genre: (n, total, name) => `${n} of your top ${total} tracks are classified as ${name}.`,
+    genre: (n, total, name) => `${n} of your top ${total} tracks are ${name}.`,
     mix: (styles, most) => `You listened to ${styles} genres. Even the biggest had just ${most} tracks on your chart.`,
     favorites: (n, total) => `Five artists account for ${n} of your ${total} tracks.`,
     versions: composer => `When a friend mentions ${composer}, your first question might be “Which recording?”`,

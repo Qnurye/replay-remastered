@@ -17,6 +17,7 @@
   import { buildSlidePalette, paletteToCssVars, plainSleeve } from '../color';
   import { acquireProMotionBoost } from '../motion/promotion';
   import { loadFactsSheet, warmReportOverlays } from '../preload';
+  import { genreDesign, usesHeavyType } from '../genre-design';
   import { posterEdition } from '../poster/edition';
   import { DEFAULT_THEME_COLOR, syncThemeColor } from '../theme-color';
   import {
@@ -215,6 +216,8 @@
   const reportIdentity = $derived(`${report.source}:${report.year}:${report.summaryCounts.songs}`);
   const activeLabel = $derived(chapterLabel(activeSlide));
   const edition = $derived(posterEdition(report));
+  const design = $derived(genreDesign(report.portrait.verdict));
+  const heavy = $derived(design ? usesHeavyType(design) : edition === 'modern');
 
   function chapterLabel(slide: SlideId) {
     return i18n.t(`chapter.${slide}`);
@@ -551,7 +554,7 @@
 
 <AmbientMesh bind:this={mesh} palette={effectivePalette} {reducedMotion} />
 
-<div class="stage" data-scroll-lock={slideFitsViewport && !overlayOpen} data-surface={effectivePalette.isDark ? 'dark' : 'light'} data-edition={edition} data-reveal-bounds style={cssVars} {@attach trackPress} {@attach stageGestures}>
+<div class="stage" data-scroll-lock={slideFitsViewport && !overlayOpen} data-surface={effectivePalette.isDark ? 'dark' : 'light'} data-edition={edition} data-genre={design?.treatment} data-heavy={heavy || undefined} data-reveal-bounds style={cssVars} {@attach trackPress} {@attach stageGestures}>
   <div
     class="thread"
     data-gesture="thread"

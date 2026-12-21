@@ -26,9 +26,14 @@ it.each([
   ['hipHop', 'Hip-Hop/Rap', 'modern'],
   ['electronic', '電子音樂', 'modern'],
   ['dance', 'Dance', 'modern'],
-  ['metal', 'Heavy Metal', 'modern'],
+  ['metal', 'Metal', 'modern'],
   ['jazz', 'ジャズ', 'vinyl'],
-  ['pop', 'K-Pop', 'modern'],
+  ['pop', 'Pop', 'modern'],
+  ['alternative', 'Alternative', 'vinyl'],
+  ['reggae', 'Reggae', 'vinyl'],
+  ['blues', 'Blues', 'vinyl'],
+  ['latin', 'Latin', 'vinyl'],
+  ['soul', 'Soul', 'vinyl'],
   ['rnb', 'R&B/Soul', 'vinyl'],
   ['folk', '民謠', 'vinyl'],
   ['country', 'Country', 'vinyl'],
@@ -37,7 +42,7 @@ it.each([
 ] as const)('describes a strong %s preference in the report, explanation and poster', (key, genre, edition) => {
   const data = chart();
   data.songs.forEach((song, i) => {
-    song.genreNames = ['Music', '音乐', i < 54 ? genre : 'Alternative', 'Jazz'];
+    song.genreNames = ['Music', '音乐', i < 54 ? genre : 'World', 'Jazz'];
   });
   const report = buildReplayReport(data, undefined, 'zh');
   const { verdict } = report.portrait;

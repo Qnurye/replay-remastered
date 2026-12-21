@@ -99,11 +99,14 @@
   font-family: var(--font-body);
 }
 
-[data-edition='modern'],
-[data-edition='modern'] [lang='zh-Hant'] {
-  --font-display: var(--font-body);
+[data-heavy],
+[data-heavy] [lang='zh-Hant'] {
+  --font-display: var(--font-heavy);
   --display-weight: 900;
   --display-tracking: -0.045em;
+}
+
+[data-edition='modern'] {
   --disc-finish:
     radial-gradient(closest-side, transparent 96%, #fff9 97%, #6669 98.5%, #fefefed9 99%),
     conic-gradient(from 9deg, #9399a4, #f9fcff 13%, #cbd4ff 16%, #b0ebef 18%, #f9f4db 19.5%,
@@ -111,7 +114,7 @@
       #b0ebef 68%, #fff8dc 69.5%, #e6d6eb 71%, #acb3c3 78%, #f4f4fa 88%, #9399a4);
 }
 
-[data-edition='modern'] .slide h1 {
+[data-heavy] .slide h1 {
   font-family: var(--font-display);
   font-weight: var(--display-weight);
   letter-spacing: var(--display-tracking);
@@ -203,7 +206,7 @@ a {
 }
 
 .font-display,
-[data-edition='modern'] :where(h1, h2, h3) {
+[data-heavy] :where(h1, h2, h3) {
   font-family: var(--font-display);
   font-weight: var(--display-weight);
   letter-spacing: var(--display-tracking);

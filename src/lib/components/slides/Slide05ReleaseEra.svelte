@@ -1043,31 +1043,50 @@
     letter-spacing: -0.04em;
   }
 
-  :global([data-edition='modern']) .numeral,
-  :global([data-edition='modern']) .unit {
+  :global([data-heavy]) .numeral,
+  :global([data-heavy]) .unit {
     font-family: var(--font-heavy);
     font-weight: 900;
     letter-spacing: -0.045em;
   }
 
-  :global([data-edition='modern']) .unit {
+  :global([data-heavy]) .unit {
     font-size: 24px;
   }
 
-  :global([data-edition='modern']) .age-block:lang(zh):has(.explain-slot) {
+  :global([data-heavy]) .age-block:lang(zh):has(.explain-slot) {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
     gap: clamp(14px, 4vw, 22px);
   }
 
-  :global([data-edition='modern']) .age-block:lang(zh):has(.explain-slot) .numeral {
+  :global([data-heavy]) .age-block:lang(zh):has(.explain-slot) .numeral {
     font-size: clamp(60px, 17vw, 78px);
   }
 
-  :global([data-edition='modern']) .readout-name {
+  :global([data-heavy]) .readout-name {
     font-weight: 900;
     letter-spacing: -0.025em;
+  }
+
+  :global(:is([data-genre='rock'], [data-genre='metal'])) .reading {
+    transform: skewX(-9deg);
+    padding-inline-start: 5px;
+  }
+
+  :global([data-genre='hipHop']) .reading {
+    color: var(--bg);
+    background: var(--text-primary);
+    padding: 0 8px 2px;
+  }
+
+  :global([data-genre='hipHop']) .unit {
+    color: inherit;
+  }
+
+  :global([data-genre='electronic']) .numeral {
+    text-shadow: 0 0.07em color-mix(in srgb, currentColor 20%, transparent);
   }
 
   .digit-window {

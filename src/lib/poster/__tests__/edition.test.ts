@@ -139,9 +139,11 @@ it.each(['流行音乐', '流行樂', '華語流行', '粤语流行', 'K-Pop', '
     const report = buildReplayReport(data, undefined, locale);
     expect(report.portrait.split.current).toHaveLength(0);
     expect(posterEdition(report)).toBe('modern');
-    expect(report.identity.label).toBe(locale === 'zh' ? '爱听流行乐' : 'Pop fan');
+    expect(report.portrait.verdict.preference).toBe('pop');
     expect(report.portrait.verdict.title).toBe(report.identity.label);
-    expect(report.identity.subtitle).toBe(listenerNotes[locale].genre(40, 100, genreLabels[locale].pop));
+    expect(report.portrait.verdict.evidence).toContain(listenerNotes[locale].genre(40, 100, genreLabels[locale].pop));
+    expect(report.identity.subtitle).toContain('Northbound');
+    expect(report.identity.subtitle).toContain('Hollow Pines');
     const text = computePosterLayout(report, 'a-front', locale).blocks.flatMap(block => block.kind === 'text' ? [block.text] : []);
     expect(text).toContain(report.identity.label);
   }
@@ -158,7 +160,9 @@ it.each(LOCALE_LIST)('gives recent pop albums a consistent title in $value witho
   expect(split.current).toHaveLength(0);
   expect(verdict.archetypeKey).toBe('album-archival-open');
   expect(verdict.title).toMatch(/pop|流行|ポップ|팝/i);
-  expect(report.identity.subtitle).toBe(listenerNotes[locale].genre(100, 100, genreLabels[locale].pop));
+  expect(verdict.evidence).toBe(listenerNotes[locale].genre(100, 100, genreLabels[locale].pop));
+  expect(report.identity.subtitle).toContain('坂本龍一');
+  expect(report.identity.subtitle).toContain('20210310');
   const copy = computePosterLayout(report, 'b-front', locale).blocks.flatMap(block => block.kind === 'text' ? [block.text] : []);
   expect(copy).toContain(verdict.title);
 });

@@ -272,12 +272,12 @@
     font-size: clamp(34px, 10vw, 48px);
   }
 
-  :global([data-edition='modern']) .title {
+  :global([data-heavy]) .title {
     line-height: 1.05;
     text-wrap: balance;
   }
 
-  :global([data-edition='modern']) .artist {
+  :global([data-heavy]) .artist {
     font-size: 18px;
     font-weight: 600;
   }
@@ -298,6 +298,52 @@
 
     :global([data-edition='programme']) .sleeve {
       width: min(74vw, 35dvh, 310px);
+    }
+  }
+
+  :global(:is([data-genre='rock'], [data-genre='metal'])) .title {
+    transform: skewX(-9deg);
+    transform-origin: left bottom;
+    width: 95%;
+  }
+
+  :global([data-genre='hipHop']) .title {
+    width: fit-content;
+    max-width: 100%;
+    color: var(--bg);
+    background: var(--text-primary);
+    padding: 0.09em 0.14em 0.12em;
+    letter-spacing: -0.05em;
+  }
+
+  :global([data-genre='electronic']) .title {
+    letter-spacing: -0.055em;
+    text-shadow: 0 0.1em 0 color-mix(in srgb, currentColor 22%, transparent);
+  }
+
+  :global([data-genre='jazz']) .title,
+  :global([data-genre='soul']) .title {
+    font-size: clamp(40px, 14vw, 72px);
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+  }
+
+  @media (max-width: 719px) {
+    :global(:is([data-genre='hipHop'], [data-genre='electronic'], [data-genre='metal'])) .title-block {
+      order: -1;
+    }
+
+    :global([data-genre='rock']) .sleeve {
+      width: min(90%, 39dvh);
+      rotate: -4deg;
+    }
+
+    :global([data-genre='pop']) .sleeve-row {
+      justify-content: end;
+    }
+
+    :global([data-genre='pop']) .sleeve {
+      width: min(82%, 41dvh);
     }
   }
 

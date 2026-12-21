@@ -11,6 +11,14 @@ export const sampleVariants = {
   'classical-archivist': 'classical',
   'singles-chaser': 'singles',
   'catalog-favorites': 'oldies',
+  rock: 'rock',
+  jazz: 'jazz',
+  hiphop: 'hiphop',
+  electronic: 'electronic',
+  kpop: 'kpop',
+  rnb: 'rnb',
+  soundtrack: 'soundtrack',
+  cantopop: 'cantopop',
 } as const satisfies Partial<Record<DemoScenarioId, string>>;
 
 export type SampleId = keyof typeof sampleVariants;

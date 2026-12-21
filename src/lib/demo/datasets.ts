@@ -1,5 +1,6 @@
 import { appleSearchUrl } from '../api/apple-search';
 import { annualSnapshot } from '../api/apple-music';
+import { genreSamples, type GenreSampleId } from './genre-samples';
 import type { SampleId } from '../season';
 import type {
   AppleMusicAlbumResource,
@@ -684,7 +685,44 @@ const catalog = [...CURATOR_TOP, ...CURATOR_OTHERS, ...CLASSICAL_TOP, ...CLASSIC
   .sort((a, b) => a.date.localeCompare(b.date));
 const earlyAlbums = catalog.filter(record => !record.genres.includes(GENRE.classical)).slice(0, 12);
 
+const companionGenres: Record<GenreSampleId, string[]> = {
+  rock: [GENRE.rock, GENRE.postRock, GENRE.alt, GENRE.folk],
+  jazz: [GENRE.jazz, GENRE.world, GENRE.hiphop, GENRE.ambient],
+  hiphop: [GENRE.hiphop, GENRE.rnb, GENRE.latin, GENRE.jazz, GENRE.electronic],
+  electronic: [GENRE.electronic, GENRE.ambient, GENRE.dance],
+  kpop: [GENRE.kpop, GENRE.dance, GENRE.pop, GENRE.indiePop],
+  rnb: [GENRE.rnb, GENRE.latin, GENRE.hiphop, GENRE.singer, GENRE.pop, GENRE.indiePop],
+  soundtrack: [GENRE.soundtrack, GENRE.newAge, GENRE.ambient, GENRE.classical],
+  cantopop: [GENRE.mandopop, GENRE.jpop, GENRE.rock, GENRE.singer],
+};
+
+function genreSample(id: GenreSampleId): PersonaSpec {
+  const { tag, title, records } = genreSamples[id];
+  const featured = records.map(([artist, name, year, bg, titles, composer]) =>
+    album(artist, name, `${year}-06-12`, [tag], bg, titles.split('|'), composer));
+  const genres = companionGenres[id];
+  const companions = [...CURATOR_TOP, ...CURATOR_OTHERS, ...SINGLES_TOP, ...CLASSICAL_TOP]
+    .filter(entry => entry.trackCount > 1 && genres.includes(entry.genres[0]))
+    .sort((a, b) => genres.indexOf(a.genres[0]) - genres.indexOf(b.genres[0]))
+    .slice(0, 12 - featured.length);
+  const topAlbums = [...featured, ...companions];
+  const others = [...SINGLES_OTHERS, ...CURATOR_OTHERS, ...CURATOR_TOP].filter(entry => !topAlbums.includes(entry));
+  return {
+    id, label: title, year: CURRENT_YEAR, expectedYear: CURRENT_YEAR, albumCount: 12, artistCount: 12, songLimit: 100,
+    topAlbums, otherAlbums: others,
+    topWeight: 1, otherWeight: 0.32, freshBoost: 1,
+  };
+}
+
 const PERSONA_SPECS: Record<SampleId, PersonaSpec> = {
+  rock: genreSample('rock'),
+  jazz: genreSample('jazz'),
+  hiphop: genreSample('hiphop'),
+  electronic: genreSample('electronic'),
+  kpop: genreSample('kpop'),
+  rnb: genreSample('rnb'),
+  soundtrack: genreSample('soundtrack'),
+  cantopop: genreSample('cantopop'),
   'catalog-favorites': {
     id: 'catalog-favorites',
     label: '爱听老歌',
@@ -921,7 +959,7 @@ function rankCandidates(spec: PersonaSpec): Candidate[] {
 
 function durationFor(key: string, genres: string[]): number {
   const rand = createRng(hashString(`duration:${key}`));
-  const long = genres.includes(GENRE.classical) || genres.includes(GENRE.postRock) || genres.includes(GENRE.ambient);
+  const long = genres.includes('Techno') || genres.includes(GENRE.classical) || genres.includes(GENRE.postRock) || genres.includes(GENRE.ambient);
   const [min, max] = long ? [150_000, 520_000] : [138_000, 312_000];
   return Math.round((min + (max - min) * rand()) / 1000) * 1000;
 }

@@ -121,7 +121,7 @@ make_latin('instrument-serif', 'Instrument Serif', [400])
 interface_chars = {code: make_cjk(language, code) for language, code in locales.items()}
 
 demo = root / 'src/lib/demo'
-works = cjk((demo / 'datasets.ts').read_text() + (demo / 'meta.ts').read_text())
+works = cjk((demo / 'datasets.ts').read_text() + (demo / 'meta.ts').read_text() + (demo / 'genre-samples.ts').read_text())
 catalog_ranges = 'U+1100-11FF,U+2E80-9FFF,U+A960-A97F,U+AC00-D7FF,U+F900-FAFF,U+FE30-FE4F,U+FF01-FFEF,U+20000-323AF'
 write(source / 'NotoSansCJKsc-Regular.otf', 'catalog', works, 'Replay Catalog', ranges=catalog_ranges)
 write(source / 'NotoSansCJKtc-Regular.otf', 'catalog-tc', works - interface_chars['tc'], 'Replay Catalog TC', ranges=catalog_ranges)

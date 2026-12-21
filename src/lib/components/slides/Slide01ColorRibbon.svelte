@@ -14,6 +14,8 @@
   } from '../../motion/promotion';
   import { lumaOfHex } from '../../ui/glass-lighting';
   import { liquidGlass } from '../../ui/liquid-glass';
+  import GenreMark from '../../ui/GenreMark.svelte';
+  import { genreDesign } from '../../genre-design';
   import NowPlayingCard from '../../ui/NowPlayingCard.svelte';
   import { coverReveal, type RevealItem } from '../../ui/cover-reveal';
   import { i18n } from '../../i18n/store.svelte';
@@ -98,7 +100,6 @@
   let targetPos = 0;
   let lastTime = 0;
   let releaseBoost: (() => void) | null = null;
-  let tintedSong: RankedSong | null | undefined;
 
   const sleeve = $derived(viewportWidth >= 720
     ? Math.max(SLEEVE_MIN, Math.min(272, Math.round(stageWidth * 0.66), stageHeight - 230))
@@ -132,6 +133,9 @@
   const thumbShare = $derived(stripes.length ? (Math.min(last, Math.max(0, displayPos)) + 0.5) / stripes.length : 0);
   const stripeCovers = $derived<RevealItem[]>(stripes.map((stripe) => ({ hex: stripe.hex, artwork: stripe.song.artwork.url })));
 
+  const design = $derived(genreDesign(portrait.verdict));
+  const focusedSong = $derived((railActive || dragging ? active : stripes[Math.min(last, Math.max(0, restIndex))])?.song);
+  const palette = $derived(focusedSong ? buildSlidePalette(focusedSong.artwork) : null);
   const mood = $derived<Mood>(portrait.light.validRanks.length ? portrait.light.paletteMood : 'shelf');
 
   const MOOD_KEYS: Record<Mood, [MessageKey, MessageKey]> = {
@@ -159,7 +163,8 @@
     return picked;
   });
   const swatchCovers = $derived<RevealItem[]>(paletteSwatches.map((swatch) => ({ hex: swatch.hex, artwork: swatch.song.artwork.url })));
-  const titleSpace = $derived(headingWidth - (paletteSwatches.length ? swatchWidth + 12 : 0));
+  const compactTitle = $derived(design && ((viewportWidth < 720 && stageHeight <= 776) || stageHeight <= 580));
+  const titleSpace = $derived(headingWidth - (!compactTitle && paletteSwatches.length ? swatchWidth + 12 : 0));
   const titleScale = $derived(titleSpace > 0 && wordsWidth > titleSpace ? titleSpace / wordsWidth : null);
   const currentSwatch = $derived(paletteSwatches.findIndex((swatch) => swatch.index === center));
   const canPreview = $derived(canPreviewSong(active?.song));
@@ -173,13 +178,7 @@
     if (coarsePointer.current && dragging) return acquireProMotionBoost();
   });
 
-  $effect(() => {
-    const focusStripe = railActive || dragging ? active : stripes[Math.min(last, Math.max(0, restIndex))];
-    const song = focusStripe?.song ?? null;
-    if (song === tintedSong) return;
-    tintedSong = song;
-    onTintOverride?.(song ? buildSlidePalette(song.artwork) : null);
-  });
+  $effect(() => { onTintOverride?.(palette); });
 
   $effect(() => {
     const surface = crateCtrlEl;
@@ -560,7 +559,10 @@
 <svelte:window bind:innerHeight={stageHeight} bind:innerWidth={viewportWidth} />
 
 <article class="slide" data-locale={i18n.locale}>
-  <header class="copy">
+  <header class="copy" class:styled={!!design}>
+    {#if design && palette}
+      <GenreMark {design} {palette} />
+    {/if}
     <div class="copy-row" bind:clientWidth={headingWidth}>
       <h1
         class="mood"
@@ -1286,6 +1288,60 @@
         flex-direction: row;
         font-size: 32px;
       }
+    }
+  }
+  .copy.styled {
+    gap: 12px;
+  }
+
+  .slide[data-locale] .copy.styled .mood {
+    flex-direction: row;
+    gap: 0.2em;
+    font: 500 clamp(18px, 6cqi, 25px) / 1.35 var(--font-body);
+    letter-spacing: -0.02em;
+    padding: 0;
+  }
+
+  .copy.styled .mood .mood-word.is-second {
+    color: inherit;
+    margin: 0;
+  }
+
+  .slide[data-locale^='zh'] .copy.styled .mood,
+  .slide[data-locale='ja'] .copy.styled .mood {
+    gap: 0;
+    letter-spacing: 0.03em;
+  }
+
+  .copy.styled .swatch-strip {
+    bottom: 1px;
+  }
+
+  @media (max-width: 719px) and (max-height: 776px), (max-height: 580px) {
+    .copy.styled {
+      flex-direction: row;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .copy.styled :global(.genre-mark) {
+      width: 46%;
+    }
+
+    .copy.styled .copy-row {
+      flex: 1;
+      min-width: 0;
+      padding-bottom: 29px;
+    }
+
+    .slide[data-locale] .copy.styled .mood {
+      font-size: 16px;
+      transform-origin: left center;
+    }
+
+    .copy.styled .copy-row .swatch-strip {
+      left: 0;
+      right: auto;
     }
   }
 </style>

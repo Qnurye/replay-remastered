@@ -1,8 +1,11 @@
+import { canonical, nameKey, validDuration } from './catalog-name';
 import { formatCountryName, getLocale, t, type Locale } from './i18n';
 import { albumMinimum, artistMinimum, datedMinimum, titleTrackMinimum } from './eligibility';
+import { genreNotes } from './i18n/genre-notes';
 import { genreLabels, listenerNotes } from './i18n/listener-notes';
-import { listenerTitles } from './i18n/listener-titles';
-import { genreFamily, listeningPreference, olderReleaseAge } from './listening-preference';
+import { genreReading, rankedPair, shortLabel } from './genre-reading';
+import { listenerTitle } from './i18n/listener-titles';
+import { classifyGenre, definingStyle, isListeningGenre, listeningPreference, olderReleaseAge, type GenreGroup } from './listening-preference';
 import { buildPortraitCopyEn } from './copy/en';
 import { hexToRgb, rgbToHsl } from './color';
 import { chineseComposerName, resolveEffectiveYear } from './composition-era';
@@ -15,34 +18,6 @@ import type {
 
 const byRank = (a: { rank: number }, b: { rank: number }) => a.rank - b.rank;
 const rankOf = (song: RankedSong) => song.rank;
-const canonicalCache = new Map<string, string>();
-const WS_RE = /\s+/g;
-
-function isAscii(text: string): boolean {
-  for (let i = 0; i < text.length; i++) {
-    if (text.charCodeAt(i) >= 128) return false;
-  }
-  return true;
-}
-
-function canonical(text = ''): string {
-  if (!text) return '';
-  const cached = canonicalCache.get(text);
-  if (cached !== undefined) return cached;
-  const normalized = isAscii(text) ? text : text.normalize('NFKC');
-  const result = normalized.replace(WS_RE, ' ').trim().toLowerCase();
-  if (canonicalCache.size >= 4096) canonicalCache.clear();
-  canonicalCache.set(text, result);
-  return result;
-}
-const validDuration = (song: RankedSong) => Number.isFinite(song.durationInMillis) && song.durationInMillis > 0;
-
-function nameKey(name?: string) {
-  const key = canonical(name);
-  return /^(?:unknown(?: composer| artist| album)?|n\/a|none|null|undefined|未知(?:作曲者|作曲家|艺人|艺术家|歌手|专辑)?|佚名|匿名|不详)$/u.test(key)
-    || !/[\p{L}\p{N}]/u.test(key) ? '' : key;
-}
-
 function albumKey(name: string, artist: string) {
   const title = nameKey(name);
   const performer = nameKey(artist);
@@ -66,7 +41,8 @@ export function localizeGenres<T extends { genreNames: string[] }>(item: T, loca
     if (!/\p{Script=Han}/u.test(name)) return name;
     const exact = englishGenres[name.trim()];
     if (exact) return exact;
-    const family = genreFamily(canonical(name));
+    const { family, style } = classifyGenre(canonical(name));
+    if (style) return style;
     if (!family) return 'Other';
     if (family === 'hipHop') return 'Hip-Hop/Rap';
     if (family === 'rnb') return 'R&B';
@@ -312,8 +288,8 @@ function composerCredits(tracks: RankedSong[]): Portrait['credits'] {
 
 function genreProfile(
   tracks: RankedSong[], { sides, split, age }: Pick<Portrait, 'sides' | 'split' | 'age'>, year: number, locale: Locale,
-): Pick<Portrait, 'territories' | 'isClassical' | 'repertoire'> & { families: Map<string, number> } {
-  const families = new Map<string, number>();
+): Pick<Portrait, 'territories' | 'isClassical' | 'repertoire'> & { families: Map<string, GenreGroup> } {
+  const families = new Map<string, GenreGroup>();
   const genres = new Map<string, Group>();
   const unknown: number[] = [];
   let classicalAndScores = 0;
@@ -324,15 +300,29 @@ function genreProfile(
       continue;
     }
     const key = canonical(name);
-    const family = genreFamily(key) ?? key;
-    families.set(family, (families.get(family) ?? 0) + 1);
+    const primary = classifyGenre(key);
+    const family = primary.family ?? key;
+    const style = primary.style ?? (primary.family && song.genreNames.length > 1
+      ? song.genreNames.map(value => classifyGenre(canonical(value))).find(tag => tag.family === family && tag.style)?.style
+      : undefined);
+    let group = families.get(family);
+    if (!group) {
+      group = { ranks: [], styles: new Map() };
+      families.set(family, group);
+    }
+    group.ranks.push(song.rank);
+    if (style) {
+      const ranks = group.styles.get(style);
+      if (ranks) ranks.push(song.rank);
+      else group.styles.set(style, [song.rank]);
+    }
     if (family === 'classical' || family === 'soundtrack' || /opera|歌剧|歌劇/u.test(key)) classicalAndScores++;
     const label = localizeGenres({ genreNames: [name] }, locale).genreNames[0];
     if (label === 'Other') unknown.push(song.rank);
     else addRank(genres, canonical(label), label, song.rank);
   }
-  const classical = families.get('classical') ?? 0;
-  const pop = families.get('pop') ?? 0;
+  const classical = families.get('classical')?.ranks.length ?? 0;
+  const pop = families.get('pop')?.ranks.length ?? 0;
   const total = tracks.length;
   const dated = split.current.length + split.earlier.length;
   const recent = tracks.filter(song => song.releaseYear >= year - 2 && song.releaseYear <= year).length;
@@ -492,21 +482,6 @@ const focusPole = (ratio: number): PortraitFocusPole => (ratio >= 0.35 ? 'loyal'
 
 type ListenerProfile = Pick<Portrait, 'tracks' | 'overlap' | 'split' | 'repertoire' | 'credits' | 'territories'>;
 
-function shortLabel(raw: string) {
-  const label = sanitizeDisplayText(raw);
-  if (!nameKey(label) || /[{}《》\p{Cc}\p{Cf}]/u.test(label)) return '';
-  if (/^(?:unknown (?:song|track)|various artists|未命名曲目|未知歌曲|群星)$/i.test(label)) return '';
-  const width = label.replace(/[^\x00-\x7f]/gu, '  ').length;
-  return width <= 22 ? label : '';
-}
-
-function rankedPair(a: RankedSong, b: RankedSong) {
-  return {
-    label: `#${a.rank}, #${b.rank}`, value: `${a.releaseYear}, ${b.releaseYear}`,
-    detail: sanitizeDisplayText(`${a.name}, ${b.name}`),
-  };
-}
-
 function listenerReading(
   preference: ListeningPreference, { tracks, overlap, split, credits }: ListenerProfile,
   lead: Group | undefined, year: number, locale: Locale, evidence: string,
@@ -570,7 +545,7 @@ function listenerReading(
 }
 
 function verdictFor(
-  profile: ListenerProfile, families: Map<string, number>,
+  profile: ListenerProfile, families: Map<string, GenreGroup>,
   frontSize: number, albumCount: number, year: number, locale: Locale,
 ): Portrait['verdict'] {
   const { tracks, overlap, split, repertoire } = profile;
@@ -600,6 +575,10 @@ function verdictFor(
     : null;
   const preference = taste?.key ?? null;
   const notes = listenerNotes[locale];
+  const genre = isListeningGenre(preference) ? preference : null;
+  const dominant = genre ? families.get(genre) : undefined;
+  const style = dominant && definingStyle(dominant, tracks.length);
+  const subgenre = style?.name ?? null;
 
   function detail(choice: NonNullable<typeof taste>) {
     const total = tracks.length;
@@ -621,21 +600,26 @@ function verdictFor(
       case 'artists':
         return t('slide09.artists', { total: valid, count: artists.size }, locale);
       default:
-        return notes.genre(choice.count, total, genreLabels[locale][choice.key]);
+        return notes.genre(choice.count, total, genreLabels[locale][choice.key])
+          + (style ? genreNotes[locale].style(style.ranks.length, style.name) : '');
     }
   }
 
   const evidence = taste ? detail(taste) : '';
+  const selected = style?.ranks ?? dominant?.ranks;
+  const personal = genre && genre !== 'classical' && selected
+    ? genreReading(genre, tracks, selected, subgenre, year, locale)
+    : null;
+  const trait = personal?.trait ?? null;
   const reading = preference
-    ? listenerReading(preference, profile, top[0], year, locale, evidence)
+    ? personal ?? listenerReading(preference, profile, top[0], year, locale, evidence)
     : { aside: small
         ? t('coverage.trackGap', { count: tracks.length, n: titleTrackMinimum - tracks.length }, locale)
         : t('coverage.partial', undefined, locale) };
   return {
     format, recency, focus, focusNames: top.map(group => group.name), archetypeKey, preference,
-    title: preference ? listenerTitles[locale][preference] : t('poster.personalTitle', undefined, locale),
-    ...reading,
-    evidence,
+    subgenre, trait, title: listenerTitle({ preference, trait, subgenre }, locale) ?? t('poster.personalTitle', undefined, locale),
+    aside: reading.aside, example: reading.example, evidence,
   };
 }
 

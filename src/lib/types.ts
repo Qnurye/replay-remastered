@@ -456,7 +456,14 @@ export interface PortraitPulse {
 }
 
 export type ListeningGenre = 'classical' | 'jazz' | 'rock' | 'metal' | 'hipHop' | 'electronic' | 'dance'
-  | 'pop' | 'rnb' | 'folk' | 'country' | 'soundtrack' | 'ambient';
+  | 'pop' | 'rnb' | 'folk' | 'country' | 'soundtrack' | 'ambient'
+  | 'blues' | 'reggae' | 'latin' | 'alternative' | 'soul';
+
+export type Subgenre = 'K-Pop' | 'J-Pop' | 'Mandopop' | 'Cantopop' | 'Indie Pop' | 'Synth Pop'
+  | 'Post-Rock' | 'Indie Rock' | 'Britpop' | 'Punk' | 'Grunge' | 'Shoegaze' | 'Heavy Metal'
+  | 'Trap' | 'Techno' | 'House' | 'Trance' | 'Disco' | 'Bebop' | 'Bossa Nova' | 'Reggaeton';
+
+export type ListeningTrait = 'superfan' | 'albumFan' | 'liveFan' | 'remixFan' | 'nostalgic';
 
 export type ListeningPreference = ListeningGenre | 'fresh' | 'older' | 'mixed' | 'albums' | 'favorites' | 'artists';
 
@@ -547,6 +554,8 @@ export interface Portrait {
     focusNames: string[];
     archetypeKey: PortraitArchetypeKey | null;
     preference: ListeningPreference | null;
+    subgenre: Subgenre | null;
+    trait: ListeningTrait | null;
     title: string;
     aside: string;
     evidence: string;
@@ -680,6 +689,7 @@ export type ReportState =
     };
 
 export type DemoScenarioId =
+  | import('./demo/genre-samples').GenreSampleId
   | 'curator-2026'
   | 'classical-archivist'
   | 'singles-chaser'
