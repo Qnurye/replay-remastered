@@ -45,7 +45,7 @@
   import NativeSheet, { trackPress } from './NativeSheet.svelte';
   import ReportEntryNotice, { entryNoticeDue } from './ReportEntryNotice.svelte';
   import DockGlass from '../ui/DockGlass.svelte';
-  import { trackDock } from '../ui/dock-optics';
+  import { DOCK_HEIGHT, DOCK_PROGRESS_WIDTH, trackDock } from '../ui/dock-optics';
   import { glassLighting, liquidGlass, prioritizeFloatingGlass } from '../ui/liquid-glass';
   import { coverReveal, ghostReveal, revealExtent, type RevealItem } from '../ui/cover-reveal';
   import { playThreadWave, type ThreadWaveHandle, type WaveCrest } from '../motion/thread-wave';
@@ -712,7 +712,7 @@
       aria-label={`${i18n.t('common.chapters')}, ${currentIndex + 1} / ${slides.length}, ${activeLabel}`}
       onclick={() => (chaptersOpen = true)}
     >
-      <DockGlass width={148}>
+      <DockGlass width={DOCK_PROGRESS_WIDTH}>
         <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
           <path d="M2 4h.25M6 4h10M2 9h.25M6 9h10M2 14h.25M6 14h10" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
         </svg>
@@ -736,7 +736,7 @@
       aria-expanded={menuOpen}
       onclick={() => (menuOpen = true)}
     >
-      <DockGlass width={48}>
+      <DockGlass width={DOCK_HEIGHT}>
         <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
           <path d="M4 9h16M4 15h16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" />
         </svg>

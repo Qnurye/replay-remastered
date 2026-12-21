@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
-  import { DOCK_HEIGHT, DOCK_SCALE, lensSource } from './dock-optics';
+  import { DOCK_DISPLACEMENT, DOCK_HEIGHT, DOCK_SCALE, lensSource } from './dock-optics';
+  import { LENS_CHROMA } from './lens-optics';
 
   let { width, children }: { width: number; children: Snippet } = $props();
   const id = $props.id();
+  const neutral = 1 - LENS_CHROMA;
   let map = $state<string | null>(null);
 
   onMount(() => {
@@ -17,12 +19,12 @@
       <defs>
         <filter {id} x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
           <feImage href={map} x="0" y="0" {width} height={DOCK_HEIGHT} preserveAspectRatio="none" result="field" />
-          <feDisplacementMap in="SourceGraphic" in2="field" xChannelSelector="R" yChannelSelector="G" scale="14" />
-          <feColorMatrix values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="red" />
-          <feDisplacementMap in="SourceGraphic" in2="field" xChannelSelector="R" yChannelSelector="G" scale="18" />
-          <feColorMatrix values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="green" />
-          <feDisplacementMap in="SourceGraphic" in2="field" xChannelSelector="R" yChannelSelector="G" scale="22" />
-          <feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="blue" />
+          <feDisplacementMap in="SourceGraphic" in2="field" xChannelSelector="R" yChannelSelector="G" scale={DOCK_DISPLACEMENT.red} />
+          <feColorMatrix values="{LENS_CHROMA} 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="red" />
+          <feDisplacementMap in="SourceGraphic" in2="field" xChannelSelector="R" yChannelSelector="G" scale={DOCK_DISPLACEMENT.green} />
+          <feColorMatrix values="{neutral} 0 0 0 0  0 1 0 0 0  0 0 {neutral} 0 0  0 0 0 1 0" result="green" />
+          <feDisplacementMap in="SourceGraphic" in2="field" xChannelSelector="R" yChannelSelector="G" scale={DOCK_DISPLACEMENT.blue} />
+          <feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 {LENS_CHROMA} 0 0  0 0 0 1 0" result="blue" />
           <feComposite in="red" in2="green" operator="arithmetic" k2="1" k3="1" result="rg" />
           <feComposite in="rg" in2="blue" operator="arithmetic" k2="1" k3="1" result="rim" />
           <feColorMatrix in="field" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 .96 0 0" result="center" />

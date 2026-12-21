@@ -1,4 +1,5 @@
 import { lumaOfRgb, seamLighting } from './glass-lighting';
+import { LENS_BEZEL, LENS_CHROMA, LENS_EDGE_SCALE, LENS_FALLOFF, LENS_SPLIT, lensFit } from './lens-optics';
 import { settleOn, type LensInput, type LensLayout as Layout, type LensMessage as Message } from './liquid-lens-client';
 import { fitDockSimulation, pressDock, pullDock, releaseDock, stepDockSimulation, targetDock } from './rida-physics';
 
@@ -86,7 +87,8 @@ const float glassShadeStart = 0.0, glassShadePeak = 7.0, glassShadeEnd = 18.0;
 const float glassSideShadeStart = 5.0, glassSideShadeEnd = 17.0;
 const float glassSheenFalloff = 1.0;
 const float glassEdge = 0.34, glassEdgeWidth = 0.67, glassEdgeFocus = 1.0;
-const float barEdgeFalloff = 8.0, swirlAmount = 0.0, swirlShare = 0.0;
+const float barEdgeFalloff = float(${LENS_FALLOFF}), barEdgeScale = ${LENS_EDGE_SCALE};
+const float swirlAmount = 0.0, swirlShare = 0.0;
 #define glassShade mix(0.019, 0.017, dark)
 #define glassSideShade glassShade
 #define glassShine (mix(31.0, 44.0, dark) / 255.0)
@@ -95,7 +97,7 @@ const float barEdgeFalloff = 8.0, swirlAmount = 0.0, swirlShare = 0.0;
 #define glassExitSheen glassSheen
 #define glassSheenDepth mix(6.0, 5.5, dark)
 #define glassEdgeCap ((24.0 / 78.0) * (1.0 - dark))
-#define barBezel (36.0 * fit)
+#define barBezel (float(${LENS_BEZEL}) * fit)
 #define shadow (mix(0.06, 0.16, dark) * presence)
 #define shadowOffset (6.0 * fit)
 #define shadowRadius (9.0 * fit)
@@ -278,7 +280,7 @@ vec4 barGround(vec2 at) {
   float within = max(-d, 0.0);
   vec2 shift;
   float spread, edge;
-  glassRefraction(p, normal, within, radius, 1.0, vec2(0.68, 0.0), shift, spread, edge);
+  glassRefraction(p, normal, within, radius, 1.0, vec2(barEdgeScale, 0.0), shift, spread, edge);
   vec2 uv = (p + shift) / dockSize + 0.5;
   float glow = light * (1.0 - smoothstep(0.0, 130.0, abs(at.x - touchX)));
   vec3 frost = mix(paper, ink, 0.018 + 0.012 * (1.0 - uv.y));
@@ -340,10 +342,10 @@ vec4 navColor(vec2 here) {
   }
   float band = clamp(barBezel, 1.0, radius);
   float edge = 1.0 - clamp(within / band, 0.0, 1.0);
-  float curve = pow(edge, 8.0);
+  float curve = pow(edge, barEdgeFalloff);
   vec2 inner = p * mix(1.0, 0.903, bend);
-  vec2 shiftGreen = normal * band * (0.68 - 1.0) * curve * bend;
-  float split = chroma * 0.44 * 6.0 * curve * bend;
+  vec2 shiftGreen = normal * band * (barEdgeScale - 1.0) * curve * bend;
+  float split = chroma * ${LENS_SPLIT} * curve * bend;
   vec2 shiftRed = shiftGreen - normal * split;
   vec2 shiftBlue = shiftGreen + normal * split;
   vec2 base = center + inner;
@@ -351,7 +353,7 @@ vec4 navColor(vec2 here) {
   vec3 seen = middle.rgb;
   if (split > 0.001) {
     vec3 channels = vec3(lensSource(base + shiftRed).r, middle.g, lensSource(base + shiftBlue).b);
-    seen = boundedFringe(channels, middle.rgb, 0.44);
+    seen = boundedFringe(channels, middle.rgb, ${LENS_CHROMA});
   }
   float finish = smoothstep(0.0, 0.35, bend);
   float lineAlpha = (1.0 - smoothstep(0.0, pixel * 0.9, within)) * 0.45 * mix(1.6, 0.4, dark) * finish;
@@ -456,7 +458,7 @@ function webgl(gl: WebGLRenderingContext | WebGL2RenderingContext, modern: boole
     gl.uniform2f(uniform('pillCenter'), margin + pill.x, margin + pill.y);
     gl.uniform2f(uniform('pillSize'), pill.width, pill.height);
     gl.uniform1f(uniform('pixel'), 1 / layout.dpr);
-    gl.uniform1f(uniform('fit'), handle ? 1 : Math.min(1, (layout.width - 48) / 382));
+    gl.uniform1f(uniform('fit'), handle ? 1 : lensFit(layout.width - 48));
     gl.uniform1f(uniform('handle'), Number(handle));
     gl.uniform1f(uniform('dark'), Number(handle || layout.isDark));
     gl.uniform1f(uniform('chroma'), Number(!layout.reducedChroma));
