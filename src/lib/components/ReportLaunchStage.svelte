@@ -9,6 +9,7 @@
 
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { crateSlotStyle, sleeveSize } from '../cover-geometry';
   import { i18n } from '../i18n/store.svelte';
   import {
     PART_ENTER_MS,
@@ -26,10 +27,8 @@
     REVEAL_MS,
     SHIMMER_PERIOD_MS,
     VEIL_DURATION_MS,
-    crateSlot,
     hairlineRingOpacity,
     revealHoldDelay,
-    sleeveSize,
     veilRadius,
     veilReach,
   } from '../motion/sonic-blast';
@@ -69,21 +68,10 @@
   const RAIL_GRADIENT = `linear-gradient(90deg, ${RAIL_TONES.map(
     (hex, index) => `${hex} ${((index / RAIL_TONES.length) * 100).toFixed(2)}% ${(((index + 1) / RAIL_TONES.length) * 100).toFixed(2)}%`,
   ).join(', ')})`;
-  const SLOTS = SLEEVE_TONES.map((tone, offset) => {
-    const slot = crateSlot(offset);
-    return {
-      offset,
-      style: [
-        `transform: translate3d(calc(var(--sleeve) * ${slot.shift.toFixed(4)}), 0, ${slot.depth.toFixed(2)}px) rotateY(${slot.rotateY.toFixed(2)}deg) scale(${slot.scale.toFixed(4)})`,
-        `z-index: ${slot.zIndex}`,
-        `opacity: ${slot.opacity.toFixed(3)}`,
-        `--shade: ${slot.shade.toFixed(3)}`,
-        `--peek: ${slot.peek.toFixed(3)}`,
-        `--lit: ${slot.lit.toFixed(3)}`,
-        `--tone: ${tone}`,
-      ].join('; '),
-    };
-  });
+  const SLOTS = SLEEVE_TONES.map((tone, offset) => ({
+    offset,
+    style: `${crateSlotStyle(offset)}; --tone: ${tone}`,
+  }));
   const SKIP_GLYPH = skipPath(0);
   const PLAY_GLYPH = playPausePath(0);
   const LAUNCH_STYLE = `--shimmer-period: ${SHIMMER_PERIOD_MS}ms; --part-enter: ${PART_ENTER_MS}ms ${EASE_EDITORIAL}; --calm-fade: ${CALM_FADE_MS}ms ease-out`;

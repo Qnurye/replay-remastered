@@ -5,6 +5,7 @@
   import type { PreviewPlayerSnapshot, RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { PREVIEW_SECONDS, isPlaybackEngaged, type PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette, normalizeHex } from '../../color';
+  import { CRATE_RADIUS, crateSlotStyle, sleeveSize } from '../../cover-geometry';
   import { observeReducedMotion } from '../../motion/transition';
   import { heroCover } from '../../motion/ribbon-drop';
   import {
@@ -32,11 +33,6 @@
 
   const PX_PER_RECORD = 38;
   const CLAIM_PX = 5;
-  const VISIBLE_RADIUS = 6;
-  const SLEEVE_MIN = 128;
-  const SLEEVE_MAX = 212;
-  const SLEEVE_SHARE = 0.55;
-  const CONTROLS_HEIGHT = 450;
   const VELOCITY_WINDOW_MS = 90;
   const FRICTION_MS = 220;
   const MAX_FLING = 8;
@@ -102,9 +98,7 @@
   let lastTime = 0;
   let releaseBoost: (() => void) | null = null;
 
-  const sleeve = $derived(viewportWidth >= 720
-    ? Math.max(SLEEVE_MIN, Math.min(272, Math.round(stageWidth * 0.66), stageHeight - 230))
-    : Math.max(SLEEVE_MIN, Math.min(SLEEVE_MAX, Math.round(stageWidth * SLEEVE_SHARE), stageHeight - CONTROLS_HEIGHT)));
+  const sleeve = $derived(sleeveSize(viewportWidth, stageHeight, stageWidth));
   const portrait = $derived(report.portrait);
   const stripes = $derived<Stripe[]>(
     portrait.tracks.slice(0, 100).map((song) => ({
@@ -118,7 +112,7 @@
   const active = $derived<Stripe | undefined>(stripes[center]);
   const visible = $derived.by(() => {
     const list: number[] = [];
-    for (let index = Math.max(0, center - VISIBLE_RADIUS); index <= Math.min(last, center + VISIBLE_RADIUS); index += 1) {
+    for (let index = Math.max(0, center - CRATE_RADIUS); index <= Math.min(last, center + CRATE_RADIUS); index += 1) {
       list.push(index);
     }
     return list;
@@ -474,26 +468,6 @@
     else browse(index);
   }
 
-  function placement(index: number) {
-    const offset = index - displayPos;
-    const abs = Math.abs(offset);
-    const side = Math.sign(offset);
-    const near = Math.min(1, abs);
-    const far = Math.max(0, abs - 1);
-    const baseSpread = near * 148 + far * 46;
-    const partPush = Math.sin(near * Math.PI) * 18;
-    const translateX = side * (baseSpread + partPush) * (sleeve / SLEEVE_MAX);
-    const translateZ = abs < 1 ? (1 - abs) * 34 - abs * 64 : -64 - far * 18;
-    const rotateY = -side * near * 52;
-    const scale = abs < 1 ? 1 - abs * 0.14 : Math.max(0.72, 0.86 - far * 0.04);
-    const zIndex = 100 - Math.round(abs * 12);
-    const shade = Math.min(0.68, near * 0.36 + far * 0.06);
-    const fade = Math.max(0, Math.min(1, VISIBLE_RADIUS + 0.5 - abs));
-    const peek = Math.max(0, 1 - abs * 1.6);
-    const lit = Math.max(0, 1 - abs * 1.15);
-    return `transform: translate3d(${translateX.toFixed(2)}px, 0, ${translateZ.toFixed(2)}px) rotateY(${rotateY.toFixed(2)}deg) scale(${scale.toFixed(4)}); z-index: ${zIndex}; opacity: ${fade.toFixed(3)}; --shade: ${shade.toFixed(3)}; --peek: ${peek.toFixed(3)}; --lit: ${lit.toFixed(3)}`;
-  }
-
   function stopPointer(event: PointerEvent) {
     event.stopPropagation();
   }
@@ -663,7 +637,7 @@
           class="record"
           class:is-center={index === center}
           data-index={index}
-          style={placement(index)}
+          style={crateSlotStyle(index - displayPos)}
         >
           <span class="disc" style={`--label: ${stripe.hex}`}></span>
           <span class="sleeve-shadow" aria-hidden="true"></span>

@@ -60,7 +60,6 @@
   const VISIBLE_RADIUS = 5;
   const MAX_STACK_BACK = 3;
   const PERSPECTIVE = 780;
-  const STACK_FRONT_Z = 24;
   const VELOCITY_WINDOW_MS = 90;
   const FRICTION_MS = 190;
   const MAX_FLING = 6;
@@ -191,11 +190,10 @@
     if (fanCount === 0) return 0;
     const rest = Math.min(58, Math.round(stageWidth * 0.145), 14 + fanCount * 7);
     const hovered = Math.min(92, Math.round(stageWidth * 0.23), 24 + fanCount * 11);
-    return lerp(rest, hovered, hoverMorph);
+    return 2 * lerp(Math.round(rest / 2), Math.round(hovered / 2), hoverMorph);
   });
   const stackShift = $derived(fanCount > 0 ? -stackPeek * 0.5 : 0);
-  const stackFrontScale = PERSPECTIVE / (PERSPECTIVE - STACK_FRONT_Z);
-  const stackFrontRightEdge = $derived((stackShift + sleeveSize * 0.5) * stackFrontScale);
+  const stackFrontRightEdge = $derived(stackShift + sleeveSize * 0.5);
   const stackRightEdge = $derived(stackFrontRightEdge + stackPeek);
   const stackOverlayOpacity = $derived(clamp01(1 - morph * 2.2));
   const captionStackOpacity = $derived(clamp01(1 - morph * 1.8));
@@ -477,7 +475,7 @@
       return {
         x: stackShift,
         y: 0,
-        z: STACK_FRONT_Z,
+        z: 0,
         rotY: 0,
         rotZ: 0,
         scale: 1,
@@ -521,7 +519,7 @@
     return {
       x: side * (near * 136 + far * 42 + Math.sin(near * Math.PI) * 16),
       y: 0,
-      z: abs < 1 ? (1 - abs) * 30 - abs * 58 : -58 - far * 16,
+      z: -near * 58 - far * 16,
       rotY: -side * near * 50,
       rotZ: 0,
       scale: abs < 1 ? 1 - abs * 0.14 : Math.max(0.72, 0.86 - far * 0.04),

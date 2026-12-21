@@ -8,17 +8,14 @@ import {
   SHIMMER_BASE_OPACITY,
   SHIMMER_PEAK_OPACITY,
   SHIMMER_PERIOD_MS,
-  SLEEVE_REFERENCE_PX,
   VEIL_DURATION_MS,
   VEIL_MARGIN_PX,
   calmShimmerOpacity,
-  crateSlot,
   cubicBezier,
   editorialEase,
   hairlineRingOpacity,
   maxCornerDistance,
   revealHoldDelay,
-  sleeveSize,
   veilRadius,
   veilReach,
 } from '../sonic-blast';
@@ -148,29 +145,5 @@ describe('calm luminance shimmer', () => {
       expect(opacity).toBeGreaterThanOrEqual(SHIMMER_BASE_OPACITY - 1e-9);
       expect(opacity).toBeLessThanOrEqual(SHIMMER_PEAK_OPACITY + 1e-9);
     }
-  });
-});
-
-describe('record crate silhouette', () => {
-  it('sizes the hero sleeve like Slide 01', () => {
-    expect(sleeveSize(390, 844, 399)).toBe(SLEEVE_REFERENCE_PX);
-    expect(sleeveSize(360, 640, 372)).toBe(190);
-    expect(sleeveSize(320, 480, 340)).toBe(128);
-    expect(sleeveSize(1280, 800, 470)).toBe(272);
-    expect(sleeveSize(1280, 420, 470)).toBe(190);
-  });
-
-  it('places the sleeves exactly like the cover-flow at rest', () => {
-    const hero = crateSlot(0);
-    expect(hero).toMatchObject({ shift: 0, depth: 34, rotateY: 0, scale: 1, zIndex: 100, shade: 0, peek: 1, lit: 1, opacity: 1 });
-    const first = crateSlot(1);
-    expect(first.shift * SLEEVE_REFERENCE_PX).toBeCloseTo(148, 9);
-    expect(first.rotateY).toBe(-52);
-    expect(first.scale).toBeCloseTo(0.86, 9);
-    expect(first.depth).toBe(-64);
-    expect(crateSlot(-1).rotateY).toBe(52);
-    expect(crateSlot(3).shift * SLEEVE_REFERENCE_PX).toBeCloseTo(240, 9);
-    expect(crateSlot(6).opacity).toBe(0.5);
-    expect(crateSlot(6).scale).toBe(0.72);
   });
 });

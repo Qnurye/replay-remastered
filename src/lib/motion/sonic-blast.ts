@@ -8,21 +8,6 @@ export const HAIRLINE_MAX_OPACITY = 0.14;
 export const SHIMMER_PERIOD_MS = 2200;
 export const SHIMMER_BASE_OPACITY = 0.03;
 export const SHIMMER_PEAK_OPACITY = 0.075;
-export const SLEEVE_REFERENCE_PX = 212;
-export const CRATE_RADIUS = 6;
-
-export interface CrateSlot {
-  offset: number;
-  shift: number;
-  depth: number;
-  rotateY: number;
-  scale: number;
-  zIndex: number;
-  shade: number;
-  peek: number;
-  lit: number;
-  opacity: number;
-}
 
 const unit = (value: number) => Math.min(1, Math.max(0, value));
 
@@ -108,31 +93,4 @@ export function calmShimmerOpacity(elapsedMs: number, periodMs = SHIMMER_PERIOD_
   const phase = (((elapsedMs % periodMs) + periodMs) % periodMs) / periodMs;
   const wave = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
   return SHIMMER_BASE_OPACITY + (SHIMMER_PEAK_OPACITY - SHIMMER_BASE_OPACITY) * wave;
-}
-
-export function sleeveSize(viewportWidth: number, viewportHeight: number, crateWidth: number) {
-  if (viewportWidth >= 720) {
-    return Math.max(128, Math.min(272, Math.round(crateWidth * 0.66), viewportHeight - 230));
-  }
-  return Math.max(128, Math.min(SLEEVE_REFERENCE_PX, Math.round(crateWidth * 0.55), viewportHeight - 450));
-}
-
-export function crateSlot(offset: number): CrateSlot {
-  const abs = Math.abs(offset);
-  const side = Math.sign(offset);
-  const near = Math.min(1, abs);
-  const far = Math.max(0, abs - 1);
-  const spread = near * 148 + far * 46 + Math.sin(near * Math.PI) * 18;
-  return {
-    offset,
-    shift: (side * spread) / SLEEVE_REFERENCE_PX,
-    depth: abs < 1 ? (1 - abs) * 34 - abs * 64 : -64 - far * 18,
-    rotateY: side === 0 ? 0 : -side * near * 52,
-    scale: abs < 1 ? 1 - abs * 0.14 : Math.max(0.72, 0.86 - far * 0.04),
-    zIndex: 100 - Math.round(abs * 12),
-    shade: Math.min(0.68, near * 0.36 + far * 0.06),
-    peek: Math.max(0, 1 - abs * 1.6),
-    lit: Math.max(0, 1 - abs * 1.15),
-    opacity: unit(CRATE_RADIUS + 0.5 - abs),
-  };
 }

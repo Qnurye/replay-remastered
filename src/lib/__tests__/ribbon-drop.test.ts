@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { squareScaleAtAngle } from '../cover-geometry';
 import {
   captureOutgoingHero,
   carryCoverWithFrame,
@@ -30,7 +31,7 @@ class MockElement {
   inert = false;
   opacity = '1';
   dataset: Record<string, string> = {};
-  style = { visibility: '', boxShadow: 'none' };
+  style = { visibility: '', boxShadow: 'none', rotate: 'none', transform: 'none' };
   children: MockElement[] = [];
   parentElement?: MockElement;
   frame?: MockElement;
@@ -92,7 +93,7 @@ beforeEach(() => {
   vi.stubGlobal('DOMRect', Rect);
   vi.stubGlobal('document', { body, createElement: () => new MockElement() });
   vi.stubGlobal('window', { matchMedia: () => ({ matches: reduced }) });
-  vi.stubGlobal('getComputedStyle', (element: MockElement) => ({ opacity: element.opacity, boxShadow: element.style.boxShadow }));
+  vi.stubGlobal('getComputedStyle', (element: MockElement) => ({ opacity: element.opacity, ...element.style }));
   vi.stubGlobal('requestAnimationFrame', (callback: () => void) => setTimeout(callback, 16));
   vi.stubGlobal('cancelAnimationFrame', clearTimeout);
   teardown.push(registerRibbonTrack(new MockElement(new Rect(10, 0, 400, 4)).element));
@@ -165,7 +166,7 @@ describe('ribbon cover transitions', () => {
     mount(first).node.remove();
     mount({ ...first, disabled: true });
     older.destroy();
-    expect(captureOutgoingHero()).toEqual({ ...second, node: active.node, rect: active.node.rect, opacity: 1 });
+    expect(captureOutgoingHero()).toEqual({ ...second, node: active.node, rect: active.node.rect, angle: 0, opacity: 1 });
     active.node.inert = true;
     expect(captureOutgoingHero()).toBeNull();
     active.node.inert = false;
@@ -198,6 +199,21 @@ describe('ribbon cover transitions', () => {
     expect(to.node.style.visibility).toBe('');
     expect(body.children).toHaveLength(0);
     expect(pulses).toEqual([]);
+  });
+
+  it('enters and leaves a tilted rock cover at its printed angle without inflating the square', () => {
+    mount(first);
+    const outgoing = captureOutgoingHero();
+    const tilted = mount(first);
+    tilted.node.style.rotate = '-4deg';
+    runCoverTransition(outgoing);
+    expect(animations[0].frames.at(-1)?.transform).toContain(`rotate(-4deg) scale(${squareScaleAtAngle(-4)})`);
+    animations[0].onfinish?.();
+    const back = captureOutgoingHero();
+    mount(first);
+    runCoverTransition(back);
+    expect(animations[1].frames[0].transform).toContain(`rotate(-4deg) scale(${squareScaleAtAngle(-4)})`);
+    expect(animations[1].frames.at(-1)?.transform).toContain('rotate(0deg) scale(1)');
   });
 
   it('finishes from the visible pose when a layout shift moves the landing area', () => {
@@ -357,6 +373,23 @@ describe('ribbon cover transitions', () => {
     expect(animations[1].node).toBe(node);
     expect(animations[1].frames[0]).toMatchObject({ translate: '-60px -125px', scale: '0.5 0.5', opacity: 0.8 });
     expect(landed.mock.calls).toEqual([['pending'], ['landed']]);
+  });
+
+  it('hands the current angle to a tilted sleeve without applying its transform twice', () => {
+    vi.stubGlobal('DOMMatrixReadOnly', class {
+      a = 1;
+      b = -1;
+    });
+    const { node } = mount(first);
+    node.style.transform = 'matrix(1, -1, 1, 1, 0, 0)';
+    runCoverTransition(null);
+    vi.advanceTimersByTime(80);
+    animations[0].node.style.rotate = '-15deg';
+    carryCoverWithFrame();
+    const settle = animations[1];
+    expect(settle.node).toBe(node);
+    expect(settle.frames[0].rotate).toBe('30deg');
+    expect(settle.frames[1].rotate).toBe('0deg');
   });
 
   it('cancels a queued ribbon drop when the user has already grabbed the page', () => {

@@ -167,11 +167,18 @@
 
   .sleeve {
     position: relative;
-    width: min(340px, 100%);
+    --cover-size: min(340px, 100%);
+    width: var(--cover-size);
     border-radius: var(--sleeve-radius);
     box-shadow: 0 30px 60px -30px rgba(0, 0, 0, 0.6);
     aspect-ratio: 1;
     margin: 0;
+  }
+
+  @supports (width: round(nearest, 2.5px, 1px)) {
+    .sleeve {
+      width: round(nearest, var(--cover-size), 1px);
+    }
   }
 
   .cover {
@@ -302,7 +309,7 @@
     }
 
     :global([data-edition='programme']) .sleeve {
-      width: min(74vw, 35dvh, 310px);
+      --cover-size: min(74vw, 35dvh, 310px);
     }
   }
 
@@ -339,7 +346,7 @@
     }
 
     :global([data-genre='rock']) .sleeve {
-      width: min(90%, 39dvh);
+      --cover-size: min(90%, 39dvh);
       rotate: -4deg;
     }
 
@@ -348,7 +355,7 @@
     }
 
     :global([data-genre='pop']) .sleeve {
-      width: min(82%, 41dvh);
+      --cover-size: min(82%, 41dvh);
     }
   }
 
@@ -451,7 +458,7 @@
     }
 
     .sleeve {
-      width: min(100%, 50dvh);
+      --cover-size: min(100%, 50dvh);
     }
 
     .title-block {
