@@ -1,11 +1,12 @@
+import { count } from '../count';
 import { isCatalogId } from '../history-collections';
 import { enrichHistory, matchSong, originalCover, searchTerm } from '../history-merge';
 import type {
   AppleMusicAlbumResource, AppleMusicArtistResource, AppleMusicSongResource,
   RankedAlbum, RankedArtist, RankedSong, ReplayDataset,
 } from '../types';
-import { catalogAlbum, catalogBase, catalogSong } from './apple-music';
-import { fetchDeveloperToken } from './musickit';
+import { catalogAlbum, catalogBase, catalogSong, fetchMusicSummaries } from './apple-music';
+import { fetchDeveloperToken, hasSavedAppleSession, tryRestoreAppleSession } from './musickit';
 
 type CatalogSong = Omit<AppleMusicSongResource, 'relationships' | 'type'> & {
   type: 'songs' | 'music-videos';
@@ -148,20 +149,16 @@ async function lookup(
   }
 }
 
-async function withCatalog(
-  dataset: ReplayDataset, endpoint: string, cancel: AbortSignal, timeout: number,
-  action: (token: string, signal: AbortSignal) => Promise<void>,
-) {
-  if (dataset.source !== 'local' || cancel.aborted) return;
+async function optionalLookup<T>(cancel: AbortSignal, timeout: number, run: (signal: AbortSignal) => Promise<T>) {
+  if (cancel.aborted) return;
   const controller = new AbortController();
   const abort = () => controller.abort();
   const timer = setTimeout(abort, timeout);
   cancel.addEventListener('abort', abort, { once: true });
   try {
     return await Promise.race([
-      fetchDeveloperToken(endpoint).then(({ developerToken }) =>
-        controller.signal.aborted ? undefined : action(developerToken, controller.signal)),
-      new Promise<void>(resolve => controller.signal.addEventListener('abort', () => resolve(), { once: true })),
+      run(controller.signal),
+      new Promise<undefined>(resolve => controller.signal.addEventListener('abort', () => resolve(undefined), { once: true })),
     ]);
   } catch {
     return;
@@ -169,6 +166,28 @@ async function withCatalog(
     clearTimeout(timer);
     cancel.removeEventListener('abort', abort);
   }
+}
+
+async function withCatalog(
+  dataset: ReplayDataset, endpoint: string, cancel: AbortSignal, timeout: number,
+  action: (token: string, signal: AbortSignal) => Promise<void>,
+) {
+  if (dataset.source !== 'local') return;
+  return optionalLookup(cancel, timeout, async signal => {
+    const { developerToken } = await fetchDeveloperToken(endpoint);
+    if (!signal.aborted) await action(developerToken, signal);
+  });
+}
+
+export async function savedReplayForImport(year: number, endpoint: string, cancel: AbortSignal) {
+  if (!hasSavedAppleSession()) return;
+  return optionalLookup(cancel, 12000, async signal => {
+    const session = await tryRestoreAppleSession(endpoint);
+    if (!session || signal.aborted) return;
+    const replay = await fetchMusicSummaries(session, year, (status, api_group) =>
+      count({ event: 'api_error', status, api_group, impact: 'degraded' }), undefined, signal);
+    if (replay.year === year && replay.songs.length) return replay;
+  });
 }
 
 export async function hydrateHistory(dataset: ReplayDataset, endpoint: string, cancel: AbortSignal, onProgress?: Progress) {

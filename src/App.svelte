@@ -413,7 +413,7 @@
     if (isParsingTierB || isLoading) return;
     const version = ++importVersion;
     const year = importYear;
-    const official = liveReport;
+    let official = liveReport;
     isParsingTierB = true;
     tierBFailure = null;
     const context = importContext(file, !!official);
@@ -429,7 +429,14 @@
         loadingCatalog = true;
         const controller = catalogRequest = new AbortController();
         const api = await import('./lib/api/history-catalog').catch(() => null);
-        if (api) imported.dataset = await api.hydrateHistory(imported.dataset, availability.tokenEndpoint, controller.signal, catalogProgressFor(version));
+        if (api) {
+          const { tokenEndpoint } = availability;
+          const { signal } = controller;
+          [imported.dataset, official] = await Promise.all([
+            api.hydrateHistory(imported.dataset, tokenEndpoint, signal, catalogProgressFor(version)),
+            official ?? api.savedReplayForImport(year, tokenEndpoint, signal),
+          ]);
+        }
         if (version !== importVersion) return;
       }
       player?.stop();

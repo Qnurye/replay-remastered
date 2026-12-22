@@ -237,10 +237,12 @@ export async function fetchMusicSummaries(
   onFailure: (status: ApiFailure, group: ApiGroup) => void = (status, api_group) =>
     count({ event: 'api_error', status, api_group, impact: api_group === 'annual' ? 'blocking' : 'degraded' }),
   onProgress?: (progress: { stage: 'summary' } | { stage: 'tracks'; hasPreviews: boolean }) => void,
+  signal?: AbortSignal,
 ): Promise<ReplayDataset> {
   const recorded = new Set<string>();
   async function request<T>(path: string, group: ApiGroup): Promise<T> {
     const response = await fetch(appleUrl(path), {
+      signal,
       headers: {
         Authorization: `Bearer ${session.developerToken}`,
         'Music-User-Token': session.musicUserToken,
