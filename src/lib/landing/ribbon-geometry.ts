@@ -22,9 +22,18 @@ export interface RibbonPose {
 export const VERTEX_FLOATS = 9;
 
 const SAMPLES = 1536;
+const SWEEP = 1 / 3;
+const KNOT = { windings: 2, undulations: 3, radius: 1, tube: 0.28, lift: 0.49, facing: 1.5 };
 const tau = Math.PI * 2;
 
 type Vec3 = [number, number, number];
+
+export function landingKnot(viewStretch: number, opening = 0): KnotShape {
+  const fit = opening / (KNOT.radius - KNOT.tube);
+  const stretch = Math.min(2, Math.max(0.5, viewStretch, fit));
+  const lift = KNOT.lift * Math.sqrt(Math.min(1, stretch));
+  return { ...KNOT, stretch, lift };
+}
 
 function sampleKnot(shape: KnotShape, t: number, spin: number, point: Vec3, tangent?: Vec3) {
   const phi = shape.windings * t + spin;
@@ -33,20 +42,22 @@ function sampleKnot(shape: KnotShape, t: number, spin: number, point: Vec3, tang
   const sinPhi = Math.sin(phi);
   const cosPsi = Math.cos(psi);
   const sinPsi = Math.sin(psi);
-  const ring = shape.radius + shape.tube * cosPsi;
-  point[0] = ring * cosPhi * shape.stretch;
-  point[1] = ring * sinPhi;
-  point[2] = shape.lift * sinPsi;
+  const offset = shape.tube * SWEEP * sinPsi;
+  const ring = shape.radius + shape.tube * cosPsi + offset * sinPsi;
+  const wave = sinPsi * (1 + SWEEP * cosPsi);
+  point[0] = (ring * cosPhi + offset * sinPhi) * shape.stretch;
+  point[1] = ring * sinPhi - offset * cosPhi;
+  point[2] = shape.lift * wave;
 
   if (tangent) {
-    const radial = -shape.tube * shape.undulations * sinPsi;
-    const angular = shape.windings * ring;
+    const radial = shape.windings * offset - shape.undulations * (shape.tube * sinPsi - 2 * offset * cosPsi);
+    const angular = shape.windings * ring - shape.undulations * shape.tube * SWEEP * cosPsi;
+    const slope = cosPsi + SWEEP * (cosPsi * cosPsi - sinPsi * sinPsi);
     tangent[0] = (radial * cosPhi - angular * sinPhi) * shape.stretch;
     tangent[1] = radial * sinPhi + angular * cosPhi;
-    tangent[2] = shape.lift * shape.undulations * cosPsi;
+    tangent[2] = shape.lift * shape.undulations * slope;
     normalize(tangent);
   }
-  return sinPsi;
 }
 
 function cross(a: Vec3, b: Vec3, out: Vec3) {
@@ -172,21 +183,23 @@ export function createRibbon(cells: number, subdivisions: number) {
     const pitch = total / cells;
     const half = (pitch * (1 - gap * 2)) / 2;
     const matrix = rotation(pose);
-    const diameter = shape.radius * 2;
-    const focus: Vec3 = [0, 0, diameter];
+    const focusDistance = 2 * shape.radius - shape.tube;
+    const focus: Vec3 = [0, 0, focusDistance];
     rotate(matrix, focus);
-    focus[2] += shape.facing * diameter;
+    focus[2] += shape.facing * focusDistance;
     const rise = shape.lift * shape.undulations * Math.min(1, shape.stretch);
-    const maxBank = Math.atan2(rise, shape.radius * shape.windings);
+    const bank = Math.atan2(rise, shape.radius * shape.windings);
+    const phasePerUnit = (tau * shape.undulations) / total;
     let cursor = 0;
     for (let cell = 0; cell < cells; cell++) {
       for (let row = 0; row <= subdivisions; row++) {
         const u = row / subdivisions;
-        const t = paramAt((cell + gap + (1 - gap * 2) * u) * pitch + flow, total);
-        const wave = sampleKnot(shape, t, pose.spin, point, tangent);
+        const distance = (cell + gap + (1 - gap * 2) * u) * pitch + flow;
+        sampleKnot(shape, paramAt(distance, total), pose.spin, point, tangent);
         rotate(matrix, point);
         rotate(matrix, tangent);
-        bankRibbon(point, tangent, focus, -maxBank * wave, width, face);
+        const twist = -bank * Math.sin(distance * phasePerUnit);
+        bankRibbon(point, tangent, focus, twist, width, face);
         for (let side = 1; side >= -1; side -= 2) {
           vertices[cursor++] = pose.x + (point[0] + width[0] * half * side) * pose.scale;
           vertices[cursor++] = pose.y + (point[1] + width[1] * half * side) * pose.scale;

@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 import { landingCovers } from '../landing/covers';
-import { createRibbon, VERTEX_FLOATS, type KnotShape, type RibbonPose } from '../landing/ribbon-geometry';
+import { createRibbon, landingKnot, VERTEX_FLOATS, type RibbonPose } from '../landing/ribbon-geometry';
 
-const shape: KnotShape = { windings: 2, undulations: 3, radius: 1, tube: 0.28, lift: 0.7, facing: 1.5, stretch: 1.5 };
+const shape = landingKnot(1.5);
 const pose: RibbonPose = { spin: 0.4, pitch: -0.25, yaw: 0.1, roll: -0.1, scale: 0.92, x: 0.2, y: -0.1, z: 0 };
 const cells = 48;
 const rows = 11;
@@ -52,13 +52,38 @@ it('keeps covers square and evenly spaced while the ribbon flows', () => {
   }
 });
 
-it.each([1.52, 1.9, 0.525])('keeps the ribbon open and front-facing at stretch %s', stretch => {
+it('keeps the width perpendicular to the curved centerline through each bend', () => {
+  const { vertices } = createRibbon(cells, rows - 1).build(shape, pose, 0.37, 0.035);
+  let maxSkew = 0;
+  for (let cell = 0; cell < cells; cell++) {
+    for (let row = 1; row < rows - 1; row++) {
+      const a = vertex(vertices, cell, row, 0);
+      const b = vertex(vertices, cell, row, 1);
+      const before = center(vertices, cell, row - 1);
+      const after = center(vertices, cell, row + 1);
+      const dot = a.reduce((sum, value, i) => sum + (value - b[i]) * (after[i] - before[i]), 0);
+      maxSkew = Math.max(maxSkew, Math.abs(dot) / (distance(a, b) * distance(before, after)));
+    }
+  }
+  expect(maxSkew).toBeLessThan(0.005);
+});
+
+it.each([0.4, 0.525, 1, 1.52, 1.9, 3.38])('keeps the ribbon open and front-facing at stretch %s', stretch => {
   const ribbon = createRibbon(cells, rows - 1);
-  let minWidth = Infinity;
-  let minWinding = Infinity;
-  for (const [spin, pitch, yaw] of [[0, -0.25, 0.1], [1.5, -0.12, 0], [3, -0.38, 0.2]]) {
-    const view = { ...pose, spin, pitch, yaw, x: 0, y: stretch < 1 ? 0.135 : 0.096 };
-    const { vertices, pitch: spacing } = ribbon.build({ ...shape, stretch }, view, spin / 0.045, 0.035);
+  const knot = landingKnot(stretch);
+  const views = [
+    [0, -0.25, 0.1, -0.1],
+    [1.5, -0.12, 0, -0.06],
+    [3, -0.38, 0.2, -0.14],
+    [1.1 * Math.PI, -0.38, 0.2, -0.14],
+  ];
+  for (const [spin, pitch, yaw, roll] of views) {
+    let minWidth = Infinity;
+    let minLength = Infinity;
+    let minWinding = Infinity;
+    let maxShear = 0;
+    const view = { ...pose, spin, pitch, yaw, roll, x: 0, y: stretch < 1 ? 0.135 : 0.096 };
+    const { vertices, pitch: spacing } = ribbon.build(knot, view, spin / 0.045, 0.035);
     for (let cell = 0; cell < cells; cell++) {
       for (let row = 0; row < rows - 1; row++) {
         const a = project(vertex(vertices, cell, row, 0));
@@ -72,14 +97,23 @@ it.each([1.52, 1.9, 0.525])('keeps the ribbon open and front-facing at stretch %
         const [nextX, nextY] = project(center(vertices, cell, row + 1));
         const dx = nextX - x;
         const dy = nextY - y;
-        const thickness = (dx * (a[1] - b[1]) - dy * (a[0] - b[0])) / Math.hypot(dx, dy);
+        const step = Math.hypot(dx, dy);
+        const acrossX = a[0] - b[0];
+        const acrossY = a[1] - b[1];
+        const thickness = (dx * acrossY - dy * acrossX) / step;
+        const shear = Math.abs(dx * acrossX + dy * acrossY) / (step * Math.hypot(acrossX, acrossY));
         const faceOn = spacing * 0.93 * camera / (camera - start[2]);
         minWidth = Math.min(minWidth, thickness / faceOn);
+        minLength = Math.min(minLength, step * (rows - 1) / faceOn);
+        maxShear = Math.max(maxShear, shear);
       }
     }
+    const restingDesktop = spin === 0 && stretch > 1;
+    expect(minWidth).toBeGreaterThan(restingDesktop ? 0.7 : 0.6);
+    expect(minLength).toBeGreaterThan(restingDesktop ? 0.65 : 0.3);
+    expect(maxShear).toBeLessThan(restingDesktop ? 0.5 : 0.7);
+    expect(minWinding).toBeGreaterThan(0);
   }
-  expect(minWidth).toBeGreaterThan(0.5);
-  expect(minWinding).toBeGreaterThan(0);
 });
 
 it('banks in both directions without snapping between adjacent rows or across the join', () => {

@@ -2,7 +2,7 @@ import { hexToRgb } from '../color';
 import type { LandingCover } from './covers';
 import { createWebGLFrameLoop } from '../ui/webgl-frame-loop';
 import type { RibbonLayout, RibbonMessage, RibbonRect } from './ribbon-messages';
-import { createRibbon, VERTEX_FLOATS, type KnotShape, type RibbonPose } from './ribbon-geometry';
+import { createRibbon, landingKnot, VERTEX_FLOATS, type RibbonPose } from './ribbon-geometry';
 import { createRibbonMotion, projectPointer } from './ribbon-motion';
 import {
   compositeFragment,
@@ -23,8 +23,6 @@ const SCALE = 0.92;
 const HOLE_MARGIN = 0.74;
 const TOP_FADE = 120;
 const SHADE = { reach: 0.42, strength: 0.62 };
-
-const KNOT: KnotShape = { windings: 2, undulations: 3, radius: 1, tube: 0.28, lift: 0.7, facing: 1.5, stretch: 1 };
 
 type GL = WebGL2RenderingContext;
 
@@ -62,11 +60,10 @@ function perspective(aspect: number) {
 function placement(anchor: RibbonRect | undefined, width: number, height: number) {
   const aspect = width / height;
   const halfWidth = anchor ? anchor.width / height : 0;
-  const hole = (halfWidth * HOLE_MARGIN + 0.04) / ((KNOT.radius - KNOT.tube) * SCALE);
-  const stretch = Math.max(aspect * 0.95, hole);
+  const shape = landingKnot(aspect * 0.95, (halfWidth * HOLE_MARGIN + 0.04) / SCALE);
   return {
-    shape: { ...KNOT, stretch },
-    stretch,
+    shape,
+    stretch: shape.stretch,
     x: anchor ? ((anchor.left + anchor.width / 2) / width * 2 - 1) * aspect : 0,
     y: anchor ? 1 - ((anchor.top + anchor.height / 2) / height) * 2 : 0,
   };
@@ -333,7 +330,7 @@ export function createRibbonRenderer(
       z: 0,
     };
     const built = ribbon.build(place.shape, pose, motion.flow, GAP);
-    flowPerRadian = built.length / SCALE / (Math.PI * 2 * KNOT.windings);
+    flowPerRadian = built.length / SCALE / (Math.PI * 2 * place.shape.windings);
     allocate((built.pitch * canvas.height) / 2);
 
     gl!.activeTexture(gl!.TEXTURE0);
