@@ -9,10 +9,14 @@
   let open = $state(false);
   let trigger: HTMLButtonElement;
 
+  function setOpen(next: boolean) {
+    trigger.focus({ preventScroll: true });
+    open = next;
+  }
+
   function choose(locale: Locale) {
     i18n.setLocale(locale);
-    open = false;
-    trigger.focus({ preventScroll: true });
+    setOpen(false);
   }
 </script>
 
@@ -24,7 +28,7 @@
     aria-expanded={open}
     aria-controls={listId}
     bind:this={trigger}
-    onclick={() => (open = !open)}
+    onclick={() => setOpen(!open)}
   >
     <span class="lang-title">{i18n.t('common.language')}</span>
     <span class="lang-current">{i18n.meta.label}</span>

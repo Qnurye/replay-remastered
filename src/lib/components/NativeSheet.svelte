@@ -7,7 +7,7 @@
 <script lang="ts">
   import { Drawer } from '@ark-ui/svelte/drawer';
   import { Portal } from '@ark-ui/svelte/portal';
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { i18n } from '../i18n/store.svelte';
   import type { Overlay } from '../interaction-fields';
@@ -30,12 +30,23 @@
   let host = $state<HTMLDivElement>();
   const desktop = new MediaQuery('(min-width: 720px)');
 
+  function findOrigin(container: HTMLElement, screen: Overlay) {
+    const trigger = document.activeElement;
+    if (trigger instanceof HTMLElement && trigger !== document.body) {
+      const previous = trigger.closest('.sheet-host');
+      return previous ? origins.get(previous) : trigger;
+    }
+    for (const sheet of document.querySelectorAll('.sheet-host')) {
+      if (sheet !== container && sheet.querySelector('.sheet')) return origins.get(sheet);
+    }
+    const action = screen.startsWith('import-') ? 'history-open' : `${screen}-open`;
+    return document.querySelector<HTMLElement>(`[data-action="${action}"]:not(.sheet *)`);
+  }
+
   $effect(() => {
     if (!open || !host) return;
-    const trigger = document.activeElement;
-    const previous = trigger?.closest('.sheet-host');
-    const origin = previous ? origins.get(previous) : trigger;
-    if (origin instanceof HTMLElement && origin !== document.body) origins.set(host, origin);
+    const origin = findOrigin(host, untrack(() => analysisScreen));
+    if (origin) origins.set(host, origin);
     else origins.delete(host);
   });
 
@@ -136,6 +147,7 @@
 <style>
   .sheet-host {
     --sheet-ease: cubic-bezier(0.22, 0.82, 0.2, 1);
+    --sheet-close-duration: 220ms;
     --sheet-radius: var(--radius-xl, 24px);
     display: contents;
   }
@@ -155,7 +167,7 @@
     pointer-events: auto;
   }
 
-  .sheet-host :global(.sheet-backdrop[data-swiping]) {
+  .sheet-host :global(.sheet-backdrop[data-state='open'][data-swiping]) {
     transition: none;
   }
 
@@ -194,18 +206,38 @@
     font-family: var(--font-ui);
     outline: none;
     pointer-events: auto;
-    transition: transform calc(340ms * var(--drawer-swipe-strength, 1)) var(--sheet-ease);
+    transition:
+      transform calc(300ms * var(--drawer-swipe-strength, 1)) var(--sheet-ease),
+      opacity 260ms var(--sheet-ease);
   }
 
-  .sheet-host :global(.sheet[data-state='open']) { animation: sheet-in 300ms var(--sheet-ease); }
-  .sheet-host :global(.sheet[data-state='closed']) { animation: sheet-out 220ms ease-in both; pointer-events: none; }
-  .sheet-host :global(.sheet-backdrop[data-state='open']) { animation: veil-in 260ms ease; }
-  .sheet-host :global(.sheet-backdrop[data-state='closed']) { animation: veil-out 220ms ease-in both; }
+  @starting-style {
+    .sheet-host :global(.sheet[data-state='open']) {
+      transform: var(--sheet-exit) !important;
+      opacity: 0;
+    }
 
-  @keyframes sheet-in { from { transform: var(--sheet-exit); opacity: 0.5; } }
-  @keyframes sheet-out { to { transform: var(--sheet-exit); opacity: 0; } }
-  @keyframes veil-in { from { opacity: 0; } }
-  @keyframes veil-out { to { opacity: 0; } }
+    .sheet-host :global(.sheet-backdrop[data-state='open']) {
+      opacity: 0;
+    }
+  }
+
+  .sheet-host :global(.sheet[data-state='closed']),
+  .sheet-host :global(.sheet-backdrop[data-state='closed']) {
+    opacity: 0;
+    pointer-events: none;
+    animation: sheet-exit var(--sheet-close-duration) both;
+    transition-duration: var(--sheet-close-duration) !important;
+    transition-timing-function: ease-in, ease-out;
+  }
+
+  .sheet-host :global(.sheet[data-state='closed']) {
+    transform: var(--sheet-exit) !important;
+  }
+
+  @keyframes sheet-exit {
+    to { visibility: hidden; }
+  }
 
   .sheet-host :global(.sheet-handle) {
     display: grid;
@@ -305,8 +337,8 @@
   @media (prefers-reduced-motion: reduce) {
     .sheet-host :global(.sheet[data-state]),
     .sheet-host :global(.sheet-backdrop[data-state]) {
-      animation-duration: 1ms;
-      transition-duration: 0s;
+      animation: none;
+      transition: none;
     }
   }
 </style>
