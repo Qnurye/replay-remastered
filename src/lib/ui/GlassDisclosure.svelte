@@ -65,7 +65,7 @@
     width: 100%;
     min-width: 0;
     min-height: 44px;
-    padding: 13px 16px;
+    padding: var(--summary-inset, 13px) 16px;
     border: 0;
     border-radius: inherit;
     background: none;
@@ -93,7 +93,9 @@
   .leader-name {
     min-height: 0;
     overflow: clip;
-    font: 500 15px/1.4 var(--font-ui);
+    width: calc(100% + 28px - var(--rank-space) - var(--link-space));
+    max-width: 100%;
+    font: var(--summary-font);
     overflow-wrap: anywhere;
     text-wrap: pretty;
   }

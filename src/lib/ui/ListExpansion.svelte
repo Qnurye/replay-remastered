@@ -5,11 +5,12 @@
     id?: string;
     open?: boolean;
     progress?: number;
+    allowOverflow?: boolean;
     as?: 'div' | 'span';
     children: Snippet;
   }
 
-  let { id, open = true, progress, as = 'div', children }: Props = $props();
+  let { id, open = true, progress, allowOverflow = false, as = 'div', children }: Props = $props();
   let content = $state<DOMRectReadOnly>();
   const fraction = $derived(progress ?? Number(open));
 </script>
@@ -20,6 +21,8 @@
   class="list-expansion"
   class:is-driven={progress !== undefined}
   inert={!open}
+  style:overflow={allowOverflow ? 'visible' : undefined}
+  style:opacity={allowOverflow ? Number(fraction > 0) : undefined}
   style:height={fraction ? content && `${content.height * fraction}px` : '0px'}
 >
   <svelte:element this={as} class="content" bind:contentRect={content}>

@@ -32,6 +32,27 @@
   const pressable = $derived(Boolean(onselect || href));
   const current = $derived(active ? items.findIndex((item, index) => active(item, index)) : -1);
 
+  let disclosure = $state<HTMLDivElement>();
+
+  $effect(() => {
+    const panel = disclosure;
+    if (!panel || !list) return;
+    const row = list.children[Math.max(0, current)];
+    const title = row?.querySelector<HTMLElement>('.name');
+    if (!title) return;
+    const rows = list.parentElement!;
+    const align = () => {
+      const text = title.getBoundingClientRect();
+      const offset = text.top - rows.getBoundingClientRect().top;
+      panel.style.setProperty('--summary-top', offset + 'px');
+      panel.style.setProperty('--summary-height', text.height + 'px');
+    };
+    const observer = new ResizeObserver(align);
+    observer.observe(rows);
+    observer.observe(title);
+    return () => observer.disconnect();
+  });
+
   $effect(() => {
     const host = list;
     const index = current;
@@ -160,13 +181,16 @@
   {#if disclosureProgress !== undefined}
     <div
       class="disclosure"
+      class:is-folding={disclosureProgress > 0 && disclosureProgress < 1}
       style:--progress={disclosureProgress}
-      style:--track-size={`${disclosureProgress}fr`}
+      style:--rank-space={lead ? '28px' : '0px'}
+      style:--link-space={external ? '36px' : '0px'}
+      bind:this={disclosure}
     >
       {@render header?.()}
-      <div {id} class="list-expansion" inert={collapsed} style:opacity={disclosureProgress === 0 ? 0 : 1}>
+      <ListExpansion {id} open={!collapsed} progress={disclosureProgress} allowOverflow>
         {@render rows()}
-      </div>
+      </ListExpansion>
     </div>
   {:else if collapsed === undefined}
     {@render rows()}
@@ -180,65 +204,49 @@
 <style>
   .disclosure {
     --fold: calc(1 - var(--progress));
-    --details: clamp(0, (var(--progress) - 0.62) / 0.38, 1);
+    --summary-font: 500 15px/1.4 var(--font-ui);
+    --summary-inset: 13px;
+    --rise: calc(var(--summary-top, 0px) + var(--summary-height, 0px) + var(--summary-inset));
     overflow: clip;
     overflow-anchor: none;
   }
 
   .disclosure .rows {
-    padding-block: calc(6px * var(--progress));
+    transform: translateY(calc(-1 * var(--rise) * var(--fold)));
   }
 
-  .disclosure .list {
-    gap: calc(2px * var(--progress));
-  }
-
-  .disclosure .glass-row {
-    grid-template-rows: minmax(0, var(--track-size));
-  }
-
-  .disclosure .glass-row:not(.is-summary),
-  .disclosure .is-summary :is(.lead, .external, .meta),
-  .disclosure .is-summary.is-active::before {
-    opacity: var(--details);
+  .disclosure.is-folding .rows {
+    --start: calc((var(--summary-top, 0px) - 2px) * var(--fold));
+    --end: calc(100% * var(--progress) + var(--rise) * var(--fold));
+    --edge: min(16px, var(--summary-top, 0px) * var(--progress), 100px * var(--fold));
+    mask-image: linear-gradient(to bottom,
+      transparent var(--start),
+      black calc(var(--start) + var(--edge)),
+      black calc(var(--end) - var(--edge)),
+      transparent var(--end)
+    );
   }
 
   .disclosure .glass-row:not(.is-summary) {
-    transform: scale(var(--progress));
-    transform-origin: left center;
+    opacity: clamp(0, (var(--progress) - 0.08) / 0.72, 1);
   }
 
-  .disclosure .is-summary ~ .glass-row {
-    opacity: clamp(0, (var(--progress) - 0.2) / 0.8, 1);
+  .disclosure .is-summary :is(.lead, .external, .meta),
+  .disclosure .is-summary.is-active::before {
+    opacity: clamp(0, (var(--progress) - 0.64) / 0.36, 1);
+    transition: none;
   }
 
-  .disclosure .is-summary .meta {
-    transform: translateY(calc(-150% * var(--fold))) scale(var(--progress));
-    transform-origin: left center;
-  }
-
-  .disclosure .is-summary .main {
-    gap: calc(10px * var(--progress));
-  }
-
-  .disclosure .is-summary .lead {
-    min-width: 0;
-    width: calc(18px * var(--progress));
-  }
-
-  .disclosure .is-summary .external {
-    margin-inline-end: calc(4px - 8px * var(--fold));
-  }
-
-  .disclosure .is-summary .body {
-    transform: translateY(calc(50% * var(--fold)));
+  .disclosure .name {
+    font: var(--summary-font);
   }
 
   .disclosure .is-summary .name {
-    font-size: calc(14px + 1px * var(--fold));
-    font-weight: calc(400 + 100 * var(--fold));
-    line-height: calc(1.3 + 0.1 * var(--fold));
-    transform: translateY(calc((-100% - 13px) * var(--fold)));
+    transform: translateX(calc(-1 * var(--rank-space) * var(--fold)));
+  }
+
+  .disclosure:dir(rtl) .is-summary .name {
+    transform: translateX(calc(var(--rank-space) * var(--fold)));
   }
 
   .rows {
