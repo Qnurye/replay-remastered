@@ -40,6 +40,8 @@
   let disconnectArmed = $state(false);
   let sessionChipEl = $state<HTMLButtonElement | null>(null);
   let pitchEl = $state<HTMLElement>();
+  let landingEl = $state<HTMLElement>();
+  let fits = $state(true);
   let SheetComponent = $state.raw<Component<any> | null>(null);
   let reducedMotion = $state(prefersReducedMotion());
 
@@ -58,6 +60,19 @@
   }
 
   $effect(() => observeReducedMotion((value) => (reducedMotion = value)));
+
+  $effect(() => {
+    const landing = landingEl;
+    if (!landing) return;
+    const measure = () => (fits = landing.offsetHeight <= window.innerHeight + 1);
+    const observer = new ResizeObserver(measure);
+    observer.observe(landing);
+    window.addEventListener('resize', measure, { passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  });
 
   const meshPalette = $derived(stagePalette(ACCENT));
 
@@ -123,7 +138,7 @@
 
 <AmbientMesh palette={meshPalette} {reducedMotion} />
 
-<section class="landing" data-surface="dark" aria-busy={isLoading} {@attach trackPress}>
+<section bind:this={landingEl} class="landing" class:fits data-surface="dark" aria-busy={isLoading} {@attach trackPress}>
   <header class="masthead">
     <p class="wordmark"><Wordmark /></p>
     <button
@@ -142,7 +157,7 @@
     </button>
   </header>
 
-  <CoverRibbon anchor={pitchEl} {reducedMotion} />
+  <CoverRibbon anchor={pitchEl} surface={landingEl} {reducedMotion} />
 
   <div class="hero">
     <div bind:this={pitchEl} class="pitch">
@@ -312,6 +327,13 @@
     gap: clamp(12px, 2.5dvh, 20px);
     overflow: clip;
     color: var(--text-primary);
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  .landing.fits {
+    touch-action: pinch-zoom;
   }
 
   .masthead {

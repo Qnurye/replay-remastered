@@ -4,10 +4,11 @@
 
   interface Props {
     anchor?: HTMLElement;
+    surface?: HTMLElement;
     reducedMotion?: boolean;
   }
 
-  let { anchor, reducedMotion = false }: Props = $props();
+  let { anchor, surface, reducedMotion = false }: Props = $props();
 
   let canvas = $state<HTMLCanvasElement>();
 
@@ -17,10 +18,11 @@
   }
 
   $effect(() => {
-    if (!canvas) return;
+    if (!canvas || !surface) return;
     return mountCoverRibbon(canvas, {
       covers: landingCovers,
       anchor: () => anchor && pageRect(anchor),
+      surface,
       animated: !reducedMotion,
     });
   });

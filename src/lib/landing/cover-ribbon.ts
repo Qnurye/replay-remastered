@@ -1,10 +1,12 @@
 import { hexToRgb } from '../color';
 import type { LandingCover } from './covers';
 import { createRibbon, VERTEX_FLOATS, type KnotShape, type RibbonPose } from './ribbon-geometry';
+import { angleAround, createRibbonMotion, type RibbonCenter } from './ribbon-motion';
 
 export interface RibbonOptions {
   covers: readonly LandingCover[];
   anchor: () => DOMRect | undefined;
+  surface?: HTMLElement;
   animated: boolean;
 }
 
@@ -218,7 +220,9 @@ export function mountCoverRibbon(canvas: HTMLCanvasElement, options: RibbonOptio
   let pointerY = 0;
   let leanX = 0;
   let leanY = 0;
-  let flow = 0;
+  const motion = createRibbonMotion(FLOW_SPEED);
+  let center: RibbonCenter = { x: 0, y: 0, stretch: 1 };
+  let flowPerRadian = 1;
   let spin = 0;
   let last = performance.now();
   let frame = 0;
@@ -229,18 +233,20 @@ export function mountCoverRibbon(canvas: HTMLCanvasElement, options: RibbonOptio
     height = Math.max(canvas.clientHeight, 1);
     const pixelWidth = Math.round(width * ratio);
     const pixelHeight = Math.round(height * ratio);
-    if (canvas.width === pixelWidth && canvas.height === pixelHeight) return false;
-    canvas.width = pixelWidth;
-    canvas.height = pixelHeight;
+    const changed = canvas.width !== pixelWidth || canvas.height !== pixelHeight;
+    if (changed) {
+      canvas.width = pixelWidth;
+      canvas.height = pixelHeight;
+    }
     gl!.viewport(0, 0, pixelWidth, pixelHeight);
     gl!.uniformMatrix4fv(projectionUniform, false, perspective(width / height));
-    return true;
+    return changed;
   }
 
   function advance(now: number) {
     const dt = Math.min(Math.max(now - last, 0) / 1000, 1 / 20);
     last = now;
-    flow += FLOW_SPEED * dt;
+    motion.coast(dt);
     spin += SPIN_SPEED * dt;
     const ease = 1 - Math.exp(-dt * 2.4);
     leanX += (pointerX - leanX) * ease;
@@ -259,7 +265,9 @@ export function mountCoverRibbon(canvas: HTMLCanvasElement, options: RibbonOptio
       y: place.y,
       z: 0,
     };
-    const built = ribbon.build(place.shape, pose, flow, GAP);
+    const built = ribbon.build(place.shape, pose, motion.flow, GAP);
+    center = { x: place.x, y: place.y, stretch: place.shape.stretch };
+    flowPerRadian = built.length / SCALE / (Math.PI * 2 * KNOT.windings);
     allocate((built.pitch * canvas.height) / 2);
 
     for (let index = 0; index < count; index++) {
@@ -288,7 +296,7 @@ export function mountCoverRibbon(canvas: HTMLCanvasElement, options: RibbonOptio
     frame = requestAnimationFrame((now) => {
       frame = 0;
       draw(now);
-      if (arrivals.some((time) => now - time < FADE_MS)) requestDraw();
+      if (arrivals.some((time) => time <= now && now - time < FADE_MS)) requestDraw();
     });
   }
 
@@ -305,9 +313,33 @@ export function mountCoverRibbon(canvas: HTMLCanvasElement, options: RibbonOptio
   }
 
   const onPointer = (event: PointerEvent) => {
-    if (event.pointerType === 'touch') return;
+    if (event.pointerType === 'touch' && !motion.held) return;
     pointerX = (event.clientX / width) * 2 - 1;
     pointerY = (event.clientY / height) * 2 - 1;
+  };
+  const angleOf = (event: PointerEvent) => {
+    const aspect = width / height;
+    return angleAround(((event.clientX / width) * 2 - 1) * aspect, 1 - (event.clientY / height) * 2, center);
+  };
+  const onGrab = (event: PointerEvent) => {
+    if (motion.held || !event.isPrimary || event.button !== 0) return;
+    if ((event.target as Element).closest('button, a, input, select, textarea, label, [role="button"], [data-interactive]')) return;
+    options.surface!.setPointerCapture(event.pointerId);
+    motion.grab(event.pointerId, angleOf(event), event.timeStamp);
+    onPointer(event);
+  };
+  const onDrag = (event: PointerEvent) => {
+    if (!motion.held) return;
+    motion.drag(event.pointerId, angleOf(event), event.timeStamp, flowPerRadian);
+    onPointer(event);
+    if (!options.animated) requestDraw();
+  };
+  const onRelease = (event: PointerEvent) => {
+    motion.release(event.pointerId, event.timeStamp);
+    if (event.pointerType === 'touch') {
+      pointerX = 0;
+      pointerY = 0;
+    }
   };
   const onVisibility = () => (document.hidden ? stop() : start());
   const observer = new ResizeObserver(() => {
@@ -320,6 +352,10 @@ export function mountCoverRibbon(canvas: HTMLCanvasElement, options: RibbonOptio
   resize();
   observer.observe(canvas);
   window.addEventListener('pointermove', onPointer, { passive: true });
+  options.surface?.addEventListener('pointerdown', onGrab);
+  options.surface?.addEventListener('pointermove', onDrag, { passive: true });
+  options.surface?.addEventListener('pointerup', onRelease);
+  options.surface?.addEventListener('pointercancel', onRelease);
   document.addEventListener('visibilitychange', onVisibility);
   start();
 
@@ -328,6 +364,10 @@ export function mountCoverRibbon(canvas: HTMLCanvasElement, options: RibbonOptio
     loader?.abort();
     observer.disconnect();
     window.removeEventListener('pointermove', onPointer);
+    options.surface?.removeEventListener('pointerdown', onGrab);
+    options.surface?.removeEventListener('pointermove', onDrag);
+    options.surface?.removeEventListener('pointerup', onRelease);
+    options.surface?.removeEventListener('pointercancel', onRelease);
     document.removeEventListener('visibilitychange', onVisibility);
     gl.deleteTexture(texture);
     gl.deleteBuffer(vertexBuffer);
