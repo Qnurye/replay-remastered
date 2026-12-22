@@ -90,6 +90,7 @@ function columns(headers: string[], includeDataset: boolean) {
     }
     return -1;
   }
+  const eventStart = find('Event Start Timestamp', 'Start Time');
   const date = find('Date Played', 'Play Date UTC', 'Play Date', 'Event Start Timestamp',
     'Event Timestamp', 'Last Event Start Timestamp', 'Start Time', 'Last Played Date', 'Date', 'Timestamp');
   if (date < 0) throw new Error('找不到播放日期列，请选择播放历史文件。');
@@ -137,7 +138,7 @@ function columns(headers: string[], includeDataset: boolean) {
   }
   const needed = new Uint8Array(Math.max(headers.length, 32));
   for (const col of [
-    date, event, firstEvent, eventEnd, trackId, reference, country, duration, mediaDuration, seconds, minutesCol, hours, hoursPlayed,
+    date, event, firstEvent, eventStart, eventEnd, trackId, reference, country, duration, mediaDuration, seconds, minutesCol, hours, hoursPlayed,
     offset, mediaType, eventId, containerType, containerAlbum, containerId,
     title, description, artist, album, genre, composer, releaseDate, reason, skips, plays,
   ]) {
@@ -147,6 +148,7 @@ function columns(headers: string[], includeDataset: boolean) {
     date,
     event,
     firstEvent,
+    eventStart,
     eventEnd,
     containerType,
     containerAlbum,
@@ -500,7 +502,9 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
     const date = resolveDate(timestamp);
     if (!date) return;
     const duration = durationMs(row, header);
-    if (header.offset >= 0 && duration) countLocalTime(row, header, timestamp, duration);
+    if ((includeDataset || activity) && header.offset >= 0 && duration && header.recordKind === 'activity' && header.eventStart >= 0) {
+      countLocalTime(row, header, duration);
+    }
     if (!date.startsWith(prefix)) {
       hasOtherYear = true;
       return;
@@ -613,12 +617,23 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
     rowCount++;
   }
 
-  function countLocalTime(row: string[], header: Header, timestamp: string, duration: number) {
+  function countLocalTime(row: string[], header: Header, duration: number) {
     if (header.mediaType >= 0 && row[header.mediaType]?.toUpperCase() !== 'AUDIO') return;
     const offset = parseOffsetSeconds(row[header.offset]);
-    const start = ZONED_TIMESTAMP_RE.test(timestamp) ? Date.parse(timestamp) : NaN;
+    const timestamp = row[header.eventStart];
+    const start = /^\d{13}$/.test(timestamp) ? Number(timestamp)
+      : ZONED_TIMESTAMP_RE.test(timestamp) ? Date.parse(timestamp) : NaN;
     if (offset === undefined || !Number.isFinite(start)) return;
-    clock.add(start, offset, duration, header.eventId >= 0 ? row[header.eventId] ?? '' : '');
+    const id = trackId(row, header);
+    const description = row[header.description];
+    const meta = description && description !== 'N/A' ? parseDescription(description) : undefined;
+    const eventId = row[header.eventId];
+    clock.add(start, offset, duration, eventId && eventId !== 'N/A' ? eventId : '', {
+      name: row[header.title] || meta?.name || '',
+      artist: row[header.artist] || meta?.artist || '',
+      album: row[header.album] ?? '',
+      id: isCatalogId(id) ? id : '',
+    });
   }
 
   function appendRecent(snapshot?: RecentSnapshot) {
@@ -679,7 +694,8 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
   function listeningInsights({ totalMinutes }: TierBEnrichment): ListeningInsights | undefined {
     if (!totalMinutes) return;
     const monthlyMs = Array.from({ length: 12 }, (_, index) => months.get(prefix + String(index + 1).padStart(2, '0'))?.ms ?? 0);
-    return { totalMinutes, monthlyMs, hourlyMs: clock.hours() };
+    const clockSongs = clock.songs();
+    return { totalMinutes, monthlyMs, hourlyMs: clock.hours(), ...(clockSongs.length && { clockSongs }) };
   }
 
   function buildDataset(tierB: TierBEnrichment, library?: TrackLibrary): ReplayDataset {

@@ -1,8 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { genreSeasons, genreShift, MIN_GENRE_COVERAGE, peakHour, peakMonth } from '../listening-insights';
+import { clockRange, clockSelection, genreSeasons, genreShift, MIN_GENRE_COVERAGE, peakHour, peakMonth } from '../listening-insights';
 import type { ListeningInsights } from '../types';
 
 const MINUTE = 60000;
+
+it('ranks by total time across the selected hours in either direction around midnight', () => {
+  expect(clockRange(22, 3)).toEqual([22, 23, 0, 1]);
+  expect(clockRange(1, -3)).toEqual([22, 23, 0, 1]);
+  expect(new Set(clockRange(17, -23)).size).toBe(24);
+  const clockSongs = [8, 7, 6, 5, 4].map((ms, i) => ({
+    name: String(i), albumName: '', artistName: 'Artist',
+    hourlyMs: Array.from({ length: 24 }, (_, hour) => hour === 23 ? ms : hour === 0 && i === 4 ? 6 : 0),
+  }));
+  const data = { totalMinutes: 1, monthlyMs: [], clockSongs, hourlyMs: Array(24).fill(50) };
+  const ranked = (steps: number) => clockSelection(data, clockRange(23, steps)).songs.map(({ song }) => song.name);
+  expect(ranked(0)).toEqual(['0', '1', '2']);
+  expect(ranked(1)).toEqual(['4', '0', '1']);
+});
 
 function year(entries: Record<number, number>) {
   return Array.from({ length: 12 }, (_, month) => (entries[month] ?? 0) * MINUTE);

@@ -317,11 +317,15 @@ describe('simulated listening', () => {
   it.each([...PERSONAS, 'edge-sparse', 'edge-outdated-year'] as DemoScenarioId[])('%s carries consistent listening time', id => {
     const { songs, insights, year } = datasetOf(id);
     expect(insights).toBeDefined();
-    const { totalMinutes, monthlyMs, hourlyMs } = insights!;
+    const { totalMinutes, monthlyMs, hourlyMs, clockSongs } = insights!;
     expect(monthlyMs).toHaveLength(12);
     expect(hourlyMs).toHaveLength(24);
     expect(Math.round(sum(monthlyMs) / 60000)).toBe(totalMinutes);
     expect(sum(hourlyMs!)).toBe(sum(monthlyMs));
+    expect(clockSongs?.map(song => sum(song.hourlyMs))).toEqual(songs.map(song => song.history!.ms));
+    hourlyMs!.forEach((ms, hour) => {
+      expect(sum(clockSongs!.map(song => song.hourlyMs[hour]))).toBeLessThanOrEqual(ms);
+    });
     expect(totalMinutes).toBeGreaterThan(id === 'edge-sparse' ? 1000 : 15000);
     expect(totalMinutes).toBeLessThan(60000);
     expect(Math.min(...monthlyMs)).toBeGreaterThan(0);
