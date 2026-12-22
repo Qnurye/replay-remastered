@@ -5,7 +5,8 @@
   import { buildSlidePalette, hexToRgb, hslToHex, normalizeHex, relativeLuminance, rgbToHsl } from '../../color';
   import { reveal } from '../../motion/auto-height';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
-  import { liquidGlass } from '../../ui/liquid-glass';
+  import GlassList from '../../ui/GlassList.svelte';
+  import GlassPanel from '../../ui/GlassPanel.svelte';
   import { genreTreemap, type CoverTile, type Rect } from '../../genre-treemap';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
@@ -243,43 +244,33 @@
       </div>
     </div>
 
-    <ul class="genres">
-      {#each genres as genre (genre.key)}
-        {@const covers = coversOf(genre)}
-        {@const open = selected?.key === genre.key}
-        <li
-          class="genre"
-          class:is-open={open}
-          class:is-dim={selected !== null && !open}
-          use:liquidGlass={{ variant: 'card', radius: 18, tint: 18, blur: 8 }}
-        >
-          <button
-            data-action="genre-select"
-            type="button"
-            class="card"
-            aria-expanded={open}
-            onclick={() => choose(genre)}
-          >
-            <span class="facts">
-              <span class="name-row">
-                <span class="dot" class:is-ringed={toneOf(genre).ringed} style={`--tone: ${toneOf(genre).fill}`} aria-hidden="true"></span>
-                <span class="genre-name">{genre.name}</span>
+    <div class="genres">
+      <GlassList
+        items={genres}
+        key={(genre) => genre.key}
+        name={(genre) => genre.name}
+        meta={(genre) => `${countLabel('slide08.songsCount', { count: genre.count })} ${percent(genre.count)}`}
+        ordered={false}
+        expands
+        active={(genre) => selected?.key === genre.key}
+        action="genre-select"
+        onselect={choose}
+      >
+        {#snippet lead(genre)}
+          <span class="dot" class:is-ringed={toneOf(genre).ringed} style={`--tone: ${toneOf(genre).fill}`} aria-hidden="true"></span>
+        {/snippet}
+        {#snippet trail(genre)}
+          {@const covers = coversOf(genre)}
+          <span class="stack" style={`--n: ${covers.length}`} aria-hidden="true">
+            {#each covers as song, index (song.artwork.url)}
+              <span class="sleeve" style={`--i: ${index}`}>
+                <img data-artwork-color={song.artwork.bgColor} src={artworkThumb(song.artwork.url)} alt="" width="34" height="34" loading="lazy" decoding="async" />
               </span>
-              <span class="genre-count tabular">
-                <span>{countLabel('slide08.songsCount', { count: genre.count })}</span>
-                <span class="genre-percent">{percent(genre.count)}</span>
-              </span>
-            </span>
-            <span class="stack" style={`--n: ${covers.length}`} aria-hidden="true">
-              {#each covers as song, index (song.artwork.url)}
-                <span class="sleeve" style={`--i: ${index}`}>
-                  <img data-artwork-color={song.artwork.bgColor} src={artworkThumb(song.artwork.url)} alt="" width="34" height="34" loading="lazy" decoding="async" />
-                </span>
-              {/each}
-            </span>
-          </button>
-
-          {#if open}
+            {/each}
+          </span>
+        {/snippet}
+        {#snippet below(genre)}
+          {#if selected?.key === genre.key}
             <ol class="strip" aria-label={genre.name} transition:reveal={{ duration: 360 }}>
               {#each genre.songs.slice(0, 3) as song (song.id)}
                 <li>
@@ -301,42 +292,40 @@
               {/each}
             </ol>
           {/if}
-        </li>
-      {/each}
-    </ul>
+        {/snippet}
+      </GlassList>
+    </div>
   {/if}
 
   {#if island && islandTrack}
-    <section
-      class="island"
-      aria-label={i18n.t('slide08.loneTrack', { genre: island.name })}
-      use:liquidGlass={{ variant: 'card', radius: 18, tint: 18, blur: 8 }}
-    >
-      <p class="island-label" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{i18n.t('slide08.loneTrack', { genre: island.name })}</p>
-      <a data-action="song-link" class="island-body" href={islandTrack.appleMusicUrl} target="_blank" rel="noopener noreferrer">
-        <img
-          class="island-cover"
-          data-artwork-color={islandTrack.artwork.bgColor}
-          src={islandTrack.artwork.url}
-          alt={islandTrack.name}
-          width="48"
-          height="48"
-          decoding="async"
-          use:dropFromRibbon={{ rank: island.rank, total: ribbonTotal, hex: islandTrack.artwork.bgColor, delay: 120 }}
-        />
-        <span class="track" lang={catalogLang(i18n.locale, islandTrack.name, islandTrack.artistName)}>
-          <span class="island-name">{songTitle(islandTrack.name)}</span>
-          <span class="track-meta track-meta-row">
-            <span class="tabular">{i18n.t('pulse.annualRank', { rank: island.rank })}</span>
-            <span class="track-artist">{islandTrack.artistName}</span>
+    <GlassPanel as="section" label={i18n.t('slide08.loneTrack', { genre: island.name })}>
+      <div class="island">
+        <p class="island-label" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{i18n.t('slide08.loneTrack', { genre: island.name })}</p>
+        <a data-action="song-link" class="island-body" href={islandTrack.appleMusicUrl} target="_blank" rel="noopener noreferrer">
+          <img
+            class="island-cover"
+            data-artwork-color={islandTrack.artwork.bgColor}
+            src={islandTrack.artwork.url}
+            alt={islandTrack.name}
+            width="48"
+            height="48"
+            decoding="async"
+            use:dropFromRibbon={{ rank: island.rank, total: ribbonTotal, hex: islandTrack.artwork.bgColor, delay: 120 }}
+          />
+          <span class="track" lang={catalogLang(i18n.locale, islandTrack.name, islandTrack.artistName)}>
+            <span class="island-name">{songTitle(islandTrack.name)}</span>
+            <span class="track-meta track-meta-row">
+              <span class="tabular">{i18n.t('pulse.annualRank', { rank: island.rank })}</span>
+              <span class="track-artist">{islandTrack.artistName}</span>
+            </span>
           </span>
-        </span>
-        <span class="track-link">
-          {@render linkIcon()}
-          <span>{i18n.t('common.appleMusic')}</span>
-        </span>
-      </a>
-    </section>
+          <span class="track-link">
+            {@render linkIcon()}
+            <span>{i18n.t('common.appleMusic')}</span>
+          </span>
+        </a>
+      </div>
+    </GlassPanel>
   {/if}
 </article>
 
@@ -559,79 +548,11 @@
   }
 
   .genres {
-    list-style: none;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    margin: 0;
-    padding: 0;
-  }
-
-  .genre {
-    border: 0;
-    border-radius: 18px;
-    overflow: hidden;
-    transition: opacity var(--dur-micro) ease, var(--glass-color-transition);
-  }
-
-  .genre.is-open {
-    --glass-fill: color-mix(in srgb, var(--lg-card-tone) 68%, color-mix(in srgb, var(--text-primary) 18%, transparent));
-    --glass-rim:
-      linear-gradient(
-        135deg,
-        color-mix(in srgb, var(--lg-tint-edge) 54%, transparent) 0%,
-        transparent 38%,
-        transparent 62%,
-        color-mix(in srgb, var(--lg-tint-edge) 38%, transparent) 100%
-      ),
-      var(--lg-card-rim);
-  }
-
-  :global([data-surface='light']) .genre.is-open {
-    --glass-fill: rgba(255, 255, 255, 0.56);
-  }
-
-  .genre.is-dim {
-    opacity: 0.62;
-  }
-
-  .card {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 14px;
-    width: 100%;
-    padding: 12px 12px 12px 16px;
-    border: 0;
-    background: none;
-    color: var(--text-primary);
-    font-family: var(--font-ui);
-    text-align: left;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  .card:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
-    border-radius: inherit;
-  }
-
-  .facts {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    min-width: 0;
-  }
-
-  .name-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
     min-width: 0;
   }
 
   .dot {
+    display: block;
     flex-shrink: 0;
     width: 10px;
     height: 10px;
@@ -642,25 +563,6 @@
 
   .dot.is-ringed {
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-primary) 26%, transparent);
-  }
-
-  .genre-name {
-    font-size: 15px;
-    line-height: 1.3;
-    overflow-wrap: anywhere;
-  }
-
-  .genre-count {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-    color: var(--text-secondary);
-  }
-
-  .genre-percent {
-    color: var(--text-muted);
   }
 
   .stack {
@@ -697,7 +599,7 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    margin: 0 12px 0 16px;
+    margin: 0 10px;
     padding: 0 0 8px;
   }
 
@@ -722,7 +624,7 @@
   .island-body:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
-    border-radius: 8px;
+    border-radius: var(--radius-xs);
   }
 
   .strip img {
@@ -791,8 +693,6 @@
     flex-direction: column;
     gap: 4px;
     padding: 12px 12px 6px 16px;
-    border: 0;
-    border-radius: 18px;
   }
 
   .island-label {
@@ -815,8 +715,7 @@
   @media (prefers-reduced-motion: reduce) {
     .territory,
     .plate,
-    .dot,
-    .genre {
+    .dot {
       transition: none;
     }
 
