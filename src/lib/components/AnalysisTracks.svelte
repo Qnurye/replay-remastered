@@ -22,6 +22,8 @@
   let limit = $state(pageSize);
 
   const tracks = $derived(report.analysis.tracks);
+  const uncounted = $derived(open && report.tierB && minimum === 1
+    ? tracks.reduce((total, song) => song.history ? total : total + 1, 0) : 0);
   const unit = $derived(playFilterLabel(report.tierB, i18n.locale));
   const details = $derived.by(() => {
     const values = new Map<number, string>();
@@ -71,6 +73,12 @@
       <span>{report.tierB ? unit + ' · ' : ''}{minimum === 1 ? i18n.t('analysis.all') : `≥ ${minimum}`}</span>
       <span>{i18n.t('slide05.songsCount', { count: i18n.number(results.length) })}</span>
     </div>
+    {#if !query && uncounted}
+      <div class="counts">
+        <span>{i18n.t('analysis.uncounted')}</span>
+        <span class="tabular">{i18n.t('slide05.songsCount', { count: i18n.number(uncounted) })}</span>
+      </div>
+    {/if}
     {#if !query && details.size < tracks.length}
       <div class="counts">
         <span>{i18n.t('analysis.missing')}</span>

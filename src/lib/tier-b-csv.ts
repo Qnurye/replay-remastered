@@ -1,5 +1,7 @@
 import { appleSearchUrl } from './api/apple-search';
+import { canonical } from './catalog-name';
 import { plainSleeve } from './color';
+import { csvRows } from './csv-rows';
 import { derivePalette, generateArtwork, hashString } from './demo/artwork-generator';
 import { historyCollections, historyStorefront, isCatalogId, localAlbumId } from './history-collections';
 import { OVERVIEW_TRACKS, REPORT_YEAR } from './season';
@@ -33,6 +35,7 @@ interface TrackStats {
 interface DatasetTrack extends TrackInfo {
   identifier: string;
   album: string;
+  albumId?: string;
   genre: string;
   composer: string;
   releaseYear: number;
@@ -85,6 +88,11 @@ function columns(headers: string[], includeDataset: boolean) {
     'Event Timestamp', 'Last Event Start Timestamp', 'Start Time', 'Last Played Date', 'Date', 'Timestamp');
   if (date < 0) throw new Error('找不到播放日期列，请选择播放历史文件。');
   const event = find('Event Type');
+  const firstEvent = find('First Event Timestamp');
+  const eventEnd = find('Event End Timestamp');
+  const containerType = find('Container Type');
+  const containerAlbum = find('Container Album Name');
+  const containerId = find('Container ID');
   const recordKind: TierBEnrichment['recordKind'] = event >= 0 ? 'activity'
     : date === find('Last Event Start Timestamp') ? 'recent'
     : date === find('Last Played Date') && find('Track Name') >= 0 && find('Is User Initiated') >= 0 ? 'tracks'
@@ -121,7 +129,8 @@ function columns(headers: string[], includeDataset: boolean) {
   }
   const needed = new Uint8Array(Math.max(headers.length, 32));
   for (const col of [
-    date, event, trackId, reference, country, duration, mediaDuration, seconds, minutesCol, hours, hoursPlayed, hour,
+    date, event, firstEvent, eventEnd, trackId, reference, country, duration, mediaDuration, seconds, minutesCol, hours, hoursPlayed, hour,
+    containerType, containerAlbum, containerId,
     title, description, artist, album, genre, composer, releaseDate, reason, skips, plays,
   ]) {
     if (col >= 0 && col < needed.length) needed[col] = 1;
@@ -129,6 +138,11 @@ function columns(headers: string[], includeDataset: boolean) {
   return {
     date,
     event,
+    firstEvent,
+    eventEnd,
+    containerType,
+    containerAlbum,
+    containerId,
     trackId,
     reference,
     country,
@@ -299,20 +313,6 @@ function favorite(period: Period) {
   return best!.info;
 }
 
-function trimSlice(chunk: string, start: number, end: number): string {
-  while (start < end) {
-    const code = chunk.charCodeAt(start);
-    if (code <= 32 || code === 0xfeff) start++;
-    else break;
-  }
-  while (end > start) {
-    const code = chunk.charCodeAt(end - 1);
-    if (code <= 32 || code === 0xfeff) end--;
-    else break;
-  }
-  return start === end ? '' : chunk.slice(start, end);
-}
-
 function parseYear(value: string): number {
   const match = YEAR_RE.exec(value);
   return match ? Number(match[1]) : 0;
@@ -329,8 +329,58 @@ function buildArtwork(title: string, artist: string, language?: string, compact 
   };
 }
 
+type Header = ReturnType<typeof columns>;
+type RecentSnapshot = { header: Header; tracks: Map<string, { day: string; row: string[] } | null> };
+
+function trackId(row: string[], header: Header) {
+  const id = row[header.trackId];
+  return id && id !== 'N/A' ? id : row[header.reference];
+}
+
+export function createRecentReader(year: number) {
+  let snapshot: RecentSnapshot | undefined;
+  const rows = csvRows({
+    getNeeded: () => snapshot?.header.needed,
+    record(row) {
+      if (!snapshot) {
+        if (!row.some(Boolean)) return;
+        const header = columns(row, true);
+        if (header.recordKind !== 'recent' || header.firstEvent < 0 || header.plays < 0) throw new Error('missing-csv');
+        snapshot = { header, tracks: new Map() };
+        return;
+      }
+      const { header, tracks } = snapshot;
+      const id = trackId(row, header);
+      if (!isCatalogId(id)) return;
+      const start = row[header.firstEvent];
+      const end = row[header.date];
+      if (!start || !end || !durationMs(row, header)) return;
+      const day = parsePlayDate(end);
+      if (!day?.startsWith(`${year}-`) || day !== parsePlayDate(start)) return;
+      if (!(Date.parse(start) <= Date.parse(end))) return;
+      const title = row[header.title] || row[header.description];
+      const plays = parseNumeric(row[header.plays]);
+      if (!title || title === 'N/A' || !plays || !Number.isSafeInteger(plays)) return;
+      const previous = tracks.get(id);
+      if (previous === undefined) tracks.set(id, { day, row: row.slice() });
+      else if (previous && (previous.row.length !== row.length || previous.row.some((value, index) => value !== row[index]))) {
+        tracks.set(id, null);
+      }
+    },
+  });
+  return {
+    write: rows.write,
+    finish() {
+      rows.finish();
+      return snapshot;
+    },
+  };
+}
+
 function history(sourceFileName: string, includeDataset: boolean, year: number, language?: string, activity?: ActivityDetails) {
-  let header: ReturnType<typeof columns> | undefined;
+  let header: Header | undefined;
+  let dailyEnd = '';
+  let recentExtension: TierBEnrichment['recentExtension'];
   const days = new Map<string, DayPeriod>();
   const months = new Map<string, Period>();
   const allTracks = includeDataset ? new Map<number, DatasetTrack>() : undefined;
@@ -437,6 +487,10 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
       return;
     }
 
+    consume(row, header);
+  }
+
+  function consume(row: string[], header: Header) {
     if (header.event >= 0 && row[header.event]?.toUpperCase() !== 'PLAY_END') return;
     const rawTimestamp = row[header.date];
     if (!rawTimestamp) return;
@@ -448,6 +502,7 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
       return;
     }
 
+    if (header.recordKind === 'plays' && date > dailyEnd) dailyEnd = date;
     const duration = durationMs(row, header);
     if (header.event >= 0 && !duration) return;
     const plays = header.plays >= 0 ? parseNumeric(row[header.plays]) : 1;
@@ -468,6 +523,11 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
         missingSkipCount = true;
       }
     }
+    const description = row[header.description];
+    const meta = description && description !== 'N/A' ? parseDescription(description) : undefined;
+    const name = row[header.title] || meta?.name || '未命名曲目';
+    const artist = row[header.artist] || meta?.artist || '';
+    if (header.recordKind === 'plays' || header.recordKind === 'recent') activity?.completed?.exclude(date, name);
     if (!plays) return;
     const ms = duration ?? 0;
     if (duration !== undefined) timedPlays += plays;
@@ -489,13 +549,8 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
     }
     if (hour >= 0 && hour < 24) hourlyDistribution[hour] += plays;
 
-    const description = row[header.description];
-    const meta = description && description !== 'N/A' ? parseDescription(description) : undefined;
-    const name = row[header.title] || meta?.name || '未命名曲目';
-    const artist = row[header.artist] || meta?.artist || '';
     const album = row[header.album] ?? '';
-    const rawId = row[header.trackId];
-    const identifier = rawId && rawId !== 'N/A' ? rawId : row[header.reference];
+    const identifier = trackId(row, header);
     const key = identifier && identifier !== 'N/A' ? `track:${identifier}`
       : header.recordKind === 'activity' && album ? `${artist}\0${name}\0${album}` : undefined;
     const info = internTrack(artist, name, key);
@@ -504,8 +559,15 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
     addTrackToPeriod(day.month, info, duration, plays);
 
     const mediaMs = header.mediaDuration >= 0 ? parseNumeric(row[header.mediaDuration]) ?? 0 : 0;
+    if (activity && header.recordKind === 'tracks') activity.completed?.identify(timestamp, name, artist);
     if (activity && header.recordKind === 'activity') {
-      activity.record(date, name, ms, { artist, album, duration: mediaMs });
+      const albumId = album && row[header.containerType] === 'ALBUM' && isCatalogId(row[header.containerId])
+        && canonical(row[header.containerAlbum]) === canonical(album) ? row[header.containerId] : undefined;
+      const detail = { artist, album, albumId, duration: mediaMs };
+      activity.record(date, name, ms, detail);
+      if (row[header.reason] === 'NATURAL_END_OF_TRACK') {
+        activity.completed?.confirm(date, row[header.eventEnd], name, detail);
+      }
     }
 
     if (allTracks) {
@@ -560,6 +622,15 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
     rowCount++;
   }
 
+  function appendRecent(snapshot?: RecentSnapshot) {
+    if (!snapshot || header?.recordKind !== 'plays' || !rowCount || recentExtension) return;
+    const before = totalPlays;
+    for (const track of snapshot.tracks.values()) {
+      if (track && track.day > dailyEnd) consume(track.row, snapshot.header);
+    }
+    if (totalPlays > before) recentExtension = { dailyEnd, plays: totalPlays - before };
+  }
+
   function result(): TierBEnrichment {
     if (!rowCount && hasOtherYear) throw new Error('no-plays-in-year');
     if (!rowCount || !header) throw new Error('文件中没有可识别的播放记录。');
@@ -585,6 +656,7 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
     }
     return {
       recordKind: header.recordKind,
+      ...(recentExtension && { recentExtension }),
       firstPlayDate: dates[0],
       lastPlayDate: dates[dates.length - 1],
       activeDays: dates.length,
@@ -611,6 +683,13 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
       .sort((a, b) => b.plays - a.plays || b.ms - a.ms || a.name.localeCompare(b.name));
 
     const matches = activity?.match(days);
+    for (const track of activity?.completed?.additional() ?? []) {
+      ranked.push({
+        id: nextTrackId++, name: track.name, artist: track.artist, album: track.album, albumId: track.albumId, identifier: '',
+        genre: '', composer: '', releaseYear: 0, durationSampleMs: track.duration, durationSamples: 1,
+        plays: 0, ms: 0, timedPlays: 0,
+      });
+    }
     const sleeves = new Map<string, ResolvedArtwork>();
     const songs: RankedSong[] = ranked.map((track, index) => {
       const metadata = library?.get(track.identifier);
@@ -633,12 +712,13 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
       const genres = genre ? [genre] : [];
       return {
         rank: index + 1,
-        history: { plays: track.plays, ms: track.ms },
+        history: track.plays ? { plays: track.plays, ms: track.ms } : undefined,
         id: isCatalogId(track.identifier) ? track.identifier : `local-song-${index + 1}-${hashString(`${artistName}\0${track.name}`)}`,
         name: track.name,
         artistName,
         albumName,
-        albumId: albumName && artistName !== 'Unknown Artist' ? localAlbumId(artistName, albumName) : undefined,
+        albumId: track.albumId ?? (observed && canonical(observed.album) === canonical(albumName) ? observed.albumId : undefined)
+          ?? (albumName && artistName !== 'Unknown Artist' ? localAlbumId(artistName, albumName) : undefined),
         composerName: composer || undefined,
         workName: metadata?.workName,
         movementName: metadata?.movementName,
@@ -705,6 +785,7 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
 
   return {
     record,
+    appendRecent,
     result,
     fullResult,
     getNeeded: () => header?.needed,
@@ -715,173 +796,19 @@ export function createCsvReader(
   fileName: string, options?: { includeDataset?: boolean; year?: number; language?: string }, activity?: ActivityDetails,
 ) {
   const stats = history(fileName, Boolean(options?.includeDataset), options?.year ?? REPORT_YEAR, options?.language, activity);
-  const row: string[] = [];
-  let field = '';
-  let quoted = false;
-  let closing = false;
-  let delimCode = 0;
-  let delimChar = '';
+  const rows = csvRows(stats);
 
-  function write(chunk: string) {
-    const len = chunk.length;
-    let i = 0;
-    let needed = stats.getNeeded();
-    while (i < len) {
-      if (!quoted && !field && delimCode !== 0 && row.length === 0) {
-        const nl = chunk.indexOf('\n', i);
-        if (nl >= 0) {
-          const lineEnd = nl > i && chunk.charCodeAt(nl - 1) === 13 ? nl - 1 : nl;
-          if (lineEnd === i) {
-            i = nl + 1;
-            continue;
-          }
-          let pos = i;
-          let col = 0;
-          let fallback = false;
-          let nextQ = chunk.indexOf('"', i);
-          if (nextQ >= lineEnd) nextQ = -1;
-          while (pos <= lineEnd) {
-            if (pos === nextQ) {
-              const qEnd = chunk.indexOf('"', pos + 1);
-              if (qEnd < 0 || qEnd >= lineEnd) {
-                fallback = true;
-                break;
-              }
-              const afterQ = qEnd + 1;
-              if (afterQ < lineEnd && chunk.charCodeAt(afterQ) !== delimCode) {
-                fallback = true;
-                break;
-              }
-              const keep = !needed || (col < needed.length && needed[col] === 1);
-              row[col] = keep ? trimSlice(chunk, pos + 1, qEnd) : '';
-              col++;
-              if (afterQ >= lineEnd) {
-                pos = lineEnd + 1;
-                break;
-              }
-              pos = afterQ + 1;
-              nextQ = chunk.indexOf('"', pos);
-              if (nextQ >= lineEnd) nextQ = -1;
-            } else {
-              let sep = chunk.indexOf(delimChar, pos);
-              if (sep < 0 || sep > lineEnd) sep = lineEnd;
-              if (nextQ >= 0 && nextQ < sep) {
-                fallback = true;
-                break;
-              }
-              const keep = !needed || (col < needed.length && needed[col] === 1);
-              row[col] = keep ? trimSlice(chunk, pos, sep) : '';
-              col++;
-              pos = sep + 1;
-            }
-          }
-          if (!fallback) {
-            row.length = col;
-            stats.record(row);
-            row.length = 0;
-            if (!needed) needed = stats.getNeeded();
-            i = nl + 1;
-            continue;
-          }
-          row.length = 0;
-        }
-      }
-
-      if (quoted) {
-        if (closing) {
-          const code = chunk.charCodeAt(i);
-          if (code === 34) {
-            field += '"';
-            closing = false;
-            i++;
-            continue;
-          }
-          quoted = false;
-          closing = false;
-          continue;
-        }
-        const nextQuote = chunk.indexOf('"', i);
-        if (nextQuote < 0) {
-          field += chunk.slice(i);
-          return;
-        }
-        if (nextQuote > i) field += chunk.slice(i, nextQuote);
-        closing = true;
-        i = nextQuote + 1;
-        continue;
-      }
-
-      const code = chunk.charCodeAt(i);
-      if (code === 34) {
-        quoted = true;
-        i++;
-        continue;
-      }
-      if (delimCode === 0 && (code === 44 || code === 59 || code === 9)) {
-        delimCode = code;
-        delimChar = String.fromCharCode(code);
-      }
-      if (code === delimCode || code === 10 || code === 13) {
-        row.push(field ? field.trim() : '');
-        field = '';
-        if (code === 10 || code === 13) {
-          stats.record(row);
-          row.length = 0;
-          if (!needed) needed = stats.getNeeded();
-        }
-        i++;
-        continue;
-      }
-
-      const col = row.length;
-      const keep = !needed || (col < needed.length && needed[col] === 1);
-      const start = i;
-      if (delimCode !== 0) {
-        while (i < len) {
-          const c = chunk.charCodeAt(i);
-          if (c === delimCode || c === 10 || c === 13 || c === 34) break;
-          i++;
-        }
-      } else {
-        while (i < len) {
-          const c = chunk.charCodeAt(i);
-          if (c === 44 || c === 59 || c === 9 || c === 10 || c === 13 || c === 34) break;
-          i++;
-        }
-      }
-
-      if (i < len) {
-        const next = chunk.charCodeAt(i);
-        if (!field && next !== 34) {
-          if (delimCode === 0 && (next === 44 || next === 59 || next === 9)) {
-            delimCode = next;
-            delimChar = String.fromCharCode(next);
-          }
-          row.push(keep ? trimSlice(chunk, start, i) : '');
-          if (next === 10 || next === 13) {
-            stats.record(row);
-            row.length = 0;
-            if (!needed) needed = stats.getNeeded();
-          }
-          i++;
-          continue;
-        }
-      }
-      if (keep) field += chunk.slice(start, i);
-    }
-  }
-
-  function finish() {
-    write('\n');
-    if (quoted) throw new Error('CSV 文件中的引号没有闭合。');
+  function finish(snapshot?: RecentSnapshot) {
+    rows.finish();
+    stats.appendRecent(snapshot);
     return stats.result();
   }
-  function finishFull(library?: TrackLibrary) {
-    write('\n');
-    if (quoted) throw new Error('CSV 文件中的引号没有闭合。');
+  function finishFull(library?: TrackLibrary, snapshot?: RecentSnapshot) {
+    rows.finish();
+    stats.appendRecent(snapshot);
     return stats.fullResult(library);
   }
-  return { write, finish, finishFull };
+  return { write: rows.write, finish, finishFull };
 }
 
 export function parseTierBCsvText(csvText: string, fileName: string, year = REPORT_YEAR): TierBEnrichment {

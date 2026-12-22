@@ -1,8 +1,9 @@
-import { canonical } from './catalog-name';
+import { canonical, nameKey } from './catalog-name';
 
 interface ActivityDetail {
   artist: string;
   album: string;
+  albumId?: string;
   duration: number;
 }
 
@@ -11,15 +12,72 @@ interface DailyPlay {
   ms: number;
 }
 
+interface CompletedTrack extends ActivityDetail {
+  name: string;
+  date: string;
+}
+
+export class CompletedTracks {
+  private artists = new Map<string, string | null>();
+  private completions = new Map<string, CompletedTrack | null>();
+  private countedDays = new Set<string>();
+  private countedTitles = new Set<string>();
+
+  identify(timestamp: string, name: string, artist: string) {
+    const end = Date.parse(timestamp);
+    if (!Number.isSafeInteger(end) || !nameKey(artist) || !nameKey(name)) return;
+    const key = end + '\0' + canonical(name);
+    const previous = this.artists.get(key);
+    if (previous === undefined) this.artists.set(key, artist);
+    else if (previous && canonical(previous) !== canonical(artist)) this.artists.set(key, null);
+  }
+
+  confirm(date: string, timestamp: string, name: string, detail: ActivityDetail) {
+    if (!timestamp || !detail.duration || !nameKey(detail.album)) return;
+    const end = Date.parse(timestamp);
+    const key = end + '\0' + canonical(name);
+    const artist = this.artists.get(key);
+    if (!artist || new Date(end).toISOString().slice(0, 10) !== date) return;
+    if (detail.artist && canonical(detail.artist) !== canonical(artist)) return;
+    const previous = this.completions.get(key);
+    if (previous === null) return;
+    const track = previous ? combine(previous, detail) : detail;
+    this.completions.set(key, track ? { ...track, artist, date, name } : null);
+  }
+
+  exclude(date: string, name: string) {
+    this.countedDays.add(date);
+    this.countedTitles.add(canonical(name));
+  }
+
+  additional() {
+    const unique = new Map<string, CompletedTrack | null>();
+    for (const track of this.completions.values()) {
+      if (!track || this.countedDays.has(track.date) || this.countedTitles.has(canonical(track.name))) continue;
+      const key = [track.artist, track.name, track.album].map(canonical).join('\0');
+      const previous = unique.get(key);
+      if (previous === undefined) unique.set(key, track);
+      else if (previous) {
+        const detail = combine(previous, track);
+        unique.set(key, detail ? { ...previous, ...detail } : null);
+      }
+    }
+    return [...unique.values()].filter(track => track !== null);
+  }
+}
+
 function combine(a: ActivityDetail, b: ActivityDetail) {
   if (a.artist && b.artist && canonical(a.artist) !== canonical(b.artist)) return;
   if (a.album && b.album && canonical(a.album) !== canonical(b.album)) return;
+  if (a.albumId && b.albumId && a.albumId !== b.albumId) return;
   if (a.duration && b.duration && Math.abs(a.duration - b.duration) > 2000) return;
-  return { artist: a.artist || b.artist, album: a.album || b.album, duration: a.duration || b.duration };
+  return { artist: a.artist || b.artist, album: a.album || b.album, albumId: a.albumId || b.albumId, duration: a.duration || b.duration };
 }
 
 export class ActivityDetails {
   private byDay = new Map<string, (ActivityDetail & { ms: number }) | null>();
+
+  constructor(readonly completed?: CompletedTracks) {}
 
   record(date: string, name: string, ms: number, detail: ActivityDetail) {
     if (!ms || !name || name === '未命名曲目') return;

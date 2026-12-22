@@ -135,6 +135,7 @@ export interface ResolvedArtwork {
 
 export interface RankedSong {
   catalogMatch?: { id: string; by: 'equivalent' | 'title' };
+  importedArtistName?: string;
   history?: { plays: number; ms: number };
   rank: number;
   id: string;
@@ -355,6 +356,7 @@ export interface HistoryCoverage {
 export interface TierBEnrichment extends HistoryCoverage {
   recordKind: 'plays' | 'activity' | 'tracks' | 'recent';
   activityCoverage?: HistoryCoverage;
+  recentExtension?: { dailyEnd: string; plays: number };
   chart?: {
     total: number;
     covers: number;

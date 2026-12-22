@@ -1,5 +1,5 @@
 import { catalogImage } from './api/apple-artwork';
-import { canonical, nameKey } from './catalog-name';
+import { canonical, creditAliases, nameKey } from './catalog-name';
 import { historyCollections, isCatalogId } from './history-collections';
 import type { PlayHistoryImportResult } from './tier-b-csv';
 import type { MonthlyHighlight, RankedArtist, RankedSong, ReplayDataset } from './types';
@@ -41,7 +41,9 @@ export function searchTerm(song: Highlight) {
   return `${song.name} ${context}`.replace(/\s+/g, ' ').trim().slice(0, 250);
 }
 
-export function matchSong(song: Highlight, candidates: RankedSong[], allowSameRecording = false) {
+export function matchSong(
+  song: Highlight, candidates: RankedSong[], allowSameRecording = false, translate?: (artist: string) => string,
+) {
   if (isCatalogId(song.id)) {
     const exact = candidates.find(candidate => candidate.id === song.id);
     if (exact || !allowSameRecording) return exact;
@@ -52,12 +54,18 @@ export function matchSong(song: Highlight, candidates: RankedSong[], allowSameRe
   const duration = song.estimatedDuration ? 0 : song.durationInMillis ?? 0;
   if (!title) return;
   if (!artist && !(album && duration)) return;
+  const alias = artist && album && duration ? translate?.(artist) : undefined;
   const matches = candidates.filter(other => canonical(other.name) === title
-    && (!artist || canonical(other.artistName) === artist)
+    && (!artist || canonical(other.artistName) === artist || canonical(other.artistName) === alias)
     && (!album || canonical(other.albumName) === album)
     && (!duration || (other.durationInMillis > 0 && Math.abs(duration - other.durationInMillis) <= 2000)));
   const first = matches[0];
   if (matches.length === 1) return first;
+  if (allowSameRecording && album && artist && duration) {
+    const precise = matches.filter(other => Math.abs(duration - other.durationInMillis) <= 1);
+    if (precise.length === 1 && matches.every(other =>
+      other === precise[0] || Math.abs(duration - other.durationInMillis) > 250)) return precise[0];
+  }
   if (!allowSameRecording || !first?.isrc || !nameKey(first.albumName) || !first.durationInMillis) return;
   if (matches.every(other => other.isrc === first.isrc && other.durationInMillis === first.durationInMillis
     && canonical(other.albumName) === canonical(first.albumName) && canonical(other.artistName) === canonical(first.artistName)
@@ -112,8 +120,11 @@ function matchedHistory(local: ReplayDataset, catalog: Chart, matches: Map<strin
     const match = matches.get(song.id);
     if (!match) return song;
     const enriched = withDetails(match, song);
+    const sameTrack = isCatalogId(song.id) && match.id === song.id && !match.catalogMatch && !song.catalogMatch
+      && canonical(song.name) === canonical(match.name);
     return {
       ...enriched, id: song.id, rank: song.rank, history: song.history,
+      importedArtistName: song.importedArtistName ?? (sameTrack && song.artistName !== enriched.artistName ? song.artistName : undefined),
       catalogMatch: match.catalogMatch ?? song.catalogMatch,
       releaseYear: match.catalogMatch && song.releaseYear ? song.releaseYear : enriched.releaseYear,
       releaseDate: match.catalogMatch && song.releaseDate ? song.releaseDate : enriched.releaseDate,
@@ -182,6 +193,7 @@ function supplementFromHighlights(history: ReplayDataset, official: ReplayDatase
 }
 
 function mergeHistory(history: ReplayDataset, official: ReplayDataset) {
+  const translate = creditAliases(history.songs);
   const byId = new Map(official.songs.map(song => [song.id, song]));
   const matches = new Map<string, RankedSong>();
   const linked = new Map<string, RankedSong>();
@@ -194,7 +206,7 @@ function mergeHistory(history: ReplayDataset, official: ReplayDataset) {
   }
   for (const song of history.songs) {
     if (matches.has(song.id) || (isCatalogId(song.id) && !song.catalogMatch)) continue;
-    const match = song.catalogMatch ? byId.get(song.catalogMatch.id) : matchSong(song, official.songs);
+    const match = song.catalogMatch ? byId.get(song.catalogMatch.id) : matchSong(song, official.songs, false, translate);
     if (!match || linked.has(match.id)) continue;
     matches.set(song.id, match);
     linked.set(match.id, song);

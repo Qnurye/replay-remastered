@@ -7,6 +7,7 @@
     TierBEnrichment,
   } from './lib/types';
   import type { historySources } from './lib/history-merge';
+  import type { CatalogLookup } from './lib/tier-b';
   import type { PreviewPlayerController } from './lib/audio/preview-player';
   import type { MessageKey } from './lib/i18n';
   import { i18n } from './lib/i18n/store.svelte';
@@ -409,7 +410,7 @@
     };
   }
 
-  async function handleSelectTierBFile(file: File, catalog: boolean) {
+  async function handleSelectTierBFile(file: File, lookup: CatalogLookup) {
     if (isParsingTierB || isLoading) return;
     const version = ++importVersion;
     const year = importYear;
@@ -425,17 +426,22 @@
       if (version !== importVersion) return;
       const imported = await history.parsePlayHistoryImport(file, year);
       if (version !== importVersion) return;
-      if (catalog && availability.configured) {
+      if (lookup !== 'offline' && availability.configured) {
         loadingCatalog = true;
         const controller = catalogRequest = new AbortController();
         const api = await import('./lib/api/history-catalog').catch(() => null);
         if (api) {
           const { tokenEndpoint } = availability;
           const { signal } = controller;
+          const progress = catalogProgressFor(version);
           [imported.dataset, official] = await Promise.all([
-            api.hydrateHistory(imported.dataset, tokenEndpoint, signal, catalogProgressFor(version)),
+            api.hydrateHistory(imported.dataset, tokenEndpoint, signal, progress),
             official ?? api.savedReplayForImport(year, tokenEndpoint, signal),
           ]);
+          if (lookup === 'title' && version === importVersion) {
+            const missing = official && history.historySources(imported, official).missingArtwork;
+            imported.dataset = await api.searchHistory(imported.dataset, tokenEndpoint, signal, progress, missing);
+          }
         }
         if (version !== importVersion) return;
       }
@@ -445,7 +451,7 @@
       activeDataset = sources.dataset;
       forcedErrorState = null;
       view = 'report';
-      tierBOpen = catalog && sources.tierB.chart.canSearch && !sources.tierB.chart.canRetry;
+      tierBOpen = lookup === 'id' && sources.tierB.chart.canSearch && !sources.tierB.chart.canRetry;
       count({ event: 'import_success', ...context });
     } catch (error) {
       if (version !== importVersion) return;

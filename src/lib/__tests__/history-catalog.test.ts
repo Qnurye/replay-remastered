@@ -208,6 +208,131 @@ it('accepts repeated listings of the same recording on one album and distinguish
   expect(await searchHistory(input.dataset, '/token', signal, vi.fn())).toBe(input.dataset);
 });
 
+it('uses translated credits only with two distinct verified IDs, the same album and an observed duration', async () => {
+  const input = parse([
+    'Date Played,Track Identifier,Track Description',
+    '20260101,111,Local & Ensemble - One',
+    '20260102,222,Local & Ensemble - Two',
+  ].join('\n'));
+  const artist = 'Translated & Ensemble';
+  stubCatalog(url => url.pathname.endsWith('/songs')
+    ? Response.json({ data: [song('111', artist, 'One'), song('222', artist, 'Two')] })
+    : Response.json({ results: { songs: { data: [song('444', artist, 'Three')] } } }));
+  const verified = await hydrate(input.dataset);
+  const extra = {
+    ...input.dataset.songs[0], rank: 3, id: 'local', name: 'Three', albumName: 'Record',
+    durationInMillis: 213000, estimatedDuration: false, history: undefined,
+  };
+  const lookup = (songs: ReplayDataset['songs']) =>
+    searchHistory({ ...verified, songs }, '/token', new AbortController().signal, vi.fn());
+  expect((await lookup([...verified.songs, extra])).songs[2]).toMatchObject({
+    id: '444', name: 'Three', artistName: artist, catalogMatch: { id: '444', by: 'title' },
+  });
+  const [first, second] = verified.songs;
+  expect((await lookup([first, extra])).songs[1]).toEqual(extra);
+  expect((await lookup([first, { ...second, id: first.id }, extra])).songs[2]).toEqual(extra);
+  for (const changes of [{ albumName: 'Other' }, { durationInMillis: 160000 }, { estimatedDuration: true }]) {
+    const unknown = { ...extra, ...changes };
+    expect((await lookup([first, second, unknown])).songs[2]).toEqual(unknown);
+  }
+});
+
+it('uses measured millisecond precision only when the other versions have clearly different durations', async () => {
+  const { dataset } = parse('Date Played,Track Description\n20260101,One - Song');
+  const track = { ...dataset.songs[0], albumName: 'Record', durationInMillis: 213001, estimatedDuration: false };
+  const source = { ...dataset, songs: [track] };
+  const edition = song('300');
+  edition.attributes.durationInMillis = 213400;
+  edition.attributes.isrc = 'USXYZ1100001';
+  stubCatalog(() => Response.json({ results: { songs: { data: [edition, song('200')] } } }));
+  const lookup = () => searchHistory(source, '/token', new AbortController().signal, vi.fn());
+  expect((await lookup()).songs[0].id).toBe('200');
+  edition.attributes.durationInMillis = 213100;
+  expect(await lookup()).toBe(source);
+  edition.attributes.durationInMillis = 213002;
+  expect(await lookup()).toBe(source);
+});
+
+it('uses only the album artwork when the album is verified but the recording is different', async () => {
+  const input = parse('Date Played,Track Description\n20260101,One - Song');
+  const track = { ...input.dataset.songs[0], albumName: 'Record', albumId: '101', durationInMillis: 330000, estimatedDuration: false };
+  const source = { ...input.dataset, songs: [track] };
+  const { attributes } = song('222');
+  attributes.url = 'https://music.apple.com/us/album/record/101?i=222';
+  const data = [{ id: '222', type: 'songs', attributes }];
+  const fetch = stubCatalog(() => Response.json({ results: { songs: { data } } }));
+  const lookup = () => searchHistory(source, '/token', new AbortController().signal, vi.fn());
+  const dataset = await lookup();
+  expect(fetch).toHaveBeenCalledTimes(2);
+  const url = new URL(String(fetch.mock.calls[1][0]));
+  expect(Object.fromEntries(url.searchParams)).toEqual({ term: 'Song One', types: 'songs', limit: '25' });
+  expect(dataset.songs[0]).toEqual({ ...track, artwork: dataset.songs[0].artwork });
+  expect(dataset.songs[0].artwork.url).toMatch(/^https:/);
+  expect(historySources({ ...input, dataset }).tierB.chart).toMatchObject({ covers: 1, details: 0, searched: 0 });
+  attributes.albumName = 'Another';
+  expect(await lookup()).toBe(source);
+  attributes.albumName = 'Record';
+  attributes.url = 'https://music.apple.com/us/album/record/202?i=222';
+  expect(await lookup()).toBe(source);
+  attributes.url = 'https://music.apple.com/us/album/record/101?i=222';
+  data.push({ id: '333', type: 'songs', attributes: { ...attributes, artwork: song('333').attributes.artwork } });
+  expect(await lookup()).toBe(source);
+});
+
+it('checks a missing title against the complete track list of an album returned by Apple', async () => {
+  const { dataset } = parse('Date Played,Track Description\n20260101,One - Song');
+  const track = { ...dataset.songs[0], albumName: 'Record', albumId: '101', durationInMillis: 213000, estimatedDuration: false };
+  const source = { ...dataset, songs: [track] };
+  const sibling = song('444', 'Other', 'Other song');
+  const tracks = { data: [song('555'), sibling], next: '' };
+  const album = { ...sibling.relationships.albums.data[0], relationships: { tracks } };
+  const fetch = stubCatalog(url => url.pathname.endsWith('/albums')
+    ? Response.json({ data: [album] })
+    : Response.json({ results: { songs: { data: [sibling] } } }));
+  const lookup = () => searchHistory(source, '/token', new AbortController().signal, vi.fn());
+  expect((await lookup()).songs[0]).toMatchObject({
+    id: '555', catalogMatch: { by: 'title', id: '555' }, albumId: '101', releaseYear: 2001,
+  });
+  expect(fetch.mock.calls[2][0]).toBe('https://api.music.apple.com/v1/catalog/us/albums?ids=101&include=tracks');
+  tracks.next = '/more';
+  const partial = (await lookup()).songs[0];
+  expect(partial.id).toBe(track.id);
+  expect(partial.artwork.isPlaceholder).toBe(false);
+  tracks.next = '';
+  album.attributes.name = 'Other album';
+  expect((await lookup()).songs[0]).toEqual(partial);
+  fetch.mockClear();
+  track.albumId = '999';
+  expect(await lookup()).toBe(source);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  ['作曲家', '風', 'tw'],
+  ['作曲家', '風の音', 'jp'],
+])('checks one alternate store for %s / %s and stops after a match or rate limit', async (artist, title, store) => {
+  const { dataset } = parse('Date Played,Track Description\n20260101,' + artist + ' - ' + title);
+  const seen: string[] = [];
+  let status = 200;
+  const match = song('111', artist, title);
+  let local = false;
+  stubCatalog(url => {
+    const region = url.pathname.split('/')[3];
+    seen.push(region);
+    const data = local || region === store ? [match] : [];
+    return Response.json({ results: { songs: { data } } }, { status });
+  });
+  const lookup = () => searchHistory(dataset, '/token', new AbortController().signal, vi.fn());
+  expect((await lookup()).songs[0].id).toBe('111');
+  expect(seen.splice(0)).toEqual(['us', store]);
+  local = true;
+  expect((await lookup()).songs[0].id).toBe('111');
+  expect(seen.splice(0)).toEqual(['us']);
+  status = 429;
+  expect(await lookup()).toBe(dataset);
+  expect(seen).toEqual(['us']);
+});
+
 it('prefers real album covers to generated artwork for ensemble credits without a single artist image', async () => {
   const input = parse('Date Played,Track Identifier,Track Description\n20260101,222,One & Two - Song');
   const joint = song('222', 'One & Two');

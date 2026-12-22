@@ -33,9 +33,14 @@ export function historyDates(history: HistoryCoverage, locale: Locale) {
 }
 
 export function historyNote(history: TierBEnrichment, locale: Locale) {
-  if (history.activityCoverage) return t('tierB.activityCoverage', historyDates(history.activityCoverage, locale), locale);
-  if (history.recordKind === 'plays') return '';
-  return t(`tierB.${history.recordKind}Note`, undefined, locale);
+  if (history.recordKind !== 'plays') return t(`tierB.${history.recordKind}Note`, undefined, locale);
+  const { recentExtension, activityCoverage } = history;
+  const notes = [];
+  if (recentExtension) notes.push(t('tierB.recentExtension', {
+    date: recentExtension.dailyEnd, n: formatNumber(recentExtension.plays, locale),
+  }, locale));
+  if (activityCoverage) notes.push(t('tierB.activityCoverage', historyDates(activityCoverage, locale), locale));
+  return notes.join(isZhLocale(locale) || locale === 'ja' ? '' : ' ');
 }
 
 export function historyHint(history: TierBEnrichment | undefined | null, locale: Locale, includeFile = false) {

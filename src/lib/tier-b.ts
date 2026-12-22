@@ -5,6 +5,8 @@ import type { TierBEnrichment } from './types';
 export { historySources } from './history-merge';
 export { parsePlayHistoryCsvText, parseTierBCsvText, type PlayHistoryImportResult } from './tier-b-csv';
 
+export type CatalogLookup = 'offline' | 'id' | 'title';
+
 export interface HistoryRequest {
   file: File;
   year: number;

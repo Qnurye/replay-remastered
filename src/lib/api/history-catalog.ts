@@ -1,3 +1,4 @@
+import { canonical, creditAliases } from '../catalog-name';
 import { count } from '../count';
 import { isCatalogId } from '../history-collections';
 import { enrichHistory, matchSong, originalCover, searchTerm } from '../history-merge';
@@ -200,18 +201,54 @@ export async function hydrateHistory(dataset: ReplayDataset, endpoint: string, c
   return cancel.aborted ? dataset : results.apply(dataset);
 }
 
+function searchAlbumId(track: CatalogSong) {
+  const related = track.relationships?.albums?.data?.[0]?.id;
+  if (isCatalogId(related)) return related;
+  const url = track.attributes?.url ?? '';
+  const id = /^https:\/\/music\.apple\.com\/[a-z]{2}\/album\/[^/?#]+\/(\d+)(?:[/?#]|$)/i.exec(url)?.[1];
+  return isCatalogId(id) ? id : undefined;
+}
+
+function candidatesFrom(items: CatalogSong[], albumId?: string) {
+  const tracks = new Map<string, RankedSong>();
+  for (const track of items) {
+    const attrs = track.attributes;
+    if (track.type !== 'songs' || !isCatalogId(track.id) || !attrs?.name) continue;
+    tracks.set(track.id, catalogSong(catalogBase(track.id, 0, attrs), attrs, albumId ?? searchAlbumId(track)));
+  }
+  return [...tracks.values()];
+}
+
 async function search(term: string, region: string, options: RequestInit) {
   const params = new URLSearchParams({ term, types: 'songs', limit: '25' });
   const response = await fetch(`https://api.music.apple.com/v1/catalog/${region}/search?${params}`, options);
   if (!response.ok) throw new Error('search-unavailable');
   const body = await response.json() as { results?: { songs?: { data?: CatalogSong[] } } };
-  const tracks = new Map<string, RankedSong>();
-  for (const track of body.results?.songs?.data ?? []) {
-    const attrs = track.attributes;
-    if (track.type !== 'songs' || !isCatalogId(track.id) || !attrs?.name) continue;
-    tracks.set(track.id, catalogSong(catalogBase(track.id, 0, attrs), attrs, track.relationships?.albums?.data?.[0]?.id));
+  return candidatesFrom(body.results?.songs?.data ?? []);
+}
+
+type AlbumTracks = Omit<AppleMusicAlbumResource, 'relationships'> & {
+  relationships?: { tracks?: { data?: CatalogSong[]; next?: string } };
+};
+
+async function checkAlbumTracks(
+  pending: Map<string, RankedSong[]>, region: string, options: RequestInit,
+  match: (songs: RankedSong[], candidates: RankedSong[]) => void,
+) {
+  const ids = [...pending.keys()].sort();
+  for (let i = 0; i < ids.length && !options.signal?.aborted; i += 20) {
+    const batch = ids.slice(i, i + 20);
+    const url = `https://api.music.apple.com/v1/catalog/${region}/albums?ids=${batch.join(',')}&include=tracks`;
+    const response = await fetch(url, options);
+    if (!response.ok) return;
+    const body = await response.json() as { data?: AlbumTracks[] };
+    for (const album of body.data ?? []) {
+      const tracks = album.relationships?.tracks;
+      if (album.type !== 'albums' || !batch.includes(album.id) || !tracks?.data || tracks.next) continue;
+      const songs = pending.get(album.id)!.filter(song => canonical(song.albumName) === canonical(album.attributes?.name));
+      match(songs, candidatesFrom(tracks.data, album.id));
+    }
   }
-  return [...tracks.values()];
 }
 
 export async function searchHistory(
@@ -219,41 +256,92 @@ export async function searchHistory(
   onProgress: Progress, missingArtwork?: ReadonlySet<string>,
 ) {
   const grouped = new Map<string, RankedSong[]>();
+  const albumIds = new Set<string>();
   for (const song of dataset.songs) {
     if (missingArtwork && !missingArtwork.has(song.id)) continue;
     const term = searchTerm(song);
     if (!term) continue;
+    if (isCatalogId(song.albumId)) albumIds.add(song.albumId);
     const group = grouped.get(term) ?? [];
     group.push(song);
     grouped.set(term, group);
   }
   const terms = [...grouped.keys()].sort();
   if (!terms.length) return dataset;
+  const translate = creditAliases(dataset.songs);
   const matches = new Map<string, RankedSong>();
+  const albums = new Map<string, { cover: RankedSong; titles: Set<string> } | null>();
+  const region = regionOf(dataset);
+  function match(songs: RankedSong[], candidates: RankedSong[]) {
+    for (const song of songs) {
+      if (matches.has(song.id)) continue;
+      const found = matchSong(song, candidates, true, translate);
+      if (found && originalCover(found)) matches.set(song.id, found);
+    }
+  }
+  function albumFor(song: RankedSong) {
+    const album = song.albumId && albums.get(song.albumId);
+    if (album && canonical(song.albumName) === canonical(album.cover.albumName)) return album;
+  }
+  async function findMatches(term: string, options: RequestInit) {
+    const songs = grouped.get(term)!;
+    const stores = [region];
+    const alternate = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(term) ? 'jp' : 'tw';
+    if (region !== alternate && songs.some(song =>
+      /\p{Script=Han}/u.test(song.name) && /\p{Script=Han}/u.test(song.artistName))) stores.push(alternate);
+    for (const store of stores) {
+      if (options.signal?.aborted || songs.every(song => matches.has(song.id))) break;
+      const candidates = await search(term, store, options);
+      for (const candidate of candidates) {
+        const { albumId, albumName, artwork } = candidate;
+        if (!albumId || !albumIds.has(albumId) || !albumName || !originalCover(candidate)) continue;
+        const previous = albums.get(albumId);
+        if (previous === null) continue;
+        if (previous === undefined) albums.set(albumId, { cover: candidate, titles: new Set([canonical(candidate.name)]) });
+        else if (previous.cover.artwork.url !== artwork.url || canonical(previous.cover.albumName) !== canonical(albumName)) {
+          albums.set(albumId, null);
+        } else previous.titles.add(canonical(candidate.name));
+      }
+      match(songs, candidates);
+    }
+  }
   await withCatalog(dataset, endpoint, cancel, 45000, async (token, signal) => {
     const options = requestOptions(token, signal);
     onProgress(0, terms.length);
     for (let offset = 0; offset < terms.length && !signal.aborted; offset += parallelRequests) {
       const batch = terms.slice(offset, offset + parallelRequests);
-      const pages = await Promise.allSettled(batch.map(term => search(term, regionOf(dataset), options)));
-      if (signal.aborted) break;
-      for (const [index, page] of pages.entries()) {
-        if (page.status !== 'fulfilled') continue;
-        for (const song of grouped.get(batch[index])!) {
-          const match = matchSong(song, page.value, true);
-          if (match && originalCover(match)) matches.set(song.id, match);
-        }
-      }
+      const pages = await Promise.allSettled(batch.map(term => findMatches(term, options)));
+      if (signal.aborted) return;
       onProgress(offset + batch.length, terms.length);
-      if (pages.some(page => page.status === 'rejected')) break;
+      if (pages.some(page => page.status === 'rejected')) return;
     }
+    const pending = new Map<string, RankedSong[]>();
+    for (const group of grouped.values()) {
+      for (const song of group) {
+        if (matches.has(song.id) || !song.durationInMillis || song.estimatedDuration) continue;
+        const album = albumFor(song);
+        if (!album || album.titles.has(canonical(song.name))) continue;
+        const id = album.cover.albumId!;
+        const tracks = pending.get(id) ?? [];
+        tracks.push(song);
+        pending.set(id, tracks);
+      }
+    }
+    await checkAlbumTracks(pending, region, options, match);
   });
-  if (cancel.aborted || !matches.size) return dataset;
+  if (cancel.aborted) return dataset;
   const used = new Set(chartIds(dataset));
   const accepted = new Map<string, RankedSong>();
   const songs = dataset.songs.map(song => {
+    if (missingArtwork && !missingArtwork.has(song.id)) return song;
     const match = matches.get(song.id);
-    if (!match || (used.has(match.id) && match.id !== song.id)) return song;
+    if (!match) {
+      const album = albumFor(song);
+      if (!album || originalCover(song)) return song;
+      accepted.set(song.id, { ...song, artwork: album.cover.artwork });
+      return song;
+    }
+    if (used.has(match.id) && match.id !== song.id) return song;
     used.add(match.id);
     const id = isCatalogId(song.id) ? song.id : match.id;
     accepted.set(song.id, { ...match, id, catalogMatch: { id: match.id, by: 'title' } });

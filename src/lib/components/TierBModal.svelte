@@ -3,6 +3,7 @@
   import ReadingText from '../ui/ReadingText.svelte';
   import type { TransitionConfig } from 'svelte/transition';
   import type { TierBEnrichment } from '../types';
+  import type { CatalogLookup } from '../tier-b';
   import { historyNote, historyStats } from '../history-summary';
   import { i18n } from '../i18n/store.svelte';
   import { prefersReducedMotion } from '../motion/reduced-motion';
@@ -21,7 +22,7 @@
     loadingCatalog: boolean;
     catalogProgress: string;
     onFillCatalog: (byName: boolean) => void;
-    onSelectFile: (file: File, catalog: boolean) => void;
+    onSelectFile: (file: File, lookup: CatalogLookup) => void;
     onConnectAppleMusic: () => void;
     onClearTierB: () => void;
   }
@@ -31,6 +32,7 @@
     catalogAvailable, loadingCatalog, catalogProgress, onFillCatalog, onConnectAppleMusic,
   }: Props = $props();
   let catalog = $state(true);
+  let byName = $state(false);
   const chart = $derived(existing?.chart);
 
   type Step = 'guide' | 'upload';
@@ -49,6 +51,7 @@
     if (open) {
       step = existing ? 'upload' : 'guide';
       isDragging = false;
+      byName = false;
     }
   });
 
@@ -101,7 +104,8 @@
 
   function accept(file: File | undefined) {
     if (!file || isParsing) return;
-    onSelectFile(file, catalogAvailable && catalog);
+    const lookup = !catalogAvailable || !catalog ? 'offline' : byName ? 'title' : 'id';
+    onSelectFile(file, lookup);
   }
 
   function handleInput(event: Event) {
@@ -185,12 +189,14 @@
               {/if}
               {#if chart}
                 <div class="chart-summary">
-                  <p class="coverage">{i18n.t('tierB.coverage', { covers: chart.covers, details: chart.details, total: chart.total })}</p>
+                  <p class="coverage">{i18n.t('tierB.coverage', {
+                    covers: i18n.number(chart.covers), details: i18n.number(chart.details), total: i18n.number(chart.total),
+                  })}</p>
                   {#if chart.equivalents}
-                    <p>{i18n.t('tierB.equivalents', { n: chart.equivalents })}</p>
+                    <p>{i18n.t('tierB.equivalents', { n: i18n.number(chart.equivalents) })}</p>
                   {/if}
                   {#if chart.searched}
-                    <p>{i18n.t('tierB.searched', { n: chart.searched })}</p>
+                    <p>{i18n.t('tierB.searched', { n: i18n.number(chart.searched) })}</p>
                   {/if}
                   {#if loadingCatalog}
                     <p class="tabular" role="status">{i18n.t('tierB.loadingCatalog')} {catalogProgress}</p>
@@ -212,7 +218,9 @@
                     {/if}
                   {/if}
                   {#if chart.shared !== undefined}
-                    <p class="overlap">{i18n.t('tierB.shared', { shared: chart.shared, apple: chart.officialTotal!, local: chart.total })}</p>
+                    <p class="overlap">{i18n.t('tierB.shared', {
+                      shared: i18n.number(chart.shared), apple: i18n.number(chart.officialTotal!), local: i18n.number(chart.total),
+                    })}</p>
                   {:else if catalogAvailable}
                     <button data-action="connect" type="button" class="primary-btn" disabled={isParsing} onclick={onConnectAppleMusic}>
                       <GlassLens tone="light" prominent />
@@ -226,9 +234,15 @@
 
           {#if catalogAvailable}
             <label class="catalog">
-              <input type="checkbox" bind:checked={catalog} disabled={isParsing} />
+              <input type="checkbox" bind:checked={catalog} disabled={isParsing} onchange={() => byName = false} />
               <span>{i18n.t('tierB.catalog')}</span>
             </label>
+            {#if catalog && !existing}
+              <label class="catalog by-title">
+                <input type="checkbox" bind:checked={byName} disabled={isParsing} />
+                <span>{i18n.t('tierB.titlePrivacy')}</span>
+              </label>
+            {/if}
           {/if}
 
           <label class="dropzone" data-action="import-pick" class:is-dragging={isDragging} class:is-busy={isParsing} {@attach dropTarget}>
