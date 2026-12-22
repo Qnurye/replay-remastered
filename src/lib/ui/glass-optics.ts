@@ -33,6 +33,7 @@ export function glassMap(shape: GlassShape, scale = GLASS_SCALE) {
   const map = new Uint8ClampedArray(w * h * 4);
   const radius = glassRadius(shape);
   const band = glassBand(shape);
+  const halfSpan = Math.min(width, height) / 2;
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const px = (x + 0.5) / scale - width / 2;
@@ -40,11 +41,11 @@ export function glassMap(shape: GlassShape, scale = GLASS_SCALE) {
       const { distance, nx, ny } = roundedRectSdf(px, py, width / 2, height / 2, radius);
       const depth = Math.max(0, -distance);
       const bend = Math.max(0, 1 - depth / band) ** LENS_FALLOFF;
-      const core = Math.min(1, Math.max(0, (depth - 1) / 5));
+      const focus = Math.min(1, depth / halfSpan);
       const i = 4 * (y * w + x);
       map[i] = 127.5 * (1 - nx * bend);
       map[i + 1] = 127.5 * (1 - ny * bend);
-      map[i + 2] = 255 * core * core * (3 - 2 * core);
+      map[i + 2] = 255 * focus * focus * (3 - 2 * focus);
       map[i + 3] = 255;
     }
   }

@@ -277,7 +277,6 @@ export function prioritizeFloatingGlass() {
     motions--;
     if (motions) return;
     requestSettle();
-    requestPaint();
   };
 }
 

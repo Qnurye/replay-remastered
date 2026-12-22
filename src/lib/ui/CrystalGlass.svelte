@@ -218,7 +218,7 @@
     background: transparent;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 180ms ease;
+    transition: opacity var(--glass-tone-fade);
   }
 
   .cg-shell.is-live .cg-canvas {

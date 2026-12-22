@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { lightingVars, RESTING_LIGHT } from '../glass-lighting';
 
 type Listener = (event: object) => void;
 type Records = { target: unknown; attributeName?: string }[];
@@ -196,6 +198,19 @@ describe('glass lighting field', () => {
     vi.unstubAllGlobals();
   });
 
+  it('mounts with the same neutral light as the unmeasured CSS surface', () => {
+    const css = readFileSync(new URL('../../styles/tokens.css', import.meta.url), 'utf8');
+    const { tl, tr, bl, br, x, y } = RESTING_LIGHT;
+    expect([tl, tr, bl, br]).toEqual([tl, tl, tl, tl]);
+    expect(tl).toBeLessThan(1);
+    expect([x, y]).toEqual([50, 0]);
+    for (const [name, value] of lightingVars(RESTING_LIGHT)) {
+      const property = css.split(`@property ${name} {`)[1].split('}')[0];
+      const initial = property.match(/initial-value:\s*([^;]+)/)?.[1];
+      expect(initial).toBe(`${parseFloat(value)}${value.endsWith('%') ? '%' : ''}`);
+    }
+  });
+
   it('watches the page palette and its own surfaces, never the document body', () => {
     glass.glassLighting(scene.element(dock) as unknown as HTMLElement, 'floating');
     glass.liquidGlass(scene.element(card) as unknown as HTMLElement, { variant: 'card' });
@@ -369,6 +384,21 @@ describe('glass lighting field', () => {
       });
       return node;
     }
+
+    it('waits for the new scene instead of resuming a pending highlight from the old one', () => {
+      const node = lit();
+      glass.liquidGlass(node as unknown as HTMLElement, { variant: 'card' });
+      vi.advanceTimersByTime(150);
+      expect(scene.frames.size).toBe(1);
+      const release = glass.prioritizeFloatingGlass();
+      scene.emitters.length = 0;
+      release();
+      scene.paint();
+      expect(node.inline.size).toBe(0);
+      scene.settle();
+      expect(Number(node.inline.get('--lg-tl'))).toBe(RESTING_LIGHT.tl);
+      expect(scene.reads.rects).toBe(2);
+    });
 
     it('updates options in place and keeps the lighting', () => {
       const node = lit();
