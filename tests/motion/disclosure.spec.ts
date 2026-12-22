@@ -57,8 +57,15 @@ async function expand(trigger: Locator, reverse = false, scope = '') {
     samples.push(read(start));
     let reversed = false;
     let settled = 0;
+    const nextPaint = () => new Promise<number>(resolve => requestAnimationFrame(time => {
+      const observer = new ResizeObserver(() => {
+        observer.disconnect();
+        resolve(time);
+      });
+      observer.observe(button);
+    }));
     do {
-      const time = await new Promise<number>(requestAnimationFrame);
+      const time = await nextPaint();
       const current = read(time);
       samples.push(current);
       if (interrupt && !reversed && current.height > 1 && current.height < samples[0].height * 0.8) {
@@ -70,7 +77,9 @@ async function expand(trigger: Locator, reverse = false, scope = '') {
       const target = wasOpen === interrupt ? region.firstElementChild!.getBoundingClientRect().height : 0;
       const done = !interrupt || reversed;
       settled = done && Math.abs(target - current.height) < 0.01 && !region.getAnimations().length ? settled + 1 : 0;
-    } while ((settled < 3 || performance.now() - start < 470) && performance.now() - start < 3000);
+    } while ((settled < 3 || performance.now() - start < 470)
+      && (performance.now() - start < 3000 || samples.length < 36)
+      && performance.now() - start < 9000);
     const natural = region.firstElementChild!.getBoundingClientRect().height;
     return { samples, natural, wasOpen, reversed, inert: region.inert, mounted: region.isConnected };
   }, reverse);
@@ -90,7 +99,7 @@ async function expand(trigger: Locator, reverse = false, scope = '') {
   if (open) expect(end.height).toBeGreaterThan(20);
   expect(Math.abs(samples[1].panel - from.panel), 'layout jumped on click').toBeLessThan(1);
   const intermediate = samples.filter(f => f.height > 1 && f.height < full - 1);
-  expect(new Set(intermediate.map(f => Math.round(f.height))).size).toBeGreaterThan(reverse ? 0 : 2);
+  expect(new Set(intermediate.map(f => Math.round(f.height))).size).toBeGreaterThan(reverse ? 1 : 4);
   expect(Math.min(...samples.map(f => f.smallestScale)), 'text shrank with the panel').toBeGreaterThan(0.97);
   expect(Math.max(...samples.map(f => f.overlap)), 'list titles collided').toBeLessThan(1);
   for (const [i, f] of samples.entries()) {
@@ -102,7 +111,7 @@ async function expand(trigger: Locator, reverse = false, scope = '') {
     const prev = samples[i - 1];
     const delta = f.height - prev.height;
     if (!reverse) expect(open ? delta : -delta, 'height reversed without input').toBeGreaterThan(-1);
-    expect(Math.abs(delta) / full, 'single-frame jump').toBeLessThan(0.07 + (f.ms - prev.ms) / 90);
+    expect(Math.abs(delta) / full, 'single-frame jump').toBeLessThan(Math.min(0.21, 0.07 + (f.ms - prev.ms) / 90));
   }
 }
 

@@ -186,7 +186,13 @@ VITE_ENABLE_LIVE_MUSICKIT=true VITE_TOKEN_ENDPOINT=/token pnpm run build
 pnpm run test:motion
 ```
 
-测试使用示例报告和模拟授权数据，拦截外部请求。列表开合会逐帧记录文字可见性、面板高度、相邻内容的位置和玻璃边缘。测试还会检查中途反向、取消拖动、翻页、弹层焦点和减弱动态效果。失败时可在 `test-results/` 查看截图和采样记录。同仓库 PR 在预览上传前运行门禁，来自 fork 的 PR 和手动检查由 CI 运行，生产部署在上传前再次运行。失败时保留 `motion-failures` 供复查。真机刷新率需要单独测量。
+测试使用示例报告和模拟授权数据，拦截外部请求。
+
+- 列表开合逐帧记录面板高度、标题可见性、相邻内容的位置和玻璃边缘。收起、中途反向、窗口变宽和开启减弱动态效果都要保持布局连续。
+- 标签栏在支持 WebGL 的渲染线程中对比按住前后的截图。扣除整个控件的伸展后，只有按住的文字应该放大。测试还会模拟渲染线程无法创建 WebGL 上下文时的操作。
+- 逐页检查翻页、手势中断、播放器、图表和海报切换。移动端检查抽屉拖动，桌面端检查弹层切换和键盘焦点。
+
+失败时在本地 `test-results/` 或 CI 的 `motion-failures` 查看截图和采样记录。同仓库 PR 在预览上传前运行门禁，来自 fork 的 PR 和手动检查由 CI 运行，生产部署在上传前再次运行。Linux WebKit 使用 1 倍像素密度。真机刷新率需要单独测量。
 
 [生产工作流](.github/workflows/deploy.yml) 在 `main` 更新或手动运行时构建。部署需在 GitHub Actions 中配置 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID` 和 Worker 的 `MUSICKIT_PRIVATE_KEY`。自行部署还需替换域名、来源白名单、签名标识、[站点常量](src/lib/season.ts) 与页面元数据。
 

@@ -58,3 +58,18 @@ it('bounds progress after a missed deadline and cancels a queued frame on unmoun
   for (const remove of cleanup) remove();
   expect(frames.pending()).toBe(false);
 });
+
+it('keeps the list on a continuous path through irregular and delayed paints', () => {
+  const frames = drive();
+  const height = springValue(180, 'px');
+  height.to(0);
+  for (const delta of [781, 2184, 243, 100, 60, 22, 11, 15, ...Array(40).fill(16)]) {
+    const before = height.current;
+    frames.tick(delta);
+    const change = (before - height.current) / 180;
+    expect(change).toBeGreaterThanOrEqual(0);
+    expect(change).toBeLessThan(0.2);
+  }
+  expect(height.current).toBe(0);
+  expect(frames.pending()).toBe(false);
+});

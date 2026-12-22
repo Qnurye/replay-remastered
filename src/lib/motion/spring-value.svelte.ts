@@ -3,7 +3,8 @@ import { createSpring, retargetSpring, stepSpring } from '../ui/rida-physics';
 import { observeReducedMotion, prefersReducedMotion } from './reduced-motion';
 import { createSpringLoop } from './spring-rig';
 
-const tuning = { response: 0.24, dampingRatio: 1 };
+const tuning = { response: 0.26, dampingRatio: 1 };
+const maxStep = 1 / 45;
 
 export function springValue(initial = 0, unit: 'fraction' | 'px' = 'fraction') {
   let current = $state(initial);
@@ -17,7 +18,7 @@ export function springValue(initial = 0, unit: 'fraction' | 'px' = 'fraction') {
   }
 
   const loop = createSpringLoop(seconds => {
-    stepSpring(spring, seconds, tolerance, tolerance * 10);
+    stepSpring(spring, Math.min(seconds, maxStep), tolerance, tolerance * 10);
     current = spring.value;
     if (!spring.active) release();
     return spring.active;

@@ -483,8 +483,19 @@
   .tiles {
     position: absolute;
     inset: var(--plate-pad);
+    contain: paint;
     --edge: calc(var(--tile-gap) / 2);
     clip-path: inset(var(--edge) round calc(var(--plate-radius) - var(--plate-pad) - var(--edge)));
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .territory {
+      will-change: opacity;
+    }
+
+    .tiles {
+      transform: translateZ(0);
+    }
   }
 
   .tile {
