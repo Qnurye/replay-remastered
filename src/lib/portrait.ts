@@ -5,7 +5,7 @@ import { genreNotes } from './i18n/genre-notes';
 import { genreLabels, listenerNotes } from './i18n/listener-notes';
 import { genreReading, rankedPair, shortLabel } from './genre-reading';
 import { listenerTitle } from './i18n/listener-titles';
-import { classifyGenre, definingStyle, isListeningGenre, listeningPreference, olderReleaseAge, type GenreGroup } from './listening-preference';
+import { classifyGenre, definingStyle, isListeningGenre, listeningPreference, olderReleaseAge, primaryGenre, type GenreGroup } from './listening-preference';
 import { buildPortraitCopyEn } from './copy/en';
 import { hexToRgb, rgbToHsl } from './color';
 import { chineseComposerName, resolveEffectiveYear } from './composition-era';
@@ -298,7 +298,7 @@ function genreProfile(
   const unknown: number[] = [];
   let classicalAndScores = 0;
   for (const song of tracks) {
-    const name = song.genreNames.find(value => nameKey(value) && !/^(music|音乐|音樂|其他|其它|other|ミュージック|음악|musique|música|その他|기타|autre|otro)$/u.test(canonical(value)));
+    const name = primaryGenre(song.genreNames);
     if (!name) {
       unknown.push(song.rank);
       continue;

@@ -1,3 +1,4 @@
+import { canonical, nameKey } from './catalog-name';
 import type { ListeningGenre, Portrait, PortraitFocusPole, PortraitFormatPole, Subgenre } from './types';
 
 const genres: [ListeningGenre, RegExp][] = [
@@ -44,6 +45,12 @@ const subgenres: [Subgenre, ListeningGenre, RegExp][] = [
   ['Bossa Nova', 'jazz', /\bbossa nova\b|巴萨诺瓦|巴薩諾瓦/u],
   ['Reggaeton', 'latin', /\breggaet[oó]n\b|雷鬼顿|雷鬼頓/u],
 ];
+
+const genericGenre = /^(music|音乐|音樂|其他|其它|other|ミュージック|음악|musique|música|その他|기타|autre|otro)$/u;
+
+export function primaryGenre(genreNames: readonly string[]) {
+  return genreNames.find(value => nameKey(value) && !genericGenre.test(canonical(value)));
+}
 
 export interface GenreGroup {
   ranks: number[];
