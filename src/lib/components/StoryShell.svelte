@@ -464,7 +464,12 @@
   function mountFrame(slide: SlideId) {
     return (node: HTMLElement) => {
       frameNodes.set(slide, node);
-      if (turned) flyFrame(node, RESTING_POSE, { from: { x: direction * ENTER_TRAVEL, opacity: 0 }, onSettle: motionSettled });
+      if (turned) {
+        untrack(() => flyFrame(node, RESTING_POSE, {
+          from: { x: direction * ENTER_TRAVEL, opacity: 0 },
+          onSettle: motionSettled,
+        }));
+      }
       return () => {
         if (frameNodes.get(slide) === node) frameNodes.delete(slide);
         motionSettled();
@@ -1183,6 +1188,7 @@
     min-width: 0;
     padding: 2px clamp(16px, 5vw, 24px) 12px;
     will-change: transform;
+    transition-property: none;
   }
 
   .slide-frame[inert] {
