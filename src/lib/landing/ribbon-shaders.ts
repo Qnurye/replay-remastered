@@ -43,7 +43,7 @@ out vec4 outColor;
 float corner(vec2 uv, float radius) {
   vec2 q = abs(uv - 0.5) * 2.0 - (1.0 - radius);
   float d = length(max(q, 0.0)) - radius;
-  float edge = fwidth(d) * 0.75;
+  float edge = max(fwidth(d) * 0.75, 0.00001);
   return 1.0 - smoothstep(-edge, edge, d);
 }
 

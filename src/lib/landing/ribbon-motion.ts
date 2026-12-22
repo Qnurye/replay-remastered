@@ -15,7 +15,7 @@ type Grip =
 
 const SAMPLE_WINDOW_MS = 90;
 const MAX_VELOCITY = 7;
-const SETTLE_SECONDS = 1.1;
+const SETTLE_SECONDS = 0.52;
 
 function wrap(angle: number) {
   return angle - Math.PI * 2 * Math.round(angle / (Math.PI * 2));
@@ -25,9 +25,9 @@ export function angleAround(x: number, y: number, center: RibbonCenter) {
   return Math.atan2(y - center.y, (x - center.x) / center.stretch);
 }
 
-export function createRibbonMotion(cruise: number) {
+export function createRibbonMotion() {
   let flow = 0;
-  let velocity = cruise;
+  let velocity = 0;
   let grip: Grip = { kind: 'free' };
 
   return {
@@ -37,10 +37,19 @@ export function createRibbonMotion(cruise: number) {
     get held() {
       return grip.kind === 'held';
     },
+    get coasting() {
+      return grip.kind === 'free' && velocity !== 0;
+    },
+    stop() {
+      grip = { kind: 'free' };
+      velocity = 0;
+    },
     coast(dt: number) {
       if (grip.kind === 'held') return;
-      velocity += (cruise - velocity) * (1 - Math.exp(-dt / SETTLE_SECONDS));
-      flow += velocity * dt;
+      const decay = Math.exp(-dt / SETTLE_SECONDS);
+      flow += velocity * SETTLE_SECONDS * (1 - decay);
+      velocity *= decay;
+      if (Math.abs(velocity) < 0.004) velocity = 0;
     },
     grab(pointer: number, angle: number, time: number) {
       grip = { kind: 'held', pointer, angle, samples: [{ time, flow }] };
