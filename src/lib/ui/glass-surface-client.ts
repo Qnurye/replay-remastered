@@ -1,4 +1,4 @@
-import { CRYSTAL_MARGIN, normalizeCrystalConfig, type SurfaceMessage } from './glass-surface';
+import { normalizeCrystalConfig, type SurfaceMessage, type SurfaceTarget } from './glass-surface';
 
 export function createGlassWorker() {
   return new Worker(new URL('./liquid-lens.worker.ts', import.meta.url), { type: 'module' });
@@ -11,7 +11,13 @@ let failed = false;
 
 function post(message: SurfaceMessage) {
   const canvas = message.type === 'surface' && message.canvas;
-  worker?.postMessage(message, canvas ? [canvas] : []);
+  worker?.postMessage(message, canvas ? [canvas].flat() : []);
+}
+
+function transferSurface(canvas: HTMLCanvasElement): SurfaceTarget {
+  if (!canvas.dataset.glassSlice) return canvas.transferControlToOffscreen();
+  const [top, middle, bottom] = canvas.parentElement!.querySelectorAll('canvas');
+  return [top.transferControlToOffscreen(), middle.transferControlToOffscreen(), bottom.transferControlToOffscreen()];
 }
 
 function visibility() {
@@ -75,7 +81,7 @@ export function connectSurface(
     if (signature === previous) return;
     try {
       startWorker();
-      const surface = previous ? undefined : canvas.transferControlToOffscreen();
+      const surface = previous ? undefined : transferSurface(canvas);
       clients.set(id, show);
       post({ type: 'surface', id, canvas: surface, config, rim });
       previous = signature;
@@ -93,11 +99,11 @@ export function connectSurface(
   }
 
   const resize = new ResizeObserver(([{ contentRect }]) => {
-    width = contentRect.width - 2 * CRYSTAL_MARGIN;
-    height = contentRect.height - 2 * CRYSTAL_MARGIN;
+    width = contentRect.width;
+    height = contentRect.height;
     scheduleUpdate();
   });
-  resize.observe(canvas);
+  resize.observe(host);
   const observer = new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
     if (visible) update();

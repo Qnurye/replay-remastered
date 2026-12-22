@@ -67,7 +67,11 @@
 {#if mode === 'surface'}
   <span class="glass-material" bind:this={material} class:is-live={live} aria-hidden="true" style:--margin="{CRYSTAL_MARGIN}px">
     {#if allowed && !reducedMotion}
-      <canvas data-glass-renderer={mode} {@attach renderSurface}></canvas>
+      <canvas data-glass-renderer={mode} data-glass-slice={variant && 'top'} {@attach renderSurface}></canvas>
+      {#if variant}
+        <canvas data-glass-slice="middle"></canvas>
+        <canvas data-glass-slice="bottom"></canvas>
+      {/if}
     {/if}
   </span>
 {:else}
@@ -78,19 +82,33 @@
   .glass-material {
     position: absolute;
     inset: 0;
+    display: flex;
+    flex-direction: column;
     z-index: 0;
     border-radius: inherit;
     pointer-events: none;
   }
 
   .glass-material canvas {
-    position: absolute;
-    inset: calc(-1 * var(--margin));
+    margin-inline: calc(-1 * var(--margin));
     width: calc(100% + 2 * var(--margin));
-    height: calc(100% + 2 * var(--margin));
+    min-height: 0;
     opacity: 0;
     pointer-events: none;
     transition: opacity var(--glass-tone-fade);
+  }
+
+  .glass-material canvas:first-child {
+    margin-top: calc(-1 * var(--margin));
+  }
+
+  .glass-material canvas:last-child {
+    margin-bottom: calc(-1 * var(--margin));
+  }
+
+  .glass-material canvas:only-child,
+  .glass-material [data-glass-slice='middle'] {
+    flex: 1 0 0;
   }
 
   .glass-material.is-live canvas {

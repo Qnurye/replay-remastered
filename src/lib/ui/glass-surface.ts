@@ -58,8 +58,10 @@ export interface CrystalGlassConfig {
   reducedChroma: boolean;
 }
 
+export type SurfaceTarget = OffscreenCanvas | [top: OffscreenCanvas, middle: OffscreenCanvas, bottom: OffscreenCanvas];
+
 export type SurfaceMessage =
-  | { type: 'surface'; id: number; canvas?: OffscreenCanvas; config: CrystalGlassConfig; rim?: Uint8Array }
+  | { type: 'surface'; id: number; canvas?: SurfaceTarget; config: CrystalGlassConfig; rim?: Uint8Array }
   | { type: 'light'; id: number; rim: Uint8Array }
   | { type: 'dispose'; id: number }
   | { type: 'visibility'; hidden: boolean };
