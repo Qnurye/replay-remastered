@@ -71,6 +71,39 @@ async function captureTurn(page: Page, selector?: string) {
   }, selector);
 }
 
+test('chapters open with their layout while another stylesheet is pending', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await enter(page);
+  const href = '/assets/pending-fonts.css';
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**' + href, async route => {
+    await pending;
+    await route.fulfill({ contentType: 'text/css', body: '' });
+  });
+  try {
+    const requested = page.waitForRequest('**' + href);
+    await page.evaluate(url => {
+      const sheet = document.createElement('link');
+      sheet.rel = 'stylesheet';
+      sheet.href = url;
+      document.head.append(sheet);
+    }, href);
+    await requested;
+    const layouts = [];
+    for (const screen of reportScreens) {
+      if (screen !== reportScreens[0]) await page.keyboard.press('ArrowRight');
+      const root = page.locator(`.slide-frame[data-slide="${screen}"] :is(article.slide, section.poster)`);
+      const layout = await root.evaluate(node => getComputedStyle(node).display);
+      layouts.push({ screen, layout });
+    }
+    await saveFrames('chapter-layouts', layouts);
+    expect(layouts.filter(({ layout }) => !['flex', 'grid'].includes(layout))).toEqual([]);
+  } finally {
+    release();
+  }
+});
+
 test('every chapter arrives without an empty frame, stale layer or clipped viewport', async ({ page }) => {
   await enter(page);
   for (const screen of reportScreens) {

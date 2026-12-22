@@ -12,6 +12,12 @@ export default defineConfig({
     assetsInlineLimit: file => /\.woff2?$/.test(file) ? false : undefined,
     rollupOptions: {
       output: {
+        manualChunks(id) {
+          if (!id.endsWith('.css') || id.includes('/node_modules/')) return;
+          return id.includes('/components/slides/') || id.includes('/components/StoryShell.svelte?')
+            ? 'report'
+            : 'ui';
+        },
         assetFileNames: asset => asset.names.some(name => /\.woff2?$/.test(name))
           ? 'assets/fonts/[name]-[hash][extname]'
           : 'assets/[name]-[hash][extname]',
