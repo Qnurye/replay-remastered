@@ -187,25 +187,30 @@
       if (handleHolds.size) event.stopPropagation();
     };
     const lift = (event: TouchEvent) => {
+      if (event.type === 'touchcancel') endGesture(true);
       if (!event.targetTouches.length) releaseHandle('touch');
     };
-    const drop = (event: PointerEvent) => releaseHandle(pointerHold(event.pointerId));
+    const drop = (event: PointerEvent) => {
+      const key = pointerHold(event.pointerId);
+      if (event.type === 'pointercancel' && handleHolds.has(key)) endGesture(true);
+      releaseHandle(key);
+    };
     surface.addEventListener('touchstart', grab, { passive: true });
     surface.addEventListener('touchmove', pin, { passive: true });
     surface.addEventListener('touchend', lift);
-    surface.addEventListener('touchcancel', lift);
+    surface.addEventListener('touchcancel', lift, true);
     surface.addEventListener('lostpointercapture', drop);
     window.addEventListener('pointerup', drop);
-    window.addEventListener('pointercancel', drop);
+    window.addEventListener('pointercancel', drop, true);
     window.addEventListener('blur', releaseAllHandles);
     return () => {
       surface.removeEventListener('touchstart', grab);
       surface.removeEventListener('touchmove', pin);
       surface.removeEventListener('touchend', lift);
-      surface.removeEventListener('touchcancel', lift);
+      surface.removeEventListener('touchcancel', lift, true);
       surface.removeEventListener('lostpointercapture', drop);
       window.removeEventListener('pointerup', drop);
-      window.removeEventListener('pointercancel', drop);
+      window.removeEventListener('pointercancel', drop, true);
       window.removeEventListener('blur', releaseAllHandles);
       releaseAllHandles();
     };
@@ -344,12 +349,12 @@
     paint(clampSeam(gesture.origin + (gesture.travel / gesture.width) * 100), vx);
   }
 
-  function endGesture() {
+  function endGesture(cancelled = false) {
     const dragged = dragging;
     gesture = null;
     dragging = false;
     if (dragged) {
-      settle(seam);
+      settle(cancelled ? restingSeam : seam);
       dropBoost();
     } else if (seam === 100) settle(LEFT_FOCUS);
     return dragged;
@@ -413,7 +418,7 @@
   function cancel(event: PointerEvent) {
     if (!fallback || event.pointerId !== fallback.pointerId) return;
     abandonFallback(event.pointerId);
-    if (!controllerOwnsGesture()) endGesture();
+    if (!controllerOwnsGesture()) endGesture(true);
   }
 
   function key(event: KeyboardEvent) {

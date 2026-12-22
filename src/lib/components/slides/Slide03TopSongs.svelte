@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fade } from 'svelte/transition';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { fitReading } from '../../ui/reading-layout';
   import ReadingText from '../../ui/ReadingText.svelte';
@@ -359,6 +360,16 @@
   {/if}
 {/snippet}
 
+{#snippet heroArt(song: RankedSong)}
+  <span class="hero-art">
+    {#key song.id}
+      <span class="art-layer" style:background={tone(song)} transition:fade={{ duration: prefersReducedMotion() ? 0 : 180 }}>
+        {@render art(song, 118, 'is-hero')}
+      </span>
+    {/key}
+  </span>
+{/snippet}
+
 <article bind:this={slide} class="slide" data-locale={i18n.locale}>
   <div class="hero">
     {#if active}
@@ -382,11 +393,11 @@
             data-interactive
             onclick={() => player?.toggle(active)}
           >
-            {@render art(active, 118, 'is-hero')}
+            {@render heroArt(active)}
             <CoverPlayButton playing={isActivePlaying} size="sm" />
           </button>
         {:else}
-          {@render art(active, 118, 'is-hero')}
+          {@render heroArt(active)}
         {/if}
         <SleeveGlass />
         <span class="hairline" style={`transform: scaleX(${activeProgress})`} aria-hidden="true"></span>
@@ -599,6 +610,16 @@
     display: block;
     flex: none;
     object-fit: cover;
+  }
+
+  .hero-art {
+    display: grid;
+    isolation: isolate;
+  }
+
+  .art-layer {
+    grid-area: 1 / 1;
+    mix-blend-mode: plus-lighter;
   }
 
   .art.is-hero {
@@ -866,16 +887,6 @@
     font-size: 11px;
     color: #fff;
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
-    animation: label-in 360ms 220ms ease both;
-  }
-
-  @keyframes label-in {
-    from {
-      opacity: 0;
-    }
-    to {
-      opacity: 1;
-    }
   }
 
   .slot-name {

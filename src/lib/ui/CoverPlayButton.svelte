@@ -95,10 +95,16 @@
     outline-offset: 2px;
   }
 
-  .play-glyph::before {
+  .play-glyph::before,
+  .play-glyph::after {
     content: '';
     position: absolute;
     z-index: 1;
+    transition: opacity 120ms ease;
+    pointer-events: none;
+  }
+
+  .play-glyph::before {
     top: 14px;
     left: 16px;
     border-top: 6px solid transparent;
@@ -114,17 +120,21 @@
     border-left: 8px solid currentColor;
   }
 
-  .play-glyph.is-playing::before {
+  .play-glyph.is-playing::before,
+  .play-glyph:not(.is-playing)::after {
+    opacity: 0;
+  }
+
+  .play-glyph::after {
     top: 14px;
     left: 15px;
     width: 3px;
     height: 12px;
-    border: 0;
     background: currentColor;
     box-shadow: 7px 0 0 currentColor;
   }
 
-  .play-glyph.is-sm.is-playing::before {
+  .play-glyph.is-sm::after {
     top: 11px;
     left: 11.5px;
     width: 2.5px;

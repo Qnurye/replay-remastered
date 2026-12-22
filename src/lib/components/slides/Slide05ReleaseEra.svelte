@@ -1043,21 +1043,15 @@
   }
 
   .is-live.is-switching .cell.is-flipping {
-    animation: char-flap 220ms cubic-bezier(0.22, 1, 0.36, 1) var(--flap-delay) backwards;
+    animation: char-flap 220ms cubic-bezier(0.22, 1, 0.36, 1) var(--flap-delay);
   }
 
   @keyframes char-flap {
-    0% {
-      opacity: 0;
-      transform: rotateX(78deg) translateY(-2px);
+    30% {
+      transform: rotateX(36deg) translateY(-1px);
     }
-    55% {
-      opacity: 1;
+    70% {
       transform: rotateX(-10deg) translateY(0.5px);
-    }
-    100% {
-      opacity: 1;
-      transform: rotateX(0deg) translateY(0);
     }
   }
 

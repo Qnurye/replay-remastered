@@ -371,7 +371,7 @@
     if (!drag || event.pointerId !== drag.pointerId) return;
     const claimed = drag.claimed;
     abandonDrag(event.pointerId);
-    if (claimed && !controllerOwnsGesture()) browse(targetPos);
+    if (claimed && !controllerOwnsGesture()) browse(restIndex);
   }
 
   function railAt(event: MoveSample) {
@@ -405,7 +405,7 @@
 
   function railUp(event: PointerEvent) {
     if (railPointer !== event.pointerId) return;
-    const landing = Math.round(targetPos);
+    const landing = event.type === 'pointerup' ? Math.round(targetPos) : restIndex;
     syncController(landing);
     railPointer = null;
     railActive = false;

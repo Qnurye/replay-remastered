@@ -25,7 +25,7 @@
 
   type Control = 'back' | 'play' | 'forward';
   type Line = 'title' | 'subtitle';
-  type MotionKey = 'grow' | 'reachStart' | 'reachEnd' | `press-${Control}` | `hover-${Control}`;
+  type MotionKey = 'returnOffset' | 'grow' | 'reachStart' | 'reachEnd' | `press-${Control}` | `hover-${Control}`;
 
   interface LineFit {
     overflow: boolean;
@@ -63,11 +63,13 @@
   let scrub: Scrub | null = null;
   let scrubbing = $state(false);
   let scrubRatio = $state(0);
+  let returnOffset = $state(0);
   let pendingScrub = $state<{ songId: string; ratio: number } | null>(null);
   let fits = $state<Record<Line, LineFit>>({
     title: { overflow: false, distance: 0 },
     subtitle: { overflow: false, distance: 0 },
   });
+  let wrapped = $state<Record<Line, DOMRectReadOnly | undefined>>({ title: undefined, subtitle: undefined });
   let expandedSong = $state<string | null>(null);
   const expandable = $derived(fits.title.overflow || fits.subtitle.overflow);
   const expanded = $derived(expandable && expandedSong === song.id);
@@ -78,7 +80,7 @@
   const showsPause = $derived(isPlaybackEngaged(snapshot));
 
   const motion: Record<MotionKey, number> = {
-    grow: 0, reachStart: 0, reachEnd: 0,
+    returnOffset: 0, grow: 0, reachStart: 0, reachEnd: 0,
     'press-back': 0, 'press-play': 0, 'press-forward': 0,
     'hover-back': 0, 'hover-play': 0, 'hover-forward': 0,
   };
@@ -95,6 +97,7 @@
   });
 
   function paintMotion(values: Record<MotionKey, number>) {
+    returnOffset = values.returnOffset;
     const grow = Math.max(0, values.grow);
     const start = Math.max(0, values.reachStart);
     const end = Math.max(0, values.reachEnd);
@@ -127,11 +130,10 @@
   const playbackProgress = $derived(
     isTrackActive && effectiveDuration > 0 ? clampUnit(snapshot.currentTime / effectiveDuration) : 0,
   );
-  const displayedProgress = $derived(
-    scrubbing ? scrubRatio : holding && pendingScrub ? pendingScrub.ratio : playbackProgress,
-  );
+  const currentProgress = $derived(holding && pendingScrub ? pendingScrub.ratio : playbackProgress);
+  const displayedProgress = $derived(scrubbing ? scrubRatio : clampUnit(currentProgress + returnOffset));
   const displayedElapsed = $derived(
-    scrubbing || holding
+    scrubbing || holding || returnOffset !== 0
       ? displayedProgress * effectiveDuration
       : isTrackActive
         ? Math.min(effectiveDuration, Math.max(0, snapshot.currentTime))
@@ -292,7 +294,7 @@
   function scrubDown(event: PointerEvent) {
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
-    if (!canPreview || !player || !zoneEl) return;
+    if (scrub || !canPreview || !player || !zoneEl) return;
     const absolute = event.pointerType === 'mouse';
     scrub = {
       pointerId: event.pointerId,
@@ -301,6 +303,7 @@
       width: Math.max(1, trackEl?.getBoundingClientRect().width ?? 1),
       moved: absolute,
     };
+    rig.set('returnOffset', 0);
     scrubRatio = scrub.origin;
     scrubbing = true;
     zoneEl.setPointerCapture(event.pointerId);
@@ -329,6 +332,10 @@
     settle('reachStart', 0, REACH_RELEASE);
     settle('reachEnd', 0, REACH_RELEASE);
     if (commit && moved) void commitScrub(scrubRatio);
+    else if (!reducedMotion) {
+      rig.set('returnOffset', scrubRatio - currentProgress);
+      settle('returnOffset', 0, GROW_OUT);
+    }
     scrubbing = false;
   }
 
@@ -365,7 +372,11 @@
       {#each LINES as line (line)}
         {@const text = line === 'title' ? song.name : song.artistName}
         {@const gliding = fits[line].overflow && !reducedMotion}
-        <div class="lane is-{line}" class:is-overflowing={fits[line].overflow}>
+        <div
+          class="lane is-{line}"
+          class:is-overflowing={fits[line].overflow}
+          style:height={expanded && wrapped[line] ? `${wrapped[line].height}px` : undefined}
+        >
           <p class="line" {@attach fitLine(line)}>
             <span class="run" style:column-gap={`${MARQUEE_GAP_PX}px`} bind:this={runs[line]}>
               <span class="copy">{text}</span>
@@ -374,6 +385,13 @@
               {/if}
             </span>
           </p>
+          {#if expandable}
+            <span
+              class="wrapped"
+              bind:contentRect={wrapped[line]}
+              {@attach node => fitReading(node, i18n.locale, '', line === 'title' ? 'title' : 'caption')}
+            >{text}</span>
+          {/if}
         </div>
       {/each}
     </div>
@@ -387,10 +405,6 @@
         data-interactive
         onclick={() => (expandedSong = expanded ? null : song.id)}
       >
-        {#if expanded}
-          <strong {@attach node => fitReading(node, i18n.locale, '', 'title')}>{song.name}</strong>
-          <span {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{song.artistName}</span>
-        {/if}
         <svg width="12" height="8" viewBox="0 0 12 8" aria-hidden="true">
           <path d="M1 1.5L6 6.5L11 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
@@ -418,6 +432,7 @@
       onpointermove={scrubMove}
       onpointerup={(event) => scrubEnd(event, true)}
       onpointercancel={(event) => scrubEnd(event, false)}
+      onlostpointercapture={(event) => scrubEnd(event, false)}
       onkeydown={scrubKey}
     >
       <span bind:this={trackEl} use:measureTrack class="track" aria-hidden="true">
@@ -499,23 +514,15 @@
     position: relative;
     grid-area: 1 / 1;
     min-width: 0;
-    padding: 0 22px 0 0;
+    padding: 0;
     color: inherit;
     background: none;
     border: 0;
-    font: inherit;
-    line-height: 1.4;
-    text-align: left;
-    overflow-wrap: anywhere;
     cursor: pointer;
   }
 
-  .meta-toggle span,
   .meta-toggle svg {
     color: var(--np-secondary);
-  }
-
-  .meta-toggle svg {
     position: absolute;
     top: 7px;
     right: 2px;
@@ -523,6 +530,9 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .lane,
+    .line,
+    .wrapped,
     .meta-toggle svg {
       transition: none;
     }
@@ -530,16 +540,6 @@
 
   .is-expanded .meta-toggle svg {
     transform: rotate(180deg);
-  }
-
-  .meta-toggle strong {
-    display: block;
-    font-size: 18px;
-    font-weight: 600;
-  }
-
-  .is-expanded .meta {
-    visibility: hidden;
   }
 
   .meta {
@@ -555,7 +555,43 @@
     --np-tail: 16px;
     --np-tail-fade: 24px;
     position: relative;
+    container: player-line / size;
+    height: var(--np-line);
+    min-height: var(--np-line);
+    line-height: var(--np-line);
     margin-inline: calc(var(--np-bleed) * -1);
+    overflow: clip;
+  }
+
+  .wrapped {
+    position: absolute;
+    inset: 0 calc(var(--np-bleed) + 22px) auto var(--np-bleed);
+    visibility: hidden;
+    overflow-wrap: anywhere;
+  }
+
+  .is-expanded .wrapped {
+    visibility: visible;
+  }
+
+  .is-expanded .line {
+    visibility: hidden;
+  }
+
+  @container player-line (height > 1lh) {
+    .wrapped {
+      visibility: visible;
+    }
+
+    .meta[aria-hidden="true"] .line {
+      visibility: hidden;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .lane {
+      transition: height 320ms cubic-bezier(0.32, 0.08, 0.22, 1);
+    }
   }
 
   .line {
@@ -596,7 +632,7 @@
     font-weight: 600;
   }
 
-  .lane.is-title .line {
+  .lane.is-title :is(.line, .wrapped) {
     font-size: 17.5px;
     letter-spacing: -0.016em;
   }
@@ -606,7 +642,7 @@
     color: var(--np-secondary);
   }
 
-  .lane.is-subtitle .line {
+  .lane.is-subtitle :is(.line, .wrapped) {
     font-size: 15.5px;
     letter-spacing: -0.008em;
   }
@@ -826,8 +862,6 @@
     }
   }
   @media (max-height: 600px) and (max-width: 719px) {
-    .meta-toggle { font-size: 14px; line-height: 18px; }
-    .meta-toggle strong { font-size: 16px; line-height: 20px; }
     .now-playing { padding-top: 8px; }
     .scrubber { padding-top: 4px; }
     .transport { height: 48px; }
