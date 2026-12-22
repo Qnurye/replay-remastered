@@ -4,7 +4,7 @@
   import { canonical } from '../../catalog-name';
   import type { ReplayReport, SlidePalette } from '../../types';
   import { buildSlidePalette, normalizeHex } from '../../color';
-  import { hasYearShape, monthlySongs, peakMonth } from '../../listening-insights';
+  import { hasYearShape, monthlySongs, monthStory, peakMonth } from '../../listening-insights';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
   import GlassPanel from '../../ui/GlassPanel.svelte';
   import MonthTicks from '../../ui/MonthTicks.svelte';
@@ -12,6 +12,7 @@
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { monthName } from '../../i18n/listening-copy';
+  import { monthNote } from '../../i18n/listening-notes';
 
   interface Props {
     report: ReplayReport;
@@ -35,6 +36,7 @@
     return shape.monthlyMs.map(ms => ms > 0 ? Math.max(MIN_LEVEL, ms / loudest) : 0);
   });
   const headline = $derived(report.portrait.cues['year-pulse']!.line);
+  const story = $derived(shape && peak !== null ? monthStory(shape.monthlyMs, peak, highlights.has(peak)) : null);
 
   const defaultMonth = $derived(peak !== null && highlights.has(peak) ? peak : selectable.at(-1) ?? null);
   let picked = $state<number | null>(null);
@@ -116,7 +118,7 @@
   </svg>
 {/snippet}
 
-<InsightSlide {headline}>
+<InsightSlide {headline} note={story ? monthNote(story, i18n.locale) : undefined} hideNote={story?.kind === 'song' && activeMonth !== peak}>
   {#snippet children(headingId)}
     <div class="body">
       {#if shape}

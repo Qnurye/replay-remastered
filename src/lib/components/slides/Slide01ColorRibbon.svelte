@@ -480,7 +480,6 @@
 <article class="slide" data-locale={i18n.locale}>
   <header class="copy">
     {#if minutes !== undefined}
-      <p class="time-label">{i18n.t('slide01.heroLabel')}</p>
       <h1 class="time">
         <span class="lead">{i18n.t('slide01.heroLead')}</span>
         <span class="amount"><strong class="minutes">{minutes}</strong> <span class="unit">{minuteUnit}</span></span>
@@ -623,12 +622,6 @@
     container-type: inline-size;
   }
 
-  .time-label {
-    margin: 0 0 clamp(4px, 1svh, 10px);
-    font: 500 13px / 1.25 var(--font-ui);
-    color: color-mix(in srgb, var(--text-primary) 74%, transparent);
-  }
-
   .time, .mood {
     display: flex;
     flex-direction: column;
@@ -641,6 +634,10 @@
   .lead, .unit {
     font: 500 clamp(16px, 5cqi, 23px) / 1.2 var(--font-ui);
     letter-spacing: normal;
+  }
+
+  .lead {
+    font-size: clamp(18px, calc(5cqi + 2px), 25px);
   }
 
   .amount {
@@ -908,7 +905,6 @@
   }
 
   @media (max-height: 600px) and (max-width: 719px) {
-    .time-label { margin-bottom: 2px; }
     .minutes { font-size: min(19cqi, 9svh); }
     .crate {
       --record-top: 8px;

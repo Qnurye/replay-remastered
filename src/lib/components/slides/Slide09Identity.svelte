@@ -99,9 +99,7 @@
     return { yearA, yearB, gap: Math.abs(yearA - yearB) };
   });
   const spanNote = $derived(span ? formatRecordSpan(i18n.locale, span.yearA, span.yearB, span.gap) : null);
-  const markA = $derived(i18n.t('slide09.sideAMark'));
-  const markB = $derived(sideB ? i18n.t('slide09.sideBMark') : null);
-  const activeLabel = $derived(flipped && markB ? markB : markA);
+  const activeLabel = $derived(i18n.t(flipped && sideB ? 'slide09.sideBMark' : 'slide09.sideAMark'));
 
   function openRecord() {
     airborne = false;
@@ -212,10 +210,6 @@
   <span class="vinyl-shadow" style={`transform: ${vinylShift}`} aria-hidden="true"></span>
   <span class="vinyl-disc" style={`transform: ${vinylTransform}`} aria-hidden="true">
     <span class="vinyl-label" style={`background-color: ${normalizeHex(labelHex)}`}></span>
-    <span class="engraving" class:is-shown={!flipped || !markB}>{markA}</span>
-    {#if markB}
-      <span class="engraving" class:is-shown={flipped}>{markB}</span>
-    {/if}
   </span>
   <span class="vinyl-sheen" style={`transform: ${vinylShift}`} aria-hidden="true"></span>
 {/snippet}
@@ -481,37 +475,6 @@
     transition: background-color 420ms var(--ease-color);
   }
 
-  .engraving {
-    position: absolute;
-    top: 50%;
-    left: 88%;
-    transform: translate(-50%, -50%);
-    font-family: var(--font-display);
-    font-size: 14px;
-    font-weight: 400;
-    line-height: 1;
-    letter-spacing: 0.02em;
-    white-space: nowrap;
-    color: #eee;
-    text-shadow:
-      0 -0.5px 0 rgba(0, 0, 0, 0.75),
-      0 0.5px 0 rgba(255, 255, 255, 0.16);
-    opacity: 0;
-    transition: opacity 220ms ease;
-  }
-
-  .engraving.is-shown {
-    opacity: 0.92;
-  }
-
-  .deck.is-tucked .engraving {
-    opacity: 0;
-  }
-
-  .deck.is-revealing .engraving {
-    transition: opacity 360ms ease 420ms;
-  }
-
   .deck.is-airborne .vinyl-shadow,
   .deck.is-airborne .vinyl-disc,
   .deck.is-airborne .vinyl-sheen,
@@ -693,11 +656,6 @@
     box-shadow: inset 0 0 0 1px #fff8;
   }
 
-  :global([data-edition='modern']) .engraving {
-    color: #17191f;
-    text-shadow: 0 1px 1px #fffa;
-  }
-
   :global([data-edition='modern']) .readout-name {
     font-weight: 600;
     font-size: 18px;
@@ -787,13 +745,11 @@
     .vinyl-shadow,
     .vinyl-disc,
     .vinyl-sheen,
-    .engraving,
     .face,
     .face.is-shown,
     .deck.is-revealing .vinyl-shadow,
     .deck.is-revealing .vinyl-disc,
     .deck.is-revealing .vinyl-sheen,
-    .deck.is-revealing .engraving,
     .deck.is-revealing .sleeve-card.is-back {
       transition: none;
     }

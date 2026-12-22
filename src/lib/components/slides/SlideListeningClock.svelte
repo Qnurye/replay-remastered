@@ -2,8 +2,9 @@
   import { interruptDrag } from '../../motion/pointer-interruption';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
-  import { clockLabels } from '../../i18n/clock';
-  import { clockRange, clockSelection } from '../../listening-insights';
+  import { clockLabels, clockRangeLabel } from '../../i18n/clock';
+  import { listeningNotes } from '../../i18n/listening-notes';
+  import { clockRange, clockSelection, peakPeriod } from '../../listening-insights';
   import { fontFamilies } from '../../styles/font-stacks';
   import InsightSlide from '../../ui/InsightSlide.svelte';
   import type { ReplayReport } from '../../types';
@@ -23,6 +24,7 @@
   const hours = $derived(report.insights?.hourlyMs ?? []);
   const headline = $derived(report.portrait.cues['listening-clock']!.line);
   const labels = $derived(clockLabels[i18n.locale]);
+  const period = $derived(clock && peakPeriod(hours, clock.peakHour));
   const spokes = $derived.by(() => {
     const loudest = Math.max(...hours, 1);
     return hours.map((ms, hour) => {
@@ -42,8 +44,8 @@
   const cursor = $derived((anchor + steps + 24) % 24);
   const selected = $derived(clockRange(anchor, steps));
   const result = $derived(report.insights && clockSelection(report.insights, selected));
-  const stamp = (hour: number) => String(hour).padStart(2, '0') + ':00';
-  const range = $derived(selected.length === 24 ? labels.day : `${stamp(selected[0])}–${stamp(selected.at(-1)! + 1)}`);
+  const range = $derived(clockRangeLabel(selected, i18n.locale));
+  const arcStart = $derived(selected[0] * 15 - 97.5);
   const minutes = (ms: number) => i18n.t('facts.minutesUnit', {
     value: ms > 0 && ms < 60000 ? '<1' : i18n.number(Math.round(ms / 60000)),
   });
@@ -111,7 +113,7 @@
 </script>
 
 <div class="clock" style:--font-display={fontFamilies(i18n.locale).display}>
-  <InsightSlide {headline}>
+  <InsightSlide {headline} note={period ? listeningNotes[i18n.locale][period] : undefined}>
     {#snippet children()}
       {#if clock && result}
         <div class="selection">
@@ -145,8 +147,13 @@
                 cx={CENTER} cy={CENTER} r={INNER - 10}
                 pathLength="24"
                 stroke-dasharray={`${selected.length} 24`}
-                transform={`rotate(${selected[0] * 15 - 97.5} ${CENTER} ${CENTER})`}
+                transform={`rotate(${arcStart} ${CENTER} ${CENTER})`}
               />
+              {#if selected.length < 24}
+                {#each [arcStart, arcStart + selected.length * 15] as angle}
+                  <circle class="grip" cx={CENTER + INNER - 10} cy={CENTER} r="2.6" transform={`rotate(${angle} ${CENTER} ${CENTER})`} />
+                {/each}
+              {/if}
               {#each spokes as spoke (spoke.hour)}
                 <line
                   class="spoke"
@@ -169,14 +176,11 @@
               </g>
             </svg>
             <div class="readout">
-              <strong>{range}</strong>
+              <strong class:wide={range.length > 9 || range.includes('至')}>{range}</strong>
               <span>{minutes(result.ms)}</span>
             </div>
           </div>
-          <p class="hint" id={hintId}>
-            <span>{labels.hint}</span>
-            <span>{labels.keyboard}</span>
-          </p>
+          <span id={hintId} hidden>{labels.keyboard}</span>
           <div class="tracks" aria-live="polite" aria-atomic="true">
             {#if result.songs.length}
               <ol aria-label={labels.songs}>
@@ -268,6 +272,10 @@
     stroke-width: 1.8;
   }
 
+  .grip {
+    fill: currentColor;
+  }
+
   .spoke {
     stroke: color-mix(in srgb, currentColor 34%, transparent);
     stroke-width: 7;
@@ -299,8 +307,13 @@
   }
 
   .readout strong {
-    font: 500 5.1cqw/1.15 var(--font-mono);
-    letter-spacing: -0.045em;
+    font: 600 4.9cqw/1.2 var(--font-ui);
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }
+
+  .readout strong.wide {
+    font-size: 3.6cqw;
   }
 
   p {
@@ -310,15 +323,8 @@
     text-wrap: balance;
   }
 
-  .hint span + span, .dial:focus-visible + .hint span:first-child {
-    display: none;
-  }
-
-  .dial:focus-visible + .hint span + span {
-    display: inline;
-  }
-
   .tracks {
+    margin-top: clamp(14px, 3dvh, 30px);
     min-height: calc(3 * var(--row));
   }
 
@@ -365,6 +371,17 @@
 
   .time {
     font-variant-numeric: tabular-nums;
+  }
+
+  @media (max-width: 719px) and (max-height: 660px) {
+    .clock {
+      --insight-gap: 12px;
+      --row: clamp(44px, 8dvh, 52px);
+    }
+
+    .tracks {
+      margin-top: 10px;
+    }
   }
 
   @keyframes spoke-in {

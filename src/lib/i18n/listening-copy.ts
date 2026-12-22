@@ -18,10 +18,14 @@ const chineseClock = {
   },
 };
 
-function chineseHour(hour: number, locale: keyof typeof chineseClock) {
-  const { numbers, periods, unit } = chineseClock[locale];
+export function chinesePeriod(hour: number, locale: keyof typeof chineseClock) {
   const period = [1, 6, 9, 12, 13, 18, 24].findIndex(end => hour < end);
-  return `${periods[period]}${numbers[hour % 12]}${unit}`;
+  return chineseClock[locale].periods[period];
+}
+
+function chineseHour(hour: number, locale: keyof typeof chineseClock) {
+  const { numbers, unit } = chineseClock[locale];
+  return `${chinesePeriod(hour, locale)}${numbers[hour % 12]}${unit}`;
 }
 
 function spanishHour(hour: number) {

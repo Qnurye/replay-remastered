@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { clockHeadline, pulseHeadline } from '../../i18n/listening-copy';
+import { clockRangeLabel } from '../../i18n/clock';
+import { listeningNotes } from '../../i18n/listening-notes';
 import { genreLabels } from '../../i18n/listener-notes';
 import { listenerTitles } from '../../i18n/listener-titles';
 import { MESSAGES } from '../../i18n/messages';
@@ -71,5 +73,11 @@ it.each([
   expect(readFileSync(folder + 'black-' + code + '.woff2').length).toBeLessThan(48 * 1024);
   expect([...body].filter(c => start.has(c))).toEqual([]);
   expect(eastAsian(copy['landing.questionFallback']).filter(c => !heavyHeading.has(c))).toEqual([]);
-  expect(eastAsian(Object.values(copy).join('')).filter(c => !start.has(c) && !body.has(c))).toEqual([]);
+  const bodyCopy = [
+    ...Object.values(copy),
+    ...Object.values(listeningNotes[locale]),
+    ...Array.from({ length: 24 }, (_, hour) => clockRangeLabel([hour], locale)),
+    clockRangeLabel([23, 0], locale),
+  ].join('');
+  expect(eastAsian(bodyCopy).filter(c => !start.has(c) && !body.has(c))).toEqual([]);
 });

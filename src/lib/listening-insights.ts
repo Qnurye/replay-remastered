@@ -68,6 +68,39 @@ export function peakMonth({ monthlyMs }: ListeningInsights) {
   return peak(monthlyMs);
 }
 
+export type MonthStory = { kind: 'close'; runner: number } | { kind: 'streak' | 'song' };
+
+function standsOut(values: number[], best: number) {
+  const recorded = values.filter(ms => ms > 0);
+  return recorded.length >= 3 && values[best] > total(recorded) / recorded.length * 1.05
+    && recorded.filter(ms => ms === values[best]).length === 1;
+}
+
+export function monthStory(months: number[], best: number, hasSong: boolean): MonthStory | null {
+  if (!standsOut(months, best)) return null;
+  const high = months[best];
+  let first = best;
+  let last = best;
+  while (months[first - 1] >= high * 0.9) first--;
+  while (months[last + 1] >= high * 0.9) last++;
+  if (last - first >= 2) return { kind: 'streak' };
+  const runner = peak(months.map((ms, month) => month === best ? 0 : ms));
+  if (runner === null) return null;
+  if (months[runner] >= high * 0.95) return { kind: 'close', runner };
+  return hasSong && high >= months[runner] * 1.15 ? { kind: 'song' } : null;
+}
+
+export function peakPeriod(hours: number[], best: number) {
+  if (!standsOut(hours, best)) return null;
+  if (best < 5 || best >= 23) return 'late';
+  if (best < 9) return 'wake';
+  if (best < 12) return 'morning';
+  if (best < 14) return 'lunch';
+  if (best < 17) return 'afternoon';
+  if (best < 20) return 'commute';
+  return 'evening';
+}
+
 export function hasYearShape(insights: ListeningInsights | undefined): insights is ListeningInsights {
   return !!insights && peakMonth(insights) !== null;
 }
