@@ -767,7 +767,6 @@
 
   .option-destructive .option-title {
     text-align: center;
-    color: #ff8a7a;
   }
 
   .chevron {
