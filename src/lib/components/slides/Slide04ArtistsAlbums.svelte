@@ -10,8 +10,9 @@
   import { heroCover } from '../../motion/ribbon-drop';
   import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
   import { autoHeight, reveal, swapIn, swapOut } from '../../motion/auto-height';
-  import { liquidGlass } from '../../ui/liquid-glass';
   import GlassLens from '../../ui/GlassLens.svelte';
+  import GlassDisclosure from '../../ui/GlassDisclosure.svelte';
+  import GlassList from '../../ui/GlassList.svelte';
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { trackAt } from '../../report-tracks';
   import { i18n } from '../../i18n/store.svelte';
@@ -95,7 +96,6 @@
   });
 
   let stageViewportNode = $state<HTMLElement>();
-  let trackList = $state<HTMLOListElement>();
   let trackPanel = $state<HTMLElement>();
   let drag: DragState | null = null;
   let morphTarget = 0;
@@ -235,20 +235,6 @@
       if (reduced || prefersReducedMotion()) snapSprings();
       else scheduleSpring();
     });
-  });
-
-  $effect(() => {
-    const list = trackList;
-    if (!list || !crateMode || crateDragging) return;
-    const item = list.children[activeIndex] as HTMLElement | undefined;
-    if (!item) return;
-    const frame = requestAnimationFrame(() => {
-      const top = item.offsetTop;
-      const bottom = top + item.offsetHeight;
-      if (top < list.scrollTop) list.scrollTop = top;
-      else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
-    });
-    return () => cancelAnimationFrame(frame);
   });
 
   $effect(() => {
@@ -652,10 +638,21 @@
   const pad = (rank: number) => String(rank).padStart(2, '0');
 </script>
 
-{#snippet arrow()}
-  <svg class="arrow" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
-    <path d="M3.5 2.5h6v6M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
-  </svg>
+{#snippet rank(entry: { rank: number })}
+  <span class="tabular">{pad(entry.rank)}</span>
+{/snippet}
+
+{#snippet leader(label: string, name: string)}
+  <span class="leader-body">
+    <span class="leader-label">{label}</span>
+    <span class="leader-name-slot" {@attach autoHeight()}>
+      <span class="swap-host">
+        {#key name}
+          <span class="leader-name" in:swapIn out:swapOut lang={catalogLang(i18n.locale, name)}>{name}</span>
+        {/key}
+      </span>
+    </span>
+  </span>
 {/snippet}
 
 <article class="slide" data-locale={i18n.locale}>
@@ -840,23 +837,19 @@
           {/if}
         </div>
         {#if crateMode}
-          <div class="tracks" use:liquidGlass={{ variant: 'card' }} transition:reveal>
-            <ol class="track-list" bind:this={trackList} use:observeReveal={'album-tracks'} aria-label={heroTitle}>
-              {#each spines as song, index (song.id)}
-                <li>
-                  <button
-                    type="button"
-                    data-action="crate-track"
-                    aria-current={index === activeIndex ? 'true' : undefined}
-                    onclick={() => aimCrate(index)}
-                    lang={catalogLang(i18n.locale, song.name, song.artistName)}
-                  >
-                    <span class="rank tabular">#{pad(song.rank)}</span>
-                    <span>{song.name}</span>
-                  </button>
-                </li>
-              {/each}
-            </ol>
+          <div class="tracks" transition:reveal use:observeReveal={'album-tracks'}>
+            <GlassList
+              items={spines}
+              key={(song) => song.id}
+              name={(song) => song.name}
+              lang={(song) => catalogLang(i18n.locale, song.name, song.artistName)}
+              label={heroTitle}
+              scroll="min(36dvh, 288px)"
+              active={(_, index) => index === activeIndex}
+              action="crate-track"
+              onselect={(_, index) => aimCrate(index)}
+              lead={rank}
+            />
           </div>
         {/if}
       </figcaption>
@@ -865,75 +858,45 @@
 
   <div class="leaders">
     {#if artists.length}
-      <div class="leader" use:liquidGlass={{ variant: 'card', radius: 18, tint: 18, blur: 8 }}>
-        <button data-action="artists-toggle" type="button" class="leader-row" aria-expanded={expanded === 'artists'} onclick={() => toggle('artists')}>
-          <span class="leader-body">
-            <span class="leader-label">{i18n.t('slide04.topArtist')}</span>
-            <span class="leader-name-slot" {@attach autoHeight()}>
-              <span class="swap-host">
-                {#key leadArtistName}
-                  <span class="leader-name" in:swapIn out:swapOut lang={catalogLang(i18n.locale, leadArtistName)}>{leadArtistName}</span>
-                {/key}
-              </span>
-            </span>
-          </span>
-          <span class="chevron" class:is-open={expanded === 'artists'} aria-hidden="true"></span>
-        </button>
-        {#if expanded === 'artists'}
-          <ol class="list" transition:reveal>
-            {#each artists.slice(0, 5) as artist (artist.id)}
-              {@const isSelected = isArtistFocus && selectedArtist?.id === artist.id}
-              <li class:is-selected={isSelected}>
-                <button data-action="artist-select" type="button" class="item-btn" aria-current={isSelected ? 'true' : undefined} onclick={() => selectArtist(artist)}>
-                  <span class="rank tabular">{pad(artist.rank)}</span>
-                  <span class="item-text">
-                    <span class="item-name" lang={catalogLang(i18n.locale, artist.name)}>{artist.name}</span>
-                  </span>
-                </button>
-                <a data-action="artist-link" class="external" href={artist.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`${artist.name}, ${appleMusic}`}>
-                  {@render arrow()}
-                </a>
-              </li>
-            {/each}
-          </ol>
-        {/if}
-      </div>
+      <GlassDisclosure
+        open={expanded === 'artists'}
+        toggle="artists-toggle"
+        ontoggle={() => toggle('artists')}
+        items={artists.slice(0, 5)}
+        key={(artist) => artist.id}
+        name={(artist) => artist.name}
+        lang={(artist) => catalogLang(i18n.locale, artist.name)}
+        active={(artist) => isArtistFocus && selectedArtist?.id === artist.id}
+        action="artist-select"
+        onselect={selectArtist}
+        external={{ action: 'artist-link', href: (artist) => artist.appleMusicUrl, label: (artist) => `${artist.name}, ${appleMusic}` }}
+        lead={rank}
+      >
+        {#snippet summary()}
+          {@render leader(i18n.t('slide04.topArtist'), leadArtistName)}
+        {/snippet}
+      </GlassDisclosure>
     {/if}
     {#if albums.length}
-      <div class="leader" use:liquidGlass={{ variant: 'card', radius: 18, tint: 18, blur: 8 }}>
-        <button data-action="albums-toggle" type="button" class="leader-row" aria-expanded={expanded === 'albums'} onclick={() => toggle('albums')}>
-          <span class="leader-body">
-            <span class="leader-label">{i18n.t('slide04.topAlbum')}</span>
-            <span class="leader-name-slot" {@attach autoHeight()}>
-              <span class="swap-host">
-                {#key leadAlbumName}
-                  <span class="leader-name" in:swapIn out:swapOut lang={catalogLang(i18n.locale, leadAlbumName)}>{leadAlbumName}</span>
-                {/key}
-              </span>
-            </span>
-          </span>
-          <span class="chevron" class:is-open={expanded === 'albums'} aria-hidden="true"></span>
-        </button>
-        {#if expanded === 'albums'}
-          <ol class="list" transition:reveal>
-            {#each albums.slice(0, 5) as album (album.id)}
-              {@const isSelected = !isArtistFocus && selectedAlbum?.id === album.id}
-              <li class:is-selected={isSelected}>
-                <button data-action="album-select" type="button" class="item-btn" aria-current={isSelected ? 'true' : undefined} onclick={() => selectAlbum(album)}>
-                  <span class="rank tabular">{pad(album.rank)}</span>
-                  <span class="item-text" lang={catalogLang(i18n.locale, album.name, album.artistName)}>
-                    <span class="item-name">{album.name}</span>
-                    <span class="item-meta">{album.artistName}</span>
-                  </span>
-                </button>
-                <a data-action="album-link" class="external" href={album.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`${album.name}, ${appleMusic}`}>
-                  {@render arrow()}
-                </a>
-              </li>
-            {/each}
-          </ol>
-        {/if}
-      </div>
+      <GlassDisclosure
+        open={expanded === 'albums'}
+        toggle="albums-toggle"
+        ontoggle={() => toggle('albums')}
+        items={albums.slice(0, 5)}
+        key={(album) => album.id}
+        name={(album) => album.name}
+        meta={(album) => album.artistName}
+        lang={(album) => catalogLang(i18n.locale, album.name, album.artistName)}
+        active={(album) => !isArtistFocus && selectedAlbum?.id === album.id}
+        action="album-select"
+        onselect={selectAlbum}
+        external={{ action: 'album-link', href: (album) => album.appleMusicUrl, label: (album) => `${album.name}, ${appleMusic}` }}
+        lead={rank}
+      >
+        {#snippet summary()}
+          {@render leader(i18n.t('slide04.topAlbum'), leadAlbumName)}
+        {/snippet}
+      </GlassDisclosure>
     {/if}
   </div>
 </article>
@@ -1245,49 +1208,15 @@
     color: var(--lg-ink);
     font: 550 13px/1.3 var(--font-ui);
     border: none;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: none;
     cursor: pointer;
   }
 
   .tracks {
-    overflow: hidden;
     margin: 12px 0 0;
-    padding: 6px;
   }
 
-  .track-list {
-    position: relative;
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    max-height: min(36dvh, 288px);
-    overflow: auto;
-    overscroll-behavior: contain;
-  }
-
-  .track-list button {
-    display: grid;
-    grid-template-columns: 36px minmax(0, 1fr);
-    align-items: center;
-    min-height: 44px;
-    width: 100%;
-    padding: 8px 12px;
-    text-align: start;
-    font: 500 14px/1.4 var(--font-ui);
-    color: var(--text-primary);
-    background: none;
-    border: none;
-    border-radius: 14px;
-    overflow-wrap: anywhere;
-    cursor: pointer;
-  }
-
-  .track-list button[aria-current] {
-    background: color-mix(in srgb, currentColor 11%, transparent);
-  }
-
-  .track-list button:focus-visible,
   .show-tracks:focus-visible {
     outline: 2px solid currentColor;
     outline-offset: -2px;
@@ -1352,7 +1281,7 @@
     align-items: center;
     justify-content: center;
     padding: 1px 7px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: color-mix(in srgb, var(--accent) 14%, transparent);
     font-family: var(--font-mono);
     font-size: 11px;
@@ -1430,35 +1359,6 @@
     min-width: 0;
   }
 
-  .leader {
-    overflow: hidden;
-    width: 100%;
-    min-width: 0;
-    border: 0;
-    border-radius: 18px;
-  }
-
-  .leader-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 16px;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    min-width: 0;
-    padding: 13px 16px;
-    border: 0;
-    border-radius: inherit;
-    background: none;
-    text-align: left;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  .leader-row:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
-  }
-
   .leader-body {
     display: flex;
     flex-direction: column;
@@ -1489,131 +1389,7 @@
     color: var(--text-primary);
   }
 
-  .chevron {
-    justify-self: center;
-    width: 7px;
-    height: 7px;
-    border-right: 1.25px solid var(--text-muted);
-    border-bottom: 1.25px solid var(--text-muted);
-    transform: translateY(-2px) rotate(45deg);
-    transition: transform 200ms var(--ease-editorial);
-  }
-
-  .chevron.is-open {
-    transform: translateY(2px) rotate(225deg);
-  }
-
-  .list {
-    list-style: none;
-    width: 100%;
-    min-width: 0;
-    margin: 0;
-    padding: 0 8px 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .list li {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 28px;
-    align-items: start;
-    gap: 4px;
-    width: 100%;
-    min-width: 0;
-    border-radius: 10px;
-    transition: background-color 140ms ease;
-  }
-
-  .list li.is-selected {
-    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
-  }
-
-  @media (hover: hover) {
-    .list li:not(.is-selected):hover {
-      background: color-mix(in srgb, var(--text-primary) 5%, transparent);
-    }
-  }
-
-  .item-btn {
-    display: grid;
-    grid-template-columns: 24px minmax(0, 1fr);
-    align-items: start;
-    gap: 8px;
-    width: 100%;
-    min-width: 0;
-    padding: 8px 6px 8px 8px;
-    border: 0;
-    background: none;
-    text-align: left;
-    font-family: var(--font-ui);
-    color: var(--text-secondary);
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  .item-btn:hover,
-  .item-btn:focus-visible,
-  .list li.is-selected .item-btn {
-    color: var(--text-primary);
-    outline: none;
-  }
-
-  .rank {
-    padding-top: 2px;
-    font-size: 11px;
-    line-height: 1.4;
-    color: var(--text-muted);
-  }
-
-  .list li.is-selected .rank {
-    color: var(--accent);
-  }
-
-  .item-text {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    width: 100%;
-    min-width: 0;
-  }
-
-  .item-name {
-    font-size: 13.5px;
-    line-height: 1.4;
-    overflow-wrap: break-word;
-    word-break: normal;
-    text-wrap: pretty;
-  }
-
-  .item-meta {
-    font-size: 12px;
-    line-height: 1.4;
-    overflow-wrap: break-word;
-    word-break: normal;
-    text-wrap: pretty;
-    color: var(--text-muted);
-  }
-
-  .external {
-    display: inline-grid;
-    place-items: center;
-    align-self: start;
-    margin-top: 3px;
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
-    color: var(--text-muted);
-  }
-
-  .external:hover,
-  .external:focus-visible {
-    color: var(--text-primary);
-    outline: none;
-  }
-
   @media (prefers-reduced-motion: reduce) {
-    .chevron,
     .spotlight {
       transition: none;
     }
@@ -1631,10 +1407,6 @@
 
     .stage-viewport {
       height: calc(var(--sleeve) + clamp(24px, 40dvh - 248px, 56px));
-    }
-
-    .leader-row {
-      padding-block: calc(var(--stack-gap) + 1px);
     }
   }
 

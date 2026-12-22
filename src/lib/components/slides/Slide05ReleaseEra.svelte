@@ -13,6 +13,7 @@
   import { acquireProMotionBoost } from '../../motion/promotion';
   import { fitReading } from '../../ui/reading-layout';
   import { liquidGlass } from '../../ui/liquid-glass';
+  import GlassPanel from '../../ui/GlassPanel.svelte';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { MediaQuery } from 'svelte/reactivity';
@@ -938,32 +939,34 @@
 
       {#if activeBucket}
         {@const albumTitle = activeBucket.topSong.albumName || activeBucket.topSong.name}
-        <div class="year-readout" use:liquidGlass={{ variant: 'card', radius: 16 }}>
-          <div class="year-top">
-            <span class="year-number tabular">{i18n.t('slide05.yearLabel', { year: activeBucket.year })}</span>
-            <span class="year-artist" lang={catalogLang(i18n.locale, activeBucket.topSong.artistName)}>{activeBucket.topSong.artistName}</span>
+        <GlassPanel>
+          <div class="year-readout">
+            <div class="year-top">
+              <span class="year-number tabular">{i18n.t('slide05.yearLabel', { year: activeBucket.year })}</span>
+              <span class="year-artist" lang={catalogLang(i18n.locale, activeBucket.topSong.artistName)}>{activeBucket.topSong.artistName}</span>
+            </div>
+            <p class="year-album" lang={catalogLang(i18n.locale, albumTitle, activeBucket.topSong.artistName)}>{albumTitle}</p>
+            <div class="year-tracks-wrap">
+              <ul
+                bind:this={trackListEl}
+                class="year-tracks"
+                class:fade-top={canScrollUp}
+                class:fade-bottom={canScrollDown}
+                data-interactive
+                onpointerdown={stop}
+                onwheel={stop}
+                onscroll={syncTrackScroll}
+              >
+                {#each activeBucketTracks as song (song.id)}
+                  <li class="year-track">
+                    <span class="year-track-rank tabular">#{String(song.rank).padStart(2, '0')}</span>
+                    <span class="year-track-title" lang={catalogLang(i18n.locale, song.name, song.artistName)}>{song.name}</span>
+                  </li>
+                {/each}
+              </ul>
+            </div>
           </div>
-          <p class="year-album" lang={catalogLang(i18n.locale, albumTitle, activeBucket.topSong.artistName)}>{albumTitle}</p>
-          <div class="year-tracks-wrap">
-            <ul
-              bind:this={trackListEl}
-              class="year-tracks"
-              class:fade-top={canScrollUp}
-              class:fade-bottom={canScrollDown}
-              data-interactive
-              onpointerdown={stop}
-              onwheel={stop}
-              onscroll={syncTrackScroll}
-            >
-              {#each activeBucketTracks as song (song.id)}
-                <li class="year-track">
-                  <span class="year-track-rank tabular">#{String(song.rank).padStart(2, '0')}</span>
-                  <span class="year-track-title" lang={catalogLang(i18n.locale, song.name, song.artistName)}>{song.name}</span>
-                </li>
-              {/each}
-            </ul>
-          </div>
-        </div>
+        </GlassPanel>
       {/if}
     </section>
   {/if}
@@ -1712,7 +1715,7 @@
     align-items: center;
     height: 26px;
     padding: 0 10px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     font-family: var(--font-mono);
     font-size: 11px;
     font-weight: 600;
@@ -1729,7 +1732,7 @@
     box-sizing: border-box;
     width: 20px;
     padding: 4px 5px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     pointer-events: none;
     transform-origin: center;
     transition: transform var(--dur-glass-settle) var(--ease-glass-settle), var(--glass-color-transition);
@@ -1742,7 +1745,7 @@
 
   .thumb-core {
     flex: 1;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--thumb);
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6);
   }
@@ -1762,9 +1765,6 @@
     flex-direction: column;
     gap: 8px;
     padding: 14px 16px;
-    border-radius: 16px;
-    --glass-fill: color-mix(in srgb, var(--text-primary) 7%, transparent);
-    --glass-filter: blur(20px) saturate(150%);
   }
 
   .year-top {

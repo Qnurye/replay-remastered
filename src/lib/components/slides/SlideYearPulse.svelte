@@ -563,8 +563,6 @@
     min-width: 0;
     padding: 14px 16px 16px;
     border: 0;
-    --glass-filter: blur(12px) saturate(120%);
-    --glass-shadow: var(--lg-shadow);
   }
 
   .overview,
