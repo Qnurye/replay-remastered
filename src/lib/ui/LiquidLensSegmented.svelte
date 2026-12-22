@@ -6,8 +6,10 @@
   import type { TabBar, TabValue } from '../interaction-fields';
   import { acquireProMotionBoost } from '../motion/promotion';
   import { prefersReducedMotion } from '../motion/reduced-motion';
+  import { onFontsReady } from '../styles/font-loading';
   import { glassLighting } from './liquid-glass';
   import { connectLens, segmentPress, settleOn } from './liquid-lens-client';
+  import { measureLensLabels, rasterizeLensLabels } from './liquid-lens-labels';
   import {
     fitDockSimulation,
     pressDock,
@@ -254,26 +256,40 @@
     event.stopPropagation();
   }
 
+  function readAppearance(fontRevision: number) {
+    const style = getComputedStyle(track);
+    const labels = measureLensLabels(track, options);
+    return {
+      labels,
+      key: JSON.stringify([fontRevision, labels]),
+      palette: {
+        isDark: (track.dataset.glassTone ?? track.closest('[data-surface]')?.getAttribute('data-surface')) !== 'light',
+        bgColor: style.getPropertyValue('--bg').trim() || '#11100f',
+        inkColor: style.getPropertyValue('--text-primary').trim() || '#f4efe8',
+        accentColor: style.getPropertyValue('--accent').trim() || '#d9a066',
+      },
+    };
+  }
+
   onMount(() => {
     let destroyed = false;
     const exposure = bar && interactions() && new IntersectionObserver(([entry]) => {
       if (!destroyed) inViewport = entry.isIntersecting;
     });
     exposure?.observe(track);
+    let appearance: ReturnType<typeof readAppearance>;
+    let fontRevision = 0;
     lens = connectLens(
       canvas,
       () => new Worker(new URL('./liquid-lens.worker.ts', import.meta.url), { type: 'module' }),
       () => {
-        const style = getComputedStyle(track);
+        if (!isPressed || !appearance) appearance = readAppearance(fontRevision);
         return {
           mode: 'segmented',
           count,
           index: activeIndex,
-          isDark: (track.dataset.glassTone ?? track.closest('[data-surface]')?.getAttribute('data-surface')) !== 'light',
-          labels: 'dom',
-          bgColor: style.getPropertyValue('--bg').trim() || '#11100f',
-          inkColor: style.getPropertyValue('--text-primary').trim() || '#f4efe8',
-          accentColor: style.getPropertyValue('--accent').trim() || '#d9a066',
+          labels: `${highlighted}:${appearance.key}`,
+          ...appearance.palette,
         };
       },
       (ready) => {
@@ -283,8 +299,12 @@
           domDock = null;
         }
       },
-      () => new OffscreenCanvas(1, 1).transferToImageBitmap(),
+      (dpr) => rasterizeLensLabels(appearance.labels, highlighted, dpr),
     );
+    const stopFonts = onFontsReady(() => {
+      fontRevision++;
+      if (!isPressed) lens?.update();
+    });
     const touches = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
     track.addEventListener('pointerdown', down);
     track.addEventListener('pointermove', move);
@@ -307,6 +327,7 @@
     return () => {
       destroyed = true;
       exposure?.disconnect();
+      stopFonts();
       stopDomLoop();
       resize.disconnect();
       lens?.destroy();
@@ -323,6 +344,9 @@
   $effect(() => {
     void options;
     void activeIndex;
+    void highlighted;
+    void compact;
+    void fill;
     void count;
     lens?.update();
     if (!active && track) {
@@ -383,10 +407,6 @@
 </div>
 
 <style>
-  .lens-seg.active .lens-opt {
-    opacity: 1;
-  }
-
   .seg-thumb {
     transform: translate3d(var(--thumb-x), 0, 0);
   }
