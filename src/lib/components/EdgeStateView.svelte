@@ -5,7 +5,7 @@
   import type { MessageKey } from '../i18n';
   import { i18n } from '../i18n/store.svelte';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
-  import { liquidGlass } from '../ui/liquid-glass';
+  import GlassLens from '../ui/GlassLens.svelte';
   import Wordmark from '../ui/Wordmark.svelte';
 
   type EdgeState = Extract<ReportState, { kind: 'empty' | 'error' }>;
@@ -87,14 +87,15 @@
 
   <div class="actions">
     {#if showRetry}
-      <button data-action="retry" type="button" class="primary" onclick={onRetry}>{i18n.t('common.retry')}</button>
+      <button data-action="retry" type="button" class="primary" onclick={onRetry}><GlassLens tone="light" prominent />{i18n.t('common.retry')}</button>
       {#if onOpenHistory}
-        <button data-action="history-open" type="button" class="secondary" use:liquidGlass={{ variant: 'control' }} onclick={onOpenHistory}>
+        <button data-action="history-open" type="button" class="secondary" onclick={onOpenHistory}>
+          <GlassLens />
           <span class="secondary-label">{i18n.t('landing.importHistory')}</span>
         </button>
       {/if}
     {:else if onOpenHistory}
-      <button data-action="history-open" type="button" class="primary" onclick={onOpenHistory}>{i18n.t('landing.importHistory')}</button>
+      <button data-action="history-open" type="button" class="primary" onclick={onOpenHistory}><GlassLens tone="light" prominent />{i18n.t('landing.importHistory')}</button>
     {/if}
     <div class="alternatives">
       <button data-action="try-demo" type="button" class="link" onclick={onOpenSample}>{i18n.t('edge.tryDemo')}</button>
@@ -177,9 +178,12 @@
   .primary,
   .secondary {
     position: relative;
+    isolation: isolate;
     min-height: 50px;
     border: 0;
     border-radius: 999px;
+    background: none;
+    color: var(--lg-ink);
     font-family: var(--font-ui);
     font-size: 16px;
     font-weight: 500;
@@ -189,19 +193,11 @@
     transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
   }
 
-  .primary {
-    background: var(--text-primary);
-    color: #11100f;
-  }
-
   .secondary {
     --glass-press-scale: 1.047, 1.073;
-    background: transparent;
-    color: var(--text-primary);
   }
 
-  .primary:active,
-  .secondary:active {
+  .primary:active {
     transform: scale(0.97);
     transition-duration: 90ms;
   }

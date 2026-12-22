@@ -17,7 +17,7 @@
   import PosterSkeleton from '../../poster/PosterSkeleton.svelte';
   import { diagnostics } from '../../diagnostics';
   import { canvasToPngBlob, downloadPosterBlob, sharePosterBlob } from '../../poster/share';
-  import { liquidGlass } from '../../ui/liquid-glass';
+  import GlassLens from '../../ui/GlassLens.svelte';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
   import { interactions } from '../../interactions';
   import { i18n } from '../../i18n/store.svelte';
@@ -242,7 +242,8 @@
       </div>
       <SleeveGlass />
       <button data-action="poster-enlarge" class="enlarge" type="button" aria-label={i18n.t('slide10.enlarge')} aria-haspopup="dialog" disabled={!readyPrint} onclick={enlarge}>
-        <span class="zoom-icon" use:liquidGlass={{ variant: 'pill' }}>
+        <span class="zoom-icon">
+          <GlassLens />
           <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
             <path d="M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
@@ -253,7 +254,8 @@
 
   <dialog data-surface="dark" bind:this={viewer} aria-label={i18n.t('slide10.enlarge')} onclose={() => (enlarged = undefined)}>
     <button data-action="poster-close" class="dismiss" type="button" aria-label={i18n.t('common.close')} onclick={() => viewer.close()}>
-      <span class="dismiss-icon" use:liquidGlass={{ variant: 'pill' }}>
+      <span class="dismiss-icon">
+        <GlassLens />
         <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
           <path d="M12 12l12 12m0-12L12 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
         </svg>
@@ -277,13 +279,15 @@
   </dialog>
 
   {#if demo}
-    <button data-action="poster-connect" type="button" class="make-mine" use:liquidGlass={{ variant: 'control' }} data-interactive onclick={onConnectAppleMusic}>
+    <button data-action="poster-connect" type="button" class="make-mine" data-interactive onclick={onConnectAppleMusic}>
+      <GlassLens tone="light" prominent radius={24} />
       {i18n.t('landing.connect')}
     </button>
   {/if}
 
   <div class="actions" data-interactive>
-    <button data-action="poster-save" type="button" use:liquidGlass={{ variant: 'control' }} data-interactive disabled={!readyPrint || exporting} onclick={() => exportPoster('download')}>
+    <button data-action="poster-save" type="button" data-interactive disabled={!readyPrint || exporting} onclick={() => exportPoster('download')}>
+      <GlassLens tone={demo ? 'auto' : 'light'} prominent={!demo} radius={24} />
       {i18n.t('slide10.save')}
     </button>
     <button
@@ -293,8 +297,8 @@
       data-interactive
       disabled={!readyPrint || exporting}
       onclick={() => exportPoster('share')}
-      use:liquidGlass={{ variant: 'control' }}
     >
+      <GlassLens radius={24} />
       <span>{i18n.t('slide10.share')}</span>
     </button>
   </div>
@@ -302,18 +306,20 @@
   <p role="status">{statusText}</p>
 
   <div class="navigation" data-interactive>
-    <button data-action="rewatch" type="button" use:liquidGlass={{ variant: 'pill' }} data-interactive onclick={onRestart}>
+    <button data-action="rewatch" type="button" data-interactive onclick={onRestart}>
+      <GlassLens />
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M3.5 9a8.5 8.5 0 1 1 .5 7M3.5 3.5V9H9" />
       </svg>
       {i18n.t('slide10.rewatch')}
     </button>
     {#if !report.tierB && onOpenTierB}
-      <button data-action="history-open" type="button" use:liquidGlass={{ variant: 'pill' }} data-interactive aria-haspopup="dialog" onclick={onOpenTierB}>
+      <button data-action="history-open" type="button" data-interactive aria-haspopup="dialog" onclick={onOpenTierB}>
+        <GlassLens />
         {i18n.t('slide10.richerReport')}
       </button>
     {:else}
-      <button data-action="home" type="button" use:liquidGlass={{ variant: 'pill' }} data-interactive onclick={onBackToLanding}>{i18n.t('common.home')}</button>
+      <button data-action="home" type="button" data-interactive onclick={onBackToLanding}><GlassLens />{i18n.t('common.home')}</button>
     {/if}
   </div>
 </section>
@@ -391,6 +397,8 @@
 
   .dismiss-icon,
   .zoom-icon {
+    isolation: isolate;
+    border-radius: 999px;
     color: var(--lg-ink);
   }
 
@@ -554,6 +562,8 @@
   }
 
   .actions button {
+    position: relative;
+    isolation: isolate;
     flex: 1;
     padding: 4px;
     font-weight: 500;
@@ -568,18 +578,12 @@
   }
 
   .make-mine, .poster:not(.demo) .actions button:first-child {
-    --glass-fill: color-mix(in srgb, var(--lg-ink) 84%, transparent);
-    color: var(--lg-base);
-  }
-
-  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-    .make-mine, .poster:not(.demo) .actions button:first-child {
-      --glass-fill: var(--text-primary);
-      color: var(--bg);
-    }
+    color: var(--lg-ink);
   }
 
   .make-mine {
+    position: relative;
+    isolation: isolate;
     width: min(100%, 342px);
     border-radius: 24px;
     font-weight: 500;
@@ -603,6 +607,8 @@
   }
 
   .navigation button {
+    position: relative;
+    isolation: isolate;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -610,6 +616,7 @@
     padding: 6px 14px;
     font-size: 13px;
     text-wrap: balance;
+    border-radius: 999px;
     color: var(--lg-ink);
   }
 
