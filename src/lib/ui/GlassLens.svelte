@@ -9,9 +9,10 @@
     radius?: number;
     tone?: 'auto' | 'light' | 'dark';
     veil?: number;
+    prominent?: boolean;
   }
 
-  let { backdrop = 'surface', radius = 999, tone = 'auto', veil }: Props = $props();
+  let { backdrop = 'surface', radius = 999, tone = 'auto', veil, prominent = false }: Props = $props();
 
   const id = $props.id();
   const neutral = 1 - LENS_CHROMA;
@@ -40,6 +41,7 @@
   bind:clientWidth={width}
   bind:clientHeight={height}
   class="glass"
+  class:prominent
   data-glass-lens
   data-optics={native ? 'backdrop' : undefined}
   style:--lens="url(#{id})"
@@ -123,6 +125,16 @@
       inset 0 -0.8px 0 rgb(255 255 255 / 32%),
       inset 0 0 0 0.5px rgb(255 255 255 / 13%),
       inset 0 -4px 8px -5px rgb(0 0 0 / 15%);
+  }
+
+  .prominent {
+    --veil: 86%;
+  }
+
+  .prominent .lens::after {
+    background:
+      linear-gradient(180deg, rgb(255 255 255 / 18%), transparent 34% 70%, rgb(0 0 0 / 5%)),
+      linear-gradient(currentColor, currentColor);
   }
 
   canvas {
