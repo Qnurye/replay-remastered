@@ -451,7 +451,7 @@
       activeDataset = sources.dataset;
       forcedErrorState = null;
       view = 'report';
-      tierBOpen = lookup === 'id' && sources.tierB.chart.canSearch && !sources.tierB.chart.canRetry;
+      tierBOpen = false;
       count({ event: 'import_success', ...context });
     } catch (error) {
       if (version !== importVersion) return;
