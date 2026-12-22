@@ -1,4 +1,5 @@
-import { acquireProMotionBoost } from '../motion/promotion';
+import { createSpringLoop } from '../motion/spring-rig';
+import { FRAME_SETTLED } from '../motion/stage-flight';
 import { observeReducedMotion } from '../motion/reduced-motion';
 import { createSpring, retargetSpring, stepSpring } from './rida-physics';
 import { artworkThumb } from '../api/apple-artwork';
@@ -12,6 +13,7 @@ import {
   revealRise,
   smoothstep,
   spansOf,
+  waveSlots,
   revealCells,
   type RevealBox,
   type RevealDirection,
@@ -74,7 +76,6 @@ const GAP = 6;
 const MARGIN = 10;
 const HOT_LIFT = 0.08;
 const PRESS_SINK = -0.06;
-const IDLE_MS = 240;
 const HOVER_SLOP = 10;
 const SELECTABLE_WEIGHT = 0.5;
 const EXTENT_WEIGHT = 0.25;
@@ -104,7 +105,7 @@ export function revealTileRect(node: HTMLElement, index: number) {
 const toBox = (rect: DOMRect): RevealBox => ({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom });
 
 function sameItems(a: RevealItem[], b: RevealItem[]) {
-  return a === b || (a.length === b.length && a.every((item, index) => item.hex === b[index].hex && item.artwork === b[index].artwork));
+  return a === b || (a.length === b.length && a.every((item, index) => item.end === b[index].end && item.hex === b[index].hex && item.artwork === b[index].artwork));
 }
 
 function settle(spring: Spring, value: number) {
@@ -123,7 +124,6 @@ function createLayer() {
     zIndex: '30',
     pointerEvents: 'none',
     contain: 'strict',
-    display: 'none',
   });
   document.body.append(layer);
   return layer;
@@ -136,10 +136,7 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
   let poses: RevealPose[] = [];
   let geometry: RevealFrame | null = null;
   let reduced = false;
-  let raf = 0;
-  let last = 0;
-  let idleSince = 0;
-  let releaseBoost: (() => void) | null = null;
+  const { wake: schedule, stop } = createSpringLoop(frame);
   let hovering = false;
   let pressId: number | null = null;
   let pointerRatio: number | null = null;
@@ -181,23 +178,7 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
 
   function refreshGeometry() {
     geometry = measure();
-  }
-
-  function boost() {
-    releaseBoost ??= acquireProMotionBoost();
-  }
-
-  function unboost() {
-    releaseBoost?.();
-    releaseBoost = null;
-  }
-
-  function schedule() {
-    idleSince = 0;
-    if (raf || document.hidden) return;
-    boost();
-    last = performance.now();
-    raf = requestAnimationFrame(frame);
+    if (ghost || open.value > 0 || open.target > 0) schedule();
   }
 
   function setOpen(next: boolean) {
@@ -239,8 +220,13 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
 
   function haunt(next: RevealGhost | null) {
     if (controlled()) return;
+    const previous = ghost;
     ghost = next && next.strength > 0 && !options.disabled && !reduced ? next : null;
-    schedule();
+    if (!previous && ghost && geometry) {
+      const slots = waveSlots(geometry, { size: size(), gap: GAP, margin: MARGIN });
+      for (const index of slots) tileFor(index, geometry.cells[index]);
+    }
+    if (ghost || previous) render(0);
   }
 
   function extent(): RevealBox | null {
@@ -378,10 +364,10 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
     }
   }
 
-  function onScroll() {
-    if (options.disabled) return;
+  function onScroll(event: Event) {
+    if (options.disabled || (!ghost && !open.value && !open.target)) return;
+    if (event.target instanceof Element && !event.target.contains(node)) return;
     refreshGeometry();
-    if (ghost || open.value > 0 || open.target > 0) schedule();
   }
 
   function ensureLayer() {
@@ -403,16 +389,16 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
       willChange: 'transform, opacity',
       pointerEvents: 'none',
       cursor: 'pointer',
-      display: 'none',
+      opacity: '0',
     });
     const swatch = document.createElement('div');
     Object.assign(swatch.style, {
-      position: 'absolute', inset: '0', background: item.hex,
+      position: 'absolute', inset: '0', background: item.hex, willChange: 'opacity',
       borderRadius: cellCorners(cell, options.cellRadius ?? 3),
     });
     const art = document.createElement('div');
     Object.assign(art.style, {
-      position: 'absolute', inset: '0', opacity: '0', overflow: 'hidden',
+      position: 'absolute', inset: '0', opacity: '0', overflow: 'hidden', willChange: 'opacity',
       background: item.hex, borderRadius: 'var(--sleeve-radius)', boxShadow: '0 8px 18px -4px rgb(0 0 0 / 36%)',
     });
     const edge = document.createElement('div');
@@ -472,6 +458,7 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
       width: '100%',
       height: '100%',
       objectFit: 'cover',
+      isolation: 'isolate',
       opacity: '0',
       transition: reduced ? 'none' : 'opacity 220ms ease',
     });
@@ -499,7 +486,6 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
     }
     if (!tile.shown) {
       tile.shown = true;
-      tile.root.style.display = 'block';
       loadArt(tile, index);
     }
     return tile;
@@ -508,7 +494,7 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
   function hide(tile: Tile) {
     if (!tile.shown) return;
     tile.shown = false;
-    tile.root.style.display = 'none';
+    tile.root.style.opacity = '0';
     tile.root.style.pointerEvents = 'none';
   }
 
@@ -587,16 +573,13 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
         hide(tile);
       }
     }
-    if (layer) layer.style.display = poses.length ? 'block' : 'none';
+    if (!engaged && !open.active && !open.value) return moving;
     node.style.setProperty('--reveal-open', Math.max(0, Math.min(1, open.value)).toFixed(4));
     node.style.setProperty('--reveal-rise', `${revealRise(frame.strip, poses, direction()).toFixed(2)}px`);
     return moving;
   }
 
-  function frame(now: number) {
-    raf = 0;
-    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
-    last = now;
+  function frame(dt: number) {
     stepSpring(open, dt);
     stepSpring(engage, dt);
     if (focus.active) {
@@ -605,18 +588,13 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
     }
     node.style.setProperty('--reveal-engage', engage.value.toFixed(4));
     const moving = render(dt) || open.active || focus.active || engage.active;
-    if (moving) idleSince = 0;
-    else idleSince ||= now;
-    if (moving || (engaged && now - idleSince < IDLE_MS)) {
-      raf = requestAnimationFrame(frame);
-      return;
-    }
-    unboost();
+    if (moving) return true;
     if (!engaged && open.value === 0 && engage.value === 0) {
       node.style.removeProperty('--reveal-open');
       node.style.removeProperty('--reveal-rise');
       node.style.removeProperty('--reveal-engage');
     }
+    return false;
   }
 
   function setReach() {
@@ -633,14 +611,14 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
   node.addEventListener('pointermove', onMove, { passive: true });
   node.addEventListener('pointerdown', onDown, { passive: true });
   window.addEventListener('scroll', onScroll, { capture: true, passive: true });
-  window.addEventListener('resize', onScroll, { passive: true });
+  window.addEventListener('resize', refreshGeometry, { passive: true });
 
   const observer = new ResizeObserver(refreshGeometry);
   observer.observe(node);
   const bounds = node.closest('[data-reveal-bounds]');
   if (bounds && bounds !== node) observer.observe(bounds);
   const slideFrame = node.closest('.slide-frame');
-  slideFrame?.addEventListener('introend', onScroll);
+  slideFrame?.addEventListener(FRAME_SETTLED, refreshGeometry);
   refreshGeometry();
   setReach();
   ghosts.set(node, {
@@ -659,7 +637,7 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
       options = next;
       setReach();
       if (!sameItems(next.items, previous.items) || next.size !== previous.size) resetTiles();
-      if (next.items !== previous.items || next.track !== previous.track || next.cells !== previous.cells) refreshGeometry();
+      if (next.disabled !== previous.disabled || next.items !== previous.items || next.track !== previous.track || next.cells !== previous.cells) refreshGeometry();
       if (next.disabled && !previous.disabled) {
         ghost = null;
         hovering = false;
@@ -674,11 +652,9 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
     },
     destroy() {
       observer.disconnect();
-      slideFrame?.removeEventListener('introend', onScroll);
-      cancelAnimationFrame(raf);
-      raf = 0;
+      slideFrame?.removeEventListener(FRAME_SETTLED, refreshGeometry);
+      stop();
       cancelLeave();
-      unboost();
       endPress();
       stopReduced();
       ghosts.delete(node);
@@ -692,7 +668,7 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
       node.removeEventListener('pointermove', onMove);
       node.removeEventListener('pointerdown', onDown);
       window.removeEventListener('scroll', onScroll, true);
-      window.removeEventListener('resize', onScroll);
+      window.removeEventListener('resize', refreshGeometry);
       node.style.removeProperty('--reveal-open');
       node.style.removeProperty('--reveal-rise');
       node.style.removeProperty('--reveal-engage');

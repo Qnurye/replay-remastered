@@ -537,7 +537,7 @@ export function triggerRibbonDrop(node: HTMLElement, options: RibbonDropOptions)
 
 export function dropFromRibbon(node: HTMLElement, options: RibbonDropOptions) {
   let active = options;
-  const frame = requestAnimationFrame(() => {
+  const timer = setTimeout(() => {
     if (!heroNodes.has(node)) triggerRibbonDrop(node, active);
   });
 
@@ -546,7 +546,7 @@ export function dropFromRibbon(node: HTMLElement, options: RibbonDropOptions) {
       active = next;
     },
     destroy() {
-      cancelAnimationFrame(frame);
+      clearTimeout(timer);
     },
   };
 }
