@@ -4,6 +4,7 @@ import { buildReplayReport } from '../analytics';
 import { historyNote, historyStats } from '../history-summary';
 import { LOCALE_LIST, t } from '../i18n';
 import { summarizeFacts } from '../i18n/facts-summary';
+import { clockRange, clockSelection } from '../listening-insights';
 import { parsePlayHistoryCsvText, parsePlayHistoryImport, parseTierBFile, parseTierBCsvText } from '../tier-b';
 
 const daily = [
@@ -26,6 +27,12 @@ const activity = [
 
 const activityClock = Array.from({ length: 24 }, (_, hour) =>
   ({ 4: 240000, 5: 60000, 7: 30000, 8: 60000, 19: 180000 })[hour] ?? 0);
+
+const activitySongs = [
+  { name: 'Old', artistName: '', albumName: 'Old Album', hourlyMs: activityClock.map((ms, h) => h === 7 || h === 8 ? ms : 0) },
+  { name: 'Song', artistName: '', albumName: 'First', hourlyMs: activityClock.map((ms, h) => h === 4 || h === 19 ? ms : 0) },
+  { name: 'Song', artistName: '', albumName: 'Second', hourlyMs: activityClock.map((ms, h) => h === 5 ? ms : 0) },
+];
 
 const dailyName = 'Apple Music - Play History Daily Tracks.csv';
 const activityName = 'Apple Music Play Activity.csv';
@@ -145,7 +152,9 @@ it('compares daily counts with positive playback segments without double countin
   expect(direct.dataset.insights).toEqual({
     totalMinutes: 8, monthlyMs: [480000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], hourlyMs: null,
   });
-  expect(result.dataset).toEqual({ ...direct.dataset, insights: { ...direct.dataset.insights, hourlyMs: activityClock } });
+  expect(result.dataset).toEqual({
+    ...direct.dataset, insights: { ...direct.dataset.insights, hourlyMs: activityClock, clockSongs: activitySongs },
+  });
   expect(result.tierB).toEqual({
     ...direct.tierB,
     activityCoverage: { firstPlayDate: '2026-01-01', lastPlayDate: '2026-01-03', activeDays: 3, longestStreakDays: 3 },
@@ -178,7 +187,7 @@ it('keeps same-titled songs on different albums apart and counts only timed PLAY
   });
   expect(direct.dataset.songs.map(song => song.albumName)).toEqual(['First', 'Second']);
   expect(direct.dataset.insights).toEqual({
-    totalMinutes: 8, monthlyMs: [480000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], hourlyMs: activityClock,
+    totalMinutes: 8, monthlyMs: [480000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], hourlyMs: activityClock, clockSongs: activitySongs,
   });
   const zip = await zipped(new JSZip().file('Video Play Activity.csv', daily).file(activityName, activity));
   expect(await parseTierBFile(zip)).toEqual({ ...direct.tierB, sourceFileName: zip.name });
@@ -311,9 +320,38 @@ it('builds the clock from audio playback in local time, splitting plays across h
   const { dataset } = await parsePlayHistoryImport(await zipped(new JSZip().file(dailyName, stats).file(activityName, events)));
   expect(dataset.insights).toEqual({
     totalMinutes: 60, monthlyMs: [0, 0, 3600000, 0, 0, 0, 0, 0, 0, 0, 0, 0], hourlyMs: clock,
+    clockSongs: direct.dataset.insights?.clockSongs,
+  });
+  expect(clockSelection(dataset.insights!, clockRange(22, 2))).toMatchObject({
+    ms: 4500000,
+    songs: [
+      { song: { name: 'Late' }, ms: 3600000 },
+      { song: { name: 'Eve' }, ms: 600000 },
+      { song: { name: 'Dawn' }, ms: 300000 },
+    ],
   });
   const unknown = events.replace(/,-?\d+$/gm, ',');
   expect(parsePlayHistoryCsvText(unknown, activityName).dataset.insights?.hourlyMs).toBeNull();
+});
+
+it('keeps unidentified time out of song rankings and separates same titles across local midnight', () => {
+  const events = [
+    'Event Type,Event Start Timestamp,Song Name,Artist Name,Play Duration Milliseconds,UTC Offset In Seconds',
+    'PLAY_END,2026-05-01T16:00:00Z,Unknown,N/A,120000,28800',
+    'PLAY_END,2026-05-02T16:00:00Z,Alone,,60000,28800',
+    'PLAY_END,2026-05-02T15:59:00Z,Light,A,180000,28800',
+    'PLAY_END,2026-05-02T23:59:00Z,Light,B,90000,0',
+    'PLAY_END,2026-05-03T00:00:00Z,Light,B,90000,0',
+    'PLAY_END,2026-05-03T01:00:00Z,N/A,B,60000,0',
+    'PLAY_END,2026-05-03T02:00:00Z,Noise,B,60000,99999',
+  ].join('\n');
+  const { insights } = parsePlayHistoryCsvText(events, activityName).dataset;
+  expect(clockSelection(insights!, [0])).toMatchObject({
+    ms: 420000,
+    songs: [{ song: { artistName: 'A' }, ms: 120000 }, { song: { artistName: 'B' }, ms: 120000 }],
+  });
+  expect(clockSelection(insights!, [1])).toEqual({ ms: 60000, songs: [] });
+  expect(clockSelection(insights!, [2])).toEqual({ ms: 0, songs: [] });
 });
 
 it('joins split activity events by day, title and exact playback time without counting them twice', async () => {

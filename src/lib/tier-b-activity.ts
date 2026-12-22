@@ -1,4 +1,5 @@
 import { canonical, nameKey } from './catalog-name';
+import type { ClockSong } from './types';
 
 interface ActivityDetail {
   artist: string;
@@ -77,8 +78,16 @@ function combine(a: ActivityDetail, b: ActivityDetail) {
 const HOUR_MS = 3_600_000;
 const LONGEST_PLAY_MS = 24 * HOUR_MS;
 
+interface ClockTrack {
+  id: string;
+  name: string;
+  artist: string;
+  album: string;
+}
+
 export class ListeningClock {
   private hourly = Array<number>(24).fill(0);
+  private tracks = new Map<string, ClockSong>();
   private events = new Set<string>();
   private counted = false;
   private readonly from: number;
@@ -89,7 +98,21 @@ export class ListeningClock {
     this.to = Date.UTC(year + 1, 0, 1);
   }
 
-  add(start: number, offsetSeconds: number, ms: number, eventId: string) {
+  private track({ name, artist, album, id }: ClockTrack) {
+    const title = nameKey(name);
+    const performer = nameKey(artist);
+    const release = nameKey(album);
+    if (!title || name === '未命名曲目' || !(performer || release || id)) return;
+    const key = [id, title, performer, release].join('\0');
+    let song = this.tracks.get(key);
+    if (!song) {
+      song = { name, artistName: performer ? artist : '', albumName: release ? album : '', hourlyMs: Array(24).fill(0) };
+      this.tracks.set(key, song);
+    }
+    return song;
+  }
+
+  add(start: number, offsetSeconds: number, ms: number, eventId: string, track: ClockTrack) {
     const localStart = start + offsetSeconds * 1000;
     const end = Math.min(this.to, localStart + Math.min(ms, LONGEST_PLAY_MS));
     let local = Math.max(this.from, localStart);
@@ -99,16 +122,22 @@ export class ListeningClock {
       this.events.add(eventId.split('').join(''));
     }
     this.counted = true;
+    const song = this.track(track);
     while (local < end) {
       const hour = Math.floor(local / HOUR_MS);
       const next = Math.min(end, (hour + 1) * HOUR_MS);
       this.hourly[hour % 24] += next - local;
+      if (song) song.hourlyMs[hour % 24] += next - local;
       local = next;
     }
   }
 
   hours() {
     return this.counted ? [...this.hourly] : null;
+  }
+
+  songs() {
+    return [...this.tracks.values()];
   }
 }
 

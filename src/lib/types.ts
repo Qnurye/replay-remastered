@@ -266,10 +266,18 @@ export interface ExtendedAppleData {
   recentRotation: RecentRotationItem[];
 }
 
+export interface ClockSong {
+  name: string;
+  artistName: string;
+  albumName: string;
+  hourlyMs: number[];
+}
+
 export interface ListeningInsights {
   totalMinutes: number;
   monthlyMs: number[];
   hourlyMs: number[] | null;
+  clockSongs?: ClockSong[];
 }
 
 export interface GenreSeason {

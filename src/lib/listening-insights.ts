@@ -1,7 +1,7 @@
 import { canonical } from './catalog-name';
 import { normalizeHex } from './color';
 import { classifyGenre, primaryGenre } from './listening-preference';
-import type { GenreSeason, GenreSeasons, GenreShift, ListeningInsights, MonthlyHighlight, RankedSong, ResolvedArtwork } from './types';
+import type { ClockSong, GenreSeason, GenreSeasons, GenreShift, ListeningInsights, MonthlyHighlight, RankedSong, ResolvedArtwork } from './types';
 
 const SEASON_GENRES = 5;
 const MIN_SEASON_SHARE = 0.04;
@@ -44,6 +44,24 @@ function peak(values: readonly number[]) {
 
 export function peakHour({ hourlyMs }: ListeningInsights) {
   return hourlyMs && peak(hourlyMs);
+}
+
+export function clockRange(anchor: number, steps: number) {
+  const start = (anchor + Math.min(0, steps) + 24) % 24;
+  return Array.from({ length: Math.abs(steps) + 1 }, (_, i) => (start + i) % 24);
+}
+
+export function clockSelection(insights: ListeningInsights, hours: readonly number[]) {
+  const sum = (values: number[]) => hours.reduce((ms, hour) => ms + values[hour], 0);
+  const songs: { song: ClockSong; ms: number }[] = [];
+  for (const song of insights.clockSongs ?? []) {
+    const ms = sum(song.hourlyMs);
+    if (!ms || (songs.length === 3 && ms <= songs[2].ms)) continue;
+    songs.push({ song, ms });
+    songs.sort((a, b) => b.ms - a.ms);
+    if (songs.length > 3) songs.pop();
+  }
+  return { ms: insights.hourlyMs ? sum(insights.hourlyMs) : 0, songs };
 }
 
 export function peakMonth({ monthlyMs }: ListeningInsights) {

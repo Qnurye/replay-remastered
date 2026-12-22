@@ -77,6 +77,24 @@ function seasonWeights(song: RankedSong, year: number, shape: readonly number[])
     : weight * (SEASON_FLOOR + bell(circularDistance(month, peak, 12), SEASON_WIDTH)));
 }
 
+function clockSongs(songs: RankedSong[], hourlyMs: number[], rand: () => number) {
+  const remaining = [...hourlyMs];
+  return songs.map(({ name, artistName, albumName, history }) => {
+    const peak = rand() * 24;
+    const weights = remaining.map((ms, hour) => ms * (0.08 + bell(circularDistance(hour, peak, 24), 1.6)));
+    const amounts = spread(history!.ms, weights).map((ms, hour) => Math.min(ms, remaining[hour]));
+    amounts.forEach((ms, hour) => remaining[hour] -= ms);
+    const extra = history!.ms - total(amounts);
+    if (extra) {
+      spread(extra, remaining).forEach((ms, hour) => {
+        remaining[hour] -= ms;
+        amounts[hour] += ms;
+      });
+    }
+    return { name, artistName, albumName, hourlyMs: amounts };
+  });
+}
+
 export function withListening(songs: RankedSong[], year: number, profile: ListeningProfile, seed: string) {
   const rand = createRng(hashString(`listening:${seed}`));
   const targetMs = Math.round(profile.minutes * jitter(rand, 0.06)) * MINUTE_MS;
@@ -95,10 +113,12 @@ export function withListening(songs: RankedSong[], year: number, profile: Listen
   });
   spread(targetMs, yearShape).forEach((target, month) => monthlyMs[month] = Math.max(monthlyMs[month], target));
   const totalMs = total(monthlyMs);
+  const hourlyMs = spread(totalMs, dayWeights(DAY_SHAPES[profile.day], rand));
   const insights: ListeningInsights = {
     totalMinutes: Math.round(totalMs / MINUTE_MS),
     monthlyMs,
-    hourlyMs: spread(totalMs, dayWeights(DAY_SHAPES[profile.day], rand)),
+    hourlyMs,
+    clockSongs: clockSongs(played, hourlyMs, rand),
   };
   return { songs: played, insights };
 }
