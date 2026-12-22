@@ -31,7 +31,7 @@ function createLayer(): SlideLayer | undefined {
   if (paint) return { paint, top: 0, height: 0, dirty: true, contents: new WeakSet() };
 }
 
-function drawText(ctx: Context, node: Text, style: CSSStyleDeclaration) {
+export function drawText(ctx: Context, node: Text, style: CSSStyleDeclaration) {
   if (!node.data.trim()) return;
   const range = document.createRange();
   range.selectNodeContents(node);

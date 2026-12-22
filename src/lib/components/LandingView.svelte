@@ -8,10 +8,10 @@
   import CoverRibbon from './CoverRibbon.svelte';
   import type { BlastOrigin } from './ReportLaunchStage.svelte';
   import { trackPress } from '../ui/track-press';
-  import { liquidGlass } from '../ui/liquid-glass';
   import LanguagePicker from '../ui/LanguagePicker.svelte';
   import PrivacyNotice from './PrivacyNotice.svelte';
   import Wordmark from '../ui/Wordmark.svelte';
+  import GlassLens from '../ui/GlassLens.svelte';
 
   interface Props {
     isLoading: boolean;
@@ -41,6 +41,7 @@
   let sessionChipEl = $state<HTMLButtonElement | null>(null);
   let pitchEl = $state<HTMLElement>();
   let landingEl = $state<HTMLElement>();
+  let questionEl = $state<HTMLElement>();
   let fits = $state(true);
   let SheetComponent = $state.raw<Component<any> | null>(null);
   let reducedMotion = $state(prefersReducedMotion());
@@ -148,20 +149,20 @@
       aria-label={i18n.t('common.menu')}
       aria-haspopup="dialog"
       aria-expanded={menuOpen}
-      use:liquidGlass={{ variant: 'pill' }}
       onclick={() => void openSheet('menu')}
     >
+      <GlassLens backdrop="floating" veil={44} />
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
         <path d="M5 9h14M5 15h14" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
       </svg>
     </button>
   </header>
 
-  <CoverRibbon anchor={pitchEl} surface={landingEl} {reducedMotion} />
+  <CoverRibbon anchor={pitchEl} surface={landingEl} headline={questionEl} {reducedMotion} />
 
   <div class="hero">
     <div bind:this={pitchEl} class="pitch">
-      <h1 class="question" lang={i18n.meta.htmlLang}>{question}</h1>
+      <h1 bind:this={questionEl} class="question" lang={i18n.meta.htmlLang}>{question}</h1>
     </div>
   </div>
 
@@ -177,6 +178,7 @@
         onfocus={() => onWarmReport?.()}
         onclick={handleConnect}
       >
+        <GlassLens tone="light" prominent />
         {#if isLoading}
           <span class="spinner" aria-hidden="true"></span>
         {:else}
@@ -188,11 +190,11 @@
         type="button"
         class="secondary"
         disabled={isLoading}
-        use:liquidGlass={{ variant: 'control' }}
         onpointerenter={() => onWarmReport?.()}
         onfocus={() => onWarmReport?.()}
         onclick={onOpenTierB}
       >
+        <GlassLens veil={40} />
         <span class="secondary-label">{i18n.t('landing.importHistory')}</span>
       </button>
     </div>
@@ -211,6 +213,7 @@
             aria-label={disconnectArmed ? i18n.t('common.signOut') : `${i18n.t('common.sessionSaved')}, ${i18n.t('common.signOut')}`}
             onclick={handleSessionChipClick}
           >
+            <GlassLens tone={disconnectArmed ? 'light' : 'auto'} prominent={disconnectArmed} veil={disconnectArmed ? undefined : 62} />
             {@render chain()}
             <span class="session-labels">
               <span class="session-label is-linked">{i18n.t('common.sessionSaved')}</span>
@@ -219,6 +222,7 @@
           </button>
         {:else}
           <span class="session-chip" role="status">
+            <GlassLens veil={62} />
             {@render chain()}
             <span class="session-label">{i18n.t('common.sessionSaved')}</span>
           </span>
@@ -232,6 +236,7 @@
         aria-expanded={privacyOpen}
         onclick={() => void openSheet('privacy')}
       >
+        <GlassLens veil={62} />
         <svg class="privacy-lock" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
           <g fill="none" stroke="currentColor" stroke-width="1.3">
             <rect x="3.5" y="6.8" width="9" height="7.2" rx="2" />
@@ -350,20 +355,26 @@
   }
 
   .icon-button {
-    --glass-press-scale: 1.08;
     position: relative;
+    isolation: isolate;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
     padding: 0;
     border: 0;
-    border-radius: 50%;
+    border-radius: 999px;
     background: none;
-    color: var(--text-primary);
+    color: var(--lg-ink);
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
+    transition: transform var(--dur-glass-settle) var(--ease-glass-settle);
+  }
+
+  .icon-button:active {
+    transform: scale(1.06);
+    transition: transform var(--dur-glass-rise) var(--ease-glass-rise);
   }
 
   .icon-button:focus-visible {
@@ -384,39 +395,19 @@
     text-align: center;
   }
 
-  .pitch::before,
-  .controls::before,
-  .masthead::before {
-    content: '';
-    position: absolute;
-    z-index: -1;
-    pointer-events: none;
-  }
-
-  .pitch::before {
-    inset: -55% -18%;
-    background: radial-gradient(closest-side, rgb(14 13 12 / 82%), rgb(14 13 12 / 62%) 52%, rgb(14 13 12 / 0%));
-  }
-
-  .controls::before {
-    inset: -40% -14% -30%;
-    background: radial-gradient(closest-side, rgb(14 13 12 / 78%), rgb(14 13 12 / 56%) 55%, rgb(14 13 12 / 0%));
-  }
-
-  .masthead::before {
-    position: fixed;
-    inset: 0 0 auto;
-    height: calc(env(safe-area-inset-top) + 112px);
-    background: linear-gradient(rgb(14 13 12 / 86%), rgb(14 13 12 / 54%) 48%, rgb(14 13 12 / 0%));
-  }
-
   .question {
     margin: 0;
-    font-family: var(--font-lead);
-    font-weight: 400;
-    font-size: clamp(28px, min(8vw, 4.7dvh), 35px);
-    line-height: 1.16;
+    font-family: var(--font-heavy);
+    font-weight: 900;
+    font-size: clamp(42px, 13.4vw, 60px);
+    font-synthesis: none;
+    line-height: 0.98;
+    letter-spacing: -0.045em;
     text-wrap: balance;
+  }
+
+  .question:global([data-painted]) {
+    -webkit-text-fill-color: transparent;
   }
 
   .hero:lang(zh) {
@@ -429,22 +420,26 @@
   }
 
   .question:lang(zh) {
-    font-size: clamp(24px, min(7.9vw, 4.5dvh), 32px);
-    line-height: 1.32;
+    font-size: clamp(38px, 12.6vw, 56px);
+    line-height: 1.08;
+    letter-spacing: -0.02em;
     white-space: pre-line;
   }
 
   .question:lang(ja) {
-    font-size: clamp(20px, min(6.5vw, 4.4dvh), 31px);
-    line-height: 1.35;
+    font-size: clamp(30px, 9.6vw, 46px);
+    line-height: 1.12;
+    letter-spacing: -0.02em;
     white-space: pre-line;
     word-break: keep-all;
     overflow-wrap: anywhere;
   }
 
   .question:lang(ko) {
+    font-size: clamp(32px, 10.4vw, 50px);
+    line-height: 1.1;
+    letter-spacing: -0.02em;
     word-break: keep-all;
-    line-height: 1.32;
   }
 
   footer {
@@ -466,13 +461,11 @@
     max-width: 100%;
     min-height: 32px;
     padding: 5px 7px 5px 8px;
-    border: 0.5px solid color-mix(in srgb, var(--text-primary) calc(14% + var(--lift) * 10%), transparent);
+    isolation: isolate;
+    border: 0;
     border-radius: 999px;
-    background-color: color-mix(in srgb, rgba(24, 24, 26, 0.52) 64%, color-mix(in srgb, var(--text-primary) calc(6% + var(--lift) * 5%), transparent));
-    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
-    -webkit-backdrop-filter: blur(18px) saturate(170%);
-    backdrop-filter: blur(18px) saturate(170%);
-    color: color-mix(in srgb, var(--text-secondary), var(--text-primary) calc(var(--lift) * 100%));
+    background: none;
+    color: color-mix(in srgb, var(--lg-ink) calc(74% + var(--lift) * 26%), transparent);
     font-family: var(--font-ui);
     font-size: 11px;
     font-weight: 500;
@@ -483,8 +476,6 @@
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     transition:
-      background-color 320ms var(--ease-chip),
-      border-color 320ms var(--ease-chip),
       color 320ms var(--ease-chip),
       scale 320ms var(--ease-chip);
   }
@@ -549,7 +540,10 @@
   .primary,
   .secondary {
     position: relative;
+    isolation: isolate;
     min-height: 52px;
+    background: none;
+    color: var(--lg-ink);
     border: 0;
     border-radius: 999px;
     font-family: var(--font-ui);
@@ -567,19 +561,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: var(--text-primary);
-    color: #11100f;
-    box-shadow: 0 0 0 0 rgb(241 235 226 / 0%), 0 10px 26px -14px rgb(0 0 0 / 0%);
-    transition:
-      opacity 180ms ease,
-      transform 280ms cubic-bezier(0.32, 0.72, 0, 1),
-      box-shadow 260ms cubic-bezier(0.32, 0.72, 0, 1);
-  }
-
-  @media (hover: hover) {
-    .primary:hover:not(:disabled) {
-      box-shadow: 0 0 0 1px rgb(241 235 226 / 26%), 0 14px 32px -12px rgb(0 0 0 / 60%);
-    }
+    font-weight: 600;
   }
 
   .spinner {
@@ -597,16 +579,11 @@
     }
   }
 
-  .secondary {
-    --glass-press-scale: 1.03;
-    background: transparent;
-    color: var(--text-primary);
-  }
 
-  .primary:active:not(:disabled) {
-    transform: scale(0.955);
-    box-shadow: 0 0 0 6px rgb(241 235 226 / 20%);
-    transition-duration: 90ms;
+  .primary:active:not(:disabled),
+  .secondary:active:not(:disabled) {
+    transform: scale(1.04);
+    transition-duration: 160ms;
   }
 
   .primary:focus-visible,
@@ -633,13 +610,11 @@
     min-height: 32px;
     margin-top: 0;
     padding: 5px 8px 5px 7px;
-    border: 0.5px solid color-mix(in srgb, var(--text-primary) calc(14% + var(--lift) * 10%), transparent);
+    isolation: isolate;
+    border: 0;
     border-radius: 999px;
-    background-color: color-mix(in srgb, rgba(24, 24, 26, 0.52) 64%, color-mix(in srgb, var(--text-primary) calc(6% + var(--lift) * 5%), transparent));
-    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
-    -webkit-backdrop-filter: blur(18px) saturate(170%);
-    backdrop-filter: blur(18px) saturate(170%);
-    color: color-mix(in srgb, var(--text-secondary), var(--text-primary) calc(max(var(--lift), var(--armed)) * 100%));
+    background: none;
+    color: color-mix(in srgb, var(--lg-ink) calc(74% + max(var(--lift), var(--armed)) * 26%), transparent);
     font-family: var(--font-ui);
     font-size: 11px;
     font-weight: 500;
@@ -647,8 +622,6 @@
     white-space: nowrap;
     -webkit-tap-highlight-color: transparent;
     transition:
-      background-color 360ms var(--ease-chip),
-      border-color 360ms var(--ease-chip),
       color 360ms var(--ease-chip),
       scale 360ms var(--ease-chip);
   }
@@ -659,9 +632,6 @@
 
   button.session-chip.is-armed {
     --armed: 1;
-    border-color: transparent;
-    background-color: var(--text-primary);
-    color: var(--bg);
   }
 
   button.session-chip:focus-visible {
@@ -672,7 +642,7 @@
 
   button.session-chip:active:not(:disabled) {
     scale: 0.96;
-    transition-duration: 360ms, 360ms, 360ms, 90ms;
+    transition-duration: 360ms, 90ms;
   }
 
   @media (hover: hover) {
@@ -874,12 +844,27 @@
       text-align: center;
     }
 
-    .question { font-size: clamp(52px, 4.8vw, 68px); }
-    .question:lang(zh) { font-size: min(3.65vw, 44px); }
+    .question { font-size: clamp(72px, 7.6vw, 132px); max-width: 15ch; }
+    .question:lang(zh) { font-size: clamp(60px, 6.4vw, 112px); max-width: none; }
+    .question:lang(ja) { font-size: clamp(48px, 5vw, 84px); max-width: none; }
+    .question:lang(ko) { font-size: clamp(52px, 5.4vw, 92px); max-width: 13em; }
 
     .controls {
       grid-row: 4;
-      width: min(100%, 384px);
+      width: auto;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .actions {
+      flex-direction: row;
+      gap: 12px;
+    }
+
+    .primary,
+    .secondary {
+      min-width: 228px;
+      padding-inline: 28px;
     }
   }
 </style>
