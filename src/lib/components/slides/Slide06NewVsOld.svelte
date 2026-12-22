@@ -19,6 +19,7 @@
   import { lockScroll } from '../../motion/scroll-lock';
   import { trackAt } from '../../report-tracks';
   import { i18n } from '../../i18n/store.svelte';
+  import { comparisonRole } from '../../i18n/comparison';
   import { formatPercent } from '../../i18n';
   import { catalogLang } from '../../i18n/catalog-language';
 
@@ -140,7 +141,7 @@
   const header = $derived<Header>(
     currentCount > 0
       ? {
-          kicker: i18n.t('slide06.kickerCurrent', { year: report.year }),
+          kicker: i18n.t('slide06.kickerCurrent'),
           hero: formatPercent(report.newVsOld.currentYearShare, i18n.locale, false),
           unit: i18n.t('slide06.unitPercent'),
         }
@@ -261,7 +262,12 @@
   }
 
   const comparisonYear = (song: RankedSong) => currentCount > 0 ? song.releaseYear : effectiveYear(song);
-  const paneLabel = (song: RankedSong) => [comparisonYear(song), song.name, song.artistName].filter(Boolean).join(', ');
+  function role(song: RankedSong) {
+    if (currentCount > 0) return comparisonRole(i18n.locale, song.rank, isCurrent(song) ? 'current' : 'earlier');
+    return comparisonRole(i18n.locale, song.rank, song.rank === newest?.rank ? 'newest' : 'oldest');
+  }
+
+  const paneLabel = (song: RankedSong) => [role(song), comparisonYear(song), song.name, song.artistName].filter(Boolean).join(', ');
 
   const pointerHold = (pointerId: number) => `pointer:${pointerId}`;
 
@@ -439,6 +445,7 @@
 
 {#snippet facts(song: RankedSong)}
   {@const lang = catalogLang(i18n.locale, song.name, song.artistName)}
+  <span class="card-role">{role(song)}</span>
   <span class="card-year">{comparisonYear(song)}</span>
   <span class="card-title" {lang}>{song.name}</span>
   {#if song.artistName}
@@ -861,6 +868,16 @@
   .card:focus-visible {
     outline: 1px solid var(--text-primary);
     outline-offset: 2px;
+  }
+
+  .card-role {
+    margin-bottom: 2px;
+    text-wrap: balance;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.3;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
   }
 
   .card-year {

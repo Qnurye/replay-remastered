@@ -25,16 +25,7 @@
     onTintOverride?: (palette: SlidePalette | null) => void;
   }
 
-  interface Shadow {
-    cast: number;
-    castX: number;
-    castY: number;
-    floor: number;
-    reach: number;
-    skew: number;
-  }
-
-  interface Pose extends Shadow {
+  interface Pose {
     x: number;
     y: number;
     z: number;
@@ -326,29 +317,6 @@
     expanded = expanded === panel ? null : panel;
   }
 
-  function stackShadow(depth: number): Shadow {
-    const reach = 1 - depth * 0.45;
-    return {
-      cast: 1 - depth * 0.35,
-      castX: (3 + hoverMorph * 5) * reach,
-      castY: (6 + hoverMorph * 6) * reach,
-      floor: 1 - depth * 0.55,
-      reach: (12 + hoverMorph * 6) * reach,
-      skew: 14 + hoverMorph * 10,
-    };
-  }
-
-  function crateShadow(side: number, near: number, far: number): Shadow {
-    return {
-      cast: clamp01(1 - near * 0.3 - far * 0.12),
-      castX: side * near * 8,
-      castY: 16 - near * 6,
-      floor: clamp01(1 - near * 0.35 - far * 0.15),
-      reach: 18 - near * 6,
-      skew: side * near * 16,
-    };
-  }
-
   function stackPose(index: number): Pose {
     const stackPeek = peek();
     const stackShift = -stackPeek / 2;
@@ -363,7 +331,6 @@
         scale: 1,
         opacity: 1,
         shade: 0,
-        ...stackShadow(0),
       };
     }
     const clampedIndex = Math.min(index, fanCount);
@@ -388,7 +355,6 @@
       scale,
       opacity: visibleInStack ? 1 : 0,
       shade: 0.14 + t * 0.34,
-      ...stackShadow(t),
     };
   }
 
@@ -407,7 +373,6 @@
       scale: abs < 1 ? 1 - abs * 0.14 : Math.max(0.72, 0.86 - far * 0.04),
       opacity: clamp01(VISIBLE_RADIUS + 0.5 - abs),
       shade: Math.min(0.66, near * 0.35 + far * 0.06),
-      ...crateShadow(side, near, far),
     };
   }
 
@@ -444,12 +409,6 @@
     node.style.opacity = opacity.toFixed(3);
     node.style.pointerEvents = opacity > 0.06 ? 'auto' : 'none';
     node.style.setProperty('--shade', clamp01(at('shade')).toFixed(3));
-    node.style.setProperty('--cast', clamp01(at('cast')).toFixed(3));
-    node.style.setProperty('--cast-x', at('castX').toFixed(2));
-    node.style.setProperty('--cast-y', at('castY').toFixed(2));
-    node.style.setProperty('--floor', clamp01(at('floor')).toFixed(3));
-    node.style.setProperty('--floor-reach', (at('reach') / 12).toFixed(3));
-    node.style.setProperty('--floor-skew', at('skew').toFixed(2));
   }
 
   function releaseVelocity(samples: DragState['samples']) {
@@ -632,8 +591,6 @@
                 style:z-index={spines.length - Math.abs(index - activeIndex)}
                 {@attach node => record(node, index)}
               >
-                <span class="crate-floor" aria-hidden="true"></span>
-                <span class="crate-shadow" aria-hidden="true"></span>
                 <span
                   class="crate-sleeve"
                   style={`background: ${normalizeHex(song.artwork.bgColor)}`}
@@ -662,8 +619,6 @@
             {/each}
           {:else}
             <div class="crate-record is-focused" {@attach node => record(node, 0)}>
-              <span class="crate-floor" aria-hidden="true"></span>
-              <span class="crate-shadow" aria-hidden="true"></span>
               <span
                 class="crate-sleeve"
                 style={`background: ${normalizeHex(heroArtwork.bgColor)}`}
@@ -986,47 +941,12 @@
     cursor: inherit;
   }
 
-  .crate-floor {
-    position: absolute;
-    left: 2px;
-    right: 2px;
-    top: calc(100% - 1px);
-    height: 12px;
-    opacity: var(--floor, 0);
-    background: linear-gradient(
-      180deg,
-      rgba(0, 0, 0, 0.5) 0,
-      rgba(0, 0, 0, 0.26) 2px,
-      rgba(0, 0, 0, 0.1) 45%,
-      transparent
-    );
-    transform: skewX(calc(var(--floor-skew, 0) * 1deg)) scaleY(var(--floor-reach, 1));
-    transform-origin: 50% 0;
-    -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
-    mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
-    pointer-events: none;
-  }
-
-  .crate-shadow {
-    position: absolute;
-    inset: 0;
-    border-radius: var(--sleeve-radius);
-    opacity: var(--cast, 0);
-    box-shadow:
-      0 0.5px 1px rgba(0, 0, 0, 0.55),
-      0 1.5px 3px -1px rgba(0, 0, 0, 0.42),
-      0 0 5px rgba(0, 0, 0, 0.3),
-      0 0 12px -2px rgba(0, 0, 0, 0.36),
-      0 0 24px -6px rgba(0, 0, 0, 0.2);
-    transform: translate3d(calc(var(--cast-x, 0) * 1px), calc(var(--cast-y, 0) * 1px), 0);
-    pointer-events: none;
-  }
-
   .crate-sleeve {
     position: absolute;
     inset: 0;
     overflow: hidden;
     border-radius: var(--sleeve-radius);
+    box-shadow: 0 8px 20px -5px rgb(0 0 0 / 38%);
   }
 
   .crate-sleeve img {
