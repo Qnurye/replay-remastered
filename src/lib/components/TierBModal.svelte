@@ -3,7 +3,7 @@
   import ReadingText from '../ui/ReadingText.svelte';
   import type { TransitionConfig } from 'svelte/transition';
   import type { TierBEnrichment } from '../types';
-  import { historyStats } from '../history-summary';
+  import { historyNote, historyStats } from '../history-summary';
   import { i18n } from '../i18n/store.svelte';
   import { prefersReducedMotion } from '../motion/reduced-motion';
   import { SHEET_RESIZE_MS, sheetEase } from '../motion/sheet-physics';
@@ -52,6 +52,7 @@
   );
 
   const stats = $derived(existing ? historyStats(existing, i18n.locale) : []);
+  const note = $derived(existing ? historyNote(existing, i18n.locale) : '');
 
   function splitAtPrivacyHost(text: string) {
     const at = text.indexOf(PRIVACY_HOST);
@@ -164,6 +165,9 @@
                   </div>
                 {/each}
               </dl>
+              {#if note}
+                <p class="history-note"><ReadingText text={note} /></p>
+              {/if}
             </section>
           {/if}
 
@@ -348,6 +352,13 @@
     margin: 5px 0 0;
     font-family: var(--font-mono);
     font-size: 12px;
+  }
+
+  .history-note {
+    margin: 14px 0 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text-secondary);
   }
 
   .stats {

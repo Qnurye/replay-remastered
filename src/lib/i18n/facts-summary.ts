@@ -1,3 +1,4 @@
+import { historyCountLabel, historyDates, historyNote } from '../history-summary';
 import { formatNumber, isZhLocale } from './index';
 import type { Locale } from './messages';
 import type { ReplayReport, SlideId } from '../types';
@@ -17,7 +18,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
   zh: {
     source: {
       'apple-music': '榜单直接取自你的 Apple Music Replay 年榜，所有计算都在浏览器里完成。',
-      local: '榜单由你导入的播放记录生成：按播放次数排序，同分看收听时长，全程在本机完成。',
+      local: '榜单按导入记录中的次数排序，次数相同时看收听时长。全程在本机完成。',
       demo: '这是一份示例报告，用固定的模拟榜单演示排版与计算。',
     },
     chapters: {
@@ -33,12 +34,12 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       identity: '根据年榜里常听的曲风、发行年份、专辑和艺人判断听歌偏好。',
       'share-poster': 'A 面是年度第一，B 面是最接近平均年份的歌。海报在本机绘制。',
     },
-    history: '本机记录覆盖 {from} 至 {to}，共 {plays} 次播放。',
+    history: '{from} 至 {to} 有 {days}的记录，最长连续 {streak}，{label} {count} 次。',
   },
   'zh-TW': {
     source: {
       'apple-music': '榜單直接取自你的 Apple Music Replay 年榜，所有計算都在瀏覽器裡完成。',
-      local: '榜單由你匯入的播放紀錄產生：依播放次數排序，同分看收聽時長，全程在本機完成。',
+      local: '榜單依匯入紀錄中的次數排序，次數相同時看聆聽時長。全程在本機完成。',
       demo: '這是一份範例報告，用固定的模擬榜單示範排版與計算。',
     },
     chapters: {
@@ -54,12 +55,12 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       identity: '根據年榜裡常聽的曲風、發行年份、專輯和藝人判斷聽歌偏好。',
       'share-poster': 'A 面是年度第一，B 面是最接近平均年份的歌。海報在本機繪製。',
     },
-    history: '本機紀錄涵蓋 {from} 至 {to}，共 {plays} 次播放。',
+    history: '{from} 至 {to} 有 {days}的紀錄，最長連續 {streak}，{label} {count} 次。',
   },
   en: {
     source: {
       'apple-music': 'Your chart comes straight from Apple Music Replay. Every number is worked out in your browser.',
-      local: 'Your chart comes from your imported history, ranked by plays, then time listened. It never leaves this device.',
+      local: 'Your chart ranks tracks by the counts in your file, then by listening time. Your history stays on this device.',
       demo: 'This is a sample report. A fixed chart shows the layout and the math.',
     },
     chapters: {
@@ -75,12 +76,12 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       identity: 'Your top tracks show which genres, release years, albums and artists you return to.',
       'share-poster': 'Side A is your #1. Side B is the song closest to your average year. The poster is drawn on this device.',
     },
-    history: 'Local history runs {from} to {to}, {plays} plays in all.',
+    history: 'From {from} to {to}, you listened on {days}. Your longest streak lasted {streak}. {label} ({count}).',
   },
   ja: {
     source: {
       'apple-music': 'チャートは Apple Music Replay の年間ランキングをそのまま使います。計算はすべてブラウザ内で行います。',
-      local: 'チャートは読み込んだ再生履歴から作成します。再生回数順、同数なら再生時間順で、すべてこの端末で処理します。',
+      local: 'チャートは読み込んだ再生履歴から作成します。記録の回数順、同数なら再生時間順で、すべてこの端末で処理します。',
       demo: 'これはサンプルです。固定の模擬チャートでレイアウトと計算を示しています。',
     },
     chapters: {
@@ -96,12 +97,12 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       identity: '年間ランキングのジャンル、発売年、アルバム、アーティストから好みを読み取ります。',
       'share-poster': 'A 面は年間 1 位、B 面は平均の年に最も近い曲です。ポスターはこの端末で描画します。',
     },
-    history: 'ローカル履歴は {from} から {to} まで、計 {plays} 回の再生です。',
+    history: '{from} から {to} までの{label}は {count} です。音楽を聴いたのは {days}、最長で {streak}連続でした。',
   },
   ko: {
     source: {
       'apple-music': '차트는 Apple Music Replay 연간 차트를 그대로 씁니다. 모든 계산은 브라우저에서 합니다.',
-      local: '차트는 가져온 재생 기록으로 만듭니다. 재생 횟수, 같으면 감상 시간 순이며 모두 이 기기에서 처리합니다.',
+      local: '차트는 가져온 재생 기록으로 만듭니다. 기록된 횟수가 같으면 감상 시간으로 순위를 정합니다. 모든 처리는 이 기기에서 이루어집니다.',
       demo: '샘플 리포트입니다. 고정된 모의 차트로 레이아웃과 계산을 보여 줍니다.',
     },
     chapters: {
@@ -117,12 +118,12 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       identity: '연간 순위에 오른 곡의 장르, 발매 연도, 앨범과 아티스트를 살펴봤어요.',
       'share-poster': 'A면은 올해의 1위, B면은 평균 연도에 가장 가까운 곡입니다. 포스터는 이 기기에서 그립니다.',
     },
-    history: '로컬 기록은 {from}부터 {to}까지, 총 {plays}회 재생입니다.',
+    history: '{from}부터 {to}까지의 기록입니다. {label} {count}회. 총 {days} 동안 들었고 최장 연속 기록은 {streak}입니다.',
   },
   fr: {
     source: {
       'apple-music': 'Votre classement vient directement d’Apple Music Replay. Tous les calculs se font dans votre navigateur.',
-      local: 'Votre classement vient de votre historique importé, trié par écoutes puis par durée. Rien ne quitte cet appareil.',
+      local: 'Votre classement vient de votre historique importé, trié par nombre d’occurrences puis par durée. Rien ne quitte cet appareil.',
       demo: 'Rapport d’exemple. Un classement fictif et fixe montre la mise en page et les calculs.',
     },
     chapters: {
@@ -138,12 +139,12 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       identity: 'Vos goûts ressortent des genres, des années de sortie, des albums et des artistes de votre classement.',
       'share-poster': 'Face A, votre n° 1. Face B, le titre le plus proche de votre année moyenne. L’affiche est dessinée sur cet appareil.',
     },
-    history: 'Historique local du {from} au {to} : {plays} écoutes au total.',
+    history: 'Du {from} au {to}, votre historique indique {days} d’écoute. La plus longue série dure {streak}. {label} ({count}).',
   },
   es: {
     source: {
       'apple-music': 'Tu lista viene directamente de Apple Music Replay. Todos los cálculos se hacen en tu navegador.',
-      local: 'Tu lista sale de tu historial importado, ordenado por reproducciones y luego por tiempo. Nada sale de este dispositivo.',
+      local: 'Tu lista sale de tu historial importado, ordenado por el recuento de cada pista y luego por la duración. Nada sale de este dispositivo.',
       demo: 'Informe de ejemplo. Una lista simulada y fija muestra el diseño y los cálculos.',
     },
     chapters: {
@@ -159,19 +160,23 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       identity: 'Tus preferencias se basan en los géneros, años de lanzamiento, álbumes y artistas de tu lista.',
       'share-poster': 'Cara A, tu n.º 1. Cara B, la canción más cercana a tu año medio. El póster se dibuja en este dispositivo.',
     },
-    history: 'Historial local del {from} al {to}: {plays} reproducciones en total.',
+    history: 'Del {from} al {to}, tu historial registra {days} de escucha, con una racha de {streak}. {label} ({count}).',
   },
 };
 
 export function summarizeFacts(report: ReplayReport, slide: SlideId, locale: Locale): FactsSummary {
   const copy = factsSummaryCopy[locale];
   const { tierB } = report;
-  const history = tierB
-    ? copy.history
-        .replace('{from}', tierB.firstPlayDate)
-        .replace('{to}', tierB.lastPlayDate)
-        .replace('{plays}', formatNumber(tierB.totalPlays, locale))
-    : null;
+  let history: string | null = null;
+  if (tierB) {
+    const values: Record<string, string> = {
+      ...historyDates(tierB, locale),
+      label: historyCountLabel(tierB, locale),
+      count: formatNumber(tierB.totalPlays, locale),
+    };
+    const summary = copy.history.replace(/\{(\w+)\}/g, (_, key: string) => values[key]);
+    history = [summary, historyNote(tierB, locale)].filter(Boolean).join(isZhLocale(locale) ? '' : ' ');
+  }
   const source = copy.source[report.source];
   const { verdict } = report.portrait;
   const method = slide === 'identity' && verdict.preference === 'mixed' ? 'genre-map' : slide;

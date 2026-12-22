@@ -1,6 +1,7 @@
 import { appleSearchUrl } from './api/apple-search';
 import { derivePalette, generateArtwork, hashString } from './demo/artwork-generator';
 import { REPORT_YEAR } from './season';
+import type { TrackLibrary } from './tier-b-library';
 import type {
   MonthlyHighlight,
   RankedAlbum,
@@ -28,9 +29,8 @@ interface TrackStats {
   plays: number;
 }
 
-interface DatasetTrack {
-  name: string;
-  artist: string;
+interface DatasetTrack extends TrackInfo {
+  identifier: string;
   album: string;
   genre: string;
   composer: string;
@@ -63,8 +63,8 @@ interface DayPeriod extends Period {
 }
 
 const DAYS_IN_MONTH = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-const SKIP_REASON_RE = /^(?:skip(?:ped)?|next|prev(?:ious)?|forward)(?:[ _-]|$)|^(?:true|yes|1)$/i;
-const NO_SKIP_REASON_RE = /^(?:natural[ _-]end|not[ _-]skipped|false|no|0)$/i;
+const SKIP_REASON_RE = /^(?:skip(?:ped)?|next|prev(?:ious)?|forward)(?:[ _-]|$)|^(?:track_skipped_(?:forwards|backwards)|true|yes|1)$/i;
+const NO_SKIP_REASON_RE = /^(?:natural[ _-]end(?:_of_track)?|not[ _-]skipped|false|no|0)$/i;
 const CLOCK_HOUR_RE = /[T\s](\d{1,2}):\d{2}/;
 const DESC_DASH_RE = /\s+[-–—]\s+/;
 
@@ -81,40 +81,58 @@ function columns(headers: string[], includeDataset: boolean) {
     return -1;
   }
   const date = find('Date Played', 'Play Date UTC', 'Play Date', 'Event Start Timestamp',
-    'Event Timestamp', 'Start Time', 'Last Played Date', 'Date', 'Timestamp');
+    'Event Timestamp', 'Last Event Start Timestamp', 'Start Time', 'Last Played Date', 'Date', 'Timestamp');
   if (date < 0) throw new Error('找不到播放日期列，请选择播放历史文件。');
+  const event = find('Event Type');
+  const recordKind: TierBEnrichment['recordKind'] = event >= 0 ? 'activity'
+    : date === find('Last Event Start Timestamp') ? 'recent'
+    : date === find('Last Played Date') && find('Track Name') >= 0 && find('Is User Initiated') >= 0 ? 'tracks'
+    : 'plays';
   const duration = find('Play Duration Milliseconds', 'Play Duration in Milliseconds',
-    'Play Duration MS', 'Duration In Millis', 'Duration MS', 'Milliseconds Played', 'MS Played', 'Play Duration');
-  const mediaDuration = includeDataset ? find('Media Duration In Milliseconds', 'Track Duration Milliseconds', 'Duration') : -1;
+    'Play Duration MS', 'Duration In Millis', 'Duration MS', 'Milliseconds Played', 'MS Played',
+    'Play Duration', 'Total Play Duration In Millis');
+  const mediaDuration = includeDataset ? find('Media Duration In Milliseconds', 'Media Duration In Millis',
+    'Track Duration Milliseconds', 'Duration') : -1;
   const seconds = find('Play Duration Seconds', 'Seconds Played', 'Duration Seconds');
   const minutesCol = find('Play Duration Minutes', 'Minutes Played', 'Minutes');
   const hours = find('Hours');
   const hoursPlayed = find('Hours Played');
   const hour = find('Hour', 'Hour Of Day', 'Play Hour');
-  const title = find('Song Name', 'Track Name', 'Song Title', 'Title', 'Content Name');
-  const description = find('Track Description', 'Track');
+  const title = recordKind === 'tracks' ? -1 : find('Song Name', 'Track Name', 'Song Title', 'Title', 'Content Name');
+  const description = recordKind === 'tracks' ? find('Track Name') : find('Track Description', 'Track');
+  const trackId = find('Track Identifier');
   const artist = find('Artist Name', 'Artist', 'Album Artist');
-  const album = includeDataset ? find('Album Name', 'Container Name', 'Album', 'Collection Name') : -1;
+  const album = recordKind === 'plays'
+    ? find('Album Name', 'Album', 'Collection Name', 'Container Name')
+    : find('Album Name', 'Album', 'Collection Name');
   const genre = includeDataset ? find('Genre', 'Genre Name', 'Primary Genre') : -1;
   const composer = includeDataset ? find('Composer', 'Composer Name') : -1;
   const releaseDate = includeDataset ? find('Release Date', 'Release Year', 'Year') : -1;
   const reason = find('End Reason Type', 'End Reason', 'Reason End', 'Skipped');
-  const skips = find('Skip Count', 'Skips');
-  const plays = find('Play Count', 'Plays', 'Number Of Plays', 'Count');
+  const skips = find('Skip Count', 'Skips', 'Total Skips');
+  const plays = find('Play Count', 'Plays', 'Number Of Plays', 'Count', 'Total Plays');
+  const hasDuration = duration >= 0 || seconds >= 0 || minutesCol >= 0 || hoursPlayed >= 0;
+  if ((event >= 0 && !hasDuration) ||
+      (find('Date Played', 'Play Date UTC', 'Play Date') < 0 && title < 0 && description < 0)) {
+    throw new Error('找不到播放记录，请选择播放历史文件。');
+  }
   const needed = new Uint8Array(Math.max(headers.length, 32));
   for (const col of [
-    date, duration, mediaDuration, seconds, minutesCol, hours, hoursPlayed, hour,
+    date, event, trackId, duration, mediaDuration, seconds, minutesCol, hours, hoursPlayed, hour,
     title, description, artist, album, genre, composer, releaseDate, reason, skips, plays,
   ]) {
     if (col >= 0 && col < needed.length) needed[col] = 1;
   }
   return {
     date,
+    event,
+    trackId,
+    recordKind,
     duration,
     mediaDuration,
     seconds,
     minutes: minutesCol,
-    hasDuration: duration >= 0 || seconds >= 0 || minutesCol >= 0 || hoursPlayed >= 0,
+    hasDuration,
     hoursPlayed,
     hours,
     hour,
@@ -314,13 +332,17 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
   const prefix = `${year}-`;
   let hasOtherYear = false;
   const dateCache = new Map<string, string | undefined>();
-  const descCache = new Map<string, TrackInfo>();
+  const descCache = new Map<string, Pick<TrackInfo, 'name' | 'artist'>>();
   const trackByKey = new Map<string, TrackInfo>();
+  const seenTrackEvents = new Set<string>();
   const hourlyDistribution = Array<number>(24).fill(0);
   let nextTrackId = 1;
   let totalMs = 0;
   let totalPlays = 0;
   let skipCount = 0;
+  let reportedSkips = 0;
+  let independentSkips = false;
+  let missingSkipCount = false;
   let timedPlays = 0;
   let playsWithSkipData = 0;
   let rowCount = 0;
@@ -330,8 +352,7 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
   let lastDayKey = '';
   let lastDayPeriod: DayPeriod | undefined;
 
-  function internTrack(artist: string, name: string): TrackInfo {
-    const key = `${artist}\0${name}`;
+  function internTrack(artist: string, name: string, key = `${artist}\0${name}`): TrackInfo {
     let info = trackByKey.get(key);
     if (!info) {
       info = { id: nextTrackId++, name, artist };
@@ -374,8 +395,8 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
     return day;
   }
 
-  function parseDescription(rawDesc: string): TrackInfo {
-    let cached = descCache.get(rawDesc);
+  function parseDescription(rawDesc: string) {
+    const cached = descCache.get(rawDesc);
     if (cached) return cached;
     let artist = '';
     let name = rawDesc;
@@ -391,9 +412,9 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
       }
     }
     if (!name) name = '未命名曲目';
-    cached = internTrack(artist, name);
-    if (descCache.size < 8192) descCache.set(rawDesc, cached);
-    return cached;
+    const info = { artist, name };
+    if (descCache.size < 8192) descCache.set(rawDesc, info);
+    return info;
   }
 
   function record(row: string[]) {
@@ -410,8 +431,10 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
       return;
     }
 
-    const timestamp = row[header.date] ?? '';
-    if (!timestamp) return;
+    if (header.event >= 0 && row[header.event]?.toUpperCase() !== 'PLAY_END') return;
+    const rawTimestamp = row[header.date];
+    if (!rawTimestamp) return;
+    const timestamp = /^\d{13}$/.test(rawTimestamp) ? new Date(Number(rawTimestamp)).toISOString() : rawTimestamp;
     const date = resolveDate(timestamp);
     if (!date) return;
     if (!date.startsWith(prefix)) {
@@ -419,9 +442,27 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
       return;
     }
 
-    const plays = header.plays >= 0 ? parseNumeric(row[header.plays]) : 1;
-    if (!plays || !Number.isSafeInteger(plays)) return;
     const duration = durationMs(row, header);
+    if (header.event >= 0 && !duration) return;
+    const plays = header.plays >= 0 ? parseNumeric(row[header.plays]) : 1;
+    if (plays === undefined || !Number.isSafeInteger(plays)) return;
+    if (header.recordKind === 'tracks') {
+      const description = row[header.description];
+      if (!description || description === 'N/A') return;
+      const key = `${timestamp}\0${description}`;
+      if (seenTrackEvents.has(key)) return;
+      seenTrackEvents.add(key);
+    }
+    const skips = parseNumeric(row[header.skips]);
+    if (header.skips >= 0) {
+      if (skips !== undefined && Number.isSafeInteger(skips)) {
+        reportedSkips += skips;
+        if (skips > plays) independentSkips = true;
+      } else {
+        missingSkipCount = true;
+      }
+    }
+    if (!plays) return;
     const ms = duration ?? 0;
     if (duration !== undefined) timedPlays += plays;
 
@@ -429,7 +470,12 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
       (header.hour >= 0 ? row[header.hour] ?? '' : '') ||
       (header.hasDuration && header.hours >= 0 ? row[header.hours] ?? '' : '');
     let hour = -1;
-    if (hourField && !hourField.includes(',')) {
+    if (hourField.includes(',')) {
+      const hours = hourField.split(',').map(value => parseNumeric(value.trim()) ?? -1);
+      if (hours.length === plays && hours.every(value => Number.isInteger(value) && value >= 0 && value < 24)) {
+        for (const value of hours) hourlyDistribution[value]++;
+      }
+    } else if (hourField) {
       hour = parseHourFromField(hourField);
     } else if (timestamp.length > 10) {
       const clock = CLOCK_HOUR_RE.exec(timestamp);
@@ -437,25 +483,20 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
     }
     if (hour >= 0 && hour < 24) hourlyDistribution[hour] += plays;
 
-    const titleField = header.title >= 0 ? row[header.title] ?? '' : '';
-    const artistField = header.artist >= 0 ? row[header.artist] ?? '' : '';
-    let info: TrackInfo;
-    if (titleField && artistField) {
-      info = internTrack(artistField, titleField);
-    } else if (!titleField && !artistField && header.description >= 0) {
-      info = parseDescription(row[header.description] ?? '');
-    } else {
-      const rawDesc = header.description >= 0 ? row[header.description] ?? '' : '';
-      const meta = rawDesc ? parseDescription(rawDesc) : internTrack('', '未命名曲目');
-      info = !titleField && !artistField ? meta : internTrack(artistField || meta.artist, titleField || meta.name);
-    }
-
+    const description = row[header.description];
+    const meta = description && description !== 'N/A' ? parseDescription(description) : undefined;
+    const name = row[header.title] || meta?.name || '未命名曲目';
+    const artist = row[header.artist] || meta?.artist || '';
+    const album = row[header.album] ?? '';
+    const identifier = row[header.trackId];
+    const key = identifier && identifier !== 'N/A' ? `track:${identifier}`
+      : header.recordKind === 'activity' && album ? `${artist}\0${name}\0${album}` : undefined;
+    const info = internTrack(artist, name, key);
     const day = resolveDay(date);
     addTrackToPeriod(day, info, duration, plays);
     addTrackToPeriod(day.month, info, duration, plays);
 
     if (allTracks) {
-      const album = header.album >= 0 ? row[header.album] ?? '' : '';
       const genre = header.genre >= 0 ? row[header.genre] ?? '' : '';
       const composer = header.composer >= 0 ? row[header.composer] ?? '' : '';
       const releaseYear = header.releaseDate >= 0 ? parseYear(row[header.releaseDate] ?? '') : 0;
@@ -475,8 +516,8 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
         }
       } else {
         allTracks.set(info.id, {
-          name: info.name,
-          artist: info.artist,
+          ...info,
+          identifier: identifier ?? '',
           album,
           genre,
           composer,
@@ -490,11 +531,10 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
       }
     }
 
-    const skips = parseNumeric(row[header.skips]);
     if (skips !== undefined && Number.isSafeInteger(skips) && skips <= plays) {
       skipCount += skips;
       playsWithSkipData += plays;
-    } else if (header.reason >= 0) {
+    } else if (skips === undefined && header.reason >= 0) {
       const reason = row[header.reason] ?? '';
       const skipped = SKIP_REASON_RE.test(reason);
       if (skipped || NO_SKIP_REASON_RE.test(reason)) {
@@ -510,7 +550,7 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
 
   function result(): TierBEnrichment {
     if (!rowCount && hasOtherYear) throw new Error('no-plays-in-year');
-    if (!rowCount) throw new Error('文件中没有可识别的播放记录。');
+    if (!rowCount || !header) throw new Error('文件中没有可识别的播放记录。');
     let previous = 0;
     let streak = 0;
     let longestStreakDays = 0;
@@ -532,12 +572,15 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
       }
     }
     return {
+      recordKind: header.recordKind,
       firstPlayDate: dates[0],
       lastPlayDate: dates[dates.length - 1],
+      activeDays: dates.length,
       totalMinutes: completeTime ? minutes(totalMs) : null,
       totalPlays,
       timedPlays,
-      skipRate: playsWithSkipData === totalPlays ? skipCount / totalPlays : null,
+      skipRate: playsWithSkipData === totalPlays && !independentSkips ? skipCount / totalPlays : null,
+      skipCount: header.skips >= 0 && !missingSkipCount ? reportedSkips : undefined,
       playsWithSkipData,
       longestStreakDays,
       hourlyDistribution,
@@ -551,7 +594,7 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
       }),
     };
   }
-  function buildDataset(tierB: TierBEnrichment): ReplayDataset {
+  function buildDataset(tierB: TierBEnrichment, library?: TrackLibrary): ReplayDataset {
     const ranked = [...(allTracks?.values() ?? [])]
       .sort((a, b) => b.plays - a.plays || b.ms - a.ms || a.name.localeCompare(b.name))
       .slice(0, 100);
@@ -566,30 +609,34 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
     >();
 
     const songs: RankedSong[] = ranked.map((track, index) => {
+      const metadata = library?.get(track.identifier);
+      const genre = track.genre || metadata?.genre;
+      const composer = track.composer || metadata?.composer;
+      const releaseYear = track.releaseYear || metadata?.releaseYear || 0;
+      const releaseDate = !track.releaseYear && metadata?.releaseDate
+        ? metadata.releaseDate : releaseYear ? `${releaseYear}-01-01` : '';
       const artistName = track.artist || 'Unknown Artist';
-      const albumName = track.album.trim();
+      const albumName = track.album.trim() || metadata?.album || '';
       const albumKey = `${artistName.toLowerCase()}\0${albumName.toLowerCase()}`;
       const artwork = buildArtwork(albumName || track.name, artistName, language);
-      const avgDuration =
-        track.durationSamples > 0
-          ? Math.round(track.durationSampleMs / track.durationSamples)
-          : track.timedPlays > 0 && track.ms > 0
-            ? Math.max(45000, Math.min(900000, Math.round(track.ms / track.timedPlays)))
-            : 0;
-      const genres = track.genre ? [track.genre] : [];
+      const knownDuration = track.durationSamples
+        ? Math.round(track.durationSampleMs / track.durationSamples) : metadata?.duration;
+      const duration = knownDuration || (track.timedPlays > 0 && track.ms > 0
+        ? Math.max(45000, Math.min(900000, Math.round(track.ms / track.timedPlays))) : 0);
+      const genres = genre ? [genre] : [];
       const albumEntry = albumStats.get(albumKey);
       if (albumEntry) {
         albumEntry.plays += track.plays;
         albumEntry.ms += track.ms;
-        if (!albumEntry.year && track.releaseYear) albumEntry.year = track.releaseYear;
-        if (track.genre) albumEntry.genres.add(track.genre);
+        if (!albumEntry.year && releaseYear) albumEntry.year = releaseYear;
+        if (genre) albumEntry.genres.add(genre);
       } else if (albumName && track.artist) {
         albumStats.set(albumKey, {
           name: albumName,
           artist: artistName,
           plays: track.plays,
           ms: track.ms,
-          year: track.releaseYear,
+          year: releaseYear,
           genres: new Set(genres),
           artwork,
         });
@@ -600,7 +647,7 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
       if (artistEntry) {
         artistEntry.plays += track.plays;
         artistEntry.ms += track.ms;
-        if (track.genre) artistEntry.genres.add(track.genre);
+        if (genre) artistEntry.genres.add(genre);
       } else if (track.artist) {
         artistStats.set(artistKey, {
           name: artistName,
@@ -618,12 +665,12 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
         artistName,
         albumName,
         albumId: albumName && track.artist ? `local-album-${hashString(albumKey)}` : undefined,
-        composerName: track.composer || undefined,
-        releaseDate: track.releaseYear ? `${track.releaseYear}-01-01` : '',
-        releaseYear: track.releaseYear,
+        composerName: composer || undefined,
+        releaseDate,
+        releaseYear,
         genreNames: genres,
-        durationInMillis: avgDuration,
-        estimatedDuration: !track.durationSamples && avgDuration > 0,
+        durationInMillis: duration,
+        estimatedDuration: !knownDuration && duration > 0,
         appleMusicUrl: appleSearchUrl(`${track.name} ${artistName}`),
         artwork,
         audioSeed: hashString(`${artistName}\0${track.name}`),
@@ -657,11 +704,12 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
         artwork: item.artwork,
       }));
 
+    const songByTrack = new Map(ranked.map((track, i) => [track.id, songs[i]]));
     const monthly: MonthlyHighlight[] = tierB.monthlyTop
       .map(entry => {
         const month = Number(entry.month.slice(5, 7)) || 1;
         const artistName = entry.topArtist || 'Unknown Artist';
-        const matched = songs.find(song => song.name === entry.topTrack && song.artistName === artistName);
+        const matched = songByTrack.get(favorite(months.get(entry.month)!).id);
         return {
           month,
           topSong: {
@@ -698,9 +746,9 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
     };
   }
 
-  function fullResult(): PlayHistoryImportResult {
+  function fullResult(library?: TrackLibrary): PlayHistoryImportResult {
     const tierB = result();
-    return { tierB, dataset: buildDataset(tierB) };
+    return { tierB, dataset: buildDataset(tierB, library) };
   }
 
   return {
@@ -874,10 +922,10 @@ export function createCsvReader(fileName: string, options?: { includeDataset?: b
     if (quoted) throw new Error('CSV 文件中的引号没有闭合。');
     return stats.result();
   }
-  function finishFull() {
+  function finishFull(library?: TrackLibrary) {
     write('\n');
     if (quoted) throw new Error('CSV 文件中的引号没有闭合。');
-    return stats.fullResult();
+    return stats.fullResult(library);
   }
   return { write, finish, finishFull };
 }

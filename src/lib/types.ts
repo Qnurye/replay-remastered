@@ -339,15 +339,22 @@ export interface IdentityAxis {
   formulaText: string;
 }
 
-export interface TierBEnrichment {
+export interface HistoryCoverage {
   firstPlayDate: string;
   lastPlayDate: string;
+  activeDays: number;
+  longestStreakDays: number;
+}
+
+export interface TierBEnrichment extends HistoryCoverage {
+  recordKind: 'plays' | 'activity' | 'tracks' | 'recent';
+  activityCoverage?: HistoryCoverage;
   totalMinutes: number | null;
   totalPlays: number;
   timedPlays: number;
   skipRate: number | null;
+  skipCount?: number;
   playsWithSkipData: number;
-  longestStreakDays: number;
   busiestDay: {
     date: string;
     minutes: number | null;

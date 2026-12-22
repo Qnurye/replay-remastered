@@ -74,7 +74,7 @@
 
   let tierBOpen = $state(false);
   let isParsingTierB = $state(false);
-  let tierBFailure = $state<'tierB.parseError' | 'tierB.noPlays' | null>(null);
+  let tierBFailure = $state<'tierB.parseError' | 'tierB.noPlays' | 'tierB.noHistory' | null>(null);
   let importVersion = 0;
   const enrichLiveReport = $derived(view === 'report' && activeDataset?.source === 'apple-music' && activeDataset.songs.length > 0);
   const importYear = $derived(enrichLiveReport && activeDataset ? activeDataset.year : REPORT_YEAR);
@@ -405,7 +405,8 @@
       const reason = importReason(error);
       count({ event: 'import_error', ...context, reason });
       if (reason === 'module-load') return showLoadError(error instanceof Error ? error.cause ?? error : error, 'import');
-      tierBFailure = reason === 'no-plays-in-year' ? 'tierB.noPlays' : 'tierB.parseError';
+      tierBFailure = reason === 'no-plays-in-year' ? 'tierB.noPlays'
+        : reason === 'missing-csv' ? 'tierB.noHistory' : 'tierB.parseError';
     } finally {
       if (version === importVersion) isParsingTierB = false;
     }

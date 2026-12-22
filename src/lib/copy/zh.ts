@@ -1,3 +1,4 @@
+import { historyCountLabel, historyNote } from '../history-summary';
 import { sanitizeDisplayText } from './display-text';
 import type { FactsSheetSection, Portrait, PortraitCue, SlideId, TierBEnrichment } from '../types';
 
@@ -325,8 +326,9 @@ function factsFor({ tracks, verdict, age, credits, sides, light, pulse, craft }:
     title: '本机播放记录',
     rows: [
       { label: '导入记录', value: `${tierB.rowCount} 行`, detail: tierB.sourceFileName },
-      { label: '播放', value: tierB.totalMinutes === null ? `${tierB.totalPlays} 次` : `${tierB.totalPlays} 次 ${tierB.totalMinutes} 分钟` },
-      { label: '跳过', value: tierB.skipRate === null ? '-' : percent(tierB.skipRate) },
+      { label: historyCountLabel(tierB, 'zh'), value: tierB.totalMinutes === null ? `${tierB.totalPlays} 次` : `${tierB.totalPlays} 次 ${tierB.totalMinutes} 分钟` },
+      { label: '跳过', value: tierB.skipRate !== null ? percent(tierB.skipRate) : tierB.skipCount !== undefined ? `${tierB.skipCount} 次` : '-' },
+      { label: '收听天数', value: `${tierB.activeDays} 天`, detail: historyNote(tierB, 'zh') || undefined },
       { label: '最长连续收听', value: `${tierB.longestStreakDays} 天` },
       {
         label: tierB.busiestDay.minutes === null ? '播放次数最多的一天' : '听得最久的一天',
