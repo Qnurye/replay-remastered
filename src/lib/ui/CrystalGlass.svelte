@@ -58,13 +58,18 @@
     });
   }
 
+  function lightingHost() {
+    const parent = shellEl?.parentElement;
+    return parent?.hasAttribute('data-glass-lens') ? parent.parentElement : parent;
+  }
+
   function readHostContext() {
     if (!shellEl || typeof window === 'undefined') return;
     hostWidth = shellEl.clientWidth;
     hostHeight = shellEl.clientHeight;
     hostDpr = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
     const surface = shellEl.closest<HTMLElement>('[data-surface]');
-    hostDark = (shellEl.parentElement?.dataset.glassTone ?? surface?.dataset.surface) !== 'light';
+    hostDark = (lightingHost()?.dataset.glassTone ?? surface?.dataset.surface) !== 'light';
     const computed = getComputedStyle(shellEl);
     hostBg = computed.getPropertyValue('--bg').trim();
   }
@@ -152,8 +157,9 @@
       : undefined;
     if (mutationObserver && surfaceHost) {
       mutationObserver.observe(surfaceHost, { attributes: true, attributeFilter: ['data-surface', 'style', 'class'] });
-      if (shellEl?.parentElement) {
-        mutationObserver.observe(shellEl.parentElement, { attributes: true, attributeFilter: ['data-glass-tone'] });
+      const host = lightingHost();
+      if (host) {
+        mutationObserver.observe(host, { attributes: true, attributeFilter: ['data-glass-tone'] });
       }
     }
 

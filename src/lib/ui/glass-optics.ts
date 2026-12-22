@@ -78,7 +78,7 @@ export function glassSource(shape: GlassShape) {
 
 const FLAT_GLASS = '(prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)';
 
-function nativeGlassOptics() {
+export function nativeGlassOptics() {
   return typeof window !== 'undefined' && 'chrome' in window && CSS.supports('backdrop-filter', 'url("#lens")');
 }
 

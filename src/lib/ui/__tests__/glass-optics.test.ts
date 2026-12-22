@@ -24,6 +24,14 @@ describe.each([
     expect(top[1]).toBeGreaterThan(128);
   });
 
+  it('blends the refracted rim smoothly into the blurred center', () => {
+    const mask = Array.from({ length: h / 2 }, (_, y) => pixel(w / 2, y)[2]);
+    expect(mask[0]).toBe(0);
+    expect(mask.at(-1)).toBe(255);
+    expect(mask).toEqual([...mask].sort((a, b) => a - b));
+    expect(new Set(mask).size).toBeGreaterThan(10);
+  });
+
   it('keeps the bezel inside the button', () => {
     expect(glassBand(shape)).toBeLessThan(shape.height / 2);
     const { red, green, blue } = glassDisplacement(shape);

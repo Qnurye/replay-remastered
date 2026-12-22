@@ -276,7 +276,7 @@ a {
     0 0 0 0.5px rgba(0, 0, 0, 0.34),
     0 6px 14px -4px rgba(0, 0, 0, 0.20);
 
-  --lg-sheet-tone: rgba(17, 17, 21, 0.67);
+  --lg-sheet-tone: rgba(17, 17, 21, 0.79);
   --lg-sheet-filter: blur(32px) saturate(148%);
   --lg-sheet-rim-gain: 0.34;
   --lg-sheet-rim-floor: 8%;
@@ -334,7 +334,7 @@ a {
     0 0 0 0.5px rgba(0, 0, 0, 0.10),
     0 6px 14px -4px rgba(0, 0, 0, 0.06);
 
-  --lg-sheet-tone: rgba(255, 255, 255, 0.72);
+  --lg-sheet-tone: rgba(255, 255, 255, 0.83);
   --lg-sheet-filter: blur(32px) saturate(148%);
   --lg-sheet-rim-gain: 0.64;
   --lg-sheet-rim-floor: 26%;

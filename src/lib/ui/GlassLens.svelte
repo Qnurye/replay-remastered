@@ -78,13 +78,10 @@
           <feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 {LENS_CHROMA} 0 0  0 0 0 1 0" result="blue" />
           <feComposite in="red" in2="green" operator="arithmetic" k2="1" k3="1" result="rg" />
           <feComposite in="rg" in2="blue" operator="arithmetic" k2="1" k3="1" result="rim" />
-          <feColorMatrix in="field" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 .96 0 0" result="center" />
-          <feGaussianBlur in="SourceGraphic" stdDeviation="4" edgeMode="duplicate" />
+          <feColorMatrix in="field" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 1 0 0" result="center" />
+          <feGaussianBlur in="SourceGraphic" stdDeviation={refractive ? 6 : 4} edgeMode="duplicate" />
           <feComposite in2="center" operator="in" />
-          <feComposite in2="rim" operator="over" result="refracted" />
-          {#if project}
-            <feComposite in="refracted" in2="center" operator="out" />
-          {/if}
+          <feComposite in2="rim" operator="over" />
         </filter>
       </defs>
     </svg>
@@ -150,6 +147,10 @@
   }
 
   .refractive {
+    --lg-spec-x: inherit;
+    --lg-spec-y: inherit;
+    --edge-x: var(--lg-spec-x, 24%);
+    --edge-y: var(--lg-spec-y, 0%);
     box-shadow:
       0 0 0 0.5px rgb(0 0 0 / 13%),
       0 3px 8px -2px rgb(0 0 0 / 13%),
@@ -162,15 +163,15 @@
     inset: -2px;
     border-radius: inherit;
     background:
-      radial-gradient(ellipse 46% 48% at var(--lg-spec-x) 0%, rgb(255 255 255 / 45%), transparent),
-      radial-gradient(ellipse 38% 43% at calc(100% - var(--lg-spec-x)) 100%, rgb(255 255 255 / 36%), transparent);
+      radial-gradient(ellipse 46% 48% at var(--edge-x) var(--edge-y), rgb(255 255 255 / 45%), transparent),
+      radial-gradient(ellipse 38% 43% at calc(100% - var(--edge-x)) calc(100% - var(--edge-y)), rgb(255 255 255 / 36%), transparent);
     filter: blur(2px);
     opacity: 0.78;
   }
 
   .refractive .lens::after {
     background:
-      radial-gradient(ellipse 90% 70% at var(--lg-spec-x) 0%, rgb(255 255 255 / 14%), transparent 62%),
+      radial-gradient(ellipse 90% 70% at var(--edge-x) var(--edge-y), rgb(255 255 255 / 14%), transparent 62%),
       radial-gradient(ellipse 72% 80%, currentColor 16%, transparent 90%);
     box-shadow:
       inset 0 0 0 0.65px rgb(255 255 255 / 34%),

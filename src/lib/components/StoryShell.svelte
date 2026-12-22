@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { nativeGlassOptics } from '../ui/glass-optics';
   import { ribbonGradient, ribbonPosition } from '../analytics';
   import { analysisSlides } from '../portrait';
   import { fitReading } from '../ui/reading-layout';
@@ -579,7 +580,7 @@
 
   function dockOptics(node: HTMLElement) {
     const source = node.parentElement?.querySelector<HTMLElement>('main.canvas');
-    if (!source || 'chrome' in window) return;
+    if (!source || nativeGlassOptics()) return;
     let live = true;
     let stop: (() => void) | undefined;
     void import('../ui/dock-projection').then(({ projectDock }) => {
@@ -893,6 +894,7 @@
     max-width: var(--stage-max-width);
     touch-action: pan-y pinch-zoom;
     min-height: 100dvh;
+    overflow-y: clip;
     margin: 0 auto;
     display: flex;
     flex-direction: column;
@@ -1207,12 +1209,29 @@
     flex: none;
   }
 
-  @media (max-width: 359px), (max-height: 700px) {
-    .swipe-hint {
-      gap: 6px;
-      padding: 5px 12px;
-      font-size: 12px;
+  @media (max-height: 800px), (max-width: 359px) {
+    .dock-pill {
+      order: -1;
     }
+
+    .swipe-hint {
+      position: relative;
+      inset: auto;
+      translate: none;
+      justify-content: center;
+      min-width: 0;
+      margin-inline: 6px;
+      gap: 5px;
+      padding: 5px 8px;
+      font-size: 12px;
+      line-height: 15px;
+      text-align: center;
+      text-wrap: balance;
+    }
+  }
+
+  .stage:has(:global([data-action="player-expand"][aria-expanded="true"])) .swipe-hint {
+    visibility: hidden;
   }
 
   @media (prefers-reduced-motion: no-preference) {
@@ -1253,6 +1272,7 @@
     align-items: center;
     justify-content: center;
     gap: 9px;
+    flex: none;
     width: var(--dock-width);
     height: var(--dock-height);
     padding: 0;
@@ -1344,7 +1364,7 @@
   }
 
   [data-surface='light'] .group {
-    background: rgba(255, 255, 255, 0.58);
+    background: rgba(255, 255, 255, 0.32);
   }
 
   .group-spaced {

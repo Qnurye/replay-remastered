@@ -831,6 +831,8 @@
     }
   }
   @media (max-height: 600px) and (max-width: 719px) {
+    .meta-toggle { font-size: 14px; line-height: 18px; }
+    .meta-toggle strong { font-size: 16px; line-height: 20px; }
     .now-playing { padding-top: 8px; }
     .scrubber { padding-top: 4px; }
     .transport { height: 48px; }

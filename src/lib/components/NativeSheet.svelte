@@ -12,6 +12,7 @@
   import { i18n } from '../i18n/store.svelte';
   import type { Overlay } from '../interaction-fields';
   import { interactions } from '../interactions';
+  import { liquidGlass } from '../ui/liquid-glass';
   import { acquireProMotionBoost } from '../motion/promotion';
 
   interface Props {
@@ -107,6 +108,7 @@
             draggable={!desktop.current}
             aria-label={ariaLabel ?? title}
             aria-describedby={describedBy}
+            {@attach node => liquidGlass(node, { variant: 'sheet' }).destroy}
             {@attach boostDrag}
           >
             {#if !desktop.current}
@@ -187,10 +189,7 @@
     border: 1px solid color-mix(in srgb, var(--lg-ink) 15%, transparent);
     border-bottom-width: 0;
     border-radius: var(--sheet-radius) var(--sheet-radius) 0 0;
-    background: linear-gradient(155deg, rgb(255 255 255 / 5%), transparent 38%), color-mix(in srgb, var(--lg-base) 96%, transparent);
-    -webkit-backdrop-filter: var(--glass-panel-filter, blur(24px));
-    backdrop-filter: var(--glass-panel-filter, blur(24px));
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 24%), var(--lg-sheet-elevation);
+    box-shadow: var(--glass-shadow), var(--lg-sheet-elevation);
     color: var(--lg-ink);
     font-family: var(--font-ui);
     outline: none;
@@ -299,9 +298,7 @@
 
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
     .sheet-host :global(.sheet) {
-      background: var(--lg-base);
-      -webkit-backdrop-filter: none;
-      backdrop-filter: none;
+      --glass-fill: var(--lg-base);
     }
   }
 

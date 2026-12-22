@@ -60,6 +60,8 @@ function snapshot(ctx: Context, root: Element, left: number, top: number) {
   const right = left + ctx.canvas.width / GLASS_SCALE;
   ctx.resetTransform();
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.fillStyle = getComputedStyle(root).getPropertyValue('--bg').trim();
+  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.setTransform(GLASS_SCALE, 0, 0, GLASS_SCALE, -left * GLASS_SCALE, -top * GLASS_SCALE);
   function visit(element: Element) {
     const rect = element.getBoundingClientRect();
@@ -123,7 +125,7 @@ function strip(canvas: HTMLCanvasElement) {
     capture(slide: Element, bounds: DOMRect) {
       const box = canvas.getBoundingClientRect();
       const overscan = 160;
-      if (box.y - overscan > bounds.bottom || box.bottom + overscan < bounds.y || !box.width) {
+      if (box.y >= bounds.bottom || box.bottom <= bounds.y || !box.width) {
         this.hide();
         return;
       }
