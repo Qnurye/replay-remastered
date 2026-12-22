@@ -1,6 +1,6 @@
 <script lang="ts">
   import InsightSlide from '../../ui/InsightSlide.svelte';
-  import { streamBands } from '../../genre-stream';
+  import { streamAlbums, streamBands, streamLayout } from '../../genre-stream';
   import { coverColor } from '../../listening-insights';
   import { genreLabel } from '../../i18n/listening-copy';
   import { i18n } from '../../i18n/store.svelte';
@@ -14,8 +14,9 @@
 
   let { report }: Props = $props();
 
-  const WIDTH = 1100;
-  const HEIGHT = 600;
+  let width = $state(0);
+  let height = $state(0);
+  let labelWidths = $state<number[]>([]);
   const LABEL_ROOM = 0.06;
   const MONO_FILLS = [16, 30];
 
@@ -23,9 +24,13 @@
   const bands = $derived(view?.bands ?? null);
   const headline = $derived(report.portrait.cues['genre-seasons']!.line);
   const tones = $derived(bands && view ? bandTones(bands.genres.map(genre => coverColor(genre.cover)), view.palette.bg) : []);
+  const albums = $derived(streamAlbums(report.analysis.tracks));
+  const shapes = $derived(bands && width && height
+    ? streamBands([...bands.genres.map(genre => genre.share), bands.other], width, height)
+    : []);
+  const layout = $derived(streamLayout(shapes, labelWidths, bands?.genres.map(genre => albums.get(genre.key)) ?? [], width, height));
   const layers = $derived.by(() => {
     if (!bands) return [];
-    const shapes = streamBands([...bands.genres.map(genre => genre.share), bands.other], WIDTH, HEIGHT);
     return shapes.map((shape, index) => {
       const genre = bands.genres[index];
       const tone = genre ? tones[index] : null;
@@ -36,8 +41,9 @@
         path: shape.path,
         fill: tone?.fill ?? mono,
         ink: tone?.ink ?? 'var(--text-primary)',
-        label: shape.label,
-        labelled: !!genre || shape.label.room >= LABEL_ROOM * HEIGHT,
+        label: layout.labels[index],
+        covers: layout.stickers[index],
+        labelled: !!genre || shape.label.room >= LABEL_ROOM * height,
       };
     });
   });
@@ -47,8 +53,8 @@
   {#snippet children(headingId)}
     {#if bands}
       <figure class="chart">
-        <div class="plot">
-          <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="none" role="img" aria-labelledby={headingId}>
+        <div class="plot" bind:clientWidth={width} bind:clientHeight={height}>
+          <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-labelledby={headingId}>
             {#each layers as layer, index (layer.key)}
               <path class="band" d={layer.path} style:--fill={layer.fill} style:--delay={`${index * 90}ms`} />
             {/each}
@@ -58,12 +64,30 @@
               <span
                 class="band-label"
                 aria-hidden="true"
-                style:left={`clamp(min(23%, 52px), ${(layer.label.x / WIDTH * 100).toFixed(3)}%, max(77%, 100% - 52px))`}
-                style:top={`${(layer.label.y / HEIGHT * 100).toFixed(3)}%`}
+                bind:offsetWidth={labelWidths[index]}
+                style:visibility={layer.label ? 'visible' : 'hidden'}
+                style:left={`${layer.label?.x ?? 0}px`}
+                style:top={`${layer.label?.y ?? 0}px`}
                 style:color={layer.ink}
                 style:--delay={`${index * 90 + 260}ms`}
               >{layer.name}</span>
             {/if}
+            {#each layer.covers as cover, order (cover.url)}
+              <img
+                class="sticker"
+                src={cover.url}
+                alt=""
+                decoding="async"
+                draggable="false"
+                width={cover.side}
+                height={cover.side}
+                style:left={`${cover.x}px`}
+                style:top={`${cover.y}px`}
+                style:--tilt={`${cover.tilt}deg`}
+                style:--delay={`${index * 90 + 520 + order * 60}ms`}
+                onerror={event => event.currentTarget.setAttribute('hidden', '')}
+              />
+            {/each}
           {/each}
         </div>
         <MonthTicks at={month => month / 11} />
@@ -101,6 +125,18 @@
     animation: band-in 720ms var(--ease-editorial) var(--delay) both;
   }
 
+  .sticker {
+    position: absolute;
+    box-sizing: border-box;
+    object-fit: cover;
+    border: 2px solid #fffaf1;
+    border-radius: 4px;
+    box-shadow: 0 2px 5px rgb(0 0 0 / 24%);
+    transform: translate(-50%, -50%) rotate(var(--tilt));
+    pointer-events: none;
+    animation: fade-in 350ms ease var(--delay) both;
+  }
+
   .band-label {
     position: absolute;
     transform: translate(-50%, -50%);
@@ -133,6 +169,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .band,
+    .sticker,
     .band-label {
       animation: none;
     }
