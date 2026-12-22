@@ -65,9 +65,6 @@ const SYSTEM_EDGE = 16;
 const VELOCITY_WINDOW_MS = 90;
 const BLOCKED_RESISTANCE = 0.22;
 
-const FOCUSABLE_SELECTOR =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
-
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
@@ -334,37 +331,5 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
       node.removeEventListener('lostpointercapture', onLostCapture);
       window.removeEventListener('blur', onBlur);
     },
-  };
-}
-
-export function dialogFocus(node: HTMLElement) {
-  const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const focusables = () =>
-    Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((element) => !element.closest('[inert]'));
-
-  queueMicrotask(() => (focusables()[0] ?? node).focus({ preventScroll: true }));
-
-  const onKeydown = (event: KeyboardEvent) => {
-    if (event.key !== 'Tab') return;
-    const items = focusables();
-    if (items.length === 0) {
-      event.preventDefault();
-      return;
-    }
-    const first = items[0];
-    const last = items[items.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  };
-
-  node.addEventListener('keydown', onKeydown);
-  return () => {
-    node.removeEventListener('keydown', onKeydown);
-    if (previous?.isConnected) previous.focus({ preventScroll: true });
   };
 }

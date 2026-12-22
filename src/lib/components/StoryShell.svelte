@@ -797,7 +797,7 @@
     <AnalysisTracks open={tracksOpen} report={filtered} slide={activeSlide} {minimum} onClose={() => (tracksOpen = false)} />
   {/if}
 
-  <NativeSheet analysisScreen="chapters" open={chaptersOpen} title={i18n.t('common.chapters')} tint={62} blur={14} onClose={() => (chaptersOpen = false)}>
+  <NativeSheet analysisScreen="chapters" open={chaptersOpen} title={i18n.t('common.chapters')} onClose={() => (chaptersOpen = false)}>
     <ol class="group">
       {#each slides as slide, index (slide)}
         <li>
@@ -819,7 +819,7 @@
     </ol>
   </NativeSheet>
 
-  <NativeSheet analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} tint={62} blur={14} onClose={() => (menuOpen = false)}>
+  <NativeSheet analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} onClose={() => (menuOpen = false)}>
     <div class="group">
       <LanguagePicker />
     </div>
