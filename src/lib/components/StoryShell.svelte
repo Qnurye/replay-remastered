@@ -48,12 +48,13 @@
   import AmbientMesh from './AmbientMesh.svelte';
   import NativeSheet, { trackPress } from './NativeSheet.svelte';
   import ReportEntryNotice, { entryNoticeDue } from './ReportEntryNotice.svelte';
-  import DockGlass from '../ui/DockGlass.svelte';
+  import GlassLens from '../ui/GlassLens.svelte';
   import { DOCK_HEIGHT, DOCK_PROGRESS_WIDTH, trackDock } from '../ui/dock-optics';
-  import { glassLighting, liquidGlass, prioritizeFloatingGlass } from '../ui/liquid-glass';
+  import { liquidGlass, prioritizeFloatingGlass } from '../ui/liquid-glass';
   import { coverReveal, ghostReveal, revealExtent, type RevealItem } from '../ui/cover-reveal';
   import { playThreadWave, type ThreadWaveHandle, type WaveCrest } from '../motion/thread-wave';
   import LanguagePicker from '../ui/LanguagePicker.svelte';
+  import Wordmark from '../ui/Wordmark.svelte';
   import Slide01ColorRibbon from './slides/Slide01ColorRibbon.svelte';
 
   interface Props {
@@ -656,7 +657,7 @@
           onChange={changeMinimum} onOpen={() => (tracksOpen = true)}
         />
       {:else}
-        <span class="wordmark">{i18n.t('app.title')}</span>
+        <span class="wordmark"><Wordmark /></span>
       {/if}
     </div>
     <button
@@ -667,9 +668,9 @@
       aria-label={`${i18n.t('coverage.button')}, ${activeLabel}`}
       aria-haspopup="dialog"
       data-interactive
-      use:liquidGlass={{ variant: 'pill', backdrop: 'floating' }}
       onclick={openFacts}
     >
+      <GlassLens backdrop="floating" />
       <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
         <path d="M6.5 6.7a3.5 3.5 0 1 1 5.3 3c-1.2.7-1.8 1.2-1.8 2.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
         <circle cx="10" cy="15.8" r="1.1" fill="currentColor" />
@@ -746,41 +747,41 @@
       data-action="chapters-open"
       type="button"
       class="dock-pill tabular"
-      {@attach node => glassLighting(node, 'floating')}
+      style:--dock-width="{DOCK_PROGRESS_WIDTH}px"
+      style:--dock-height="{DOCK_HEIGHT}px"
       aria-haspopup="dialog"
       aria-expanded={chaptersOpen}
       aria-label={`${i18n.t('common.chapters')}, ${currentIndex + 1} / ${slides.length}, ${activeLabel}`}
       onclick={() => (chaptersOpen = true)}
     >
-      <DockGlass width={DOCK_PROGRESS_WIDTH}>
-        <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
+      <GlassLens backdrop="floating" />
+      <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
           <path d="M2 4h.25M6 4h10M2 9h.25M6 9h10M2 14h.25M6 14h10" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
-        </svg>
-        <span class="dock-track" class:is-loading={!!pendingNavigation} aria-hidden="true">
-          <span style:width={`${100 * (requestedIndex + 1) / slides.length}%`}></span>
-        </span>
-        <span class="dock-count">
-          <span class="dock-current">{pad(currentIndex + 1)}</span>
-          <span class="dock-slash" aria-hidden="true">/</span>
-          <span class="dock-total">{pad(slides.length)}</span>
-        </span>
-      </DockGlass>
+      </svg>
+      <span class="dock-track" class:is-loading={!!pendingNavigation} aria-hidden="true">
+        <span style:width={`${100 * (requestedIndex + 1) / slides.length}%`}></span>
+      </span>
+      <span class="dock-count">
+        <span class="dock-current">{pad(currentIndex + 1)}</span>
+        <span class="dock-slash" aria-hidden="true">/</span>
+        <span class="dock-total">{pad(slides.length)}</span>
+      </span>
     </button>
     <button
       data-action="menu-open"
       type="button"
       class="dock-menu"
-      {@attach node => glassLighting(node, 'floating')}
+      style:--dock-width="{DOCK_HEIGHT}px"
+      style:--dock-height="{DOCK_HEIGHT}px"
       aria-label={i18n.t('common.menu')}
       aria-haspopup="dialog"
       aria-expanded={menuOpen}
       onclick={() => (menuOpen = true)}
     >
-      <DockGlass width={DOCK_HEIGHT}>
-        <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
-          <path d="M4 9h16M4 15h16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" />
-        </svg>
-      </DockGlass>
+      <GlassLens backdrop="floating" />
+      <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
+        <path d="M4 9h16M4 15h16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" />
+      </svg>
     </button>
   </nav>
 </div>
@@ -1079,19 +1080,14 @@
 
   .wordmark {
     overflow: hidden;
-    padding-inline-end: 0.08em;
-    font-family: var(--font-wordmark);
-    font-style: italic;
-    font-size: 19px;
+    font-size: 18px;
     line-height: 1.2;
-    letter-spacing: -0.01em;
     color: var(--text-primary);
     white-space: nowrap;
     text-overflow: ellipsis;
   }
 
   .method {
-    --glass-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 10%, transparent);
     --glass-press-scale: 1.1;
     position: sticky;
     top: calc(3px + var(--chrome-inset));
@@ -1266,12 +1262,20 @@
 
   .dock-pill,
   .dock-menu {
+    position: relative;
+    isolation: isolate;
     display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    width: var(--dock-width);
+    height: var(--dock-height);
     padding: 0;
     border: 0;
     border-radius: 999px;
     background: none;
-    color: var(--text-primary);
+    color: var(--lg-ink);
+    text-shadow: 0 1px 3px var(--lg-base);
     cursor: pointer;
     pointer-events: auto;
     touch-action: manipulation;

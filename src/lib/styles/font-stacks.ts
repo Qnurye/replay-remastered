@@ -48,9 +48,7 @@ export function fontFamilies(locale: Locale) {
     body: `Inter, ${fallbackSans}`,
     heavy: `Inter, "Replay Black ${code}", ${fallbackSans}`,
     display: `${latinDisplay}, ${heading}`,
-    lead: `Ogg, "Replay Lead", "Instrument Serif", ${heading}`,
     ui: `"IBM Plex Sans", Inter, ${symbols}, ${text}, sans-serif`,
     mono: `"IBM Plex Mono", "IBM Plex Sans", ${symbols}, ${text}, ui-monospace, monospace`,
-    wordmark: `Ogg, ${signature}`,
   };
 }

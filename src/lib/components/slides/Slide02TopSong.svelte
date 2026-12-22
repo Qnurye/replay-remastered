@@ -5,7 +5,7 @@
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette } from '../../color';
   import { heroCover } from '../../motion/ribbon-drop';
-  import { liquidGlass } from '../../ui/liquid-glass';
+  import GlassLens from '../../ui/GlassLens.svelte';
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
@@ -144,8 +144,8 @@
       target="_blank"
       rel="noopener noreferrer"
       aria-label={`${song.name}, ${openAppleMusic}`}
-      use:liquidGlass={{ variant: 'pill' }}
     >
+      <GlassLens />
       {@render external()}
       <span>{openAppleMusic}</span>
     </a>
@@ -417,6 +417,8 @@
   }
 
   .listen-link {
+    position: relative;
+    isolation: isolate;
     display: inline-flex;
     align-items: center;
     gap: 6px;

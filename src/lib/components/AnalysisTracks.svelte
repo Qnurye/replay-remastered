@@ -5,7 +5,7 @@
   import { i18n } from '../i18n/store.svelte';
   import { catalogLang } from '../i18n/catalog-language';
   import { playFilterLabel } from '../history-summary';
-  import { liquidGlass } from '../ui/liquid-glass';
+  import GlassLens from '../ui/GlassLens.svelte';
   import NativeSheet from './NativeSheet.svelte';
 
   interface Props {
@@ -94,7 +94,8 @@
       {/each}
     </ol>
     {#if results.length > limit}
-      <button type="button" data-action="analysis-more" use:liquidGlass={{ variant: 'pill' }} onclick={() => (limit += pageSize)}>
+      <button type="button" data-action="analysis-more" onclick={() => (limit += pageSize)}>
+        <GlassLens />
         {i18n.t('common.more')}
       </button>
     {/if}
@@ -115,13 +116,18 @@
     border-radius: 22px;
     border: 0;
     padding: 12px 16px;
-    background: color-mix(in srgb, currentColor 8%, transparent);
     color: inherit;
     font: inherit;
   }
 
+  input { background: color-mix(in srgb, currentColor 8%, transparent); }
   input::placeholder { color: color-mix(in srgb, currentColor 65%, transparent); }
-  button { cursor: pointer; }
+  button {
+    position: relative;
+    isolation: isolate;
+    background: none;
+    cursor: pointer;
+  }
 
   .counts {
     display: flex;

@@ -53,6 +53,7 @@
   import { sheetEase } from '../motion/sheet-physics';
   import { dialogFocus } from '../motion/transition';
   import { liquidGlass } from '../ui/liquid-glass';
+  import GlassLens from '../ui/GlassLens.svelte';
 
   interface Props {
     open: boolean;
@@ -164,10 +165,12 @@
       <div class="entry-actions">
         {#if offerFullscreen}
           <button data-action="entry-fullscreen" type="button" class="entry-primary" onclick={enterFullscreen}>
+            <GlassLens tone="light" prominent />
             {copy.enter}
           </button>
         {/if}
         <button data-action="entry-continue" type="button" class={offerFullscreen ? 'entry-secondary' : 'entry-primary'} onclick={dismiss}>
+          <GlassLens tone={offerFullscreen ? 'auto' : 'light'} prominent={!offerFullscreen} />
           {offerFullscreen ? copy.skip : copy.start}
         </button>
       </div>
@@ -274,6 +277,7 @@
   }
 
   .entry-actions {
+    --focus-ring: color-mix(in srgb, var(--text-primary) 70%, transparent);
     display: grid;
     gap: 8px;
     width: 100%;
@@ -281,33 +285,31 @@
 
   .entry-primary,
   .entry-secondary {
+    position: relative;
+    isolation: isolate;
     min-height: 48px;
     padding: 0 20px;
     border: 0;
     border-radius: 999px;
+    background: none;
+    color: var(--lg-ink);
     font-family: var(--font-ui);
     font-size: 15px;
     font-weight: 500;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     transition:
-      background-color 160ms ease,
       color 160ms ease,
       transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1),
       opacity 180ms ease;
   }
 
   .entry-primary {
-    background: var(--text-primary);
-    color: var(--bg);
     font-weight: 600;
   }
 
   .entry-secondary {
     min-height: 44px;
-    background: color-mix(in srgb, var(--text-primary) 7%, transparent);
-    box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--text-primary) 11%, transparent);
-    color: var(--text-primary);
   }
 
   .entry-primary:active,
@@ -316,13 +318,9 @@
     transition-duration: 90ms;
   }
 
-  .entry-secondary:hover {
-    background: color-mix(in srgb, var(--text-primary) 12%, transparent);
-  }
-
   .entry-primary:focus-visible,
   .entry-secondary:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
+    outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }
 

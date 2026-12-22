@@ -8,6 +8,7 @@
   import { heroCover } from '../../motion/ribbon-drop';
   import { prefersReducedMotion } from '../../motion/transition';
   import { liquidGlass } from '../../ui/liquid-glass';
+  import GlassLens from '../../ui/GlassLens.svelte';
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { coverReveal, type RevealItem } from '../../ui/cover-reveal';
   import { i18n } from '../../i18n/store.svelte';
@@ -426,8 +427,8 @@
         class="replay"
         data-interactive
         onclick={replay}
-        use:liquidGlass={{ variant: 'pill' }}
       >
+        <GlassLens />
         <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
           <path d="M2.2 6a3.8 3.8 0 1 0 1.1-2.7M2.2 1.6v2h2" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />
         </svg>

@@ -3,7 +3,7 @@
   import { playFilterLabel } from '../history-summary';
   import type { TierBEnrichment } from '../types';
   import LiquidLensSegmented from '../ui/LiquidLensSegmented.svelte';
-  import { liquidGlass } from '../ui/liquid-glass';
+  import GlassLens from '../ui/GlassLens.svelte';
 
   interface Props {
     history?: TierBEnrichment;
@@ -41,8 +41,8 @@
   <button
     type="button" data-action="analysis-tracks" aria-haspopup="dialog"
     aria-label={history ? `${unit} ${minimum === 1 ? i18n.t('analysis.all') : '≥ ' + minimum}, ${total}` : total} onclick={onOpen}
-    use:liquidGlass={{ variant: 'pill', backdrop: 'floating' }}
   >
+    <GlassLens backdrop="floating" />
     <span>
       <span class="unit">{unit}</span>
       <span aria-live="polite" class="tabular">{total}</span>
@@ -70,6 +70,9 @@
   }
 
   button {
+    position: relative;
+    isolation: isolate;
+    background: none;
     display: inline-flex;
     align-items: center;
     flex: none;
