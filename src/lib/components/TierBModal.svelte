@@ -7,7 +7,7 @@
   import { historyNote, historyStats } from '../history-summary';
   import { i18n } from '../i18n/store.svelte';
   import { prefersReducedMotion } from '../motion/reduced-motion';
-  import { SHEET_RESIZE_MS, sheetEase } from '../motion/sheet-physics';
+  import { cubicOut } from 'svelte/easing';
   import GlassLens from '../ui/GlassLens.svelte';
   import NativeSheet from './NativeSheet.svelte';
 
@@ -80,8 +80,8 @@
 
   function stepIn(_node: HTMLElement): TransitionConfig {
     return {
-      duration: prefersReducedMotion() ? 0 : SHEET_RESIZE_MS,
-      easing: sheetEase,
+      duration: prefersReducedMotion() ? 0 : 300,
+      easing: cubicOut,
       css: (t, u) => `opacity: ${t}; transform: translate3d(0, ${(u * STEP_RISE_PX).toFixed(2)}px, 0)`,
     };
   }
@@ -97,7 +97,7 @@
     });
     return {
       duration: prefersReducedMotion() ? 0 : STEP_EXIT_MS,
-      easing: sheetEase,
+      easing: cubicOut,
       css: (t) => `opacity: ${t}`,
     };
   }
@@ -136,171 +136,160 @@
   }
 </script>
 
-<div class="tier-b-palette">
-  <NativeSheet analysisScreen={step === 'guide' ? 'import-guide' : 'import-upload'} {open} title={i18n.t(existing ? 'facts.manageAction' : 'tierB.title')} tint={74} blur={16} {onClose}>
-    <div class="tier-b-flow" bind:this={flow}>
-      {#if step === 'guide'}
-        <div class="tier-b-step" in:stepIn out:stepOut {@attach node => fitReading(node, i18n.locale, '.lead, .step-text, .privacy')}>
-          <p class="lead"><ReadingText text={i18n.t('tierB.guideSubtitle')} /></p>
+<NativeSheet analysisScreen={step === 'guide' ? 'import-guide' : 'import-upload'} {open} title={i18n.t(existing ? 'facts.manageAction' : 'tierB.title')} {onClose}>
+  <div class="tier-b-flow" bind:this={flow}>
+    {#if step === 'guide'}
+      <div class="tier-b-step" in:stepIn out:stepOut {@attach node => fitReading(node, i18n.locale, '.lead, .step-text, .privacy')}>
+        <p class="lead"><ReadingText text={i18n.t('tierB.guideSubtitle')} /></p>
 
-          <ol class="steps">
-            {#each guideSteps as item, index (index)}
-              <li>
-                <span class="step-index" aria-hidden="true">{index + 1}</span>
-                <span class="step-text"><ReadingText text={item.lead} />{#if item.linked}<a
-                      href={PRIVACY_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      data-action="apple-privacy-link"
-                      class="step-link">{PRIVACY_HOST}<span aria-hidden="true">↗</span></a>{/if}<ReadingText text={item.tail} /></span>
-              </li>
-            {/each}
-          </ol>
+        <ol class="steps">
+          {#each guideSteps as item, index (index)}
+            <li>
+              <span class="step-index" aria-hidden="true">{index + 1}</span>
+              <span class="step-text"><ReadingText text={item.lead} />{#if item.linked}<a
+                    href={PRIVACY_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-action="apple-privacy-link"
+                    class="step-link">{PRIVACY_HOST}<span aria-hidden="true">↗</span></a>{/if}<ReadingText text={item.tail} /></span>
+            </li>
+          {/each}
+        </ol>
 
-          <p class="privacy"><ReadingText text={i18n.t('tierB.guidePrivacy')} /></p>
+        <p class="privacy"><ReadingText text={i18n.t('tierB.guidePrivacy')} /></p>
 
-          <div class="actions">
-            <button data-action="import-upload" type="button" class="primary-btn" onclick={() => goTo('upload')}>
-              <GlassLens tone="light" prominent />
-              {i18n.t('tierB.startImport')}
-            </button>
-          </div>
+        <div class="actions">
+          <button data-action="import-upload" type="button" class="primary-btn" onclick={() => goTo('upload')}>
+            <GlassLens tone="light" prominent />
+            {i18n.t('tierB.startImport')}
+          </button>
         </div>
-      {:else}
-        <div class="tier-b-step" in:stepIn out:stepOut>
-          {#if errorMessage}
-            <p class="error" role="alert" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={errorMessage} /></p>
-          {/if}
+      </div>
+    {:else}
+      <div class="tier-b-step" in:stepIn out:stepOut>
+        {#if errorMessage}
+          <p class="error" role="alert" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={errorMessage} /></p>
+        {/if}
 
-          {#if existing}
-            <section class="existing" aria-label={existing.sourceFileName}>
-              <p class="existing-file">{existing.sourceFileName}</p>
-              <p class="date-range">{existing.firstPlayDate} – {existing.lastPlayDate}</p>
-              <dl class="stats">
-                {#each stats as stat (stat.label)}
-                  <div class="stat">
-                    <dt>{stat.label}</dt>
-                    <dd>{stat.value}</dd>
-                  </div>
-                {/each}
-              </dl>
-              {#if note}
-                <p class="history-note"><ReadingText text={note} /></p>
-              {/if}
-              {#if chart}
-                <div class="chart-summary">
-                  <p class="coverage">{i18n.t('tierB.coverage', {
-                    covers: i18n.number(chart.covers), details: i18n.number(chart.details), total: i18n.number(chart.total),
-                  })}</p>
-                  {#if chart.equivalents}
-                    <p>{i18n.t('tierB.equivalents', { n: i18n.number(chart.equivalents) })}</p>
-                  {/if}
-                  {#if chart.searched}
-                    <p>{i18n.t('tierB.searched', { n: i18n.number(chart.searched) })}</p>
-                  {/if}
-                  {#if loadingCatalog}
-                    <p class="tabular" role="status">{i18n.t('tierB.loadingCatalog')} {catalogProgress}</p>
-                  {:else if catalogAvailable}
-                    {#if chart.canRetry}
-                      <button data-action="import-lookup" type="button" class="lookup" disabled={isParsing}
-                        onclick={() => onFillCatalog(false)}>
-                        <GlassLens />
-                        {i18n.t('tierB.retryCatalog')}
-                      </button>
-                    {/if}
-                    {#if chart.canSearch}
-                      <p>{i18n.t('tierB.titlePrivacy')}</p>
-                      <button data-action="import-lookup" type="button" class="lookup" disabled={isParsing}
-                        onclick={() => onFillCatalog(true)}>
-                        <GlassLens />
-                        {i18n.t('tierB.lookup')}
-                      </button>
-                    {/if}
-                  {/if}
-                  {#if chart.shared !== undefined}
-                    <p class="overlap">{i18n.t('tierB.shared', {
-                      shared: i18n.number(chart.shared), apple: i18n.number(chart.officialTotal!), local: i18n.number(chart.total),
-                    })}</p>
-                  {:else if catalogAvailable}
-                    <button data-action="connect" type="button" class="primary-btn" disabled={isParsing} onclick={onConnectAppleMusic}>
-                      <GlassLens tone="light" prominent />
-                      {i18n.t('tierB.connect')}
+        {#if existing}
+          <section class="existing" aria-label={existing.sourceFileName}>
+            <p class="existing-file">{existing.sourceFileName}</p>
+            <p class="date-range">{existing.firstPlayDate} – {existing.lastPlayDate}</p>
+            <dl class="stats">
+              {#each stats as stat (stat.label)}
+                <div class="stat">
+                  <dt>{stat.label}</dt>
+                  <dd>{stat.value}</dd>
+                </div>
+              {/each}
+            </dl>
+            {#if note}
+              <p class="history-note"><ReadingText text={note} /></p>
+            {/if}
+            {#if chart}
+              <div class="chart-summary">
+                <p class="coverage">{i18n.t('tierB.coverage', {
+                  covers: i18n.number(chart.covers), details: i18n.number(chart.details), total: i18n.number(chart.total),
+                })}</p>
+                {#if chart.equivalents}
+                  <p>{i18n.t('tierB.equivalents', { n: i18n.number(chart.equivalents) })}</p>
+                {/if}
+                {#if chart.searched}
+                  <p>{i18n.t('tierB.searched', { n: i18n.number(chart.searched) })}</p>
+                {/if}
+                {#if loadingCatalog}
+                  <p class="tabular" role="status">{i18n.t('tierB.loadingCatalog')} {catalogProgress}</p>
+                {:else if catalogAvailable}
+                  {#if chart.canRetry}
+                    <button data-action="import-lookup" type="button" class="lookup" disabled={isParsing}
+                      onclick={() => onFillCatalog(false)}>
+                      <GlassLens />
+                      {i18n.t('tierB.retryCatalog')}
                     </button>
                   {/if}
-                </div>
-              {/if}
-            </section>
-          {/if}
-
-          {#if catalogAvailable}
-            <label class="catalog">
-              <input type="checkbox" bind:checked={catalog} disabled={isParsing} onchange={() => byName = false} />
-              <span>{i18n.t('tierB.catalog')}</span>
-            </label>
-            {#if catalog && !existing}
-              <label class="catalog by-title">
-                <input type="checkbox" bind:checked={byName} disabled={isParsing} />
-                <span>{i18n.t('tierB.titlePrivacy')}</span>
-              </label>
+                  {#if chart.canSearch}
+                    <p>{i18n.t('tierB.titlePrivacy')}</p>
+                    <button data-action="import-lookup" type="button" class="lookup" disabled={isParsing}
+                      onclick={() => onFillCatalog(true)}>
+                      <GlassLens />
+                      {i18n.t('tierB.lookup')}
+                    </button>
+                  {/if}
+                {/if}
+                {#if chart.shared !== undefined}
+                  <p class="overlap">{i18n.t('tierB.shared', {
+                    shared: i18n.number(chart.shared), apple: i18n.number(chart.officialTotal!), local: i18n.number(chart.total),
+                  })}</p>
+                {:else if catalogAvailable}
+                  <button data-action="connect" type="button" class="primary-btn" disabled={isParsing} onclick={onConnectAppleMusic}>
+                    <GlassLens tone="light" prominent />
+                    {i18n.t('tierB.connect')}
+                  </button>
+                {/if}
+              </div>
             {/if}
-          {/if}
+          </section>
+        {/if}
 
-          <label class="dropzone" data-action="import-pick" class:is-dragging={isDragging} class:is-busy={isParsing} {@attach dropTarget}>
-            <input type="file" accept={ACCEPT} disabled={isParsing} onchange={handleInput} />
-            <span class="drop-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="26" height="26">
-                <path
-                  d="M12 15V5m0 0l-4 4m4-4l4 4M4 15.5v2A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5v-2"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.65"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
-            </span>
-            <span class="drop-title">
-              {isParsing ? i18n.t(loadingCatalog ? 'tierB.loadingCatalog' : 'tierB.parsing') : isDragging ? i18n.t('tierB.dropActive') : i18n.t('tierB.dropTitle')}
-              {#if loadingCatalog && catalogProgress}<span class="tabular">{catalogProgress}</span>{/if}
-            </span>
-            <span class="drop-hint" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{i18n.t('tierB.dropHint', { year })}</span>
-            <span class="drop-cta"><GlassLens tone="light" prominent />{i18n.t('tierB.chooseFile')}</span>
+        {#if catalogAvailable}
+          <label class="catalog">
+            <input type="checkbox" bind:checked={catalog} disabled={isParsing} onchange={() => byName = false} />
+            <span>{i18n.t('tierB.catalog')}</span>
           </label>
+          {#if catalog && !existing}
+            <label class="catalog by-title">
+              <input type="checkbox" bind:checked={byName} disabled={isParsing} />
+              <span>{i18n.t('tierB.titlePrivacy')}</span>
+            </label>
+          {/if}
+        {/if}
 
-          <div class="footer-links">
-            <button
-              data-action="import-guide"
-              type="button"
-              class="guide-back"
-              disabled={isParsing}
-              onclick={() => goTo('guide')}
-            >
+        <label class="dropzone" data-action="import-pick" class:is-dragging={isDragging} class:is-busy={isParsing} {@attach dropTarget}>
+          <input type="file" accept={ACCEPT} disabled={isParsing} onchange={handleInput} />
+          <span class="drop-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="26" height="26">
+              <path
+                d="M12 15V5m0 0l-4 4m4-4l4 4M4 15.5v2A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5v-2"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.65"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+          <span class="drop-title">
+            {isParsing ? i18n.t(loadingCatalog ? 'tierB.loadingCatalog' : 'tierB.parsing') : isDragging ? i18n.t('tierB.dropActive') : i18n.t('tierB.dropTitle')}
+            {#if loadingCatalog && catalogProgress}<span class="tabular">{catalogProgress}</span>{/if}
+          </span>
+          <span class="drop-hint" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{i18n.t('tierB.dropHint', { year })}</span>
+          <span class="drop-cta"><GlassLens tone="light" prominent />{i18n.t('tierB.chooseFile')}</span>
+        </label>
+
+        <div class="footer-links">
+          <button
+            data-action="import-guide"
+            type="button"
+            class="guide-back"
+            disabled={isParsing}
+            onclick={() => goTo('guide')}
+          >
+            <GlassLens />
+            <span>{i18n.t('tierB.backToGuide')}</span>
+          </button>
+          {#if existing}
+            <button data-action="import-clear" type="button" class="clear" disabled={isParsing} onclick={onClearTierB}>
               <GlassLens />
-              <span>{i18n.t('tierB.backToGuide')}</span>
+              {i18n.t('tierB.clear')}
             </button>
-            {#if existing}
-              <button data-action="import-clear" type="button" class="clear" disabled={isParsing} onclick={onClearTierB}>
-                {i18n.t('tierB.clear')}
-              </button>
-            {/if}
-          </div>
+          {/if}
         </div>
-      {/if}
-    </div>
-  </NativeSheet>
-</div>
+      </div>
+    {/if}
+  </div>
+</NativeSheet>
 
 <style>
-  .tier-b-palette {
-    --bg: #161412;
-    --text-primary: #f1ebe2;
-    --text-secondary: #c4baad;
-    --text-muted: #8f867b;
-    --border: rgba(241, 235, 226, 0.14);
-
-    display: contents;
-  }
-
   .tier-b-flow {
     position: relative;
     padding-top: 2px;
@@ -370,10 +359,6 @@
     text-underline-offset: 3px;
     white-space: nowrap;
     -webkit-tap-highlight-color: transparent;
-    transition:
-      color 180ms var(--ease-color),
-      text-decoration-color 180ms var(--ease-color),
-      background-color 180ms var(--ease-color);
   }
 
   .step-link span {
@@ -521,10 +506,7 @@
     text-align: center;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition:
-      background-color 180ms ease,
-      border-color 180ms ease,
-      transform 220ms var(--ease-tactile);
+    transition: transform 220ms var(--ease-tactile);
   }
 
   .dropzone input {
@@ -593,10 +575,10 @@
     margin: 0;
     padding: 11px 14px;
     border-radius: 14px;
-    background: rgba(181, 87, 75, 0.16);
+    background: color-mix(in srgb, var(--lg-ink) 8%, transparent);
     font-size: 13px;
     line-height: 1.5;
-    color: #f0b4aa;
+    color: var(--text-primary);
   }
 
   .actions {
@@ -655,19 +637,22 @@
   }
 
   .clear {
+    position: relative;
+    isolation: isolate;
+    border-radius: var(--radius-pill, 999px);
     min-height: 36px;
     padding: 0 12px;
     border: 0;
     background: none;
     font-family: var(--font-ui);
     font-size: 13px;
-    color: #ff8a7a;
+    color: var(--text-secondary);
     cursor: pointer;
   }
 
   .clear:hover,
   .clear:focus-visible {
-    color: #ffb1a5;
+    color: var(--text-primary);
     outline: none;
   }
 

@@ -269,12 +269,12 @@
 {/snippet}
 
 {#if SheetComponent}
-<div class="sheet-palette">
+<div class="sheet-palette" data-surface="dark">
   <SheetComponent analysisScreen="privacy" open={privacyOpen} title={privacyPolicy[i18n.locale].title} onClose={() => (privacyOpen = false)}>
     <PrivacyNotice />
   </SheetComponent>
 
-  <SheetComponent analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} tint={68} blur={14} onClose={() => (menuOpen = false)}>
+  <SheetComponent analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} onClose={() => (menuOpen = false)}>
     <div class="group group-picker">
       <LanguagePicker />
     </div>
