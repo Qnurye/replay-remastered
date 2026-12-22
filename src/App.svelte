@@ -524,6 +524,7 @@
 
 {#if view === 'landing' || !reportState}
   <LandingView
+    importOpen={tierBOpen}
     {isLoading}
     onConnectAppleMusic={(origin) => void connectAppleMusic(origin)}
     onOpenTierB={() => void openTierBModal()}

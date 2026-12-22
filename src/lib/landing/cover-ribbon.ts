@@ -1,7 +1,7 @@
 import { hexToRgb } from '../color';
 import type { LandingCover } from './covers';
-import { createLensReader } from './glass-lenses';
-import { createHeadlineLayer, HEADLINE_BLEED, type HeadlineLayer } from './headline-layer';
+import { createWebGLFrameLoop } from '../ui/webgl-frame-loop';
+import { HEADLINE_BLEED, type RibbonLayout, type RibbonMessage, type RibbonRect } from './ribbon-messages';
 import { createRibbon, VERTEX_FLOATS, type KnotShape, type RibbonPose } from './ribbon-geometry';
 import { angleAround, createRibbonMotion, type RibbonCenter } from './ribbon-motion';
 import {
@@ -14,20 +14,10 @@ import {
   ribbonVertex,
 } from './ribbon-shaders';
 
-export interface RibbonOptions {
-  covers: readonly LandingCover[];
-  anchor: () => DOMRect | undefined;
-  surface: HTMLElement;
-  headline?: HTMLElement;
-  animated: boolean;
-}
-
 const FOV = (34 * Math.PI) / 180;
 const CAMERA = 1 / Math.tan(FOV / 2);
 const SUBDIVISIONS = 10;
 const GAP = 0.035;
-const FLOW_SPEED = 0.085;
-const SPIN_SPEED = (Math.PI * 2) / 150;
 const FADE_MS = 520;
 const TEXTURE_SIZES = [256, 320];
 const BACKDROP = [0.067, 0.063, 0.059] as const;
@@ -71,7 +61,7 @@ function perspective(aspect: number) {
   ]);
 }
 
-function placement(anchor: DOMRect | undefined, width: number, height: number) {
+function placement(anchor: RibbonRect | undefined, width: number, height: number) {
   const aspect = width / height;
   const halfWidth = anchor ? anchor.width / height : 0;
   const hole = (halfWidth * HOLE_MARGIN + 0.04) / ((KNOT.radius - KNOT.tube) * SCALE);
@@ -125,20 +115,29 @@ function createTarget(gl: GL) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     },
     dispose() {
-      gl.deleteFramebuffer(multisample);
-      gl.deleteFramebuffer(resolve);
-      gl.deleteRenderbuffer(color);
-      gl.deleteRenderbuffer(depth);
-      gl.deleteTexture(scene);
+      gl!.deleteFramebuffer(multisample);
+      gl!.deleteFramebuffer(resolve);
+      gl!.deleteRenderbuffer(color);
+      gl!.deleteRenderbuffer(depth);
+      gl!.deleteTexture(scene);
     },
   };
 }
 
-export function mountCoverRibbon(canvas: HTMLCanvasElement, options: RibbonOptions) {
-  const gl = canvas.getContext('webgl2', { antialias: false, alpha: true, premultipliedAlpha: true, depth: false });
-  if (!gl) return () => {};
-  const { surface } = options;
-  const covers = options.covers.slice(0, MAX_COVERS);
+export function createRibbonRenderer(
+  canvas: OffscreenCanvas | HTMLCanvasElement,
+  artwork: readonly LandingCover[],
+  animated: boolean,
+  onHeadline: () => void,
+) {
+  const gl = canvas.getContext('webgl2', {
+    antialias: false,
+    alpha: true,
+    premultipliedAlpha: true,
+    depth: false,
+  });
+  if (!gl) throw new Error('WebGL2 unavailable');
+  const covers = artwork.slice(0, MAX_COVERS);
   const count = covers.length;
   const ribbon = createRibbon(count, SUBDIVISIONS);
   const ribbonProgram = link(gl, ribbonVertex, ribbonFragment);
@@ -146,7 +145,8 @@ export function mountCoverRibbon(canvas: HTMLCanvasElement, options: RibbonOptio
   const compositeProgram = link(gl, compositeVertex, compositeFragment);
   const anisotropy = gl.getExtension('EXT_texture_filter_anisotropic');
   const target = createTarget(gl);
-  const lenses = createLensReader(surface);
+  let layout: RibbonLayout | undefined;
+  let nextLayout: RibbonLayout | undefined;
 
   const ribbonVao = gl.createVertexArray();
   gl.bindVertexArray(ribbonVao);
@@ -207,7 +207,8 @@ export function mountCoverRibbon(canvas: HTMLCanvasElement, options: RibbonOptio
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  let headlineVersion = 0;
+  let headlineBitmap: ImageBitmap | undefined;
+  let hasHeadline = false;
 
   const tones = new Float32Array(MAX_COVERS * 4);
   covers.forEach((cover, index) => {
@@ -218,13 +219,14 @@ export function mountCoverRibbon(canvas: HTMLCanvasElement, options: RibbonOptio
 
   let texture: WebGLTexture | null = null;
   let size = 0;
-  let mipmapsDirty = false;
+  const decoded = new Map<number, ImageBitmap>();
   let loader: AbortController | null = null;
 
   function allocate(cellPixels: number) {
     const next = TEXTURE_SIZES.find((side) => side >= cellPixels) ?? TEXTURE_SIZES[TEXTURE_SIZES.length - 1];
     if (next <= size) return;
     loader?.abort();
+    clearDecoded();
     if (texture) gl!.deleteTexture(texture);
     size = next;
     texture = gl!.createTexture();
@@ -257,16 +259,26 @@ export function mountCoverRibbon(canvas: HTMLCanvasElement, options: RibbonOptio
         bitmap.close();
         return;
       }
-      gl!.activeTexture(gl!.TEXTURE0);
-      gl!.bindTexture(gl!.TEXTURE_2D_ARRAY, texture);
-      gl!.texSubImage3D(gl!.TEXTURE_2D_ARRAY, 0, 0, 0, index, side, side, 1, gl!.RGBA, gl!.UNSIGNED_BYTE, bitmap);
-      bitmap.close();
-      mipmapsDirty = true;
-      arrivals[index] = performance.now();
-      if (!options.animated) requestDraw();
+      decoded.set(index, bitmap);
+      loop.request();
     } catch {
       return;
     }
+  }
+
+  function clearDecoded() {
+    for (const bitmap of decoded.values()) bitmap.close();
+    decoded.clear();
+  }
+
+  function uploadCovers(now: number) {
+    if (!decoded.size) return;
+    for (const [index, bitmap] of decoded) {
+      gl!.texSubImage3D(gl!.TEXTURE_2D_ARRAY, 0, 0, 0, index, size, size, 1, gl!.RGBA, gl!.UNSIGNED_BYTE, bitmap);
+      arrivals[index] = now;
+    }
+    clearDecoded();
+    gl!.generateMipmap(gl!.TEXTURE_2D_ARRAY);
   }
 
   let width = 1;
@@ -276,17 +288,15 @@ export function mountCoverRibbon(canvas: HTMLCanvasElement, options: RibbonOptio
   let pointerY = 0;
   let leanX = 0;
   let leanY = 0;
-  const motion = createRibbonMotion(FLOW_SPEED);
+  const motion = createRibbonMotion();
   let center: RibbonCenter = { x: 0, y: 0, stretch: 1 };
   let flowPerRadian = 1;
-  let spin = 0;
-  let last = performance.now();
-  let frame = 0;
 
-  function resize() {
-    ratio = Math.min(window.devicePixelRatio || 1, 2);
-    width = Math.max(canvas.clientWidth, 1);
-    height = Math.max(canvas.clientHeight, 1);
+  let last = performance.now();
+
+  function resize(next: RibbonLayout) {
+    layout = next;
+    ({ width, height, ratio } = next);
     const pixelWidth = Math.round(width * ratio);
     const pixelHeight = Math.round(height * ratio);
     const changed = canvas.width !== pixelWidth || canvas.height !== pixelHeight;
@@ -303,15 +313,13 @@ export function mountCoverRibbon(canvas: HTMLCanvasElement, options: RibbonOptio
     gl!.useProgram(compositeProgram);
     gl!.uniform2f(sizeUniform, width, height);
     gl!.uniform1f(ratioUniform, pixelWidth / width);
-    return changed;
   }
 
   function advance(now: number) {
-    const dt = Math.min(Math.max(now - last, 0) / 1000, 1 / 20);
-    last = now;
-    motion.coast(dt);
-    spin += SPIN_SPEED * dt;
-    const ease = 1 - Math.exp(-dt * 2.4);
+    const dt = Math.max(now - last, 0) / 1000;
+    last = Math.max(last, now);
+    if (animated) motion.coast(dt);
+    const ease = animated ? 1 - Math.exp(-dt * 5) : 1;
     leanX += (pointerX - leanX) * ease;
     leanY += (pointerY - leanY) * ease;
   }
@@ -321,16 +329,16 @@ export function mountCoverRibbon(canvas: HTMLCanvasElement, options: RibbonOptio
   }
 
   function drawHeadline() {
-    if (!headline?.version) return false;
-    if (headline.version !== headlineVersion) {
-      headlineVersion = headline.version;
+    if (!layout || (!hasHeadline && !headlineBitmap)) return;
+    if (headlineBitmap) {
       gl!.activeTexture(gl!.TEXTURE1);
       gl!.bindTexture(gl!.TEXTURE_2D, headlineTexture);
-      gl!.pixelStorei(gl!.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-      gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, gl!.RGBA, gl!.UNSIGNED_BYTE, headline.canvas);
-      gl!.pixelStorei(gl!.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, gl!.RGBA, gl!.UNSIGNED_BYTE, headlineBitmap);
+      headlineBitmap.close();
+      headlineBitmap = undefined;
+      hasHeadline = true;
     }
-    const rect = headline.rect();
+    const rect = layout.headline;
     const [left, top] = world(rect.left - HEADLINE_BLEED, rect.top - HEADLINE_BLEED);
     const [right, bottom] = world(rect.right + HEADLINE_BLEED, rect.bottom + HEADLINE_BLEED);
     headlineVertices.set([
@@ -344,17 +352,23 @@ export function mountCoverRibbon(canvas: HTMLCanvasElement, options: RibbonOptio
     gl!.bindBuffer(gl!.ARRAY_BUFFER, headlineBuffer);
     gl!.bufferSubData(gl!.ARRAY_BUFFER, 0, headlineVertices);
     gl!.drawArrays(gl!.TRIANGLE_STRIP, 0, 4);
-    return true;
   }
 
   function shade() {
-    const rect = options.headline?.getBoundingClientRect();
+    const rect = layout?.headline;
     if (!rect?.width) return [0, 0, 0, 0];
     return [rect.left / width * 2 - 1, 1 - rect.bottom / height * 2, rect.right / width * 2 - 1, 1 - rect.top / height * 2];
   }
 
   function draw(now: number) {
-    const place = placement(options.anchor(), width, height);
+    if (nextLayout) {
+      resize(nextLayout);
+      nextLayout = undefined;
+    }
+    if (!layout) return false;
+    advance(now);
+    const place = placement(layout.anchor, width, height);
+    const spin = motion.flow * 0.045;
     const pose: RibbonPose = {
       spin,
       pitch: -0.25 + leanY * 0.08 + Math.sin(spin * 1.7) * 0.05,
@@ -370,6 +384,9 @@ export function mountCoverRibbon(canvas: HTMLCanvasElement, options: RibbonOptio
     flowPerRadian = built.length / SCALE / (Math.PI * 2 * KNOT.windings);
     allocate((built.pitch * canvas.height) / 2);
 
+    gl!.activeTexture(gl!.TEXTURE0);
+    gl!.bindTexture(gl!.TEXTURE_2D_ARRAY, texture);
+    uploadCovers(now);
     for (let index = 0; index < count; index++) {
       tones[index * 4 + 3] = Math.min(1, Math.max(0, (now - arrivals[index]) / FADE_MS));
     }
@@ -386,16 +403,11 @@ export function mountCoverRibbon(canvas: HTMLCanvasElement, options: RibbonOptio
     gl!.bindVertexArray(ribbonVao);
     gl!.bindBuffer(gl!.ARRAY_BUFFER, vertexBuffer);
     gl!.bufferSubData(gl!.ARRAY_BUFFER, 0, built.vertices);
-    gl!.activeTexture(gl!.TEXTURE0);
-    gl!.bindTexture(gl!.TEXTURE_2D_ARRAY, texture);
-    if (mipmapsDirty) {
-      gl!.generateMipmap(gl!.TEXTURE_2D_ARRAY);
-      mipmapsDirty = false;
-    }
     gl!.uniform4fv(tonesUniform, tones);
     gl!.uniform4fv(shadeUniform, shade());
-    gl!.uniform3f(shadeStyleUniform, SHADE.reach, headline?.version ? SHADE.strength : 0, width / height);
+    gl!.uniform3f(shadeStyleUniform, SHADE.reach, hasHeadline || headlineBitmap ? SHADE.strength : 0, width / height);
     gl!.drawElements(gl!.TRIANGLES, ribbon.indices.length, gl!.UNSIGNED_SHORT, 0);
+    const painted = !!headlineBitmap;
     drawHeadline();
     target.blit();
 
@@ -406,113 +418,67 @@ export function mountCoverRibbon(canvas: HTMLCanvasElement, options: RibbonOptio
     gl!.bindVertexArray(compositeVao);
     gl!.activeTexture(gl!.TEXTURE2);
     gl!.bindTexture(gl!.TEXTURE_2D, target.scene);
-    const lensCount = lenses.read();
-    gl!.uniform1i(countUniform, lensCount);
-    gl!.uniform4fv(boxUniform, lenses.boxes);
-    gl!.uniform4fv(shapeUniform, lenses.shapes);
+    gl!.uniform1i(countUniform, layout.lenses.count);
+    gl!.uniform4fv(boxUniform, layout.lenses.boxes);
+    gl!.uniform4fv(shapeUniform, layout.lenses.shapes);
     gl!.drawArrays(gl!.TRIANGLES, 0, 3);
     gl!.bindVertexArray(null);
+    if (painted) onHeadline();
+    return (animated && motion.coasting)
+      || Math.abs(pointerX - leanX) + Math.abs(pointerY - leanY) > 0.001
+      || arrivals.some(time => time <= now && now - time < FADE_MS);
   }
 
-  function tick(now: number) {
-    frame = requestAnimationFrame(tick);
-    advance(now);
-    draw(now);
-  }
+  const loop = createWebGLFrameLoop(gl, draw, typeof document === 'undefined');
 
-  function requestDraw() {
-    if (frame) return;
-    frame = requestAnimationFrame((now) => {
-      frame = 0;
-      draw(now);
-      if (arrivals.some((time) => time <= now && now - time < FADE_MS)) requestDraw();
-    });
-  }
-
-  function start() {
-    if (document.hidden) return;
-    last = performance.now();
-    if (!options.animated) requestDraw();
-    else if (!frame) frame = requestAnimationFrame(tick);
-  }
-
-  function stop() {
-    cancelAnimationFrame(frame);
-    frame = 0;
-  }
-
-  const headline: HeadlineLayer | undefined = options.headline && createHeadlineLayer(options.headline, () => {
-    if (!options.animated) requestDraw();
-  });
-
-  const onPointer = (event: PointerEvent) => {
-    if (event.pointerType === 'touch' && !motion.held) return;
-    pointerX = (event.clientX / width) * 2 - 1;
-    pointerY = (event.clientY / height) * 2 - 1;
-  };
-  const angleOf = (event: PointerEvent) => {
-    const [x, y] = world(event.clientX, event.clientY);
-    return angleAround(x, y, center);
-  };
-  const onGrab = (event: PointerEvent) => {
-    if (motion.held || !event.isPrimary || event.button !== 0) return;
-    if ((event.target as Element).closest('button, a, input, select, textarea, label, [role="button"], [data-interactive]')) return;
-    surface.setPointerCapture(event.pointerId);
-    motion.grab(event.pointerId, angleOf(event), event.timeStamp);
-    onPointer(event);
-  };
-  const onDrag = (event: PointerEvent) => {
-    if (!motion.held) return;
-    motion.drag(event.pointerId, angleOf(event), event.timeStamp, flowPerRadian);
-    onPointer(event);
-    if (!options.animated) requestDraw();
-  };
-  const onRelease = (event: PointerEvent) => {
-    motion.release(event.pointerId, event.timeStamp);
-    if (event.pointerType === 'touch') {
-      pointerX = 0;
-      pointerY = 0;
+  function receive(message: RibbonMessage) {
+    switch (message.type) {
+      case 'awake':
+        if (!message.value) motion.stop();
+        last = performance.now();
+        loop.setAwake(message.value);
+        return;
+      case 'layout':
+        nextLayout = message.layout;
+        break;
+      case 'headline':
+        headlineBitmap?.close();
+        headlineBitmap = message.bitmap;
+        break;
+      default: {
+        advance(performance.now());
+        const [x, y] = world(message.x, message.y);
+        const angle = angleAround(x, y, center);
+        if (message.type === 'down') motion.grab(message.id, angle, message.time);
+        if (message.type === 'move') motion.drag(message.id, angle, message.time, flowPerRadian);
+        if (message.type === 'up') motion.release(message.id, message.time);
+        if (message.type === 'cancel') motion.stop();
+        const resting = message.touch && !motion.held;
+        pointerX = resting ? 0 : message.x / width * 2 - 1;
+        pointerY = resting ? 0 : message.y / height * 2 - 1;
+      }
     }
-  };
-  const onVisibility = () => (document.hidden ? stop() : start());
-  const observer = new ResizeObserver(() => {
-    if (resize()) draw(performance.now());
-  });
+    loop.request();
+  }
 
-  resize();
-  observer.observe(canvas);
-  surface.dataset.optics = 'scene';
-  window.addEventListener('pointermove', onPointer, { passive: true });
-  surface.addEventListener('pointerdown', onGrab);
-  surface.addEventListener('pointermove', onDrag, { passive: true });
-  surface.addEventListener('pointerup', onRelease);
-  surface.addEventListener('pointercancel', onRelease);
-  document.addEventListener('visibilitychange', onVisibility);
-  start();
-
-  return () => {
-    stop();
+  function destroy() {
+    loop.destroy();
     loader?.abort();
-    headline?.dispose();
-    observer.disconnect();
-    delete surface.dataset.optics;
-    window.removeEventListener('pointermove', onPointer);
-    surface.removeEventListener('pointerdown', onGrab);
-    surface.removeEventListener('pointermove', onDrag);
-    surface.removeEventListener('pointerup', onRelease);
-    surface.removeEventListener('pointercancel', onRelease);
-    document.removeEventListener('visibilitychange', onVisibility);
+    headlineBitmap?.close();
+    clearDecoded();
     target.dispose();
-    gl.deleteTexture(texture);
-    gl.deleteTexture(headlineTexture);
-    gl.deleteBuffer(vertexBuffer);
-    gl.deleteBuffer(indexBuffer);
-    gl.deleteBuffer(headlineBuffer);
-    gl.deleteVertexArray(ribbonVao);
-    gl.deleteVertexArray(headlineVao);
-    gl.deleteVertexArray(compositeVao);
-    gl.deleteProgram(ribbonProgram);
-    gl.deleteProgram(headlineProgram);
-    gl.deleteProgram(compositeProgram);
-  };
+    gl!.deleteTexture(texture);
+    gl!.deleteTexture(headlineTexture);
+    gl!.deleteBuffer(vertexBuffer);
+    gl!.deleteBuffer(indexBuffer);
+    gl!.deleteBuffer(headlineBuffer);
+    gl!.deleteVertexArray(ribbonVao);
+    gl!.deleteVertexArray(headlineVao);
+    gl!.deleteVertexArray(compositeVao);
+    gl!.deleteProgram(ribbonProgram);
+    gl!.deleteProgram(headlineProgram);
+    gl!.deleteProgram(compositeProgram);
+  }
+
+  return { receive, destroy };
 }

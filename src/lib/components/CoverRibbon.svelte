@@ -1,36 +1,30 @@
 <script lang="ts">
-  import { landingCovers } from '../landing/covers';
-  import { mountCoverRibbon } from '../landing/cover-ribbon';
+  import { mountCoverRibbon } from '../landing/ribbon-client';
 
   interface Props {
     anchor?: HTMLElement;
     surface?: HTMLElement;
     headline?: HTMLElement;
     reducedMotion?: boolean;
+    covered: boolean;
   }
 
-  let { anchor, surface, headline, reducedMotion = false }: Props = $props();
+  let { anchor, surface, headline, covered, reducedMotion = false }: Props = $props();
 
-  let canvas = $state<HTMLCanvasElement>();
-
-  function pageRect(element: HTMLElement) {
-    const rect = element.getBoundingClientRect();
-    return new DOMRect(rect.x + window.scrollX, rect.y + window.scrollY, rect.width, rect.height);
-  }
+  let host = $state<HTMLDivElement>();
+  let ribbon = $state.raw<ReturnType<typeof mountCoverRibbon>>();
 
   $effect(() => {
-    if (!canvas || !surface || !headline) return;
-    return mountCoverRibbon(canvas, {
-      covers: landingCovers,
-      anchor: () => anchor && pageRect(anchor),
-      surface,
-      headline,
-      animated: !reducedMotion,
-    });
+    if (!host || !surface || !headline) return;
+    const mounted = mountCoverRibbon(host, { anchor, surface, headline, animated: !reducedMotion });
+    ribbon = mounted;
+    return mounted.destroy;
   });
+
+  $effect(() => ribbon?.setCovered(covered));
 </script>
 
-<canvas bind:this={canvas} class="cover-ribbon" aria-hidden="true"></canvas>
+<div bind:this={host} class="cover-ribbon" aria-hidden="true"></div>
 
 <style>
   .cover-ribbon {

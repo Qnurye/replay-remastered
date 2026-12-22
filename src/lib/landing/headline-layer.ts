@@ -1,13 +1,5 @@
 import { onFontsReady } from '../styles/font-loading';
-
-export const HEADLINE_BLEED = 48;
-
-export interface HeadlineLayer {
-  readonly canvas: HTMLCanvasElement;
-  readonly version: number;
-  rect(): DOMRect;
-  dispose(): void;
-}
+import { HEADLINE_BLEED } from './ribbon-messages';
 
 function drawText(ctx: CanvasRenderingContext2D, node: Text, style: CSSStyleDeclaration) {
   if (!node.data.trim()) return;
@@ -38,10 +30,10 @@ function drawText(ctx: CanvasRenderingContext2D, node: Text, style: CSSStyleDecl
   }
 }
 
-export function createHeadlineLayer(element: HTMLElement, onPaint: () => void): HeadlineLayer {
+export function createHeadlineLayer(element: HTMLElement, onPaint: (canvas: HTMLCanvasElement) => void) {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
-  let version = 0;
+
   let pending = 0;
   let disposed = false;
 
@@ -60,13 +52,11 @@ export function createHeadlineLayer(element: HTMLElement, onPaint: () => void): 
     for (const node of element.childNodes) {
       if (node instanceof Text) drawText(ctx, node, style);
     }
-    version++;
-    element.dataset.painted = '';
-    onPaint();
+    onPaint(canvas);
   }
 
   function schedule() {
-    if (!pending && !disposed) pending = requestAnimationFrame(paint);
+    if (!pending && !disposed) pending = window.setTimeout(paint, 0);
   }
 
   const sizes = new ResizeObserver(schedule);
@@ -77,21 +67,13 @@ export function createHeadlineLayer(element: HTMLElement, onPaint: () => void): 
   void document.fonts.ready.then(schedule);
   window.addEventListener('resize', schedule, { passive: true });
 
-  return {
-    canvas,
-    get version() {
-      return version;
-    },
-    rect: () => element.getBoundingClientRect(),
-    dispose() {
-      disposed = true;
-      cancelAnimationFrame(pending);
-      sizes.disconnect();
-      mutations.disconnect();
-      stopFonts();
-      window.removeEventListener('resize', schedule);
-      delete element.dataset.painted;
-      canvas.width = 0;
-    },
+  return () => {
+    disposed = true;
+    clearTimeout(pending);
+    sizes.disconnect();
+    mutations.disconnect();
+    stopFonts();
+    window.removeEventListener('resize', schedule);
+    canvas.width = 0;
   };
 }
