@@ -2,10 +2,10 @@
   import { onMount, type Component } from 'svelte';
   import { i18n } from '../i18n/store.svelte';
   import { privacyPolicy } from '../i18n/privacy-policy';
-  import { observeReducedMotion } from '../motion/reduced-motion';
+  import { observeReducedMotion, prefersReducedMotion } from '../motion/reduced-motion';
   import { loadNativeSheet, scheduleWarm } from '../preload';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
-  import LandingSleeve from './LandingSleeve.svelte';
+  import CoverRibbon from './CoverRibbon.svelte';
   import type { BlastOrigin } from './ReportLaunchStage.svelte';
   import { trackPress } from '../ui/track-press';
   import { liquidGlass } from '../ui/liquid-glass';
@@ -39,8 +39,9 @@
   let privacyOpen = $state(false);
   let disconnectArmed = $state(false);
   let sessionChipEl = $state<HTMLButtonElement | null>(null);
+  let pitchEl = $state<HTMLElement>();
   let SheetComponent = $state.raw<Component<any> | null>(null);
-  let reducedMotion = $state(false);
+  let reducedMotion = $state(prefersReducedMotion());
 
   onMount(() => scheduleWarm(() => {
     void loadNativeSheet().then((module) => (SheetComponent ??= module.default), () => {});
@@ -141,9 +142,10 @@
     </button>
   </header>
 
+  <CoverRibbon anchor={pitchEl} {reducedMotion} />
+
   <div class="hero">
-    <LandingSleeve {reducedMotion} />
-    <div class="pitch">
+    <div bind:this={pitchEl} class="pitch">
       <h1 class="question" lang={i18n.meta.htmlLang}>{question}</h1>
     </div>
   </div>
@@ -297,12 +299,13 @@
   }
 
   .landing {
+    --column: var(--stage-max-width);
+    --gutter: clamp(16px, 5vw, 24px);
     position: relative;
     z-index: 1;
-    max-width: var(--stage-max-width);
     min-height: 100dvh;
-    margin: 0 auto;
-    padding: calc(env(safe-area-inset-top) + 4px) clamp(16px, 5vw, 24px) calc(env(safe-area-inset-bottom) + 4px);
+    padding: calc(env(safe-area-inset-top) + 4px) 0 calc(env(safe-area-inset-bottom) + 4px);
+    padding-inline: calc(max(0px, (100% - var(--column)) / 2) + var(--gutter));
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -355,7 +358,34 @@
   }
 
   .pitch {
+    position: relative;
     text-align: center;
+  }
+
+  .pitch::before,
+  .controls::before,
+  .masthead::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+  }
+
+  .pitch::before {
+    inset: -55% -18%;
+    background: radial-gradient(closest-side, rgb(14 13 12 / 82%), rgb(14 13 12 / 62%) 52%, rgb(14 13 12 / 0%));
+  }
+
+  .controls::before {
+    inset: -40% -14% -30%;
+    background: radial-gradient(closest-side, rgb(14 13 12 / 78%), rgb(14 13 12 / 56%) 55%, rgb(14 13 12 / 0%));
+  }
+
+  .masthead::before {
+    position: fixed;
+    inset: 0 0 auto;
+    height: calc(env(safe-area-inset-top) + 112px);
+    background: linear-gradient(rgb(14 13 12 / 86%), rgb(14 13 12 / 54%) 48%, rgb(14 13 12 / 0%));
   }
 
   .question {
@@ -374,7 +404,6 @@
 
   .pitch:lang(zh) {
     width: 100%;
-    text-align: start;
   }
 
   .question:lang(zh) {
@@ -481,6 +510,7 @@
   }
 
   .controls {
+    position: relative;
     align-self: stretch;
     margin-top: auto;
     display: flex;
@@ -798,33 +828,34 @@
 
   @media (min-width: 880px) and (min-height: 580px) {
     .landing {
-      max-width: 1200px;
-      padding: 24px clamp(40px, 6vw, 80px) 48px;
+      --column: 1200px;
+      --gutter: clamp(40px, 6vw, 80px);
+      padding-block: 24px 48px;
       display: grid;
-      grid-template-columns: 53% 40%;
+      grid-template-columns: minmax(0, 1fr);
       grid-template-rows: auto 1fr auto auto 1fr;
-      column-gap: 7%;
+      justify-items: center;
       row-gap: clamp(18px, 3.8vh, 40px);
     }
 
     .masthead {
-      grid-column: 1 / -1;
+      justify-self: stretch;
     }
 
     .wordmark { font-size: 24px; }
     .hero { display: contents; }
 
-    .pitch {
-      grid-column: 2;
+    .pitch,
+    .pitch:lang(zh) {
       grid-row: 3;
-      text-align: left;
+      width: auto;
+      text-align: center;
     }
 
     .question { font-size: clamp(52px, 4.8vw, 68px); }
     .question:lang(zh) { font-size: min(3.65vw, 44px); }
 
     .controls {
-      grid-column: 2;
       grid-row: 4;
       width: min(100%, 384px);
     }
