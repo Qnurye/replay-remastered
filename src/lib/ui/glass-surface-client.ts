@@ -1,4 +1,4 @@
-import { normalizeCrystalConfig, type SurfaceMessage, type SurfaceTarget } from './glass-surface';
+import { CRYSTAL_MARGIN, normalizeCrystalConfig, type SurfaceMessage, type SurfaceTarget } from './glass-surface';
 
 export function createGlassWorker() {
   return new Worker(new URL('./liquid-lens.worker.ts', import.meta.url), { type: 'module' });
@@ -8,28 +8,35 @@ function surfaceLayers(canvas: HTMLCanvasElement) {
   return canvas.dataset.glassSlice ? [...canvas.parentElement!.querySelectorAll('canvas')] : [canvas];
 }
 
+const edgeSpan = 4 * CRYSTAL_MARGIN;
 let probe: CanvasRenderingContext2D | null | undefined;
 
-function painted(pixel: ImageBitmap) {
+function painted(strip: ImageBitmap, width: number, height: number) {
   if (probe === undefined) {
     const sample = document.createElement('canvas');
-    sample.width = sample.height = 1;
+    sample.width = sample.height = edgeSpan;
     probe = sample.getContext('2d', { willReadFrequently: true });
   }
   if (!probe) return true;
   probe.globalCompositeOperation = 'copy';
-  probe.drawImage(pixel, 0, 0);
-  return probe.getImageData(0, 0, 1, 1).data[3] > 0;
+  probe.drawImage(strip, 0, 0);
+  const { data } = probe.getImageData(0, 0, width, height);
+  for (let i = 3; i < data.length; i += 4) if (data[i]) return true;
+  return false;
 }
 
 async function presentLayer(canvas: HTMLCanvasElement) {
-  const x = Math.floor(canvas.width / 2);
-  const y = Math.floor(canvas.height / 2);
-  const pixel = await createImageBitmap(canvas, x, y, 1, 1);
+  const { glassSlice, glassRenderer } = canvas.dataset;
+  const side = glassSlice === 'middle';
+  const width = side ? Math.min(canvas.width, edgeSpan) : 1;
+  const height = glassSlice && !side ? Math.min(canvas.height, edgeSpan) : 1;
+  const x = side ? 0 : Math.floor(canvas.width / 2);
+  const y = glassSlice === 'bottom' ? canvas.height - height : glassSlice === 'top' ? 0 : Math.floor(canvas.height / 2);
+  const strip = await createImageBitmap(canvas, x, y, width, height);
   try {
-    return canvas.dataset.glassRenderer !== 'segmented' || painted(pixel);
+    return (!glassSlice && glassRenderer !== 'segmented') || painted(strip, width, height);
   } finally {
-    pixel.close();
+    strip.close();
   }
 }
 

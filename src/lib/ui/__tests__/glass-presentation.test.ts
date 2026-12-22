@@ -5,7 +5,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function presentation() {
+function presentation(present = onGlassPaint) {
   const pending: FrameRequestCallback[] = [];
   const show = vi.fn();
   const close = vi.fn();
@@ -13,7 +13,7 @@ function presentation() {
   const canvas = { width: 432, height: 180, isConnected: true, dataset: { glassRenderer: 'segmented' } };
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => pending.push(callback));
   vi.stubGlobal('createImageBitmap', bitmap);
-  const reveal = onGlassPaint(canvas as unknown as HTMLCanvasElement, show);
+  const reveal = present(canvas as unknown as HTMLCanvasElement, show);
   const flush = async () => {
     for (const callback of pending.splice(0)) await callback(0);
   };
@@ -36,6 +36,36 @@ it('waits for actual ink before replacing the readable label and closes both bit
   expect(bitmap).toHaveBeenCalledTimes(2);
   expect(bitmap).toHaveBeenCalledWith(canvas, 216, 90, 1, 1);
   expect(close).toHaveBeenCalledTimes(2);
+  await flush();
+  expect(show.mock.calls).toEqual([[true]]);
+  expect(pending).toHaveLength(0);
+});
+
+it.each(['top', 'middle', 'bottom'])('waits for the %s strip before revealing a sliced panel', async missing => {
+  vi.resetModules();
+  const renderer = await import('../glass-surface-client');
+  const { show, reveal, flush, bitmap, close, pending, canvas } = presentation(renderer.onGlassPaint);
+  const layers = ['top', 'middle', 'bottom'].map(glassSlice => ({
+    ...canvas, dataset: { glassSlice, glassRenderer: 'surface' },
+  }));
+  Object.assign(canvas, layers[0], { parentElement: { querySelectorAll: () => layers } });
+  let alpha = 0;
+  const drawImage = (bitmap: { alpha: number }) => { alpha = bitmap.alpha; };
+  const getImageData = () => ({ data: [0, 0, 0, 0, 0, 0, 0, alpha] });
+  vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({ drawImage, getImageData }) }) });
+  let ready = false;
+  vi.stubGlobal('createImageBitmap', vi.fn(async (layer: typeof layers[number], ...args: number[]) => {
+    const pixel = await bitmap();
+    expect(args[2] * args[3]).toBeLessThanOrEqual(64);
+    return { ...pixel, alpha: ready || layer.dataset.glassSlice !== missing ? 128 : 0 };
+  }));
+  reveal(true);
+  await flush();
+  expect(show).not.toHaveBeenCalled();
+  ready = true;
+  await flush();
+  expect(show).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledTimes(6);
   await flush();
   expect(show.mock.calls).toEqual([[true]]);
   expect(pending).toHaveLength(0);
