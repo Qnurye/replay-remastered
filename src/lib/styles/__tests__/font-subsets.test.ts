@@ -22,7 +22,7 @@ for (const [, file, points] of sheets.matchAll(/url\('\.\/([^']+\.woff2)'\)[^;]*
 
 it('keeps Traditional Chinese in the same script when native or web fonts are missing', () => {
   const families = fontFamilies('zh-TW');
-  for (const role of ['body', 'ui', 'mono', 'display', 'lead', 'heavy'] as const) {
+  for (const role of ['body', 'ui', 'mono', 'display', 'heavy'] as const) {
     const family = families[role];
     expect(family).toMatch(/PingFang TC.*PingFang HK.*Microsoft JhengHei.*Noto Sans CJK TC.*Replay Text TC.*Replay Catalog TC.*Noto Sans TC/);
     expect(family).not.toMatch(/PingFang SC|CJK SC|Hiragino|Apple SD Gothic Neo|"Replay Catalog"/);
@@ -33,11 +33,11 @@ it('keeps Traditional Chinese in the same script when native or web fonts are mi
 
 it('keeps the first paint independent of the large catalog fonts', () => {
   const imprint = ranges.get('imprint.woff2')!;
-  const lead = ranges.get('lead.woff2')!;
+  const heavy = new Set([...ranges.get('inter-latin-900-normal.woff2')!, ...ranges.get('inter-latin-900-normal-extra.woff2')!]);
   expect([...APP_TITLE].every(c => imprint.has(c))).toBe(true);
   for (const messages of Object.values(MESSAGES)) {
     const latin = [...messages['landing.questionFallback']].filter(c => c.charCodeAt(0) < 0x3000);
-    expect(latin.filter(c => !lead.has(c))).toEqual([]);
+    expect(latin.filter(c => !heavy.has(c))).toEqual([]);
   }
   for (const file of ranges.keys()) {
     const data = readFileSync(folder + file);
@@ -51,15 +51,15 @@ it.each([
 ] as const)('covers %s copy in non-overlapping local subsets', (locale, code) => {
   const copy = MESSAGES[locale];
   const start = ranges.get('sans-' + code + '-start.woff2')!;
-  const heading = ranges.get('serif-' + code + '-start.woff2')!;
   const body = ranges.get('sans-' + code + '.woff2')!;
   const eastAsian = (text: string) => [...new Set([...text].filter(c => c.charCodeAt(0) >= 0x3000))];
-  const heavy = ranges.get('black-' + code + '.woff2')!;
-  const display = ['-start', '-stats', '-ribbon', ''].map(suffix => ranges.get(`serif-${code}${suffix}.woff2`)!);
+  const heavy = new Set([...ranges.get('black-' + code + '.woff2')!, ...ranges.get('black-' + code + '-start.woff2')!]);
+  const heavyHeading = ranges.get('black-' + code + '-start.woff2')!;
+  const display = ['-stats', '-ribbon', ''].map(suffix => ranges.get(`serif-${code}${suffix}.woff2`)!);
   const titles = eastAsian(Object.values(listenerTitles[locale]).join(''));
   expect(titles.filter(c => !heavy.has(c) || !display.some(face => face.has(c)))).toEqual([]);
   expect(readFileSync(folder + 'black-' + code + '.woff2').length).toBeLessThan(48 * 1024);
   expect([...body].filter(c => start.has(c))).toEqual([]);
-  expect(eastAsian(copy['landing.questionFallback']).filter(c => !heading.has(c))).toEqual([]);
+  expect(eastAsian(copy['landing.questionFallback']).filter(c => !heavyHeading.has(c))).toEqual([]);
   expect(eastAsian(Object.values(copy).join('')).filter(c => !start.has(c) && !body.has(c))).toEqual([]);
 });

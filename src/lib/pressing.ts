@@ -88,7 +88,6 @@ const fiberSamples = Array.from({ length: fiberCount }, (_, i) => {
   };
 });
 
-export const SLEEVE_FONTS = ['italic 400 48px "Replay Imprint"'];
 export const RESTING_LIGHT = { x: 0.24, y: 0.18 };
 
 export function rankLabel(rank: number) {

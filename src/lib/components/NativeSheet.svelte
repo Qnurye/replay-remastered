@@ -30,6 +30,7 @@
   } from '../motion/sheet-physics';
   import { dialogFocus, observeReducedMotion } from '../motion/transition';
   import { liquidGlass } from '../ui/liquid-glass';
+  import GlassLens from '../ui/GlassLens.svelte';
 
   interface Props {
     analysisScreen: Overlay;
@@ -489,7 +490,8 @@
         <span class="grabber" aria-hidden="true"></span>
         <header class="sheet-head">
           <h2 class="sheet-title">{title}</h2>
-          <button data-action="sheet-close" type="button" class="sheet-close" aria-label={i18n.t('common.close')} use:liquidGlass={{ variant: 'pill' }} onclick={onClose}>
+          <button data-action="sheet-close" type="button" class="sheet-close" aria-label={i18n.t('common.close')} onclick={onClose}>
+            <GlassLens />
             <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
               <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
             </svg>
@@ -635,6 +637,8 @@
 
   .sheet-close {
     --glass-press-scale: 1.1;
+    position: relative;
+    isolation: isolate;
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;

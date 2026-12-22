@@ -11,6 +11,7 @@
   import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
   import { autoHeight, reveal, swapIn, swapOut } from '../../motion/auto-height';
   import { liquidGlass } from '../../ui/liquid-glass';
+  import GlassLens from '../../ui/GlassLens.svelte';
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { trackAt } from './Slide05ReleaseEra.svelte';
   import { i18n } from '../../i18n/store.svelte';
@@ -827,9 +828,9 @@
               class="show-tracks"
               aria-expanded={crateMode}
               data-action={crateMode ? 'crate-close' : 'crate-open'}
-              use:liquidGlass={{ variant: 'pill' }}
               onclick={() => crateMode ? collapseCrate() : openCrate(0)}
             >
+              <GlassLens />
               <svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true">
                 <path d="M2 5h8M2 10h7M2 15h4M14 13V4l4-1" stroke="currentColor" stroke-linecap="round" stroke-width="1.65" />
                 <ellipse cx="11.8" cy="14" rx="3" ry="2.45" fill="currentColor" />
@@ -1232,6 +1233,8 @@
   }
 
   .show-tracks {
+    position: relative;
+    isolation: isolate;
     flex: none;
     display: inline-flex;
     align-items: center;
@@ -1242,6 +1245,8 @@
     color: var(--lg-ink);
     font: 550 13px/1.3 var(--font-ui);
     border: none;
+    border-radius: 999px;
+    background: none;
     cursor: pointer;
   }
 

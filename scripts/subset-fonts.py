@@ -104,11 +104,11 @@ def make_cjk(locale, region):
     display = f'Replay Display {region.upper()}'
     write(sans, f'sans-{region}-start', controls, body)
     write(sans, f'sans-{region}', text - controls, body)
-    write(serif, f'serif-{region}-start', headings, display)
     write(serif, f'serif-{region}-ribbon', palette, display)
     write(serif, f'serif-{region}-stats', units, display)
-    write(serif, f'serif-{region}', titles - headings - palette - units, display)
-    write(black, f'black-{region}', bold_titles, f'Replay Black {region.upper()}', weight=900)
+    write(serif, f'serif-{region}', titles - palette - units, display)
+    write(black, f'black-{region}-start', headings, f'Replay Black {region.upper()}', weight=900)
+    write(black, f'black-{region}', bold_titles - headings, f'Replay Black {region.upper()}', weight=900)
     return text
 
 
@@ -127,7 +127,5 @@ write(source / 'NotoSansCJKsc-Regular.otf', 'catalog', works, 'Replay Catalog', 
 write(source / 'NotoSansCJKtc-Regular.otf', 'catalog-tc', works - interface_chars['tc'], 'Replay Catalog TC', ranges=catalog_ranges)
 write(source / 'NotoSansCJKsc-Regular.otf', 'signs', '№ℓ→↗↔←↑↓↖↘↙≈≥≤≠∞−×÷♩♪♫♬♭♮♯★☆♥♡▶◀', 'Replay Signs')
 write(source / 'NotoSans-Regular.ttf', 'phonogram', '℗', 'Replay Signs')
-intro = ''.join(re.findall(r"'landing\.questionFallback': '(.*)',", messages))
-write(instrument / 'instrument-serif-latin-400-normal.woff2', 'lead', set(intro) - cjk(intro), 'Replay Lead')
 write(instrument / 'instrument-serif-latin-400-italic.woff2', 'imprint', 'Replay ’0123456789 Remastered AB', 'Replay Imprint', 'italic')
 finish_sheet('subsets')

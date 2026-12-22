@@ -2,7 +2,7 @@
 
 界面、唱片印字和海报共用[字体配置](../src/lib/styles/font-stacks.ts)。简中、繁中、日文和韩文分别优先使用设备上的对应字体。设备缺少宋体或黑体时，浏览器会按文字选择相应的 Noto 子集。网页字体由本站提供，曲名和艺人名不会发送给外部字体服务。本地生成的 SVG 封面在图内声明系统字体，优先匹配标题和艺人使用的文字。
 
-首页标志、标题和操作按钮各自使用小字集。粗体版的曲风标题、画像标题和年龄单位使用对应语言的 Noto Sans CJK Black 小字集，只在显示这些文字时加载。进入报告后，数字、单位、曲名和特殊符号按需加载。常用字集无法覆盖唱片资料时，[字体加载器](../src/lib/styles/font-loading.ts) 才引入相应的分片索引。繁中有独立的曲名字集和 Noto Sans TC 分片。字体加载完成后会重新测量正文、分段控件和悬浮按钮。海报最多等待字体 2.2 秒，超时先用可用字体绘制，迟到的字体只重绘当前海报。
+首页标志和操作按钮各自使用小字集。首页标题使用 Inter Black 和对应语言的 Noto Sans CJK Black 标题字集，约 2 至 4 KB。粗体版的曲风标题、画像标题和年龄单位使用另一份 Noto Sans CJK Black 小字集，只在显示这些文字时加载。进入报告后，数字、单位、曲名和特殊符号按需加载。常用字集无法覆盖唱片资料时，[字体加载器](../src/lib/styles/font-loading.ts) 才引入相应的分片索引。繁中有独立的曲名字集和 Noto Sans TC 分片。字体加载完成后会重新测量正文、分段控件和悬浮按钮。海报最多等待字体 2.2 秒，超时先用可用字体绘制，迟到的字体只重绘当前海报。
 
 ## 繁体中文
 
@@ -41,6 +41,12 @@ pnpm exec vitest run src/lib/styles/__tests__ src/lib/poster/__tests__/render-po
 ```
 
 提交生成的 `src/lib/styles/fonts/` 文件。原始 OTF 和 TTF 留在本地。升级字体依赖时一并核对[字体许可](../public/font-licenses.txt)。
+
+网站图标是 Inter Black 的「’26」字形。换年份时先改脚本里的 `mark`，升级 Inter 后也要重新生成 `public/` 里的四个图标：
+
+```sh
+uv run --python 3.13 --with fonttools==4.69.1 --with brotli==1.2.1 python scripts/render-icons.py
+```
 
 ## 验证
 

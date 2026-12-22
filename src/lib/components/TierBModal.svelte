@@ -7,8 +7,8 @@
   import { i18n } from '../i18n/store.svelte';
   import { prefersReducedMotion } from '../motion/reduced-motion';
   import { SHEET_RESIZE_MS, sheetEase } from '../motion/sheet-physics';
-  import { liquidGlass } from '../ui/liquid-glass';
-  import NativeSheet, { trackPress } from './NativeSheet.svelte';
+  import GlassLens from '../ui/GlassLens.svelte';
+  import NativeSheet from './NativeSheet.svelte';
 
   interface Props {
     open: boolean;
@@ -123,7 +123,7 @@
 
 <div class="tier-b-palette">
   <NativeSheet analysisScreen={step === 'guide' ? 'import-guide' : 'import-upload'} {open} title={i18n.t('tierB.title')} tint={74} blur={16} {onClose}>
-    <div class="tier-b-flow" bind:this={flow} {@attach trackPress}>
+    <div class="tier-b-flow" bind:this={flow}>
       {#if step === 'guide'}
         <div class="tier-b-step" in:stepIn out:stepOut {@attach node => fitReading(node, i18n.locale, '.lead, .step-text, .privacy')}>
           <p class="lead"><ReadingText text={i18n.t('tierB.guideSubtitle')} /></p>
@@ -146,6 +146,7 @@
 
           <div class="actions">
             <button data-action="import-upload" type="button" class="primary-btn" onclick={() => goTo('upload')}>
+              <GlassLens tone="light" prominent />
               {i18n.t('tierB.startImport')}
             </button>
           </div>
@@ -185,7 +186,7 @@
               {isParsing ? i18n.t('tierB.parsing') : isDragging ? i18n.t('tierB.dropActive') : i18n.t('tierB.dropTitle')}
             </span>
             <span class="drop-hint" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{i18n.t('tierB.dropHint', { year })}</span>
-            <span class="drop-cta">{i18n.t('tierB.chooseFile')}</span>
+            <span class="drop-cta"><GlassLens tone="light" prominent />{i18n.t('tierB.chooseFile')}</span>
           </label>
 
           {#if errorMessage}
@@ -198,9 +199,9 @@
               type="button"
               class="guide-back"
               disabled={isParsing}
-              use:liquidGlass={{ variant: 'pill' }}
               onclick={() => goTo('guide')}
             >
+              <GlassLens />
               <span>{i18n.t('tierB.backToGuide')}</span>
             </button>
             {#if existing}
@@ -444,13 +445,14 @@
   }
 
   .drop-cta {
+    position: relative;
+    isolation: isolate;
     margin-top: 4px;
     padding: 8px 18px;
     border-radius: 999px;
-    background: var(--text-primary);
     font-size: 14px;
     font-weight: 500;
-    color: var(--bg);
+    color: var(--lg-ink);
   }
 
   .error {
@@ -470,12 +472,14 @@
   }
 
   .primary-btn {
+    position: relative;
+    isolation: isolate;
     min-height: 50px;
     padding: 0 18px;
     border: 0;
     border-radius: 999px;
-    background: var(--text-primary);
-    color: var(--bg);
+    background: none;
+    color: var(--lg-ink);
     font-family: var(--font-ui);
     font-size: 16px;
     font-weight: 500;
@@ -503,6 +507,8 @@
   }
 
   .guide-back {
+    position: relative;
+    isolation: isolate;
     min-height: 36px;
     padding: 0 14px;
     border: 0;
