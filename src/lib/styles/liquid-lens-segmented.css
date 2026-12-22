@@ -164,6 +164,24 @@
   font-size: 12px;
 }
 
+.lens-seg.is-fill {
+  box-sizing: border-box;
+  width: 100%;
+  grid-auto-columns: minmax(0, 1fr);
+}
+
+.lens-seg.is-fill .lens-opt {
+  min-width: 0;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 375px) {
+  .lens-seg.is-fill.is-compact .lens-opt {
+    font-size: 11px;
+  }
+}
+
 .lens-seg .lens-dot {
   width: 7px;
   height: 7px;

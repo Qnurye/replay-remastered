@@ -13,7 +13,7 @@
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { formatRecordSpan } from '../../i18n/record-span';
-  import { resolveSides } from './Slide05ReleaseEra.svelte';
+  import { featuredTracks } from '../../report-tracks';
 
   interface Props {
     report: ReplayReport;
@@ -75,9 +75,7 @@
     };
   });
 
-  const sides = $derived(resolveSides(report));
-  const sideA = $derived(sides.a);
-  const sideB = $derived(sides.b);
+  const { a: sideA, b: sideB } = $derived(featuredTracks(report));
   const shown = $derived(flipped && sideB ? sideB : sideA);
   const faces = $derived(sideB ? [sideA, sideB] : [sideA]);
   const verdict = $derived(report.portrait.verdict);
@@ -91,7 +89,7 @@
   const portraitLine = $derived(verdict.preference === 'mixed' ? verdict.evidence : verdict.aside);
   const title = $derived(verdict.title);
 
-  const yearOf = (song: RankedSong) => report.portrait.age.effectiveYears[song.rank]?.year ?? song.releaseYear;
+  const yearOf = (song: RankedSong) => report.analysis.age.effectiveYears[song.rank]?.year ?? report.portrait.age.effectiveYears[song.rank]?.year ?? song.releaseYear;
   const span = $derived.by(() => {
     if (!sideB) return null;
     const yearA = yearOf(sideA);

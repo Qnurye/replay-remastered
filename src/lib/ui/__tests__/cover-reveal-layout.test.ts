@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { artworkThumb } from '../../api/apple-artwork';
 import {
-  artworkThumb,
   fitsFan,
   layoutReveal,
   layoutWave,

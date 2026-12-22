@@ -1,3 +1,4 @@
+import { catalogImage } from '../api/apple-artwork';
 import type { RankedAlbum, RankedSong, ReplayReport, ResolvedArtwork } from '../types';
 
 const catalogName = (name = '') => name.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase();
@@ -14,14 +15,14 @@ function imageKey(art: ResolvedArtwork) {
 }
 
 export function featuredArtwork(report: ReplayReport, song: RankedSong) {
-  if (report.source === 'local' && !song.albumName?.trim()) return;
+  if (report.source === 'local' && !song.albumName?.trim() && !catalogImage(song.artwork.url)) return;
   if (song.artwork.url && !song.artwork.isPlaceholder) return song.artwork;
   const title = titleKey(song.albumName, song.artistName);
   const albums = report.artistsAndAlbums.albums.filter(item => item.artwork.url && !item.artwork.isPlaceholder);
   const album = albums.find(item => item.id === song.albumId)
     ?? albums.find(item => title && titleKey(item.name, item.artistName) === title);
   if (album) return album.artwork;
-  const sibling = report.portrait.tracks.find(track =>
+  const sibling = report.analysis.tracks.find(track =>
     track.artwork.url && !track.artwork.isPlaceholder && (
       (song.albumId && track.albumId === song.albumId)
       || (title && titleKey(track.albumName, track.artistName) === title)

@@ -51,7 +51,7 @@ export function localizeGenres<T extends { genreNames: string[] }>(item: T, loca
   return { ...item, genreNames };
 }
 
-function rankedTracks(dataset: ReplayDataset) {
+export function rankedTracks(dataset: ReplayDataset) {
   const ranks = new Set<number>();
   const ids = new Set<string>();
   return [...dataset.songs].sort(byRank).filter(({ rank, id }) => {
@@ -62,16 +62,20 @@ function rankedTracks(dataset: ReplayDataset) {
   }).map(song => ({ ...song, source: dataset.source }));
 }
 
-function paletteStats(hexes: string[]) {
-  const total = hexes.length;
+function paletteStats(songs: RankedSong[]) {
+  const total = songs.length;
+  const first: Partial<Record<Portrait['light']['paletteMood'], number>> = {};
   const tally = { darkCount: 0, lightCount: 0, warmCount: 0, coolCount: 0, mutedCount: 0 };
-  for (const hex of hexes) {
-    const { h, s, l } = rgbToHsl(hexToRgb(hex));
-    if (l < 0.42) tally.darkCount++;
-    if (l >= 0.58) tally.lightCount++;
-    if (s < 0.22) tally.mutedCount++;
-    else if (h <= 60 || h >= 315) tally.warmCount++;
-    else if (h >= 165 && h <= 275) tally.coolCount++;
+  for (const { rank, artwork } of songs) {
+    const { h, s, l } = rgbToHsl(hexToRgb(artwork.bgColor));
+    const brightness = l < 0.42 ? 'dark' : l >= 0.58 ? 'light' : 'balanced';
+    const tone = s < 0.22 ? 'muted' : h <= 60 || h >= 315 ? 'warm' : h >= 165 && h <= 275 ? 'cool' : null;
+    first[brightness] ??= rank;
+    if (brightness !== 'balanced') tally[`${brightness}Count`]++;
+    if (tone) {
+      first[tone] ??= rank;
+      tally[`${tone}Count`]++;
+    }
   }
   const share = (count: number) => total ? count / total : 0;
   const { darkCount, lightCount, warmCount, coolCount, mutedCount } = tally;
@@ -82,11 +86,11 @@ function paletteStats(hexes: string[]) {
     : share(warmCount) >= 0.45 && warmCount > coolCount ? 'warm'
     : share(coolCount) >= 0.45 && coolCount > warmCount ? 'cool'
     : 'balanced';
-  return { ...tally, paletteMood };
+  return { ...tally, paletteMood, focusRank: first[paletteMood] ?? songs[0]?.rank ?? null };
 }
 
 function lightProfile(tracks: RankedSong[]): Portrait['light'] {
-  const sourced = tracks.filter(song => song.artwork.hasSourceBg !== false);
+  const sourced = tracks.filter(song => song.artwork.hasSourceBg !== false && !song.artwork.isPlaceholder);
   const colors = sourced.map(({ rank, artwork }) => {
     const { r, g, b } = hexToRgb(artwork.bgColor);
     return { rank, brightness: Math.max(r, g, b) + Math.min(r, g, b) };
@@ -111,7 +115,7 @@ function lightProfile(tracks: RankedSong[]): Portrait['light'] {
   return {
     validRanks: colors.map(color => color.rank), cut, signedDelta: delta === null ? null : delta / 510,
     uniqueDarkest: uniqueRank(Math.min(...values)), uniqueLightest: uniqueRank(Math.max(...values)),
-    ...paletteStats(sourced.map(song => song.artwork.bgColor)),
+    ...paletteStats(sourced),
   };
 }
 
@@ -176,11 +180,11 @@ function listeningAgeFor(recordingAge: number | null, basis: Portrait['age']['ba
   return uncapped ? Math.max(16, raw) : Math.min(95, Math.max(16, raw));
 }
 
-function timeline(tracks: RankedSong[], year: number): Pick<Portrait, 'age' | 'sides' | 'split'> {
+function timeline(tracks: RankedSong[], year: number, known?: Portrait['age']['effectiveYears']): Pick<Portrait, 'age' | 'sides' | 'split'> {
   const [a, ...rest] = tracks;
   const effectiveYears: Record<number, PortraitEffectiveYear> = {};
   for (const song of tracks) {
-    const resolved = resolveEffectiveYear(song, year);
+    const resolved = known ? known[song.rank] : resolveEffectiveYear(song, year);
     if (resolved) effectiveYears[song.rank] = resolved;
   }
   const effective = (song: RankedSong) => effectiveYears[song.rank]?.year ?? null;
@@ -213,9 +217,9 @@ function timeline(tracks: RankedSong[], year: number): Pick<Portrait, 'age' | 's
   let boundary: Portrait['split']['boundary'] = null;
   for (let index = 0; index < tracks.length; index++) {
     const song = tracks[index];
-    if (song.rank !== index + 1 || !hasRelease(song)) break;
+    if ((!known && song.rank !== index + 1) || !hasRelease(song)) break;
     if ((song.releaseYear === year) !== (a.releaseYear === year)) {
-      boundary = [index, song.rank];
+      boundary = [tracks[index - 1].rank, song.rank];
       break;
     }
   }
@@ -627,7 +631,7 @@ export function composerCoverage(credits: Portrait['credits']) {
   return new Set(credits.flatMap(entry => entry.ranks)).size;
 }
 
-function visibleSlides(portrait: Portrait, hasAlbums: boolean): SlideId[] {
+export function visibleSlides(portrait: Portrait, hasAlbums: boolean): SlideId[] {
   const { tracks, credits, territories, age, split, craft } = portrait;
   const showPulse = portrait.pulse.available || craft.labels.length > 0 || craft.origins.length > 0
     || craft.multiYear.length >= 2 || craft.audioQuality.trackedCount > 0;
@@ -645,30 +649,46 @@ function visibleSlides(portrait: Portrait, hasAlbums: boolean): SlideId[] {
   return slides;
 }
 
+export const analysisSlides: readonly SlideId[] = ['release-era', 'new-vs-old', 'composers', 'genre-map'];
+
+function songProfile(ranked: RankedSong[], year: number, locale: Locale, known?: Portrait['age']['effectiveYears']) {
+  const tracks = locale === 'zh' || known ? ranked : ranked.map(song => localizeGenres(song, locale));
+  const dates = timeline(tracks, year, known);
+  const { families, ...genres } = genreProfile(ranked, dates, year, locale);
+  return { families, profile: { tracks, ...dates, ...genres, credits: composerCredits(tracks) } };
+}
+
+export function analysisPortrait(
+  base: Portrait, ranked: RankedSong[], year: number, locale: Locale, known?: Portrait['age']['effectiveYears'],
+): Portrait {
+  const { profile } = songProfile(ranked, year, locale, known);
+  const combined = { ...base, ...profile };
+  const slides = visibleSlides(combined, !!base.cues['artists-albums']).filter(slide => analysisSlides.includes(slide));
+  const copy = locale === 'zh' || locale === 'zh-TW' ? buildPortraitCopy : buildPortraitCopyEn;
+  return { ...combined, cues: copy(combined, year, slides).cues };
+}
+
 export function buildPortrait(
   dataset: ReplayDataset,
   slides?: SlideId[],
   tierB?: TierBEnrichment,
   locale: Locale = getLocale(),
 ): Portrait {
-  const ranked = rankedTracks(dataset);
-  const tracks = locale === 'zh' ? ranked : ranked.map(song => localizeGenres(song, locale));
+  const { families, profile } = songProfile(rankedTracks(dataset), dataset.year, locale);
+  const { tracks } = profile;
   const rankedAlbums = [...dataset.albums].sort(byRank);
   const albums = rankedAlbums.slice(0, 10);
   const artists = [...dataset.artists].sort(byRank);
   const front = tracks.filter(song => song.rank <= 50);
   const overlap = albumOverlap(front, albums);
-  const dates = timeline(tracks, dataset.year);
-  const { families, ...genres } = genreProfile(ranked, dates, dataset.year, locale);
-  const profile = { tracks, overlap, ...dates, ...genres, credits: composerCredits(tracks) };
   const portrait: Portrait = {
-    ...profile,
+    ...profile, overlap,
     light: lightProfile(tracks),
     lead: leadProfile(tracks, artists[0]?.name, albums[0]),
     mix: mixProfile(tracks),
     pulse: pulseProfile(tracks, artists, dataset.extended),
     craft: craftProfile(tracks, rankedAlbums, locale, dataset.extended),
-    verdict: verdictFor(profile, families, front.length, albums.length, dataset.year, locale),
+    verdict: verdictFor({ ...profile, overlap }, families, front.length, albums.length, dataset.year, locale),
     facts: [], cues: {},
   };
   if (!tracks.length) return portrait;

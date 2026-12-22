@@ -1,7 +1,9 @@
 import { appleSearchUrl } from './api/apple-search';
+import { plainSleeve } from './color';
 import { derivePalette, generateArtwork, hashString } from './demo/artwork-generator';
 import { historyCollections, historyStorefront, isCatalogId, localAlbumId } from './history-collections';
-import { REPORT_YEAR } from './season';
+import { OVERVIEW_TRACKS, REPORT_YEAR } from './season';
+import type { ActivityDetails } from './tier-b-activity';
 import type { TrackLibrary } from './tier-b-library';
 import type {
   MonthlyHighlight,
@@ -316,18 +318,18 @@ function parseYear(value: string): number {
   return match ? Number(match[1]) : 0;
 }
 
-function buildArtwork(title: string, artist: string, language?: string): ResolvedArtwork {
+function buildArtwork(title: string, artist: string, language?: string, compact = false): ResolvedArtwork {
   const seed = hashString(`${artist}\0${title}`);
   const bgHex = PALETTE_SEEDS[seed % PALETTE_SEEDS.length];
   const palette = derivePalette(bgHex);
   return {
     ...palette,
     hasSourceBg: false,
-    url: generateArtwork(seed, title, artist, palette, language),
+    url: compact ? plainSleeve(bgHex) : generateArtwork(seed, title, artist, palette, language),
   };
 }
 
-function history(sourceFileName: string, includeDataset: boolean, year: number, language?: string) {
+function history(sourceFileName: string, includeDataset: boolean, year: number, language?: string, activity?: ActivityDetails) {
   let header: ReturnType<typeof columns> | undefined;
   const days = new Map<string, DayPeriod>();
   const months = new Map<string, Period>();
@@ -431,7 +433,7 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
         }
       }
       if (!nonEmpty) return;
-      header = columns(row, includeDataset);
+      header = columns(row, includeDataset || !!activity);
       return;
     }
 
@@ -501,12 +503,16 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
     addTrackToPeriod(day, info, duration, plays);
     addTrackToPeriod(day.month, info, duration, plays);
 
+    const mediaMs = header.mediaDuration >= 0 ? parseNumeric(row[header.mediaDuration]) ?? 0 : 0;
+    if (activity && header.recordKind === 'activity') {
+      activity.record(date, name, ms, { artist, album, duration: mediaMs });
+    }
+
     if (allTracks) {
       country ||= row[header.country];
       const genre = header.genre >= 0 ? row[header.genre] ?? '' : '';
       const composer = header.composer >= 0 ? row[header.composer] ?? '' : '';
       const releaseYear = header.releaseDate >= 0 ? parseYear(row[header.releaseDate] ?? '') : 0;
-      const mediaMs = parseNumeric(row[header.mediaDuration]) ?? 0;
       const existing = allTracks.get(info.id);
       if (existing) {
         existing.ms += ms;
@@ -602,21 +608,26 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
   }
   function buildDataset(tierB: TierBEnrichment, library?: TrackLibrary): ReplayDataset {
     const ranked = [...(allTracks?.values() ?? [])]
-      .sort((a, b) => b.plays - a.plays || b.ms - a.ms || a.name.localeCompare(b.name))
-      .slice(0, 100);
+      .sort((a, b) => b.plays - a.plays || b.ms - a.ms || a.name.localeCompare(b.name));
 
+    const matches = activity?.match(days);
+    const sleeves = new Map<string, ResolvedArtwork>();
     const songs: RankedSong[] = ranked.map((track, index) => {
       const metadata = library?.get(track.identifier);
+      const observed = matches?.get(track.id);
       const genre = track.genre || metadata?.genre;
       const composer = track.composer || metadata?.composer;
       const releaseYear = track.releaseYear || metadata?.releaseYear || 0;
       const releaseDate = !track.releaseYear && metadata?.releaseDate
         ? metadata.releaseDate : releaseYear ? `${releaseYear}-01-01` : '';
-      const artistName = track.artist || 'Unknown Artist';
-      const albumName = track.album.trim() || metadata?.album || '';
-      const artwork = buildArtwork(albumName || track.name, artistName, language);
+      const artistName = track.artist || observed?.artist || 'Unknown Artist';
+      const albumName = track.album.trim() || metadata?.album || observed?.album || '';
+      const title = albumName || track.name;
+      const key = `${artistName}\0${title}`;
+      const artwork = sleeves.get(key) ?? buildArtwork(title, artistName, language, index >= OVERVIEW_TRACKS);
+      sleeves.set(key, artwork);
       const knownDuration = track.durationSamples
-        ? Math.round(track.durationSampleMs / track.durationSamples) : metadata?.duration;
+        ? Math.round(track.durationSampleMs / track.durationSamples) : metadata?.duration || observed?.duration;
       const duration = knownDuration || (track.timedPlays > 0 && track.ms > 0
         ? Math.max(45000, Math.min(900000, Math.round(track.ms / track.timedPlays))) : 0);
       const genres = genre ? [genre] : [];
@@ -627,7 +638,7 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
         name: track.name,
         artistName,
         albumName,
-        albumId: albumName && track.artist ? localAlbumId(artistName, albumName) : undefined,
+        albumId: albumName && artistName !== 'Unknown Artist' ? localAlbumId(artistName, albumName) : undefined,
         composerName: composer || undefined,
         workName: metadata?.workName,
         movementName: metadata?.movementName,
@@ -650,19 +661,17 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
         const month = Number(entry.month.slice(5, 7)) || 1;
         const artistName = entry.topArtist || 'Unknown Artist';
         const winner = favorite(months.get(entry.month)!);
-        const matched = songByTrack.get(winner.id);
-        const track = allTracks?.get(winner.id);
-        const identifier = track?.identifier;
+        const matched = songByTrack.get(winner.id)!;
         return {
           month,
           topSong: {
-            id: matched?.id ?? (isCatalogId(identifier) ? identifier : `local-month-${entry.month}`),
+            id: matched.id,
             name: entry.topTrack,
             artistName,
-            albumName: matched?.albumName ?? track?.album ?? '',
-            durationInMillis: track?.durationSamples ? Math.round(track.durationSampleMs / track.durationSamples) : undefined,
-            artwork: matched?.artwork ?? buildArtwork(entry.topTrack, artistName, language),
-            appleMusicUrl: matched?.appleMusicUrl ?? appleSearchUrl(`${entry.topTrack} ${artistName}`),
+            albumName: matched.albumName,
+            durationInMillis: matched.estimatedDuration ? undefined : matched.durationInMillis,
+            artwork: matched.artwork,
+            appleMusicUrl: matched.appleMusicUrl,
           },
           topArtist: { id: `local-month-artist-${entry.month}`, name: artistName },
         };
@@ -702,8 +711,10 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
   };
 }
 
-export function createCsvReader(fileName: string, options?: { includeDataset?: boolean; year?: number; language?: string }) {
-  const stats = history(fileName, Boolean(options?.includeDataset), options?.year ?? REPORT_YEAR, options?.language);
+export function createCsvReader(
+  fileName: string, options?: { includeDataset?: boolean; year?: number; language?: string }, activity?: ActivityDetails,
+) {
+  const stats = history(fileName, Boolean(options?.includeDataset), options?.year ?? REPORT_YEAR, options?.language, activity);
   const row: string[] = [];
   let field = '';
   let quoted = false;

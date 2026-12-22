@@ -134,7 +134,8 @@ export interface ResolvedArtwork {
 }
 
 export interface RankedSong {
-  history?: { plays: number; ms: number; matchedByName?: boolean };
+  catalogMatch?: { id: string; by: 'equivalent' | 'title' };
+  history?: { plays: number; ms: number };
   rank: number;
   id: string;
   name: string;
@@ -186,7 +187,6 @@ export interface RankedArtist {
 }
 
 export interface MonthlyHighlight {
-  fromHistory?: boolean;
   month: number;
   topSong?: {
     durationInMillis?: number;
@@ -299,6 +299,7 @@ export interface ColorRibbonStop {
 }
 
 export interface ReleaseYearBucket {
+  songs: RankedSong[];
   year: number;
   count: number;
   share: number;
@@ -361,6 +362,7 @@ export interface TierBEnrichment extends HistoryCoverage {
     shared?: number;
     officialTotal?: number;
     searched: number;
+    equivalents: number;
     canSearch: boolean;
     canRetry: boolean;
   };
@@ -500,6 +502,7 @@ export interface Portrait {
     sideYearGap: number | null;
   };
   light: {
+    focusRank: number | null;
     validRanks: PortraitRank[];
     cut: PortraitPair | null;
     signedDelta: number | null;
@@ -587,7 +590,10 @@ export interface Portrait {
   facts: FactsSheetSection[];
 }
 
+export type SongAnalysis = Pick<Portrait, 'tracks' | 'age' | 'sides' | 'split' | 'credits' | 'territories'>;
+
 export interface ReplayReport {
+  analysis: SongAnalysis;
   year: number;
   expectedYear: number;
   isOutdatedYear: boolean;
@@ -600,6 +606,7 @@ export interface ReplayReport {
   };
   masterPalette: SlidePalette;
   colorRibbon: ColorRibbonStop[];
+  ribbonFocusIndex: number;
   ribbonVerdict: {
     headline: string;
     detail: string;

@@ -2,12 +2,15 @@ import { monthCoverage, reportCoverage } from './coverage';
 import { albumMinimum, artistMinimum, datedMinimum, titleTrackMinimum } from './eligibility';
 import { formatPercent, t, type Locale } from './i18n';
 import { methods } from './i18n/methods';
+import { analysisSlides } from './portrait';
 import { shelfAlbums } from './poster/albums';
+import { featuredTracks } from './report-tracks';
 import type { FactsSheetRow, FactsSheetSection, ReplayReport, SlideId } from './types';
 
 export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Locale): FactsSheetSection {
   const { year, portrait, source } = report;
-  const { age, sides, mix, overlap, tracks, verdict, territories, split } = portrait;
+  const { mix, overlap, verdict } = portrait;
+  const { age, sides, tracks, territories, split } = analysisSlides.includes(slide) ? report.analysis : portrait;
   const total = tracks.length;
   const hasCatalogCovers = source === 'apple-music' || !!report.tierB?.chart?.covers;
   const copy = methods[locale];
@@ -24,7 +27,7 @@ export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Local
     ? `${n} / ${base} (${formatPercent(n / base, locale)})` : '-';
   const ranks = sides.b === null ? `A #${sides.a}` : `A #${sides.a} / B #${sides.b}`;
   const releases = t('slide06.axisCurrent', { year }, locale);
-  const newShare = share(split.current.length, verdict.recency.base);
+  const newShare = share(split.current.length, split.current.length + split.earlier.length);
   const overlapShare = share(overlap.hits.length, overlap.eligible.length);
   const chart = t('slide05.songsCount', { count: total }, locale);
   const timed = tracks.slice(0, 10).filter(song => song.durationInMillis > 0);
@@ -92,9 +95,9 @@ export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Local
       break;
     }
     case 'share-poster': {
-      const featured = tracks.filter(song => song.rank === sides.a || song.rank === sides.b);
-      const shelf = shelfAlbums(report, featured);
-      row(title, ranks, copy.side);
+      const { a, b } = featuredTracks(report);
+      const shelf = shelfAlbums(report, b ? [a, b] : [a]);
+      row(title, b ? `A #${a.rank} / B #${b.rank}` : `A #${a.rank}`, copy.side);
       row(copy.shelf, String(shelf.length), hasCatalogCovers ? copy.covers : copy.localCovers);
       break;
     }

@@ -24,15 +24,16 @@
   }
 
   interface Props {
-    bar: TabBar;
+    bar?: TabBar;
     options: LiquidLensOption[];
     value: string;
     ariaLabel: string;
     onChange: (value: string) => Exclude<TabOutcome, 'cancelled'>;
     compact?: boolean;
+    fill?: boolean;
   }
 
-  let { bar, options, value, ariaLabel, onChange, compact = false }: Props = $props();
+  let { bar, options, value, ariaLabel, onChange, compact = false, fill = false }: Props = $props();
 
   const TOUCH_FOCUS_WINDOW_MS = 800;
   const activeIndex = $derived(Math.max(0, options.findIndex((item) => item.value === value)));
@@ -56,7 +57,7 @@
   const highlighted = $derived(preview ?? activeIndex);
 
   $effect(() => {
-    if (inViewport) interactions()?.tabVisible(bar);
+    if (bar && inViewport) interactions()?.tabVisible(bar);
   });
 
   $effect(() => (isPressed ? acquireProMotionBoost() : undefined));
@@ -140,7 +141,7 @@
     const from = value;
     const to = options[index].value;
     const outcome = cancelled ? 'cancelled' : onChange(to);
-    if (event.isTrusted) interactions()?.tab(bar, from as TabValue, to as TabValue, method, outcome);
+    if (bar && event.isTrusted) interactions()?.tab(bar, from as TabValue, to as TabValue, method, outcome);
   }
 
   function choose(index: number, event: MouseEvent | KeyboardEvent) {
@@ -310,7 +311,7 @@
 
   onMount(() => {
     let destroyed = false;
-    const exposure = interactions() && new IntersectionObserver(([entry]) => {
+    const exposure = bar && interactions() && new IntersectionObserver(([entry]) => {
       if (!destroyed) inViewport = entry.isIntersecting;
     });
     exposure?.observe(track);
@@ -408,6 +409,7 @@
   class:active
   class:is-pressed={isPressed}
   class:is-compact={compact}
+  class:is-fill={fill}
   role="group"
   aria-label={ariaLabel}
   data-interactive

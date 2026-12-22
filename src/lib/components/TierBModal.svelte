@@ -2,7 +2,7 @@
   import { fitReading } from '../ui/reading-layout';
   import ReadingText from '../ui/ReadingText.svelte';
   import type { TransitionConfig } from 'svelte/transition';
-  import type { ReplayDataset, TierBEnrichment } from '../types';
+  import type { TierBEnrichment } from '../types';
   import { historyNote, historyStats } from '../history-summary';
   import { i18n } from '../i18n/store.svelte';
   import { prefersReducedMotion } from '../motion/reduced-motion';
@@ -17,24 +17,21 @@
     isParsing: boolean;
     errorMessage: string | null;
     onClose: () => void;
-    selected?: ReplayDataset['source'];
     catalogAvailable: boolean;
     loadingCatalog: boolean;
     catalogProgress: string;
     onFillCatalog: (byName: boolean) => void;
     onSelectFile: (file: File, catalog: boolean) => void;
-    onSelectChart: (chart: 'local' | 'apple-music') => void;
     onConnectAppleMusic: () => void;
     onClearTierB: () => void;
   }
 
   let {
     open, existing, year, isParsing, errorMessage, onClose, onSelectFile, onClearTierB,
-    selected, catalogAvailable, loadingCatalog, catalogProgress, onFillCatalog, onSelectChart, onConnectAppleMusic,
+    catalogAvailable, loadingCatalog, catalogProgress, onFillCatalog, onConnectAppleMusic,
   }: Props = $props();
   let catalog = $state(true);
   const chart = $derived(existing?.chart);
-  const charts = ['apple-music', 'local'] as const;
 
   type Step = 'guide' | 'upload';
 
@@ -188,32 +185,31 @@
               {#if chart}
                 <div class="chart-summary">
                   <p class="coverage">{i18n.t('tierB.coverage', { covers: chart.covers, details: chart.details, total: chart.total })}</p>
+                  {#if chart.equivalents}
+                    <p>{i18n.t('tierB.equivalents', { n: chart.equivalents })}</p>
+                  {/if}
                   {#if chart.searched}
                     <p>{i18n.t('tierB.searched', { n: chart.searched })}</p>
                   {/if}
-                  {#if catalogAvailable && (chart.canSearch || chart.canRetry)}
-                    {#if chart.canSearch}
-                      <p>{i18n.t('tierB.missingIds')}</p>
+                  {#if loadingCatalog}
+                    <p class="tabular" role="status">{i18n.t('tierB.loadingCatalog')} {catalogProgress}</p>
+                  {:else if catalogAvailable}
+                    {#if chart.canRetry}
+                      <button data-action="import-lookup" type="button" class="lookup" disabled={isParsing}
+                        use:liquidGlass={{ variant: 'pill' }} onclick={() => onFillCatalog(false)}>
+                        {i18n.t('tierB.retryCatalog')}
+                      </button>
                     {/if}
-                    <button data-action="import-lookup" type="button" class="lookup" disabled={isParsing}
-                      onclick={() => onFillCatalog(chart!.canSearch)}>
-                      {#if loadingCatalog}
-                        {i18n.t('tierB.loadingCatalog')} {catalogProgress}
-                      {:else}
-                        {i18n.t(chart.canSearch ? 'tierB.lookup' : 'tierB.retryCatalog')}
-                      {/if}
-                    </button>
+                    {#if chart.canSearch}
+                      <p>{i18n.t('tierB.titlePrivacy')}</p>
+                      <button data-action="import-lookup" type="button" class="lookup" disabled={isParsing}
+                        use:liquidGlass={{ variant: 'pill' }} onclick={() => onFillCatalog(true)}>
+                        {i18n.t('tierB.lookup')}
+                      </button>
+                    {/if}
                   {/if}
                   {#if chart.shared !== undefined}
                     <p class="overlap">{i18n.t('tierB.shared', { shared: chart.shared, apple: chart.officialTotal!, local: chart.total })}</p>
-                    <div class="chart-picker">
-                      {#each charts as source}
-                        <button type="button" data-action="import-chart" disabled={isParsing} aria-pressed={selected === source}
-                          onclick={() => onSelectChart(source)}>
-                          {source === 'local' ? i18n.t('common.localSource') : 'Apple Replay'}
-                        </button>
-                      {/each}
-                    </div>
                   {:else if catalogAvailable}
                     <button data-action="connect" type="button" class="primary-btn" disabled={isParsing} onclick={onConnectAppleMusic}>
                       {i18n.t('tierB.connect')}
@@ -247,6 +243,7 @@
             </span>
             <span class="drop-title">
               {isParsing ? i18n.t(loadingCatalog ? 'tierB.loadingCatalog' : 'tierB.parsing') : isDragging ? i18n.t('tierB.dropActive') : i18n.t('tierB.dropTitle')}
+              {#if loadingCatalog && catalogProgress}<span class="tabular">{catalogProgress}</span>{/if}
             </span>
             <span class="drop-hint" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{i18n.t('tierB.dropHint', { year })}</span>
             <span class="drop-cta">{i18n.t('tierB.chooseFile')}</span>
@@ -458,9 +455,8 @@
   .lookup {
     min-height: 40px;
     padding: 6px 12px;
-    border: 1px solid var(--border);
-    border-radius: 22px;
-    background: transparent;
+    border: 0;
+    border-radius: 999px;
     color: var(--text-primary);
     cursor: pointer;
     font: inherit;
@@ -487,31 +483,6 @@
     height: 18px;
     accent-color: var(--text-primary);
     flex: none;
-  }
-
-  .chart-picker {
-    display: flex;
-    padding: 3px;
-    border-radius: 22px;
-    background: var(--bg);
-  }
-
-  .chart-picker button {
-    flex: 1;
-    min-height: 38px;
-    padding: 4px;
-    border: 0;
-    border-radius: 20px;
-    background: none;
-    font: inherit;
-    font-size: 13px;
-    color: var(--text-secondary);
-    cursor: pointer;
-  }
-
-  .chart-picker button[aria-pressed=true] {
-    background: var(--text-primary);
-    color: var(--bg);
   }
 
   .dropzone {

@@ -68,13 +68,13 @@ describe('chart dates', () => {
     expect(reportCoverage(report, 'zh').range).toBe('截止日未提供');
   });
 
-  it('uses only actual in-year plays and updates the poster when the file changes', () => {
+  it('keeps source and date coverage in the report details and off the shared poster', () => {
     const early = local('2026-11-13');
     const late = local('2026-12-31');
     expect(reportCoverage(early, 'en').range).toBe('Mar 9–Nov 13');
     expect(reportCoverage(late, 'en').range).toBe('Mar 9–Dec 31');
-    expect(posterHead(early)).toContain('本机 3月9日–11月13日');
-    expect(posterHead(late)).toContain('本机 3月9日–12月31日');
+    expect(posterHead(early).join(' ')).not.toMatch(/本机|3月9日|11月13日/);
+    expect(posterHead(late).join(' ')).not.toMatch(/本机|3月9日|12月31日/);
     expect(reportCoverage(local('2026-03-09'), 'en').range).toBe('Mar 9');
     expect(late.tierB?.totalPlays).toBe(5);
     expect(late.portrait.tracks.map(song => song.name)).toEqual(['First', 'Last']);
@@ -91,7 +91,7 @@ describe('chart dates', () => {
     expect(enriched.portrait.verdict).toEqual(apple.portrait.verdict);
     expect(enriched.portrait.sides).toEqual(apple.portrait.sides);
     expect(enriched.portrait.age).toEqual(apple.portrait.age);
-    expect(posterHead(enriched)).toContain('Apple + 本机 3月9日–12月31日');
+    expect(posterHead(enriched).join(' ')).not.toMatch(/本机|Apple \+|3月9日|12月31日/);
     expect(chapterFacts(enriched, 'identity', 'zh').rows.at(-1)?.detail).toContain('日期只对应本机文件');
     expect(chapterFacts(enriched, 'identity', 'zh').rows.at(-1)?.detail).toContain('没有给出截止日');
     expect(JSON.stringify(computePosterLayout(enriched, 'b-front', 'zh'))).not.toMatch(/private-name|First|Last/);

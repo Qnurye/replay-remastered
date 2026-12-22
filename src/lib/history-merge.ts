@@ -2,26 +2,39 @@ import { catalogImage } from './api/apple-artwork';
 import { canonical, nameKey } from './catalog-name';
 import { historyCollections, isCatalogId } from './history-collections';
 import type { PlayHistoryImportResult } from './tier-b-csv';
-import type { MonthlyHighlight, RankedSong, ReplayDataset } from './types';
+import type { MonthlyHighlight, RankedArtist, RankedSong, ReplayDataset } from './types';
 
 type Chart = Pick<ReplayDataset, 'songs' | 'albums' | 'artists'>;
 type Highlight = NonNullable<MonthlyHighlight['topSong']>;
 
-function originalCover(song: Highlight) {
+export function originalCover(song: Pick<RankedSong, 'artwork'>) {
   return !song.artwork.isPlaceholder && catalogImage(song.artwork.url);
 }
 
-export function historyCoverage({ songs }: ReplayDataset) {
-  return {
-    total: songs.length,
-    covers: songs.filter(originalCover).length,
-    details: songs.filter(song => nameKey(song.name) && nameKey(song.artistName)
-      && nameKey(song.albumName) && song.genreNames.some(nameKey) && song.releaseYear && song.durationInMillis > 0 && !song.estimatedDuration).length,
-  };
+function historyCoverage({ songs }: ReplayDataset) {
+  const missingArtwork = new Set<string>();
+  let details = 0;
+  let searched = 0;
+  let equivalents = 0;
+  let canSearch = false;
+  let canRetry = false;
+  for (const song of songs) {
+    if (song.name.trim() && song.name !== '未命名曲目' && nameKey(song.artistName) && nameKey(song.albumName)
+      && song.genreNames.some(nameKey) && song.releaseYear && song.durationInMillis > 0 && !song.estimatedDuration) details++;
+    if (!originalCover(song)) {
+      missingArtwork.add(song.id);
+      canRetry ||= isCatalogId(song.id);
+      canSearch ||= !!searchTerm(song);
+    } else if (song.catalogMatch?.by === 'equivalent') equivalents++;
+    else if (song.catalogMatch?.by === 'title') searched++;
+  }
+  const total = songs.length;
+  const coverage = { total, covers: total - missingArtwork.size, details, searched, equivalents, canSearch, canRetry };
+  return { coverage, missingArtwork };
 }
 
 export function searchTerm(song: Highlight) {
-  if (isCatalogId(song.id) || originalCover(song) || !nameKey(song.name) || song.name === '未命名曲目') return;
+  if (originalCover(song) || !nameKey(song.name) || song.name === '未命名曲目') return;
   const context = nameKey(song.artistName) ? song.artistName
     : nameKey(song.albumName) && song.durationInMillis && !song.estimatedDuration ? song.albumName : '';
   if (!context) return;
@@ -29,7 +42,10 @@ export function searchTerm(song: Highlight) {
 }
 
 export function matchSong(song: Highlight, candidates: RankedSong[], allowSameRecording = false) {
-  if (isCatalogId(song.id)) return candidates.find(candidate => candidate.id === song.id);
+  if (isCatalogId(song.id)) {
+    const exact = candidates.find(candidate => candidate.id === song.id);
+    if (exact || !allowSameRecording) return exact;
+  }
   const artist = nameKey(song.artistName);
   const album = nameKey(song.albumName);
   const title = nameKey(song.name);
@@ -48,20 +64,24 @@ export function matchSong(song: Highlight, candidates: RankedSong[], allowSameRe
     && other.releaseDate === first.releaseDate && other.contentRating === first.contentRating)) return first;
 }
 
+function preferredArtwork(first: Pick<RankedSong, 'artwork'>, other: Pick<RankedSong, 'artwork'>) {
+  return originalCover(first) || !originalCover(other) ? first.artwork : other.artwork;
+}
+
 function withDetails(song: RankedSong, other: RankedSong): RankedSong {
   const duration = song.durationInMillis > 0 && (!song.estimatedDuration || !other.durationInMillis) ? song : other;
   return {
     ...song,
     history: song.history ?? other.history,
-    name: song.name || other.name,
-    artistName: song.artistName || other.artistName,
-    albumName: song.albumName || other.albumName,
+    name: song.name && song.name !== '未命名曲目' ? song.name : other.name,
+    artistName: nameKey(song.artistName) || !nameKey(other.artistName) ? song.artistName : other.artistName,
+    albumName: nameKey(song.albumName) ? song.albumName : other.albumName,
     albumId: song.albumId ?? other.albumId,
     composerName: song.composerName || other.composerName,
     releaseDate: song.releaseDate || other.releaseDate,
     releaseYear: song.releaseYear || other.releaseYear,
-    genreNames: song.genreNames.length ? song.genreNames : other.genreNames,
-    artwork: originalCover(song) || !originalCover(other) ? song.artwork : other.artwork,
+    genreNames: song.genreNames.some(nameKey) ? song.genreNames : other.genreNames,
+    artwork: preferredArtwork(song, other),
     durationInMillis: duration.durationInMillis,
     estimatedDuration: !!duration.estimatedDuration,
     appleMusicUrl: song.appleMusicUrl || other.appleMusicUrl,
@@ -77,31 +97,32 @@ function withDetails(song: RankedSong, other: RankedSong): RankedSong {
   };
 }
 
-function enrichMonths(months: MonthlyHighlight[], songs: RankedSong[], matchNames: boolean) {
+function enrichMonths(months: MonthlyHighlight[], songs: Map<string, RankedSong>) {
   return months.map(entry => {
-    if (!entry.topSong) return entry;
-    const { topSong } = entry;
-    const track = songs.find(track => track.id === topSong.id) ?? (matchNames ? matchSong(topSong, songs) : undefined);
-    if (!track) return entry;
-    const { id, name, artistName, albumName, artwork, appleMusicUrl } = track;
-    return { ...entry, topSong: { id, name, artistName, albumName, artwork, appleMusicUrl } };
+    const track = entry.topSong && songs.get(entry.topSong.id);
+    if (!track || !entry.topSong) return entry;
+    const { id, name, artistName, albumName, appleMusicUrl } = track;
+    const artwork = preferredArtwork(entry.topSong, track);
+    return { ...entry, topSong: { ...entry.topSong, id, name, artistName, albumName, artwork, appleMusicUrl } };
   });
 }
 
-export function enrichHistory(local: ReplayDataset, catalog: Chart, matchNames = false) {
+function matchedHistory(local: ReplayDataset, catalog: Chart, matches: Map<string, RankedSong>) {
   const songs = local.songs.map(song => {
-    if (!matchNames && !isCatalogId(song.id)) return song;
-    const match = matchSong(song, catalog.songs);
+    const match = matches.get(song.id);
     if (!match) return song;
     const enriched = withDetails(match, song);
     return {
       ...enriched, id: song.id, rank: song.rank, history: song.history,
+      catalogMatch: match.catalogMatch ?? song.catalogMatch,
+      releaseYear: match.catalogMatch && song.releaseYear ? song.releaseYear : enriched.releaseYear,
+      releaseDate: match.catalogMatch && song.releaseDate ? song.releaseDate : enriched.releaseDate,
       artwork: originalCover(enriched) ? enriched.artwork : song.artwork,
     };
   });
   const extended = local.extended && {
     ...local.extended,
-    monthly: enrichMonths(local.extended.monthly, [...songs, ...catalog.songs], matchNames),
+    monthly: enrichMonths(local.extended.monthly, new Map(songs.map(song => [song.id, song]))),
   };
   return {
     ...local, songs, extended,
@@ -109,42 +130,122 @@ export function enrichHistory(local: ReplayDataset, catalog: Chart, matchNames =
   };
 }
 
-export function mergeHistory(history: ReplayDataset, official: ReplayDataset) {
-  if (history.source !== 'local' || official.source !== 'apple-music' || history.year !== official.year) return;
-  const matches = new Map<string, RankedSong>();
-  for (const song of history.songs) {
-    const match = matchSong(song, official.songs);
-    if (match && (!matches.has(match.id) || song.id === match.id)) matches.set(match.id, song);
+export function enrichHistory(local: ReplayDataset, catalog: Chart) {
+  return matchedHistory(local, catalog, new Map(catalog.songs.map(song => [song.id, song])));
+}
+
+function combineRankings<T extends RankedArtist>(
+  official: T[], local: T[], key: (item: T) => string, supplement?: (first: T, other: T) => Partial<T>,
+) {
+  const items = [...official];
+  const byName = new Map(official.map((item, index) => [key(item), index]));
+  const byId = new Map(official.map((item, index) => [item.id, index]));
+  let rank = Math.max(0, ...official.map(item => item.rank));
+  for (const item of local) {
+    const label = key(item);
+    const index = byId.get(item.id) ?? byName.get(label);
+    if (index !== undefined) {
+      const first = items[index];
+      items[index] = {
+        ...first, ...supplement?.(first, item),
+        genreNames: first.genreNames.some(nameKey) ? first.genreNames : item.genreNames,
+        artwork: preferredArtwork(first, item),
+        appleMusicUrl: first.appleMusicUrl || item.appleMusicUrl,
+      };
+      continue;
+    }
+    byName.set(label, items.length);
+    byId.set(item.id, items.length);
+    items.push({ ...item, rank: ++rank });
   }
-  const local = enrichHistory(history, official, true);
+  return items;
+}
+
+function supplementFromHighlights(history: ReplayDataset, official: ReplayDataset) {
+  if (!official.extended) return history;
+  const { monthly, recentRotation } = official.extended;
+  const tracks = new Map<string, Highlight>();
+  for (const song of [...recentRotation, ...monthly.flatMap(entry => entry.topSong ?? [])]) {
+    if (isCatalogId(song.id) && originalCover(song)) tracks.set(song.id, song);
+  }
+  if (!tracks.size) return history;
+  const songs = history.songs.map(song => {
+    const detail = tracks.get(song.id);
+    if (!detail || originalCover(song)) return song;
+    return {
+      ...song, artwork: detail.artwork, appleMusicUrl: detail.appleMusicUrl || song.appleMusicUrl,
+      albumName: song.albumName || detail.albumName,
+      artistName: nameKey(song.artistName) ? song.artistName : detail.artistName,
+    };
+  });
+  return { ...history, songs };
+}
+
+function mergeHistory(history: ReplayDataset, official: ReplayDataset) {
+  const byId = new Map(official.songs.map(song => [song.id, song]));
+  const matches = new Map<string, RankedSong>();
+  const linked = new Map<string, RankedSong>();
+  for (const song of history.songs) {
+    const match = byId.get(song.id);
+    if (match) {
+      matches.set(song.id, match);
+      linked.set(match.id, song);
+    }
+  }
+  for (const song of history.songs) {
+    if (matches.has(song.id) || (isCatalogId(song.id) && !song.catalogMatch)) continue;
+    const match = song.catalogMatch ? byId.get(song.catalogMatch.id) : matchSong(song, official.songs);
+    if (!match || linked.has(match.id)) continue;
+    matches.set(song.id, match);
+    linked.set(match.id, song);
+  }
+  const local = matchedHistory(supplementFromHighlights(history, official), official, matches);
   const songs = official.songs.map(song => {
-    const match = matches.get(song.id);
+    const match = linked.get(song.id);
     return match ? withDetails(song, match) : song;
   });
-  const monthly = enrichMonths(official.extended?.monthly ?? [], songs, false);
-  const missing = local.extended?.monthly.filter(entry => !monthly.some(month => month.month === entry.month)) ?? [];
+  let rank = songs.reduce((max, song) => Math.max(max, song.rank), 0);
+  for (const song of local.songs) {
+    if (!matches.has(song.id)) songs.push({ ...song, rank: ++rank });
+  }
+  const allSongs = new Map(songs.map(song => [song.id, song]));
+  const months = new Map(local.extended?.monthly.map(entry => [entry.month, entry]));
+  for (const entry of official.extended?.monthly ?? []) {
+    const fallback = months.get(entry.month);
+    months.set(entry.month, {
+      ...entry, topSong: entry.topSong ?? fallback?.topSong, topArtist: entry.topArtist ?? fallback?.topArtist,
+    });
+  }
   const extra = official.extended ?? local.extended;
   const extended = extra && {
     ...extra,
-    monthly: [...monthly, ...missing.map(entry => ({ ...entry, fromHistory: true }))].sort((a, b) => a.month - b.month),
+    monthly: enrichMonths([...months.values()].sort((a, b) => a.month - b.month), allSongs),
   };
-  const apple = { ...official, songs, extended };
-  return { local, apple, shared: matches.size };
+  const dataset = {
+    ...official, songs, extended,
+    artists: combineRankings(official.artists, local.artists, artist => canonical(artist.name)),
+    albums: combineRankings(official.albums, local.albums,
+      album => `${canonical(album.artistName)}\0${canonical(album.name)}`,
+      (first, other) => ({
+        releaseDate: first.releaseDate || other.releaseDate,
+        releaseYear: first.releaseYear || other.releaseYear,
+        trackCount: first.trackCount ?? other.trackCount,
+        recordLabel: first.recordLabel || other.recordLabel,
+        editorialNotes: first.editorialNotes || other.editorialNotes,
+      })),
+  };
+  return { local, dataset, shared: linked.size };
 }
 
-export function historySources(imported: PlayHistoryImportResult, official?: ReplayDataset) {
+export function historySources(imported: PlayHistoryImportResult, live?: ReplayDataset) {
+  const official = live?.source === 'apple-music' && live.year === imported.dataset.year
+    && imported.dataset.source === 'local' && live.songs.length ? live : undefined;
   const combined = official && mergeHistory(imported.dataset, official);
   const local = combined?.local ?? imported.dataset;
-  const chart = {
-    ...historyCoverage(local),
-    shared: combined?.shared,
-    officialTotal: combined?.apple.songs.length,
-    searched: local.songs.filter(song => song.history?.matchedByName).length,
-    canSearch: local.songs.some(searchTerm),
-    canRetry: local.songs.some(song => isCatalogId(song.id) && !originalCover(song)),
-  };
+  const { coverage, missingArtwork } = historyCoverage(local);
+  const chart = { ...coverage, shared: combined?.shared, officialTotal: official?.songs.length };
   return {
-    imported, local, official: combined && official, apple: combined?.apple,
+    imported, official, dataset: combined?.dataset ?? local, missingArtwork,
     tierB: { ...imported.tierB, chart },
   };
 }

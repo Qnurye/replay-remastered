@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artworkThumb } from '../../api/apple-artwork';
   import { interactions } from '../../interactions';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { fitReading } from '../../ui/reading-layout';
@@ -19,8 +20,9 @@
   import { lockScroll } from '../../motion/scroll-lock';
   import { flyCover, isOnScreen, rectOf, type CoverFlight, type FlightRect } from '../../motion/cover-flight';
   import { autoHeight, reveal } from '../../motion/auto-height';
-  import { trackAt } from './Slide05ReleaseEra.svelte';
+  import { releaseTicks, trackAt } from '../../report-tracks';
   import { i18n } from '../../i18n/store.svelte';
+  import { formatPercent } from '../../i18n';
   import { releaseSummary } from '../../i18n/release-summary';
   import { catalogLang } from '../../i18n/catalog-language';
 
@@ -85,6 +87,7 @@
     albums: AxisAlbum[];
     minRank: number;
     maxRank: number;
+    ticks: ReturnType<typeof releaseTicks>;
   }
 
   interface ActiveAxisInspection {
@@ -149,9 +152,9 @@
   let releaseBoost: (() => void) | null = null;
   let boostTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const split = $derived(report.portrait.split);
-  const tracks = $derived(report.portrait.tracks.length ? report.portrait.tracks : report.topSongs);
-  const effectiveYear = (song: RankedSong) => report.portrait.age.effectiveYears[song.rank]?.year ?? song.releaseYear;
+  const split = $derived(report.analysis.split);
+  const tracks = $derived(report.analysis.tracks);
+  const effectiveYear = (song: RankedSong) => report.analysis.age.effectiveYears[song.rank]?.year ?? song.releaseYear;
   const isCurrent = (song: RankedSong) => song.releaseYear === report.year;
   const released = $derived(tracks.filter((song) => song.releaseYear > 1900 && song.releaseYear <= report.year));
   const dated = $derived(
@@ -160,14 +163,14 @@
       return year > 0 && year <= report.year;
     }),
   );
-  const currentCount = $derived(split.current.length || released.filter(isCurrent).length);
-  const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
+  const currentCount = $derived(report.newVsOld.currentYearCount);
+  const ribbonTotal = $derived(report.colorRibbon.length || report.analysis.tracks.length);
 
   const boundary = $derived.by<[RankedSong, RankedSong] | null>(() => {
     const pair = split.boundary;
     if (pair) {
-      const left = trackAt(report, pair[0]);
-      const right = trackAt(report, pair[1]);
+      const left = trackAt(report.analysis, pair[0]);
+      const right = trackAt(report.analysis, pair[1]);
       if (left && right) return [left, right];
     }
     for (let index = 1; index < released.length; index += 1) {
@@ -180,7 +183,7 @@
     dated.reduce<RankedSong | null>((best, song) => (!best || better(song, best) ? song : best), null);
 
   const newest = $derived(
-    trackAt(report, split.newestRank) ??
+    trackAt(report.analysis, split.newestRank) ??
       pick((song, best) => {
         const songYear = effectiveYear(song);
         const bestYear = effectiveYear(best);
@@ -188,7 +191,7 @@
       }),
   );
   const oldest = $derived(
-    trackAt(report, split.oldestRank) ??
+    trackAt(report.analysis, split.oldestRank) ??
       pick((song, best) => {
         const songYear = effectiveYear(song);
         const bestYear = effectiveYear(best);
@@ -235,7 +238,7 @@
     if (currentCount > 0) {
       return {
         kicker: i18n.t('slide06.kickerCurrent', { year: report.year }),
-        hero: String(released.length ? Math.round((currentCount / released.length) * 100) : 0),
+        hero: formatPercent(report.newVsOld.currentYearShare, i18n.locale, false),
         unit: i18n.t('slide06.unitPercent'),
         sub,
       };
@@ -249,10 +252,10 @@
   });
 
   const boundaryDividerPercent = $derived.by(() => {
-    if (comparison?.mode !== 'boundary' || !tracks.length) return null;
-    const rightIndex = tracks.findIndex((song) => song.rank === comparison.right.song.rank);
+    if (comparison?.mode !== 'boundary' || !released.length) return null;
+    const rightIndex = released.findIndex((song) => song.rank === comparison.right.song.rank);
     if (rightIndex <= 0) return null;
-    return (rightIndex / tracks.length) * 100;
+    return (rightIndex / released.length) * 100;
   });
 
   function albumsFor(songs: RankedSong[]): AxisAlbum[] {
@@ -305,13 +308,13 @@
   });
 
   const rankBins = $derived.by<RankBin[]>(() => {
-    if (currentCount <= 0 || !tracks.length) return [];
-    const count = Math.min(tracks.length, RANK_BIN_MAX);
+    if (currentCount <= 0 || !released.length) return [];
+    const count = Math.min(released.length, RANK_BIN_MAX);
     const bins: RankBin[] = [];
     for (let index = 0; index < count; index += 1) {
-      const start = Math.floor((index * tracks.length) / count);
-      const end = Math.floor(((index + 1) * tracks.length) / count);
-      const songs = tracks.slice(start, end);
+      const start = Math.floor((index * released.length) / count);
+      const end = Math.floor(((index + 1) * released.length) / count);
+      const songs = released.slice(start, end);
       if (!songs.length) continue;
       bins.push({
         index: bins.length,
@@ -319,6 +322,7 @@
         end,
         songs,
         albums: albumsFor(songs),
+        ticks: releaseTicks(songs, report.year),
         minRank: songs[0].rank,
         maxRank: songs[songs.length - 1].rank,
       });
@@ -706,8 +710,8 @@
     if (rect.width <= 0) return null;
     const ratio = Math.min(0.999999, Math.max(0, (clientX - rect.left) / rect.width));
     if (currentCount > 0) {
-      if (!rankBins.length || !tracks.length) return null;
-      const trackIndex = Math.min(tracks.length - 1, Math.floor(ratio * tracks.length));
+      if (!rankBins.length || !released.length) return null;
+      const trackIndex = Math.min(released.length - 1, Math.floor(ratio * released.length));
       const matched = rankBins.find((bin) => trackIndex >= bin.start && trackIndex < bin.end);
       return matched ? matched.index : rankBins.length - 1;
     }
@@ -1233,6 +1237,7 @@
       <div
         bind:this={axisEl}
         class="rank-strip"
+        class:is-dense={released.length > 96}
         class:has-active={activeBinIndex !== null}
         class:is-dragging={axisDragging}
         role="slider"
@@ -1257,8 +1262,10 @@
             class:is-active={activeBinIndex === bin.index}
             style={`flex: ${bin.songs.length} 1 0`}
           >
-            {#each bin.songs as song (song.id)}
-              <span class="rank-tick" class:is-current={isCurrent(song)}></span>
+            {#each bin.ticks as tick}
+              <span class="rank-tick" class:is-current={tick.current > 0}
+                style={`height: ${36 + 48 * Math.sqrt(tick.current / tick.total)}%; flex-grow: ${tick.total}`}>
+              </span>
             {/each}
           </span>
         {/each}
@@ -1373,7 +1380,7 @@
                       data-interactive
                       onclick={(event) => selectAlbum(album, event)}
                     >
-                      <img class="axis-album-art" src={album.artwork.url} alt="" decoding="async" loading="lazy" />
+                      <img class="axis-album-art" src={artworkThumb(album.artwork.url)} alt="" decoding="async" loading="lazy" />
                       <span class="axis-album-copy" lang={catalogLang(i18n.locale, album.albumName, album.artistName)}>
                         <span class="axis-album-name">{album.albumName}</span>
                         <span class="axis-album-artist">{album.artistName}</span>
@@ -1801,6 +1808,10 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  .rank-strip.is-dense, .rank-strip.is-dense .rank-bin {
+    gap: 1px;
+  }
+
   .rank-strip.is-dragging,
   .span-timeline.is-dragging {
     cursor: grabbing;
@@ -1850,7 +1861,6 @@
   }
 
   .rank-tick.is-current {
-    height: 84%;
     border-radius: 2px;
     opacity: 0.92;
   }

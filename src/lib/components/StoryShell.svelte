@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { filterCharts, playThresholds } from '../analytics';
+  import { analysisSlides } from '../portrait';
+  import PlayCountFilter from './PlayCountFilter.svelte';
+  import AnalysisTracks from './AnalysisTracks.svelte';
   import { fitReading } from '../ui/reading-layout';
   import ReadingText from '../ui/ReadingText.svelte';
   import { onMount, tick, untrack, type Component } from 'svelte';
@@ -9,7 +13,7 @@
   import type { TransitionConfig } from 'svelte/transition';
   import type { ReplayReport, SlideId, SlidePalette } from '../types';
   import type { ReportAction } from '../metrics';
-  import type { DemoVariant } from '../season';
+  import { OVERVIEW_TRACKS, type DemoVariant } from '../season';
   import type { Navigation } from '../engagement';
   import { interactions, observeReveal } from '../interactions';
   import { watchSwipeHint } from '../motion/swipe-hint';
@@ -173,6 +177,15 @@
   let entryOpen = $state(entryNoticeDue());
   let menuOpen = $state(false);
   let chaptersOpen = $state(false);
+  let tracksOpen = $state(false);
+  let minimum = $state(1);
+  const thresholds = $derived(report.tierB ? playThresholds(report.analysis.tracks) : []);
+  const filtered = $derived(filterCharts(report, minimum, i18n.locale));
+
+  function changeMinimum(value: number) {
+    if (activeSlide === 'release-era') player.stop();
+    minimum = value;
+  }
   let reducedMotion = $state(false);
   let pulses = $state<(RibbonPulseEvent & { id: number })[]>([]);
   let navigation = 0;
@@ -205,6 +218,13 @@
   const lastIndex = $derived(slides.length - 1);
   const currentIndex = $derived(Math.min(activeIndex, lastIndex));
   const activeSlide = $derived(slides[currentIndex]);
+  const showFilter = $derived(analysisSlides.includes(activeSlide) &&
+    (thresholds.length > 0 || report.analysis.tracks.length > OVERVIEW_TRACKS));
+  const missingDetails = $derived(
+    (activeSlide === 'new-vs-old' && !filtered.analysis.split.current.length && filtered.analysis.age.dated.length < 2) ||
+    (activeSlide === 'composers' && !filtered.composers.coveredCount) ||
+    (activeSlide === 'genre-map' && !filtered.analysis.territories.groups.length)
+  );
   const requestedIndex = $derived(pendingNavigation?.index ?? currentIndex);
   const measureReport = reportTracker();
   $effect(() => {
@@ -216,7 +236,7 @@
     if (report.source === 'demo' && activeSlide === 'share-poster') onPrepareAppleMusic();
   });
   const notice = $derived(warning?.message ?? sparseNotice);
-  const overlayOpen = $derived(factsOpen || menuOpen || chaptersOpen || entryOpen);
+  const overlayOpen = $derived(factsOpen || menuOpen || chaptersOpen || tracksOpen || entryOpen);
   const reportIdentity = $derived(`${report.source}:${report.year}:${report.summaryCounts.songs}`);
   const activeLabel = $derived(chapterLabel(activeSlide));
   const edition = $derived(posterEdition(report));
@@ -230,7 +250,7 @@
   function paletteFor(slide: SlideId): SlidePalette {
     switch (slide) {
       case 'color-ribbon': {
-        const artwork = report.portrait.tracks[0]?.artwork;
+        const artwork = report.portrait.tracks[report.ribbonFocusIndex]?.artwork;
         return artwork ? buildSlidePalette(artwork) : report.masterPalette;
       }
       case 'top-song':
@@ -240,13 +260,13 @@
       case 'artists-albums':
         return report.artistsAndAlbums.palette;
       case 'release-era':
-        return report.releaseEra.palette;
+        return filtered.releaseEra.palette;
       case 'new-vs-old':
-        return report.newVsOld.palette;
+        return filtered.newVsOld.palette;
       case 'composers':
-        return report.composers.palette;
+        return filtered.composers.palette;
       case 'genre-map':
-        return report.genreMap.palette;
+        return filtered.genreMap.palette;
       case 'year-pulse': {
         const artwork = report.portrait.pulse.monthly[0]?.topSong?.artwork;
         return artwork ? buildSlidePalette(artwork) : report.masterPalette;
@@ -629,8 +649,15 @@
   </div>
 
   <header class="chrome">
-    <div class="chrome-left" class:is-yielding={chromeYield} bind:this={chromeLeft}>
-      <span class="wordmark">{i18n.t('app.title')}</span>
+    <div class="chrome-left" class:with-filter={showFilter} class:is-yielding={chromeYield} bind:this={chromeLeft}>
+      {#if showFilter}
+        <PlayCountFilter
+          history={report.tierB} options={thresholds} {minimum} count={filtered.analysis.tracks.length}
+          onChange={changeMinimum} onOpen={() => (tracksOpen = true)}
+        />
+      {:else}
+        <span class="wordmark">{i18n.t('app.title')}</span>
+      {/if}
     </div>
     <button
       data-action="facts-open"
@@ -663,13 +690,24 @@
           {@const onTintOverride = setTintFor(slideId)}
           {#if slideId === 'color-ribbon' || slideId === 'top-song' || slideId === 'top-songs' || slideId === 'artists-albums'}
             <ActiveSlideComponent {report} {player} {onTintOverride} />
-          {:else if slideId === 'release-era'}
-            <ActiveSlideComponent {report} {player} onOpenFacts={openFacts} {onTintOverride} />
+          {:else if analysisSlides.includes(slideId)}
+            {#key minimum}
+              {#if missingDetails}
+                <section class="missing-details">
+                  <h1>{i18n.t(`chapter.${slideId}`)}</h1>
+                  <p>{i18n.t('analysis.missing')}</p>
+                </section>
+              {:else if slideId === 'release-era'}
+                <ActiveSlideComponent report={filtered} {player} onOpenFacts={openFacts} {onTintOverride} />
+              {:else}
+                <ActiveSlideComponent report={filtered} {onTintOverride} />
+              {/if}
+            {/key}
           {:else if slideId === 'identity'}
-            <ActiveSlideComponent {report} onOpenFacts={openFacts} {onTintOverride} />
+            <ActiveSlideComponent report={filtered} onOpenFacts={openFacts} {onTintOverride} />
           {:else if slideId === 'share-poster'}
             <ActiveSlideComponent
-              {report}
+              report={filtered}
               onRestart={() => goTo(0, 'restart')}
               {onBackToLanding}
               {onConnectAppleMusic}
@@ -754,6 +792,10 @@
 {/snippet}
 
 <div class="sheet-palette" data-surface={effectivePalette.isDark ? 'dark' : 'light'} style={cssVars}>
+  {#if showFilter}
+    <AnalysisTracks open={tracksOpen} report={filtered} slide={activeSlide} {minimum} onClose={() => (tracksOpen = false)} />
+  {/if}
+
   <NativeSheet analysisScreen="chapters" open={chaptersOpen} title={i18n.t('common.chapters')} tint={62} blur={14} onClose={() => (chaptersOpen = false)}>
     <ol class="group">
       {#each slides as slide, index (slide)}
@@ -824,7 +866,7 @@
   {#if FactsSheetComponent}
     <FactsSheetComponent
       open={factsOpen}
-      {report}
+      report={filtered}
       slide={activeSlide}
       onClose={() => (factsOpen = false)}
       onOpenTierB={openTierB}
@@ -1029,6 +1071,12 @@
     transition: opacity 240ms ease;
   }
 
+  .chrome-left.with-filter {
+    z-index: 10;
+    pointer-events: auto;
+    right: calc(var(--chrome-gutter) + var(--help-size) + 8px);
+  }
+
   .wordmark {
     overflow: hidden;
     padding-inline-end: 0.08em;
@@ -1109,6 +1157,16 @@
     flex: 1;
     display: grid;
     overflow-x: clip;
+  }
+
+  .missing-details {
+    color: var(--text-secondary);
+    font-family: var(--font-ui);
+  }
+
+  .missing-details h1 {
+    color: var(--text-primary);
+    font-size: 24px;
   }
 
   .slide-frame[data-priming] {

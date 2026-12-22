@@ -30,7 +30,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
         '报告完全在你的浏览器内生成。',
         '连接 Apple Music 时，浏览器通过 MusicKit 直接向 Apple 读取你的 Replay 榜单，不经过我们的服务器。',
         '导入的播放历史 ZIP / CSV 文件只在本机解压和分析，绝不会上传到任何服务器。',
-        '启用封面查询后，浏览器将榜单的公开曲目 ID 直接发送给 Apple。仅在你选择按歌名查找时，才会将缺少 ID 的歌名和艺人或专辑名发给 Apple。两种方式都不发送播放次数或时间。',
+        '启用封面查询后，浏览器将当年所有歌曲的公开曲目 ID 直接发送给 Apple。仅在你选择按歌名查找时，才会将缺少封面的歌名和艺人或专辑名发给 Apple。两种方式都不发送播放次数或时间。',
       ],
     },
     never: {
@@ -75,7 +75,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
         '報告完全在你的瀏覽器內產生。',
         '連接 Apple Music 時，瀏覽器透過 MusicKit 直接向 Apple 讀取你的 Replay 榜單，不會經過我們的伺服器。',
         '匯入的播放紀錄 ZIP / CSV 檔案只在本機解壓縮與分析，絕不會上傳到任何伺服器。',
-        '啟用封面查詢後，瀏覽器會將榜單的公開歌曲 ID 直接傳給 Apple。只有在你選擇按歌名查找時，才會將缺少 ID 的歌名和藝人或專輯名傳給 Apple。兩種方式都不傳送播放次數或時間。',
+        '啟用封面查詢後，瀏覽器會將當年所有歌曲的公開歌曲 ID 直接傳給 Apple。只有在你選擇按歌名查找時，才會將缺少封面的歌名和藝人或專輯名傳給 Apple。兩種方式都不傳送播放次數或時間。',
       ],
     },
     never: {
@@ -120,7 +120,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
         'Your report is generated entirely inside your browser.',
         'When you connect Apple Music, your browser fetches your Replay charts directly from Apple through MusicKit. They never pass through our servers.',
         'Play history ZIP or CSV files you import are unpacked and analyzed on this device and are never uploaded to any server.',
-        'With artwork lookup on, the browser sends public chart track IDs directly to Apple. Only if you choose to search by title does Apple receive titles and artist or album names for songs without IDs. Neither lookup sends play counts or timestamps.',
+        'With artwork lookup on, the browser sends public track IDs for the entire selected year directly to Apple. Only if you choose to search by title does Apple receive titles and artist or album names for songs without artwork. Neither lookup sends play counts or timestamps.',
       ],
     },
     never: {
@@ -171,7 +171,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
         'レポートはすべてブラウザ内で作成されます。',
         'Apple Music に接続すると、ブラウザが MusicKit を通じて Apple から直接 Replay のランキングを取得します。当サイトのサーバーは経由しません。',
         '読み込んだ再生履歴の ZIP / CSV ファイルはこの端末内で展開・分析され、どのサーバーにもアップロードされません。',
-        'カバーを取得する場合、ブラウザはランキングの曲の公開 ID を Apple に直接送信します。曲名検索を選択した場合のみ、ID のない曲の曲名とアーティスト名またはアルバム名を Apple に送信します。再生回数や日時は送信しません。',
+        'カバーを取得する場合、ブラウザはその年のすべての曲の公開 ID を Apple に直接送信します。曲名検索を選択した場合のみ、カバーのない曲の曲名とアーティスト名またはアルバム名を Apple に送信します。再生回数や日時は送信しません。',
       ],
     },
     never: {
@@ -216,7 +216,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
         '리포트는 전적으로 브라우저 안에서 만들어집니다.',
         'Apple Music에 연결하면 브라우저가 MusicKit을 통해 Apple에서 Replay 차트를 직접 가져옵니다. 저희 서버를 거치지 않습니다.',
         '가져온 재생 기록 ZIP / CSV 파일은 이 기기에서 압축을 풀고 분석하며, 어떤 서버에도 업로드되지 않습니다.',
-        '표지 조회 시 브라우저가 차트 곡의 공개 ID를 Apple에 직접 보냅니다. 제목으로 검색할 때만 ID가 없는 곡의 제목과 아티스트 또는 앨범 이름을 Apple에 보냅니다. 재생 횟수와 시간은 보내지 않습니다.',
+        '표지 조회 시 브라우저가 해당 연도 모든 곡의 공개 ID를 Apple에 직접 보냅니다. 제목으로 검색할 때만 표지가 없는 곡의 제목과 아티스트 또는 앨범 이름을 Apple에 보냅니다. 재생 횟수와 시간은 보내지 않습니다.',
       ],
     },
     never: {
@@ -261,7 +261,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
         'Votre bilan est entièrement généré dans votre navigateur.',
         'Lorsque vous connectez Apple Music, votre navigateur récupère vos classements Replay directement auprès d’Apple via MusicKit. Ils ne transitent jamais par nos serveurs.',
         'Les fichiers ZIP ou CSV d’historique d’écoute que vous importez sont décompressés et analysés sur cet appareil, sans jamais être envoyés à un serveur.',
-        'Pour les pochettes, le navigateur envoie les identifiants publics des titres du classement directement à Apple. Seule la recherche par titre, à votre demande, envoie le titre et le nom de l’artiste ou de l’album des morceaux sans identifiant. Ni les horaires ni les nombres d’écoutes ne sont transmis.',
+        'Pour les pochettes, le navigateur envoie les identifiants publics de tous les titres de l’année directement à Apple. Seule la recherche par titre, à votre demande, envoie le titre et le nom de l’artiste ou de l’album des morceaux sans pochette. Ni les horaires ni les nombres d’écoutes ne sont transmis.',
       ],
     },
     never: {
@@ -312,7 +312,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
         'Tu informe se genera por completo en tu navegador.',
         'Al conectar Apple Music, tu navegador obtiene tus listas de Replay directamente de Apple mediante MusicKit. Nunca pasan por nuestros servidores.',
         'Los archivos ZIP o CSV de historial que importas se descomprimen y analizan en este dispositivo y nunca se suben a ningún servidor.',
-        'Al consultar las portadas, el navegador envía directamente a Apple los ID públicos de la lista. Solo si eliges buscar por título se envían el título y el nombre del artista o álbum de los temas sin ID. No se envían fechas, horas ni recuentos de reproducción.',
+        'Al consultar las portadas, el navegador envía directamente a Apple los ID públicos de todas las canciones del año. Solo si eliges buscar por título se envían el título y el nombre del artista o álbum de los temas sin portada. No se envían fechas, horas ni recuentos de reproducción.',
       ],
     },
     never: {

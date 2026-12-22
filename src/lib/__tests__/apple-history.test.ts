@@ -194,3 +194,54 @@ it('assigns exactly matched hour lists and avoids converting skip-only rows to p
   expect(result.hourlyDistribution.slice(10, 13)).toEqual([1, 1, 1]);
   expect(result.hourlyDistribution.reduce((a, b) => a + b)).toBe(3);
 });
+
+it('joins split activity events by day, title and exact playback time without counting them twice', async () => {
+  const stats = [
+    'Date Played,Track Identifier,Track Description,Play Count,Play Duration Milliseconds',
+    '20260101,101,One - Pieces,1,245678',
+    '20260101,102,Two - Seconds,2,90000',
+  ].join('\n');
+  const events = [
+    'Event Type,Event Start Timestamp,Song Name,Album Name,Play Duration Milliseconds,Media Duration In Milliseconds',
+    'PLAY_START,2026-01-01T08:00:00Z,Pieces,Unrelated,64500,340000',
+    'PLAY_END,2026-01-01T08:00:00Z,Pieces,Original,64500,245000',
+    'PLAY_END,2026-01-01T08:01:04Z,Pieces,,181178,245000',
+    'PLAY_END,2026-01-01T09:00:00Z,Seconds,Remix,90001,224000',
+    'PLAY_END,2026-01-02T10:00:00Z,Seconds,Remix,90000,224000',
+  ].join('\n');
+  const zip = await zipped(new JSZip().file(dailyName, stats).file(activityName, events));
+  const { tierB, dataset } = await parsePlayHistoryImport(zip);
+  expect(tierB).toMatchObject({ totalPlays: 3, rowCount: 2, activeDays: 1, activityCoverage: { activeDays: 2 } });
+  const pieces = dataset.songs.find(song => song.id === '101');
+  expect(pieces).toMatchObject({
+    albumName: 'Original', durationInMillis: 245000, estimatedDuration: false, history: { plays: 1, ms: 245678 },
+  });
+  expect(dataset.albums.map(album => album.name)).toEqual(['Original']);
+  expect(dataset.songs.find(song => song.id === '102')).toMatchObject({ albumName: '', estimatedDuration: true });
+  expect((await parseTierBFile(zip)).totalPlays).toBe(3);
+});
+
+it('leaves ambiguous album and duration matches out of the daily report', async () => {
+  const stats = [
+    'Date Played,Track Identifier,Track Description,Play Count,Play Duration Milliseconds',
+    '20260101,101,A - Repeated,1,50000',
+    '20260101,102,B - Repeated,1,30000',
+    '20260101,103,C - Alternate,1,60000',
+    '20260102,103,C - Alternate,1,60000',
+    '20260101,104,D - Mismatch,1,90000',
+    '20260101,105,E - Conflict,1,120000',
+  ].join('\n');
+  const events = [
+    'Event Type,Event Start Timestamp,Song Name,Album Name,Artist Name,Play Duration Milliseconds,Media Duration In Milliseconds',
+    'PLAY_END,2026-01-01T08:00:00Z,Repeated,Live,,50000,120000',
+    'PLAY_END,2026-01-01T08:00:00Z,Alternate,Studio,C,60000,240000',
+    'PLAY_END,2026-01-02T08:00:00Z,Alternate,Live,C,60000,240000',
+    'PLAY_END,2026-01-01T09:00:00Z,Mismatch,Studio,Wrong,90000,92000',
+    'PLAY_END,2026-01-01T09:00:00Z,Conflict,Studio,E,60000,120000',
+    'PLAY_END,2026-01-01T09:01:00Z,Conflict,Studio,E,60000,220000',
+  ].join('\n');
+  const zip = await zipped(new JSZip().file(dailyName, stats).file(activityName, events));
+  const { dataset } = await parsePlayHistoryImport(zip);
+  expect(dataset.songs).toHaveLength(5);
+  expect(dataset.songs.every(song => song.albumName === '' && song.estimatedDuration)).toBe(true);
+});

@@ -600,10 +600,14 @@ describe('Apple Music extended summaries', () => {
     expect(requests.some(url => url.searchParams.get('filter[year]') === '2025')).toBe(false);
   });
 
-  it('limits charts to 100, batches 50 IDs and distinguishes empty ratings from empty library responses', async () => {
+  it('continues past 100 songs, batches 50 IDs and distinguishes empty ratings from empty library responses', async () => {
     const songs = Array.from({ length: 101 }, (_, index) => song(String(index), 'Song ' + index));
     const requests = mockApple(({ pathname, searchParams }) => {
-      if (searchParams.get('filter[year]') === 'latest') return Response.json({ data: [annual(2025, songs)] });
+      if (searchParams.get('filter[year]') === 'latest') {
+        const first = annual(2025, songs.slice(0, 100));
+        return Response.json({ data: [{ ...first, views: { 'top-songs': { ...first.views['top-songs'], next: '/v1/me/more' } } }] });
+      }
+      if (pathname === '/v1/me/more') return Response.json({ data: songs.slice(100), next: '/v1/me/more' });
       if (pathname === '/v1/me/ratings/songs' && searchParams.get('ids')?.startsWith('0,')) {
         return new Response(null, { status: 403 });
       }
@@ -611,13 +615,14 @@ describe('Apple Music extended summaries', () => {
       return Response.json({ data: [] });
     });
     const dataset = await fetchMusicSummaries(session);
-    expect(dataset.songs).toHaveLength(100);
+    expect(dataset.songs).toHaveLength(101);
+    expect(requests.filter(url => url.pathname === '/v1/me/more')).toHaveLength(1);
     expect(dataset.extended).toMatchObject({ ratingsAvailable: true, libraryAvailable: false, songSignals: {} });
     expect(dataset.extended?.recentRotation).toHaveLength(6);
     for (const path of ['/v1/me/ratings/songs', '/v1/catalog/cn/songs']) {
       const batches = requests.filter(url => url.pathname === path).map(url => url.searchParams.get('ids')!.split(','));
-      expect(batches.map(batch => batch.length)).toEqual([50, 50]);
-      expect(batches.flat()).toEqual(songs.slice(0, 100).map(track => track.id));
+      expect(batches.map(batch => batch.length)).toEqual([50, 50, 1]);
+      expect(batches.flat()).toEqual(songs.map(track => track.id));
     }
   });
 });

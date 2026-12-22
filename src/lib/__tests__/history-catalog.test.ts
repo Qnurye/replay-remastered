@@ -84,7 +84,7 @@ it('looks up sorted public IDs directly with Apple, retaining local order, count
   expect(imported.dataset.songs[0].artwork.url).toMatch(/^data:/);
 });
 
-it('includes a monthly winner outside the annual top 100, but not the rest of the file', async () => {
+it('enriches every distinct song including monthly winners and songs played just once', async () => {
   const imported = parse([
     'Date Played,Track Identifier,Track Description,Play Count',
     ...Array.from({ length: 100 }, (_, i) => `20260101,${1000+i},A - Song ${i},3`),
@@ -94,11 +94,12 @@ it('includes a monthly winner outside the annual top 100, but not the rest of th
   const fetch = stubCatalog(() => Response.json({ data: [song('3333', 'A', 'Winner')] }));
   const result = await hydrate(imported.dataset);
   const ids = new URL(String(fetch.mock.calls[1][0])).searchParams.get('ids')!.split(',');
-  expect(ids).toHaveLength(101);
+  expect(ids).toHaveLength(102);
   expect(ids).toContain('3333');
-  expect(ids).not.toContain('4444');
+  expect(ids).toContain('4444');
   expect(result.extended?.monthly[1].topSong?.artwork.url).toMatch(/^https:/);
-  expect(result.songs.every(t => t.artwork.url.startsWith('data:'))).toBe(true);
+  expect(result.songs[100].artwork.url).toMatch(/^https:/);
+  expect(result.songs[101].artwork.url).toMatch(/^data:/);
 });
 
 it('uses track references, respects the region and retries only missing IDs in the US', async () => {
@@ -109,6 +110,9 @@ it('uses track references, respects the region and retries only missing IDs in t
   expect(fetch.mock.calls.slice(1).map(([url]) => String(url).split('&')[0])).toEqual([
     'https://api.music.apple.com/v1/catalog/jp/songs?ids=111,222,333',
     'https://api.music.apple.com/v1/catalog/us/songs?ids=111,333',
+    'https://api.music.apple.com/v1/catalog/jp/songs?filter%5Bequivalents%5D=333',
+    'https://api.music.apple.com/v1/catalog/jp/music-videos?ids=333',
+    'https://api.music.apple.com/v1/catalog/us/songs?filter%5Bequivalents%5D=333',
   ]);
   expect(historySources({ ...source, dataset }).tierB.chart).toMatchObject({ covers: 2, details: 2 });
 });
@@ -141,7 +145,10 @@ it('keeps the import usable for a rejected token, cancellation or an unresponsiv
   await vi.advanceTimersByTimeAsync(12001);
   expect(await pending).toBe(dataset);
   fetch.mockResolvedValueOnce(Response.json({ token: 'retry' }))
-    .mockResolvedValueOnce(Response.json({ data: [song('222')] }));
+    .mockResolvedValueOnce(Response.json({ data: [song('222')] }))
+    .mockResolvedValueOnce(Response.json({ data: [] }))
+    .mockResolvedValueOnce(Response.json({ data: [] }))
+    .mockResolvedValueOnce(Response.json({ data: [] }));
   expect((await hydrate(dataset)).songs[0].artwork.url).toMatch(/^https:/);
   expect(vi.getTimerCount()).toBe(0);
 });
@@ -209,4 +216,105 @@ it('prefers real album covers to generated artwork for ensemble credits without 
   const dataset = await hydrate(input.dataset);
   expect(dataset.artists[0].artwork.url).toMatch(/^https:/);
   expect(dataset.artists[0].name).toBe('One & Two');
+});
+
+it('bounds simultaneous catalog requests, deduplicates IDs and reports progress across the entire import', async () => {
+  const size = 1251;
+  const { dataset } = parse([
+    'Date Played,Track Identifier,Track Description,Play Count',
+    ...Array.from({ length: size }, (_, i) => `20260101,${3000 - i},One - Title ${i},1`),
+    '20260201,3000,One - Duplicate,3',
+  ].join('\n'));
+  const batches: string[][] = [];
+  let pending = 0;
+  let peak = 0;
+  stubCatalog(async url => {
+    const ids = url.searchParams.get('ids')!.split(',');
+    batches.push(ids);
+    peak = Math.max(peak, ++pending);
+    await Promise.resolve();
+    pending--;
+    return Response.json({ data: ids.map(id => song(id)) });
+  });
+  const progress = vi.fn();
+  const updated = await hydrateHistory(dataset, '/token', new AbortController().signal, progress);
+  expect(batches.map(batch => batch.length)).toEqual([300, 300, 300, 300, 51]);
+  expect(peak).toBe(4);
+  expect(batches.flat()).toEqual(dataset.songs.map(s => s.id).sort());
+  expect(updated.songs).toHaveLength(size);
+  expect(updated.songs[0].history?.plays).toBe(4);
+  expect(updated.songs.every(s => s.artwork.url.startsWith('https://'))).toBe(true);
+  expect(progress).toHaveBeenNthCalledWith(1, 0, size);
+  expect(progress).toHaveBeenLastCalledWith(size, size);
+  expect(progress.mock.calls.map(([n]) => n)).toEqual([0, 300, 600, 900, 1200, size]);
+});
+
+it('accepts single equivalent links, keeps original dates and counts, and resolves video artwork without audio playback', async () => {
+  const input = parse();
+  const original = input.dataset.songs[0];
+  original.releaseYear = 1983;
+  original.releaseDate = '1983-01-02';
+  const fetch = stubCatalog(url => {
+    if (url.pathname.endsWith('/music-videos')) {
+      return Response.json({ data: [{ ...song('111'), type: 'music-videos' }] });
+    }
+    if (url.searchParams.has('ids')) return Response.json({ data: [] });
+    const jp = url.pathname.includes('/jp/');
+    const equivalents = jp ? { '333': [{ type: 'songs', id: '603' }] } : {
+      '222': [{ type: 'songs', id: '600' }],
+      '333': [{ type: 'songs', id: '601' }, { type: 'songs', id: '602' }],
+    };
+    return Response.json({ data: ['600', '601', '602', '603'].map(id => song(id)), meta: { filters: { equivalents } } });
+  });
+  const dataset = await hydrate(input.dataset);
+  expect(dataset.songs.map(s => [s.id, s.catalogMatch?.id])).toEqual([['222', '600'], ['111', undefined], ['333', '603']]);
+  expect(dataset.songs[0]).toMatchObject({ rank: 1, history: { plays: 3 }, releaseYear: 1983, releaseDate: '1983-01-02' });
+  expect(dataset.songs[1].previewUrl).toBeUndefined();
+  expect(dataset.songs[1].artwork.url).toContain('/111/');
+  expect(historySources({ ...input, dataset }).tierB.chart).toMatchObject({ covers: 3, equivalents: 2, searched: 0 });
+  const requests = fetch.mock.calls.slice(1).map(([url]) => new URL(String(url)));
+  expect(requests[2].searchParams.get('ids')).toBe('111,333');
+  expect(requests[3].searchParams.get('filter[equivalents]')).toBe('333');
+});
+
+it('keeps completed batches when rate limited and retries only unresolved IDs', async () => {
+  const input = parse([
+    'Date Played,Track Identifier,Track Description,Play Count',
+    ...Array.from({ length: 301 }, (_, i) => `20260101,${9000 + i},One - Track ${i},1`),
+  ].join('\n'));
+  const fetch = stubCatalog(url => {
+    const ids = url.searchParams.get('ids')!.split(',');
+    if (ids.length === 1) return new Response(null, { status: 429 });
+    return Response.json({ data: ids.map(id => song(id)) });
+  });
+  const first = await hydrate(input.dataset);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(historySources({ ...input, dataset: first }).tierB.chart?.covers).toBe(300);
+  fetch.mockClear();
+  fetch.mockResolvedValueOnce(Response.json({ token: 'public' })).mockResolvedValueOnce(Response.json({ data: [song('9300')] }));
+  const after = await hydrate(first);
+  expect(new URL(String(fetch.mock.calls[1][0])).searchParams.get('ids')).toBe('9300');
+  expect(historySources({ ...input, dataset: after }).tierB.chart?.covers).toBe(301);
+});
+
+it('keeps an unavailable public ID and only searches the explicitly selected missing covers', async () => {
+  const input = parse();
+  const fetch = stubCatalog(url => {
+    const name = url.searchParams.get('term');
+    if (name !== 'Song One') return new Response(null, { status: 403 });
+    return Response.json({ results: { songs: { data: [song('800')] } } });
+  });
+  const dataset = await searchHistory(input.dataset, '/token', new AbortController().signal, vi.fn(), new Set(['222']));
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(dataset.songs[0]).toMatchObject({ id: '222', catalogMatch: { id: '800', by: 'title' }, history: { plays: 3 } });
+  expect(dataset.extended?.monthly[0].topSong).toMatchObject({ id: '222', artwork: dataset.songs[0].artwork });
+  expect(historySources({ ...input, dataset }).tierB.chart).toMatchObject({ searched: 1, covers: 1, equivalents: 0 });
+});
+
+it('keeps a literal catalog title named Unknown when counting complete metadata', async () => {
+  const input = parse('Date Played,Track Identifier,Track Description\n20260101,111,One - Unknown');
+  stubCatalog(() => Response.json({ data: [song('111', 'One', 'Unknown')] }));
+  const dataset = await hydrate(input.dataset);
+  expect(dataset.songs[0].name).toBe('Unknown');
+  expect(historySources({ ...input, dataset }).tierB.chart).toMatchObject({ covers: 1, details: 1 });
 });

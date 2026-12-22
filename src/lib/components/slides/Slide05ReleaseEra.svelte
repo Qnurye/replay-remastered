@@ -1,45 +1,9 @@
-<script lang="ts" module>
-  import type { PortraitCue, RankedSong, ReplayReport, SlideId } from '../../types';
-
-  export interface ResolvedSides {
-    a: RankedSong;
-    b: RankedSong | null;
-    birthYear: number | null;
-    listeningAge: number | null;
-  }
-
-  export function trackAt(report: ReplayReport, rank: number | null | undefined): RankedSong | null {
-    if (rank === null || rank === undefined) return null;
-    return report.portrait.tracks.find((song) => song.rank === rank) ?? null;
-  }
-
-  export function cueFor(report: ReplayReport, id: SlideId): PortraitCue | null {
-    const cue = report.portrait.cues[id];
-    return cue && cue.line.trim() ? cue : null;
-  }
-
-  export function clock(seconds: number): string {
-    const whole = Math.max(0, Math.round(seconds));
-    const hours = Math.floor(whole / 3600);
-    const minutes = Math.floor((whole % 3600) / 60);
-    const rest = String(whole % 60).padStart(2, '0');
-    return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
-  }
-
-  export function resolveSides(report: ReplayReport): ResolvedSides {
-    const { portrait } = report;
-    const a = trackAt(report, portrait.sides.a) ?? report.topSong;
-    const b = trackAt(report, portrait.sides.b);
-    const { birthYear, listeningAge } = portrait.age;
-    return { a, b, birthYear, listeningAge };
-  }
-</script>
-
 <script lang="ts">
+  import { resolveSides } from '../../report-tracks';
   import { observeReveal } from '../../interactions';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { datedMinimum } from '../../eligibility';
-  import type { PreviewPlayerSnapshot, SlidePalette } from '../../types';
+  import type { PreviewPlayerSnapshot, RankedSong, ReplayReport, SlidePalette } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette, normalizeHex, relativeLuminance } from '../../color';
   import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
@@ -99,7 +63,6 @@
   const REST_BACK = 'translate3d(-32px, 6px, 0) scale(0.9) rotate(-2.5deg)';
   const SPLIT_MS = 190;
   const SETTLE_MS = 250;
-  const RAIL_GAP = 2;
   const SCRUB_SLOP = 3;
 
   let reducedMotion = $state(prefersReducedMotion());
@@ -170,20 +133,20 @@
     };
   });
 
-  const sides = $derived(resolveSides(report));
+  const sides = $derived(resolveSides(report.analysis));
   const sideA = $derived(sides.a);
   const sideB = $derived(sides.b);
   const age = $derived(sides.listeningAge);
   const ageGap = $derived(i18n.t('coverage.ageGap', {
-    n: datedMinimum(report.portrait.tracks.length) - report.portrait.age.dated.length,
+    n: datedMinimum(report.analysis.tracks.length) - report.analysis.age.dated.length,
   }));
-  const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
+  const ribbonTotal = $derived(report.colorRibbon.length || report.analysis.tracks.length);
   const activeFace = $derived<Face>(frontFace === 'b' && sideB ? 'b' : 'a');
   const chosenFace = $derived<Face>(selectedFace === 'b' && sideB ? 'b' : 'a');
   const tucked = $derived(Boolean(sideB) && !opened);
   const front = $derived(chosenFace === 'b' && sideB ? sideB : sideA);
   const frontLang = $derived(catalogLang(i18n.locale, front.name, front.artistName));
-  const tagA = $derived(i18n.t('slide05.topOne'));
+  const tagA = $derived(sideA.rank === 1 ? i18n.t('slide05.topOne') : i18n.t('pulse.annualRank', { rank: sideA.rank }));
   const tagB = $derived(sideB ? i18n.t('slide05.sideB', { rank: sideB.rank }) : '');
   const ageUnit = $derived(i18n.t('slide05.ageUnit'));
   const toggleAria = $derived(i18n.t('slide05.toggleAria'));
@@ -198,14 +161,14 @@
   );
 
   function effectiveYear(song: RankedSong) {
-    return report.portrait.age.effectiveYears[song.rank]?.year ?? song.releaseYear;
+    return report.analysis.age.effectiveYears[song.rank]?.year ?? song.releaseYear;
   }
 
   function explainFor(face: Face, song: RankedSong | null) {
     if (!song || sides.birthYear === null) return '';
     const year = effectiveYear(song);
     if (year <= 0) return '';
-    const origin = report.portrait.age.effectiveYears[song.rank]?.source === 'composition' ? 'composition' : 'release';
+    const origin = report.analysis.age.effectiveYears[song.rank]?.source === 'composition' ? 'composition' : 'release';
     const explanation = eraExplain(i18n.locale, face, origin, song.name, year);
     if (!i18n.isZh) return explanation;
     const basis = i18n.t('slide05.avgYear', { year: sides.birthYear });
@@ -230,12 +193,7 @@
   const yearSong = $derived(focus.live ?? focus.pinned);
   const peekFace = $derived(focus.pinned ? activeFace : other(activeFace));
   const palette = $derived(buildSlidePalette(focus.song.artwork));
-  const activeBucketTracks = $derived.by(() => {
-    if (!activeBucket) return [];
-    const source = report.portrait.tracks.length ? report.portrait.tracks : report.topSongs;
-    const matched = source.filter((song) => song.releaseYear === activeBucket.year);
-    return matched.length ? matched : [activeBucket.topSong];
-  });
+  const activeBucketTracks = $derived(activeBucket?.songs ?? []);
   const railTotal = $derived(buckets.reduce((sum, bucket) => sum + bucket.count, 0) || 1);
   const yearCovers = $derived<RevealItem[]>(
     buckets.map(({ topSong }) => ({ hex: normalizeHex(topSong.artwork.bgColor), artwork: topSong.artwork.url })),
@@ -256,9 +214,11 @@
     }
     return null;
   });
-  const railGaps = $derived(Math.max(0, buckets.length - 1) * RAIL_GAP);
-  const railOffset = (share: number, slots: number) =>
-    `calc((100% - ${railGaps}px) * ${share.toFixed(5)} + ${slots * RAIL_GAP}px)`;
+  const railGap = $derived(Math.min(2, 64 / buckets.length));
+  const barBase = $derived(Math.min(2, 112 / buckets.length));
+  const reserved = $derived((barBase + railGap) * buckets.length - railGap);
+  const railOffset = (share: number, slots: number, extra = 0) =>
+    `calc((100% - ${reserved}px) * ${share.toFixed(6)} + ${slots * (barBase + railGap) + extra}px)`;
 
   const axisTicks = $derived.by(() => {
     if (buckets.length < 2) return [];
@@ -933,7 +893,7 @@
         onkeydown={railKey}
         use:coverReveal={{ items: yearCovers, cells: '.year-cell', disabled: largePreview, size: 68, reach: 2.6, lift: 12, cellRadius: 4, onSelect: chooseThumbnail }}
       >
-        <div class="rail-bars">
+        <div class="rail-bars" style={`gap: ${railGap}px; --bar-base: ${barBase}px`}>
           {#each buckets as bucket, index (bucket.year)}
             <span
               class="year-cell"
@@ -945,14 +905,14 @@
           {#if activeSpan}
             <span
               class="rail-focus"
-              style={`left: ${railOffset(activeSpan.start, activeSpan.index)}; width: ${railOffset(activeSpan.size, 0)}`}
+              style={`left: ${railOffset(activeSpan.start, activeSpan.index)}; width: ${railOffset(activeSpan.size, 0, barBase)}`}
               aria-hidden="true"
             ></span>
           {/if}
         </div>
         <span
           class="thumb-track"
-          style={`transform: translate3d(${activeSpan ? railOffset(activeSpan.start + activeSpan.size / 2, activeSpan.index) : '0px'}, 0, 0)`}
+          style={`transform: translate3d(${activeSpan ? railOffset(activeSpan.start + activeSpan.size / 2, activeSpan.index, barBase / 2) : '0px'}, 0, 0)`}
         >
           {#if railActive && activeBucket}
             <span class="thumb-loupe tabular" use:liquidGlass={{ variant: 'pill' }}>
@@ -1685,8 +1645,8 @@
   }
 
   .year-cell {
-    flex-basis: 0;
-    min-width: 2px;
+    flex-basis: var(--bar-base);
+    min-width: 0;
     height: 100%;
     border-radius: 4px;
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);

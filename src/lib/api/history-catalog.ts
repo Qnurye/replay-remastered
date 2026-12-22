@@ -1,5 +1,5 @@
 import { isCatalogId } from '../history-collections';
-import { enrichHistory, matchSong, searchTerm } from '../history-merge';
+import { enrichHistory, matchSong, originalCover, searchTerm } from '../history-merge';
 import type {
   AppleMusicAlbumResource, AppleMusicArtistResource, AppleMusicSongResource,
   RankedAlbum, RankedArtist, RankedSong, ReplayDataset,
@@ -7,22 +7,26 @@ import type {
 import { catalogAlbum, catalogBase, catalogSong } from './apple-music';
 import { fetchDeveloperToken } from './musickit';
 
-type CatalogSong = Omit<AppleMusicSongResource, 'relationships'> & {
+type CatalogSong = Omit<AppleMusicSongResource, 'relationships' | 'type'> & {
+  type: 'songs' | 'music-videos';
   relationships?: {
     albums?: { data?: AppleMusicAlbumResource[] };
     artists?: { data?: AppleMusicArtistResource[] };
   };
 };
 
+const batchSize = 300;
+const parallelRequests = 4;
+type Progress = (done: number, total: number) => void;
+
 const extraFields = '&extend=audioVariants&include=artists,albums'
+  + '&omit%5Bresource%3Aartists%5D=relationships&omit%5Bresource%3Aalbums%5D=relationships'
   + '&fields%5Bartists%5D=name,url,artwork,genreNames'
   + '&fields%5Balbums%5D=name,artistName,url,artwork,genreNames,trackCount,recordLabel,releaseDate';
 
-function chartIds(dataset: ReplayDataset) {
-  const ids = [
-    ...dataset.songs.map(song => song.id),
-    ...(dataset.extended?.monthly ?? []).map(entry => entry.topSong?.id),
-  ];
+function chartIds(dataset: ReplayDataset, missingOnly = false) {
+  const items = [...dataset.songs, ...(dataset.extended?.monthly ?? []).flatMap(entry => entry.topSong ?? [])];
+  const ids = items.filter(song => !missingOnly || !originalCover(song)).map(song => song.id);
   return [...new Set(ids.filter(isCatalogId))].sort();
 }
 
@@ -37,49 +41,118 @@ function regionOf(dataset: ReplayDataset) {
   return /^[a-z]{2}$/.test(dataset.storefront) ? dataset.storefront : 'us';
 }
 
-async function fetchBatch(storefront: string, ids: string[], token: string, signal: AbortSignal) {
-  const url = `https://api.music.apple.com/v1/catalog/${storefront}/songs?ids=${ids.join(',')}`;
-  const options = requestOptions(token, signal);
-  let response = await fetch(url + extraFields, options);
-  if (response.status === 400) response = await fetch(url, options);
-  if (!response.ok) return [];
-  const { data } = await response.json() as { data: CatalogSong[] };
-  return data.filter(item => item.type === 'songs' && ids.includes(item.id) && item.attributes?.name);
+type Lookup = 'songs' | 'equivalents' | 'music-videos';
+
+interface CatalogResponse {
+  data: CatalogSong[];
+  meta?: { filters?: { equivalents?: Record<string, { type: string; id: string }[]> } };
 }
 
-async function lookup(dataset: ReplayDataset, ids: string[], developerToken: string, signal: AbortSignal) {
+async function fetchBatch(storefront: string, ids: string[], token: string, signal: AbortSignal, mode: Lookup) {
+  const key = mode === 'equivalents' ? 'filter%5Bequivalents%5D' : 'ids';
+  const type = mode === 'music-videos' ? mode : 'songs';
+  const url = `https://api.music.apple.com/v1/catalog/${storefront}/${type}?${key}=${ids.join(',')}`;
+  const options = requestOptions(token, signal);
+  let response = await fetch(type === 'songs' ? url + extraFields : url, options);
+  if (response.status === 400 && type === 'songs') response = await fetch(url, options);
+  if (response.status === 429 || response.status === 401 || response.status === 403) return null;
+  if (!response.ok) return;
+  const { data, meta } = await response.json() as CatalogResponse;
+  const songs = new Map(data.filter(item => item.type === type && isCatalogId(item.id) && item.attributes?.name)
+    .map(item => [item.id, item]));
+  const result = new Map<string, CatalogSong>();
+  for (const id of ids) {
+    let target = id;
+    if (mode === 'equivalents') {
+      const candidates = meta?.filters?.equivalents?.[id];
+      if (candidates?.length !== 1 || candidates[0].type !== 'songs') continue;
+      target = candidates[0].id;
+    }
+    const song = songs.get(target);
+    if (song) result.set(id, song);
+  }
+  return result;
+}
+
+function catalogResults() {
   const songs = new Map<string, RankedSong>();
   const albums = new Map<string, RankedAlbum>();
   const artists = new Map<string, RankedArtist>();
-  for (const region of new Set([regionOf(dataset), 'us'])) {
-    if (signal.aborted) break;
-    const missing = ids.filter(id => !songs.has(id));
-    if (!missing.length) break;
-    const results = await fetchBatch(region, missing, developerToken, signal).catch(() => []);
-    for (const track of results) {
-      const attrs = track.attributes!;
-      const album = track.relationships?.albums?.data?.[0];
-      const base = catalogBase(track.id, 0, attrs);
-      if (album?.attributes) {
-        const details = catalogAlbum(catalogBase(album.id, 0, album.attributes), album.attributes);
+
+  function add(id: string, track: CatalogSong) {
+    const attrs = track.attributes!;
+    const album = track.relationships?.albums?.data?.[0];
+    const base = catalogBase(track.id, 0, attrs);
+    if (album?.attributes) {
+      let details = albums.get(album.id);
+      if (!details) {
+        details = catalogAlbum(catalogBase(album.id, 0, album.attributes), album.attributes);
         albums.set(album.id, details);
-        if (base.artwork.isPlaceholder) base.artwork = details.artwork;
       }
-      for (const artist of track.relationships?.artists?.data ?? []) {
-        if (artist.attributes) artists.set(artist.id, catalogBase(artist.id, 0, artist.attributes));
-      }
-      songs.set(track.id, catalogSong(base, attrs, album?.id));
+      if (base.artwork.isPlaceholder) base.artwork = details.artwork;
     }
+    for (const artist of track.relationships?.artists?.data ?? []) {
+      if (artist.attributes && !artists.has(artist.id)) artists.set(artist.id, catalogBase(artist.id, 0, artist.attributes));
+    }
+    const song = catalogSong(base, attrs, album?.id);
+    if (track.type === 'music-videos') song.previewUrl = undefined;
+    songs.set(id, id === track.id ? song : { ...song, id, catalogMatch: { id: track.id, by: 'equivalent' } });
   }
-  if (!songs.size) return dataset;
-  return enrichHistory(dataset, { songs: [...songs.values()], albums: [...albums.values()], artists: [...artists.values()] });
+
+  function apply(dataset: ReplayDataset) {
+    if (!songs.size) return dataset;
+    return enrichHistory(dataset, { songs: [...songs.values()], albums: [...albums.values()], artists: [...artists.values()] });
+  }
+  return { add, apply };
+}
+
+async function lookup(
+  region: string, ids: string[], token: string, signal: AbortSignal,
+  add: (id: string, song: CatalogSong) => void, onProgress?: Progress,
+) {
+  let stopped = false;
+  async function collect(storefront: string, pending: string[], mode: Lookup) {
+    const limit = mode === 'music-videos' ? 100 : batchSize;
+    const missing: string[] = [];
+    let offset = 0;
+    let done = 0;
+    async function run() {
+      while (!signal.aborted && !stopped && offset < pending.length) {
+        const batch = pending.slice(offset, offset + limit);
+        offset += batch.length;
+        const results = await fetchBatch(storefront, batch, token, signal, mode).catch(() => undefined);
+        if (signal.aborted) return;
+        if (results === null) {
+          stopped = true;
+          return;
+        }
+        if (results) {
+          results.forEach((song, id) => add(id, song));
+          for (const id of batch) if (!results.has(id)) missing.push(id);
+        }
+        done += batch.length;
+        if (pending === ids) onProgress?.(done, ids.length);
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(parallelRequests, Math.ceil(pending.length / limit)) }, run));
+    return missing.sort();
+  }
+  onProgress?.(0, ids.length);
+  let missing = await collect(region, ids, 'songs');
+  if (region !== 'us' && missing.length) missing = await collect('us', missing, 'songs');
+  if (missing.length) missing = await collect(region, missing, 'equivalents');
+  if (missing.length) missing = await collect(region, missing, 'music-videos');
+  for (const fallback of ['us', 'jp']) {
+    if (!missing.length || stopped || signal.aborted) break;
+    if (fallback !== region) missing = await collect(fallback, missing, 'equivalents');
+  }
 }
 
 async function withCatalog(
   dataset: ReplayDataset, endpoint: string, cancel: AbortSignal, timeout: number,
-  action: (token: string, signal: AbortSignal) => Promise<ReplayDataset>,
+  action: (token: string, signal: AbortSignal) => Promise<void>,
 ) {
-  if (dataset.source !== 'local' || cancel.aborted) return dataset;
+  if (dataset.source !== 'local' || cancel.aborted) return;
   const controller = new AbortController();
   const abort = () => controller.abort();
   const timer = setTimeout(abort, timeout);
@@ -87,21 +160,25 @@ async function withCatalog(
   try {
     return await Promise.race([
       fetchDeveloperToken(endpoint).then(({ developerToken }) =>
-        controller.signal.aborted ? dataset : action(developerToken, controller.signal)),
-      new Promise<ReplayDataset>(resolve => controller.signal.addEventListener('abort', () => resolve(dataset), { once: true })),
+        controller.signal.aborted ? undefined : action(developerToken, controller.signal)),
+      new Promise<void>(resolve => controller.signal.addEventListener('abort', () => resolve(), { once: true })),
     ]);
   } catch {
-    return dataset;
+    return;
   } finally {
     clearTimeout(timer);
     cancel.removeEventListener('abort', abort);
   }
 }
 
-export async function hydrateHistory(dataset: ReplayDataset, endpoint: string, cancel: AbortSignal) {
-  const ids = chartIds(dataset);
+export async function hydrateHistory(dataset: ReplayDataset, endpoint: string, cancel: AbortSignal, onProgress?: Progress) {
+  const ids = chartIds(dataset, true);
   if (!ids.length) return dataset;
-  return withCatalog(dataset, endpoint, cancel, 12000, (token, signal) => lookup(dataset, ids, token, signal));
+  const results = catalogResults();
+  const timeout = Math.min(120000, 12000 * Math.ceil(ids.length / (parallelRequests * batchSize)));
+  await withCatalog(dataset, endpoint, cancel, timeout, (token, signal) =>
+    lookup(regionOf(dataset), ids, token, signal, results.add, onProgress));
+  return cancel.aborted ? dataset : results.apply(dataset);
 }
 
 async function search(term: string, region: string, options: RequestInit) {
@@ -120,47 +197,56 @@ async function search(term: string, region: string, options: RequestInit) {
 
 export async function searchHistory(
   dataset: ReplayDataset, endpoint: string, cancel: AbortSignal,
-  onProgress: (done: number, total: number) => void,
+  onProgress: Progress, missingArtwork?: ReadonlySet<string>,
 ) {
-  const charts = [...dataset.songs, ...(dataset.extended?.monthly ?? []).flatMap(month => month.topSong ?? [])];
-  const terms = [...new Set(charts.map(searchTerm).filter((term): term is string => !!term))].sort();
+  const grouped = new Map<string, RankedSong[]>();
+  for (const song of dataset.songs) {
+    if (missingArtwork && !missingArtwork.has(song.id)) continue;
+    const term = searchTerm(song);
+    if (!term) continue;
+    const group = grouped.get(term) ?? [];
+    group.push(song);
+    grouped.set(term, group);
+  }
+  const terms = [...grouped.keys()].sort();
   if (!terms.length) return dataset;
   const matches = new Map<string, RankedSong>();
   await withCatalog(dataset, endpoint, cancel, 45000, async (token, signal) => {
     const options = requestOptions(token, signal);
     onProgress(0, terms.length);
-    for (let offset = 0; offset < terms.length && !signal.aborted; offset += 4) {
-      const batch = terms.slice(offset, offset + 4);
+    for (let offset = 0; offset < terms.length && !signal.aborted; offset += parallelRequests) {
+      const batch = terms.slice(offset, offset + parallelRequests);
       const pages = await Promise.allSettled(batch.map(term => search(term, regionOf(dataset), options)));
       if (signal.aborted) break;
       for (const [index, page] of pages.entries()) {
         if (page.status !== 'fulfilled') continue;
-        for (const song of charts) {
-          if (searchTerm(song) !== batch[index]) continue;
+        for (const song of grouped.get(batch[index])!) {
           const match = matchSong(song, page.value, true);
-          if (match) matches.set(song.id, match);
+          if (match && originalCover(match)) matches.set(song.id, match);
         }
       }
       onProgress(offset + batch.length, terms.length);
       if (pages.some(page => page.status === 'rejected')) break;
     }
-    return dataset;
   });
   if (cancel.aborted || !matches.size) return dataset;
   const used = new Set(chartIds(dataset));
+  const accepted = new Map<string, RankedSong>();
   const songs = dataset.songs.map(song => {
     const match = matches.get(song.id);
-    if (!match || used.has(match.id)) return song;
+    if (!match || (used.has(match.id) && match.id !== song.id)) return song;
     used.add(match.id);
-    return { ...song, id: match.id, history: song.history && { ...song.history, matchedByName: true } };
+    const id = isCatalogId(song.id) ? song.id : match.id;
+    accepted.set(song.id, { ...match, id, catalogMatch: { id: match.id, by: 'title' } });
+    return id === song.id ? song : { ...song, id };
   });
+  if (!accepted.size) return dataset;
   const extended = dataset.extended && {
     ...dataset.extended,
     monthly: dataset.extended.monthly.map(entry => {
-      const track = entry.topSong && matches.get(entry.topSong.id);
+      const track = entry.topSong && accepted.get(entry.topSong.id);
       return track && entry.topSong ? { ...entry, topSong: { ...entry.topSong, id: track.id } } : entry;
     }),
   };
-  const resolved = enrichHistory({ ...dataset, songs, extended }, { songs: [...matches.values()], albums: [], artists: [] });
-  return hydrateHistory(resolved, endpoint, cancel);
+  return enrichHistory({ ...dataset, songs, extended }, { songs: [...accepted.values()], albums: [], artists: [] });
 }

@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import type { HistoryRequest } from './tier-b';
 import { createCsvReader, type PlayHistoryImportResult } from './tier-b-csv';
+import { ActivityDetails } from './tier-b-activity';
 import { parseTrackLibrary, type TrackLibrary } from './tier-b-library';
 import type { HistoryCoverage, TierBEnrichment } from './types';
 
@@ -111,16 +112,18 @@ async function readLibrary(siblings: Entry[], year: number) {
   return parseTrackLibrary(text + decoder.decode(), year);
 }
 
-async function parseEntry(entry: Entry, request: HistoryRequest, library?: TrackLibrary): Promise<HistoryResult> {
-  const reader = createCsvReader(request.file.name, request);
+async function parseEntry(
+  entry: Entry, request: HistoryRequest, library?: TrackLibrary, activity?: ActivityDetails,
+): Promise<HistoryResult> {
+  const reader = createCsvReader(request.file.name, request, activity);
   const decoder = new TextDecoder();
   await streamEntry(entry, chunk => reader.write(decoder.decode(chunk, { stream: true })));
   reader.write(decoder.decode());
   return request.includeDataset ? reader.finishFull(library) : reader.finish();
 }
 
-async function readActivityCoverage(entry: Entry, request: HistoryRequest): Promise<HistoryCoverage | undefined> {
-  const events = await parseEntry(entry, { ...request, includeDataset: false });
+async function readActivityCoverage(entry: Entry, request: HistoryRequest, activity?: ActivityDetails): Promise<HistoryCoverage | undefined> {
+  const events = await parseEntry(entry, { ...request, includeDataset: false }, undefined, activity);
   if ('tierB' in events || events.recordKind !== 'activity') return;
   const { firstPlayDate, lastPlayDate, activeDays, longestStreakDays } = events;
   return { firstPlayDate, lastPlayDate, activeDays, longestStreakDays };
@@ -130,12 +133,12 @@ async function readDaily(entry: Entry, entries: Entry[], request: HistoryRequest
   const folder = folderOf(entry);
   const siblings = entries.filter(other => folderOf(other) === folder);
   const library = request.includeDataset ? await readLibrary(siblings, request.year).catch(() => undefined) : undefined;
-  const result = await parseEntry(entry, request, library);
-  const stats = 'tierB' in result ? result.tierB : result;
   const events = siblings.find(other => sourceOf(other) === 'activity');
-  if (events && stats.recordKind === 'plays') {
-    stats.activityCoverage = await readActivityCoverage(events, request).catch(() => undefined);
-  }
+  const activity = events && request.includeDataset ? new ActivityDetails() : undefined;
+  const coverage = events && await readActivityCoverage(events, request, activity).catch(() => undefined);
+  const result = await parseEntry(entry, request, library, coverage ? activity : undefined);
+  const stats = 'tierB' in result ? result.tierB : result;
+  if (coverage && stats.recordKind === 'plays') stats.activityCoverage = coverage;
   return result;
 }
 

@@ -1,3 +1,4 @@
+import { featuredTracks } from '../report-tracks';
 import { coverRadius } from '../cover-geometry';
 import { sanitizeDisplayText as posterText } from '../copy/display-text';
 import { prepareCanvasFonts } from '../styles/font-loading';
@@ -69,37 +70,29 @@ export interface PosterShape extends Box {
 export { posterText };
 
 export function posterSides(report: ReplayReport) {
-  const { tracks, sides } = report.portrait;
-  const a = tracks.find(track => track.rank === sides.a) ?? report.topSong;
-  const b = tracks.find(track => track.rank === sides.b);
-  const bByAge = !!b && sides.match !== 'rank' && report.portrait.age.listeningAge !== null;
+  const { a, b } = featuredTracks(report);
+  const bByAge = !!b && report.analysis.sides.match !== 'rank' && report.analysis.age.listeningAge !== null;
   return { a, b, bByAge, canFlip: !!b && !sameCover(report, a, b) };
 }
 
 function resolveTrackYear(report: ReplayReport, song: RankedSong): number | null {
-  const effective = report.portrait.age.effectiveYears[song.rank]?.year;
+  const effective = report.analysis.age.effectiveYears[song.rank]?.year ?? report.portrait.age.effectiveYears[song.rank]?.year;
   if (typeof effective === 'number' && effective > 0 && effective <= report.year) return effective;
   return song.releaseYear > 1900 && song.releaseYear <= report.year ? song.releaseYear : null;
 }
 
-function resolveYearSpan(report: ReplayReport, a: RankedSong, b: RankedSong | undefined) {
-  const { tracks, split } = report.portrait;
-  const dated = new Map<number, number>();
-  const record = (song: RankedSong | undefined) => {
-    if (!song || dated.has(song.rank)) return;
+function resolveYearSpan(report: ReplayReport) {
+  let from = Infinity;
+  let to = -Infinity;
+  let count = 0;
+  for (const song of report.analysis.tracks) {
     const year = resolveTrackYear(report, song);
-    if (year !== null) dated.set(song.rank, year);
-  };
-  if (split.oldestRank !== null) record(tracks.find(track => track.rank === split.oldestRank));
-  if (split.newestRank !== null) record(tracks.find(track => track.rank === split.newestRank));
-  record(a);
-  record(b);
-  for (const song of tracks) record(song);
-  if (dated.size < 2) return null;
-  const years = Array.from(dated.values());
-  const from = Math.min(...years);
-  const to = Math.max(...years);
-  return { from, to, span: to - from };
+    if (year === null) continue;
+    from = Math.min(from, year);
+    to = Math.max(to, year);
+    count++;
+  }
+  return count < 2 ? null : { from, to, span: to - from };
 }
 
 export function computePosterLayout(
@@ -119,7 +112,8 @@ export function computePosterLayout(
   const modern = design ? usesHeavyType(design) : edition === 'modern';
   const palette = buildSlidePalette(front.artwork);
   const { textPrimary, textSecondary } = palette;
-  const { age, verdict } = report.portrait;
+  const { verdict } = report.portrait;
+  const { age } = report.analysis;
   const demo = report.source === 'demo';
   const colors = report.colorRibbon.map(stop => stop.hex);
   const shelf = shelfAlbums(report, b ? [a, b] : [a])
@@ -308,7 +302,7 @@ export function computePosterLayout(
   track(a, t('poster.mostPlayed', undefined, locale), horizontal ? 1404 : demo ? 1244 : b ? 1246 : 1302);
   if (b) track(b, t(bByAge ? 'poster.ageSong' : 'poster.alsoPlayed', undefined, locale), horizontal ? 1404 : demo ? 1444 : 1380);
 
-  const years = resolveYearSpan(report, a, b);
+  const years = resolveYearSpan(report);
   const statsTop = horizontal ? 1640 : demo ? 1652 : 1554;
   const ageSize = modern ? (demo ? 78 : 96) : (demo ? 54 : 65);
   function stat(value: string, x: number, width: number, minSize = 38) {

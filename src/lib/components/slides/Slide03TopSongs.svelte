@@ -12,7 +12,7 @@
   import { coverReveal, type RevealItem } from '../../ui/cover-reveal';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
-  import { clock } from './Slide05ReleaseEra.svelte';
+  import { clock } from '../../report-tracks';
 
   interface Props {
     report: ReplayReport;

@@ -7,3 +7,8 @@ export function catalogImage(url: string) {
     return false;
   }
 }
+
+export function artworkThumb(url: string, pixels = 192) {
+  if (!url.includes('.mzstatic.com/')) return url;
+  return url.replace(/\/\d+x\d+(\w*)\.(jpe?g|png|webp)(\?.*)?$/i, `/${pixels}x${pixels}$1.$2$3`);
+}
