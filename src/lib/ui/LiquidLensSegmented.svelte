@@ -213,7 +213,7 @@
     }
   }
 
-  function finish(event: PointerEvent | TouchEvent, sample: LensSample) {
+  function finish(event: Event, sample: LensSample) {
     isPressed = false;
     preview = undefined;
     suppressClick = true;
@@ -230,7 +230,7 @@
     queueMicrotask(() => {
       if (!isPressed) lens?.setInteracting(false);
     });
-    if ('pointerType' in event && event.pointerType === 'mouse') return;
+    if (event.type === 'blur' || ('pointerType' in event && event.pointerType === 'mouse')) return;
     touchReleasedAt = performance.now();
     dropTouchFocus();
   }

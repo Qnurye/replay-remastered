@@ -31,6 +31,7 @@
     framePose,
     holdFrame,
     isFlying,
+    pinExitingFrames,
     RESTING_POSE,
     type FramePose,
   } from '../motion/stage-flight';
@@ -167,6 +168,7 @@
   let pendingNavigation = $state.raw<{ index: number; slide: SlideId; method?: Navigation } | null>(null);
   let deck = $state.raw<SlideId[]>([]);
   let slideFitsViewport = $state(false);
+  let destinationScroll = 0;
   let dragging = $state(false);
   let direction: -1 | 1 = 1;
   let dragProgress = 0;
@@ -273,9 +275,17 @@
     }
   }
 
-  const activeTint = $derived(slideTints[activeSlide]);
-  const effectivePalette = $derived(activeTint?.identity === reportIdentity ? activeTint.palette : paletteFor(activeSlide));
-  const cssVars = $derived(`${paletteToCssVars(effectivePalette)}; --glass-scene: ${effectivePalette.bg}`);
+  function tintedPalette(slide: SlideId) {
+    const tint = slideTints[slide];
+    return tint?.identity === reportIdentity ? tint.palette : paletteFor(slide);
+  }
+
+  function paletteStyle(palette: SlidePalette) {
+    return `${paletteToCssVars(palette)}; --glass-scene: ${palette.bg}`;
+  }
+
+  const effectivePalette = $derived(tintedPalette(activeSlide));
+  const cssVars = $derived(paletteStyle(effectivePalette));
 
   const threadGradient = $derived(ribbonGradient(report.colorRibbon));
   const threadProgress = $derived(lastIndex > 0 ? currentIndex / lastIndex : 1);
@@ -391,6 +401,7 @@
   $effect(() => {
     void reportIdentity;
     activeIndex = 0;
+    destinationScroll = 0;
     deck = [];
     turned = false;
     pendingNavigation = null;
@@ -489,6 +500,8 @@
     turned = true;
     const outgoing = captureOutgoingHero();
     const turn = ++navigation;
+    destinationScroll = pinExitingFrames(frameNodes.values(), leavingNode, returningNode, window.scrollY);
+    slideFitsViewport = false;
     deck = stageDeck.includes(slide) ? stageDeck : [...stageDeck, slide];
     activeIndex = target;
     if (leavingNode) flyFrame(leavingNode, exitPose(framePose(leavingNode)), { velocity, onSettle: () => retire(leaving) });
@@ -496,18 +509,19 @@
     if (returningNode) flyFrame(returningNode, RESTING_POSE, { onSettle: motionSettled });
     void tick().then(() => {
       if (turn !== navigation) return;
+      measureSlide();
       runCoverTransition(outgoing);
       if (dragging) carryCoverWithFrame();
     });
   }
 
   function measureSlide() {
-    if (!motionHold && !dragging && frameNodes.size) slideFitsViewport = !pageScrollsVertically();
+    if (!dragging && frameNodes.size) slideFitsViewport = !pageScrollsVertically();
   }
 
   $effect(() => {
     void activeSlide;
-    if (window.scrollY !== 0) window.scrollTo({ top: 0, behavior: 'instant' });
+    if (window.scrollY !== destinationScroll) window.scrollTo({ top: destinationScroll, behavior: 'instant' });
   });
 
   const step = (delta: -1 | 1, method: Navigation, velocity?: FramePose) => goTo(requestedIndex + delta, method, velocity);
@@ -729,38 +743,41 @@
   <main class="canvas" aria-label={activeLabel} aria-busy={!!pendingNavigation} onerrorcapture={replaceUnavailableCover}>
     {#each stageDeck as slideId (slideId)}
       {@const ActiveSlideComponent = slideComponents[slideId]}
-      <div class="slide-frame" data-priming {@attach primeGlass} {@attach mountFrame(slideId)} class:has-era={slideId === 'release-era'} inert={slideId !== activeSlide}>
-        {#if ActiveSlideComponent}
-          {@const onTintOverride = setTintFor(slideId)}
-          {#if slideId === 'color-ribbon' || slideId === 'top-song' || slideId === 'top-songs' || slideId === 'artists-albums'}
-            <ActiveSlideComponent {report} {player} {onTintOverride} />
-          {:else if analysisSlides.includes(slideId)}
-            {#if detailsMissing(slideId)}
-              <section class="missing-details">
-                <h1>{i18n.t(`chapter.${slideId}`)}</h1>
-                <p>{i18n.t('analysis.missing')}</p>
-              </section>
-            {:else if slideId === 'release-era'}
-              <ActiveSlideComponent {report} {player} onOpenFacts={openFacts} {onTintOverride} />
+      {@const palette = tintedPalette(slideId)}
+      <div class="slide-frame" data-slide={slideId} data-priming {@attach primeGlass} {@attach mountFrame(slideId)} class:has-era={slideId === 'release-era'} inert={slideId !== activeSlide}>
+        <div class="slide-palette" data-surface={palette.isDark ? 'dark' : 'light'} style={paletteStyle(palette)}>
+          {#if ActiveSlideComponent}
+            {@const onTintOverride = setTintFor(slideId)}
+            {#if slideId === 'color-ribbon' || slideId === 'top-song' || slideId === 'top-songs' || slideId === 'artists-albums'}
+              <ActiveSlideComponent {report} {player} {onTintOverride} />
+            {:else if analysisSlides.includes(slideId)}
+              {#if detailsMissing(slideId)}
+                <section class="missing-details">
+                  <h1>{i18n.t(`chapter.${slideId}`)}</h1>
+                  <p>{i18n.t('analysis.missing')}</p>
+                </section>
+              {:else if slideId === 'release-era'}
+                <ActiveSlideComponent {report} {player} onOpenFacts={openFacts} {onTintOverride} />
+              {:else}
+                <ActiveSlideComponent {report} {onTintOverride} />
+              {/if}
+            {:else if slideId === 'identity'}
+              <ActiveSlideComponent {report} onOpenFacts={openFacts} {onTintOverride} />
+            {:else if slideId === 'share-poster'}
+              <ActiveSlideComponent
+                {report}
+                onRestart={() => goTo(0, 'restart')}
+                {onBackToLanding}
+                {onConnectAppleMusic}
+                {onReportAction}
+                onOpenTierB={openTierB}
+                {onTintOverride}
+              />
             {:else}
               <ActiveSlideComponent {report} {onTintOverride} />
             {/if}
-          {:else if slideId === 'identity'}
-            <ActiveSlideComponent {report} onOpenFacts={openFacts} {onTintOverride} />
-          {:else if slideId === 'share-poster'}
-            <ActiveSlideComponent
-              {report}
-              onRestart={() => goTo(0, 'restart')}
-              {onBackToLanding}
-              {onConnectAppleMusic}
-              {onReportAction}
-              onOpenTierB={openTierB}
-              {onTintOverride}
-            />
-          {:else}
-            <ActiveSlideComponent {report} {onTintOverride} />
           {/if}
-        {/if}
+        </div>
       </div>
     {/each}
   </main>
@@ -1078,6 +1095,7 @@
     color: var(--lg-ink);
     white-space: nowrap;
     text-overflow: ellipsis;
+    transition: color var(--glass-ink-fade);
   }
 
   .method {
@@ -1162,6 +1180,16 @@
     min-width: 0;
     padding: 2px clamp(16px, 5vw, 24px) 12px;
     will-change: transform;
+  }
+
+  .slide-frame[inert] {
+    position: absolute;
+    inset-inline: 0;
+  }
+
+  .slide-palette {
+    display: contents;
+    color: var(--text-primary);
   }
 
   @media (min-width: 720px) {
@@ -1284,7 +1312,7 @@
     cursor: pointer;
     pointer-events: auto;
     touch-action: manipulation;
-    transition: transform var(--dur-glass-settle) var(--ease-glass-settle);
+    transition: transform var(--dur-glass-settle) var(--ease-glass-settle), color var(--glass-ink-fade);
   }
 
   @media (prefers-reduced-motion: no-preference) {

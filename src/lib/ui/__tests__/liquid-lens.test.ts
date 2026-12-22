@@ -123,6 +123,27 @@ describe('dock motion', () => {
     expect(lift.value.value).toBe(0);
   });
 
+  it.each([[5, 32], [48, 11]])('keeps the lens lifted on a re-press after %i held and %i released frames', (held, gap) => {
+    const dock = createDockSimulation(166, 42, 2, 0);
+    const advance = (steps: number) => {
+      let frame = stepDockSimulation(dock, dt);
+      for (let i = 1; i < steps; i++) frame = stepDockSimulation(dock, dt);
+      return frame;
+    };
+    pressDock(dock, 0);
+    advance(held);
+    releaseDock(dock, 0);
+    const falling = advance(gap);
+    expect(dock.lift.phase).toBe('falling');
+    pressDock(dock, 1);
+    const grabbed = advance(1);
+    expect(grabbed.lift).toBeLessThan(falling.lift);
+    expect(grabbed.pillAlpha).toBeLessThanOrEqual(falling.pillAlpha);
+    expect(advance(240)).toMatchObject({ moving: false, lift: 1, lensAlpha: 1, pillAlpha: 0 });
+    releaseDock(dock, 1);
+    expect(advance(240)).toMatchObject({ moving: false, lift: 0, lensAlpha: 0, pillAlpha: 1 });
+  });
+
   it('lags acceleration, deforms, trails and returns to neutral', () => {
     const f = createFlex(0);
     stepFlex(f, dt, 6, 120, 32, 1);

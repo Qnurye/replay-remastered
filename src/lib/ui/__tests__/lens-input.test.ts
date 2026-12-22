@@ -3,7 +3,11 @@ import { attachLensInput, type LensSample } from '../lens-input';
 
 function setup() {
   const track = new EventTarget() as HTMLElement;
+  const view = new EventTarget();
+  Object.defineProperty(track, 'ownerDocument', { value: { defaultView: view } });
   track.setPointerCapture = vi.fn();
+  track.hasPointerCapture = vi.fn(() => true);
+  track.releasePointerCapture = vi.fn();
   const listen = vi.spyOn(track, 'addEventListener');
   const down = vi.fn();
   const finish = vi.fn();
@@ -20,7 +24,7 @@ function setup() {
     return event;
   }
   const xs = () => move.mock.calls.map(([sample]) => sample.clientX);
-  return { track, listen, down, move, finish, send, xs, detach };
+  return { track, view, listen, down, move, finish, send, xs, detach };
 }
 
 describe('lens input', () => {
@@ -100,6 +104,27 @@ describe('lens input', () => {
     send('pointerdown');
     send('pointermove', 4, 24);
     expect(xs()).toEqual([24, 4]);
+  });
+
+  it.each(['mouse', 'touch'])('cancels a %s drag on window blur and ignores a late release', pointerType => {
+    const { view, track, send, finish, xs, detach } = setup();
+    send('pointerdown', 0, 0, { pointerType });
+    if (pointerType === 'touch') send('touchstart');
+    send(pointerType === 'touch' ? 'touchmove' : 'pointermove', 60, 8);
+    const blur = new Event('blur');
+    view.dispatchEvent(blur);
+    send('lostpointercapture');
+    send('pointermove', 80, 10);
+    send('pointerup', 80, 12);
+    send('touchend', 80, 12);
+    expect(track.releasePointerCapture).toHaveBeenCalledExactlyOnceWith(8);
+    expect(finish).toHaveBeenCalledExactlyOnceWith(blur, expect.objectContaining({ clientX: 60 }));
+    send('pointerdown', 0, 16, { pointerType });
+    send('pointermove', 10, 24);
+    expect(xs()).toEqual([60, 10]);
+    detach();
+    view.dispatchEvent(blur);
+    expect(finish).toHaveBeenCalledOnce();
   });
 
   it.each(['mouse', 'pen', 'touch'])('supports a %s pointer without touch moves and detaches cleanly', pointerType => {

@@ -39,6 +39,26 @@ const OPACITY_SPEED = 0.06;
 
 const flights = new WeakMap<HTMLElement, Flight>();
 const held = new WeakMap<HTMLElement, FramePose>();
+const exits = new WeakMap<HTMLElement, { top: number; scroll: number }>();
+
+export function pinExitingFrames(
+  frames: Iterable<HTMLElement>,
+  leaving: HTMLElement | undefined,
+  returning: HTMLElement | undefined,
+  scroll: number,
+) {
+  if (leaving) exits.set(leaving, { top: leaving.offsetTop - scroll, scroll });
+  const destination = returning ? exits.get(returning)?.scroll ?? 0 : 0;
+  if (returning) {
+    exits.delete(returning);
+    returning.style.removeProperty('top');
+  }
+  for (const frame of frames) {
+    const exit = exits.get(frame);
+    if (exit) frame.style.top = `${exit.top + destination}px`;
+  }
+  return destination;
+}
 
 const unit = (value: number) => Math.min(1, Math.max(0, value));
 

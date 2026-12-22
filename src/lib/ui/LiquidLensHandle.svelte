@@ -39,16 +39,19 @@
       if (event.target instanceof Element && event.target.hasAttribute('data-page-swipe')) return;
       if (event.isPrimary && event.button === 0) pressed = true;
     }
-    function release(event: PointerEvent) {
-      if (event.isPrimary) pressed = false;
+    function release(event: PointerEvent | FocusEvent) {
+      if ('isPrimary' in event && !event.isPrimary) return;
+      pressed = false;
     }
     slider?.addEventListener('pointerdown', press);
     window.addEventListener('pointerup', release, true);
     window.addEventListener('pointercancel', release, true);
+    window.addEventListener('blur', release);
     return () => {
       slider?.removeEventListener('pointerdown', press);
       window.removeEventListener('pointerup', release, true);
       window.removeEventListener('pointercancel', release, true);
+      window.removeEventListener('blur', release);
       lens?.destroy();
     };
   });

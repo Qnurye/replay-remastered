@@ -1,15 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   flightKeyframes, flightPose, flightVelocity, flyFrame, framePose, frameVelocity, holdFrame, isFlying,
-  planFlight, RESTING_POSE,
+  pinExitingFrames, planFlight, RESTING_POSE,
 } from '../stage-flight';
 
 const entering = { x: 14, opacity: 0 };
 const leaving = { x: -40, opacity: 0 };
 
-function surface() {
+function surface(offsetTop = 0) {
   const animations: Animation[] = [];
   const node = Object.assign(new EventTarget(), {
+    offsetTop,
     style: { removeProperty: vi.fn() },
     animate: vi.fn(() => {
       const animation = { currentTime: 0, cancel: vi.fn() } as unknown as Animation;
@@ -19,6 +20,29 @@ function surface() {
   });
   return { node: node as unknown as HTMLElement, animations };
 }
+
+describe('overlapping slides', () => {
+  it('keeps the scrolled list in place while its replacement starts at the top', () => {
+    const { node } = surface();
+    const scroll = pinExitingFrames([node], node, undefined, 102);
+    expect(scroll).toBe(0);
+    expect(node.style.top).toBe('-102px');
+  });
+
+  it('restores a reversed slide and keeps both other exits at their viewport positions', () => {
+    const list = surface().node;
+    const centered = surface(65).node;
+    const latest = surface(12).node;
+    pinExitingFrames([list], list, undefined, 102);
+    pinExitingFrames([list, centered], centered, undefined, 0);
+    expect(centered.style.top).toBe('65px');
+    const scroll = pinExitingFrames([list, centered, latest], latest, list, 0);
+    expect(scroll).toBe(102);
+    expect(list.style.removeProperty).toHaveBeenCalledWith('top');
+    expect(parseFloat(centered.style.top) - scroll).toBe(65);
+    expect(parseFloat(latest.style.top) - scroll).toBe(12);
+  });
+});
 
 describe('compositor flights', () => {
   it('samples the same piecewise linear motion as the keyframes, including both endpoints', () => {

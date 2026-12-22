@@ -3,7 +3,7 @@ export type LensSample = Pick<PointerEvent, 'clientX' | 'clientY' | 'timeStamp'>
 interface LensHandlers {
   down: (event: PointerEvent) => void;
   move: (sample: LensSample) => void;
-  finish: (event: PointerEvent | TouchEvent, sample: LensSample) => void;
+  finish: (event: Event, sample: LensSample) => void;
 }
 
 export function attachLensInput(track: HTMLElement, handlers: LensHandlers) {
@@ -29,12 +29,19 @@ export function attachLensInput(track: HTMLElement, handlers: LensHandlers) {
     handlers.move(event);
   }, passive);
 
-  function finish(event: PointerEvent | TouchEvent, sample: LensSample) {
+  function finish(event: Event, sample: LensSample) {
     pointer = undefined;
     touchId = undefined;
     lastTouch = undefined;
     handlers.finish(event, sample);
   }
+
+  track.ownerDocument.defaultView?.addEventListener('blur', event => {
+    if (!pointer) return;
+    const { pointerId } = pointer;
+    finish(event, lastTouch ?? pointer);
+    if (track.hasPointerCapture(pointerId)) track.releasePointerCapture(pointerId);
+  }, passive);
 
   for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
     track.addEventListener(name, event => {

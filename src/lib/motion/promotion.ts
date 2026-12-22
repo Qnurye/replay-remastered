@@ -1,3 +1,5 @@
+import { prefersReducedMotion } from './reduced-motion';
+
 export type ScrollControllerMode = 'trackpad' | 'trackball' | 'dial';
 
 export interface ScrollControllerSample {
@@ -41,12 +43,8 @@ export interface HighRatePollerHandle {
   isRunning: () => boolean;
 }
 
-function reducedMotion() {
-  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-}
-
 export function isProMotionCapable(): boolean {
-  return typeof window !== 'undefined' && !reducedMotion()
+  return typeof window !== 'undefined' && !prefersReducedMotion()
     && window.navigator?.maxTouchPoints > 0
     && /iPhone|iPad|Macintosh/.test(window.navigator.userAgent)
     && !window.matchMedia?.('(update: slow)').matches;
@@ -303,7 +301,7 @@ export function attachScrollController(
     if (!scroller) return;
     const left = vertical() ? 0 : (origin() + x) * dpr;
     const top = horizontalOnly() ? 0 : (origin() + y) * dpr;
-    if (smooth && !reducedMotion() && scroller.scrollTo) {
+    if (smooth && !prefersReducedMotion() && scroller.scrollTo) {
       scroller.scrollTo({ left, top, behavior: 'smooth' });
     } else {
       scroller.scrollLeft = left;

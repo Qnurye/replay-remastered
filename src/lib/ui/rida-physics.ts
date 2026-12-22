@@ -223,7 +223,7 @@ function stepPresence(p: Dock['presence'], dt: number, lift: number, falling: bo
     p.from = p.lens;
   }
   if (p.following) {
-    p.pill = Math.max(0, 1 - lift / 0.5);
+    p.pill = Math.min(p.pill, Math.max(0, 1 - lift / 0.5));
     p.lens = Math.min(1, p.lens + 24 * dt);
   } else if (p.lens > 0 || p.pill < 1) {
     p.pill = departure(p.elapsed / 0.15);
@@ -235,7 +235,6 @@ function stepPresence(p: Dock['presence'], dt: number, lift: number, falling: bo
 
 export function stepDockSimulation(d: Dock, dt: number) {
   const { bar, width, height, flex, presence, handle, extent, faceHeight } = d;
-  const before = d.lift.value.value;
   stepLift(d.lift, dt);
   const lift = unit(d.lift.value.value);
   const growth = 1 + lift * 0.18;
@@ -254,7 +253,7 @@ export function stepDockSimulation(d: Dock, dt: number) {
   stepFlex(flex, dt, handle ? d.travel : center(flex.drift.value), extent * growth, faceHeight, lift);
   const scaleX = growth * flex.scaleX.value;
   const scaleY = growth * flex.scaleY.value;
-  stepPresence(presence, dt, lift, lift < before, unit((Math.max(scaleX, scaleY) - 1) / 0.18));
+  stepPresence(presence, dt, lift, d.lift.phase === 'falling', unit((Math.max(scaleX, scaleY) - 1) / 0.18));
   const offset = d.x.value - width / 2 + flex.drift.value;
   return {
     bar: shown, light: light.value, touchX: d.touchX, lift,
