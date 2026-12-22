@@ -1,5 +1,4 @@
-import { roundedRectSdf } from './crystal-glass.worker';
-import { LENS_BEZEL, LENS_EDGE_SCALE, LENS_FALLOFF, LENS_SPLIT, lensFit } from './lens-optics';
+import { LENS_BEZEL, LENS_EDGE_SCALE, LENS_FALLOFF, LENS_SPLIT, lensFit, roundedRectSdf } from './lens-optics';
 
 export const GLASS_SCALE = 2;
 const NARROWEST_BEZEL_WIDTH = 148;
