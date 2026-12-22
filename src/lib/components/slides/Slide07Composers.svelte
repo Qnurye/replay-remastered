@@ -1,16 +1,9 @@
-<script lang="ts" module>
+<script lang="ts">
+  import { artworkThumb } from '../../api/apple-artwork';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
-  import type { MessageKey } from '../../i18n';
-
-  export function countLabel(key: MessageKey, params: Record<string, number>): string {
-    const text = i18n.t(key, params);
-    const value = Object.values(params)[0];
-    return i18n.locale === 'en' && value === 1 ? text.replace(/(\w+)s\b/, '$1') : text;
-  }
-</script>
-
-<script lang="ts">
+  import { countLabel } from '../../i18n/count-label';
+  import { canonical } from '../../catalog-name';
   import type { PortraitComposerAlbum, RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { observeReducedMotion } from '../../motion/transition';
   import { acquireProMotionBoost } from '../../motion/promotion';
@@ -19,7 +12,7 @@
   import { fitReading } from '../../ui/reading-layout';
   import { liquidGlass } from '../../ui/liquid-glass';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
-  import { trackAt } from './Slide05ReleaseEra.svelte';
+  import { trackAt } from '../../report-tracks';
 
   interface Props {
     report: ReplayReport;
@@ -96,9 +89,6 @@
 
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
 
-  const canonical = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
-  const tracks = $derived(report.portrait.tracks.length ? report.portrait.tracks : report.topSongs);
-
   function albumsFrom(songs: RankedSong[]): PortraitComposerAlbum[] {
     const seen = new Map<string, PortraitComposerAlbum>();
     for (const song of songs) {
@@ -115,41 +105,16 @@
   }
 
   const credits = $derived.by<Credit[]>(() => {
-    const resolve = (ranks: number[]) => ranks.map((rank) => trackAt(report, rank)).filter((song): song is RankedSong => !!song);
-    if (report.portrait.credits.length) {
-      return report.portrait.credits.slice(0, ROW_LIMIT).map((credit) => {
-        const songs = resolve(credit.ranks);
-        return {
-          name: credit.name,
-          songs,
-          artists: credit.artists.map((artist) => ({ name: artist.name, songs: resolve(artist.ranks) })),
-          albums: credit.albums.length ? credit.albums : albumsFrom(songs),
-        };
-      });
-    }
-    return report.composers.items
-      .map((item) => {
-        const key = canonical(item.name);
-        const songs = tracks.filter((song) =>
-          (song.composerName ?? '').normalize('NFKC').split(/[&,、;]/).some((part) => canonical(part) === key),
-        );
-        const byArtist = new Map<string, { name: string; songs: RankedSong[] }>();
-        for (const song of songs) {
-          const entry = byArtist.get(canonical(song.artistName)) ?? { name: song.artistName, songs: [] };
-          entry.songs.push(song);
-          byArtist.set(canonical(song.artistName), entry);
-        }
-        const artists = [...byArtist.values()].sort((a, b) => b.songs.length - a.songs.length || a.songs[0].rank - b.songs[0].rank);
-        return { name: item.name, songs, artists, albums: albumsFrom(songs) };
-      })
-      .filter((credit) => credit.songs.length > 0)
-      .sort(
-        (a, b) =>
-          b.songs.length - a.songs.length ||
-          b.artists.length - a.artists.length ||
-          (a.songs[0]?.rank ?? Infinity) - (b.songs[0]?.rank ?? Infinity),
-      )
-      .slice(0, ROW_LIMIT);
+    const resolve = (ranks: number[]) => ranks.map((rank) => trackAt(report.analysis, rank)).filter((song): song is RankedSong => !!song);
+    return report.analysis.credits.slice(0, ROW_LIMIT).map((credit) => {
+      const songs = resolve(credit.ranks);
+      return {
+        name: credit.name,
+        songs,
+        artists: credit.artists.map((artist) => ({ name: artist.name, songs: resolve(artist.ranks) })),
+        albums: credit.albums.length ? credit.albums : albumsFrom(songs),
+      };
+    });
   });
 
   const lead = $derived<Credit | undefined>(credits[0]);
@@ -305,7 +270,7 @@
                 class="tile"
                 style={`grid-area: ${tile.area}; --i: ${index}; --tone: ${tile.tone}; --origin: ${tile.origin}`}
               >
-                <img data-artwork-color={tile.tone} src={tile.url} alt="" decoding="async" draggable="false" />
+                <img data-artwork-color={tile.tone} src={artworkThumb(tile.url)} alt="" decoding="async" draggable="false" />
                 {#if tile.artist}
                   <span class="tile-artist" lang={catalogLang(i18n.locale, tile.artist)}>{tile.artist}</span>
                 {/if}
@@ -380,7 +345,7 @@
                       {#each focus.songs as song (song.id)}
                         <li>
                           <a data-action="song-link" class="detail-row" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
-                            <img class="detail-art" data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
+                            <img class="detail-art" data-artwork-color={song.artwork.bgColor} src={artworkThumb(song.artwork.url)} alt="" width="34" height="34" loading="lazy" decoding="async" />
                             <span class="detail-copy" lang={catalogLang(i18n.locale, song.name, song.artistName)}>
                               <span class="detail-name">{song.name}</span>
                               <span class="detail-meta">{song.artistName}</span>
@@ -396,7 +361,7 @@
                         {@const sample = artist.songs[0]}
                         <li class="detail-row is-static">
                           {#if sample}
-                            <img class="detail-art" data-artwork-color={sample.artwork.bgColor} src={sample.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
+                            <img class="detail-art" data-artwork-color={sample.artwork.bgColor} src={artworkThumb(sample.artwork.url)} alt="" width="34" height="34" loading="lazy" decoding="async" />
                           {/if}
                           <span class="detail-copy" lang={catalogLang(i18n.locale, artist.name, sample?.name)}>
                             <span class="detail-name">{artist.name}</span>
@@ -447,7 +412,7 @@
                   class="sleeve"
                   style={`--i: ${index}; --r: ${STACK_ANGLES[index % STACK_ANGLES.length]}; --tone: ${album.bgColor}`}
                 >
-                  <img data-artwork-color={album.bgColor} src={album.artworkUrl} alt="" width="36" height="36" loading="lazy" decoding="async" />
+                  <img data-artwork-color={album.bgColor} src={artworkThumb(album.artworkUrl)} alt="" width="36" height="36" loading="lazy" decoding="async" />
                 </span>
               {/each}
             </span>
@@ -824,9 +789,9 @@
   .row {
     --glass-press-scale: 1.015;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto clamp(74px, 22vw, 112px);
+    grid-template-columns: minmax(0, 1fr) auto clamp(94px, 25vw, 112px);
     align-items: center;
-    gap: 0 12px;
+    gap: 0 10px;
     width: 100%;
     min-height: 62px;
     padding: 10px 12px 10px 16px;
@@ -916,7 +881,7 @@
     align-items: center;
     justify-content: flex-end;
     height: 44px;
-    padding-right: 4px;
+    padding-right: 2px;
   }
 
   .sleeve {
@@ -925,7 +890,7 @@
     flex-shrink: 0;
     width: 36px;
     height: 36px;
-    margin-left: -12px;
+    margin-left: -20px;
     border: 0;
     border-radius: var(--sleeve-radius);
     background: var(--tone);
@@ -949,7 +914,7 @@
   .row:hover .sleeve,
   .row:active .sleeve,
   .row.is-active .sleeve {
-    transform: translateX(calc((var(--i) - var(--n) + 1) * 3px)) translateY(-2px) rotate(calc(var(--r) * 1.6));
+    transform: translateX(calc((var(--i) - var(--n) + 1) * 2px)) translateY(-2px) rotate(calc(var(--r) * 1.6));
   }
 
   @media (prefers-reduced-motion: no-preference) {
@@ -968,6 +933,20 @@
     .sleeve {
       animation: none;
       transition: none;
+    }
+  }
+
+  @media (max-width: 360px) {
+    .row {
+      grid-template-columns: minmax(0, 1fr) auto 80px;
+      gap: 0 8px;
+      padding-inline: 10px;
+    }
+
+    .sleeve {
+      width: 30px;
+      height: 30px;
+      margin-left: -17px;
     }
   }
 

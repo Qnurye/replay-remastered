@@ -1,11 +1,12 @@
+import { OVERVIEW_TRACKS } from './season';
 import { getLocale, t, type Locale } from './i18n';
 import { buildSlidePalette, hexToRgb, normalizeHex, rgbToHsl } from './color';
 import { sanitizeDisplayText } from './copy/zh';
-import { buildPortrait, composerCoverage, localizeGenres } from './portrait';
+import { analysisPortrait, buildPortrait, composerCoverage, localizeGenres, rankedTracks, visibleSlides } from './portrait';
 import { factsSummaryCopy } from './i18n/facts-summary';
 import type {
   GenreCell, IdentityAxis, Portrait, RankedSong, ReplayDataset, ReplayReport,
-  ReportState, SlideId, TierBEnrichment, TreemapRect,
+  ReportState, TierBEnrichment, TreemapRect,
 } from './types';
 
 const percent = (value: number) => `${Math.round(value * 1000) / 10}%`;
@@ -27,10 +28,10 @@ function ribbon(songs: RankedSong[], locale: Locale) {
   let count = 0;
   let warmth = 0;
   let lightnessSum = 0;
-  const colorRibbon = songs.slice(0, 100).map(song => {
+  const colorRibbon = songs.slice(0, OVERVIEW_TRACKS).map(song => {
     const hex = normalizeHex(song.artwork.bgColor);
     const { h: hue, s, l: lightness } = rgbToHsl(hexToRgb(hex));
-    const hasSourceBg = song.artwork.hasSourceBg !== false;
+    const hasSourceBg = song.artwork.hasSourceBg !== false && !song.artwork.isPlaceholder;
     if (hasSourceBg) {
       count++;
       warmth += s * Math.cos((hue - 30) * Math.PI / 180);
@@ -87,7 +88,7 @@ function releaseEra(dated: RankedSong[], fallback: RankedSong, locale: Locale): 
   const [year, peak] = years[0] ?? [0, []];
   const [decade, tracks] = groupSongs(dated, song => `${Math.floor(song.releaseYear / 10) * 10}s`)[0] ?? [locale === 'en' ? 'Unavailable' : '暂无', []];
   const buckets = years.map(([year, group]) => ({
-    year, count: group.length, share: group.length / count, topSong: group[0],
+    year, count: group.length, share: group.length / count, topSong: group[0], songs: group,
   })).sort((a, b) => a.year - b.year);
   return {
     averageYear, medianYear, oldestSong, newestSong, buckets,
@@ -281,26 +282,53 @@ function personaName({ personaId, personaLabel }: ReplayDataset, locale: Locale,
   return personaLabel && sanitizeDisplayText(personaLabel);
 }
 
+function charts(portrait: Portrait, year: number, locale: Locale) {
+  const { tracks } = portrait;
+  const bySongRank = new Map(tracks.map(song => [song.rank, song]));
+  const dated = tracks.filter(song => song.releaseYear > 1900 && song.releaseYear <= year);
+  return {
+    analysis: portrait,
+    releaseEra: releaseEra(dated, tracks[0], locale),
+    newVsOld: recency(dated, year, portrait, locale),
+    composers: composerRanking(portrait, bySongRank, locale),
+    genreMap: genreMap(portrait, bySongRank, locale),
+  };
+}
+
+export function playThresholds(tracks: RankedSong[]) {
+  const maximum = tracks.reduce((max, song) => Math.max(max, song.history?.plays ?? 0), 0);
+  return [1, 2, 3, 5, 10].filter(minimum => minimum <= maximum);
+}
+
+export function filterCharts(report: ReplayReport, minimum: number, locale: Locale = getLocale()): ReplayReport {
+  if (minimum <= 1) return report;
+  const tracks = report.analysis.tracks.filter(track => (track.history?.plays ?? 0) >= minimum);
+  if (!tracks.length || tracks.length === report.analysis.tracks.length) return report;
+  const selected = analysisPortrait(report.portrait, tracks, report.year, locale, report.analysis.age.effectiveYears);
+  return { ...report, ...charts(selected, report.year, locale) };
+}
+
 export function buildReplayReport(dataset: ReplayDataset, tierB?: TierBEnrichment, locale: Locale = getLocale()): ReplayReport {
   const { year, expectedYear, source } = dataset;
   if (!dataset.songs.length) throw new RangeError(t('edge.emptyTitle', undefined, locale));
-  const portrait = buildPortrait(dataset, undefined, tierB, locale);
+  const allTracks = dataset.songs.length > OVERVIEW_TRACKS ? rankedTracks(dataset) : undefined;
+  const chart = allTracks ? { ...dataset, songs: allTracks.slice(0, OVERVIEW_TRACKS) } : dataset;
+  const portrait = buildPortrait(chart, undefined, tierB, locale);
   const { tracks: songs, cues } = portrait;
-  const slides = Object.keys(cues) as SlideId[];
-  const bySongRank = new Map(songs.map(song => [song.rank, song]));
-  const dated = songs.filter(song => song.releaseYear > 1900 && song.releaseYear <= year);
+  const analysis = allTracks ? analysisPortrait(portrait, allTracks, year, locale) : portrait;
+  const slides = visibleSlides(analysis, !!dataset.albums.length);
   const topSongs = songs.slice(0, 10).map(song => ({ ...song, palette: buildSlidePalette(song.artwork) }));
   const first = topSongs[0];
   return {
     year, expectedYear, isOutdatedYear: year < expectedYear, source, personaLabel: personaName(dataset, locale, portrait.verdict.title),
-    summaryCounts: { songs: songs.length, artists: dataset.artists.length, albums: dataset.albums.length },
+    summaryCounts: { songs: analysis.tracks.length, artists: dataset.artists.length, albums: dataset.albums.length },
     masterPalette: first.palette, sharePalette: first.palette,
     ...ribbon(songs, locale),
+    ribbonFocusIndex: Math.max(0, songs.findIndex(song => song.rank === portrait.light.focusRank)),
     topSong: { ...first, judgment: cues['top-song']!.line },
     topSongs, topSongsVerdict: cues['top-songs']?.line ?? cues['top-song']!.line,
     artistsAndAlbums: albumComparison(portrait, dataset, locale),
-    releaseEra: releaseEra(dated, first, locale), newVsOld: recency(dated, year, portrait, locale),
-    composers: composerRanking(portrait, bySongRank, locale), genreMap: genreMap(portrait, bySongRank, locale),
+    ...charts(analysis, year, locale),
     identity: identity(portrait, locale), slides, portrait, tierB,
   };
 }

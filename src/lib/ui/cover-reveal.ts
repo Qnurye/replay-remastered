@@ -1,8 +1,8 @@
 import { acquireProMotionBoost } from '../motion/promotion';
 import { observeReducedMotion } from '../motion/reduced-motion';
 import { createSpring, retargetSpring, stepSpring } from './rida-physics';
+import { artworkThumb } from '../api/apple-artwork';
 import {
-  artworkThumb,
   fitsFan,
   layoutReveal,
   layoutWave,

@@ -1,29 +1,14 @@
-import JSZip from 'jszip';
+import { readHistoryArchive } from './tier-b-archive';
 import { createCsvReader } from './tier-b-csv';
 import type { HistoryRequest } from './tier-b';
 
 export { parsePlayHistoryCsvText, parseTierBCsvText, type PlayHistoryImportResult } from './tier-b-csv';
 
-async function extractHistoryBlob(file: File): Promise<Blob> {
-  if (!/\.zip$/i.test(file.name)) return file;
-  const archive = await file.arrayBuffer().then(buffer => JSZip.loadAsync(buffer)).catch(() => {
-    throw new Error('zip-extract');
-  });
-  const files = archive.file(/\.csv$/i).filter(entry => !entry.name.startsWith('__MACOSX/'));
-  const entry =
-    files.find(candidate => /play history daily tracks/i.test(candidate.name)) ??
-    files.find(candidate => /play activity/i.test(candidate.name)) ??
-    files[0];
-  if (!entry) throw new Error('missing-csv');
-  return entry.async('blob').catch(() => {
-    throw new Error('zip-extract');
-  });
-}
-
-export async function readHistory({ file, includeDataset, year, language }: HistoryRequest) {
-  const csv = await extractHistoryBlob(file);
-  const reader = createCsvReader(file.name, { includeDataset, year, language });
-  const stream = csv.stream().pipeThrough(new TextDecoderStream()).getReader();
+export async function readHistory(request: HistoryRequest) {
+  const { file, includeDataset } = request;
+  if (/\.zip$/i.test(file.name)) return readHistoryArchive(request);
+  const reader = createCsvReader(file.name, request);
+  const stream = file.stream().pipeThrough(new TextDecoderStream()).getReader();
   while (true) {
     const { done, value } = await stream.read();
     if (done) break;

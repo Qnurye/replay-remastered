@@ -13,7 +13,7 @@
   import { liquidGlass } from '../../ui/liquid-glass';
   import GlassLens from '../../ui/GlassLens.svelte';
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
-  import { trackAt } from './Slide05ReleaseEra.svelte';
+  import { trackAt } from '../../report-tracks';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
 
@@ -147,7 +147,7 @@
     );
   });
 
-  const outlier = $derived(!selection && overlap.misses.length === 1 && overlap.hits.length > 1 ? trackAt(report, overlap.misses[0]) : null);
+  const outlier = $derived(!selection && overlap.misses.length === 1 && overlap.hits.length > 1 ? trackAt(report.portrait, overlap.misses[0]) : null);
   const eligibleCount = $derived(eligiblePool.length);
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
 

@@ -1,3 +1,4 @@
+import { historyCountLabel, historyNote } from '../history-summary';
 import { formatMonth, formatPercent } from '../i18n';
 import type { FactsSheetSection, Portrait, PortraitCue, SlideId, TierBEnrichment } from '../types';
 import { sanitizeDisplayText } from './zh';
@@ -198,10 +199,13 @@ function factsFor({ tracks, verdict, age, sides, light, credits, craft, pulse }:
     rows: [
       { label: 'Imported', value: count(tierB.rowCount, 'row'), detail: tierB.sourceFileName },
       {
-        label: 'Listening',
-        value: tierB.totalMinutes === null ? count(tierB.totalPlays, 'play') : `${count(tierB.totalPlays, 'play')}, ${tierB.totalMinutes} min`,
+        label: historyCountLabel(tierB, 'en'),
+        value: tierB.totalMinutes === null ? String(tierB.totalPlays) : `${tierB.totalPlays}, ${tierB.totalMinutes} min`,
       },
-      { label: 'Skip rate', value: tierB.skipRate === null ? '-' : percent(tierB.skipRate) },
+      tierB.skipRate === null && tierB.skipCount !== undefined
+        ? { label: 'Skips', value: String(tierB.skipCount) }
+        : { label: 'Skip rate', value: tierB.skipRate === null ? '-' : percent(tierB.skipRate) },
+      { label: 'Listening days', value: count(tierB.activeDays, 'day'), detail: historyNote(tierB, 'en') || undefined },
       { label: 'Longest streak', value: count(tierB.longestStreakDays, 'day') },
       {
         label: tierB.busiestDay.minutes === null ? 'Day with the most plays' : 'Longest listening day',

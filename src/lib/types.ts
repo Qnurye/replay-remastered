@@ -41,6 +41,7 @@ export interface AppleMusicSongAttributes {
   movementNumber?: number;
   movementCount?: number;
   audioTraits?: string[];
+  audioVariants?: string[];
   isAppleDigitalMaster?: boolean;
   contentRating?: string;
   previews?: AppleMusicPreview[];
@@ -133,6 +134,9 @@ export interface ResolvedArtwork {
 }
 
 export interface RankedSong {
+  catalogMatch?: { id: string; by: 'equivalent' | 'title' };
+  importedArtistName?: string;
+  history?: { plays: number; ms: number };
   rank: number;
   id: string;
   name: string;
@@ -186,6 +190,8 @@ export interface RankedArtist {
 export interface MonthlyHighlight {
   month: number;
   topSong?: {
+    durationInMillis?: number;
+    estimatedDuration?: boolean;
     id: string;
     name: string;
     artistName: string;
@@ -294,6 +300,7 @@ export interface ColorRibbonStop {
 }
 
 export interface ReleaseYearBucket {
+  songs: RankedSong[];
   year: number;
   count: number;
   share: number;
@@ -339,15 +346,34 @@ export interface IdentityAxis {
   formulaText: string;
 }
 
-export interface TierBEnrichment {
+export interface HistoryCoverage {
   firstPlayDate: string;
   lastPlayDate: string;
+  activeDays: number;
+  longestStreakDays: number;
+}
+
+export interface TierBEnrichment extends HistoryCoverage {
+  recordKind: 'plays' | 'activity' | 'tracks' | 'recent';
+  activityCoverage?: HistoryCoverage;
+  recentExtension?: { dailyEnd: string; plays: number };
+  chart?: {
+    total: number;
+    covers: number;
+    details: number;
+    shared?: number;
+    officialTotal?: number;
+    searched: number;
+    equivalents: number;
+    canSearch: boolean;
+    canRetry: boolean;
+  };
   totalMinutes: number | null;
   totalPlays: number;
   timedPlays: number;
   skipRate: number | null;
+  skipCount?: number;
   playsWithSkipData: number;
-  longestStreakDays: number;
   busiestDay: {
     date: string;
     minutes: number | null;
@@ -478,6 +504,7 @@ export interface Portrait {
     sideYearGap: number | null;
   };
   light: {
+    focusRank: number | null;
     validRanks: PortraitRank[];
     cut: PortraitPair | null;
     signedDelta: number | null;
@@ -565,7 +592,10 @@ export interface Portrait {
   facts: FactsSheetSection[];
 }
 
+export type SongAnalysis = Pick<Portrait, 'tracks' | 'age' | 'sides' | 'split' | 'credits' | 'territories'>;
+
 export interface ReplayReport {
+  analysis: SongAnalysis;
   year: number;
   expectedYear: number;
   isOutdatedYear: boolean;
@@ -578,6 +608,7 @@ export interface ReplayReport {
   };
   masterPalette: SlidePalette;
   colorRibbon: ColorRibbonStop[];
+  ribbonFocusIndex: number;
   ribbonVerdict: {
     headline: string;
     detail: string;

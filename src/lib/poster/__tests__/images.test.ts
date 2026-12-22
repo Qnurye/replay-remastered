@@ -75,3 +75,15 @@ it('bounds thumbnail latency and allows a later flip to retry a missing image', 
   expect(requests).toHaveLength(3);
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it('prints an imported catalog cover directly from Apple and keeps other hosts and the proxy out of imports', async () => {
+  const requests = mockImages(url => url === cover ? 'ok' : 'error');
+  const load = createImageLoader();
+  expect(await load(cover, false, 'local', true)).toBeTruthy();
+  expect(await load(cover, false, 'demo', true)).toBeNull();
+  expect(await load(cover.replace('mzstatic.com', 'mzstatic.com.example.org'), false, 'local', true)).toBeNull();
+  expect(await load(cover.replace('https://', 'https://name@'), false, 'local', true)).toBeNull();
+  expect(await load(cover.replace('https:', 'http:'), false, 'local', true)).toBeNull();
+  expect(await load(cover + '?failed', true, 'local', true)).toBeNull();
+  expect(requests.map(request => request.url)).toEqual([cover, cover + '?failed']);
+});

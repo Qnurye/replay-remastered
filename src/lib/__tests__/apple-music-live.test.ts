@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { savedReplayForImport } from '../api/history-catalog';
 import {
   AppleMusicHttpError,
   fetchMusicSummaries,
@@ -232,6 +233,64 @@ afterEach(() => {
 });
 
 describe('Apple Music session persistence', () => {
+  it('restores a matching Replay during import after a reload without asking for authorization', async () => {
+    const { localStorage, instance, configure, fetchToken } = musicKitBrowser();
+    const { signal } = new AbortController();
+    expect(await savedReplayForImport(2026, '/token', signal)).toBeUndefined();
+    expect(fetchToken).not.toHaveBeenCalled();
+    localStorage.setItem(key, JSON.stringify({ musicUserToken: 'user', storefront: 'cn', savedAt: Date.now() }));
+    const track = {
+      type: 'songs', id: '123', attributes: { name: 'Song', albumName: 'Record', artistName: 'One', genreNames: ['Jazz'] },
+    };
+    const annual = {
+      type: 'music-summaries', id: 'year-2026', attributes: { year: 2026, period: 'year' },
+      views: { 'top-songs': { data: [track] } },
+    };
+    const requests = vi.fn(async (url: string, _options: RequestInit) => {
+      if (url === '/token') return fetchToken();
+      const latest = new URL(url).searchParams.get('filter[year]') === 'latest';
+      return Response.json({ data: latest ? [annual] : [] });
+    });
+    vi.stubGlobal('fetch', requests);
+    expect(await savedReplayForImport(2026, '/token', signal)).toMatchObject({
+      year: 2026, source: 'apple-music', songs: [{ id: '123' }],
+    });
+    expect(await savedReplayForImport(2025, '/token', signal)).toBeUndefined();
+    for (const [url, options] of requests.mock.calls) {
+      if (url === '/token') {
+        expect(options.headers).toBeUndefined();
+      } else {
+        expect(new URL(url).origin).toBe('https://api.music.apple.com');
+        expect(options.headers).toMatchObject({ 'Music-User-Token': 'user' });
+      }
+    }
+    expect(configure).not.toHaveBeenCalled();
+    expect(instance.authorize).not.toHaveBeenCalled();
+  });
+
+  it('bounds an unresponsive Replay request and cancels it when the import closes', async () => {
+    vi.useFakeTimers();
+    const { localStorage, instance, fetchToken } = musicKitBrowser();
+    localStorage.setItem(key, JSON.stringify({ musicUserToken: 'user', storefront: 'cn', savedAt: Date.now() }));
+    const signals: AbortSignal[] = [];
+    vi.stubGlobal('fetch', (url: string, options: RequestInit) => {
+      if (url === '/token') return fetchToken();
+      const signal = options.signal!;
+      signals.push(signal);
+      return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+    });
+    const controller = new AbortController();
+    const stalled = savedReplayForImport(2026, '/token', controller.signal);
+    await vi.advanceTimersByTimeAsync(12000);
+    expect(await stalled).toBeUndefined();
+    const cancelled = savedReplayForImport(2026, '/token', controller.signal);
+    await vi.advanceTimersByTimeAsync(1);
+    controller.abort();
+    expect(await cancelled).toBeUndefined();
+    expect(signals.map(s => s.aborted)).toEqual([true, true]);
+    expect(instance.authorize).not.toHaveBeenCalled();
+  });
+
   it('stores only the user session and refreshes developer tokens without MusicKit after reload', async () => {
     vi.useFakeTimers();
     const { localStorage, instance, fetchToken } = musicKitBrowser();
@@ -600,10 +659,14 @@ describe('Apple Music extended summaries', () => {
     expect(requests.some(url => url.searchParams.get('filter[year]') === '2025')).toBe(false);
   });
 
-  it('limits charts to 100, batches 50 IDs and distinguishes empty ratings from empty library responses', async () => {
+  it('continues past 100 songs, batches 50 IDs and distinguishes empty ratings from empty library responses', async () => {
     const songs = Array.from({ length: 101 }, (_, index) => song(String(index), 'Song ' + index));
     const requests = mockApple(({ pathname, searchParams }) => {
-      if (searchParams.get('filter[year]') === 'latest') return Response.json({ data: [annual(2025, songs)] });
+      if (searchParams.get('filter[year]') === 'latest') {
+        const first = annual(2025, songs.slice(0, 100));
+        return Response.json({ data: [{ ...first, views: { 'top-songs': { ...first.views['top-songs'], next: '/v1/me/more' } } }] });
+      }
+      if (pathname === '/v1/me/more') return Response.json({ data: songs.slice(100), next: '/v1/me/more' });
       if (pathname === '/v1/me/ratings/songs' && searchParams.get('ids')?.startsWith('0,')) {
         return new Response(null, { status: 403 });
       }
@@ -611,13 +674,14 @@ describe('Apple Music extended summaries', () => {
       return Response.json({ data: [] });
     });
     const dataset = await fetchMusicSummaries(session);
-    expect(dataset.songs).toHaveLength(100);
+    expect(dataset.songs).toHaveLength(101);
+    expect(requests.filter(url => url.pathname === '/v1/me/more')).toHaveLength(1);
     expect(dataset.extended).toMatchObject({ ratingsAvailable: true, libraryAvailable: false, songSignals: {} });
     expect(dataset.extended?.recentRotation).toHaveLength(6);
     for (const path of ['/v1/me/ratings/songs', '/v1/catalog/cn/songs']) {
       const batches = requests.filter(url => url.pathname === path).map(url => url.searchParams.get('ids')!.split(','));
-      expect(batches.map(batch => batch.length)).toEqual([50, 50]);
-      expect(batches.flat()).toEqual(songs.slice(0, 100).map(track => track.id));
+      expect(batches.map(batch => batch.length)).toEqual([50, 50, 1]);
+      expect(batches.flat()).toEqual(songs.map(track => track.id));
     }
   });
 });

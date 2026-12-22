@@ -70,6 +70,14 @@ it('omits a local track-derived sleeve if the file had no album title', () => {
   expect(featuredArtwork(report, a)).toBeUndefined();
 });
 
+it('keeps real Apple artwork for singles and music videos without an album title', () => {
+  const { report, a, album } = fixture();
+  report.source = 'local';
+  a.albumName = '';
+  a.artwork = album('single', 1).artwork;
+  expect(featuredArtwork(report, a)).toBe(a.artwork);
+});
+
 it('requests shelf thumbnails and collapses the column when every thumbnail fails', () => {
   const { report, album } = fixture();
   const item = album('A', 1);

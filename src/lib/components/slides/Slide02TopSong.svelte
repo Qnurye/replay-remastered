@@ -9,7 +9,7 @@
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
-  import { resolveSides } from './Slide05ReleaseEra.svelte';
+  import { resolveSides } from '../../report-tracks';
 
   interface Props {
     report: ReplayReport;
@@ -30,7 +30,7 @@
 
   $effect(() => player.subscribe((next) => (snapshot = next)));
 
-  const song = $derived(resolveSides(report).a);
+  const song = $derived(resolveSides(report.portrait).a);
   const songLang = $derived(catalogLang(i18n.locale, song.name, song.artistName));
   const canPreview = $derived((report.source !== 'apple-music' && report.source !== 'local') || Boolean(song.previewUrl));
   const isActive = $derived(snapshot.activeSongId === song.id);

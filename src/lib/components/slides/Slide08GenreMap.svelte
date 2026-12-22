@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artworkThumb } from '../../api/apple-artwork';
   import { fitReading } from '../../ui/reading-layout';
   import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { buildSlidePalette, hexToRgb, hslToHex, normalizeHex, relativeLuminance, rgbToHsl } from '../../color';
@@ -8,8 +9,8 @@
   import { genreTreemap, type CoverTile, type Rect } from '../../genre-treemap';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
-  import { trackAt } from './Slide05ReleaseEra.svelte';
-  import { countLabel } from './Slide07Composers.svelte';
+  import { trackAt } from '../../report-tracks';
+  import { countLabel } from '../../i18n/count-label';
 
   interface Props {
     report: ReplayReport;
@@ -43,30 +44,20 @@
 
   let selectedKey = $state<string | null>(null);
 
-  const tracks = $derived(report.portrait.tracks.length ? report.portrait.tracks : report.topSongs);
-
+  const tracks = $derived(report.analysis.tracks);
   const allGenres = $derived.by<Genre[]>(() => {
+    const { groups, unknown } = report.analysis.territories;
     const cells = report.genreMap.genres;
-    const colorOf = (name: string, songs: RankedSong[]) =>
-      cells.find((cell) => cell.name === name)?.dominantColor ?? songs[0]?.artwork.bgColor ?? 'var(--text-muted)';
-    const groups = report.portrait.territories.groups;
-    if (groups.length) {
-      return groups
-        .map((group) => {
-          const songs = group.ranks.map((rank) => trackAt(report, rank)).filter((song): song is RankedSong => !!song);
-          return { key: group.name, name: group.name, count: group.ranks.length, songs, color: colorOf(group.name, songs) };
-        })
-        .sort((a, b) => b.count - a.count || (a.songs[0]?.rank ?? Infinity) - (b.songs[0]?.rank ?? Infinity));
+    const genres = groups.map(group => {
+      const songs = group.ranks.map(rank => trackAt(report.analysis, rank)!);
+      const color = cells.find(cell => cell.name === group.name)?.dominantColor ?? songs[0].artwork.bgColor;
+      return { key: group.name, name: group.name, count: songs.length, songs, color };
+    });
+    if (unknown.length) {
+      const songs = unknown.map(rank => trackAt(report.analysis, rank)!);
+      genres.push({ key: OTHER_KEY, name: i18n.t('slide08.other'), count: songs.length, songs, color: 'var(--text-muted)' });
     }
-    return [...cells]
-      .sort((a, b) => b.count - a.count)
-      .map((cell) => ({
-        key: cell.name,
-        name: cell.name,
-        count: cell.count,
-        songs: [...cell.songs].sort((a, b) => a.rank - b.rank),
-        color: cell.dominantColor,
-      }));
+    return genres;
   });
 
   const genres = $derived.by<Genre[]>(() => {
@@ -80,7 +71,7 @@
 
   const counted = $derived(allGenres.reduce((sum, genre) => sum + genre.count, 0));
   const total = $derived(Math.max(tracks.length, counted, 1));
-  const percent = (count: number) => Math.round((count / total) * 100);
+  const percent = (count: number) => i18n.percent(count / total);
   const selected = $derived(genres.find((genre) => genre.key === selectedKey) ?? null);
   const lead = $derived<Genre | undefined>(allGenres[0]);
   const focusSong = $derived((selected ?? lead)?.songs[0]);
@@ -103,13 +94,13 @@
   let brokenCovers = $state<Record<string, boolean>>({});
 
   const island = $derived.by(() => {
-    const found = report.portrait.territories.island;
+    const found = report.analysis.territories.island;
     if (found) return found;
-    const lone = allGenres.find((genre) => genre.count === 1 && genre.songs.length === 1);
+    const lone = allGenres.find((genre) => genre.key !== OTHER_KEY && genre.count === 1 && genre.songs.length === 1);
     return lone ? { name: lone.name, rank: lone.songs[0].rank } : null;
   });
-  const islandTrack = $derived(island ? (trackAt(report, island.rank) ?? tracks.find((song) => song.rank === island.rank) ?? null) : null);
-  const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
+  const islandTrack = $derived(island ? trackAt(report.analysis, island.rank) : null);
+  const ribbonTotal = $derived(report.colorRibbon.length || report.analysis.tracks.length);
 
   const songTitle = (name: string) => i18n.quote(name);
   const share = (value: number, span: number) => `${((value / span) * 100).toFixed(3)}%`;
@@ -121,7 +112,7 @@
   const tileStyle = (tile: CoverTile<RankedSong>, content: Rect, tone: Tone, delay: number) =>
     `${placeIn(tile.rect, content)}; --side: ${(Math.min(tile.rect.width, tile.rect.height) - TILE_GAP).toFixed(2)}; --swatch: ${swatchOf(tile.song, tone)}; --delay: ${delay}ms`;
   const genreSummary = (genre: Genre) =>
-    `${genre.name}, ${countLabel('slide08.songsCount', { count: genre.count })}, ${percent(genre.count)}%`;
+    `${genre.name}, ${countLabel('slide08.songsCount', { count: genre.count })}, ${percent(genre.count)}`;
 
   function markBroken(url: string) {
     if (!brokenCovers[url]) brokenCovers = { ...brokenCovers, [url]: true };
@@ -189,7 +180,7 @@
       <h1 class="slogan">
         <span class="slogan-soft">{i18n.t('slide08.sloganBefore')}</span>
         <span class="slogan-em">{lead.name}</span><span class="slogan-soft">{i18n.t('slide08.sloganMid')}</span>
-        <span class="slogan-pct tabular">{percent(lead.count)}%</span>
+        <span class="slogan-pct tabular">{percent(lead.count)}</span>
         {#if i18n.t('slide08.sloganAfter')}
           <span class="slogan-soft">{i18n.t('slide08.sloganAfter')}</span>
         {/if}
@@ -232,7 +223,7 @@
                       {#if hasCover(tile.song.artwork.url)}
                         <img
                           data-artwork-color={tile.song.artwork.bgColor}
-                          src={tile.song.artwork.url}
+                          src={artworkThumb(tile.song.artwork.url)}
                           alt=""
                           width={Math.round(tile.rect.width)}
                           height={Math.round(tile.rect.height)}
@@ -276,13 +267,13 @@
               </span>
               <span class="genre-count tabular">
                 <span>{countLabel('slide08.songsCount', { count: genre.count })}</span>
-                <span class="genre-percent">{percent(genre.count)}%</span>
+                <span class="genre-percent">{percent(genre.count)}</span>
               </span>
             </span>
             <span class="stack" style={`--n: ${covers.length}`} aria-hidden="true">
               {#each covers as song, index (song.artwork.url)}
                 <span class="sleeve" style={`--i: ${index}`}>
-                  <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt="" width="34" height="34" loading="lazy" decoding="async" />
+                  <img data-artwork-color={song.artwork.bgColor} src={artworkThumb(song.artwork.url)} alt="" width="34" height="34" loading="lazy" decoding="async" />
                 </span>
               {/each}
             </span>
@@ -293,7 +284,7 @@
               {#each genre.songs.slice(0, 3) as song (song.id)}
                 <li>
                   <a data-action="song-link" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
-                    <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt="" width="40" height="40" loading="lazy" decoding="async" />
+                    <img data-artwork-color={song.artwork.bgColor} src={artworkThumb(song.artwork.url)} alt="" width="40" height="40" loading="lazy" decoding="async" />
                     <span class="track" lang={catalogLang(i18n.locale, song.name, song.artistName)}>
                       <span class="track-name">{song.name}</span>
                       <span class="track-meta track-meta-row">

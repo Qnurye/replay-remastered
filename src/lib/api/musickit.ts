@@ -118,20 +118,24 @@ function loadMusicKit(): Promise<MusicKitStatic> {
   return loadingScript;
 }
 
-function fetchDeveloperToken(endpoint: string): Promise<DeveloperToken> {
+export function fetchDeveloperToken(endpoint: string): Promise<DeveloperToken> {
   if (prepared?.endpoint === endpoint && prepared.expiresAt > Date.now()) {
     return Promise.resolve(prepared);
   }
   if (tokenRequest?.endpoint === endpoint) return tokenRequest.promise;
-  const promise = requestDeveloperToken(endpoint).finally(() => {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  const promise = requestDeveloperToken(endpoint, controller.signal).finally(() => {
+    clearTimeout(timeout);
     if (tokenRequest?.promise === promise) tokenRequest = undefined;
   });
   tokenRequest = { endpoint, promise };
   return promise;
 }
 
-async function requestDeveloperToken(tokenEndpoint: string): Promise<DeveloperToken> {
+async function requestDeveloperToken(tokenEndpoint: string, signal: AbortSignal): Promise<DeveloperToken> {
   const response = await fetch(tokenEndpoint, {
+    signal,
     cache: 'no-store',
     credentials: 'omit',
     redirect: 'error',

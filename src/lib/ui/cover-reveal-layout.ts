@@ -219,8 +219,3 @@ export function revealRise(strip: RevealBox, poses: RevealPose[], direction: Rev
   }
   return rise;
 }
-
-export function artworkThumb(url: string, pixels: number) {
-  if (!/mzstatic\.com\//.test(url)) return url;
-  return url.replace(/\/\d+x\d+(\w*)\.(jpe?g|png|webp)(\?.*)?$/i, `/${pixels}x${pixels}$1.$2$3`);
-}

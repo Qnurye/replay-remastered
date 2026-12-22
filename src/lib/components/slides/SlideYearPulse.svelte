@@ -9,7 +9,7 @@
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import type { Locale } from '../../i18n';
-  import { trackAt } from './Slide05ReleaseEra.svelte';
+  import { trackAt } from '../../report-tracks';
 
   interface Props {
     report: ReplayReport;
@@ -123,7 +123,7 @@
 
   const activeMatch = $derived(annualMatch(activeMonth?.topSong));
 
-  const unloved = $derived(signals.ratingsAvailable ? trackAt(report, signals.highestUnlovedRank) : null);
+  const unloved = $derived(signals.ratingsAvailable ? trackAt(report.portrait, signals.highestUnlovedRank) : null);
   const returningArtists = $derived(previous ? previous.returningArtists.slice(0, RETURNING_ARTIST_LIMIT) : []);
 
   function pickMonth(month: number) {
@@ -265,7 +265,9 @@
                   }}
                 />
                 <div class="readout-text">
-                  <span class="type">{i18n.t('pulse.monthTop', { month: i18n.month(activeMonth.month) })}</span>
+                  <span class="type">
+                    {i18n.t('pulse.monthTop', { month: i18n.month(activeMonth.month) })}
+                  </span>
                   <span class="value" lang={catalogLang(i18n.locale, song.name, song.artistName)} {@attach node => fitReading(node, i18n.locale, '', 'title')}>{songTitle(song.name)}</span>
                   <span class="meta">
                     <span class="meta-artist" lang={catalogLang(i18n.locale, song.artistName)}>{song.artistName}</span>

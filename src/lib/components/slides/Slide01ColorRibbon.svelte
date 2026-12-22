@@ -73,11 +73,12 @@
   let viewportWidth = $state(390);
   let stageWidth = $state(390);
   let stageHeight = $state(844);
-  let displayPos = $state(0);
+  const initialIndex = untrack(() => report.ribbonFocusIndex);
+  let displayPos = $state(initialIndex);
   let reducedMotion = $state(false);
   let dragging = $state(false);
   let railActive = $state(false);
-  let restIndex = $state(0);
+  let restIndex = $state(initialIndex);
   let paletteOpen = $state(false);
   let focusedSwatch = $state<number | null>(null);
   let snapshot = $state<PreviewPlayerSnapshot>({
@@ -94,7 +95,7 @@
   let destination = $state<number | null>(null);
   let frame = 0;
   let velocity = 0;
-  let targetPos = 0;
+  let targetPos = initialIndex;
   let lastTime = 0;
   let releaseBoost: (() => void) | null = null;
 

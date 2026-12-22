@@ -3,7 +3,8 @@
   import ReadingText from '../ui/ReadingText.svelte';
   import type { TransitionConfig } from 'svelte/transition';
   import type { TierBEnrichment } from '../types';
-  import { historyStats } from '../history-summary';
+  import type { CatalogLookup } from '../tier-b';
+  import { historyNote, historyStats } from '../history-summary';
   import { i18n } from '../i18n/store.svelte';
   import { prefersReducedMotion } from '../motion/reduced-motion';
   import { SHEET_RESIZE_MS, sheetEase } from '../motion/sheet-physics';
@@ -17,11 +18,22 @@
     isParsing: boolean;
     errorMessage: string | null;
     onClose: () => void;
-    onSelectFile: (file: File) => void;
+    catalogAvailable: boolean;
+    loadingCatalog: boolean;
+    catalogProgress: string;
+    onFillCatalog: (byName: boolean) => void;
+    onSelectFile: (file: File, lookup: CatalogLookup) => void;
+    onConnectAppleMusic: () => void;
     onClearTierB: () => void;
   }
 
-  let { open, existing, year, isParsing, errorMessage, onClose, onSelectFile, onClearTierB }: Props = $props();
+  let {
+    open, existing, year, isParsing, errorMessage, onClose, onSelectFile, onClearTierB,
+    catalogAvailable, loadingCatalog, catalogProgress, onFillCatalog, onConnectAppleMusic,
+  }: Props = $props();
+  let catalog = $state(true);
+  let byName = $state(false);
+  const chart = $derived(existing?.chart);
 
   type Step = 'guide' | 'upload';
 
@@ -39,6 +51,7 @@
     if (open) {
       step = existing ? 'upload' : 'guide';
       isDragging = false;
+      byName = false;
     }
   });
 
@@ -52,6 +65,7 @@
   );
 
   const stats = $derived(existing ? historyStats(existing, i18n.locale) : []);
+  const note = $derived(existing ? historyNote(existing, i18n.locale) : '');
 
   function splitAtPrivacyHost(text: string) {
     const at = text.indexOf(PRIVACY_HOST);
@@ -90,7 +104,8 @@
 
   function accept(file: File | undefined) {
     if (!file || isParsing) return;
-    onSelectFile(file);
+    const lookup = !catalogAvailable || !catalog ? 'offline' : byName ? 'title' : 'id';
+    onSelectFile(file, lookup);
   }
 
   function handleInput(event: Event) {
@@ -122,7 +137,7 @@
 </script>
 
 <div class="tier-b-palette">
-  <NativeSheet analysisScreen={step === 'guide' ? 'import-guide' : 'import-upload'} {open} title={i18n.t('tierB.title')} tint={74} blur={16} {onClose}>
+  <NativeSheet analysisScreen={step === 'guide' ? 'import-guide' : 'import-upload'} {open} title={i18n.t(existing ? 'facts.manageAction' : 'tierB.title')} tint={74} blur={16} {onClose}>
     <div class="tier-b-flow" bind:this={flow}>
       {#if step === 'guide'}
         <div class="tier-b-step" in:stepIn out:stepOut {@attach node => fitReading(node, i18n.locale, '.lead, .step-text, .privacy')}>
@@ -153,6 +168,10 @@
         </div>
       {:else}
         <div class="tier-b-step" in:stepIn out:stepOut>
+          {#if errorMessage}
+            <p class="error" role="alert" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={errorMessage} /></p>
+          {/if}
+
           {#if existing}
             <section class="existing" aria-label={existing.sourceFileName}>
               <p class="existing-file">{existing.sourceFileName}</p>
@@ -165,7 +184,65 @@
                   </div>
                 {/each}
               </dl>
+              {#if note}
+                <p class="history-note"><ReadingText text={note} /></p>
+              {/if}
+              {#if chart}
+                <div class="chart-summary">
+                  <p class="coverage">{i18n.t('tierB.coverage', {
+                    covers: i18n.number(chart.covers), details: i18n.number(chart.details), total: i18n.number(chart.total),
+                  })}</p>
+                  {#if chart.equivalents}
+                    <p>{i18n.t('tierB.equivalents', { n: i18n.number(chart.equivalents) })}</p>
+                  {/if}
+                  {#if chart.searched}
+                    <p>{i18n.t('tierB.searched', { n: i18n.number(chart.searched) })}</p>
+                  {/if}
+                  {#if loadingCatalog}
+                    <p class="tabular" role="status">{i18n.t('tierB.loadingCatalog')} {catalogProgress}</p>
+                  {:else if catalogAvailable}
+                    {#if chart.canRetry}
+                      <button data-action="import-lookup" type="button" class="lookup" disabled={isParsing}
+                        onclick={() => onFillCatalog(false)}>
+                        <GlassLens />
+                        {i18n.t('tierB.retryCatalog')}
+                      </button>
+                    {/if}
+                    {#if chart.canSearch}
+                      <p>{i18n.t('tierB.titlePrivacy')}</p>
+                      <button data-action="import-lookup" type="button" class="lookup" disabled={isParsing}
+                        onclick={() => onFillCatalog(true)}>
+                        <GlassLens />
+                        {i18n.t('tierB.lookup')}
+                      </button>
+                    {/if}
+                  {/if}
+                  {#if chart.shared !== undefined}
+                    <p class="overlap">{i18n.t('tierB.shared', {
+                      shared: i18n.number(chart.shared), apple: i18n.number(chart.officialTotal!), local: i18n.number(chart.total),
+                    })}</p>
+                  {:else if catalogAvailable}
+                    <button data-action="connect" type="button" class="primary-btn" disabled={isParsing} onclick={onConnectAppleMusic}>
+                      <GlassLens tone="light" prominent />
+                      {i18n.t('tierB.connect')}
+                    </button>
+                  {/if}
+                </div>
+              {/if}
             </section>
+          {/if}
+
+          {#if catalogAvailable}
+            <label class="catalog">
+              <input type="checkbox" bind:checked={catalog} disabled={isParsing} onchange={() => byName = false} />
+              <span>{i18n.t('tierB.catalog')}</span>
+            </label>
+            {#if catalog && !existing}
+              <label class="catalog by-title">
+                <input type="checkbox" bind:checked={byName} disabled={isParsing} />
+                <span>{i18n.t('tierB.titlePrivacy')}</span>
+              </label>
+            {/if}
           {/if}
 
           <label class="dropzone" data-action="import-pick" class:is-dragging={isDragging} class:is-busy={isParsing} {@attach dropTarget}>
@@ -183,15 +260,12 @@
               </svg>
             </span>
             <span class="drop-title">
-              {isParsing ? i18n.t('tierB.parsing') : isDragging ? i18n.t('tierB.dropActive') : i18n.t('tierB.dropTitle')}
+              {isParsing ? i18n.t(loadingCatalog ? 'tierB.loadingCatalog' : 'tierB.parsing') : isDragging ? i18n.t('tierB.dropActive') : i18n.t('tierB.dropTitle')}
+              {#if loadingCatalog && catalogProgress}<span class="tabular">{catalogProgress}</span>{/if}
             </span>
             <span class="drop-hint" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{i18n.t('tierB.dropHint', { year })}</span>
             <span class="drop-cta"><GlassLens tone="light" prominent />{i18n.t('tierB.chooseFile')}</span>
           </label>
-
-          {#if errorMessage}
-            <p class="error" role="alert" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={errorMessage} /></p>
-          {/if}
 
           <div class="footer-links">
             <button
@@ -351,6 +425,13 @@
     font-size: 12px;
   }
 
+  .history-note {
+    margin: 14px 0 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+
   .stats {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -370,6 +451,59 @@
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.01em;
     color: var(--text-primary);
+  }
+
+  .chart-summary {
+    display: grid;
+    gap: 10px;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+
+  .chart-summary p,
+  .catalog {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .lookup {
+    position: relative;
+    isolation: isolate;
+    background: none;
+    min-height: 40px;
+    padding: 6px 12px;
+    border: 0;
+    border-radius: 999px;
+    color: var(--text-primary);
+    cursor: pointer;
+    font: inherit;
+    font-size: 14px;
+  }
+
+  .chart-summary .primary-btn {
+    min-height: 40px;
+    font-size: 14px;
+  }
+
+  .catalog {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 4px;
+    min-height: 44px;
+    cursor: pointer;
+  }
+
+  .catalog input {
+    margin: 0;
+    width: 18px;
+    height: 18px;
+    accent-color: var(--text-primary);
+    flex: none;
   }
 
   .dropzone {

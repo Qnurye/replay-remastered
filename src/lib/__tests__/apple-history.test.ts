@@ -1,0 +1,335 @@
+import JSZip from 'jszip';
+import { expect, it } from 'vitest';
+import { buildReplayReport } from '../analytics';
+import { historyNote, historyStats } from '../history-summary';
+import { LOCALE_LIST, t } from '../i18n';
+import { summarizeFacts } from '../i18n/facts-summary';
+import { parsePlayHistoryCsvText, parsePlayHistoryImport, parseTierBFile, parseTierBCsvText } from '../tier-b';
+
+const daily = [
+  'Date Played,Track Identifier,Track Description,Play Count,Skip Count,Play Duration Milliseconds,Hours',
+  '20260101,101,A - Song,2,0,420000,"10, 11"',
+  '20260103,202,B - Track,1,0,60000,12',
+  '20260103,303,C - Other,0,2,0,13',
+].join('\n');
+
+const activity = [
+  'Event Type,Event Start Timestamp,Event End Timestamp,Song Name,Album Name,Play Duration Milliseconds,End Reason Type',
+  'PLAY_END,2025-12-31T23:59:30Z,2026-01-01T00:01:00Z,Old,Old Album,90000,NATURAL_END_OF_TRACK',
+  'PLAY_START,2026-01-01T09:00:00Z,,Song,First,,',
+  'PLAY_END,2026-01-01T09:00:00Z,2026-01-01T09:04:00Z,Song,First,240000,NATURAL_END_OF_TRACK',
+  'PLAY_END,2026-01-02T10:00:00Z,2026-01-02T10:01:00Z,Song,Second,60000,TRACK_SKIPPED_FORWARDS',
+  'PLAY_END,2026-01-03T11:00:00Z,2026-01-03T11:03:00Z,Song,First,180000,NATURAL_END_OF_TRACK',
+  'LYRIC_DISPLAY,2026-01-04T11:00:00Z,,Lyrics,First,180000,',
+  'PLAY_END,2026-01-05T12:00:00Z,,Empty,First,0,FAILED_TO_LOAD',
+].join('\r\n');
+
+const dailyName = 'Apple Music - Play History Daily Tracks.csv';
+const activityName = 'Apple Music Play Activity.csv';
+const recentName = 'Apple Music - Recently Played Tracks.csv';
+const tracks = [
+  'Track Name,Last Played Date,Is User Initiated',
+  'One - First,1767225599000,false',
+  'One - First,1767225600000,true',
+  'One - First,1767225600000,false',
+  'One - First,1767312000000,false',
+  'Two - Second,1767312000000,true',
+].join('\n');
+
+async function zipped(zip: JSZip, name = 'export.zip') {
+  return new File([await zip.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' })], name);
+}
+
+it('fills the gap after the last daily date only with dated, distinct, non-overlapping recent plays', async () => {
+  const recent = [
+    'Track Reference,Track Description,First Event Timestamp,Last Event Start Timestamp,Total plays,Total skips,Total play duration in millis,Media duration in millis',
+    '101,A - Song,2026-01-04T09:00:00Z,2026-01-04T09:00:00Z,1,0,210000,210000',
+    '404,D - Latest,2026-01-04T01:00:00Z,2026-01-04T10:00:00Z,2,0,240000,120000',
+    '404,D - Latest,2026-01-04T01:00:00Z,2026-01-04T10:00:00Z,2,0,240000,120000',
+    '202,B - Track,2026-01-03,2026-01-03,1,0,60000,60000',
+    '303,C - Other,2026-01-03,2026-01-04,2,0,240000,120000',
+    '505,E - Other,2026-01-05,2026-01-06,2,0,240000,120000',
+    '606,F - Skip,2026-01-04,2026-01-04,0,2,0,240000',
+    '707,G - Unknown,2026-01-04,2026-01-04,1,0,N/A,120000',
+    '808,H - Ambiguous,2026-01-05,2026-01-05,1,0,50000,50000',
+    '808,H - Conflict,2026-01-05,2026-01-05,2,0,50000,50000',
+    '909,I - Other season,2027-01-05,2027-01-05,1,0,50000,50000',
+    'N/A,J - Unmatched,2026-01-04,2026-01-04,1,0,50000,50000',
+    '111,K - Missing start,,2026-01-05,1,0,50000,50000',
+  ].join('\n');
+  const file = await zipped(new JSZip().file(dailyName, daily).file(recentName, recent).file(activityName, activity));
+  const { dataset, tierB } = await parsePlayHistoryImport(file);
+  expect(tierB).toMatchObject({
+    recordKind: 'plays', activeDays: 3, longestStreakDays: 2, lastPlayDate: '2026-01-04', totalPlays: 6, totalMinutes: 16,
+    recentExtension: { dailyEnd: '2026-01-03', plays: 3 }, activityCoverage: { activeDays: 3 },
+  });
+  expect(await parseTierBFile(file)).toEqual(tierB);
+  expect(dataset.songs.map(song => [song.id, song.history?.plays])).toEqual([['101', 3], ['404', 2], ['202', 1]]);
+  expect(dataset.songs[1]).toMatchObject({ name: 'Latest', durationInMillis: 120000, estimatedDuration: false });
+  for (const { value } of LOCALE_LIST) {
+    const note = historyNote(tierB, value);
+    expect(note).toContain('2026-01-03');
+    expect(note).not.toMatch(/undefined|NaN|\{\w+\}/);
+  }
+  expect(historyNote(tierB, 'zh')).toContain('补充 3 次');
+});
+
+it('preserves daily totals if the snapshot is damaged or belongs to a different folder', async () => {
+  const recent = [
+    'Track Reference,Track Description,First Event Timestamp,Last Event Start Timestamp,Total plays,Total play duration in millis',
+    '555,E - Missing,2026-01-05,2026-01-05,1,120000',
+  ].join('\n');
+  const file = await zipped(new JSZip().file('mine/' + dailyName, daily)
+    .file('other/' + recentName, recent).file('mine/' + recentName, recent + '\n"unterminated'));
+  expect(await parsePlayHistoryImport(file)).toEqual(parsePlayHistoryCsvText(daily, file.name));
+});
+
+it('adds confirmed recordings on missing days without inferring play counts or listening time', async () => {
+  const end = '2026-01-02T02:00:01.123Z';
+  const time = Date.parse(end);
+  const index = [
+    'Track Name,Last Played Date,Is User Initiated',
+    'D - Absent,' + time + ',true',
+    'D - Absent,' + time + ',false',
+    'D - Absent,' + (time + 60000) + ',false',
+    'E - Late,' + (time + 1) + ',true',
+    'E - Skip,' + time + ',true',
+    'F - Song,' + time + ',true',
+    'G - Ambiguous,' + time + ',true',
+    'H - Ambiguous,' + time + ',true',
+    'I - Duplicate,' + time + ',true',
+    'J - Covered,' + (time - 86400000) + ',true',
+  ].join('\n');
+  const segment = 'PLAY_END,2026-01-02T01:59:00Z,' + end + ',Absent,Suite,61123,61123,NATURAL_END_OF_TRACK,ALBUM,Suite,555';
+  const events = [
+    'Event Type,Event Start Timestamp,Event End Timestamp,Song Name,Album Name,Play Duration Milliseconds,Media Duration In Milliseconds,End Reason Type,Container Type,Container Album Name,Container ID',
+    segment.replace('ALBUM,Suite,555', 'PLAYLIST,Suite,888'),
+    segment.replace('02:00:01', '02:01:01'),
+    segment.replace('Absent', 'Late'),
+    segment.replace('Absent', 'Skip').replace('NATURAL_END_OF_TRACK', 'TRACK_SKIPPED_FORWARDS'),
+    segment.replace('Absent', 'Song'),
+    segment.replace('Absent', 'Ambiguous'),
+    segment.replace('Absent', 'Duplicate'),
+    segment.replace('Absent', 'Duplicate').replace('555', '666'),
+    segment.replace('Absent', 'Covered').replaceAll('2026-01-02', '2026-01-01'),
+  ].join('\n');
+  const file = await zipped(new JSZip().file(dailyName, daily).file(activityName, events)
+    .file('Apple Music - Track Play History.csv', index));
+  const { dataset, tierB } = await parsePlayHistoryImport(file);
+  expect(tierB).toMatchObject({ recordKind: 'plays', activeDays: 2, longestStreakDays: 1, totalPlays: 3, totalMinutes: 8 });
+  expect(await parseTierBFile(file)).toEqual(tierB);
+  expect(dataset.songs).toHaveLength(3);
+  expect(dataset.songs[2]).toMatchObject({
+    name: 'Absent', artistName: 'D', albumName: 'Suite', albumId: '555', durationInMillis: 61123, estimatedDuration: false,
+  });
+  expect(dataset.songs[2].id).toMatch(/^local-song-/);
+  expect(dataset.songs[2].history).toBeUndefined();
+  expect(tierB.monthlyTop).toMatchObject([{ month: '2026-01', topTrack: 'Song' }]);
+});
+
+it('compares daily counts with positive playback segments without double counting either source', async () => {
+  const folder = 'Apple_Media_Services/Apple Music Activity/';
+  const inner = await zipped(new JSZip()
+    .file('Stores Activity/Video Play Activity.csv', 'Date Played,Song Name\n2026-01-05,Video')
+    .file(folder + activityName, activity)
+    .file(folder + dailyName, daily), 'Apple_Media_Services.zip');
+  const outer = await zipped(new JSZip()
+    .file('Update and Redownload History/History.csv', 'Date,Title\n2026-01-07,Update')
+    .file('Apple Media Services Information Part 1 of 2/' + inner.name, await inner.arrayBuffer())
+    .file('StoreCreditRedemptionHistory.zip', 'unrelated'), 'Apple Media Services Information Part 1 of 2.zip');
+  const result = await parsePlayHistoryImport(outer);
+  const direct = parsePlayHistoryCsvText(daily, outer.name);
+  expect(result.dataset).toEqual(direct.dataset);
+  expect(result.tierB).toEqual({
+    ...direct.tierB,
+    activityCoverage: { firstPlayDate: '2026-01-01', lastPlayDate: '2026-01-03', activeDays: 3, longestStreakDays: 3 },
+  });
+  expect(result.tierB).toMatchObject({
+    activeDays: 2, longestStreakDays: 1, rowCount: 2, totalMinutes: 8, totalPlays: 3, skipCount: 2, skipRate: null,
+  });
+  expect(await parseTierBFile(inner)).toEqual({ ...result.tierB, sourceFileName: inner.name });
+  const report = buildReplayReport(result.dataset, result.tierB);
+  for (const { value: locale } of LOCALE_LIST) {
+    const summary = summarizeFacts(report, 'top-song', locale).history;
+    expect(summary).toContain('2026-01-01');
+    expect(summary).not.toMatch(/undefined|NaN|\{\w+\}/);
+    const stats = historyStats(result.tierB, locale);
+    const active = stats.find(row => row.label === t('facts.activeDays', undefined, locale));
+    const streak = stats.find(row => row.label === t('facts.longestStreak', undefined, locale));
+    expect(active?.value.replace(/\s/g, ' ')).toBe(t('facts.daysUnit', { value: 2 }, locale));
+    const oneDay = { zh: '1 天', 'zh-TW': '1 天', en: '1 day', fr: '1 jour', es: '1 día', ja: '1 日', ko: '1일' }[locale];
+    expect(streak?.value.replace(/\s/g, ' ')).toBe(oneDay);
+    expect(stats).toContainEqual({ label: t('facts.skipCount', undefined, locale), value: '2' });
+  }
+  expect(summarizeFacts(report, 'top-song', 'zh').history).toContain('3 天');
+});
+
+it('keeps same-titled songs on different albums apart and counts only timed PLAY_END rows', async () => {
+  const direct = parsePlayHistoryCsvText(activity, 'renamed.csv');
+  expect(direct.tierB).toMatchObject({
+    recordKind: 'activity', activeDays: 3, longestStreakDays: 3, totalPlays: 3, totalMinutes: 8, skipRate: 1 / 3,
+    firstPlayDate: '2026-01-01', lastPlayDate: '2026-01-03',
+  });
+  expect(direct.dataset.songs.map(song => song.albumName)).toEqual(['First', 'Second']);
+  expect(direct.tierB.hourlyDistribution[9]).toBe(1);
+  const zip = await zipped(new JSZip().file('Video Play Activity.csv', daily).file(activityName, activity));
+  expect(await parseTierBFile(zip)).toEqual({ ...direct.tierB, sourceFileName: zip.name });
+});
+
+it('reads milliseconds since epoch in UTC and collapses repeated flags for the same track at the same instant', () => {
+  const { tierB, dataset } = parsePlayHistoryCsvText(tracks, 'Apple Music - Track Play History.csv');
+  expect(tierB).toMatchObject({
+    recordKind: 'tracks', activeDays: 2, firstPlayDate: '2026-01-01', lastPlayDate: '2026-01-02',
+    totalPlays: 3, totalMinutes: null, skipRate: null,
+  });
+  expect(tierB.hourlyDistribution[0]).toBe(3);
+  expect(dataset.songs).toMatchObject([{ name: 'First', artistName: 'One' }, { name: 'Second', artistName: 'Two' }]);
+  expect(parseTierBCsvText(tracks, 'track.csv', 2025).lastPlayDate).toBe('2025-12-31');
+});
+
+it('recognizes the recent tracks snapshot and keeps missing durations unknown', () => {
+  const input = [
+    'Track Description,First Event Timestamp,Last Event Start Timestamp,Total plays,Total skips,Total play duration in millis,Media duration in millis',
+    'A - First,2026-02-07T12:00:00Z,2026-02-08T11:00:00Z,3,1,420000,210000',
+    'B - Next,2026-02-09T11:00:00Z,2026-02-09T11:00:00Z,1,N/A,N/A,N/A',
+  ].join('\n');
+  const { tierB, dataset } = parsePlayHistoryCsvText(input, 'recent.csv');
+  expect(tierB).toMatchObject({
+    recordKind: 'recent', activeDays: 2, firstPlayDate: '2026-02-08', totalPlays: 4, timedPlays: 3, totalMinutes: null, skipRate: null,
+  });
+  expect(dataset.songs[0]).toMatchObject({ name: 'First', artistName: 'A', durationInMillis: 210000 });
+});
+
+it('tries alternative history sources for the requested year, while rejecting unrelated Apple exports', async () => {
+  const inner = await zipped(new JSZip().file(dailyName, daily).file(activityName, activity));
+  const outer = await zipped(new JSZip().file('Folder/Apple Media Services.ZIP', await inner.arrayBuffer()));
+  expect(await parseTierBFile(outer, 2025)).toMatchObject({ recordKind: 'activity', totalPlays: 1 });
+  await expect(parseTierBFile(outer, 2024)).rejects.toThrow('no-plays-in-year');
+  const part2 = await zipped(new JSZip().file('Game Center/Game Center Data.json', '[]'));
+  await expect(parseTierBFile(part2)).rejects.toThrow('missing-csv');
+  const wrong = await zipped(new JSZip().file('Video Play Activity.csv', activity)
+    .file('History.csv', 'Date,Price\n2026-02-07,1')
+    .file('__MACOSX/._' + dailyName, daily));
+  await expect(parseTierBFile(wrong)).rejects.toThrow('missing-csv');
+  const renamed = await zipped(new JSZip().file('other.csv', 'Date,Price\n2026-02-07,1').file('renamed.CSV', daily));
+  expect(await parseTierBFile(renamed)).toMatchObject({ activeDays: 2, totalPlays: 3 });
+});
+
+it('enriches by exact Apple Music track ID without using lifetime counts or guessing from titles', async () => {
+  const recording = [
+    'Date Played,Track Identifier,Track Description,Play Count,Play Duration Milliseconds',
+    '20260101,101,Artist - Work,3,300000',
+    '20260202,202,Artist - Work,1,120000',
+    '20260103,303,Artist - Other,2,360000',
+  ].join('\n');
+  const metadata = [
+    {
+      'Apple Music Track Identifier': 101, 'Track Year': 1997, 'Release Date': '1997-03-02T00:00:00Z',
+      'Track Duration': 203456, 'Track Play Count': 1200, 'Skip Count': 300,
+      Album: 'Live', Genre: 'Jazz', Composer: 'Writer', Artist: 'Different spelling',
+      'Work Name': 'Sonata', 'Movement Name': 'Adagio', 'Movement Number': 2, 'Movement Count': 3,
+    },
+    { 'Apple Music Track Identifier': '303', 'Track Year': 2002, Album: 'Record', Artist: 'Artist' },
+    { 'Track Identifier': 202, Album: 'Wrong', Artist: 'Artist', Title: 'Work' },
+    null,
+  ];
+  const name = 'Apple Music Library Tracks.json';
+  const library = await zipped(new JSZip().file(name, JSON.stringify(metadata)));
+  const zip = await zipped(new JSZip().file('Music/' + dailyName, recording).file('Music/' + name + '.zip', await library.arrayBuffer()));
+  const { dataset, tierB } = await parsePlayHistoryImport(zip);
+  expect(tierB).toEqual(parseTierBCsvText(recording, zip.name));
+  expect(tierB.totalPlays).toBe(6);
+  expect(dataset.songs).toMatchObject([
+    { artistName: 'Artist', name: 'Work', albumName: 'Live', durationInMillis: 203456, estimatedDuration: false,
+      workName: 'Sonata', movementName: 'Adagio', movementNumber: 2, movementCount: 3,
+      genreNames: ['Jazz'], composerName: 'Writer', releaseYear: 1997, releaseDate: '1997-03-02' },
+    { name: 'Other', albumName: 'Record', releaseYear: 2002 },
+    { name: 'Work', albumName: '', genreNames: [], releaseYear: 0, estimatedDuration: true },
+  ]);
+  expect(dataset.albums.map(album => album.name)).toEqual(['Live', 'Record']);
+  expect(dataset.extended?.monthly?.map(month => month.topSong?.id)).toEqual([dataset.songs[0].id, dataset.songs[2].id]);
+  expect(JSON.stringify(dataset)).not.toContain('Different spelling');
+  const damaged = await zipped(new JSZip().file(dailyName, recording).file(name + '.zip', 'bad zip'));
+  expect((await parsePlayHistoryImport(damaged)).dataset).toEqual(parsePlayHistoryCsvText(recording, damaged.name).dataset);
+});
+
+it('never links another folder’s activity and library to the selected daily history', async () => {
+  const metadata = JSON.stringify([{ 'Apple Music Track Identifier': 101, Album: 'Unrelated' }]);
+  const zip = await zipped(new JSZip()
+    .file('other/' + activityName, activity)
+    .file('other/Apple Music Library Tracks.json', metadata)
+    .file('chosen/' + dailyName, daily));
+  expect(await parsePlayHistoryImport(zip)).toEqual(parsePlayHistoryCsvText(daily, zip.name));
+});
+
+it('falls back to a valid CSV when a preferred one is malformed, including streamed quoted fields', async () => {
+  const text = activity.replace('Song,First,,', '"Song ""one"",\nrepeat",First,,')
+    .replaceAll('Song,First,', '"Song ""one"",\nrepeat",First,');
+  const large = text + ('\r\n' + text.split('\r\n')[5]).repeat(800);
+  const zip = await zipped(new JSZip()
+    .file(dailyName, 'Date Played,Song Name\n20260101,"unterminated')
+    .file(activityName, large));
+  const direct = parsePlayHistoryCsvText(large, zip.name);
+  expect(direct.tierB).toMatchObject({ totalPlays: 803, totalMinutes: 2408, activeDays: 3 });
+  expect(direct.dataset.songs[0].name).toBe('Song "one",\nrepeat');
+  expect(await parsePlayHistoryImport(zip)).toEqual(direct);
+});
+
+it('assigns exactly matched hour lists and avoids converting skip-only rows to plays', () => {
+  const input = daily + '\n20260106,404,D - Song,2,0,120000,"8, "\n20260107,505,E - Song,0,3,0,15';
+  const result = parseTierBCsvText(input, dailyName);
+  expect(result).toMatchObject({ activeDays: 3, totalPlays: 5, skipCount: 5, skipRate: null, lastPlayDate: '2026-01-06' });
+  expect(result.hourlyDistribution.slice(10, 13)).toEqual([1, 1, 1]);
+  expect(result.hourlyDistribution.reduce((a, b) => a + b)).toBe(3);
+});
+
+it('joins split activity events by day, title and exact playback time without counting them twice', async () => {
+  const stats = [
+    'Date Played,Track Identifier,Track Description,Play Count,Play Duration Milliseconds',
+    '20260101,101,One - Pieces,1,245678',
+    '20260101,102,Two - Seconds,2,90000',
+  ].join('\n');
+  const events = [
+    'Event Type,Event Start Timestamp,Song Name,Album Name,Play Duration Milliseconds,Media Duration In Milliseconds',
+    'PLAY_START,2026-01-01T08:00:00Z,Pieces,Unrelated,64500,340000',
+    'PLAY_END,2026-01-01T08:00:00Z,Pieces,Original,64500,245000',
+    'PLAY_END,2026-01-01T08:01:04Z,Pieces,,181178,245000',
+    'PLAY_END,2026-01-01T09:00:00Z,Seconds,Remix,90001,224000',
+    'PLAY_END,2026-01-02T10:00:00Z,Seconds,Remix,90000,224000',
+  ].join('\n');
+  const zip = await zipped(new JSZip().file(dailyName, stats).file(activityName, events));
+  const { tierB, dataset } = await parsePlayHistoryImport(zip);
+  expect(tierB).toMatchObject({ totalPlays: 3, rowCount: 2, activeDays: 1, activityCoverage: { activeDays: 2 } });
+  const pieces = dataset.songs.find(song => song.id === '101');
+  expect(pieces).toMatchObject({
+    albumName: 'Original', durationInMillis: 245000, estimatedDuration: false, history: { plays: 1, ms: 245678 },
+  });
+  expect(dataset.albums.map(album => album.name)).toEqual(['Original']);
+  expect(dataset.songs.find(song => song.id === '102')).toMatchObject({ albumName: '', estimatedDuration: true });
+  expect((await parseTierBFile(zip)).totalPlays).toBe(3);
+});
+
+it('leaves ambiguous album and duration matches out of the daily report', async () => {
+  const stats = [
+    'Date Played,Track Identifier,Track Description,Play Count,Play Duration Milliseconds',
+    '20260101,101,A - Repeated,1,50000',
+    '20260101,102,B - Repeated,1,30000',
+    '20260101,103,C - Alternate,1,60000',
+    '20260102,103,C - Alternate,1,60000',
+    '20260101,104,D - Mismatch,1,90000',
+    '20260101,105,E - Conflict,1,120000',
+  ].join('\n');
+  const events = [
+    'Event Type,Event Start Timestamp,Song Name,Album Name,Artist Name,Play Duration Milliseconds,Media Duration In Milliseconds',
+    'PLAY_END,2026-01-01T08:00:00Z,Repeated,Live,,50000,120000',
+    'PLAY_END,2026-01-01T08:00:00Z,Alternate,Studio,C,60000,240000',
+    'PLAY_END,2026-01-02T08:00:00Z,Alternate,Live,C,60000,240000',
+    'PLAY_END,2026-01-01T09:00:00Z,Mismatch,Studio,Wrong,90000,92000',
+    'PLAY_END,2026-01-01T09:00:00Z,Conflict,Studio,E,60000,120000',
+    'PLAY_END,2026-01-01T09:01:00Z,Conflict,Studio,E,60000,220000',
+  ].join('\n');
+  const zip = await zipped(new JSZip().file(dailyName, stats).file(activityName, events));
+  const { dataset } = await parsePlayHistoryImport(zip);
+  expect(dataset.songs).toHaveLength(5);
+  expect(dataset.songs.every(song => song.albumName === '' && song.estimatedDuration)).toBe(true);
+});

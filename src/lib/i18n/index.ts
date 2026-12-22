@@ -94,11 +94,15 @@ export function formatNumber(value: number, locale: Locale = currentLocale): str
   return new Intl.NumberFormat(getLocaleMeta(locale).intl).format(value);
 }
 
-export function formatPercent(value: number, locale: Locale = currentLocale): string {
-  return new Intl.NumberFormat(getLocaleMeta(locale).intl, {
-    style: 'percent',
+export function formatPercent(value: number, locale: Locale = currentLocale, withUnit = true): string {
+  const small = value > 0 && value < 0.001;
+  const large = value < 1 && value > 0.999;
+  const fraction = small ? 0.001 : large ? 0.999 : value;
+  const number = new Intl.NumberFormat(getLocaleMeta(locale).intl, {
+    style: withUnit ? 'percent' : 'decimal',
     maximumFractionDigits: 1,
-  }).format(value);
+  }).format(withUnit ? fraction : fraction * 100);
+  return (small ? '<' : large ? '>' : '') + number;
 }
 
 const EN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
