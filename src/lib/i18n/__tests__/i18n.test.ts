@@ -81,10 +81,11 @@ it.each([
   }
 });
 
-it('spaces Latin composer names and keeps the Chinese version question unquoted', () => {
-  expect(listenerNotes.zh.versions('Bach')).toBe('和朋友聊到 Bach，你可能会问你听的哪个版本');
-  expect(listenerNotes['zh-TW'].versions('Bach')).toBe('和朋友聊到 Bach，你可能會問你聽的哪個版本');
-  expect(listenerNotes['zh-TW'].versions('巴赫')).toBe('和朋友聊到巴赫，你可能會問你聽的哪個版本');
+it('spaces Latin composer names and quotes the question in direct speech', () => {
+  expect(listenerNotes.ko.versions('바흐')).toBe('친구와 바흐 이야기를 하면 “누구 연주로 들었어?”라고 먼저 물어볼지도 몰라요.');
+  expect(listenerNotes.zh.versions('Bach')).toBe('和朋友聊到 Bach，你可能会问：「你听的是哪个版本？」');
+  expect(listenerNotes['zh-TW'].versions('Bach')).toBe('和朋友聊到 Bach，你可能會問：「你聽的是哪個版本？」');
+  expect(listenerNotes['zh-TW'].versions('巴赫')).toBe('和朋友聊到巴赫，你可能會問：「你聽的是哪個版本？」');
 });
 
 it.each(LOCALE_LIST)('uses actual counts and names for listening preferences in $value', ({ value: locale }) => {

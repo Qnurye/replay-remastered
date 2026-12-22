@@ -46,6 +46,17 @@ describe.each([
     }
   });
 
+  it('sets both ranks and years in upright type', () => {
+    const report = buildReplayReport(dataset(id));
+    const { blocks } = computePosterLayout(report);
+    const numbers = blocks.filter(block => block.kind === 'text').filter(block => /^(#\d+|\d{4})$/.test(block.text));
+    expect(numbers).toHaveLength(4);
+    for (const { style } of numbers) {
+      expect(style.family).not.toContain('Replay Imprint');
+      expect(style.weight).not.toMatch(/italic|oblique/);
+    }
+  });
+
   it('keeps one top-left wordmark and a continuous two-tone address clear of other content', () => {
     const report = buildReplayReport(dataset(id));
     for (const side of ['a-front', 'b-front'] as const) {
