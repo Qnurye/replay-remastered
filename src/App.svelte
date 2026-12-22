@@ -6,6 +6,7 @@
     ReportState,
     TierBEnrichment,
   } from './lib/types';
+  import type { historySources } from './lib/history-merge';
   import type { PreviewPlayerController } from './lib/audio/preview-player';
   import type { MessageKey } from './lib/i18n';
   import { i18n } from './lib/i18n/store.svelte';
@@ -59,9 +60,10 @@
   let view = $state<'landing' | 'report'>('landing');
   let reloadNotice: HTMLDialogElement;
   let stopReload: (() => void) | undefined;
-  let activeDataset = $state<ReplayDataset | null>(null);
+  let activeDataset = $state.raw<ReplayDataset | null>(null);
   let forcedErrorState = $state<Extract<ReportState, { kind: 'error' }> | null>(null);
-  let tierB = $state<TierBEnrichment | null>(null);
+  let sources = $state.raw<ReturnType<typeof historySources> | null>(null);
+  const tierB = $derived(sources?.tierB ?? null);
   let isLoading = $state(false);
   let launchActive = $state(false);
   let launchOrigin = $state<BlastOrigin | null>(null);
@@ -74,10 +76,13 @@
 
   let tierBOpen = $state(false);
   let isParsingTierB = $state(false);
-  let tierBFailure = $state<'tierB.parseError' | 'tierB.noPlays' | 'tierB.noHistory' | null>(null);
+  let loadingCatalog = $state(false);
+  let catalogProgress = $state('');
+  let catalogRequest: AbortController | undefined;
+  let tierBFailure = $state<MessageKey | null>(null);
   let importVersion = 0;
-  const enrichLiveReport = $derived(view === 'report' && activeDataset?.source === 'apple-music' && activeDataset.songs.length > 0);
-  const importYear = $derived(enrichLiveReport && activeDataset ? activeDataset.year : REPORT_YEAR);
+  const liveReport = $derived(sources?.official ?? (activeDataset?.source === 'apple-music' && activeDataset.songs.length ? activeDataset : undefined));
+  const importYear = $derived(liveReport?.year ?? REPORT_YEAR);
   const onReportAction = $derived(activeDataset ? reportCounter(activeDataset, count, currentSample) : undefined);
 
   let StoryShellComponent = $state.raw<Component<any> | null>(null);
@@ -152,6 +157,9 @@
 
   function closeTierBModal() {
     importVersion++;
+    catalogRequest?.abort();
+    catalogProgress = '';
+    loadingCatalog = false;
     isParsingTierB = false;
     tierBOpen = false;
   }
@@ -200,7 +208,7 @@
       const [{ loadDemoScenario }] = await Promise.all([import('./lib/demo/datasets'), ensureReportDeps()]);
       const scenario = loadDemoScenario(id);
       if (scenario.kind !== 'dataset') return;
-      tierB = null;
+      sources = null;
       forcedErrorState = null;
       activeDataset = scenario.dataset;
       view = 'report';
@@ -280,6 +288,7 @@
     if (isLoading) return;
     const connection = beginConnection(count, activeDataset?.source === 'demo' ? currentSample : undefined);
     const { finish } = connection;
+    tierBFailure = null;
     launchOrigin = origin ?? null;
     launchMode = 'reveal';
     launchStage = 'opening';
@@ -289,7 +298,6 @@
     clearSampleLink();
     closeTierBModal();
     player?.stop();
-    tierB = null;
     activeDataset = null;
     view = 'landing';
 
@@ -311,8 +319,17 @@
         return finish('load-error');
       }
       if (!dataset.songs.length) launchMode = 'abort';
+      if (sources && dataset.songs.length) {
+        const history = await loadTierBParser();
+        sources = history.historySources(sources.imported, dataset);
+        if (!sources.apple) {
+          tierBFailure = 'tierB.yearMismatch';
+          launchMode = 'abort';
+          return finish(reportResult(dataset));
+        }
+      }
       await connection.measure('render_ms', () => {
-        activeDataset = dataset;
+        activeDataset = sources?.apple ?? dataset;
         view = 'report';
         return tick();
       });
@@ -337,6 +354,13 @@
       view = 'report';
       finish(error instanceof mk.PopupBlockedError ? 'popup-blocked' : code);
     } finally {
+      if (sources && launchMode === 'abort') {
+        tierBFailure ??= forcedErrorState ? ERROR_TITLE_KEYS[forcedErrorState.code] : 'edge.emptyTitle';
+        activeDataset = sources.local;
+        forcedErrorState = null;
+        view = 'report';
+        tierBOpen = true;
+      }
       isLoading = false;
       launchActive = false;
     }
@@ -347,20 +371,27 @@
     if (!mk) return;
     await mk.disconnectAppleMusic();
     appleConnected = false;
-    if (view === 'report' && activeDataset?.source === 'apple-music') {
+    if (sources?.official) {
+      const history = await loadTierBParser();
+      sources = history.historySources(sources.imported);
       player?.stop();
-      tierB = null;
+      activeDataset = sources.local;
+    } else if (activeDataset?.source === 'apple-music') {
+      player?.stop();
       activeDataset = null;
       forcedErrorState = null;
       view = 'landing';
     }
   }
 
-  function backToLanding() {
+  async function backToLanding() {
     player?.stop();
     clearSampleLink();
     if (activeDataset?.source === 'demo') prepareAppleMusic();
-    if (activeDataset?.source === 'apple-music') tierB = null;
+    if (sources?.official) {
+      const history = await loadTierBParser();
+      sources = history.historySources(sources.imported);
+    }
     activeDataset = null;
     forcedErrorState = null;
     view = 'landing';
@@ -370,35 +401,36 @@
     void connectAppleMusic();
   }
 
-  async function handleSelectTierBFile(file: File) {
+  async function handleSelectTierBFile(file: File, catalog: boolean) {
     if (isParsingTierB || isLoading) return;
     const version = ++importVersion;
     const year = importYear;
-    const enrich = enrichLiveReport;
+    const official = liveReport;
     isParsingTierB = true;
     tierBFailure = null;
-    const context = importContext(file, enrich);
+    const context = importContext(file, !!official);
     count({ event: 'import_start', ...context });
     try {
       const [history] = await Promise.all([loadTierBParser(), ensureReportDeps()]).catch(cause => {
         throw new Error('history-load-failed', { cause });
       });
       if (version !== importVersion) return;
-      if (enrich) {
-        const stats = await history.parseTierBFile(file, year);
+      const imported = await history.parsePlayHistoryImport(file, year);
+      if (version !== importVersion) return;
+      if (catalog && availability.configured) {
+        loadingCatalog = true;
+        const controller = catalogRequest = new AbortController();
+        const api = await import('./lib/api/history-catalog').catch(() => null);
+        if (api) imported.dataset = await api.hydrateHistory(imported.dataset, availability.tokenEndpoint, controller.signal);
         if (version !== importVersion) return;
-        tierB = stats;
-      } else {
-        const imported = await history.parsePlayHistoryImport(file, year);
-        if (version !== importVersion) return;
-        player?.stop();
-        clearSampleLink();
-        tierB = imported.tierB;
-        activeDataset = imported.dataset;
-        forcedErrorState = null;
-        view = 'report';
-        tierBOpen = false;
       }
+      player?.stop();
+      clearSampleLink();
+      sources = history.historySources(imported, official);
+      activeDataset = sources.apple ?? sources.local;
+      forcedErrorState = null;
+      view = 'report';
+      tierBOpen = !!official || (catalog && sources.tierB.chart.canSearch);
       count({ event: 'import_success', ...context });
     } catch (error) {
       if (version !== importVersion) return;
@@ -408,21 +440,67 @@
       tierBFailure = reason === 'no-plays-in-year' ? 'tierB.noPlays'
         : reason === 'missing-csv' ? 'tierB.noHistory' : 'tierB.parseError';
     } finally {
-      if (version === importVersion) isParsingTierB = false;
+      if (version === importVersion) {
+        isParsingTierB = false;
+        loadingCatalog = false;
+        catalogRequest = undefined;
+      }
     }
+  }
+
+  async function fillCatalog(byName: boolean) {
+    if (!sources || isParsingTierB || !availability.configured) return;
+    const version = ++importVersion;
+    const { imported, official } = sources;
+    const controller = catalogRequest = new AbortController();
+    loadingCatalog = true;
+    isParsingTierB = true;
+    tierBFailure = null;
+    try {
+      const [api, history] = await Promise.all([import('./lib/api/history-catalog'), loadTierBParser()]);
+      if (version !== importVersion) return;
+      const dataset = byName
+        ? await api.searchHistory(imported.dataset, availability.tokenEndpoint, controller.signal, (done, total) => {
+            if (version === importVersion) catalogProgress = `${done} / ${total}`;
+          })
+        : await api.hydrateHistory(imported.dataset, availability.tokenEndpoint, controller.signal);
+      if (version !== importVersion) return;
+      const next = history.historySources({ ...imported, dataset }, official);
+      if (next.tierB.chart.covers <= sources.tierB.chart.covers) tierBFailure = 'tierB.noMatches';
+      player?.stop();
+      sources = next;
+      if (activeDataset) activeDataset = activeDataset.source === 'apple-music' ? next.apple ?? next.local : next.local;
+    } catch (error) {
+      if (version === importVersion) showLoadError(error, 'import');
+    } finally {
+      if (version === importVersion) {
+        loadingCatalog = false;
+        catalogProgress = '';
+        isParsingTierB = false;
+        catalogRequest = undefined;
+      }
+    }
+  }
+
+  function selectChart(chart: 'apple-music' | 'local') {
+    if (!sources || isParsingTierB) return;
+    player?.stop();
+    activeDataset = chart === 'apple-music' ? sources.apple ?? sources.local : sources.local;
+    view = 'report';
+    closeTierBModal();
   }
 
   function handleClearTierB() {
-    tierB = null;
+    if (!sources) return;
+    player?.stop();
+    activeDataset = sources.official ?? null;
+    sources = null;
     tierBFailure = null;
-    if (activeDataset?.source === 'local') {
-      player?.stop();
-      activeDataset = null;
-      view = 'landing';
-    }
+    if (!activeDataset) view = 'landing';
   }
 
   onDestroy(() => {
+    catalogRequest?.abort();
     player?.destroy();
     void musicKitModPromise?.then((mk) => mk.clearInMemoryMusicTokens()).catch(() => {});
   });
@@ -453,6 +531,7 @@
       onBackToLanding={backToLanding}
       onOpenTierB={() => void openTierBModal()}
       {appleConnected}
+      canConnectHistory={availability.configured && activeDataset?.source === 'local' && !sources?.apple}
       onDisconnectAppleMusic={() => void handleDisconnectAppleMusic()}
     />
   {/key}
@@ -470,11 +549,18 @@
   <TierBModalComponent
     open={tierBOpen}
     existing={tierB}
+    selected={activeDataset?.source}
+    catalogAvailable={availability.configured}
+    {loadingCatalog}
+    {catalogProgress}
+    onFillCatalog={fillCatalog}
+    onSelectChart={selectChart}
+    onConnectAppleMusic={() => void connectAppleMusic()}
     year={importYear}
     isParsing={isParsingTierB}
     errorMessage={tierBError}
     onClose={closeTierBModal}
-    onSelectFile={(file: File) => void handleSelectTierBFile(file)}
+    onSelectFile={handleSelectTierBFile}
     onClearTierB={handleClearTierB}
   />
 {/if}

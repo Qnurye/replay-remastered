@@ -1,5 +1,5 @@
 import { historyCountLabel, historyDates, historyNote } from '../history-summary';
-import { formatNumber, isZhLocale } from './index';
+import { formatNumber, isZhLocale, t } from './index';
 import type { Locale } from './messages';
 import type { ReplayReport, SlideId } from '../types';
 
@@ -18,7 +18,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
   zh: {
     source: {
       'apple-music': '榜单直接取自你的 Apple Music Replay 年榜，所有计算都在浏览器里完成。',
-      local: '榜单按导入记录中的次数排序，次数相同时看收听时长。全程在本机完成。',
+      local: '榜单按导入记录中的次数排序，次数相同时看收听时长。排名在本机计算。',
       demo: '这是一份示例报告，用固定的模拟榜单演示排版与计算。',
     },
     chapters: {
@@ -39,7 +39,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
   'zh-TW': {
     source: {
       'apple-music': '榜單直接取自你的 Apple Music Replay 年榜，所有計算都在瀏覽器裡完成。',
-      local: '榜單依匯入紀錄中的次數排序，次數相同時看聆聽時長。全程在本機完成。',
+      local: '榜單依匯入紀錄中的次數排序，次數相同時看聆聽時長。排名在本機計算。',
       demo: '這是一份範例報告，用固定的模擬榜單示範排版與計算。',
     },
     chapters: {
@@ -81,7 +81,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
   ja: {
     source: {
       'apple-music': 'チャートは Apple Music Replay の年間ランキングをそのまま使います。計算はすべてブラウザ内で行います。',
-      local: 'チャートは読み込んだ再生履歴から作成します。記録の回数順、同数なら再生時間順で、すべてこの端末で処理します。',
+      local: 'チャートは読み込んだ再生履歴から作成します。記録の回数順、同数なら再生時間順で、この端末で計算します。',
       demo: 'これはサンプルです。固定の模擬チャートでレイアウトと計算を示しています。',
     },
     chapters: {
@@ -102,7 +102,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
   ko: {
     source: {
       'apple-music': '차트는 Apple Music Replay 연간 차트를 그대로 씁니다. 모든 계산은 브라우저에서 합니다.',
-      local: '차트는 가져온 재생 기록으로 만듭니다. 기록된 횟수가 같으면 감상 시간으로 순위를 정합니다. 모든 처리는 이 기기에서 이루어집니다.',
+      local: '차트는 가져온 재생 기록으로 만듭니다. 기록된 횟수가 같으면 감상 시간으로 순위를 정합니다. 순위 계산은 이 기기에서 이루어집니다.',
       demo: '샘플 리포트입니다. 고정된 모의 차트로 레이아웃과 계산을 보여 줍니다.',
     },
     chapters: {
@@ -123,7 +123,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
   fr: {
     source: {
       'apple-music': 'Votre classement vient directement d’Apple Music Replay. Tous les calculs se font dans votre navigateur.',
-      local: 'Votre classement vient de votre historique importé, trié par nombre d’occurrences puis par durée. Rien ne quitte cet appareil.',
+      local: 'Votre classement vient de votre historique importé, trié par nombre d’occurrences puis par durée. Le classement est calculé sur cet appareil.',
       demo: 'Rapport d’exemple. Un classement fictif et fixe montre la mise en page et les calculs.',
     },
     chapters: {
@@ -144,7 +144,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
   es: {
     source: {
       'apple-music': 'Tu lista viene directamente de Apple Music Replay. Todos los cálculos se hacen en tu navegador.',
-      local: 'Tu lista sale de tu historial importado, ordenado por el recuento de cada pista y luego por la duración. Nada sale de este dispositivo.',
+      local: 'Tu lista sale de tu historial importado, ordenado por el recuento de cada pista y luego por la duración. La lista se calcula en este dispositivo.',
       demo: 'Informe de ejemplo. Una lista simulada y fija muestra el diseño y los cálculos.',
     },
     chapters: {
@@ -175,7 +175,10 @@ export function summarizeFacts(report: ReplayReport, slide: SlideId, locale: Loc
       count: formatNumber(tierB.totalPlays, locale),
     };
     const summary = copy.history.replace(/\{(\w+)\}/g, (_, key: string) => values[key]);
-    history = [summary, historyNote(tierB, locale)].filter(Boolean).join(isZhLocale(locale) ? '' : ' ');
+    const chart = tierB.chart;
+    const shared = chart?.shared !== undefined && chart.officialTotal !== undefined
+      ? t('tierB.shared', { shared: chart.shared, apple: chart.officialTotal, local: chart.total }, locale) : '';
+    history = [summary, shared, historyNote(tierB, locale)].filter(Boolean).join(isZhLocale(locale) ? '' : ' ');
   }
   const source = copy.source[report.source];
   const { verdict } = report.portrait;

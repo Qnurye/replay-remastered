@@ -2,6 +2,10 @@ interface LibraryTrack {
   album: string;
   genre: string;
   composer: string;
+  workName?: string;
+  movementName?: string;
+  movementNumber?: number;
+  movementCount?: number;
   releaseDate: string;
   releaseYear: number;
   duration: number;
@@ -36,6 +40,10 @@ export function parseTrackLibrary(input: string, reportYear: number): TrackLibra
       album: text(item.Album),
       genre: text(item.Genre),
       composer: text(item.Composer),
+      workName: text(item['Work Name']) || undefined,
+      movementName: text(item['Movement Name']) || undefined,
+      movementNumber: integer(item['Movement Number']) || undefined,
+      movementCount: integer(item['Movement Count']) || undefined,
       releaseDate: validDate ? date : '',
       releaseYear: year >= 1900 && year <= reportYear ? year : 0,
       duration: integer(item['Track Duration']),

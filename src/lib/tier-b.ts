@@ -2,6 +2,7 @@ import { REPORT_YEAR } from './season';
 import type { PlayHistoryImportResult } from './tier-b-csv';
 import type { TierBEnrichment } from './types';
 
+export { historySources } from './history-merge';
 export { parsePlayHistoryCsvText, parseTierBCsvText, type PlayHistoryImportResult } from './tier-b-csv';
 
 export interface HistoryRequest {

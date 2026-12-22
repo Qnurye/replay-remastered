@@ -3,6 +3,8 @@ import { count } from '../count';
 import { apiFailure, type ApiFailure, type ApiGroup } from '../metrics';
 import { REPORT_YEAR } from '../season';
 import type {
+  AppleMusicAlbumAttributes,
+  AppleMusicArtistAttributes,
   AppleMusicArtwork,
   AppleMusicResource,
   AppleMusicSongAttributes,
@@ -14,6 +16,7 @@ import type {
   MusicSummaryResponse,
   MusicSummaryView,
   PreviousYearSummary,
+  RankedArtist,
   RecentlyAddedItem,
   RecentRotationItem,
   ReplayDataset,
@@ -470,14 +473,7 @@ function normalizeSummary(summary: Summary | undefined, included: Resource[], op
         const resource = resources.get(`${type}:${id}`) ?? link;
         const attrs = resource?.attributes as Extract<Resource, { type: T }>['attributes'] | undefined;
         if (!attrs) return [];
-        const base = {
-          id,
-          rank,
-          name: attrs.name,
-          genreNames: attrs.genreNames ?? [],
-          artwork: resolveArtwork(attrs.artwork),
-          appleMusicUrl: attrs.url ?? '',
-        };
+        const base = catalogBase(id, rank, attrs);
         return [{ base, attrs, resource, item }];
       });
   }
@@ -487,36 +483,51 @@ function normalizeSummary(summary: Summary | undefined, included: Resource[], op
     year: Number(summary?.attributes?.year ?? options.expectedYear),
     period: summary?.attributes?.period ?? 'year',
     songs: entries('songs').map(({ base, attrs, resource, item }) => ({
-      ...base,
+      ...catalogSong(base, attrs, resource?.relationships?.albums?.data?.[0]?.id
+        ?? resource?.relationships?.album?.data?.[0]?.id ?? related(item, 'albums')?.id),
       source: options.source,
-      ...release(attrs.releaseDate),
-      artistName: attrs.artistName,
-      albumName: attrs.albumName,
-      albumId:
-        resource?.relationships?.albums?.data?.[0]?.id ??
-        resource?.relationships?.album?.data?.[0]?.id ??
-        related(item, 'albums')?.id,
-      composerName: attrs.composerName,
-      durationInMillis: attrs.durationInMillis ?? 0,
-      isrc: attrs.isrc,
-      workName: attrs.workName,
-      movementName: attrs.movementName,
-      movementNumber: attrs.movementNumber,
-      movementCount: attrs.movementCount,
-      audioTraits: attrs.audioTraits,
-      isAppleDigitalMaster: attrs.isAppleDigitalMaster,
-      contentRating: attrs.contentRating,
-      previewUrl: attrs.previews?.[0]?.url,
-      audioSeed: seed(base.id),
     })),
-    albums: entries('albums').map(({ base, attrs }) => ({
-      ...base,
-      ...release(attrs.releaseDate),
-      artistName: attrs.artistName,
-      trackCount: attrs.trackCount,
-      recordLabel: attrs.recordLabel,
-      editorialNotes: attrs.editorialNotes?.short || attrs.editorialNotes?.standard,
-    })),
+    albums: entries('albums').map(({ base, attrs }) => catalogAlbum(base, attrs)),
     artists: entries('artists').map(({ base }) => base),
+  };
+}
+
+export function catalogBase(id: string, rank: number, attrs: AppleMusicArtistAttributes) {
+  return {
+    id, rank, name: attrs.name, genreNames: attrs.genreNames ?? [],
+    artwork: resolveArtwork(attrs.artwork), appleMusicUrl: attrs.url ?? '',
+  };
+}
+
+export function catalogSong(base: RankedArtist, attrs: AppleMusicSongAttributes, albumId?: string) {
+  return {
+    ...base,
+    ...release(attrs.releaseDate),
+    artistName: attrs.artistName,
+    albumName: attrs.albumName,
+    albumId,
+    composerName: attrs.composerName,
+    durationInMillis: attrs.durationInMillis ?? 0,
+    isrc: attrs.isrc,
+    workName: attrs.workName,
+    movementName: attrs.movementName,
+    movementNumber: attrs.movementNumber,
+    movementCount: attrs.movementCount,
+    audioTraits: attrs.audioTraits ?? attrs.audioVariants,
+    isAppleDigitalMaster: attrs.isAppleDigitalMaster,
+    contentRating: attrs.contentRating,
+    previewUrl: attrs.previews?.[0]?.url,
+    audioSeed: seed(base.id),
+  };
+}
+
+export function catalogAlbum(base: RankedArtist, attrs: AppleMusicAlbumAttributes) {
+  return {
+    ...base,
+    ...release(attrs.releaseDate),
+    artistName: attrs.artistName,
+    trackCount: attrs.trackCount,
+    recordLabel: attrs.recordLabel,
+    editorialNotes: attrs.editorialNotes?.short || attrs.editorialNotes?.standard,
   };
 }

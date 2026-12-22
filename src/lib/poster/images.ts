@@ -1,3 +1,4 @@
+import { catalogImage } from '../api/apple-artwork';
 import type { ReplayReport } from '../types';
 
 export type PosterImages = Map<string, HTMLImageElement | null>;
@@ -23,10 +24,9 @@ function fetchImage(url: string, small: boolean, timeout: number) {
 async function loadImage(url: string, small: boolean, source: ReplayReport['source']) {
   if (!url || typeof Image === 'undefined') return null;
   const image = await fetchImage(url, small, small ? 1800 : 4500);
-  if (image || source !== 'apple-music' || !url.startsWith('https://')) return image;
+  if (image || source !== 'apple-music' || !catalogImage(url)) return image;
   try {
     const cdn = new URL(url);
-    if (!cdn.hostname.endsWith('.mzstatic.com') || cdn.username || cdn.password || cdn.port) return null;
     cdn.hash = cdn.search = '';
     const proxy = '/artwork-proxy?url=' + encodeURIComponent(cdn.href);
     return fetchImage(proxy, small, small ? 1200 : 2500);
@@ -38,8 +38,9 @@ async function loadImage(url: string, small: boolean, source: ReplayReport['sour
 export function createImageLoader() {
   const pending = new Map<string, Promise<HTMLImageElement | null>>();
   const retryAt = new Map<string, number>();
-  return (url: string, small: boolean, source: ReplayReport['source']) => {
-    if (source !== 'apple-music' && !url.startsWith('data:image/')) return Promise.resolve(null);
+  return (url: string, small: boolean, source: ReplayReport['source'], hasCatalogCovers = false) => {
+    const fromCatalog = source === 'local' && hasCatalogCovers && catalogImage(url);
+    if (source !== 'apple-music' && !fromCatalog && !url.startsWith('data:image/')) return Promise.resolve(null);
     if (Date.now() < (retryAt.get(url) ?? 0)) return Promise.resolve(null);
     const cached = pending.get(url);
     if (cached) return cached;

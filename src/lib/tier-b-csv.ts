@@ -1,11 +1,10 @@
 import { appleSearchUrl } from './api/apple-search';
 import { derivePalette, generateArtwork, hashString } from './demo/artwork-generator';
+import { historyCollections, historyStorefront, isCatalogId, localAlbumId } from './history-collections';
 import { REPORT_YEAR } from './season';
 import type { TrackLibrary } from './tier-b-library';
 import type {
   MonthlyHighlight,
-  RankedAlbum,
-  RankedArtist,
   RankedSong,
   ReplayDataset,
   ResolvedArtwork,
@@ -100,7 +99,9 @@ function columns(headers: string[], includeDataset: boolean) {
   const hour = find('Hour', 'Hour Of Day', 'Play Hour');
   const title = recordKind === 'tracks' ? -1 : find('Song Name', 'Track Name', 'Song Title', 'Title', 'Content Name');
   const description = recordKind === 'tracks' ? find('Track Name') : find('Track Description', 'Track');
-  const trackId = find('Track Identifier');
+  const trackId = find('Apple Music Track Identifier', 'Track Identifier');
+  const reference = find('Track Reference');
+  const country = includeDataset ? find('Country', 'ISO Country') : -1;
   const artist = find('Artist Name', 'Artist', 'Album Artist');
   const album = recordKind === 'plays'
     ? find('Album Name', 'Album', 'Collection Name', 'Container Name')
@@ -118,7 +119,7 @@ function columns(headers: string[], includeDataset: boolean) {
   }
   const needed = new Uint8Array(Math.max(headers.length, 32));
   for (const col of [
-    date, event, trackId, duration, mediaDuration, seconds, minutesCol, hours, hoursPlayed, hour,
+    date, event, trackId, reference, country, duration, mediaDuration, seconds, minutesCol, hours, hoursPlayed, hour,
     title, description, artist, album, genre, composer, releaseDate, reason, skips, plays,
   ]) {
     if (col >= 0 && col < needed.length) needed[col] = 1;
@@ -127,6 +128,8 @@ function columns(headers: string[], includeDataset: boolean) {
     date,
     event,
     trackId,
+    reference,
+    country,
     recordKind,
     duration,
     mediaDuration,
@@ -336,6 +339,7 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
   const trackByKey = new Map<string, TrackInfo>();
   const seenTrackEvents = new Set<string>();
   const hourlyDistribution = Array<number>(24).fill(0);
+  let country = '';
   let nextTrackId = 1;
   let totalMs = 0;
   let totalPlays = 0;
@@ -488,7 +492,8 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
     const name = row[header.title] || meta?.name || '未命名曲目';
     const artist = row[header.artist] || meta?.artist || '';
     const album = row[header.album] ?? '';
-    const identifier = row[header.trackId];
+    const rawId = row[header.trackId];
+    const identifier = rawId && rawId !== 'N/A' ? rawId : row[header.reference];
     const key = identifier && identifier !== 'N/A' ? `track:${identifier}`
       : header.recordKind === 'activity' && album ? `${artist}\0${name}\0${album}` : undefined;
     const info = internTrack(artist, name, key);
@@ -497,6 +502,7 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
     addTrackToPeriod(day.month, info, duration, plays);
 
     if (allTracks) {
+      country ||= row[header.country];
       const genre = header.genre >= 0 ? row[header.genre] ?? '' : '';
       const composer = header.composer >= 0 ? row[header.composer] ?? '' : '';
       const releaseYear = header.releaseDate >= 0 ? parseYear(row[header.releaseDate] ?? '') : 0;
@@ -599,15 +605,6 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
       .sort((a, b) => b.plays - a.plays || b.ms - a.ms || a.name.localeCompare(b.name))
       .slice(0, 100);
 
-    const albumStats = new Map<
-      string,
-      { name: string; artist: string; plays: number; ms: number; year: number; genres: Set<string>; artwork: ResolvedArtwork }
-    >();
-    const artistStats = new Map<
-      string,
-      { name: string; plays: number; ms: number; genres: Set<string>; artwork: ResolvedArtwork }
-    >();
-
     const songs: RankedSong[] = ranked.map((track, index) => {
       const metadata = library?.get(track.identifier);
       const genre = track.genre || metadata?.genre;
@@ -617,55 +614,25 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
         ? metadata.releaseDate : releaseYear ? `${releaseYear}-01-01` : '';
       const artistName = track.artist || 'Unknown Artist';
       const albumName = track.album.trim() || metadata?.album || '';
-      const albumKey = `${artistName.toLowerCase()}\0${albumName.toLowerCase()}`;
       const artwork = buildArtwork(albumName || track.name, artistName, language);
       const knownDuration = track.durationSamples
         ? Math.round(track.durationSampleMs / track.durationSamples) : metadata?.duration;
       const duration = knownDuration || (track.timedPlays > 0 && track.ms > 0
         ? Math.max(45000, Math.min(900000, Math.round(track.ms / track.timedPlays))) : 0);
       const genres = genre ? [genre] : [];
-      const albumEntry = albumStats.get(albumKey);
-      if (albumEntry) {
-        albumEntry.plays += track.plays;
-        albumEntry.ms += track.ms;
-        if (!albumEntry.year && releaseYear) albumEntry.year = releaseYear;
-        if (genre) albumEntry.genres.add(genre);
-      } else if (albumName && track.artist) {
-        albumStats.set(albumKey, {
-          name: albumName,
-          artist: artistName,
-          plays: track.plays,
-          ms: track.ms,
-          year: releaseYear,
-          genres: new Set(genres),
-          artwork,
-        });
-      }
-
-      const artistKey = artistName.toLowerCase();
-      const artistEntry = artistStats.get(artistKey);
-      if (artistEntry) {
-        artistEntry.plays += track.plays;
-        artistEntry.ms += track.ms;
-        if (genre) artistEntry.genres.add(genre);
-      } else if (track.artist) {
-        artistStats.set(artistKey, {
-          name: artistName,
-          plays: track.plays,
-          ms: track.ms,
-          genres: new Set(genres),
-          artwork,
-        });
-      }
-
       return {
         rank: index + 1,
-        id: `local-song-${index + 1}-${hashString(`${artistName}\0${track.name}`)}`,
+        history: { plays: track.plays, ms: track.ms },
+        id: isCatalogId(track.identifier) ? track.identifier : `local-song-${index + 1}-${hashString(`${artistName}\0${track.name}`)}`,
         name: track.name,
         artistName,
         albumName,
-        albumId: albumName && track.artist ? `local-album-${hashString(albumKey)}` : undefined,
+        albumId: albumName && track.artist ? localAlbumId(artistName, albumName) : undefined,
         composerName: composer || undefined,
+        workName: metadata?.workName,
+        movementName: metadata?.movementName,
+        movementNumber: metadata?.movementNumber,
+        movementCount: metadata?.movementCount,
         releaseDate,
         releaseYear,
         genreNames: genres,
@@ -677,46 +644,23 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
       };
     });
 
-    const albums: RankedAlbum[] = [...albumStats.entries()]
-      .sort((a, b) => b[1].plays - a[1].plays || b[1].ms - a[1].ms)
-      .slice(0, 10)
-      .map(([key, item], index) => ({
-        rank: index + 1,
-        id: `local-album-${hashString(key)}`,
-        name: item.name,
-        artistName: item.artist,
-        releaseDate: item.year ? `${item.year}-01-01` : '',
-        releaseYear: item.year,
-        genreNames: [...item.genres],
-        appleMusicUrl: appleSearchUrl(`${item.name} ${item.artist}`),
-        artwork: item.artwork,
-      }));
-
-    const artists: RankedArtist[] = [...artistStats.values()]
-      .sort((a, b) => b.plays - a.plays || b.ms - a.ms)
-      .slice(0, 10)
-      .map((item, index) => ({
-        rank: index + 1,
-        id: `local-artist-${index + 1}-${hashString(item.name)}`,
-        name: item.name,
-        genreNames: [...item.genres],
-        appleMusicUrl: appleSearchUrl(item.name),
-        artwork: item.artwork,
-      }));
-
     const songByTrack = new Map(ranked.map((track, i) => [track.id, songs[i]]));
     const monthly: MonthlyHighlight[] = tierB.monthlyTop
       .map(entry => {
         const month = Number(entry.month.slice(5, 7)) || 1;
         const artistName = entry.topArtist || 'Unknown Artist';
-        const matched = songByTrack.get(favorite(months.get(entry.month)!).id);
+        const winner = favorite(months.get(entry.month)!);
+        const matched = songByTrack.get(winner.id);
+        const track = allTracks?.get(winner.id);
+        const identifier = track?.identifier;
         return {
           month,
           topSong: {
-            id: matched?.id ?? `local-month-${entry.month}`,
+            id: matched?.id ?? (isCatalogId(identifier) ? identifier : `local-month-${entry.month}`),
             name: entry.topTrack,
             artistName,
-            albumName: matched?.albumName ?? entry.topTrack,
+            albumName: matched?.albumName ?? track?.album ?? '',
+            durationInMillis: track?.durationSamples ? Math.round(track.durationSampleMs / track.durationSamples) : undefined,
             artwork: matched?.artwork ?? buildArtwork(entry.topTrack, artistName, language),
             appleMusicUrl: matched?.appleMusicUrl ?? appleSearchUrl(`${entry.topTrack} ${artistName}`),
           },
@@ -728,11 +672,10 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
       year,
       expectedYear: year,
       period: 'year',
-      storefront: 'local',
+      storefront: historyStorefront(country),
       source: 'local',
       songs,
-      albums,
-      artists,
+      ...historyCollections(songs),
       extended:
         monthly.length >= 2
           ? {

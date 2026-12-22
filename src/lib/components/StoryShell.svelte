@@ -64,6 +64,7 @@
     onConnectAppleMusic: () => void;
     onPrepareAppleMusic: () => void;
     onReportAction: (event: ReportAction) => void;
+    canConnectHistory?: boolean;
     appleConnected?: boolean;
     onDisconnectAppleMusic?: () => void;
   }
@@ -135,6 +136,7 @@
     onConnectAppleMusic,
     onPrepareAppleMusic,
     onReportAction,
+    canConnectHistory = false,
     appleConnected = false,
     onDisconnectAppleMusic,
   }: Props = $props();
@@ -788,7 +790,7 @@
       </li>
       <li>
         <button data-action="history-open" type="button" class="option" aria-haspopup="dialog" onclick={openTierB}>
-          <span class="option-title">{i18n.t('tierB.title')}</span>
+          <span class="option-title">{i18n.t(report.tierB ? 'facts.manageAction' : 'tierB.title')}</span>
           {@render chevron()}
         </button>
       </li>
@@ -801,6 +803,14 @@
           {@render chevron()}
         </button>
       </li>
+      {#if canConnectHistory}
+        <li>
+          <button data-action="connect" type="button" class="option" onclick={onConnectAppleMusic}>
+            <span class="option-title">{i18n.t('tierB.connect')}</span>
+            {@render chevron()}
+          </button>
+        </li>
+      {/if}
       {#if appleConnected && onDisconnectAppleMusic}
         <li>
           <button data-action="sign-out" type="button" class="option option-destructive" onclick={disconnectApple}>

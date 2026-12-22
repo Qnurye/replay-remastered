@@ -139,6 +139,7 @@ it('enriches by exact Apple Music track ID without using lifetime counts or gues
       'Apple Music Track Identifier': 101, 'Track Year': 1997, 'Release Date': '1997-03-02T00:00:00Z',
       'Track Duration': 203456, 'Track Play Count': 1200, 'Skip Count': 300,
       Album: 'Live', Genre: 'Jazz', Composer: 'Writer', Artist: 'Different spelling',
+      'Work Name': 'Sonata', 'Movement Name': 'Adagio', 'Movement Number': 2, 'Movement Count': 3,
     },
     { 'Apple Music Track Identifier': '303', 'Track Year': 2002, Album: 'Record', Artist: 'Artist' },
     { 'Track Identifier': 202, Album: 'Wrong', Artist: 'Artist', Title: 'Work' },
@@ -152,6 +153,7 @@ it('enriches by exact Apple Music track ID without using lifetime counts or gues
   expect(tierB.totalPlays).toBe(6);
   expect(dataset.songs).toMatchObject([
     { artistName: 'Artist', name: 'Work', albumName: 'Live', durationInMillis: 203456, estimatedDuration: false,
+      workName: 'Sonata', movementName: 'Adagio', movementNumber: 2, movementCount: 3,
       genreNames: ['Jazz'], composerName: 'Writer', releaseYear: 1997, releaseDate: '1997-03-02' },
     { name: 'Other', albumName: 'Record', releaseYear: 2002 },
     { name: 'Work', albumName: '', genreNames: [], releaseYear: 0, estimatedDuration: true },

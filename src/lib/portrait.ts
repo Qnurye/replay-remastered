@@ -441,7 +441,7 @@ function craftProfile(tracks: RankedSong[], albums: RankedAlbum[], locale: Local
       const hiRes = traits.includes('hi-res-lossless');
       if (hiRes || traits.includes('lossless')) audioQuality.losslessCount++;
       if (hiRes) audioQuality.hiResCount++;
-      if (traits.includes('atmos') || traits.includes('spatial')) audioQuality.atmosCount++;
+      if (traits.includes('dolby-atmos') || traits.includes('atmos') || traits.includes('spatial')) audioQuality.atmosCount++;
     }
     if (song.isAppleDigitalMaster) audioQuality.digitalMasterCount++;
     if (song.contentRating === 'explicit') audioQuality.explicitCount++;

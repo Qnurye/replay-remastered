@@ -9,6 +9,7 @@ export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Local
   const { year, portrait, source } = report;
   const { age, sides, mix, overlap, tracks, verdict, territories, split } = portrait;
   const total = tracks.length;
+  const hasCatalogCovers = source === 'apple-music' || !!report.tierB?.chart?.covers;
   const copy = methods[locale];
   const label = (id: SlideId) => t(`chapter.${id}`, undefined, locale);
   const title = label(slide);
@@ -30,7 +31,7 @@ export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Local
   const years = age.effectiveYears;
   switch (slide) {
     case 'color-ribbon':
-      row(copy.chart, chart, source === 'apple-music' ? copy.colors : copy.generated);
+      row(copy.chart, chart, hasCatalogCovers ? copy.colors : copy.generated);
       break;
     case 'top-song':
       row(`#${sides.a} / ${total}`, report.topSong.name, report.topSong.artistName);
@@ -94,7 +95,7 @@ export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Local
       const featured = tracks.filter(song => song.rank === sides.a || song.rank === sides.b);
       const shelf = shelfAlbums(report, featured);
       row(title, ranks, copy.side);
-      row(copy.shelf, String(shelf.length), source === 'apple-music' ? copy.covers : copy.localCovers);
+      row(copy.shelf, String(shelf.length), hasCatalogCovers ? copy.covers : copy.localCovers);
       break;
     }
   }

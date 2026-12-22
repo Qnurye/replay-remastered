@@ -653,7 +653,7 @@ export async function renderSharePoster(
   const images: PosterImages = new Map();
   async function load(block: CoverBlock) {
     if (!block.url) return;
-    const image = await loadImage(block.url, block.kind === 'album', report.source);
+    const image = await loadImage(block.url, block.kind === 'album', report.source, !!report.tierB?.chart?.covers);
     images.set(block.url, image);
   }
   const ctx = canvas.getContext('2d');

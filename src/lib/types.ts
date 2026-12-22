@@ -41,6 +41,7 @@ export interface AppleMusicSongAttributes {
   movementNumber?: number;
   movementCount?: number;
   audioTraits?: string[];
+  audioVariants?: string[];
   isAppleDigitalMaster?: boolean;
   contentRating?: string;
   previews?: AppleMusicPreview[];
@@ -133,6 +134,7 @@ export interface ResolvedArtwork {
 }
 
 export interface RankedSong {
+  history?: { plays: number; ms: number; matchedByName?: boolean };
   rank: number;
   id: string;
   name: string;
@@ -184,8 +186,11 @@ export interface RankedArtist {
 }
 
 export interface MonthlyHighlight {
+  fromHistory?: boolean;
   month: number;
   topSong?: {
+    durationInMillis?: number;
+    estimatedDuration?: boolean;
     id: string;
     name: string;
     artistName: string;
@@ -349,6 +354,16 @@ export interface HistoryCoverage {
 export interface TierBEnrichment extends HistoryCoverage {
   recordKind: 'plays' | 'activity' | 'tracks' | 'recent';
   activityCoverage?: HistoryCoverage;
+  chart?: {
+    total: number;
+    covers: number;
+    details: number;
+    shared?: number;
+    officialTotal?: number;
+    searched: number;
+    canSearch: boolean;
+    canRetry: boolean;
+  };
   totalMinutes: number | null;
   totalPlays: number;
   timedPlays: number;

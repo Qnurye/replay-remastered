@@ -265,7 +265,10 @@
                   }}
                 />
                 <div class="readout-text">
-                  <span class="type">{i18n.t('pulse.monthTop', { month: i18n.month(activeMonth.month) })}</span>
+                  <span class="type">
+                    {i18n.t('pulse.monthTop', { month: i18n.month(activeMonth.month) })}
+                    {#if activeMonth.fromHistory} ({i18n.t('common.localSource')}){/if}
+                  </span>
                   <span class="value" lang={catalogLang(i18n.locale, song.name, song.artistName)} {@attach node => fitReading(node, i18n.locale, '', 'title')}>{songTitle(song.name)}</span>
                   <span class="meta">
                     <span class="meta-artist" lang={catalogLang(i18n.locale, song.artistName)}>{song.artistName}</span>
