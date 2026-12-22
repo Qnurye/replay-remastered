@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { liquidGlass } from './liquid-glass';
+  import GlassLens from './GlassLens.svelte';
 
   interface Props {
     playing: boolean;
@@ -34,16 +34,18 @@
     data-page-swipe
     onpointerdown={stopPointer}
     onclick={handleClick}
-    use:liquidGlass={{ variant: 'pill', backdrop: 'artwork', radius: 999, blur: 6, tint: 18, strength: 14 }}
-  ></button>
+  >
+    <GlassLens backdrop="artwork" />
+  </button>
 {:else}
   <span
     class="play-glyph"
     class:is-playing={playing}
     class:is-sm={size === 'sm'}
     aria-hidden="true"
-    use:liquidGlass={{ variant: 'pill', backdrop: 'artwork', radius: 999, blur: 6, tint: 18, strength: 14 }}
-  ></span>
+  >
+    <GlassLens backdrop="artwork" />
+  </span>
 {/if}
 
 <style>
@@ -53,16 +55,12 @@
     bottom: 12px;
     z-index: 3;
     color: var(--lg-ink);
-    --glass-filter: blur(18px) saturate(135%);
-    --glass-shadow:
-      inset 0 0.5px 0 rgba(255, 255, 255, 0.42),
-      0 4px 14px rgba(0, 0, 0, 0.34);
     width: 40px;
     height: 40px;
     padding: 0;
     border: 0;
     border-radius: 50%;
-    background: var(--glass-fill);
+    background: none;
     transition: opacity 180ms var(--ease-glass-rise), transform 200ms var(--ease-tactile, ease), var(--glass-color-transition);
   }
 

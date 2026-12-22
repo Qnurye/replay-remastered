@@ -6,7 +6,7 @@
   import { i18n } from '../i18n/store.svelte';
   import { privacyPolicy } from '../i18n/privacy-policy';
   import { fitReading } from '../ui/reading-layout';
-  import { liquidGlass } from '../ui/liquid-glass';
+  import GlassLens from '../ui/GlassLens.svelte';
   import NativeSheet from './NativeSheet.svelte';
 
   interface Props {
@@ -24,7 +24,8 @@
 </script>
 
 {#snippet tierBFooter()}
-  <button data-action="history-open" type="button" class="tier-b" use:liquidGlass={{ variant: 'pill' }} onclick={onOpenTierB}>
+  <button data-action="history-open" type="button" class="tier-b" onclick={onOpenTierB}>
+    <GlassLens />
     {i18n.t(report.tierB ? 'facts.manageAction' : 'facts.importAction')}
   </button>
 {/snippet}
@@ -111,6 +112,7 @@
 
   .tier-b {
     position: relative;
+    isolation: isolate;
     display: flex;
     align-items: center;
     justify-content: center;

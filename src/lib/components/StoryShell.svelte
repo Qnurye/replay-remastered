@@ -639,9 +639,9 @@
       aria-label={`${i18n.t('coverage.button')}, ${activeLabel}`}
       aria-haspopup="dialog"
       data-interactive
-      use:liquidGlass={{ variant: 'pill', backdrop: 'floating' }}
       onclick={openFacts}
     >
+      <GlassLens backdrop="floating" />
       <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
         <path d="M6.5 6.7a3.5 3.5 0 1 1 5.3 3c-1.2.7-1.8 1.2-1.8 2.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
         <circle cx="10" cy="15.8" r="1.1" fill="currentColor" />
@@ -1030,7 +1030,6 @@
   }
 
   .method {
-    --glass-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 10%, transparent);
     --glass-press-scale: 1.1;
     position: sticky;
     top: calc(3px + var(--chrome-inset));
