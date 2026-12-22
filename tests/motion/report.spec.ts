@@ -104,6 +104,40 @@ test('chapters open with their layout while another stylesheet is pending', asyn
   }
 });
 
+test('a late font does not shift text that is already laid out', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await enter(page);
+  await turn(page, 'top-songs');
+  await frames(page, 4);
+  const samples = await page.locator('.story-line, .story-bridge').evaluateAll(async nodes => {
+    const source = performance.getEntriesByType('resource').find(entry => new URL(entry.name).pathname.endsWith('.woff2'));
+    if (!source) throw new Error('Expected a font in the production build');
+    const font = new FontFace('Late test font', `url("${source.name}")`);
+    const read = () => nodes.map(node => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const { x, y, width, height } = range.getBoundingClientRect();
+      return { x, y, width, height, rendering: getComputedStyle(node).textRendering };
+    });
+    const trace = [read()];
+    document.fonts.add(font);
+    try {
+      await font.load();
+      await document.fonts.ready;
+      for (let i = 0; i < 6; i++) {
+        await new Promise(requestAnimationFrame);
+        trace.push(read());
+      }
+      return trace;
+    } finally {
+      document.fonts.delete(font);
+    }
+  });
+  await saveFrames('font-refresh', samples);
+  expect(samples[0]).toHaveLength(2);
+  for (const sample of samples.slice(1)) expect(sample).toEqual(samples[0]);
+});
+
 test('every chapter arrives without an empty frame, stale layer or clipped viewport', async ({ page }) => {
   await enter(page);
   for (const screen of reportScreens) {

@@ -176,7 +176,6 @@ body {
   text-rendering: auto;
   text-autospace: no-autospace;
   text-spacing-trim: space-all;
-  letter-spacing: var(--reading-spacing);
 }
 
 :root [data-reading='justify']:lang(zh) {
