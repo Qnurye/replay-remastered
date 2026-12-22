@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { interruptDrag } from '../../motion/pointer-interruption';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { buildColorRibbon, ribbonGradient, ribbonSongStops } from '../../analytics';
   import { createSpringRig } from '../../motion/spring-rig';
@@ -367,10 +368,10 @@
     tapAt(event.clientX);
   }
 
-  function surfaceCancel(event: PointerEvent) {
-    if (!drag || event.pointerId !== drag.pointerId) return;
+  function surfaceCancel(pointerId: number) {
+    if (!drag || pointerId !== drag.pointerId) return;
     const claimed = drag.claimed;
-    abandonDrag(event.pointerId);
+    abandonDrag(pointerId);
     if (claimed && !controllerOwnsGesture()) browse(restIndex);
   }
 
@@ -403,9 +404,9 @@
     if (railPointer === event.pointerId) railAt(event);
   }
 
-  function railUp(event: PointerEvent) {
-    if (railPointer !== event.pointerId) return;
-    const landing = event.type === 'pointerup' ? Math.round(targetPos) : restIndex;
+  function finishRail(pointerId: number, commit = false) {
+    if (railPointer !== pointerId) return;
+    const landing = commit ? Math.round(targetPos) : restIndex;
     syncController(landing);
     railPointer = null;
     railActive = false;
@@ -563,8 +564,7 @@
       onpointerdown={surfaceDown}
       {@attach coverMoves}
       onpointerup={surfaceUp}
-      onpointercancel={surfaceCancel}
-      onlostpointercapture={surfaceCancel}
+      {@attach interruptDrag(surfaceCancel)}
     ></div>
   </div>
 
@@ -592,9 +592,8 @@
       data-gesture="ribbon-rail"
       onpointerdown={railDown}
       {@attach railMoves}
-      onpointerup={railUp}
-      onpointercancel={railUp}
-      onlostpointercapture={railUp}
+      onpointerup={(event) => finishRail(event.pointerId, true)}
+      {@attach interruptDrag(finishRail)}
     >
       <span class="rail-strip" style={`background: ${railGradient}`} aria-hidden="true"></span>
       <span class="thumb-track" bind:this={thumb} class:unmapped={!selectedStop} aria-hidden="true">

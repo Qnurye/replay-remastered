@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { interruptDrag } from '../motion/pointer-interruption';
   import { fitReading } from './reading-layout';
   import { untrack } from 'svelte';
   import type { PreviewPlayerSnapshot, RankedSong } from '../types';
@@ -326,12 +327,16 @@
     settle('reachEnd', overflow > 0 ? reach(overflow) : 0, REACH_FOLLOW);
   }
 
-  function scrubEnd(event: PointerEvent, commit: boolean) {
-    if (!scrub || scrub.pointerId !== event.pointerId) return;
+  function scrubUp(event: PointerEvent) {
     event.stopPropagation();
+    scrubEnd(event.pointerId, true);
+  }
+
+  function scrubEnd(pointerId: number, commit = false) {
+    if (!scrub || scrub.pointerId !== pointerId) return;
     const moved = scrub.moved;
     scrub = null;
-    if (zoneEl?.hasPointerCapture(event.pointerId)) zoneEl.releasePointerCapture(event.pointerId);
+    if (zoneEl?.hasPointerCapture(pointerId)) zoneEl.releasePointerCapture(pointerId);
     settle('grow', 0, GROW_OUT);
     settle('reachStart', 0, REACH_RELEASE);
     settle('reachEnd', 0, REACH_RELEASE);
@@ -434,9 +439,8 @@
       data-interactive
       onpointerdown={scrubDown}
       onpointermove={scrubMove}
-      onpointerup={(event) => scrubEnd(event, true)}
-      onpointercancel={(event) => scrubEnd(event, false)}
-      onlostpointercapture={(event) => scrubEnd(event, false)}
+      onpointerup={scrubUp}
+      {@attach interruptDrag(scrubEnd)}
       onkeydown={scrubKey}
     >
       <span bind:this={trackEl} use:measureTrack class="track" aria-hidden="true">
@@ -465,7 +469,7 @@
           data-interactive
           onpointerdown={(event) => controlDown(event, control.kind)}
           onpointerup={() => controlUp(control.kind)}
-          onpointercancel={() => controlUp(control.kind)}
+          {@attach interruptDrag(() => controlLeave(control.kind))}
           onpointerenter={(event) => controlEnter(event, control.kind)}
           onpointerleave={() => controlLeave(control.kind)}
           onclick={(event) => controlClick(event, control.kind)}

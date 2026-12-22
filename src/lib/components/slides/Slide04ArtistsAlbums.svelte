@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { interruptDrag } from '../../motion/pointer-interruption';
   import { observeReveal } from '../../interactions';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { fitReading } from '../../ui/reading-layout';
@@ -499,12 +500,12 @@
     }
   }
 
-  function stageCancel(event: PointerEvent) {
-    if (!drag || event.pointerId !== drag.pointerId) return;
+  function stageCancel(pointerId: number) {
+    if (!drag || pointerId !== drag.pointerId) return;
     const claimed = drag.claimed;
     drag = null;
     crateDragging = false;
-    if (stageViewportNode?.hasPointerCapture(event.pointerId)) stageViewportNode.releasePointerCapture(event.pointerId);
+    if (stageViewportNode?.hasPointerCapture(pointerId)) stageViewportNode.releasePointerCapture(pointerId);
     if (claimed) aimCrate(Math.round(displayPos));
   }
 
@@ -562,7 +563,7 @@
         onpointerdown={stageDown}
         onpointermove={stageMove}
         onpointerup={stageUp}
-        onpointercancel={stageCancel}
+        {@attach interruptDrag(stageCancel)}
       >
         <div class="spotlight" bind:this={spotlight} aria-hidden="true"></div>
 

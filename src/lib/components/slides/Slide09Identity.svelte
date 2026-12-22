@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { interruptDrag } from '../../motion/pointer-interruption';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import GenreMark from '../../ui/GenreMark.svelte';
   import { genreDesign } from '../../genre-design';
@@ -195,8 +196,8 @@
     dragX = 0;
   }
 
-  function recordCancel(event: PointerEvent) {
-    if (press?.pointerId !== event.pointerId) return;
+  function recordCancel(pointerId: number) {
+    if (press?.pointerId !== pointerId) return;
     press = null;
     held = undefined;
     dragX = 0;
@@ -250,8 +251,7 @@
           onpointerdown={recordDown}
           onpointermove={recordMove}
           onpointerup={recordUp}
-          onpointercancel={recordCancel}
-          onlostpointercapture={recordCancel}
+          {@attach interruptDrag(recordCancel)}
           onclick={recordKey}
         >
           {@render vinyl(shown.artwork.bgColor)}

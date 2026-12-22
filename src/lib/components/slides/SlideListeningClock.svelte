@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { interruptDrag } from '../../motion/pointer-interruption';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { clockLabels } from '../../i18n/clock';
@@ -88,7 +89,7 @@
 
   function end(event: PointerEvent) {
     if (drag?.id !== event.pointerId) return;
-    if (event.type === 'pointerup') move(event);
+    move(event);
     drag = null;
   }
 
@@ -128,8 +129,7 @@
             onpointerdown={begin}
             onpointermove={move}
             onpointerup={end}
-            onpointercancel={end}
-            onlostpointercapture={end}
+            {@attach interruptDrag(id => { if (drag?.id === id) drag = null; })}
             onkeydown={keydown}
           >
             <svg viewBox="-10 -10 260 260" aria-hidden="true">

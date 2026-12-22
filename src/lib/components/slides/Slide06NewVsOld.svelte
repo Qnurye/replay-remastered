@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { interruptDrag } from '../../motion/pointer-interruption';
   import { interactions } from '../../interactions';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { fitReading } from '../../ui/reading-layout';
@@ -362,7 +363,7 @@
 
   function trackSample(sample: ScrollControllerSample) {
     if (!sample.pressed) {
-      endGesture();
+      endGesture(sample.cancelled);
       return;
     }
     beginGesture();
@@ -415,9 +416,9 @@
     if (!endGesture()) tapAt(event.clientX);
   }
 
-  function cancel(event: PointerEvent) {
-    if (!fallback || event.pointerId !== fallback.pointerId) return;
-    abandonFallback(event.pointerId);
+  function cancel(pointerId: number) {
+    if (!fallback || pointerId !== fallback.pointerId) return;
+    abandonFallback(pointerId);
     if (!controllerOwnsGesture()) endGesture(true);
   }
 
@@ -509,7 +510,7 @@
             onpointerdown={down}
             onpointermove={move}
             onpointerup={up}
-            onpointercancel={cancel}
+            {@attach interruptDrag(cancel)}
           ></span>
           <span class="seam" aria-hidden="true">
             <LiquidLensHandle

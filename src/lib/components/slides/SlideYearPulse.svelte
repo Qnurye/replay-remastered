@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { interruptDrag } from '../../motion/pointer-interruption';
   import InsightSlide from '../../ui/InsightSlide.svelte';
   import { canonical } from '../../catalog-name';
   import type { ReplayReport, SlidePalette } from '../../types';
@@ -131,7 +132,7 @@
             onpointerdown={selectable.length ? beginScrub : undefined}
             onpointermove={moveScrub}
             onpointerup={endScrub}
-            onpointercancel={endScrub}
+            {@attach interruptDrag(endScrub)}
             onpointerleave={endScrub}
             onkeydown={step}
           >

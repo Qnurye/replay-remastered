@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { interruptDrag } from '../../motion/pointer-interruption';
   import { resolveSides } from '../../report-tracks';
   import { observeReveal } from '../../interactions';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
@@ -454,8 +455,8 @@
     }
   }
 
-  function stageCancel(event: PointerEvent) {
-    if (press?.pointerId !== event.pointerId) return;
+  function stageCancel(pointerId: number) {
+    if (press?.pointerId !== pointerId) return;
     press = null;
     dragging = false;
     dragX = 0;
@@ -528,10 +529,8 @@
 
   function railUp(event: PointerEvent) {
     if (railPointer !== event.pointerId) return;
-    if (event.type === 'pointerup') {
-      yearAt(event);
-      if (peekYear !== null) return pinYear(peekYear);
-    }
+    yearAt(event);
+    if (peekYear !== null) return pinYear(peekYear);
     endScrub();
   }
 
@@ -731,7 +730,7 @@
       onpointerdown={stageDown}
       onpointermove={stageMove}
       onpointerup={stageUp}
-      onpointercancel={stageCancel}
+      {@attach interruptDrag(stageCancel)}
     >
       <div
         class="sleeve"
@@ -873,8 +872,7 @@
         onpointerdown={railDown}
         onpointermove={railMove}
         onpointerup={railUp}
-        onpointercancel={railUp}
-        onlostpointercapture={railUp}
+        {@attach interruptDrag(endScrub)}
         onkeydown={railKey}
         use:coverReveal={{ items: yearCovers, cells: '.year-cell', disabled: largePreview, size: 68, reach: 2.6, lift: 12, cellRadius: 4, onSelect: chooseThumbnail }}
       >

@@ -175,6 +175,41 @@ it('tracks passive finger deltas, velocity, drag distance and cancelled taps', (
   expect(handle.getSample().pressed).toBe(false);
 });
 
+it('distinguishes an interrupted drag from a release and ignores the late finger lift', () => {
+  const { node, touch, win } = browser();
+  const onSample = vi.fn();
+  const onTap = vi.fn();
+  const control = attachScrollController(node, { mode: 'trackpad', onSample, onTap });
+  touch('touchstart', 10);
+  touch('touchmove', 55);
+  win.dispatchEvent(new Event('blur'));
+  expect(control.getSample()).toMatchObject({ pressed: false, cancelled: true });
+  onSample.mockClear();
+  touch('touchend', 75);
+  expect(onSample).not.toHaveBeenCalled();
+  expect(onTap).not.toHaveBeenCalled();
+  touch('touchstart', 20);
+  touch('touchend', 20);
+  expect(control.getSample().cancelled).toBe(false);
+  expect(onTap).toHaveBeenCalledOnce();
+  control.destroy();
+});
+
+it('returns the dial to its starting record after a canceled drag', () => {
+  const { host, node, touch } = browser();
+  const settle = vi.fn();
+  const dial = attachScrollController(node, { mode: 'dial', itemCount: 5, itemExtent: 20, onSettle: settle });
+  dial.scrollToIndex(1, false);
+  touch('touchstart', 65);
+  host.children[0].children[0].scrollLeft = 180;
+  vi.advanceTimersByTime(40);
+  expect(dial.getSample().index).toBe(3);
+  touch('touchcancel', 5);
+  vi.advanceTimersByTime(200);
+  expect(settle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ index: 1, pressed: false }));
+  dial.destroy();
+});
+
 it('scales dial geometry, reads fractional motion and settles only after release and rest', () => {
   const { host, node, touch } = browser();
   const onSample = vi.fn();
