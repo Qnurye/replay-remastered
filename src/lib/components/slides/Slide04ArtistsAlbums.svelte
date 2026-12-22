@@ -646,9 +646,11 @@
     <span class="leader-label">{label}</span>
     <span class="leader-name-slot" {@attach autoHeight()}>
       <span class="swap-host">
-        {#key name}
-          <span class="leader-name" in:swapIn out:swapOut lang={catalogLang(i18n.locale, name)}>{name}</span>
-        {/key}
+        {#if name}
+          {#key name}
+            <span class="leader-name" in:swapIn out:swapOut lang={catalogLang(i18n.locale, name)}>{name}</span>
+          {/key}
+        {/if}
       </span>
     </span>
   </span>
@@ -773,7 +775,6 @@
             aria-hidden="true"
           >
             <span class="loose-spine" style={`--tone: ${normalizeHex(outlier.artwork.bgColor)}`}></span>
-            <span class="loose-rank tabular">#{outlier.rank}</span>
           </span>
         {/if}
       </div>
@@ -870,7 +871,7 @@
         lead={rank}
       >
         {#snippet summary()}
-          {@render leader(i18n.t('slide04.topArtist'), leadArtistName)}
+          {@render leader(i18n.t('slide04.topArtist'), expanded === 'artists' ? '' : leadArtistName)}
         {/snippet}
       </GlassDisclosure>
     {/if}
@@ -891,7 +892,7 @@
         lead={rank}
       >
         {#snippet summary()}
-          {@render leader(i18n.t('slide04.topAlbum'), leadAlbumName)}
+          {@render leader(i18n.t('slide04.topAlbum'), expanded === 'albums' ? '' : leadAlbumName)}
         {/snippet}
       </GlassDisclosure>
     {/if}
@@ -1168,15 +1169,6 @@
       3px 0 6px -2px rgba(0, 0, 0, 0.4);
     transform: rotate(-3deg);
     transform-origin: 0 100%;
-  }
-
-  .loose-rank {
-    position: absolute;
-    top: calc(100% + 6px);
-    left: 50%;
-    transform: translateX(-50%);
-    font-size: 10px;
-    color: var(--text-muted);
   }
 
   .caption-frame {

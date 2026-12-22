@@ -147,7 +147,7 @@
   const front = $derived(chosenFace === 'b' && sideB ? sideB : sideA);
   const frontLang = $derived(catalogLang(i18n.locale, front.name, front.artistName));
   const tagA = $derived(sideA.rank === 1 ? i18n.t('slide05.topOne') : i18n.t('pulse.annualRank', { rank: sideA.rank }));
-  const tagB = $derived(sideB ? i18n.t('slide05.sideB', { rank: sideB.rank }) : '');
+  const tagB = $derived(sideB ? i18n.t('slide05.sideB') : '');
   const ageUnit = $derived(i18n.t('slide05.ageUnit'));
   const toggleAria = $derived(i18n.t('slide05.toggleAria'));
   const quote = (song: RankedSong) => i18n.quote(song.name);

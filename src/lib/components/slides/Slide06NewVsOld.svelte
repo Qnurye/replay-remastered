@@ -260,7 +260,8 @@
     else revealOtherSide();
   }
 
-  const paneLabel = (song: RankedSong) => [effectiveYear(song), song.name, song.artistName].filter(Boolean).join(', ');
+  const comparisonYear = (song: RankedSong) => currentCount > 0 ? song.releaseYear : effectiveYear(song);
+  const paneLabel = (song: RankedSong) => [comparisonYear(song), song.name, song.artistName].filter(Boolean).join(', ');
 
   const pointerHold = (pointerId: number) => `pointer:${pointerId}`;
 
@@ -438,7 +439,7 @@
 
 {#snippet facts(song: RankedSong)}
   {@const lang = catalogLang(i18n.locale, song.name, song.artistName)}
-  <span class="card-year">{effectiveYear(song)}</span>
+  <span class="card-year">{comparisonYear(song)}</span>
   <span class="card-title" {lang}>{song.name}</span>
   {#if song.artistName}
     <span class="card-artist" {lang}>{song.artistName}</span>

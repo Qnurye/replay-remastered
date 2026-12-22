@@ -90,19 +90,19 @@ export class ListeningClock {
   }
 
   add(start: number, offsetSeconds: number, ms: number, eventId: string) {
+    const localStart = start + offsetSeconds * 1000;
+    const end = Math.min(this.to, localStart + Math.min(ms, LONGEST_PLAY_MS));
+    let local = Math.max(this.from, localStart);
+    if (!(local < end)) return;
     if (eventId) {
       if (this.events.has(eventId)) return;
-      this.events.add(eventId);
+      this.events.add(eventId.split('').join(''));
     }
-    let local = start + offsetSeconds * 1000;
-    const end = local + Math.min(ms, LONGEST_PLAY_MS);
+    this.counted = true;
     while (local < end) {
       const hour = Math.floor(local / HOUR_MS);
       const next = Math.min(end, (hour + 1) * HOUR_MS);
-      if (local >= this.from && local < this.to) {
-        this.hourly[hour % 24] += next - local;
-        this.counted = true;
-      }
+      this.hourly[hour % 24] += next - local;
       local = next;
     }
   }

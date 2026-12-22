@@ -74,8 +74,8 @@
   const total = $derived(Math.max(tracks.length, counted, 1));
   const percent = (count: number) => i18n.percent(count / total);
   const selected = $derived(genres.find((genre) => genre.key === selectedKey) ?? null);
-  const lead = $derived<Genre | undefined>(allGenres[0]);
-  const focusSong = $derived((selected ?? lead)?.songs[0]);
+  const leadingGenre = $derived<Genre | undefined>(allGenres[0]);
+  const focusSong = $derived((selected ?? leadingGenre)?.songs[0]);
   const palette = $derived(focusSong ? buildSlidePalette(focusSong.artwork) : null);
 
   const tones = $derived(new Map(genres.map((genre) => [genre.key, toneFor(genre.color, palette)])));
@@ -176,11 +176,11 @@
 
 <article class="slide">
   <header class="hero">
-    {#if lead}
+    {#if leadingGenre}
       <h1 class="slogan">
         <span class="slogan-soft">{i18n.t('slide08.sloganBefore')}</span>
-        <span class="slogan-em">{lead.name}</span><span class="slogan-soft">{i18n.t('slide08.sloganMid')}</span>
-        <span class="slogan-pct tabular">{percent(lead.count)}</span>
+        <span class="slogan-em">{leadingGenre.name}</span><span class="slogan-soft">{i18n.t('slide08.sloganMid')}</span>
+        <span class="slogan-pct tabular">{percent(leadingGenre.count)}</span>
         {#if i18n.t('slide08.sloganAfter')}
           <span class="slogan-soft">{i18n.t('slide08.sloganAfter')}</span>
         {/if}
@@ -248,7 +248,10 @@
         items={genres}
         key={(genre) => genre.key}
         name={(genre) => genre.name}
-        meta={(genre) => `${countLabel('slide08.songsCount', { count: genre.count })} ${percent(genre.count)}`}
+        meta={(genre) => {
+          const count = countLabel('slide08.songsCount', { count: genre.count });
+          return genre.key === leadingGenre?.key ? count : `${count} ${percent(genre.count)}`;
+        }}
         ordered={false}
         expands
         active={(genre) => selected?.key === genre.key}

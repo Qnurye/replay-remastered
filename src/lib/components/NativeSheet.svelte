@@ -1,5 +1,7 @@
 <script lang="ts" module>
   export { trackPress } from '../ui/track-press';
+
+  const origins = new WeakMap<Element, HTMLElement>();
 </script>
 
 <script lang="ts">
@@ -18,14 +20,29 @@
     open: boolean;
     title: string;
     ariaLabel?: string;
+    describedBy?: string;
     onClose: () => void;
     children: Snippet;
     footer?: Snippet;
   }
 
-  let { open, analysisScreen, title, ariaLabel, onClose, children, footer }: Props = $props();
+  let { open, analysisScreen, title, ariaLabel, describedBy, onClose, children, footer }: Props = $props();
   let host = $state<HTMLDivElement>();
   const desktop = new MediaQuery('(min-width: 720px)');
+
+  $effect(() => {
+    if (!open || !host) return;
+    const trigger = document.activeElement;
+    const previous = trigger?.closest('.sheet-host');
+    const origin = previous ? origins.get(previous) : trigger;
+    if (origin instanceof HTMLElement && origin !== document.body) origins.set(host, origin);
+    else origins.delete(host);
+  });
+
+  function finalFocusEl() {
+    const trigger = host && origins.get(host);
+    return trigger?.isConnected ? trigger : null;
+  }
 
   $effect(() => {
     if (open) return interactions()?.overlay(analysisScreen);
@@ -75,6 +92,8 @@
     <Portal container={host}>
       <Drawer.Root
         {open}
+        {finalFocusEl}
+        role={analysisScreen === 'entry-notice' ? 'alertdialog' : 'dialog'}
         onOpenChange={({ open: next }) => {
           if (!next && open) onClose();
         }}
@@ -88,6 +107,7 @@
             data-screen={analysisScreen}
             draggable={!desktop.current}
             aria-label={ariaLabel ?? title}
+            aria-describedby={describedBy}
             {@attach boostDrag}
           >
             {#if !desktop.current}
@@ -130,8 +150,13 @@
   .sheet-host :global(.sheet-backdrop) {
     background: rgb(0 0 0 / 32%);
     opacity: calc(1 - var(--drawer-swipe-progress, 0));
+    transition: opacity calc(340ms * var(--drawer-swipe-strength, 1)) var(--sheet-ease);
     touch-action: none;
     pointer-events: auto;
+  }
+
+  .sheet-host :global(.sheet-backdrop[data-swiping]) {
+    transition: none;
   }
 
   .sheet-host :global(.sheet-positioner) {
@@ -272,6 +297,14 @@
     .sheet-host :global(.sheet[data-screen='entry-notice']) { width: min(100%, 32rem); }
 
     .sheet-head { padding-top: 18px; }
+  }
+
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    .sheet-host :global(.sheet) {
+      background: var(--lg-base);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

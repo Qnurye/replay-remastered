@@ -1,6 +1,7 @@
 import * as z from 'zod/mini';
 import { LOCALE_LIST } from './i18n/messages';
 import { interactionBatch } from './interaction-schema';
+import { reportScreens } from './interaction-fields';
 import {
   apiFailures, apiGroups, appChunks, authMethods, campaigns, channels, components, connectionFailures,
   contents, errorKinds, exportStages, importFailures, issueTypes, mediums, referrals, reportActions, reportDurations,
@@ -46,7 +47,7 @@ const file = {
   import_mode: z.enum(['standalone', 'enrich']),
   file_type: z.enum(['zip', 'csv', 'other']),
 };
-const chapter = z.int().check(z.gte(1), z.lte(11));
+const chapter = z.int().check(z.gte(1), z.lte(reportScreens.length));
 
 export const counterSchema = z.union([
   z.strictObject({ ...context, identity, ...interactionBatch }).check(z.refine(batch =>

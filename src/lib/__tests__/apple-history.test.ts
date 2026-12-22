@@ -293,6 +293,7 @@ it('keeps UTC hour lists off the clock and avoids converting skip-only rows to p
 it('builds the clock from audio playback in local time, splitting plays across hours and years', async () => {
   const events = [
     'Event Type,Event Start Timestamp,Song Name,Album Name,Play Duration Milliseconds,Media Type,Event ID,UTC Offset In Seconds',
+    'PLAY_END,2025-12-31T15:50:00Z,Old,Night,600000,AUDIO,b,28800',
     'PLAY_END,2027-01-01T04:50:00Z,Eve,Night,1200000,AUDIO,a,-18000',
     'PLAY_END,2025-12-31T15:55:00Z,Dawn,Night,600000,AUDIO,b,28800',
     'PLAY_END,2026-03-01T14:30:00Z,Late,Night,3600000,AUDIO,c,28800',

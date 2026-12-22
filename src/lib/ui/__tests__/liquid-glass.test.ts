@@ -152,6 +152,7 @@ function world() {
   return {
     body,
     scene,
+    frames,
     reads,
     watched,
     unwatched,
@@ -207,6 +208,24 @@ describe('glass lighting field', () => {
     }
     expect(scene.watched.filter(({ kind }) => kind === 'scenes').map(({ target, options }) => [target, options?.attributeFilter]))
       .toEqual([[scene.scene, ['data-surface', 'style']], [scene.scene, ['data-surface', 'style']]]);
+  });
+
+  it('parks a pending paint while hidden and releases the last surface during motion', () => {
+    const release = glass.glassLighting(scene.element(dock) as unknown as HTMLElement, 'floating');
+    vi.advanceTimersByTime(150);
+    expect(scene.frames.size).toBe(1);
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    scene.fire('visibilitychange');
+    expect(scene.frames.size).toBe(0);
+    Object.defineProperty(document, 'visibilityState', { value: 'visible' });
+    scene.fire('visibilitychange');
+    vi.advanceTimersByTime(150);
+    expect(scene.frames.size).toBe(1);
+    const finish = glass.prioritizeFloatingGlass();
+    release?.();
+    finish();
+    expect(scene.frames.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('leaves a control on the bare page to the page tone without writing one', () => {

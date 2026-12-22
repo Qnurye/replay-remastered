@@ -247,8 +247,8 @@
     color: var(--text-muted);
   }
 
-  .glass-row.is-active .lead {
-    color: var(--accent);
+  .glass-row.is-active :is(.lead, .trail) {
+    color: var(--lg-ink);
   }
 
   .body {

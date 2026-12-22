@@ -223,8 +223,6 @@
   <header class="persona">
     {#if design}
       <GenreMark {design} {palette} />
-    {:else}
-      <p class="kicker">{i18n.t('slide09.kicker')}</p>
     {/if}
     <h1 class="title" style:--characters={[...title].length} {@attach node => fitReading(node, i18n.locale, '', 'title')}>{title}</h1>
     <p class="portrait" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={portraitLine} /></p>
@@ -326,7 +324,7 @@
           <p class="readout-name">{face.name}</p>
           <p class="readout-meta tabular">
             <span class="readout-artist">{face.artistName}</span>
-            {#if year > 0}
+            {#if year > 0 && !spanNote}
               <span class="readout-year">{year}</span>
             {/if}
           </p>
@@ -352,14 +350,6 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-  }
-
-  .kicker {
-    margin: 0;
-    font-family: var(--font-ui);
-    font-size: 12px;
-    letter-spacing: 0.08em;
-    color: var(--text-secondary);
   }
 
   .title {
@@ -825,10 +815,6 @@
   }
 
   @media (max-width: 719px) and (max-height: 630px), (max-height: 480px) {
-    .kicker {
-      display: none;
-    }
-
     :global([data-edition='vinyl']) .sleeve-row {
       padding-block: 4px 0;
     }

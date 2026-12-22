@@ -254,7 +254,7 @@
 
 <article class="slide">
   <header class="head">
-    <h1 class="slogan">{i18n.t('slide07.kicker')}</h1>
+    <h1 class="slogan">{i18n.t('chapter.composers')}</h1>
   </header>
 
   {#if focus}
@@ -399,7 +399,9 @@
       >
         {#snippet trail(credit)}
           {@const albums = credit.albums.slice(0, STACK_LIMIT)}
-          <span class="count tabular">{countLabel('slide07.songs', { count: credit.songs.length })}</span>
+          {#if credit.name !== focus?.name || view !== 'credit'}
+            <span class="count tabular">{countLabel('slide07.songs', { count: credit.songs.length })}</span>
+          {/if}
           <span class="stack" class:is-active={credit.name === focus?.name} style={`--n: ${albums.length}`} aria-hidden="true">
             {#each albums as album, index (`${album.albumName}-${album.artistName}`)}
               <span

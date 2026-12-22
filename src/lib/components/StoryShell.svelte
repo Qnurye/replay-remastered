@@ -707,6 +707,8 @@
     {/if}
     <div
       class="dock-pill"
+      data-interactive
+      dir="ltr"
       role="progressbar"
       aria-label={i18n.t('common.readingProgress')}
       aria-valuemin={1}
@@ -1243,10 +1245,11 @@
 
   .dock-pill {
     cursor: default;
-    pointer-events: none;
   }
 
   .dock-count {
+    min-width: 3.5em;
+    justify-content: flex-end;
     font-family: var(--font-ui);
     display: inline-flex;
     align-items: baseline;

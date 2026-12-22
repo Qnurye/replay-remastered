@@ -57,6 +57,7 @@
   let { open, onDismiss }: Props = $props();
 
   const copy = $derived(reportEntry[i18n.locale]);
+  const descriptionId = $props.id();
 
   function dismiss() {
     rememberDismissal();
@@ -91,8 +92,8 @@
   }
 </script>
 
-<NativeSheet analysisScreen="entry-notice" {open} title={copy.title} onClose={dismiss}>
-  <div class="entry-body" {@attach node => fitReading(node, i18n.locale, 'p')}>
+<NativeSheet analysisScreen="entry-notice" {open} title={copy.title} describedBy={descriptionId} onClose={dismiss}>
+  <div id={descriptionId} class="entry-body" {@attach node => fitReading(node, i18n.locale, 'p')}>
     <p class="entry-warning"><ReadingText text={copy.warning} /></p>
     {#if offerFullscreen}
       <p class="entry-hint">{copy.fullscreen}</p>

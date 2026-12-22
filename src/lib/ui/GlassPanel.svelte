@@ -28,6 +28,9 @@
 
 <style>
   .glass-panel {
+    --text-primary: var(--lg-ink);
+    --text-secondary: color-mix(in srgb, var(--lg-ink) 94%, var(--lg-base));
+    --text-muted: color-mix(in srgb, var(--lg-ink) 88%, var(--lg-base));
     display: block;
     width: 100%;
     min-width: 0;

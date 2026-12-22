@@ -34,7 +34,9 @@ it('uses every imported song once across year, recency, composer and genre chart
   expect(dataset.songs).toHaveLength(160);
   expect(report.summaryCounts.songs).toBe(160);
   expect(tierB.totalPlays).toBe(480);
-  expect(report.colorRibbon).toHaveLength(1);
+  expect(report.colorRibbon).toEqual(overview.colorRibbon);
+  expect(new Set(report.colorRibbon.map(band => band.hex)).size).toBeGreaterThan(1);
+  expect(report.colorRibbon.every(band => !band.hasSourceBg)).toBe(true);
   expect(report.topSong).toEqual(overview.topSong);
   expect(report.portrait.verdict).toEqual(overview.portrait.verdict);
   expect(report.analysis.tracks).toHaveLength(160);

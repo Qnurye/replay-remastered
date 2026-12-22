@@ -57,7 +57,8 @@ export function buildColorRibbon(rankedSongs: RankedSong[]): ColorRibbonStop[] {
 
   const groups: { stop: ColorRibbonStop; weight: number }[] = [];
   for (const album of albums.values()) {
-    const hex = album.color || '#808080';
+    const { bgColor, isPlaceholder } = album.cover.artwork;
+    const hex = album.color || (isPlaceholder ? '#808080' : normalizeHex(bgColor, '#808080'));
     const previous = groups.at(-1);
     if (previous && previous.stop.hasSourceBg === Boolean(album.color) && similarColors(previous.stop.hex, hex)) {
       previous.weight += album.weight;

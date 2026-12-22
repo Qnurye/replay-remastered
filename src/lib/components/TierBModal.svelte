@@ -1,6 +1,7 @@
 <script lang="ts">
   import { fitReading } from '../ui/reading-layout';
   import ReadingText from '../ui/ReadingText.svelte';
+  import { tick } from 'svelte';
   import type { TransitionConfig } from 'svelte/transition';
   import type { TierBEnrichment } from '../types';
   import type { CatalogLookup } from '../tier-b';
@@ -73,9 +74,12 @@
     return { lead: text.slice(0, at), linked: true, tail: text.slice(at + PRIVACY_HOST.length) };
   }
 
-  function goTo(next: Step) {
+  async function goTo(next: Step) {
     step = next;
+    await tick();
     flow?.closest('.sheet-body')?.scrollTo({ top: 0 });
+    const target = next === 'upload' ? 'input[type="file"]' : '[data-action="import-upload"]';
+    flow?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
   }
 
   function stepIn(_node: HTMLElement): TransitionConfig {

@@ -86,11 +86,23 @@ function seedBackdrop(node: HTMLElement, kind: BackdropKind): GlassBackdrop {
 
 function requestSettle() {
   clearTimeout(settleTimer);
-  settleTimer = motions || !surfaces.size ? undefined : setTimeout(settle, SETTLE_MS);
+  settleTimer = motions || !surfaces.size || document.visibilityState === 'hidden' ? undefined : setTimeout(settle, SETTLE_MS);
 }
 
 function requestPaint() {
-  if (!paintFrame && !motions) paintFrame = requestAnimationFrame(paint);
+  if (!paintFrame && !motions && surfaces.size && document.visibilityState !== 'hidden') paintFrame = requestAnimationFrame(paint);
+}
+
+function pauseLighting() {
+  clearTimeout(settleTimer);
+  cancelAnimationFrame(paintFrame);
+  settleTimer = undefined;
+  paintFrame = 0;
+}
+
+function visibilityChanged() {
+  if (document.visibilityState === 'hidden') pauseLighting();
+  else requestSettle();
 }
 
 function settle() {
@@ -177,7 +189,7 @@ function assembleField() {
     .map((query) => window.matchMedia(query));
   const events = ['scroll', 'load', 'transitionend', 'animationend'] as const;
   for (const name of events) window.addEventListener(name, moved, listen);
-  document.addEventListener('visibilitychange', requestSettle);
+  document.addEventListener('visibilitychange', visibilityChanged);
   window.addEventListener('resize', requestSettle, { passive: true });
   for (const query of queries) query.addEventListener('change', requestSettle);
   return {
@@ -198,13 +210,10 @@ function assembleField() {
       styles.disconnect();
       scenes.disconnect();
       for (const name of events) window.removeEventListener(name, moved, listen);
-      document.removeEventListener('visibilitychange', requestSettle);
+      document.removeEventListener('visibilitychange', visibilityChanged);
       window.removeEventListener('resize', requestSettle);
       for (const query of queries) query.removeEventListener('change', requestSettle);
-      clearTimeout(settleTimer);
-      cancelAnimationFrame(paintFrame);
-      settleTimer = undefined;
-      paintFrame = 0;
+      pauseLighting();
     },
   };
 }
@@ -263,10 +272,7 @@ function register(node: HTMLElement, kind: BackdropKind, onRim?: RimListener) {
 export function prioritizeFloatingGlass() {
   let held = true;
   motions++;
-  clearTimeout(settleTimer);
-  cancelAnimationFrame(paintFrame);
-  settleTimer = undefined;
-  paintFrame = 0;
+  pauseLighting();
   followScene();
   return () => {
     if (!held) return;

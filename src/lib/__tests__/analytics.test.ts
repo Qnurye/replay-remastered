@@ -87,6 +87,18 @@ it('caps singles at the first distinct albums and reserves a visible width for q
   expect(bands.every(band => (band.end - band.start) * 390 > 7)).toBe(true);
 });
 
+it('keeps generated album colors distinct without treating them as original artwork', () => {
+  const data = dataset(3);
+  const colors = ['#334455', '#ddecff', '#334455'];
+  data.songs.forEach((song, index) => {
+    song.artwork = { ...song.artwork, hasSourceBg: false, bgColor: colors[index] };
+  });
+  const bands = buildColorRibbon(data.songs);
+  expect(bands.map(band => band.hex)).toEqual(colors);
+  expect(bands.every(band => !band.hasSourceBg)).toBe(true);
+  expect(ribbonPosition(bands, 1)).toBeLessThan(ribbonPosition(bands, 3)!);
+});
+
 it('uses available artwork from the same album and coalesces adjacent matching colors', () => {
   const songs = dataset(4).songs;
   const [a, b, c, d] = songs;

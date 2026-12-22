@@ -89,9 +89,6 @@
 
   const packing = $derived(extremes && extremes.fits >= 2 ? extremes : null);
   const blockShare = $derived(packing ? packing.shortest.durationInMillis / packing.longest.durationInMillis : 0);
-  const spareSeconds = $derived(
-    packing ? Math.max(0, Math.round((packing.longest.durationInMillis - packing.fits * packing.shortest.durationInMillis) / 1000)) : 0,
-  );
   const stepMs = $derived(packing ? Math.max(40, Math.min(110, Math.round(1100 / packing.fits))) : 0);
 
   const hasArt = (song: RankedSong) => Boolean(song.artwork.url) && !brokenCoverIds[song.id];
@@ -280,16 +277,16 @@
       face.append(art);
     }
 
-    const rank = document.createElement('span');
-    rank.className = 's03-flight-rank';
-    rank.textContent = `#${pad(song.rank)}`;
     const name = document.createElement('span');
     name.className = 's03-flight-name';
     name.textContent = song.name;
-    const time = document.createElement('span');
-    time.className = 's03-flight-time';
-    time.textContent = seconds(song);
-    face.append(rank, name, time);
+    face.append(name);
+    if (packing?.shortest.id === song.id) {
+      const time = document.createElement('span');
+      time.className = 's03-flight-time';
+      time.textContent = seconds(song);
+      face.append(time);
+    }
 
     slide.append(card);
     clones.add(card);
@@ -458,9 +455,7 @@
                     {/each}
                   </span>
                   <span class="lane-label">
-                    <span class="tabular">#{pad(longest.rank)}</span>
                     <span class="slot-name" lang={catalogLang(i18n.locale, longest.name)}>{longest.name}</span>
-                    <span class="slot-time tabular">{seconds(longest)}</span>
                   </span>
                 </span>
               </button>
@@ -472,15 +467,11 @@
               {#if shortLanded}
                 <button data-action="shortest-select" type="button" class="slot-face is-pill" onclick={() => focusSong(shortest)}>
                   {@render art(shortest, 28, 'is-pill-art')}
-                  <span class="tabular">#{pad(shortest.rank)}</span>
                   <span class="slot-name" lang={catalogLang(i18n.locale, shortest.name)}>{shortest.name}</span>
                   <span class="slot-time tabular">{seconds(shortest)}</span>
                 </button>
               {/if}
             </div>
-            <span class="counter tabular" class:is-idle={packed === 0} aria-live="polite">
-              ×{packed}{#if packed === fits && spareSeconds > 0}<span class="spare">+{spareSeconds}s</span>{/if}
-            </span>
           </div>
         </div>
       </GlassPanel>
@@ -709,7 +700,7 @@
   .replay {
     position: absolute;
     top: -13px;
-    right: 12px;
+    right: 48px;
     z-index: 3;
     display: inline-flex;
     align-items: center;
@@ -927,26 +918,6 @@
     border-radius: var(--sleeve-radius);
   }
 
-  .counter {
-    flex: none;
-    font-family: var(--font-mono);
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--text-primary);
-    transition: opacity 240ms ease;
-  }
-
-  .counter.is-idle {
-    opacity: 0.35;
-  }
-
-  .spare {
-    margin-left: 3px;
-    font-size: 11px;
-    font-weight: 400;
-    color: var(--text-muted);
-  }
-
   .strip {
     display: flex;
     gap: 2px;
@@ -1033,11 +1004,6 @@
     height: 24px;
     border-radius: var(--sleeve-radius);
     object-fit: cover;
-    flex: none;
-  }
-
-  :global(.s03-flight-rank) {
-    color: var(--flight-muted);
     flex: none;
   }
 
