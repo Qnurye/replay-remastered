@@ -6,9 +6,8 @@
   import { onMount, tick, untrack, type Component } from 'svelte';
   import '../styles/fonts-mono.css';
   import '../styles/liquid-lens-segmented.css';
-  import { cubicOut, expoOut } from 'svelte/easing';
+  import { cubicOut } from 'svelte/easing';
   import { fade } from 'svelte/transition';
-  import type { TransitionConfig } from 'svelte/transition';
   import type { ReplayReport, SlideId, SlidePalette } from '../types';
   import type { ReportAction } from '../metrics';
   import type { DemoVariant } from '../season';
@@ -24,17 +23,16 @@
   import { genreDesign, usesHeavyType } from '../genre-design';
   import { posterEdition } from '../poster/edition';
   import { DEFAULT_THEME_COLOR, syncThemeColor } from '../theme-color';
+  import { attachStageGestures, observeReducedMotion, pageScrollsVertically } from '../motion/transition';
+  import { createSpringRig } from '../motion/spring-rig';
   import {
-    attachStageGestures,
-    blendPose,
+    flyFrame,
     framePose,
-    observeReducedMotion,
-    pageScrollsVertically,
-    poseStyle,
+    holdFrame,
+    isFlying,
     RESTING_POSE,
-    seizeFrame,
     type FramePose,
-  } from '../motion/transition';
+  } from '../motion/stage-flight';
   import {
     captureOutgoingHero,
     carryCoverWithFrame,
@@ -47,7 +45,7 @@
   import NativeSheet, { trackPress } from './NativeSheet.svelte';
   import ReportEntryNotice, { entryNoticeDue } from './ReportEntryNotice.svelte';
   import GlassLens from '../ui/GlassLens.svelte';
-  import { DOCK_HEIGHT, DOCK_PROGRESS_WIDTH, trackDock } from '../ui/dock-optics';
+  import { DOCK_HEIGHT, DOCK_PROGRESS_WIDTH } from '../ui/dock-optics';
   import { prioritizeFloatingGlass } from '../ui/liquid-glass';
   import { coverReveal, ghostReveal, revealExtent, type RevealItem } from '../ui/cover-reveal';
   import { playThreadWave, type ThreadWaveHandle, type WaveCrest } from '../motion/thread-wave';
@@ -107,7 +105,7 @@
     const loader = SLIDE_LOADERS[slide];
     if (!loader) return;
     pendingSlides.add(slide);
-    void loader().then((mod) => {
+    return loader().then((mod) => {
       pendingSlides.delete(slide);
       slideComponents[slide] = mod.default;
     }).catch(error => {
@@ -153,24 +151,29 @@
   });
 
   const PLAYER_SLIDES: SlideId[] = ['color-ribbon', 'top-song', 'top-songs', 'artists-albums', 'release-era'];
-  const COMMIT_MS = 440;
   const SCRUB_TRAVEL = 68;
+  const SCRUB_FADE = 0.4;
   const EXIT_TRAVEL = 40;
   const ENTER_TRAVEL = 14;
+  const CATCH_TUNING = { dampingRatio: 1, response: 0.14 };
+  const PRELOAD_GAP_MS = 240;
   const PULSE_MS = 900;
-  const BOOST_TAIL_MS = 120;
   const WAVE_DELAY_MS = 900;
   const WAVE_PULSE_GAP_MS = 400;
   const YIELD_MARGIN_PX = 8;
 
   let activeIndex = $state(0);
   let pendingNavigation = $state.raw<{ index: number; slide: SlideId; method?: Navigation } | null>(null);
-  let direction = $state<-1 | 1>(1);
-  let dragProgress = $state(0);
+  let deck = $state.raw<SlideId[]>([]);
   let slideFitsViewport = $state(false);
   let dragging = $state(false);
-  let grip = $state.raw<FramePose>(RESTING_POSE);
-  const leavingFrames = new WeakSet<Element>();
+  let direction: -1 | 1 = 1;
+  let dragProgress = 0;
+  let grip: FramePose = RESTING_POSE;
+  let catchDeficit = 0;
+  let turned = false;
+  let motionHold: (() => void) | null = null;
+  const frameNodes = new Map<SlideId, HTMLElement>();
   const slideTints = $state<Partial<Record<SlideId, { identity: string; palette: SlidePalette }>>>({});
   let factsOpen = $state(false);
   let entryOpen = $state(entryNoticeDue());
@@ -179,7 +182,6 @@
   let pulses = $state<(RibbonPulseEvent & { id: number })[]>([]);
   let navigation = 0;
   let lastPulseAt = -Infinity;
-  let turnBoost: { release: () => void; timer: ReturnType<typeof setTimeout> } | null = null;
 
   $effect(() => observeReducedMotion((value) => (reducedMotion = value)));
 
@@ -207,11 +209,13 @@
   const lastIndex = $derived(slides.length - 1);
   const currentIndex = $derived(Math.min(activeIndex, lastIndex));
   const activeSlide = $derived(slides[currentIndex]);
-  const missingDetails = $derived(
-    (activeSlide === 'new-vs-old' && !report.analysis.split.current.length && report.analysis.age.dated.length < 2) ||
-    (activeSlide === 'composers' && !report.composers.coveredCount) ||
-    (activeSlide === 'genre-map' && !report.analysis.territories.groups.length)
-  );
+  const stageDeck = $derived(deck.includes(activeSlide) ? deck.filter(slide => slides.includes(slide)) : [activeSlide]);
+
+  function detailsMissing(slide: SlideId) {
+    return (slide === 'new-vs-old' && !report.analysis.split.current.length && report.analysis.age.dated.length < 2) ||
+      (slide === 'composers' && !report.composers.coveredCount) ||
+      (slide === 'genre-map' && !report.analysis.territories.groups.length);
+  }
   const requestedIndex = $derived(pendingNavigation?.index ?? currentIndex);
   const measureReport = reportTracker();
   $effect(() => {
@@ -277,8 +281,6 @@
   const showChromaticThread = $derived(activeSlide !== 'color-ribbon' && threadGradient !== null);
   const threadCovers = $derived<RevealItem[]>(report.colorRibbon.map((stop) => ({ hex: stop.hex, artwork: stop.artworkUrl, end: stop.end })));
   let threadEngaged = $state(false);
-  let content = $state<HTMLElement>();
-  let mesh = $state<ReturnType<typeof AmbientMesh>>();
   let threadNode = $state<HTMLElement | null>(null);
   let waving = $state(false);
   let chromeLeft = $state<HTMLElement | null>(null);
@@ -308,6 +310,7 @@
     };
     measure();
     const observer = new ResizeObserver(measure);
+    window.addEventListener('resize', measure);
     if (wordmark) observer.observe(wordmark);
     if (help) observer.observe(help);
     window.addEventListener('scroll', measure, { passive: true });
@@ -324,6 +327,7 @@
     const handle = playThreadWave(surface, { onCrest: peek, onEnd: () => (waving = false) });
     waveHandle = handle;
     return () => {
+      window.removeEventListener('resize', measure);
       window.removeEventListener('scroll', measure);
       observer.disconnect();
       handle.stop();
@@ -351,22 +355,43 @@
     else if (dragging || overlayOpen || activeSlide !== 'top-song') waveHandle?.release();
   });
 
-  const frameStyle = $derived(
-    dragging
-      ? `${poseStyle({ x: grip.x + dragProgress * SCRUB_TRAVEL, opacity: 1 - Math.abs(dragProgress) * 0.4 })}; transition: none; --caught-opacity: ${grip.opacity};`
-      : '',
-  );
+  const catchRig = createSpringRig({ deficit: 0 }, ({ deficit }) => {
+    catchDeficit = deficit;
+    if (dragging) paintDrag();
+  });
 
   $effect(() => {
-    preloadSlide(slides[currentIndex]);
-    preloadSlide(slides[currentIndex + 1]);
-    preloadSlide(slides[currentIndex - 1]);
-    for (const slide of slides) preloadSlide(slide);
+    void preloadSlide(slides[currentIndex]);
+    void preloadSlide(slides[currentIndex + 1]);
+    void preloadSlide(slides[currentIndex - 1]);
+  });
+
+  $effect(() => {
+    const queue = [...slides];
+    let timer: ReturnType<typeof setTimeout>;
+    let stopped = false;
+    const later = () => {
+      if (!stopped) timer = setTimeout(next, PRELOAD_GAP_MS);
+    };
+    const next = () => {
+      if (dragging || motionHold) return later();
+      const slide = queue.find(candidate => !slideComponents[candidate] && !pendingSlides.has(candidate));
+      if (!slide) return;
+      queue.splice(queue.indexOf(slide), 1);
+      void (preloadSlide(slide) ?? Promise.resolve()).then(later);
+    };
+    later();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
   });
 
   $effect(() => {
     void reportIdentity;
     activeIndex = 0;
+    deck = [];
+    turned = false;
     pendingNavigation = null;
     wavePlayed = false;
     hintLearned = false;
@@ -378,7 +403,8 @@
     navigation += 1;
     pendingNavigation = null;
     player.stop();
-    releaseTurnBoost();
+    catchRig.destroy();
+    releaseMotion();
   });
 
   $effect(() => {
@@ -389,30 +415,46 @@
 
   $effect(() => () => syncThemeColor(DEFAULT_THEME_COLOR, true));
 
-  $effect(() => {
-    if (dragging && !reducedMotion) return boostSlideMotion();
-  });
-
-  function boostSlideMotion() {
+  function holdMotion() {
+    if (motionHold || reducedMotion) return;
     const release = acquireProMotionBoost();
     const restoreLighting = prioritizeFloatingGlass();
-    return () => {
+    motionHold = () => {
       release();
       restoreLighting();
     };
   }
 
-  function releaseTurnBoost() {
-    if (!turnBoost) return;
-    clearTimeout(turnBoost.timer);
-    turnBoost.release();
-    turnBoost = null;
+  function releaseMotion() {
+    motionHold?.();
+    motionHold = null;
   }
 
-  function boostTurn() {
-    releaseTurnBoost();
-    if (reducedMotion) return;
-    turnBoost = { release: boostSlideMotion(), timer: setTimeout(releaseTurnBoost, COMMIT_MS + BOOST_TAIL_MS) };
+  function motionSettled() {
+    if (dragging || !motionHold) return;
+    for (const node of frameNodes.values()) if (isFlying(node)) return;
+    releaseMotion();
+    void tick().then(measureSlide);
+  }
+
+  function exitPose(from: FramePose): FramePose {
+    return { x: -direction * Math.max(EXIT_TRAVEL, -direction * from.x + ENTER_TRAVEL), opacity: 0 };
+  }
+
+  function retire(slide: SlideId) {
+    if (slide !== activeSlide) deck = stageDeck.filter(candidate => candidate !== slide);
+    motionSettled();
+  }
+
+  function mountFrame(slide: SlideId) {
+    return (node: HTMLElement) => {
+      frameNodes.set(slide, node);
+      if (turned) flyFrame(node, RESTING_POSE, { from: { x: direction * ENTER_TRAVEL, opacity: 0 }, onSettle: motionSettled });
+      return () => {
+        if (frameNodes.get(slide) === node) frameNodes.delete(slide);
+        motionSettled();
+      };
+    };
   }
 
   $effect(() => {
@@ -421,11 +463,10 @@
     untrack(() => goTo(next.index, next.method));
   });
 
-  function goTo(index: number, method?: Navigation) {
+  function goTo(index: number, method?: Navigation, velocity?: FramePose) {
     const target = Math.max(0, Math.min(lastIndex, index));
     const slide = slides[target];
-    dragging = false;
-    dragProgress = 0;
+    if (dragging) restFrame(releaseFrame(0));
     if (activeSlide !== 'color-ribbon' || slide !== 'top-song') {
       wavePlayed = true;
       waveHandle?.release();
@@ -439,66 +480,101 @@
     if (target === currentIndex) return;
     if (method) interactions()?.navigate(slide, method);
     if (PLAYER_SLIDES.includes(activeSlide)) player.stop();
-    boostTurn();
+    holdMotion();
+    const leaving = activeSlide;
+    const leavingNode = frameNodes.get(leaving);
+    const returningNode = frameNodes.get(slide);
     direction = target > currentIndex ? 1 : -1;
+    turned = true;
     const outgoing = captureOutgoingHero();
     const turn = ++navigation;
+    deck = stageDeck.includes(slide) ? stageDeck : [...stageDeck, slide];
     activeIndex = target;
-    void tick().then(() =>
-      requestAnimationFrame(() => {
-        if (turn !== navigation) return;
-        runCoverTransition(outgoing);
-        if (dragging) carryCoverWithFrame();
-      }),
-    );
+    if (leavingNode) flyFrame(leavingNode, exitPose(framePose(leavingNode)), { velocity, onSettle: () => retire(leaving) });
+    else retire(leaving);
+    if (returningNode) flyFrame(returningNode, RESTING_POSE, { onSettle: motionSettled });
+    void tick().then(() => {
+      if (turn !== navigation) return;
+      runCoverTransition(outgoing);
+      if (dragging) carryCoverWithFrame();
+    });
   }
 
   function measureSlide() {
-    slideFitsViewport = !pageScrollsVertically();
+    if (!motionHold && !dragging && frameNodes.size) slideFitsViewport = !pageScrollsVertically();
   }
 
   $effect(() => {
     void activeSlide;
     if (window.scrollY !== 0) window.scrollTo({ top: 0, behavior: 'instant' });
-    const frame = requestAnimationFrame(measureSlide);
-    return () => cancelAnimationFrame(frame);
   });
 
-  const step = (delta: -1 | 1, method: Navigation) => goTo(requestedIndex + delta, method);
+  const step = (delta: -1 | 1, method: Navigation, velocity?: FramePose) => goTo(requestedIndex + delta, method, velocity);
   const canStep = (delta: -1 | 1) => (delta === 1 ? requestedIndex < lastIndex : requestedIndex > 0);
 
+  function paintDrag() {
+    const node = frameNodes.get(activeSlide);
+    if (!node) return;
+    holdFrame(node, {
+      x: grip.x + dragProgress * SCRUB_TRAVEL,
+      opacity: Math.max(0, 1 - Math.abs(dragProgress) * SCRUB_FADE - catchDeficit),
+    });
+  }
+
+  function grabFrame() {
+    const node = frameNodes.get(activeSlide);
+    carryCoverWithFrame();
+    grip = node ? holdFrame(node) : RESTING_POSE;
+    holdMotion();
+    catchRig.set('deficit', 1 - grip.opacity);
+    catchRig.to('deficit', 0, CATCH_TUNING);
+    dragging = true;
+  }
+
+  function releaseFrame(spin: number): FramePose {
+    const velocity = { x: spin * SCRUB_TRAVEL, opacity: -Math.sign(dragProgress) * spin * SCRUB_FADE };
+    dragging = false;
+    dragProgress = 0;
+    catchRig.set('deficit', 0);
+    return velocity;
+  }
+
+  function restFrame(velocity: FramePose) {
+    const node = frameNodes.get(activeSlide);
+    if (node) flyFrame(node, RESTING_POSE, { velocity, onSettle: motionSettled });
+    else motionSettled();
+  }
+
   function stageGestures(node: HTMLElement) {
-    const observer = new ResizeObserver(measureSlide);
+    const observer = new ResizeObserver(() => measureSlide());
+    window.addEventListener('resize', measureSlide);
     observer.observe(node);
     const gesture = attachStageGestures(node, {
       isVerticallyScrollable: () => !slideFitsViewport,
       canStep,
       isBlocked: () => overlayOpen,
       onProgress: (progress) => {
-        if (!dragging && progress !== 0) {
-          grip = holdActiveFrame();
-          dragging = true;
-        }
+        if (!dragging) grabFrame();
         dragProgress = progress;
+        paintDrag();
       },
       onSwipe: () => (hintLearned = true),
-      onCommit: (delta) => step(delta, 'swipe'),
-      onCancel: () => {
-        dragging = false;
-        dragProgress = 0;
+      onCommit: (delta, spin) => {
+        const held = activeSlide;
+        const velocity = releaseFrame(spin);
+        step(delta, 'swipe', velocity);
+        if (activeSlide === held) restFrame(velocity);
+      },
+      onCancel: (spin) => {
+        if (dragging) restFrame(releaseFrame(spin));
       },
       onTapEdge: (delta) => step(delta, 'edge'),
     });
     return () => {
       observer.disconnect();
+      window.removeEventListener('resize', measureSlide);
       gesture.destroy();
     };
-  }
-
-  function holdActiveFrame() {
-    const frame = content?.querySelector<HTMLElement>(':scope > .slide-frame:not([inert])');
-    carryCoverWithFrame();
-    return frame && !reducedMotion ? seizeFrame(frame) : RESTING_POSE;
   }
 
   function primeGlass(node: HTMLElement) {
@@ -506,23 +582,6 @@
       frame = requestAnimationFrame(() => delete node.dataset.priming);
     });
     return () => cancelAnimationFrame(frame);
-  }
-
-  function enterSlide(node: HTMLElement): TransitionConfig {
-    const resumed = leavingFrames.delete(node);
-    if (reducedMotion) return { duration: 0 };
-    const from = resumed ? framePose(node) : { x: direction * ENTER_TRAVEL, opacity: 0 };
-    return { duration: COMMIT_MS, easing: expoOut, css: (t) => poseStyle(blendPose(from, RESTING_POSE, t)) };
-  }
-
-  function exitSlide(node: HTMLElement) {
-    leavingFrames.add(node);
-    return (): TransitionConfig => {
-      if (reducedMotion) return { duration: 0 };
-      const from = framePose(node);
-      const to = { x: -direction * Math.max(EXIT_TRAVEL, -direction * from.x + ENTER_TRAVEL), opacity: 0 };
-      return { duration: COMMIT_MS, easing: expoOut, css: (t) => poseStyle(blendPose(to, from, t)) };
-    };
   }
 
   function isEditableTarget(target: EventTarget | null) {
@@ -577,9 +636,9 @@
   const openFacts = () => void showFacts();
 </script>
 
-<svelte:window onresize={measureSlide} onkeydown={handleKeydown} />
+<svelte:window onkeydown={handleKeydown} />
 
-<AmbientMesh bind:this={mesh} palette={effectivePalette} {reducedMotion} />
+<AmbientMesh palette={effectivePalette} {reducedMotion} />
 
 <div class="stage" data-scroll-lock={slideFitsViewport && !overlayOpen} data-surface={effectivePalette.isDark ? 'dark' : 'light'} data-edition={edition} data-genre={design?.treatment} data-heavy={heavy || undefined} data-reveal-bounds style={cssVars} {@attach trackPress} {@attach stageGestures}>
   <div
@@ -652,17 +711,16 @@
     <p class="notice" role="status" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={warning.message} /></p>
   {/if}
 
-  <main bind:this={content} class="canvas" aria-label={activeLabel} aria-busy={!!pendingNavigation} onerrorcapture={replaceUnavailableCover}>
-    {#key activeSlide}
-      {@const slideId = untrack(() => activeSlide)}
+  <main class="canvas" aria-label={activeLabel} aria-busy={!!pendingNavigation} onerrorcapture={replaceUnavailableCover}>
+    {#each stageDeck as slideId (slideId)}
       {@const ActiveSlideComponent = slideComponents[slideId]}
-      <div class="slide-frame" data-priming {@attach primeGlass} class:catching={dragging && grip.opacity < 1} class:has-era={slideId === 'release-era'} style={frameStyle} in:enterSlide out:exitSlide onintroend={measureSlide}>
+      <div class="slide-frame" data-priming {@attach primeGlass} {@attach mountFrame(slideId)} class:has-era={slideId === 'release-era'} inert={slideId !== activeSlide}>
         {#if ActiveSlideComponent}
           {@const onTintOverride = setTintFor(slideId)}
           {#if slideId === 'color-ribbon' || slideId === 'top-song' || slideId === 'top-songs' || slideId === 'artists-albums'}
             <ActiveSlideComponent {report} {player} {onTintOverride} />
           {:else if analysisSlides.includes(slideId)}
-            {#if missingDetails}
+            {#if detailsMissing(slideId)}
               <section class="missing-details">
                 <h1>{i18n.t(`chapter.${slideId}`)}</h1>
                 <p>{i18n.t('analysis.missing')}</p>
@@ -689,14 +747,10 @@
           {/if}
         {/if}
       </div>
-    {/key}
+    {/each}
   </main>
 
-  <nav
-    class="dock-bar"
-    aria-label={i18n.t('common.reportControls')}
-    {@attach node => content && mesh && !overlayOpen ? trackDock(node, content, mesh.backgroundLayers()) : undefined}
-  >
+  <nav class="dock-bar" aria-label={i18n.t('common.reportControls')}>
     {#if hintVisible}
       <div
         class="swipe-hint"
@@ -1096,9 +1150,6 @@
     grid-area: 1 / 1;
     min-width: 0;
     padding: 2px clamp(16px, 5vw, 24px) 12px;
-    transition:
-      transform 160ms var(--ease-tactile),
-      opacity 160ms var(--ease-tactile);
     will-change: transform;
   }
 
@@ -1213,10 +1264,6 @@
       transition: transform var(--dur-glass-rise) var(--ease-glass-rise);
     }
 
-    .slide-frame.catching {
-      animation: restore-opacity 140ms var(--ease-tactile);
-    }
-
     .dock-track.is-loading span {
       animation: loading 740ms ease-in-out 150ms alternate infinite;
     }
@@ -1224,10 +1271,6 @@
     .dock-track span {
       transition: transform var(--dur-chapter) var(--ease-stage);
     }
-  }
-
-  @keyframes restore-opacity {
-    from { opacity: var(--caught-opacity); }
   }
 
   @keyframes loading {

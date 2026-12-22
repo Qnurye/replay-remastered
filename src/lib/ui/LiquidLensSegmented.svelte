@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onFontsReady } from '../styles/font-loading';
+  import { createSpringLoop } from '../motion/spring-rig';
   import { onMount } from 'svelte';
   import { interactions } from '../interactions';
   import type { TabOutcome } from '../engagement';
@@ -48,7 +48,6 @@
   let extent = 1;
   let dragged = false;
   let pressedIndex = 0;
-  let fonts = $state(0);
   let preview = $state<number>();
   let suppressClick = false;
   let isPressed = $state(false);
@@ -63,19 +62,16 @@
   $effect(() => (isPressed ? acquireProMotionBoost() : undefined));
 
   let domDock: ReturnType<typeof fitDockSimulation> | null = null;
-  let domRaf = 0;
-  let domLast = 0;
-  let thumbTransform = $state('');
-  let trackTransform = $state('');
-  let liftAmount = $state(0);
-  let glowX = $state(50);
-  let glowAlpha = $state(0);
+  let thumb: HTMLElement;
+  let glow: HTMLElement;
+  let bounds: DOMRect;
+  let width = 0;
+  let height = 0;
+  const loop = createSpringLoop(stepDomLoop);
 
   function ensureDomDock() {
     if (!track || active) return null;
     if (domDock?.pressed) return domDock;
-    const width = track.clientWidth;
-    const height = track.clientHeight;
     if (!width || !height) return null;
     domDock = fitDockSimulation(domDock, width, height, count, activeIndex);
     return domDock;
@@ -87,53 +83,42 @@
     const leftPx = frame.lens.x - baseExtent / 2 - 3;
     const scaleX = frame.lens.width / Math.max(1, baseExtent);
     const scaleY = frame.lens.height / baseHeight;
-    thumbTransform = `translate3d(${leftPx.toFixed(2)}px, 0, 0) scale(${scaleX.toFixed(4)}, ${scaleY.toFixed(4)})`;
+    thumb.style.transform = `translate3d(${leftPx.toFixed(2)}px, 0, 0) scale(${scaleX.toFixed(4)}, ${scaleY.toFixed(4)})`;
     const barScaleX = frame.bar.width / Math.max(1, width);
     const barScaleY = frame.bar.height / Math.max(1, height);
     const barShiftX = frame.bar.x - width / 2;
     const barShiftY = frame.bar.y - height / 2;
-    trackTransform =
+    track.style.transform =
       Math.abs(barScaleX - 1) > 0.0005 || Math.abs(barScaleY - 1) > 0.0005 || Math.abs(barShiftX) > 0.1 || Math.abs(barShiftY) > 0.1
         ? `translate3d(${barShiftX.toFixed(2)}px, ${barShiftY.toFixed(2)}px, 0) scale(${barScaleX.toFixed(4)}, ${barScaleY.toFixed(4)})`
         : '';
-    liftAmount = frame.lift;
-    glowX = Math.max(0, Math.min(100, (frame.touchX / Math.max(1, width)) * 100));
-    glowAlpha = frame.light;
-  }
-
-  function startDomLoop() {
-    if (active || prefersReducedMotion()) {
-      stopDomLoop();
-      thumbTransform = '';
-      trackTransform = '';
-      liftAmount = 0;
-      glowAlpha = 0;
-      return;
-    }
-    if (domRaf) return;
-    domLast = performance.now();
-    domRaf = requestAnimationFrame(stepDomLoop);
+    glow.style.transform = `translate3d(${frame.touchX - width / 2}px, 0, 0)`;
+    glow.style.opacity = String(frame.light);
   }
 
   function stopDomLoop() {
-    if (!domRaf) return;
-    cancelAnimationFrame(domRaf);
-    domRaf = 0;
+    loop.stop();
+    thumb.style.removeProperty('transform');
+    track.style.removeProperty('transform');
+    glow.style.removeProperty('opacity');
+    glow.style.removeProperty('transform');
   }
 
-  function stepDomLoop(now: number) {
-    domRaf = 0;
-    if (active || !track) return;
-    const dock = ensureDomDock();
-    if (!dock) return;
-    const elapsed = Math.min(0.05, Math.max(0.001, (now - domLast) / 1000));
-    domLast = now;
+  function startDomLoop() {
+    if (active || prefersReducedMotion()) stopDomLoop();
+    else loop.wake();
+  }
+
+  function stepDomLoop(seconds: number) {
+    const dock = domDock;
+    if (active || !dock) return false;
+    const elapsed = Math.max(0.001, seconds);
     const steps = Math.ceil(elapsed * 120);
     const dt = elapsed / steps;
     let frame = stepDockSimulation(dock, dt);
     for (let i = 1; i < steps; i += 1) frame = stepDockSimulation(dock, dt);
     paintDomFrame(frame, dock.width, dock.height);
-    if (frame.moving) domRaf = requestAnimationFrame(stepDomLoop);
+    return frame.moving;
   }
 
   function commit(index: number, method: 'keyboard' | 'tap' | 'drag', event: Event, cancelled = false) {
@@ -146,7 +131,7 @@
 
   function choose(index: number, event: MouseEvent | KeyboardEvent) {
     if (!options[index]) return;
-    const cx = 3 + ((index + 0.5) * (track.clientWidth - 6)) / count;
+    const cx = 3 + ((index + 0.5) * (width - 6)) / count;
     lens?.input({ type: 'down', x: cx, index, time: performance.now() });
     lens?.input({ type: 'up', index, time: performance.now() });
     const dock = ensureDomDock();
@@ -175,10 +160,10 @@
   }
 
   function point(event: PointerEvent) {
-    const rect = track.getBoundingClientRect();
+    const rect = bounds;
     return {
-      x: ((event.clientX - rect.left) * track.clientWidth) / Math.max(1, rect.width),
-      y: ((event.clientY - rect.top) * track.clientHeight) / Math.max(1, rect.height),
+      x: ((event.clientX - rect.left) * width) / Math.max(1, rect.width),
+      y: ((event.clientY - rect.top) * height) / Math.max(1, rect.height),
       time: event.timeStamp,
     };
   }
@@ -194,13 +179,14 @@
   function down(event: PointerEvent) {
     event.stopImmediatePropagation();
     if (!event.isPrimary || event.button !== 0 || pointer !== undefined) return;
+    bounds = track.getBoundingClientRect();
     pointer = event.pointerId;
     isPressed = true;
     lens?.setInteracting(true);
     const position = point(event);
     origin = position.x;
     const button = event.target instanceof Element ? event.target.closest('button') : null;
-    const press = segmentPress(options, button, track.clientWidth, origin);
+    const press = segmentPress(options, button, width, origin);
     extent = press.extent;
     pressedIndex = press.index;
     dragged = suppressClick = false;
@@ -264,47 +250,6 @@
     if (performance.now() - touchReleasedAt < TOUCH_FOCUS_WINDOW_MS) dropTouchFocus();
   }
 
-  function rasterize(dpr: number) {
-    const width = track.clientWidth;
-    const height = track.clientHeight;
-    if (!width || !height) return undefined;
-    const surface = new OffscreenCanvas(Math.max(1, Math.round(width * dpr)), Math.max(1, Math.round(height * dpr)));
-    const ctx = surface.getContext('2d');
-    if (!ctx) return undefined;
-    ctx.scale(surface.width / width, surface.height / height);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    track.querySelectorAll('button').forEach((button, index) => {
-      const style = getComputedStyle(button);
-      ctx.font = style.font || `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-      if ('letterSpacing' in ctx) {
-        try {
-          ctx.letterSpacing = style.letterSpacing === 'normal' ? '0px' : style.letterSpacing;
-        } catch {}
-      }
-      const label = options[index]?.label ?? '';
-      const dot = button.querySelector('.lens-dot');
-      const center = 3 + ((index + 0.5) * (width - 6)) / count;
-      const shift = dot ? (dot.clientWidth + parseFloat(style.columnGap)) / 2 : 0;
-      if (dot) {
-        ctx.fillStyle = getComputedStyle(dot).backgroundColor;
-        ctx.beginPath();
-        ctx.arc(
-          center - shift - ctx.measureText(label).width / 2 + dot.clientWidth / 2,
-          height / 2,
-          dot.clientWidth / 2,
-          0,
-          2 * Math.PI,
-        );
-        ctx.fill();
-      }
-      ctx.fillStyle =
-        style.getPropertyValue(index === highlighted ? '--text-primary' : '--text-secondary').trim() || style.color;
-      ctx.fillText(label, center + shift, height / 2);
-    });
-    return surface.transferToImageBitmap();
-  }
-
   function contain(event: TouchEvent) {
     event.stopPropagation();
   }
@@ -325,14 +270,7 @@
           count,
           index: activeIndex,
           isDark: (track.dataset.glassTone ?? track.closest('[data-surface]')?.getAttribute('data-surface')) !== 'light',
-          labels: JSON.stringify([
-            options,
-            compact,
-            fonts,
-            highlighted,
-            style.getPropertyValue('--text-secondary'),
-            style.fontFamily,
-          ]),
+          labels: 'dom',
           bgColor: style.getPropertyValue('--bg').trim() || '#11100f',
           inkColor: style.getPropertyValue('--text-primary').trim() || '#f4efe8',
           accentColor: style.getPropertyValue('--accent').trim() || '#d9a066',
@@ -345,10 +283,8 @@
           domDock = null;
         }
       },
-      rasterize,
+      () => new OffscreenCanvas(1, 1).transferToImageBitmap(),
     );
-    const refresh = () => fonts++;
-    const stopFonts = onFontsReady(refresh);
     const touches = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
     track.addEventListener('pointerdown', down);
     track.addEventListener('pointermove', move);
@@ -358,11 +294,13 @@
     track.addEventListener('focusin', settleTouchFocus);
     for (const name of touches) track.addEventListener(name, contain, { passive: true });
     const resize = new ResizeObserver(() => {
+      width = track.clientWidth;
+      height = track.clientHeight;
       lens?.update();
       if (!active && domDock && !domDock.pressed) {
         domDock = null;
         ensureDomDock();
-        thumbTransform = '';
+        stopDomLoop();
       }
     });
     resize.observe(track);
@@ -379,14 +317,12 @@
       track.removeEventListener('lostpointercapture', finish);
       track.removeEventListener('focusin', settleTouchFocus);
       for (const name of touches) track.removeEventListener(name, contain);
-      stopFonts();
     };
   });
 
   $effect(() => {
     void options;
     void activeIndex;
-    void highlighted;
     void count;
     lens?.update();
     if (!active && track) {
@@ -413,15 +349,16 @@
   role="group"
   aria-label={ariaLabel}
   data-interactive
-  style={`--seg-count: ${count}; --glow-x: ${glowX.toFixed(1)}%; --glow-alpha: ${glowAlpha.toFixed(3)}; --lift: ${liftAmount.toFixed(3)}; ${trackTransform ? `transform: ${trackTransform};` : ''}`}
+  style:--seg-count={count}
 >
   <canvas bind:this={canvas} class="lens-canvas" aria-hidden="true"></canvas>
-  <span class="seg-glow" aria-hidden="true"></span>
+  <span bind:this={glow} class="seg-glow" aria-hidden="true"></span>
   <span
+    bind:this={thumb}
     class="seg-thumb"
-    class:is-lifted={liftAmount > 0.15}
+    class:is-lifted={isPressed}
     aria-hidden="true"
-    style={`transform: ${thumbTransform || `translate3d(${highlighted * 100}%, 0, 0)`}`}
+    style:--thumb-x={`${highlighted * 100}%`}
   ></span>
   {#each options as option, index (option.value)}
     <button
@@ -444,3 +381,13 @@
     </button>
   {/each}
 </div>
+
+<style>
+  .lens-seg.active .lens-opt {
+    opacity: 1;
+  }
+
+  .seg-thumb {
+    transform: translate3d(var(--thumb-x), 0, 0);
+  }
+</style>

@@ -46,10 +46,10 @@ function reducedMotion() {
 }
 
 export function isProMotionCapable(): boolean {
-  return typeof window !== 'undefined' && !reducedMotion() && (
-    'ontouchstart' in window || window.navigator?.maxTouchPoints > 0 ||
-    window.matchMedia?.('(update: fast)').matches === true
-  );
+  return typeof window !== 'undefined' && !reducedMotion()
+    && window.navigator?.maxTouchPoints > 0
+    && /iPhone|iPad|Macintosh/.test(window.navigator.userAgent)
+    && !window.matchMedia?.('(update: slow)').matches;
 }
 
 let activeCount = 0;
@@ -69,24 +69,35 @@ function startBoost() {
   function heartbeat() {
     frame = window.requestAnimationFrame(heartbeat);
   }
-  heartbeat();
   let top = 0;
   function oscillate() {
     top = top ? 0 : 64;
     box.scrollTo?.({ top, behavior: 'smooth' });
   }
-  oscillate();
-  const timer = window.setInterval(oscillate, 240);
-  return () => {
+  let timer: number;
+  function pause() {
     window.cancelAnimationFrame(frame);
     window.clearInterval(timer);
+  }
+  function sync() {
+    pause();
+    if (document.hidden) return;
+    heartbeat();
+    oscillate();
+    timer = window.setInterval(oscillate, 250);
+  }
+  sync();
+  document.addEventListener('visibilitychange', sync);
+  return () => {
+    document.removeEventListener('visibilitychange', sync);
+    pause();
     box.remove();
   };
 }
 
 export function acquireProMotionBoost(): () => void {
   if (typeof window === 'undefined' || typeof document === 'undefined' ||
-      !document.body || !window.requestAnimationFrame || reducedMotion()) return () => {};
+      !document.body || !window.requestAnimationFrame || document.hidden || !isProMotionCapable()) return () => {};
 
   if (activeCount++ === 0) {
     window.clearTimeout(shutdown);
@@ -101,7 +112,7 @@ export function acquireProMotionBoost(): () => void {
         stopBoost?.();
         stopBoost = undefined;
         shutdown = undefined;
-      }, 420);
+      }, 1000);
     }
   };
 }

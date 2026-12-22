@@ -373,12 +373,12 @@ describe('glass lighting field', () => {
     it('updates options in place and keeps the lighting', () => {
       const node = lit();
       const rims: Uint8Array[] = [];
-      const action = glass.liquidGlass(node as unknown as HTMLElement, { variant: 'card', radius: 18, tint: 18, blur: 8 });
+      const action = glass.liquidGlass(node as unknown as HTMLElement, { variant: 'card' });
       scene.settle();
       const lighting = node.inline.get('--lg-tl');
       expect(Number(lighting)).toBeGreaterThan(1);
 
-      action.update({ variant: 'card', radius: 22, tint: 20, blur: 6 });
+      action.update({ variant: 'card' });
       action.update({ variant: 'sheet', onRim: (rim) => rims.push(rim) });
       expect([...node.names].sort()).toEqual(['lg-sheet', 'lg-surface']);
       expect(node.inline.get('--lg-tl')).toBe(lighting);

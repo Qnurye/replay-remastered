@@ -10,6 +10,8 @@ interface Plan {
 }
 
 interface Measure {
+  text: string;
+  plans: Map<number, Plan>;
   font: string;
   width: number;
   fit: (width: number) => Plan;
@@ -76,11 +78,16 @@ function observeText(root: HTMLElement, selector: string, style: Style, metrics:
         const fit = maxHeight
           ? metrics.prepareTitle(copy, font, em, baseSpacing, parseFloat(css.lineHeight) || em, maxHeight)
           : metrics.prepareParagraph(copy, font, em, baseSpacing);
-        measure = { width, font, fit };
+        measure = { width, font, fit, text: copy, plans: new Map() };
         measures.set(node, measure);
       }
       measure.width = width;
-      const plan = measure.fit(width);
+      let plan = measure.plans.get(width);
+      if (!plan) {
+        plan = measure.fit(width);
+        if (measure.plans.size >= 8) measure.plans.clear();
+        measure.plans.set(width, plan);
+      }
       if (overHeight && plan.size) {
         const rendered = parseFloat(getComputedStyle(node).fontSize);
         const scale = Math.sqrt(maxHeight / contentRect.height);
@@ -96,11 +103,16 @@ function observeText(root: HTMLElement, selector: string, style: Style, metrics:
   });
 
   function observe() {
-    observer.disconnect();
-    for (const node of paragraphs) reset(node);
-    paragraphs.clear();
-    const nodes = selector ? root.querySelectorAll<HTMLElement>(selector) : [root];
-    for (const node of nodes) {
+    const next = new Set(selector ? root.querySelectorAll<HTMLElement>(selector) : [root]);
+    for (const node of paragraphs) {
+      const measure = measures.get(node);
+      if (next.has(node) && (!measure || measure.text === copyOf(node))) continue;
+      observer.unobserve(node);
+      reset(node);
+      paragraphs.delete(node);
+    }
+    for (const node of next) {
+      if (paragraphs.has(node)) continue;
       paragraphs.add(node);
       observer.observe(node);
     }
@@ -108,6 +120,9 @@ function observeText(root: HTMLElement, selector: string, style: Style, metrics:
 
   function onFonts() {
     metrics.clearCache();
+    observer.disconnect();
+    for (const node of paragraphs) reset(node);
+    paragraphs.clear();
     observe();
   }
 

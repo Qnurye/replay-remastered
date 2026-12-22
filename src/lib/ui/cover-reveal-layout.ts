@@ -108,8 +108,8 @@ type ShapeSettings = Pick<RevealSettings, 'size' | 'lift' | 'direction'>;
 function growPose(index: number, cell: RevealBox, strip: RevealBox, settings: ShapeSettings, weight: number, centerX: number, presence: number): RevealPose {
   const cellWidth = cell.right - cell.left;
   const cellHeight = cell.bottom - cell.top;
-  const width = mix(cellWidth, settings.size, weight);
   const height = mix(cellHeight, settings.size, weight);
+  const width = mix(mix(cellWidth, settings.size, weight), height, smoothstep(0, 0.28, weight));
   const rise = 1 - (1 - unit(weight / RISE_SPAN)) ** 2;
   const y =
     settings.direction === 'up'
@@ -176,7 +176,12 @@ export function layoutReveal(frame: RevealFrame, settings: RevealSettings): Reve
   const spans = spansOf(cells);
   const pitch = settings.size + settings.gap;
   const weights = revealWeights(spans, settings);
-  const widths = spans.map(([start, end], index) => mix(end - start, pitch, weights[index]));
+  const widths = spans.map(([start, end], index) => {
+    const weight = weights[index];
+    const cell = cells[index];
+    const squarePitch = mix(cell.bottom - cell.top, pitch, weight);
+    return mix(mix(end - start, pitch, weight), squarePitch, smoothstep(0, 0.28, weight));
+  });
   const starts: number[] = [];
   let cursor = 0;
   for (const width of widths) {

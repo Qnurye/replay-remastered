@@ -33,10 +33,11 @@ function setup(scrollable?: boolean, startX = 200) {
     onCancel: vi.fn(),
     onTapEdge: vi.fn(),
   };
+  const listen = vi.spyOn(stage, 'addEventListener');
   const gesture = attachStageGestures(stage as unknown as HTMLElement, handlers);
   const send = (type: string, dx = 0, dy = 0, count = 1) => {
     const point = { identifier: 3, clientX: startX + dx, clientY: 300 + dy };
-    const event = Object.assign(new Event(type, { cancelable: true }), point, {
+    const event = Object.assign(new Event(type, { cancelable: !type.startsWith('touch') }), point, {
       composedPath: () => [inner, stage],
       touches: type === 'touchend' ? [] : Array(count).fill(point),
       changedTouches: [point],
@@ -47,7 +48,7 @@ function setup(scrollable?: boolean, startX = 200) {
     stage.dispatchEvent(event);
     return event.defaultPrevented;
   };
-  return { ...handlers, stage, inner, viewport, documentElement, send, gesture };
+  return { ...handlers, listen, stage, inner, viewport, documentElement, send, gesture };
 }
 
 afterEach(() => {
@@ -56,18 +57,25 @@ afterEach(() => {
 });
 
 describe('stage gestures', () => {
+  it('uses passive touch input even when the page scrolls', () => {
+    const { listen } = setup(true);
+    for (const name of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+      expect(listen).toHaveBeenCalledWith(name, expect.any(Function), { passive: true });
+    }
+  });
+
   it('claims a diagonal on a single screen and commits once across both event streams', () => {
     const { send, stage, onProgress, onCommit, onSwipe } = setup(false);
     send('pointerdown');
     send('touchstart');
     send('pointermove', -70, -60);
-    expect(send('touchmove', -70, -60)).toBe(true);
+    expect(send('touchmove', -70, -60)).toBe(false);
     expect(stage.setPointerCapture).toHaveBeenCalledWith(7);
     expect(onProgress).toHaveBeenCalledTimes(1);
     send('pointerup', -70, -60);
     send('touchend', -70, -60);
     expect(onSwipe).toHaveBeenCalledOnce();
-    expect(onCommit).toHaveBeenCalledExactlyOnceWith(1);
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith(1, expect.any(Number));
     expect(send('click')).toBe(true);
   });
 
@@ -96,10 +104,10 @@ describe('stage gestures', () => {
     expect(onSwipe).not.toHaveBeenCalled();
   });
 
-  it('prevents bounce without claiming pure vertical motion', () => {
+  it('leaves vertical bounce control to touch-action', () => {
     const { send, onProgress, onCommit } = setup(false);
     send('touchstart');
-    expect(send('touchmove', 2, -60)).toBe(true);
+    expect(send('touchmove', 2, -60)).toBe(false);
     send('touchend', 2, -60);
     expect(onProgress).not.toHaveBeenCalled();
     expect(onCommit).not.toHaveBeenCalled();
@@ -110,10 +118,10 @@ describe('stage gestures', () => {
     send('touchstart');
     expect(send('touchmove', 1, -9)).toBe(false);
     expect(onProgress).not.toHaveBeenCalled();
-    expect(send('touchmove', -80, -12)).toBe(true);
-    expect(send('touchmove', -80, -150)).toBe(true);
+    expect(send('touchmove', -80, -12)).toBe(false);
+    expect(send('touchmove', -80, -150)).toBe(false);
     send('touchend', -80, -150);
-    expect(onCommit).toHaveBeenCalledExactlyOnceWith(1);
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith(1, expect.any(Number));
   });
 
   it.each(['page', 'inner'] as const)('keeps vertical scrolling in the %s despite horizontal drift', (source) => {
@@ -139,9 +147,9 @@ describe('stage gestures', () => {
     expect(onCommit).not.toHaveBeenCalled();
     now.mockReturnValue(240);
     send('touchstart');
-    expect(send('touchmove', -30, -20)).toBe(true);
+    expect(send('touchmove', -30, -20)).toBe(false);
     send('touchend', -80, -20);
-    expect(onCommit).toHaveBeenCalledExactlyOnceWith(1);
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith(1, expect.any(Number));
   });
 
   it.each(['[data-gesture]', '[data-local-drag]', '[role="slider"]', 'input', 'dialog'])('leaves %s alone', (selector) => {
@@ -165,9 +173,9 @@ describe('stage gestures', () => {
     expect(onTapEdge).not.toHaveBeenCalled();
     expect(send('click')).toBe(false);
     send('touchstart');
-    expect(send('touchmove', 38, 28)).toBe(true);
-    expect(send('touchend', 38, 28)).toBe(true);
-    expect(onCommit).toHaveBeenCalledExactlyOnceWith(-1);
+    expect(send('touchmove', 38, 28)).toBe(false);
+    expect(send('touchend', 38, 28)).toBe(false);
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith(-1, expect.any(Number));
     expect(send('click')).toBe(true);
     send('touchstart');
     send('touchend');
@@ -189,10 +197,10 @@ describe('stage gestures', () => {
     const { send, inner, documentElement, onCommit } = setup();
     Object.assign(inner, { overflowY: 'scroll', scrollHeight: 101 });
     send('touchstart');
-    expect(send('touchmove', 2, 60)).toBe(true);
-    expect(send('touchmove', 70, 80)).toBe(true);
+    expect(send('touchmove', 2, 60)).toBe(false);
+    expect(send('touchmove', 70, 80)).toBe(false);
     send('touchend', 70, 80);
-    expect(onCommit).toHaveBeenCalledExactlyOnceWith(-1);
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith(-1, expect.any(Number));
     documentElement.scrollHeight++;
     send('touchstart');
     expect(send('touchmove', 2, 60)).toBe(false);
@@ -217,7 +225,7 @@ describe('stage gestures', () => {
     send('pointerdown');
     send('pointermove', 70, 90);
     send('pointerup', 70, 90);
-    expect(onCommit).toHaveBeenCalledExactlyOnceWith(-1);
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith(-1, expect.any(Number));
     gesture.destroy();
     send('touchstart');
     expect(send('touchmove', 60)).toBe(false);

@@ -108,6 +108,7 @@ export interface ThreadWaveHandle {
 
 export function playThreadWave(surface: HTMLElement, hooks: ThreadWaveHooks = {}): ThreadWaveHandle {
   const releaseBoost = acquireProMotionBoost();
+  const playbackRate = 2.5;
   const bands = Array.from(surface.children) as HTMLElement[];
   const centers = bands.map(band => Number(band.dataset.center));
   let width = surface.clientWidth;
@@ -130,7 +131,7 @@ export function playThreadWave(surface: HTMLElement, hooks: ThreadWaveHooks = {}
 
   function frame(now: number) {
     start ||= now;
-    const running = (now - start) / 1000;
+    const running = (now - start) * playbackRate / 1000;
     const elapsed = releasedAt === null ? running : frozen;
     const fade = releasedAt === null ? 1 : 1 - smoothstep(0, WAVE_RELEASE_S, (now - releasedAt) / 1000);
     const heights = waveHeights(samples, width, elapsed, fade);
@@ -160,7 +161,7 @@ export function playThreadWave(surface: HTMLElement, hooks: ThreadWaveHooks = {}
     release() {
       if (done || releasedAt !== null) return;
       releasedAt = performance.now();
-      frozen = start ? (releasedAt - start) / 1000 : 0;
+      frozen = start ? (releasedAt - start) * playbackRate / 1000 : 0;
     },
     stop: finish,
   };

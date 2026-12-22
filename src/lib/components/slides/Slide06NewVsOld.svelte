@@ -847,7 +847,7 @@
     min-width: 0;
     padding: 10px 12px 11px;
     border: 0;
-    border-radius: 18px;
+    border-radius: var(--radius-lg);
     color: var(--text-primary);
     font-family: var(--font-ui);
     text-align: left;
@@ -856,19 +856,6 @@
     transition:
       var(--glass-color-transition),
       transform var(--dur-glass-settle) var(--ease-glass-settle);
-  }
-
-  .card.is-active {
-    --glass-fill: color-mix(in srgb, var(--lg-card-tone) 68%, color-mix(in srgb, var(--text-primary) 22%, transparent));
-    --glass-rim:
-      linear-gradient(
-        135deg,
-        color-mix(in srgb, var(--lg-tint-edge) 58%, transparent) 0%,
-        transparent 38%,
-        transparent 62%,
-        color-mix(in srgb, var(--lg-tint-edge) 42%, transparent) 100%
-      ),
-      var(--lg-card-rim);
   }
 
   .card:focus-visible {

@@ -186,3 +186,13 @@ describe('cover reveal layout', () => {
     }
   });
 });
+
+it('keeps visible artwork square across uneven album bands on hover and during a wave', () => {
+  for (const ends of [[0.42, 0.75, 1], [0.6, 0.7, 0.75, 0.8, 0.9, 0.95, 1]]) {
+    const frame = { ...thread, cells: revealCells(strip, ends.length, ends) };
+    for (let focus = strip.left; focus < strip.right; focus += 7) {
+      const poses = [...layoutWave(frame, sweep({ crest: focus })), ...layoutReveal(frame, dock({ focus }))];
+      for (const pose of poses) if (pose.weight >= 0.28) expect(pose.width).toBeCloseTo(pose.height, 6);
+    }
+  }
+});

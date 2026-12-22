@@ -2,20 +2,21 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { animateDetails } from '../animate-details';
 
 function disclosure(open = false) {
-  const animations: Array<{ height: string[]; cancel: () => void; onfinish?: () => void }> = [];
+  const animations: Array<{ frames: Keyframe[]; reverse: () => void; cancel: () => void; onfinish?: () => void }> = [];
   const attributes = new Set<string>();
   const panel = {
     open,
-    get offsetHeight() { return this.open ? 218 : 46; },
+    children: [] as unknown[],
     removeAttribute(key: string) { attributes.delete(key); },
     toggleAttribute(key: string, active: boolean) { if (active) attributes.add(key); else attributes.delete(key); },
-    animate({ height }: { height: string[] }) {
-      const animation = { height, cancel: vi.fn() };
+    animate(frames: Keyframe[]) {
+      const animation = { frames, reverse: vi.fn(), cancel: vi.fn() };
       animations.push(animation);
       return animation;
     },
   };
   const summary = Object.assign(new EventTarget(), { closest: () => panel, offsetHeight: 46 });
+  panel.children.push(summary, { animate: panel.animate });
   const destroy = animateDetails(summary as unknown as HTMLElement);
   const click = () => summary.dispatchEvent(new Event('click', { cancelable: true }));
   return { panel, animations, attributes, click, destroy };
@@ -23,13 +24,12 @@ function disclosure(open = false) {
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('measures the natural height and keeps the content visible through collapse', () => {
+it('animates only the content and keeps the content visible through collapse', () => {
   const { panel, animations, attributes, click } = disclosure();
   click();
-  expect(animations[0].height).toEqual(['46px', '218px']);
+  expect(animations[0].frames.map(frame => Object.keys(frame))).toEqual([['transform', 'opacity'], ['transform', 'opacity']]);
   animations[0].onfinish?.();
   click();
-  expect(animations[1].height).toEqual(['218px', '46px']);
   expect(panel.open).toBe(true);
   expect(attributes.has('data-closing')).toBe(true);
   animations[1].onfinish?.();
@@ -41,13 +41,12 @@ it('reverses a closing panel without applying the interrupted completion', () =>
   const { panel, animations, click, destroy } = disclosure(true);
   click();
   click();
-  expect(animations[0].cancel).toHaveBeenCalledOnce();
-  animations[0].onfinish?.();
+  expect(animations[0].reverse).toHaveBeenCalledOnce();
   expect(panel.open).toBe(true);
   destroy?.();
-  expect(animations[1].cancel).toHaveBeenCalledOnce();
+  expect(animations[0].cancel).toHaveBeenCalledOnce();
   expect(click()).toBe(true);
-  expect(animations).toHaveLength(2);
+  expect(animations).toHaveLength(1);
 });
 
 it('switches immediately when reduced motion is requested', () => {

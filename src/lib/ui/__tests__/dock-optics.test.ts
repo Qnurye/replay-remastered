@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { DOCK_DISPLACEMENT, DOCK_HEIGHT, DOCK_PROGRESS_WIDTH, DOCK_SCALE, lensMap } from '../dock-optics';
-import { glassBand } from '../glass-optics';
+import { DOCK_HEIGHT, DOCK_PROGRESS_WIDTH } from '../dock-optics';
+import { GLASS_SCALE, glassBand, glassDisplacement, glassMap } from '../glass-optics';
 import { LENS_EDGE_SCALE, LENS_FALLOFF, LENS_SPLIT } from '../lens-optics';
 
 describe.each([DOCK_PROGRESS_WIDTH, DOCK_HEIGHT])('floating glass at %i CSS pixels', (width) => {
-  const map = lensMap(width);
-  const w = DOCK_SCALE * width;
-  const h = DOCK_SCALE * DOCK_HEIGHT;
+  const shape = { width, height: DOCK_HEIGHT, radius: DOCK_HEIGHT / 2 };
+  const map = glassMap(shape);
+  const displacement = glassDisplacement(shape);
+  const w = GLASS_SCALE * width;
+  const h = GLASS_SCALE * DOCK_HEIGHT;
   const pixel = (x: number, y: number) => {
     const offset = (y * w + x) * 4;
     return [...map.subarray(offset, offset + 4)];
@@ -33,24 +35,24 @@ describe.each([DOCK_PROGRESS_WIDTH, DOCK_HEIGHT])('floating glass at %i CSS pixe
     const band = glassBand({ width, height: DOCK_HEIGHT, radius: DOCK_HEIGHT / 2 });
     const pull = band * (1 - LENS_EDGE_SCALE);
     for (let y = 0; y < h / 2; y++) {
-      const depth = (y + 0.5) / DOCK_SCALE;
+      const depth = (y + 0.5) / GLASS_SCALE;
       const curve = Math.max(0, 1 - depth / band) ** LENS_FALLOFF;
       const amount = pixel(w / 2, y)[1] / 255 - 0.5;
-      expect(amount * DOCK_DISPLACEMENT.red).toBeCloseTo((pull + LENS_SPLIT) * curve, 1);
-      expect(amount * DOCK_DISPLACEMENT.green).toBeCloseTo(pull * curve, 1);
-      expect(amount * DOCK_DISPLACEMENT.blue).toBeCloseTo((pull - LENS_SPLIT) * curve, 1);
+      expect(amount * displacement.red).toBeCloseTo((pull + LENS_SPLIT) * curve, 1);
+      expect(amount * displacement.green).toBeCloseTo(pull * curve, 1);
+      expect(amount * displacement.blue).toBeCloseTo((pull - LENS_SPLIT) * curve, 1);
     }
   });
 
   it('keeps the colored fringe close to the edge even around the rounded ends', () => {
     for (const angle of [0, Math.PI / 4, Math.PI / 2]) {
       const sample = (depth: number) => {
-        const radius = h / 2 - depth * DOCK_SCALE;
+        const radius = h / 2 - depth * GLASS_SCALE;
         const x = Math.floor(h / 2 - Math.cos(angle) * radius);
         const y = Math.floor(h / 2 - Math.sin(angle) * radius);
         const [r, g, mask] = pixel(x, y);
         const bend = Math.hypot(r / 255 - 0.5, g / 255 - 0.5);
-        return { split: bend * (DOCK_DISPLACEMENT.red - DOCK_DISPLACEMENT.blue), mask };
+        return { split: bend * (displacement.red - displacement.blue), mask };
       };
       expect(sample(0.5).split).toBeGreaterThan(2);
       expect(sample(3.5).split).toBeLessThan(0.7);
