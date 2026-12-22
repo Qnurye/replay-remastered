@@ -55,12 +55,12 @@ function drawIcon(ctx: Context, icon: SVGSVGElement, rect: DOMRect) {
   }
 }
 
-function snapshot(ctx: Context, root: Element, left: number, top: number) {
+function snapshot(ctx: Context, root: Element, left: number, top: number, background: string) {
   const bottom = top + ctx.canvas.height / GLASS_SCALE;
   const right = left + ctx.canvas.width / GLASS_SCALE;
   ctx.resetTransform();
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-  ctx.fillStyle = getComputedStyle(root).getPropertyValue('--bg').trim();
+  ctx.fillStyle = background;
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.setTransform(GLASS_SCALE, 0, 0, GLASS_SCALE, -left * GLASS_SCALE, -top * GLASS_SCALE);
   function visit(element: Element) {
@@ -97,88 +97,99 @@ function snapshot(ctx: Context, root: Element, left: number, top: number) {
   for (const child of root.children) visit(child);
 }
 
-function strip(canvas: HTMLCanvasElement) {
-  const output = canvas.getContext('2d');
-  const cache = document.createElement('canvas').getContext('2d');
-  if (!output || !cache || !cache.roundRect) return;
-  let coverage: { origin: number; top: number; bottom: number } | undefined;
+function capture(cache: Context, slide: HTMLElement, outputs: Context[]) {
+  const bounds = slide.getBoundingClientRect();
+  const lenses = outputs.map(output => ({ output, box: output.canvas.getBoundingClientRect() }));
+  const top = Math.min(...lenses.map(({ box }) => box.top));
+  const bottom = Math.max(...lenses.map(({ box }) => box.bottom));
+  if (!bounds.width || top >= bounds.bottom || bottom <= bounds.top) return;
 
-  const draw = () => {
-    if (!coverage) return;
-    const offset = Math.round((window.scrollY - coverage.origin) * GLASS_SCALE);
-    const bottom = offset + canvas.height;
-    if (offset < 0 || bottom > cache.canvas.height || bottom <= coverage.top || offset >= coverage.bottom) {
-      delete canvas.dataset.painted;
-      return;
-    }
-    output.globalCompositeOperation = 'copy';
-    output.drawImage(cache.canvas, 0, -offset);
-    if (canvas.dataset.painted === undefined) canvas.dataset.painted = '';
-  };
+  const overscan = 160;
+  const origin = window.scrollY;
+  const width = Math.ceil(bounds.width * GLASS_SCALE);
+  const height = Math.ceil((bottom - top + 2 * overscan) * GLASS_SCALE);
+  if (cache.canvas.width !== width) cache.canvas.width = width;
+  if (cache.canvas.height !== height) cache.canvas.height = height;
+  const background = getComputedStyle(slide).getPropertyValue('--bg').trim();
+  snapshot(cache, slide, bounds.left, top - overscan, background);
 
-  return {
-    draw,
-    hide() {
-      coverage = undefined;
-      delete canvas.dataset.painted;
-    },
-    capture(slide: Element, bounds: DOMRect) {
-      const box = canvas.getBoundingClientRect();
-      const overscan = 160;
-      if (!box.width || !box.height || box.left < bounds.left || box.right > bounds.right || box.top >= bounds.bottom || box.bottom <= bounds.top) {
-        this.hide();
-        return;
+  return (scroll: number) => {
+    const pose = framePose(slide);
+    const left = bounds.left + bounds.width * pose.x / 100;
+    const dy = scroll - origin;
+    for (const { output, box } of lenses) {
+      const { canvas } = output;
+      const x = Math.round((left - box.left) * GLASS_SCALE);
+      const y = Math.round((box.top - top + overscan + dy) * GLASS_SCALE);
+      const outside = box.top + dy >= bounds.bottom || box.bottom + dy <= bounds.top;
+      if (!box.width || !box.height || outside || y < 0 || y + canvas.height > height) {
+        delete canvas.dataset.painted;
+        continue;
       }
-      const height = canvas.height + 2 * overscan * GLASS_SCALE;
-      if (cache.canvas.width !== canvas.width) cache.canvas.width = canvas.width;
-      if (cache.canvas.height !== height) cache.canvas.height = height;
-      const top = box.top - overscan;
-      snapshot(cache, slide, box.left, top);
-      coverage = {
-        origin: window.scrollY - overscan,
-        top: (bounds.top - top) * GLASS_SCALE,
-        bottom: (bounds.bottom - top) * GLASS_SCALE,
-      };
-      draw();
-    },
+      output.globalAlpha = 1;
+      output.fillStyle = background;
+      output.fillRect(0, 0, canvas.width, canvas.height);
+      output.globalAlpha = pose.opacity;
+      output.drawImage(cache.canvas, x, -y);
+      if (canvas.dataset.painted === undefined) canvas.dataset.painted = '';
+    }
   };
 }
 
 export function projectDock(nav: HTMLElement, source: HTMLElement) {
+  const cache = document.createElement('canvas').getContext('2d');
+  if (!cache?.roundRect) return () => {};
   const events = new AbortController();
   const listen = { passive: true, capture: true, signal: events.signal };
-  const strips = new Map<HTMLCanvasElement, NonNullable<ReturnType<typeof strip>>>();
+  let outputs: Context[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let paint: ReturnType<typeof capture>;
+  let scroll = window.scrollY;
+  let frame = 0;
 
-  const movement = new MutationObserver(invalidate);
+  const movement = new MutationObserver(([record]) => {
+    const slide = record.target as HTMLElement;
+    const follow = () => {
+      paint?.(scroll);
+      if (isFlying(slide)) frame = requestAnimationFrame(follow);
+    };
+    cancelAnimationFrame(frame);
+    follow();
+  });
+
+  function clear() {
+    movement.disconnect();
+    cancelAnimationFrame(frame);
+    paint = undefined;
+    for (const { canvas } of outputs) delete canvas.dataset.painted;
+  }
 
   function invalidate() {
-    movement.disconnect();
-    for (const lens of strips.values()) lens.hide();
+    clear();
     refresh();
   }
 
-  function refresh() {
+  const refresh = () => {
     clearTimeout(timer);
-    if (document.hidden || !strips.size) return;
+    if (document.hidden || !outputs.length) return;
     timer = setTimeout(() => {
       const slide = source.querySelector<HTMLElement>('.slide-frame:only-child:not([inert])');
       if (!slide || isFlying(slide)) return;
       const pose = framePose(slide);
       if (pose.x !== 0 || pose.opacity !== 1) return;
+      paint = capture(cache, slide, outputs);
+      if (!paint) return clear();
       movement.observe(slide, { attributeFilter: ['style'] });
-      const bounds = slide.getBoundingClientRect();
-      for (const lens of strips.values()) lens.capture(slide, bounds);
+      scroll = window.scrollY;
+      paint(scroll);
     }, 110);
-  }
+  };
 
   function sync() {
-    for (const canvas of strips.keys()) if (!nav.contains(canvas)) strips.delete(canvas);
-    for (const canvas of nav.querySelectorAll<HTMLCanvasElement>('canvas[data-refraction]')) {
-      if (strips.has(canvas)) continue;
-      const lens = strip(canvas);
-      if (lens) strips.set(canvas, lens);
-    }
+    const canvases = nav.querySelectorAll<HTMLCanvasElement>('canvas[data-refraction]');
+    if (canvases.length === outputs.length && outputs.every(({ canvas }, i) => canvas === canvases[i])) return;
+    clear();
+    outputs = Array.from(canvases, canvas => canvas.getContext('2d')).filter(output => output !== null);
     refresh();
   }
 
@@ -195,7 +206,8 @@ export function projectDock(nav: HTMLElement, source: HTMLElement) {
   const stopFonts = onFontsReady(refresh);
   for (const event of [FRAME_SETTLED, 'load', 'transitionend', 'animationend', 'scroll']) source.addEventListener(event, refresh, listen);
   window.addEventListener('scroll', () => {
-    for (const lens of strips.values()) lens.draw();
+    scroll = window.scrollY;
+    paint?.(scroll);
     refresh();
   }, { signal: events.signal, passive: true });
   window.addEventListener('resize', invalidate, listen);
@@ -204,11 +216,10 @@ export function projectDock(nav: HTMLElement, source: HTMLElement) {
   return () => {
     clearTimeout(timer);
     stopFonts();
-    movement.disconnect();
+    clear();
     changes.disconnect();
     controls.disconnect();
     sizes.disconnect();
     events.abort();
-    strips.clear();
   };
 }
