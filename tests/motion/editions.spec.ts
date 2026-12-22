@@ -22,7 +22,7 @@ test('reversing a record and its poster keeps one visible title and a painted sh
         alpha: visible.length ? Number(getComputedStyle(visible[0]).opacity) : 0,
         fronts: button.querySelectorAll('.sleeve-card.is-front').length,
       });
-      if (split && !reversed && trace.length >= 3) {
+      if (split && !reversed && performance.now() - start >= 32) {
         button.click();
         reversed = true;
       }

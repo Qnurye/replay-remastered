@@ -1,6 +1,7 @@
 import { expect, test as base, type Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { reportScreens, type Control } from '../../src/lib/interaction-fields';
+import { LENS_CONTEXT } from '../../src/lib/ui/glass-surface';
 
 export { expect, reportScreens };
 
@@ -26,9 +27,35 @@ export function saveFrames(name: string, trace: unknown) {
   return writeFile(test.info().outputPath(name + '.json'), JSON.stringify(trace));
 }
 
+export async function workerWebGL(page: Page) {
+  await page.route('**/assets/worker-gl-probe.js', route => route.fulfill({
+    contentType: 'text/javascript',
+    body: `
+      self.onmessage = ({ data }) => {
+        const canvas = new OffscreenCanvas(1, 1);
+        const gl = canvas.getContext('webgl2', data) || canvas.getContext('webgl', data);
+        self.postMessage(Boolean(gl));
+      };
+    `,
+  }), { times: 1 });
+  return page.evaluate(async options => {
+    if (typeof OffscreenCanvas === 'undefined' || !HTMLCanvasElement.prototype.transferControlToOffscreen) return false;
+    const probe = new Worker('/assets/worker-gl-probe.js', { type: 'module' });
+    try {
+      return await new Promise<boolean>((resolve, reject) => {
+        probe.onmessage = event => resolve(event.data);
+        probe.onerror = event => reject(new Error(event.message));
+        probe.postMessage(options);
+      });
+    } finally {
+      probe.terminate();
+    }
+  }, LENS_CONTEXT);
+}
+
 export async function enter(page: Page, demo: 'crate' | 'classical' = 'crate') {
   await page.goto('/?demo=' + demo);
-  await action(page, 'entry-continue').click();
+  await action(page, 'entry-continue').click({ timeout: 15_000 });
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(page.locator('.stage [role="progressbar"][aria-valuemax]')).toHaveAttribute('aria-valuemax', String(reportScreens.length));
   await page.evaluate(async () => { await document.fonts.ready; });
@@ -43,8 +70,10 @@ export async function turn(page: Page, screen: typeof reportScreens[number]) {
   const step = Math.sign(target - current);
   for (let index = current; index !== target; index += step) {
     await page.keyboard.press(step > 0 ? 'ArrowRight' : 'ArrowLeft');
-    await expect(progress).toHaveAttribute('aria-valuenow', String(index + step));
-    await expect(page.locator('.slide-frame')).toHaveCount(1);
+    await page.waitForFunction(target => {
+      const meter = document.querySelector('.stage [role="progressbar"][aria-valuemax]');
+      return meter?.getAttribute('aria-valuenow') === target && document.querySelectorAll('.slide-frame').length === 1;
+    }, String(index + step), { timeout: 5000 });
   }
   await page.locator('.slide-frame').evaluate(async node => {
     await Promise.allSettled(node.getAnimations().map(effect => effect.finished));

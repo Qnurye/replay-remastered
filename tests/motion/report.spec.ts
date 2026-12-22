@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
-import { action, enter, expect, frames, reportScreens, saveFrames, test, turn } from './report';
+import { action, enter, expect, frames, reportScreens, saveFrames, test, turn, workerWebGL } from './report';
 
 async function checkPaintedLabels(tab: Locator, name: string) {
   const page = tab.page();
@@ -164,13 +164,12 @@ test('player, song flights and album stack keep a single selection', async ({ pa
 
 test('tap, drag past the edge and reverse on each shared tab bar', async ({ page, browserName }) => {
   await enter(page);
-  const transferable = await page.evaluate(() => typeof OffscreenCanvas !== 'undefined'
-    && typeof HTMLCanvasElement.prototype.transferControlToOffscreen === 'function'
-    && typeof OffscreenCanvas.prototype.transferToImageBitmap === 'function');
+  const webgl = await workerWebGL(page);
   for (const screen of ['release-era', 'composers', 'share-poster'] as const) {
     await turn(page, screen);
     const tab = page.locator('.lens-seg');
-    if (browserName === 'chromium' || transferable) await expect(tab).toHaveClass(/active/);
+    if (browserName === 'chromium' || webgl) await expect(tab).toHaveClass(/active/);
+    else await expect(tab).not.toHaveClass(/active/);
     await checkPaintedLabels(tab, screen + '-initial');
     const choice = tab.locator('button[aria-pressed=true]');
     const initial = await choice.getAttribute('value');
@@ -186,6 +185,7 @@ test('tap, drag past the edge and reverse on each shared tab bar', async ({ page
     for (const x of [0.9, -0.22, 0.4]) {
       await page.mouse.move(box.x + box.width * (0.5 + direction * x), y, { steps: 5 });
     }
+    await checkPaintedLabels(tab, screen + '-pressed');
     await page.mouse.up();
     await expect(choice).toHaveAttribute('value', initial!);
     await expect(choice).toHaveCount(1);
@@ -196,6 +196,38 @@ test('tap, drag past the edge and reverse on each shared tab bar', async ({ page
   await expect(page.locator('dialog[open] .zoomed')).toBeVisible();
   await action(page, 'poster-close').locator('.dismiss-icon').click();
   await expect(page.locator('dialog[open]')).toHaveCount(0);
+});
+
+test('a worker without WebGL keeps the labels and panel content visible', async ({ page }) => {
+  const scripts = new Set<string>();
+  await page.route(/\/assets\/(liquid-lens|ribbon)\.worker-.*\.js$/, async route => {
+    const url = new URL(route.request().url());
+    const response = await route.fetch();
+    scripts.add(url.pathname.split('/').pop()!.split('.')[0]);
+    const disable = `
+      const getContext = OffscreenCanvas.prototype.getContext;
+      OffscreenCanvas.prototype.getContext = function (type, ...args) {
+        return type.startsWith('webgl') ? null : getContext.call(this, type, ...args);
+      };
+    `;
+    await route.fulfill({ response, body: disable + await response.text() });
+  });
+  await page.goto('/');
+  await expect(page.locator('.landing .question')).toBeVisible();
+  await expect.poll(() => scripts.has('ribbon')).toBe(true);
+  await enter(page);
+  await turn(page, 'artists-albums');
+  await action(page, 'artists-toggle').click();
+  await expect(action(page, 'artist-select').first()).toBeInViewport();
+  await turn(page, 'release-era');
+  const tab = page.locator('.lens-seg');
+  const choice = tab.locator('button[aria-pressed=false]').first();
+  const next = await choice.getAttribute('value');
+  await choice.click();
+  await expect(tab.locator('button[aria-pressed=true]')).toHaveAttribute('value', next!);
+  await expect(tab).not.toHaveClass(/active/);
+  await checkPaintedLabels(tab, 'no-webgl');
+  expect(scripts.has('liquid-lens')).toBe(true);
 });
 
 test('comparison, monthly leaders, clock and vinyl respond without moving their controls', async ({ page }) => {

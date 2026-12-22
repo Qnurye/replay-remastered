@@ -1,4 +1,4 @@
-import { action, enter, expect, saveFrames, test, turn } from './report';
+import { action, enter, expect, saveFrames, test, turn, workerWebGL } from './report';
 
 test('the painted rim follows both edges through a resize and a reversal', async ({ page, browserName }) => {
   await enter(page);
@@ -6,13 +6,7 @@ test('the painted rim follows both edges through a resize and a reversal', async
   const button = action(page, 'artists-toggle');
   await button.evaluate(node => node.scrollIntoView({ block: 'center' }));
   const material = page.locator('.glass-panel:has([data-action="artists-toggle"]) > .glass-material');
-  const webgl = await page.evaluate(() => {
-    if (typeof OffscreenCanvas === 'undefined' || !HTMLCanvasElement.prototype.transferControlToOffscreen) return false;
-    const scratch = new OffscreenCanvas(1, 1);
-    const gl = scratch.getContext('webgl2') ?? scratch.getContext('webgl');
-    gl?.getExtension('WEBGL_lose_context')?.loseContext();
-    return Boolean(gl);
-  });
+  const webgl = await workerWebGL(page);
   if (!webgl && browserName === 'webkit') {
     await button.click();
     await expect(action(page, 'artist-select').first()).toBeInViewport();

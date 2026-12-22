@@ -21,7 +21,7 @@ export default defineConfig({
   },
   projects: [
     { name: 'chromium', use: { browserName: 'chromium', launchOptions: { args: ['--enable-unsafe-swiftshader'] } } },
-    { name: 'webkit', use: { browserName: 'webkit' } },
+    { name: 'webkit', use: { browserName: 'webkit', deviceScaleFactor: process.platform === 'linux' ? 1 : 2 } },
   ],
   webServer: process.env.MOTION_BASE_URL ? undefined : {
     command: 'pnpm exec vite preview --host 127.0.0.1 --port 4391 --strictPort',
