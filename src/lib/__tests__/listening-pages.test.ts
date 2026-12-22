@@ -120,7 +120,7 @@ describe('listening headlines', () => {
 
   it('selects the peak and the two sustained leaders', () => {
     expect(hourPhrase(13, 'es')).toBe('a la 1 de la tarde');
-    expect(clockHeadline(15, 'zh')).toBe('下午三点，你听得最多');
+    expect(clockHeadline(15, 'zh')).toBe('你在下午三点听得最多');
     expect(pulseHeadline(11, 'en')).toBe('You listened longest in December');
     expect(seasonsHeadline(seasons('PPPPPPRRRRRR'), 'en')).toBe('In July, rock overtook pop');
     expect(seasonsHeadline(seasons('PPPPPPPPPPPP'), 'ja')).toBe('一年中ずっとポップスがトップ');

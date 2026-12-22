@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RollingNumber from '../../ui/RollingNumber.svelte';
   import { interruptDrag } from '../../motion/pointer-interruption';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { buildColorRibbon, ribbonGradient, ribbonSongStops } from '../../analytics';
@@ -24,11 +25,12 @@
 
   interface Props {
     report: ReplayReport;
+    entryOpen?: boolean;
     player?: PreviewPlayerController;
     onTintOverride?: (palette: SlidePalette | null) => void;
   }
 
-  let { report, player, onTintOverride }: Props = $props();
+  let { report, player, entryOpen = false, onTintOverride }: Props = $props();
 
   const PX_PER_RECORD = 38;
   const CLAIM_PX = 5;
@@ -482,7 +484,7 @@
     {#if minutes !== undefined}
       <h1 class="time">
         <span class="lead">{i18n.t('slide01.heroLead')}</span>
-        <span class="amount"><strong class="minutes">{minutes}</strong> <span class="unit">{minuteUnit}</span></span>
+        <span class="amount"><strong class="minutes"><RollingNumber value={minutes} from={0} paused={entryOpen} /></strong> <span class="unit">{minuteUnit}</span></span>
       </h1>
     {:else}
       <h1 class="mood" style:--characters={Math.max(...words.map(word => [...word].length))}>
@@ -647,12 +649,17 @@
   }
 
   .minutes {
+    --roll-column: 0.61em;
     font: inherit;
     font-size: min(20cqi, 12svh, 106px);
     font-variant-numeric: lining-nums tabular-nums;
     line-height: 1;
     letter-spacing: -0.055em;
     white-space: nowrap;
+  }
+
+  .slide:is([data-locale='en'], [data-locale='fr'], [data-locale='es']) .minutes {
+    font-size: min(18cqi, 12svh, 106px);
   }
 
   .mood {

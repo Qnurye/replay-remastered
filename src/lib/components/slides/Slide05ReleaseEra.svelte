@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RollingNumber from '../../ui/RollingNumber.svelte';
   import { interruptDrag } from '../../motion/pointer-interruption';
   import { resolveSides } from '../../report-tracks';
   import { observeReveal } from '../../interactions';
@@ -47,7 +48,6 @@
   let { report, player, onOpenFacts, onTintOverride }: Props = $props();
 
   const START_AGE = 18;
-  const ROLL_MS = 1100;
   const ARRIVE_MS = 480;
   const SPLIT_SHIFT = 0.5;
   const SPLIT_MARGIN = 16;
@@ -236,26 +236,6 @@
     Boolean(player && ((report.source !== 'apple-music' && report.source !== 'local') || Boolean(song.previewUrl)));
 
   const previewProgress = $derived(snapshot.duration > 0 ? Math.min(1, snapshot.currentTime / snapshot.duration) : 0);
-
-  const columnCount = $derived(age === null ? 1 : age >= 100 ? 3 : age >= 10 ? 2 : 1);
-  const digitColumns = $derived(Array.from({ length: columnCount }, (_, index) => {
-    const place = 10 ** (columnCount - 1 - index);
-    const last = Math.floor((age ?? 0) / place);
-    const first = Math.max(Math.floor(Math.min(START_AGE, age ?? 0) / place), last - 10);
-    return Array.from({ length: last - first + 1 }, (_, offset) => {
-      const n = first + offset;
-      return index === 0 && !n && place > 1 ? '' : n % 10;
-    });
-  }));
-
-  function rollDigits(node: HTMLElement, steps: number) {
-    if (!steps || reducedMotion) return;
-    const animation = node.animate(
-      [{ transform: 'translate3d(0, 0, 0)' }, { transform: `translate3d(0, ${-steps}em, 0)` }],
-      { duration: ROLL_MS, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
-    );
-    return () => animation.cancel();
-  }
 
   function clamp(value: number, min: number, max: number) {
     return Math.min(max, Math.max(min, value));
@@ -649,15 +629,7 @@
       {:else}
         <span class="reading">
           <span class="numeral tabular" aria-hidden="true">
-            {#each digitColumns as column, index (index)}
-              <span class="digit-window">
-                <span class="digit-reel" style:transform={`translate3d(0, ${1 - column.length}em, 0)`} {@attach node => rollDigits(node, column.length - 1)}>
-                  {#each column as digit, slot (slot)}
-                    <span class="digit">{digit}</span>
-                  {/each}
-                </span>
-              </span>
-            {/each}
+            <RollingNumber value={age} from={START_AGE} />
           </span>
           <span class="unit">{ageUnit}</span>
         </span>
@@ -831,7 +803,7 @@
       <p class="readout-meta tabular">
         <span class="readout-artist" lang={frontLang}>{front.artistName}</span>
         {#if frontYear > 0}
-          <span class="readout-year">{frontYear}</span>
+          <span class="readout-year"><RollingNumber value={frontYear} /></span>
         {/if}
       </p>
       {#if yearSong}
@@ -843,7 +815,7 @@
           <span class="readout-name" class:is-long={yearSong.name.length > 32} lang={language} title={yearSong.name}>{yearSong.name}</span>
           <p class="readout-meta tabular">
             <span class="readout-artist" lang={language}>{yearSong.artistName}</span>
-            <span class="readout-year">{yearSong.releaseYear}</span>
+            <span class="readout-year"><RollingNumber value={yearSong.releaseYear} /></span>
           </p>
         </div>
       {/if}
@@ -900,7 +872,7 @@
           {#if railActive && activeBucket}
             <span class="thumb-loupe tabular">
               <LiquidGlassRenderer variant="pill" />
-              <span>{activeBucket.year}</span>
+              <span><RollingNumber value={activeBucket.year} /></span>
             </span>
           {/if}
           <span
@@ -925,7 +897,7 @@
         <GlassPanel>
           <div class="year-readout">
             <div class="year-top">
-              <span class="year-number tabular">{i18n.t('slide05.yearLabel', { year: activeBucket.year })}</span>
+              <span class="year-number tabular"><RollingNumber value={i18n.t('slide05.yearLabel', { year: activeBucket.year })} /></span>
               <span class="year-artist" lang={catalogLang(i18n.locale, activeBucket.topSong.artistName)}>{activeBucket.topSong.artistName}</span>
             </div>
             <p class="year-album" lang={catalogLang(i18n.locale, albumTitle, activeBucket.topSong.artistName)}>{albumTitle}</p>
@@ -1135,26 +1107,6 @@
 
   :global([data-genre='electronic']) .numeral {
     text-shadow: 0 0.07em color-mix(in srgb, currentColor 20%, transparent);
-  }
-
-  .digit-window {
-    display: inline-block;
-    height: 1em;
-    overflow: hidden;
-    transition: opacity 240ms ease;
-  }
-
-  .digit-reel {
-    display: flex;
-    flex-direction: column;
-    will-change: transform;
-  }
-
-  .digit {
-    display: block;
-    height: 1em;
-    line-height: 1;
-    text-align: center;
   }
 
   .unit {
@@ -1913,8 +1865,6 @@
     .year-cell,
     .rail-focus,
     .thumb-track,
-    .digit-window,
-    .digit-reel,
     .sleeve-stage.is-split .face,
     .sleeve-stage.is-settle .face,
     .sleeve-stage.is-revealing .face.is-back {

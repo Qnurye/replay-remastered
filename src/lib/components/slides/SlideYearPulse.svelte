@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RollingNumber from '../../ui/RollingNumber.svelte';
   import { interruptDrag } from '../../motion/pointer-interruption';
   import InsightSlide from '../../ui/InsightSlide.svelte';
   import { canonical } from '../../catalog-name';
@@ -204,7 +205,7 @@
                 use:dropFromRibbon={{ rank: activeMatch?.rank ?? 1, hex: song.artwork.bgColor, disabled: !activeMatch }}
               />
               <div class="readout-text">
-                <span class="caption">{i18n.t('pulse.monthTop', { month: monthName(activeMonth, i18n.locale) })}</span>
+                <span class="caption"><RollingNumber value={i18n.t('pulse.monthTop', { month: monthName(activeMonth, i18n.locale) })} /></span>
                 <span class="title" lang={catalogLang(i18n.locale, song.name, song.artistName)} title={song.name}>{i18n.quote(song.name)}</span>
                 <span class="artist" lang={catalogLang(i18n.locale, song.artistName)}>{song.artistName}</span>
               </div>

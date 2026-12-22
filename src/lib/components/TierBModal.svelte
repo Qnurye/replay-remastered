@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RollingNumber from '../ui/RollingNumber.svelte';
   import { fitReading } from '../ui/reading-layout';
   import ReadingText from '../ui/ReadingText.svelte';
   import { tick } from 'svelte';
@@ -166,7 +167,7 @@
                 {#each stats as stat (stat.label)}
                   <div class="stat">
                     <dt>{stat.label}</dt>
-                    <dd>{stat.value}</dd>
+                    <dd><RollingNumber value={stat.value} /></dd>
                   </div>
                 {/each}
               </dl>
@@ -175,17 +176,17 @@
               {/if}
               {#if chart}
                 <div class="chart-summary">
-                  <p class="coverage">{i18n.t('tierB.coverage', {
+                  <p class="coverage"><RollingNumber value={i18n.t('tierB.coverage', {
                     covers: i18n.number(chart.covers), details: i18n.number(chart.details), total: i18n.number(chart.total),
-                  })}</p>
+                  })} /></p>
                   {#if chart.equivalents}
-                    <p>{i18n.t('tierB.equivalents', { n: i18n.number(chart.equivalents) })}</p>
+                    <p><RollingNumber value={i18n.t('tierB.equivalents', { n: i18n.number(chart.equivalents) })} /></p>
                   {/if}
                   {#if chart.searched}
-                    <p>{i18n.t('tierB.searched', { n: i18n.number(chart.searched) })}</p>
+                    <p><RollingNumber value={i18n.t('tierB.searched', { n: i18n.number(chart.searched) })} /></p>
                   {/if}
                   {#if loadingCatalog}
-                    <p class="tabular" role="status">{i18n.t('tierB.loadingCatalog')} {catalogProgress}</p>
+                    <p class="tabular" role="status">{i18n.t('tierB.loadingCatalog')} <RollingNumber value={catalogProgress} /></p>
                   {:else if catalogAvailable}
                     {#if chart.canRetry}
                       <button data-action="import-lookup" type="button" class="lookup" disabled={isParsing}
@@ -204,9 +205,9 @@
                     {/if}
                   {/if}
                   {#if chart.shared !== undefined}
-                    <p class="overlap">{i18n.t('tierB.shared', {
+                    <p class="overlap"><RollingNumber value={i18n.t('tierB.shared', {
                       shared: i18n.number(chart.shared), apple: i18n.number(chart.officialTotal!), local: i18n.number(chart.total),
-                    })}</p>
+                    })} /></p>
                   {:else if catalogAvailable}
                     <button data-action="connect" type="button" class="primary-btn" disabled={isParsing} onclick={onConnectAppleMusic}>
                       <GlassLens tone="light" prominent />
@@ -247,7 +248,7 @@
             </span>
             <span class="drop-title">
               {isParsing ? i18n.t(loadingCatalog ? 'tierB.loadingCatalog' : 'tierB.parsing') : isDragging ? i18n.t('tierB.dropActive') : i18n.t('tierB.dropTitle')}
-              {#if loadingCatalog && catalogProgress}<span class="tabular">{catalogProgress}</span>{/if}
+              {#if loadingCatalog && catalogProgress}<span class="tabular"><RollingNumber value={catalogProgress} /></span>{/if}
             </span>
             <span class="drop-hint" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{i18n.t('tierB.dropHint', { year })}</span>
             <span class="drop-cta"><GlassLens tone="light" prominent />{i18n.t('tierB.chooseFile')}</span>
@@ -435,6 +436,7 @@
   }
 
   .chart-summary {
+    --number-space: normal;
     display: grid;
     gap: 10px;
     margin-top: 16px;

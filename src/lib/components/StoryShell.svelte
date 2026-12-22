@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RollingNumber from '../ui/RollingNumber.svelte';
   import { nativeGlassOptics } from '../ui/glass-optics';
   import { ribbonGradient, ribbonPosition } from '../analytics';
   import { analysisSlides } from '../portrait';
@@ -758,7 +759,9 @@
         <div class="slide-palette" data-surface={palette.isDark ? 'dark' : 'light'} style={paletteStyle(palette)}>
           {#if ActiveSlideComponent}
             {@const onTintOverride = setTintFor(slideId)}
-            {#if slideId === 'color-ribbon' || slideId === 'top-song' || slideId === 'top-songs' || slideId === 'artists-albums'}
+            {#if slideId === 'color-ribbon'}
+              <ActiveSlideComponent {report} {player} {onTintOverride} {entryOpen} />
+            {:else if slideId === 'top-song' || slideId === 'top-songs' || slideId === 'artists-albums'}
               <ActiveSlideComponent {report} {player} {onTintOverride} />
             {:else if analysisSlides.includes(slideId)}
               {#if detailsMissing(slideId)}
@@ -822,9 +825,9 @@
     >
       <GlassLens backdrop="floating" refractive />
       <span class="dock-count">
-        <span class="dock-current">{currentIndex + 1}</span>
+        <span class="dock-current"><RollingNumber value={currentIndex + 1} columns={String(slides.length).length} /></span>
         <span class="dock-slash">/</span>
-        <span class="dock-total">{slides.length}</span>
+        <span class="dock-total"><RollingNumber value={slides.length} /></span>
       </span>
       <span class="dock-track" class:is-loading={!!pendingNavigation} aria-hidden="true">
         <span style:transform={`scaleX(${(requestedIndex + 1) / slides.length})`}></span>

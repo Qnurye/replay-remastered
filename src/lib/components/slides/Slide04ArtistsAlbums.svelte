@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RollingNumber from '../../ui/RollingNumber.svelte';
   import { interruptDrag } from '../../motion/pointer-interruption';
   import { observeReveal } from '../../interactions';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
@@ -526,7 +527,7 @@
       </div>
     </ListExpansion>
     <h1 class="stat tabular" aria-label={`${spines.length}${countUnit ? ` ${countUnit}` : ''}, ${kicker}`}>
-      <span class="stat-big">{spines.length}</span>
+      <span class="stat-big"><RollingNumber value={spines.length} /></span>
       {#if countUnit}
         <span class="stat-unit">{countUnit}</span>
       {/if}
@@ -663,15 +664,17 @@
                   bind:this={readout}
                   aria-hidden={!crateMode}
                 >
-                  {#key focusedTrack.id}
-                    <div class="caption-body" in:swapIn={{ duration: 220, delay: 0 }} out:swapOut={{ duration: 140 }} lang={catalogLang(i18n.locale, focusedTrack.name, focusedTrack.artistName)}>
-                      <p class="crate-track">
-                        <span class="crate-rank tabular">#{pad(focusedTrack.rank)}</span>
-                        <span class="crate-name">{focusedTrack.name}</span>
-                      </p>
-                      <p class="crate-sub">{focusedTrack.artistName}</p>
+                  <div class="crate-track">
+                    <span class="crate-rank tabular">#<RollingNumber value={pad(focusedTrack.rank)} /></span>
+                    <div class="track-info">
+                      {#key focusedTrack.id}
+                        <div class="caption-body" in:swapIn={{ duration: 220, delay: 0 }} out:swapOut={{ duration: 140 }} lang={catalogLang(i18n.locale, focusedTrack.name, focusedTrack.artistName)}>
+                          <span class="crate-name">{focusedTrack.name}</span>
+                          <p class="crate-sub">{focusedTrack.artistName}</p>
+                        </div>
+                      {/key}
                     </div>
-                  {/key}
+                  </div>
                 </div>
               {/if}
             </div>
@@ -1085,6 +1088,11 @@
     max-width: 100%;
     min-width: 0;
     margin: 0;
+  }
+
+  .track-info {
+    position: relative;
+    width: 100%;
   }
 
   .crate-rank {

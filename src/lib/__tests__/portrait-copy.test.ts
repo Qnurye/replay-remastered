@@ -74,9 +74,9 @@ it('keeps the three personas distinct in every shared chapter', () => {
     expect(portrait.cues['year-pulse']).toBeDefined();
   }
   const [curator, classical, singles] = reports;
-  expect(curator.portrait.cues['year-pulse']?.line).toBe('7 月，你听歌最久');
-  expect(classical.portrait.cues['year-pulse']?.line).toBe('1 月，你听歌最久');
-  expect(singles.portrait.cues['year-pulse']?.line).toBe('11 月，你听歌最久');
+  expect(curator.portrait.cues['year-pulse']?.line).toBe('你在 7 月听歌最久');
+  expect(classical.portrait.cues['year-pulse']?.line).toBe('你在 1 月听歌最久');
+  expect(singles.portrait.cues['year-pulse']?.line).toBe('你在 11 月听歌最久');
   expect(curator.portrait.facts.find(section => section.title === '延伸官方接口')?.rows).toEqual([
     { label: '月度汇总', value: '12 个月' },
     { label: '上年榜单对比', value: '4 位艺人、18 首单曲连续两年上榜' },

@@ -35,8 +35,8 @@ describe('listening notes', () => {
 
 describe('clock range labels', () => {
   it.each([
-    [14, 0, '下午 2–3 点'],
-    [18, 2, '晚上 6–9 点'],
+    [14, 0, '下午 2 至 3 点'],
+    [18, 2, '晚上 6 至 9 点'],
     [23, 1, '晚上11点至凌晨1点'],
     [0, -1, '晚上11点至凌晨1点'],
     [0, 0, '午夜至凌晨1点'],
@@ -50,6 +50,7 @@ describe('clock range labels', () => {
   });
 
   it('uses local conventions and preserves both ends across midnight', () => {
+    expect(clockRangeLabel([14], 'zh-TW')).toBe('下午 2 至 3 點');
     expect(clockRangeLabel([23, 0], 'zh-TW')).toBe('晚上11點至凌晨1點');
     expect(clockRangeLabel([23, 0], 'en')).toBe('11 PM–1 AM');
     expect(clockRangeLabel([23, 0], 'ja')).toBe('23時〜翌1時');
@@ -60,6 +61,18 @@ describe('clock range labels', () => {
       for (let hour = 0; hour < 24; hour++) {
         expect(clockRangeLabel([hour], locale)).not.toMatch(/:00|undefined|NaN/);
         expect(clockRangeLabel(clockRange(hour, 23), locale)).toBe(clockLabels[locale].day);
+      }
+    }
+  });
+
+  it('uses 至 for every Chinese range shorter than a day', () => {
+    for (const locale of ['zh', 'zh-TW'] as const) {
+      for (let start = 0; start < 24; start++) {
+        for (let steps = 0; steps < 23; steps++) {
+          const label = clockRangeLabel(clockRange(start, steps), locale);
+          expect(label).toContain('至');
+          expect(label).not.toMatch(/[-–—]/);
+        }
       }
     }
   });

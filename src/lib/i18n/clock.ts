@@ -84,7 +84,7 @@ export function clockRangeLabel(hours: readonly number[], locale: Locale) {
     const unit = locale === 'zh' ? '点' : '點';
     const a = chinesePeriod(start, locale);
     const b = chinesePeriod(end, locale);
-    if (sameHalf && a === b) return `${a} ${from}–${to} ${unit}`;
+    if (sameHalf && a === b) return `${a} ${from} ${between} ${to} ${unit}`;
     const left = start ? `${a}${from}${unit}` : midnight;
     const right = end ? `${b}${to}${unit}` : midnight;
     return `${left}${between}${right}`;

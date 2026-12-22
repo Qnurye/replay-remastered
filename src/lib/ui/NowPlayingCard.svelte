@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RollingNumber from './RollingNumber.svelte';
   import { interruptDrag } from '../motion/pointer-interruption';
   import { measuredHeight } from './measured-height';
   import { fitReading } from './reading-layout';
@@ -452,8 +453,8 @@
         <span class="fill"></span>
       </span>
       <span class="times" aria-hidden="true">
-        <span>{formatClock(elapsedClockSeconds)}</span>
-        <span>−{formatClock(remainingClockSeconds)}</span>
+        <span><RollingNumber value={formatClock(elapsedClockSeconds)} order={elapsedClockSeconds} /></span>
+        <span>−<RollingNumber value={formatClock(remainingClockSeconds)} order={remainingClockSeconds} /></span>
       </span>
     </div>
   {/if}
@@ -461,7 +462,7 @@
   <div class="transport" data-interactive>
     {#each controls as control (control.kind)}
       {#if control.kind === 'play' && !canPreview}
-        <span class="rank tabular">#{song.rank}</span>
+        <span class="rank tabular">#<RollingNumber value={song.rank} /></span>
       {:else}
         <button
           data-action={control.kind === 'play' ? (showsPause ? 'player-pause' : 'player-play') : `player-${control.kind}`}

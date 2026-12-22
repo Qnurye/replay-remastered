@@ -343,8 +343,10 @@ test('comparison, monthly leaders, clock and vinyl respond without moving their 
   }
   await page.mouse.up();
   await expect(dial.locator('.spoke.chosen')).toHaveCount(2);
+  await expect(dial.locator('.readout strong')).toHaveText('晚上11点至凌晨1点');
   await turn(page, 'identity');
   const flip = action(page, 'identity-flip');
+  await expect(page.locator('.vinyl-disc').first()).toHaveText('');
   for (const flipped of [true, false]) {
     await flip.click();
     await expect(flip).toHaveAttribute('aria-pressed', String(flipped));

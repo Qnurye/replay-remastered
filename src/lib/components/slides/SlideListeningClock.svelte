@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RollingNumber from '../../ui/RollingNumber.svelte';
   import { interruptDrag } from '../../motion/pointer-interruption';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
@@ -176,8 +177,8 @@
               </g>
             </svg>
             <div class="readout">
-              <strong class:wide={range.length > 9 || range.includes('至')}>{range}</strong>
-              <span>{minutes(result.ms)}</span>
+              <strong class:wide={range.replace(/\s/g, '').length > 8}><RollingNumber value={range} order={anchor + steps} /></strong>
+              <span><RollingNumber value={minutes(result.ms)} /></span>
             </div>
           </div>
           <span id={hintId} hidden>{labels.keyboard}</span>
@@ -191,7 +192,7 @@
                       <strong dir="auto" title={song.name}>{song.name}</strong>
                       <span dir="auto">{song.artistName || song.albumName}</span>
                     </div>
-                    <span class="time">{minutes(ms)}</span>
+                    <span class="time"><RollingNumber value={minutes(ms)} /></span>
                   </li>
                 {/each}
               </ol>
@@ -307,7 +308,7 @@
   }
 
   .readout strong {
-    font: 600 4.9cqw/1.2 var(--font-ui);
+    font: 600 4.9cqw/5.9cqw var(--font-ui);
     letter-spacing: -0.02em;
     white-space: nowrap;
   }

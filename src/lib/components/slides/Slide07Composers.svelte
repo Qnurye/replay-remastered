@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RollingNumber from '../../ui/RollingNumber.svelte';
   import { artworkThumb } from '../../api/apple-artwork';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
@@ -270,8 +271,8 @@
           {/each}
         </div>
         <div class="credit-name" inert={view !== 'credit'}>
-          {#key focus.name}
-            <div class="credit-face">
+          <div class="credit-face">
+            {#key focus.name}
               <span class="credit-value" lang={catalogLang(i18n.locale, focus.name)} class:has-quotes={useCornerQuotes}>
                 {#if useCornerQuotes}
                   <span class="credit-quote is-open" aria-hidden="true">「</span>
@@ -281,32 +282,32 @@
                   <span class="credit-quote is-close" aria-hidden="true">」</span>
                 {/if}
               </span>
-              <div class="credit-stats">
-                <button
-                  data-action="credit-tracks"
-                  type="button"
-                  class="credit-stat tabular"
-                  aria-controls={detailId}
-                  aria-expanded={expanded && detailTab === 'tracks'}
-                  onclick={(event) => toggleDetail('tracks', event)}
-                >
-                  <span>{countLabel('slide07.songs', { count: focus.songs.length })}</span>
-                  <span class="stat-caret" class:is-open={expanded && detailTab === 'tracks'} aria-hidden="true"></span>
-                </button>
-                <button
-                  data-action="credit-performers"
-                  type="button"
-                  class="credit-stat tabular"
-                  aria-controls={detailId}
-                  aria-expanded={expanded && detailTab === 'performers'}
-                  onclick={(event) => toggleDetail('performers', event)}
-                >
-                  <span>{countLabel('slide07.performers', { count: focus.artists.length })}</span>
-                  <span class="stat-caret" class:is-open={expanded && detailTab === 'performers'} aria-hidden="true"></span>
-                </button>
-              </div>
+            {/key}
+            <div class="credit-stats">
+              <button
+                data-action="credit-tracks"
+                type="button"
+                class="credit-stat tabular"
+                aria-controls={detailId}
+                aria-expanded={expanded && detailTab === 'tracks'}
+                onclick={(event) => toggleDetail('tracks', event)}
+              >
+                <span><RollingNumber value={countLabel('slide07.songs', { count: focus.songs.length })} /></span>
+                <span class="stat-caret" class:is-open={expanded && detailTab === 'tracks'} aria-hidden="true"></span>
+              </button>
+              <button
+                data-action="credit-performers"
+                type="button"
+                class="credit-stat tabular"
+                aria-controls={detailId}
+                aria-expanded={expanded && detailTab === 'performers'}
+                onclick={(event) => toggleDetail('performers', event)}
+              >
+                <span><RollingNumber value={countLabel('slide07.performers', { count: focus.artists.length })} /></span>
+                <span class="stat-caret" class:is-open={expanded && detailTab === 'performers'} aria-hidden="true"></span>
+              </button>
             </div>
-          {/key}
+          </div>
         </div>
       </div>
 
@@ -682,7 +683,7 @@
       animation: tile-in 320ms var(--ease-editorial) calc(var(--i) * 45ms) backwards;
     }
 
-    .credit-face,
+    .credit-value,
     .detail-drawer {
       animation: selection-in 200ms var(--ease-editorial);
     }
