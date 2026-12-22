@@ -13,9 +13,9 @@ export type LensSettings =
 export type LensLayout = LensSettings & { width: number; height: number; dpr: number; reducedChroma: boolean };
 export type LensMessage =
   | LensInput
-  | { type: 'layout'; layout: LensLayout; canvas?: OffscreenCanvas; labelBitmap?: ImageBitmap }
+  | { type: 'layout'; generation: number; layout: LensLayout; canvas?: OffscreenCanvas; labelBitmap?: ImageBitmap }
   | { type: 'labels'; labelBitmap: ImageBitmap }
-  | { type: 'pause' };
+  | { type: 'pause' | 'park' };
 
 type Dock = ReturnType<typeof createDockSimulation>;
 
@@ -46,12 +46,15 @@ export function segmentPress(
   return { index: Math.max(0, Math.min(count - 1, Math.floor((x - 3) / slot))), extent: slot };
 }
 
+let nextGeneration = 0;
+
 export function connectLens(
   canvas: HTMLCanvasElement,
   makeWorker: () => Worker,
   settings: () => LensSettings,
   show: (active: boolean) => void,
   rasterize?: (dpr: number) => ImageBitmap | undefined,
+  reuse?: { worker?: Worker; release: (worker: Worker) => void },
 ) {
   const flat = matchMedia('(prefers-reduced-motion: reduce), (prefers-contrast: more), (forced-colors: active)');
   const transparency = matchMedia('(prefers-reduced-transparency: reduce)');
@@ -62,6 +65,7 @@ export function connectLens(
   let hosted = !host || (host.clientWidth > 0 && host.clientHeight > 0);
   let worker: Worker | undefined;
   let failed = false;
+  let generation = ++nextGeneration;
   let interacting = false;
   let pendingLayout = false;
   function stop() {
@@ -92,6 +96,7 @@ export function connectLens(
     const config = settings();
     if (failed || typeof OffscreenCanvas === 'undefined' || typeof canvas.transferControlToOffscreen !== 'function') return;
     if (flat.matches) {
+      generation = ++nextGeneration;
       sent = { ...unsent };
       show(false);
       post({ type: 'pause' });
@@ -118,16 +123,18 @@ export function connectLens(
       const transfer: Transferable[] = labelBitmap ? [labelBitmap] : [];
       let surface: OffscreenCanvas | undefined;
       if (!worker) {
-        worker = makeWorker();
+        worker = reuse?.worker ?? makeWorker();
         worker.onerror = stop;
         worker.onmessage = ({ data }) => {
-          if (data === 'ready') show(!flat.matches);
+          if (data?.type === 'ready' && data.generation === generation) show(!flat.matches);
           if (data === 'failed') stop();
         };
-        surface = canvas.transferControlToOffscreen();
-        transfer.push(surface);
+        if (!reuse?.worker) {
+          surface = canvas.transferControlToOffscreen();
+          transfer.push(surface);
+        }
       }
-      post({ type: 'layout', layout, canvas: surface, labelBitmap }, transfer);
+      post({ type: 'layout', generation, layout, canvas: surface, labelBitmap }, transfer);
     } catch {
       stop();
     }
@@ -172,6 +179,11 @@ export function connectLens(
       theme.disconnect();
       for (const query of queries) query.removeEventListener('change', update);
       window.removeEventListener('resize', update);
+      if (!failed && reuse) {
+        const retained = worker ?? reuse.worker;
+        if (retained) reuse.release(retained);
+        worker = undefined;
+      }
       stop();
     },
   };

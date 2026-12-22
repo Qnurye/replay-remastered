@@ -79,8 +79,8 @@ export function stepLensMachine(previous: Machine, input: LensInput, reducedMoti
 type Frame = ReturnType<typeof stepDockSimulation>;
 type Draw = (layout: Layout, frame: Frame, labels?: ImageBitmap) => void;
 
-function webgl(gl: WebGLRenderingContext | WebGL2RenderingContext, modern: boolean): Draw {
-  const uniform = createGlassProgram(gl, modern, 'interactive');
+function webgl(gl: WebGLRenderingContext | WebGL2RenderingContext, modern: boolean, mode: Layout['mode']): Draw {
+  const uniform = createGlassProgram(gl, modern, mode);
   const parser = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })!;
   function rgbOf(css: string): [number, number, number] {
     parser.fillStyle = css;
@@ -133,7 +133,6 @@ function webgl(gl: WebGLRenderingContext | WebGL2RenderingContext, modern: boole
     gl.uniform2f(uniform('pillSize'), pill.width, pill.height);
     gl.uniform1f(uniform('pixel'), 1 / layout.dpr);
     gl.uniform1f(uniform('fit'), handle ? 1 : lensFit(layout.width - 48));
-    gl.uniform1f(uniform('handle'), Number(handle));
     gl.uniform1f(uniform('dark'), Number(handle || layout.isDark));
     gl.uniform1f(uniform('chroma'), Number(!layout.reducedChroma));
     gl.uniform1f(uniform('strength'), frame.lift);
@@ -157,6 +156,7 @@ function run(scope: DedicatedWorkerGlobalScope) {
   let last = 0;
   let deadline = 0;
   let ready = false;
+  let generation = 0;
   let velocityUntil = 0;
   let origin = 0;
   let pressedIndex = 0;
@@ -175,7 +175,7 @@ function run(scope: DedicatedWorkerGlobalScope) {
     labels = undefined;
     if (!ready) {
       ready = true;
-      scope.postMessage('ready');
+      scope.postMessage({ type: 'ready', generation });
     }
     if (frame.moving || dock.velocity) {
       deadline = Math.max(now, deadline + interval);
@@ -192,6 +192,7 @@ function run(scope: DedicatedWorkerGlobalScope) {
 
   function configure(data: Extract<Message, { type: 'layout' }>) {
     const next = data.layout;
+    generation = data.generation;
     layout = next;
     if (data.canvas) {
       surface = data.canvas;
@@ -201,7 +202,7 @@ function run(scope: DedicatedWorkerGlobalScope) {
         scope.close();
         return false;
       }
-      draw = webgl(context.gl, context.modern);
+      draw = webgl(context.gl, context.modern, next.mode);
     }
     fit(next);
     adoptLabels(data.labelBitmap);
@@ -239,10 +240,16 @@ function run(scope: DedicatedWorkerGlobalScope) {
       paintSurface(data);
       return;
     }
-    if (data.type === 'pause') {
+    if (data.type === 'pause' || data.type === 'park') {
       scope.clearTimeout(timer);
       timer = undefined;
       ready = false;
+      labels?.close();
+      labels = undefined;
+      if (data.type === 'park') {
+        surface.width = surface.height = 1;
+        scope.postMessage('parked');
+      }
       return;
     }
     if (data.type === 'layout') {

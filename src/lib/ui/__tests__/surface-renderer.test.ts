@@ -57,7 +57,10 @@ it('leaves the CSS surface in place when workers cannot create a WebGL context',
 });
 
 it.each([true, false])('shares the physical finish and tone across both shader paths (WebGL2 %s)', modern => {
-  const interactive = buildGlassShaderSources(modern, 'interactive').fragment;
+  const interactive = buildGlassShaderSources(modern, 'segmented').fragment;
+  const handle = buildGlassShaderSources(modern, 'handle').fragment;
+  expect(handle).toBe(interactive.replace('float handle = 0.0;', 'float handle = 1.0;'));
+  expect(handle).toContain('float handle = 1.0;');
   const panel = buildGlassShaderSources(modern, 'surface').fragment;
   const optics = interactive.split('uniform sampler2D')[0];
   expect(panel.split('uniform sampler2D')[0]).toBe(optics);

@@ -2,7 +2,7 @@ import { RIM_SAMPLES } from './glass-lighting';
 import { CRYSTAL_OPTICS_DEFAULTS } from './glass-surface';
 import { LENS_BEZEL, LENS_CHROMA, LENS_EDGE_SCALE, LENS_FALLOFF, LENS_SPLIT } from './lens-optics';
 
-type GlassMode = 'interactive' | 'surface';
+type GlassMode = 'segmented' | 'handle' | 'surface';
 
 const optics = `
 precision highp float;
@@ -170,11 +170,12 @@ vec3 bodyTone(vec3 seen, float lifted) {
 }
 `;
 
-const interactive = `
+const interactive = (mode: Exclude<GlassMode, 'surface'>) => `
 uniform sampler2D labelTexture;
 uniform vec2 center, size, lensCorner, dockCenter, dockSize, pillCenter, pillSize;
 uniform vec3 paper, ink, accent;
-uniform float handle, strength, presence, pillAlpha, chroma, light, touchX, leftLuma, rightLuma;
+const float handle = ${mode === 'handle' ? '1.0' : '0.0'};
+uniform float strength, presence, pillAlpha, chroma, light, touchX, leftLuma, rightLuma;
 #define shadow (mix(0.06, 0.16, dark) * presence)
 #define shadowOffset (6.0 * fit)
 #define shadowRadius (9.0 * fit)
@@ -250,14 +251,10 @@ vec4 lensSource(vec2 at) {
     float line = 1.0 - smoothstep(0.5 - pixel * 0.5, 0.5 + pixel * 0.5, abs(seam));
     return vec4(mix(mix(paper, ink, step(0.0, seam)), vec3(1.0), line), line);
   }
-  vec4 bar = barGround(at);
-  return vec4(bar.rgb + paper * (1.0 - bar.a), 1.0);
+  return barGround(at);
 }
 
 vec4 navColor(vec2 here) {
-  vec4 plain = vec4(0.0);
-  if (handle < 0.5) plain = over(barGround(here), vec4(0.0, 0.0, 0.0, barCast(here)));
-  if (presence <= 0.0) return plain;
   vec2 halfSize = size * 0.5;
   vec2 p = here - center;
   vec2 corner = min(lensCorner, halfSize);
@@ -265,8 +262,6 @@ vec4 navColor(vec2 here) {
   vec2 q;
   float d = scaledCapsule(p, halfSize, corner, q);
   float coverage = clamp(0.5 - d, 0.0, 1.0);
-  vec4 shaded = over(vec4(0.0, 0.0, 0.0, lensShadowAt(here) * (1.0 - coverage)), plain);
-  if (d >= glassEdgeWidth) return shaded;
   float bend = mix(strength, 1.0, handle);
   float within = max(-d, 0.0);
   vec2 spine = max(q, 0.0);
@@ -287,12 +282,30 @@ vec4 navColor(vec2 here) {
   vec2 shiftRed = shiftGreen - normal * split;
   vec2 shiftBlue = shiftGreen + normal * split;
   vec2 base = center + inner;
-  vec4 middle = lensSource(base + shiftGreen);
-  vec3 seen = middle.rgb;
-  if (split > 0.001) {
-    vec3 channels = vec3(lensSource(base + shiftRed).r, middle.g, lensSource(base + shiftBlue).b);
-    seen = boundedFringe(channels, middle.rgb, ${LENS_CHROMA});
+  vec4 plain = vec4(0.0);
+  vec4 middle = vec4(0.0);
+  vec3 channels = vec3(0.0);
+  for (int tap = 0; tap < 4; tap++) {
+    if (tap == 1 && (presence <= 0.0 || d >= glassEdgeWidth)) break;
+    if (tap == 2 && split <= 0.001) break;
+    vec2 shift = tap == 1 ? shiftGreen : tap == 2 ? shiftRed : shiftBlue;
+    vec4 color = lensSource(tap == 0 ? here : base + shift);
+    if (tap == 0) {
+      if (handle < 0.5) plain = over(color, vec4(0.0, 0.0, 0.0, barCast(here)));
+      continue;
+    }
+    if (handle < 0.5) color = vec4(color.rgb + paper * (1.0 - color.a), 1.0);
+    if (tap == 1) {
+      middle = color;
+      channels = color.rgb;
+    }
+    if (tap == 2) channels.r = color.r;
+    if (tap == 3) channels.b = color.b;
   }
+  if (presence <= 0.0) return plain;
+  vec4 shaded = over(vec4(0.0, 0.0, 0.0, lensShadowAt(here) * (1.0 - coverage)), plain);
+  if (d >= glassEdgeWidth) return shaded;
+  vec3 seen = boundedFringe(channels, middle.rgb, ${LENS_CHROMA});
   float finish = smoothstep(0.0, 0.35, bend);
   float lineAlpha = (1.0 - smoothstep(0.0, pixel * 0.9, within)) * 0.45 * mix(1.6, 0.4, dark) * finish;
   vec3 edgeColor = mix(vec3(0.7, 0.7, 0.72), vec3(0.75, 0.75, 0.78), dark);
@@ -384,7 +397,7 @@ export function buildGlassShaderSources(modern: boolean, mode: GlassMode) {
   const vertex = (modern ? '#version 300 es\nin' : 'attribute') +
     ' vec2 point; void main() { gl_Position = vec4(point, 0., 1.); }';
   const fragment = (modern ? '#version 300 es\nout highp vec4 result;\n' : '') +
-    (optics + (mode === 'surface' ? surface : interactive))
+    (optics + (mode === 'surface' ? surface : interactive(mode)))
       .replaceAll('SAMPLE', modern ? 'texture' : 'texture2D')
       .replaceAll('OUTPUT', modern ? 'result' : 'gl_FragColor');
   return { vertex, fragment };

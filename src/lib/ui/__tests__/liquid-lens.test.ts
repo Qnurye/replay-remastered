@@ -344,7 +344,7 @@ describe('lens connection', () => {
     return { watched, measure: (...entries: Parameters<typeof measure>[0]) => measure(entries) };
   }
 
-  function harness() {
+  function harness(reuse?: Parameters<typeof connectLens>[5]) {
     const { watched, measure } = stubBrowser();
     const posted: LensMessage[] = [];
     const worker = {
@@ -375,14 +375,16 @@ describe('lens connection', () => {
       accentColor: '#d9a066',
       isDark: true,
     });
+    const show = vi.fn();
     const lens = connectLens(
       canvas as unknown as HTMLCanvasElement,
       () => worker as unknown as Worker,
       settings,
-      () => {},
+      show,
       rasterize,
+      reuse,
     );
-    return { lens, posted, transfer, canvas, track, stage, state, rasterize, resize, measure, watched };
+    return { show, lens, posted, transfer, canvas, track, stage, state, rasterize, resize, measure, watched };
   }
 
   it('transfers the canvas once and sends the first full layout', () => {
@@ -390,6 +392,25 @@ describe('lens connection', () => {
     expect(transfer).toHaveBeenCalledTimes(1);
     expect(posted).toHaveLength(1);
     expect(posted[0]).toMatchObject({ type: 'layout', layout: { index: 0, width: 300, height: 90, dpr: 2 } });
+  });
+
+  it('ignores delayed readiness from the previous control on a reused canvas', () => {
+    const postMessage = vi.fn();
+    const worker = { postMessage } as unknown as Worker;
+    const release = vi.fn();
+    const first = harness({ worker, release });
+    const oldFrame = postMessage.mock.calls[0][0];
+    first.lens.destroy();
+    expect(release).toHaveBeenCalledWith(worker);
+    const second = harness({ worker, release });
+    const nextFrame = postMessage.mock.calls[1][0];
+    expect(second.transfer).not.toHaveBeenCalled();
+    const ready = (generation: number) => worker.onmessage?.call(worker, { data: { type: 'ready', generation } } as MessageEvent);
+    ready(oldFrame.generation);
+    expect(second.show).not.toHaveBeenCalled();
+    ready(nextFrame.generation);
+    expect(second.show).toHaveBeenCalledWith(true);
+    second.lens.destroy();
   });
 
   it('turns a pure tab change into a label refresh plus select without resizing the canvas', () => {

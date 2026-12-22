@@ -268,6 +268,7 @@
     let appearance: ReturnType<typeof readAppearance>;
     let fontRevision = 0;
     lens = renderer.connect(
+      track,
       () => {
         if (!isPressed || !appearance) appearance = readAppearance(fontRevision);
         return {

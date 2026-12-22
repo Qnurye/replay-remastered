@@ -32,6 +32,7 @@
   onMount(() => {
     const slider = handle.closest<HTMLElement>('[role="slider"]');
     lens = renderer.connect(
+      handle,
       () => ({ mode: 'handle', leftColor, rightColor, dragging: dragging || pressed, ...live }),
       (ready) => active = ready,
     );

@@ -48,6 +48,7 @@
   import NativeSheet, { trackPress } from './NativeSheet.svelte';
   import ReportEntryNotice, { entryNoticeDue } from './ReportEntryNotice.svelte';
   import GlassLens from '../ui/GlassLens.svelte';
+  import { provideLensPool } from '../ui/lens-pool';
   import { DOCK_HEIGHT, DOCK_PROGRESS_WIDTH } from '../ui/dock-optics';
   import { prioritizeFloatingGlass } from '../ui/liquid-glass';
   import { coverReveal, ghostReveal, revealExtent, type RevealItem } from '../ui/cover-reveal';
@@ -145,6 +146,7 @@
     onDisconnectAppleMusic,
   }: Props = $props();
 
+  provideLensPool();
   onMount(() => onReportAction('report_ready'));
 
   onMount(() => {

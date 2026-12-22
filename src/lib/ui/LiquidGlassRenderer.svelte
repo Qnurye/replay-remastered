@@ -3,6 +3,7 @@
   import { connectLens, type LensSettings } from './liquid-lens-client';
   import { liquidGlass, type LiquidGlassVariant } from './liquid-glass';
   import { watchNativeGlass } from './glass-optics';
+  import { lensCanvas, reportLensPool } from './lens-pool';
   import { CRYSTAL_MARGIN } from './glass-surface';
   import { connectSurface, createGlassWorker, onGlassPaint } from './glass-surface-client';
 
@@ -16,7 +17,7 @@
   }
 
   let { mode = 'surface', variant, rim, radius, bezel, reducedMotion = false }: Props = $props();
-  let canvas = $state<HTMLCanvasElement>()!;
+  const pool = reportLensPool();
   let material = $state<HTMLSpanElement>()!;
   let allowed = $state(false);
   let live = $state(false);
@@ -24,11 +25,28 @@
   let lighting: Uint8Array | undefined;
 
   export function connect(
+    owner: HTMLElement,
     settings: () => LensSettings,
     show: (active: boolean) => void,
     rasterize?: (dpr: number) => ImageBitmap | undefined,
   ) {
-    return connectLens(canvas, createGlassWorker, settings, onGlassPaint(canvas, show), rasterize);
+    if (mode === 'surface') throw new Error('Expected an interactive lens');
+    const kind = mode;
+    const cached = pool?.take(kind);
+    const canvas = cached?.canvas ?? lensCanvas();
+    canvas.dataset.glassRenderer = mode;
+    owner.prepend(canvas);
+    const connection = connectLens(canvas, createGlassWorker, settings, onGlassPaint(canvas, show), rasterize, pool && {
+      worker: cached?.worker,
+      release: worker => pool.park(kind, { canvas, worker }),
+    });
+    return {
+      ...connection,
+      destroy() {
+        connection.destroy();
+        canvas.remove();
+      },
+    };
   }
 
   onMount(() => {
@@ -75,8 +93,6 @@
       {/if}
     {/if}
   </span>
-{:else}
-  <canvas bind:this={canvas} class="lens-canvas" width="1" height="1" data-glass-renderer={mode} aria-hidden="true"></canvas>
 {/if}
 
 <style>
