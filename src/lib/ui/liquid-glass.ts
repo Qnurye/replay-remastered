@@ -20,7 +20,6 @@ export interface LiquidGlassActionOptions {
   backdrop?: BackdropKind;
   disabled?: boolean;
   onRim?: RimListener;
-  radius?: number;
 }
 
 interface LitSurface {

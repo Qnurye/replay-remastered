@@ -75,29 +75,29 @@
   let topLayer: HTMLDivElement;
   let fade: Animation | undefined;
 
+  function settle(next: Stops) {
+    fade?.cancel();
+    fade = undefined;
+    base = next;
+    top = null;
+  }
+
   function transitionTo(next: Stops, instant: boolean) {
-    if (instant || !topLayer?.animate) {
-      fade?.cancel();
-      fade = undefined;
-      base = next;
-      top = null;
-      return;
-    }
-    const target = top ?? base;
-    if (target.every((value, i) => value === next[i])) {
-      if (fade && fade.playbackRate < 0) fade.reverse();
-      return;
-    }
-    if (fade && base.every((value, i) => value === next[i])) {
-      if (fade.playbackRate > 0) fade.reverse();
-      return;
-    }
+    if (instant || !topLayer?.animate) return settle(next);
+    const atBase = base.every((value, i) => value === next[i]);
     if (fade && top) {
-      const progress = fade.effect?.getComputedTiming().progress ?? 1;
-      const blend = (i: number) => mixHex(target[i], base[i], progress);
+      const progress = fade.effect?.getComputedTiming().progress ?? 0;
+      const atTop = top.every((value, i) => value === next[i]);
+      if (atBase || atTop) {
+        if (atBase ? progress <= 0 : progress >= 1) return settle(next);
+        fade.updatePlaybackRate(atBase ? -1 : 1);
+        return;
+      }
+      const source = top;
+      const blend = (i: number) => mixHex(source[i], base[i], progress);
       base = [blend(0), blend(1), blend(2), blend(3)];
       fade.cancel();
-    }
+    } else if (atBase) return;
     top = next;
     const motion = topLayer.animate([{ opacity: 0 }, { opacity: 1 }], {
       duration: 420,
@@ -106,11 +106,7 @@
     });
     fade = motion;
     motion.onfinish = () => {
-      if (fade !== motion) return;
-      if (motion.playbackRate > 0) base = next;
-      top = null;
-      motion.cancel();
-      fade = undefined;
+      if (fade === motion) settle(stops);
     };
   }
 

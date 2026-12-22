@@ -109,8 +109,8 @@
   const mapFrame: Rect = { x: 0, y: 0, width: MAP_WIDTH, height: MAP_HEIGHT };
   const hasCover = (url: string) => Boolean(url) && !brokenCovers[url];
   const swatchOf = (song: RankedSong, tone: Tone) => normalizeHex(song.artwork.bgColor, '') || tone.fill;
-  const tileStyle = (tile: CoverTile<RankedSong>, content: Rect, tone: Tone, delay: number) =>
-    `${placeIn(tile.rect, content)}; --side: ${(Math.min(tile.rect.width, tile.rect.height) - TILE_GAP).toFixed(2)}; --swatch: ${swatchOf(tile.song, tone)}; --delay: ${delay}ms`;
+  const tileStyle = (tile: CoverTile<RankedSong>, content: Rect, tone: Tone) =>
+    `${placeIn(tile.rect, content)}; --swatch: ${swatchOf(tile.song, tone)}`;
   const genreSummary = (genre: Genre) =>
     `${genre.name}, ${countLabel('slide08.songsCount', { count: genre.count })}, ${percent(genre.count)}`;
 
@@ -218,8 +218,8 @@
             >
               <span class="plate" aria-hidden="true">
                 <span class="tiles">
-                  {#each territory.tiles as tile, index (tile.key)}
-                    <span class="tile" style={tileStyle(tile, territory.content, tone, Math.min(order * 60 + index * 14, 720))}>
+                  {#each territory.tiles as tile (tile.key)}
+                    <span class="tile" style={tileStyle(tile, territory.content, tone)}>
                       {#if hasCover(tile.song.artwork.url)}
                         <img
                           data-artwork-color={tile.song.artwork.bgColor}
@@ -457,7 +457,7 @@
       background-color 420ms var(--ease-color, ease),
       box-shadow 320ms var(--ease-editorial),
       translate 320ms var(--ease-editorial);
-    animation: plate-in 520ms var(--ease-editorial) var(--delay) both;
+    animation: plate-in 520ms var(--ease-editorial) var(--delay) backwards;
   }
 
   .territory.is-ringed .plate {
@@ -488,7 +488,6 @@
 
   .tile {
     position: absolute;
-    animation: tile-in 560ms var(--ease-editorial) var(--delay) both;
   }
 
   .tile::before,
@@ -532,16 +531,7 @@
   @keyframes plate-in {
     from {
       opacity: 0;
-    }
-    to {
-      opacity: 1;
-    }
-  }
-
-  @keyframes tile-in {
-    from {
-      opacity: 0;
-      transform: scale(0.82);
+      transform: scale(0.96);
     }
     to {
       opacity: 1;
@@ -721,8 +711,7 @@
       transition: none;
     }
 
-    .plate,
-    .tile {
+    .plate {
       animation: none;
     }
   }

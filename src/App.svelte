@@ -12,6 +12,7 @@
   import type { MessageKey } from './lib/i18n';
   import { i18n } from './lib/i18n/store.svelte';
   import LandingView from './lib/components/LandingView.svelte';
+  import Wordmark from './lib/ui/Wordmark.svelte';
   import ReportLaunchStage, { type BlastOrigin } from './lib/components/ReportLaunchStage.svelte';
   import type { LaunchStage } from './lib/motion/launch-progress';
   import { linkedSample, REPORT_YEAR, sampleVariants, type DemoVariant, type SampleId } from './lib/season';
@@ -65,7 +66,8 @@
   let forcedErrorState = $state<Extract<ReportState, { kind: 'error' }> | null>(null);
   let sources = $state.raw<ReturnType<typeof historySources> | null>(null);
   const tierB = $derived(sources?.tierB ?? null);
-  let isLoading = $state(false);
+  const initialSample = typeof location === 'undefined' ? undefined : linkedSample(location.search);
+  let isLoading = $state(Boolean(initialSample));
   let launchActive = $state(false);
   let launchOrigin = $state<BlastOrigin | null>(null);
   let launchMode = $state<'reveal' | 'abort'>('reveal');
@@ -174,9 +176,8 @@
   onMount(() => {
     startVisit();
     const stop = startInteractions();
-    const sample = linkedSample(location.search);
-    countPage(sample && sampleVariants[sample]);
-    if (sample) void openSample(sample);
+    countPage(initialSample && sampleVariants[initialSample]);
+    if (initialSample) void openSample(initialSample);
     else {
       count({ event: 'landing_view' });
       prepareAppleMusic();
@@ -522,7 +523,9 @@
   });
 </script>
 
-{#if view === 'landing' || !reportState}
+{#if initialSample && isLoading && !reportState && !launchActive}
+  <div class="sample-loading" role="status" aria-label={i18n.t('landing.loading')}><Wordmark /></div>
+{:else if view === 'landing' || !reportState}
   <LandingView
     importOpen={tierBOpen}
     {isLoading}
@@ -597,6 +600,13 @@
 </dialog>
 
 <style>
+  .sample-loading {
+    display: grid;
+    min-height: 100dvh;
+    place-items: center;
+    color: #f1ebe2;
+  }
+
   .reload {
     width: min(340px, calc(100% - 40px));
     padding: 24px 20px 18px;
