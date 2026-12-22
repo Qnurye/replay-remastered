@@ -149,7 +149,6 @@
 
   const outlier = $derived(!selection && overlap.misses.length === 1 && overlap.hits.length > 1 ? trackAt(report.portrait, overlap.misses[0]) : null);
   const eligibleCount = $derived(eligiblePool.length);
-  const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
 
   const crateLast = $derived(Math.max(0, spines.length - 1));
   const crateCenter = $derived(Math.min(crateLast, Math.max(0, Math.round(displayPos))));
@@ -726,7 +725,6 @@
                     key: song.artwork.url,
                     artworkUrl: song.artwork.url,
                     rank: song.rank,
-                    total: ribbonTotal,
                     hex: song.artwork.bgColor,
                     disabled: !isFocused,
                   }}
@@ -757,7 +755,6 @@
                   key: heroArtwork.url,
                   artworkUrl: heroArtwork.url,
                   rank: 1,
-                  total: ribbonTotal,
                   hex: heroArtwork.bgColor,
                 }}
               >

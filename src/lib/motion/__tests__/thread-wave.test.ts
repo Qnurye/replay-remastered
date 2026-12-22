@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   WAVE_ARRIVE_S,
   WAVE_END_S,
-  WAVE_REST_PX,
   WAVE_RISE_PX,
   WAVE_SETTLE_S,
   WAVE_TRAVEL_S,
@@ -10,11 +9,11 @@ import {
   cruiseProgress,
   waveCrest,
   waveHeights,
-  waveOutline,
   waveSamples,
 } from '../thread-wave';
 
 const WIDTH = 390;
+const centers = Array.from({ length: 101 }, (_, index) => index / 100);
 
 function peakOf(heights: number[], samples: ReturnType<typeof waveSamples>) {
   let index = 0;
@@ -51,7 +50,7 @@ describe('thread wave', () => {
   });
 
   it('swells to the engaged height under the crest and stays flat far ahead of it', () => {
-    const samples = waveSamples(WIDTH);
+    const samples = waveSamples(WIDTH, centers);
     const elapsed = WAVE_ARRIVE_S + WAVE_TRAVEL_S / 2;
     const heights = waveHeights(samples, WIDTH, elapsed);
     const peak = peakOf(heights, samples);
@@ -63,14 +62,14 @@ describe('thread wave', () => {
   });
 
   it('never lets the trailing ripple pile far above the crest height', () => {
-    const samples = waveSamples(WIDTH);
+    const samples = waveSamples(WIDTH, centers);
     for (let elapsed = 0; elapsed <= WAVE_END_S + WAVE_SETTLE_S; elapsed += 0.05) {
       expect(Math.max(...waveHeights(samples, WIDTH, elapsed))).toBeLessThan(WAVE_RISE_PX * 1.2);
     }
   });
 
   it('leaves a trough and then a smaller ripple behind the crest instead of a sliding block', () => {
-    const samples = waveSamples(WIDTH);
+    const samples = waveSamples(WIDTH, centers);
     for (const share of [0.3, 0.5]) {
       const elapsed = WAVE_ARRIVE_S + WAVE_TRAVEL_S * share;
       const heights = waveHeights(samples, WIDTH, elapsed);
@@ -86,23 +85,20 @@ describe('thread wave', () => {
   });
 
   it('settles completely once the wave is over', () => {
-    const samples = waveSamples(WIDTH);
+    const samples = waveSamples(WIDTH, centers);
     const heights = waveHeights(samples, WIDTH, WAVE_END_S + WAVE_SETTLE_S);
     expect(Math.max(...heights)).toBeLessThan(0.12);
   });
 
   it('scales the whole profile when released', () => {
-    const samples = waveSamples(WIDTH);
+    const samples = waveSamples(WIDTH, centers);
     const elapsed = WAVE_ARRIVE_S + 1;
     const full = waveHeights(samples, WIDTH, elapsed);
     const half = waveHeights(samples, WIDTH, elapsed, 0.5);
     half.forEach((height, index) => expect(height).toBeCloseTo(full[index] / 2, 6));
   });
 
-  it('outlines the bar from the top edge down to the rest line plus the swell', () => {
-    const samples = waveSamples(100);
-    const outline = waveOutline(samples, samples.map(() => 0), 100);
-    expect(outline.startsWith('polygon(0px 0px, 100.0px 0px, 100.0px 3.00px')).toBe(true);
-    expect(outline.endsWith(`0.0px ${WAVE_REST_PX.toFixed(2)}px)`)).toBe(true);
+  it('centers the swell on the weighted album bands', () => {
+    expect(waveSamples(400, [0.375, 0.875]).map(sample => sample.x)).toEqual([150, 350]);
   });
 });

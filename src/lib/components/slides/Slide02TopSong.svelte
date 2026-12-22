@@ -38,8 +38,6 @@
   const progress = $derived(isActive && snapshot.duration > 0 ? Math.min(1, snapshot.currentTime / snapshot.duration) : 0);
   const halo = $derived(isPlaying ? Math.min(1, Math.max(0, snapshot.amplitude)) : 0);
 
-  const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
-
   $effect(() => {
     onTintOverride?.(buildSlidePalette(song.artwork));
   });
@@ -89,7 +87,6 @@
         key: song.artwork.url,
         artworkUrl: song.artwork.url,
         rank: song.rank,
-        total: ribbonTotal,
         hex: song.artwork.bgColor,
       }}
     >

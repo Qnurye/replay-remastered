@@ -101,7 +101,6 @@
     return lone ? { name: lone.name, rank: lone.songs[0].rank } : null;
   });
   const islandTrack = $derived(island ? trackAt(report.analysis, island.rank) : null);
-  const ribbonTotal = $derived(report.colorRibbon.length || report.analysis.tracks.length);
 
   const songTitle = (name: string) => i18n.quote(name);
   const share = (value: number, span: number) => `${((value / span) * 100).toFixed(3)}%`;
@@ -310,7 +309,7 @@
             width="48"
             height="48"
             decoding="async"
-            use:dropFromRibbon={{ rank: island.rank, total: ribbonTotal, hex: islandTrack.artwork.bgColor, delay: 120 }}
+            use:dropFromRibbon={{ rank: island.rank, hex: islandTrack.artwork.bgColor, delay: 120 }}
           />
           <span class="track" lang={catalogLang(i18n.locale, islandTrack.name, islandTrack.artistName)}>
             <span class="island-name">{songTitle(islandTrack.name)}</span>

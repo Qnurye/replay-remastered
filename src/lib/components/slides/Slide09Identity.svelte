@@ -101,7 +101,6 @@
   const markA = $derived(i18n.t('slide09.sideAMark'));
   const markB = $derived(sideB ? i18n.t('slide09.sideBMark') : null);
   const activeLabel = $derived(flipped && markB ? markB : markA);
-  const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
 
   function openRecord() {
     airborne = false;
@@ -267,7 +266,6 @@
               key: sideA.artwork.url,
               artworkUrl: sideA.artwork.url,
               rank: sideA.rank,
-              total: ribbonTotal,
               hex: sideA.artwork.bgColor,
               disabled: flipped,
               onLanding: trackLanding,
@@ -286,7 +284,6 @@
               key: sideB.artwork.url,
               artworkUrl: sideB.artwork.url,
               rank: sideB.rank,
-              total: ribbonTotal,
               hex: sideB.artwork.bgColor,
               disabled: !flipped,
               onLanding: trackLanding,
@@ -311,7 +308,6 @@
               key: sideA.artwork.url,
               artworkUrl: sideA.artwork.url,
               rank: sideA.rank,
-              total: ribbonTotal,
               hex: sideA.artwork.bgColor,
               onLanding: trackLanding,
             }}

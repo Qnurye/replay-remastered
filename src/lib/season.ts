@@ -1,6 +1,7 @@
 import type { DemoScenarioId } from './types';
 
 export const REPORT_YEAR = 2026;
+export const RIBBON_ALBUMS = 24;
 export const OVERVIEW_TRACKS = 100;
 export const APP_NAME = `Replay ’${String(REPORT_YEAR).slice(-2)}`;
 export const APP_EDITION = 'Remastered';

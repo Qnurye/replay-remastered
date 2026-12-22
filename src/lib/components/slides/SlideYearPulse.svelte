@@ -38,7 +38,6 @@
   const pulse = $derived(report.portrait.pulse);
   const tracks = $derived(report.portrait.tracks.length ? report.portrait.tracks : report.topSongs);
   const totalTracks = $derived(tracks.length || report.summaryCounts.songs);
-  const ribbonTotal = $derived(report.colorRibbon.length || tracks.length);
 
   const months = $derived([...pulse.monthly].sort((a, b) => a.month - b.month));
   const showMonths = $derived(months.length >= 2);
@@ -259,7 +258,6 @@
                   style={`background: ${normalizeHex(song.artwork.bgColor)}`}
                   use:dropFromRibbon={{
                     rank: activeMatch?.rank ?? 1,
-                    total: ribbonTotal,
                     hex: song.artwork.bgColor,
                     disabled: touched || !activeMatch,
                   }}

@@ -71,6 +71,19 @@ describe('production counters', () => {
     }]);
   });
 
+  it('rejects retired contents and play-count controls, overlays and navigation', async () => {
+    const retired = [
+      ...['chapter-select', 'chapters-open', 'analysis-tracks', 'analysis-more'].map(control => ({
+        ...view, event: 'ui_action', control, input_method: 'pointer',
+      })),
+      ...['chapters', 'analysis-tracks'].map(screen => ({ ...view, event: 'screen_view', screen })),
+      { ...view, event: 'screen_navigation', destination: 'top-song', method: 'chapters' },
+    ];
+    for (const item of retired) {
+      expect((await worker.fetch(post({ ...batch, items: [item] }), env, ctx)).status).toBe(400);
+    }
+  });
+
   it('delivers one PostHog event per action, preserving relative order and anonymous context', async () => {
     const items = [gesture, tab, { ...view, event: 'screen_dwell', seq: 7, elapsed_ms: 20100, active_ms: 140, visible_ms: 220, end_reason: 'hidden' }];
     expect((await worker.fetch(post({ ...batch, items }), env, ctx)).status).toBe(204);

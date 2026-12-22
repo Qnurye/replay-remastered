@@ -666,7 +666,7 @@ it('keeps rank order, skips duplicate ranks and ids, and never bridges missing c
   data.songs = [e, c, a, d, b, { ...b, id: 'duplicate-rank' }, { ...a, rank: 6 }];
   const { portrait, colorRibbon, summaryCounts } = reportFor(data);
   expect(summaryCounts.songs).toBe(5);
-  expect(colorRibbon[1]).toMatchObject({ hasSourceBg: false, artworkUrl: b.artwork.url });
+  expect(colorRibbon.find(stop => stop.ranks.includes(b.rank))?.hasSourceBg).toBe(true);
   expect(portrait.tracks.map(song => song.rank)).toEqual([1, 2, 3, 4, 7]);
   expect(portrait.light).toMatchObject({ validRanks: [1, 3, 4, 7], cut: [3, 4], uniqueDarkest: null, uniqueLightest: 3 });
   expect(portrait.light.signedDelta).toBeCloseTo(-127 / 255);

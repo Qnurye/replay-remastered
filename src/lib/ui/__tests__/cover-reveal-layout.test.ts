@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { artworkThumb } from '../../api/apple-artwork';
 import {
+  cellCorners,
   fitsFan,
   layoutReveal,
   layoutWave,
   mergePoses,
   revealRise,
-  uniformCells,
+  revealCells,
   waveSlots,
   type RevealFrame,
   type RevealSettings,
@@ -14,7 +15,7 @@ import {
 } from '../cover-reveal-layout';
 
 const strip = { left: 16, right: 374, top: 0, bottom: 3 };
-const thread: RevealFrame = { strip, cells: uniformCells(strip, 100), bounds: { left: 0, right: 390 } };
+const thread: RevealFrame = { strip, cells: revealCells(strip, 100), bounds: { left: 0, right: 390 } };
 
 const dock = (overrides: Partial<RevealSettings> = {}): RevealSettings => ({
   open: 1,
@@ -25,7 +26,6 @@ const dock = (overrides: Partial<RevealSettings> = {}): RevealSettings => ({
   gap: 6,
   lift: 12,
   reach: 4.5,
-  cellRadius: 0,
   margin: 10,
   ...overrides,
 });
@@ -37,7 +37,6 @@ const sweep = (overrides: Partial<WaveSettings> = {}): WaveSettings => ({
   size: 44,
   gap: 6,
   lift: 12,
-  cellRadius: 0,
   margin: 10,
   ...overrides,
 });
@@ -45,6 +44,13 @@ const sweep = (overrides: Partial<WaveSettings> = {}): WaveSettings => ({
 describe('cover reveal layout', () => {
   it('renders nothing while closed', () => {
     expect(layoutReveal(thread, dock({ open: 0 }))).toEqual([]);
+  });
+
+  it('aligns cover hit cells with weighted ribbon boundaries', () => {
+    expect(revealCells({ ...strip, left: 10, right: 410 }, 2, [0.75, 1])).toEqual([
+      { ...strip, left: 10, right: 310 },
+      { ...strip, left: 310, right: 410 },
+    ]);
   });
 
   it('starts every tile on its own color segment', () => {
@@ -105,15 +111,14 @@ describe('cover reveal layout', () => {
       cells: [0, 1, 2, 3, 4].map((slot) => ({ left: 308 + slot * 8, right: 319 + slot * 8, top: 106, bottom: 117 })),
       bounds: { left: 0, right: 390 },
     };
-    const poses = layoutReveal(dots, dock({ mode: 'fan', focus: 360, direction: 'up', size: 38, cellRadius: 99 }));
+    const poses = layoutReveal(dots, dock({ mode: 'fan', focus: 360, direction: 'up', size: 38 }));
     expect(poses).toHaveLength(5);
     for (const pose of poses) {
       expect(pose.width).toBeCloseTo(38);
       expect(pose.height).toBeCloseTo(38);
     }
     expect(poses[4].x + poses[4].width).toBeLessThanOrEqual(380);
-    const closed = layoutReveal(dots, dock({ mode: 'fan', open: 0.01, focus: 360, direction: 'up', size: 38, cellRadius: 99 }));
-    expect(closed[0].radius).toBeCloseTo(closed[0].width / 2, 1);
+    expect(cellCorners(dots.cells[0], 99)).toBe('50% / 50%');
   });
 
   it('chooses a fan only when every cover fits', () => {

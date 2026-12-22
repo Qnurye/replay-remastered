@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { buildReplayReport, filterCharts } from '../analytics';
+import { buildReplayReport } from '../analytics';
 import { historySources, parsePlayHistoryCsvText } from '../tier-b';
 import { summarizeFacts } from '../i18n/facts-summary';
 import { LOCALE_LIST } from '../i18n';
@@ -98,14 +98,12 @@ it.each([{ year: 2025 }, { source: 'demo' as const }, { source: 'local' as const
   expect(sources.tierB.chart?.shared).toBeUndefined();
 });
 
-it('keeps Apple-only songs in all tracks and only uses observed counts for a higher threshold', () => {
+it('keeps Apple-only songs in the full analysis', () => {
   const { dataset, tierB } = historySources(imported(), live());
   const report = buildReplayReport(dataset, tierB, 'zh');
   expect(report.analysis.tracks.map(song => song.id)).toEqual(['444', '111', '222', '333']);
-  const filtered = filterCharts(report, 2, 'zh');
-  expect(filtered.analysis.tracks.map(song => [song.id, song.rank])).toEqual([['111', 2], ['222', 3]]);
-  expect(filtered.topSong.id).toBe('444');
-  expect(filtered.tierB?.totalPlays).toBe(8);
+  expect(report.topSong.id).toBe('444');
+  expect(report.tierB?.totalPlays).toBe(8);
 });
 
 it('matches exact identifiers before equivalent versions without losing either play history', () => {

@@ -1,11 +1,11 @@
-import { OVERVIEW_TRACKS } from './season';
+import { OVERVIEW_TRACKS, RIBBON_ALBUMS } from './season';
 import { getLocale, t, type Locale } from './i18n';
 import { buildSlidePalette, hexToRgb, normalizeHex, rgbToHsl } from './color';
 import { sanitizeDisplayText } from './copy/zh';
 import { analysisPortrait, buildPortrait, composerCoverage, localizeGenres, rankedTracks, visibleSlides } from './portrait';
 import { factsSummaryCopy } from './i18n/facts-summary';
 import type {
-  GenreCell, IdentityAxis, Portrait, RankedSong, ReplayDataset, ReplayReport,
+  ColorRibbonStop, GenreCell, IdentityAxis, Portrait, RankedSong, ReplayDataset, ReplayReport,
   ReportState, TierBEnrichment, TreemapRect,
 } from './types';
 
@@ -24,24 +24,82 @@ function groupSongs<Key>(songs: RankedSong[], keyFor: (song: RankedSong) => Key)
   return [...groups].sort((a, b) => b[1].length - a[1].length);
 }
 
+function sourceColor(song: RankedSong) {
+  return song.artwork.hasSourceBg !== false && !song.artwork.isPlaceholder
+    ? normalizeHex(song.artwork.bgColor, '') : '';
+}
+
+function similarColors(left: string, right: string) {
+  const a = hexToRgb(left);
+  const b = hexToRgb(right);
+  const redMean = (a.r + b.r) / 510;
+  const distance = (2 + redMean) * (a.r - b.r) ** 2 + 4 * (a.g - b.g) ** 2 + (3 - redMean) * (a.b - b.b) ** 2;
+  return distance < 32 ** 2;
+}
+
+export function buildColorRibbon(rankedSongs: RankedSong[]): ColorRibbonStop[] {
+  const albums = new Map<string, { first: RankedSong; cover: RankedSong; color: string; ranks: number[]; weight: number }>();
+  for (const song of rankedSongs) {
+    const key = song.albumId ? `id:${song.albumId}` : song.albumName.trim()
+      ? `album:${canonical(song.artistName)}\n${canonical(song.albumName)}` : `song:${song.id}`;
+    let album = albums.get(key);
+    if (!album) {
+      if (albums.size >= RIBBON_ALBUMS) continue;
+      album = { first: song, cover: song, color: sourceColor(song), ranks: [], weight: 0 };
+      albums.set(key, album);
+    } else if (!album.color && sourceColor(song)) {
+      album.cover = song;
+      album.color = sourceColor(song);
+    }
+    album.ranks.push(song.rank);
+    album.weight += song.history?.plays || 1 / Math.sqrt(song.rank);
+  }
+
+  const groups: { stop: ColorRibbonStop; weight: number }[] = [];
+  for (const album of albums.values()) {
+    const hex = album.color || '#808080';
+    const previous = groups.at(-1);
+    if (previous && previous.stop.hasSourceBg === Boolean(album.color) && similarColors(previous.stop.hex, hex)) {
+      previous.weight += album.weight;
+      for (const rank of album.ranks) previous.stop.ranks.push(rank);
+      continue;
+    }
+    groups.push({
+      weight: album.weight,
+      stop: {
+        rank: album.first.rank, songId: album.first.id, ranks: album.ranks,
+        artworkUrl: album.cover.artwork.url, hex, hasSourceBg: Boolean(album.color), start: 0, end: 0,
+      },
+    });
+  }
+  const minimumWidth = 0.02;
+  const flexibleWidth = 1 - minimumWidth * groups.length;
+  const weight = groups.reduce((sum, group) => sum + group.weight, 0);
+  let edge = 0;
+  return groups.map((group, index) => {
+    const start = edge;
+    edge += minimumWidth + flexibleWidth * group.weight / weight;
+    return { ...group.stop, start, end: index === groups.length - 1 ? 1 : edge };
+  });
+}
+
+export function ribbonPosition(stops: ColorRibbonStop[], rank: number) {
+  const stop = stops.find(segment => segment.ranks.includes(rank)) ?? stops.at(-1);
+  return stop ? (stop.start + stop.end) / 2 : null;
+}
+
 function ribbon(songs: RankedSong[], locale: Locale) {
+  const colorRibbon = buildColorRibbon(songs);
   let count = 0;
   let warmth = 0;
   let lightnessSum = 0;
-  const colorRibbon = songs.slice(0, OVERVIEW_TRACKS).map(song => {
-    const hex = normalizeHex(song.artwork.bgColor);
-    const { h: hue, s, l: lightness } = rgbToHsl(hexToRgb(hex));
-    const hasSourceBg = song.artwork.hasSourceBg !== false && !song.artwork.isPlaceholder;
-    if (hasSourceBg) {
-      count++;
-      warmth += s * Math.cos((hue - 30) * Math.PI / 180);
-      lightnessSum += lightness;
-    }
-    return {
-      rank: song.rank, songId: song.id, songName: song.name, artistName: song.artistName,
-      hex, hue, lightness, hasSourceBg, artworkUrl: song.artwork.url,
-    };
-  });
+  for (const stop of colorRibbon) {
+    if (!stop.hasSourceBg) continue;
+    const { h, s, l } = rgbToHsl(hexToRgb(stop.hex));
+    count++;
+    warmth += s * Math.cos((h - 30) * Math.PI / 180);
+    lightnessSum += l;
+  }
   const averageLightness = lightnessSum / (count || 1);
   const [missing, warm, cool, neutral, dark, bright, balanced] = locale === 'en'
     ? ['Unavailable', 'Warm', 'Cool', 'Neutral', 'Dark', 'Bright', 'Balanced']
@@ -295,19 +353,6 @@ function charts(portrait: Portrait, year: number, locale: Locale) {
   };
 }
 
-export function playThresholds(tracks: RankedSong[]) {
-  const maximum = tracks.reduce((max, song) => Math.max(max, song.history?.plays ?? 0), 0);
-  return [1, 2, 3, 5, 10].filter(minimum => minimum <= maximum);
-}
-
-export function filterCharts(report: ReplayReport, minimum: number, locale: Locale = getLocale()): ReplayReport {
-  if (minimum <= 1) return report;
-  const tracks = report.analysis.tracks.filter(track => (track.history?.plays ?? 0) >= minimum);
-  if (!tracks.length || tracks.length === report.analysis.tracks.length) return report;
-  const selected = analysisPortrait(report.portrait, tracks, report.year, locale, report.analysis.age.effectiveYears);
-  return { ...report, ...charts(selected, report.year, locale) };
-}
-
 export function buildReplayReport(dataset: ReplayDataset, tierB?: TierBEnrichment, locale: Locale = getLocale()): ReplayReport {
   const { year, expectedYear, source } = dataset;
   if (!dataset.songs.length) throw new RangeError(t('edge.emptyTitle', undefined, locale));
@@ -323,7 +368,7 @@ export function buildReplayReport(dataset: ReplayDataset, tierB?: TierBEnrichmen
     year, expectedYear, isOutdatedYear: year < expectedYear, source, personaLabel: personaName(dataset, locale, portrait.verdict.title),
     summaryCounts: { songs: analysis.tracks.length, artists: dataset.artists.length, albums: dataset.albums.length },
     masterPalette: first.palette, sharePalette: first.palette,
-    ...ribbon(songs, locale),
+    ...ribbon(analysis.tracks, locale),
     ribbonFocusIndex: Math.max(0, songs.findIndex(song => song.rank === portrait.light.focusRank)),
     topSong: { ...first, judgment: cues['top-song']!.line },
     topSongs, topSongsVerdict: cues['top-songs']?.line ?? cues['top-song']!.line,

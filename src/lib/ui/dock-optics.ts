@@ -1,7 +1,7 @@
 import { GLASS_SCALE, glassDisplacement, glassMap } from './glass-optics';
 
 export const DOCK_HEIGHT = 48;
-export const DOCK_PROGRESS_WIDTH = 148;
+export const DOCK_PROGRESS_WIDTH = 120;
 export const DOCK_SCALE = GLASS_SCALE;
 
 export const DOCK_DISPLACEMENT = glassDisplacement({ width: DOCK_PROGRESS_WIDTH, height: DOCK_HEIGHT, radius: DOCK_HEIGHT / 2 });
