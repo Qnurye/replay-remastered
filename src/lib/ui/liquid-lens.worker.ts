@@ -1,6 +1,6 @@
 import { lumaOfRgb, seamLighting } from './glass-lighting';
 import { createGlassProgram } from './glass-shader';
-import { LENS_CONTEXT, type SurfaceMessage } from './glass-surface';
+import { glassContext, type SurfaceMessage } from './glass-surface';
 import { surfaceRenderer } from './surface-renderer';
 import { lensFit } from './lens-optics';
 import { settleOn, type LensInput, type LensLayout as Layout, type LensMessage as Message } from './liquid-lens-client';
@@ -145,46 +145,7 @@ function webgl(gl: WebGLRenderingContext | WebGL2RenderingContext, modern: boole
   };
 }
 
-export { LENS_CONTEXT };
-
-function renderer(surface: OffscreenCanvas): Draw {
-  const modern = surface.getContext('webgl2', LENS_CONTEXT);
-  const gl = modern ?? surface.getContext('webgl', LENS_CONTEXT);
-  if (gl) {
-    surface.addEventListener('webglcontextlost', () => self.postMessage('failed'));
-    return webgl(gl, Boolean(modern));
-  }
-  const ctx = surface.getContext('2d');
-  if (!ctx) throw Error('Canvas unavailable');
-  let bitmap: ImageBitmap | undefined;
-  return (layout, frame, labels) => {
-    if (labels) {
-      bitmap?.close();
-      bitmap = labels;
-    }
-    const margin = layout.mode === 'handle' ? 14 : 24;
-    ctx.setTransform(layout.dpr, 0, 0, layout.dpr, 0, 0);
-    ctx.clearRect(0, 0, layout.width, layout.height);
-    ctx.translate(margin, margin);
-    const shape = (box: Frame['bar'], fill: string, alpha: number) => {
-      ctx.beginPath();
-      ctx.roundRect(box.x - box.width / 2, box.y - box.height / 2, box.width, box.height, 100);
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = fill;
-      ctx.fill();
-      ctx.strokeStyle = '#ffffff66';
-      ctx.stroke();
-    };
-    const { bar, pill, lens } = frame;
-    if (layout.mode === 'segmented') {
-      shape(bar, layout.bgColor, 0.92);
-      shape(pill, layout.isDark ? '#ffffff33' : '#00000014', frame.pillAlpha);
-    }
-    shape(lens, '#ffffff22', frame.lensAlpha);
-    ctx.globalAlpha = 1;
-    if (bitmap) ctx.drawImage(bitmap, bar.x - bar.width / 2, bar.y - bar.height / 2, bar.width, bar.height);
-  };
-}
+export { LENS_CONTEXT } from './glass-surface';
 
 function run(scope: DedicatedWorkerGlobalScope) {
   let surface: OffscreenCanvas;
@@ -234,7 +195,13 @@ function run(scope: DedicatedWorkerGlobalScope) {
     layout = next;
     if (data.canvas) {
       surface = data.canvas;
-      draw = renderer(surface);
+      const context = glassContext(surface, () => scope.postMessage('failed'));
+      if (!context) {
+        data.labelBitmap?.close();
+        scope.close();
+        return false;
+      }
+      draw = webgl(context.gl, context.modern);
     }
     fit(next);
     adoptLabels(data.labelBitmap);
@@ -249,6 +216,7 @@ function run(scope: DedicatedWorkerGlobalScope) {
     } else {
       settleOn(dock, next.index);
     }
+    return true;
   }
 
   function fit(next: Layout) {
@@ -277,8 +245,9 @@ function run(scope: DedicatedWorkerGlobalScope) {
       ready = false;
       return;
     }
-    if (data.type === 'layout') configure(data);
-    else if (data.type === 'labels') {
+    if (data.type === 'layout') {
+      if (!configure(data)) return;
+    } else if (data.type === 'labels') {
       adoptLabels(data.labelBitmap);
       if (!ready) return;
     } else if (!ready || layout.mode !== 'segmented') return;

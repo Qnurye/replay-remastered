@@ -134,7 +134,7 @@ export function createRibbonRenderer(
     premultipliedAlpha: true,
     depth: false,
   });
-  if (!gl) throw new Error('WebGL2 unavailable');
+  if (!gl) return;
   const covers = artwork.slice(0, MAX_COVERS);
   const count = covers.length;
   const ribbon = createRibbon(count, SUBDIVISIONS);

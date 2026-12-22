@@ -9,14 +9,14 @@ vi.mock('../glass-shader', async importOriginal => ({
   createGlassProgram: () => (key: string) => key,
 }));
 
-function renderer() {
+function renderer(available = true) {
   vi.useFakeTimers();
   const gl = {
     drawArrays: vi.fn(), viewport: vi.fn(), texSubImage2D: vi.fn(),
     uniform1f: vi.fn(), uniform2f: vi.fn(), uniform3f: vi.fn(),
   };
   const postMessage = vi.fn();
-  const context = vi.fn(() => gl);
+  const context = vi.fn(() => available ? gl : null);
   const release = vi.fn();
   class Scratch extends EventTarget {
     width = 1;
@@ -44,6 +44,16 @@ function renderer() {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it('leaves the CSS surface in place when workers cannot create a WebGL context', () => {
+  const { context, postMessage, attach, gl } = renderer(false);
+  attach(1, 48);
+  attach(2, 128);
+  expect(context).toHaveBeenCalledTimes(2);
+  expect(postMessage.mock.calls).toEqual([['failed']]);
+  expect(vi.getTimerCount()).toBe(0);
+  expect(gl.drawArrays).not.toHaveBeenCalled();
 });
 
 it.each([true, false])('shares the physical finish and tone across both shader paths (WebGL2 %s)', modern => {

@@ -20,6 +20,7 @@ export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor,
       surface.dataset.optics = 'scene';
     };
     const renderer = worker ? undefined : createRibbonRenderer(canvas, landingCovers, animated, painted);
+    if (!worker && !renderer) return;
     if (worker) {
       worker.onmessage = ({ data }) => { if (data === 'painted') painted(); };
       const offscreen = canvas.transferControlToOffscreen();

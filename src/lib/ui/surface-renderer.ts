@@ -1,7 +1,7 @@
 import { RIM_SAMPLES } from './glass-lighting';
 import { createGlassProgram } from './glass-shader';
 import {
-  CRYSTAL_MARGIN, LENS_CONTEXT, easeRim, parseCssRgb,
+  CRYSTAL_MARGIN, easeRim, glassContext, parseCssRgb,
   type CrystalGlassConfig, type SurfaceMessage, type SurfaceTarget,
 } from './glass-surface';
 
@@ -70,11 +70,10 @@ function advance(layer: Surface, amount: number) {
 
 function surfacePainter(fail: () => void) {
   const surface = new OffscreenCanvas(1, 1);
-  const modern = surface.getContext('webgl2', LENS_CONTEXT);
-  const gl = modern ?? surface.getContext('webgl', LENS_CONTEXT);
-  if (!gl) throw Error('WebGL unavailable');
-  surface.addEventListener('webglcontextlost', fail);
-  const uniform = createGlassProgram(gl, Boolean(modern), 'surface');
+  const context = glassContext(surface, fail);
+  if (!context) return;
+  const { gl, modern } = context;
+  const uniform = createGlassProgram(gl, modern, 'surface');
   return ({ config, present, bg, dark, rim }: Surface) => {
     const width = config.width + CRYSTAL_MARGIN * 2;
     const height = config.height + CRYSTAL_MARGIN * 2;
@@ -102,7 +101,9 @@ function surfacePainter(fail: () => void) {
 
 export function surfaceRenderer(scope: DedicatedWorkerGlobalScope) {
   const layers = new Map<number, Surface>();
-  const draw = surfacePainter(() => scope.postMessage('failed'));
+  const painter = surfacePainter(() => scope.postMessage('failed'));
+  if (!painter) return () => {};
+  const draw = painter;
   let timer: number | undefined;
   let last = 0;
   let hidden = false;
