@@ -23,6 +23,11 @@ describe('monthly listening leaders', () => {
     expect(feb).toEqual({ artist: 'C', album: 'Together' });
     expect(mar).toEqual({ artist: undefined, album: undefined });
   });
+  it('skips placeholder names without hiding known leaders', () => {
+    const songs = [song('未知艺人', 'N/A', [100]), ...tracks];
+    const [jan] = monthlyLeaders(songs, [{ month: 1, topArtist: { id: '1', name: 'Unknown Artist' } }]);
+    expect(jan).toEqual({ artist: 'B', album: 'Together' });
+  });
   it('keeps an Apple monthly winner and does not invent one from the song', () => {
     const months = monthlyLeaders([], [{ month: 3, topArtist: { id: 'a1', name: 'A' } }]);
     expect(months[2]).toEqual({ artist: 'A', album: undefined });

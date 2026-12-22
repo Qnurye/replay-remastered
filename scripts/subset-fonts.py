@@ -92,8 +92,14 @@ def make_cjk(locale, region):
                        'landing.private', 'common.sessionSaved', 'common.signOut')
     titles = extract('.title', '.kicker', '.slogan', '.topSong', '.secondSong', '.thirdSong', '.nthSong',
                      '.age', '.span', '.years', '.most', '.least', '.heading')
+    titles |= extract('pulse.peak', 'pulse.monthlyTitle', 'clock.peak', 'seasons.')
+    genres = (root / 'src/lib/i18n/listener-notes.ts').read_text().split('export const genreLabels = {', 1)[1]
+    genre_names = genres.split(f'\n  {key}: {{', 1)[1].split('\n  },', 1)[0]
+    titles |= cjk(localized['listening-copy'] + genre_names)
+    if region in ('sc', 'tc'):
+        titles |= cjk('醉酒')
     titles |= cjk(localized['listener-titles'] + localized['report-entry'] + '年月日次首张張岁歲面曲最听聽常')
-    text = cjk(''.join(localized.values()) + '简体中文繁體中文日本語한국어年月日次首张張岁歲面曲')
+    text = titles | cjk(''.join(localized.values()) + '简体中文繁體中文日本語한국어年月日次首张張岁歲面曲')
     sans = source / f'NotoSansCJK{region}-Regular.otf'
     serif = source / f'NotoSerifCJK{region}-Regular.otf'
     black = source / f'NotoSansCJK{region}-Black.otf'

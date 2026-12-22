@@ -1,4 +1,4 @@
-import { canonical } from './catalog-name';
+import { nameKey } from './catalog-name';
 import type { MonthlyHighlight, RankedSong } from './types';
 
 interface Leader {
@@ -25,20 +25,20 @@ export function monthlyLeaders(tracks: readonly RankedSong[], monthly: readonly 
   for (const track of tracks) {
     const times = track.history?.months;
     if (!times?.length) continue;
-    const artist = canonical(track.artistName);
-    const album = canonical(track.albumName);
+    const artist = nameKey(track.artistName);
+    const album = nameKey(track.albumName);
     const albumKey = track.albumId || `${artist}\0${album}`;
     for (let index = 0; index < groups.length; index++) {
       const ms = times[index];
       if (!(ms > 0)) continue;
       const group = groups[index];
-      if (artist && artist !== 'unknown artist') tally(group.artists, artist, track.artistName, ms);
-      if (album && album !== 'unknown album') tally(group.albums, albumKey, track.albumName, ms);
+      if (artist) tally(group.artists, artist, track.artistName, ms);
+      if (album) tally(group.albums, albumKey, track.albumName, ms);
     }
   }
   return groups.map(({ artists, albums }, index) => {
     const chart = monthly.find(entry => entry.month === index + 1)?.topArtist;
     const official = chart && !chart.id.startsWith('local-month-artist-') ? chart.name : undefined;
-    return { artist: official || first(artists), album: first(albums) };
+    return { artist: nameKey(official) ? official : first(artists), album: first(albums) };
   });
 }

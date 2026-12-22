@@ -84,7 +84,6 @@
   const tracks = $derived(report.analysis.tracks);
   const effectiveYear = (song: RankedSong) => report.analysis.age.effectiveYears[song.rank]?.year ?? song.releaseYear;
   const isCurrent = (song: RankedSong) => song.releaseYear === report.year;
-  const released = $derived(tracks.filter((song) => song.releaseYear > 1900 && song.releaseYear <= report.year));
   const dated = $derived(
     tracks.filter((song) => {
       const year = effectiveYear(song);
@@ -92,19 +91,6 @@
     }),
   );
   const currentCount = $derived(report.newVsOld.currentYearCount);
-
-  const boundary = $derived.by<[RankedSong, RankedSong] | null>(() => {
-    const pair = split.boundary;
-    if (pair) {
-      const left = trackAt(report.analysis, pair[0]);
-      const right = trackAt(report.analysis, pair[1]);
-      if (left && right) return [left, right];
-    }
-    for (let index = 1; index < released.length; index += 1) {
-      if (isCurrent(released[index]) !== isCurrent(released[index - 1])) return [released[index - 1], released[index]];
-    }
-    return null;
-  });
 
   const pick = (better: (song: RankedSong, best: RankedSong) => boolean) =>
     dated.reduce<RankedSong | null>((best, song) => (!best || better(song, best) ? song : best), null);
@@ -134,7 +120,11 @@
   );
 
   const comparison = $derived.by<[RankedSong, RankedSong] | null>(() => {
-    if (currentCount > 0) return boundary;
+    if (currentCount > 0) {
+      const current = trackAt(report.analysis, split.current[0]);
+      const earlier = trackAt(report.analysis, split.earlier[0]);
+      return current && earlier ? [current, earlier] : null;
+    }
     return newest && oldest && newest.id !== oldest.id ? [oldest, newest] : null;
   });
 
@@ -263,8 +253,8 @@
 
   const comparisonYear = (song: RankedSong) => currentCount > 0 ? song.releaseYear : effectiveYear(song);
   function role(song: RankedSong) {
-    if (currentCount > 0) return comparisonRole(i18n.locale, song.rank, isCurrent(song) ? 'current' : 'earlier');
-    return comparisonRole(i18n.locale, song.rank, song.rank === newest?.rank ? 'newest' : 'oldest');
+    if (currentCount > 0) return comparisonRole(i18n.locale, isCurrent(song) ? 'current' : 'earlier');
+    return comparisonRole(i18n.locale, song.rank === newest?.rank ? 'newest' : 'oldest');
   }
 
   const paneLabel = (song: RankedSong) => [role(song), comparisonYear(song), song.name, song.artistName].filter(Boolean).join(', ');

@@ -385,6 +385,7 @@
   }
 
   .leaders dd {
+    color: var(--text-primary);
     margin: 0;
     text-align: end;
     font-weight: 500;

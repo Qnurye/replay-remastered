@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { clockHeadline, pulseHeadline } from '../../i18n/listening-copy';
+import { genreLabels } from '../../i18n/listener-notes';
 import { listenerTitles } from '../../i18n/listener-titles';
 import { MESSAGES } from '../../i18n/messages';
 import { APP_TITLE } from '../../season';
@@ -56,6 +58,14 @@ it.each([
   const heavy = new Set([...ranges.get('black-' + code + '.woff2')!, ...ranges.get('black-' + code + '-start.woff2')!]);
   const heavyHeading = ranges.get('black-' + code + '-start.woff2')!;
   const display = ['-stats', '-ribbon', ''].map(suffix => ranges.get(`serif-${code}${suffix}.woff2`)!);
+  const headlines = [
+    ...Array.from({ length: 24 }, (_, hour) => clockHeadline(hour, locale)),
+    ...Array.from({ length: 12 }, (_, month) => pulseHeadline(month, locale)),
+    ...Object.values(genreLabels[locale]),
+    locale.startsWith('zh') ? '醉酒' : '',
+  ].join('');
+  expect(eastAsian(headlines).filter(c => !display.some(face => face.has(c)))).toEqual([]);
+  expect([...'0123456789'].filter(c => !ranges.get('instrument-serif-latin-400-normal.woff2')!.has(c))).toEqual([]);
   const titles = eastAsian(Object.values(listenerTitles[locale]).join(''));
   expect(titles.filter(c => !heavy.has(c) || !display.some(face => face.has(c)))).toEqual([]);
   expect(readFileSync(folder + 'black-' + code + '.woff2').length).toBeLessThan(48 * 1024);
