@@ -44,7 +44,7 @@ describe.each([DOCK_PROGRESS_WIDTH, DOCK_HEIGHT])('floating glass at %i CSS pixe
     }
   });
 
-  it('keeps the colored fringe close to the edge even around the rounded ends', () => {
+  it('confines dispersion to the rim while defocus grows gradually around the rounded ends', () => {
     for (const angle of [0, Math.PI / 4, Math.PI / 2]) {
       const sample = (depth: number) => {
         const radius = h / 2 - depth * GLASS_SCALE;
@@ -52,14 +52,15 @@ describe.each([DOCK_PROGRESS_WIDTH, DOCK_HEIGHT])('floating glass at %i CSS pixe
         const y = Math.floor(h / 2 - Math.sin(angle) * radius);
         const [r, g, mask] = pixel(x, y);
         const bend = Math.hypot(r / 255 - 0.5, g / 255 - 0.5);
-        return { split: bend * (displacement.red - displacement.blue), mask };
+        return { split: bend * (displacement.red - displacement.blue), defocus: mask / 255 };
       };
       expect(sample(0.5).split).toBeGreaterThan(2);
       expect(sample(3.5).split).toBeLessThan(0.7);
       expect(sample(6.5).split).toBeLessThan(0.1);
-      expect(sample(0.5).mask).toBe(0);
-      expect(sample(3.5).mask).toBeGreaterThan(90);
-      expect(sample(6.5).mask).toBe(255);
+      expect(sample(0.5).defocus).toBeCloseTo(0, 2);
+      expect(sample(6).defocus).toBeCloseTo(0.16, 1);
+      expect(sample(12).defocus).toBeCloseTo(0.5, 1);
+      expect(sample(18).defocus).toBeCloseTo(0.84, 1);
     }
   });
 });

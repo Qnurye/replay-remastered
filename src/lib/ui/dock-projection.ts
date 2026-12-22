@@ -1,5 +1,5 @@
 import { onFontsReady } from '../styles/font-loading';
-import { FRAME_SETTLED } from '../motion/stage-flight';
+import { FRAME_SETTLED, framePose, isFlying } from '../motion/stage-flight';
 import { GLASS_SCALE } from './glass-optics';
 
 type Context = CanvasRenderingContext2D;
@@ -101,13 +101,13 @@ function strip(canvas: HTMLCanvasElement) {
   const output = canvas.getContext('2d');
   const cache = document.createElement('canvas').getContext('2d');
   if (!output || !cache || !cache.roundRect) return;
-  let origin = 0;
-  let ready = false;
+  let coverage: { origin: number; top: number; bottom: number } | undefined;
 
   const draw = () => {
-    if (!ready) return;
-    const offset = Math.round((window.scrollY - origin) * GLASS_SCALE);
-    if (offset < 0 || offset + canvas.height > cache.canvas.height) {
+    if (!coverage) return;
+    const offset = Math.round((window.scrollY - coverage.origin) * GLASS_SCALE);
+    const bottom = offset + canvas.height;
+    if (offset < 0 || bottom > cache.canvas.height || bottom <= coverage.top || offset >= coverage.bottom) {
       delete canvas.dataset.painted;
       return;
     }
@@ -119,22 +119,26 @@ function strip(canvas: HTMLCanvasElement) {
   return {
     draw,
     hide() {
-      ready = false;
+      coverage = undefined;
       delete canvas.dataset.painted;
     },
     capture(slide: Element, bounds: DOMRect) {
       const box = canvas.getBoundingClientRect();
       const overscan = 160;
-      if (box.y >= bounds.bottom || box.bottom <= bounds.y || !box.width) {
+      if (!box.width || !box.height || box.left < bounds.left || box.right > bounds.right || box.top >= bounds.bottom || box.bottom <= bounds.top) {
         this.hide();
         return;
       }
       const height = canvas.height + 2 * overscan * GLASS_SCALE;
       if (cache.canvas.width !== canvas.width) cache.canvas.width = canvas.width;
       if (cache.canvas.height !== height) cache.canvas.height = height;
-      snapshot(cache, slide, box.left, box.top - overscan);
-      origin = window.scrollY - overscan;
-      ready = true;
+      const top = box.top - overscan;
+      snapshot(cache, slide, box.left, top);
+      coverage = {
+        origin: window.scrollY - overscan,
+        top: (bounds.top - top) * GLASS_SCALE,
+        bottom: (bounds.bottom - top) * GLASS_SCALE,
+      };
       draw();
     },
   };
@@ -146,12 +150,23 @@ export function projectDock(nav: HTMLElement, source: HTMLElement) {
   const strips = new Map<HTMLCanvasElement, NonNullable<ReturnType<typeof strip>>>();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
+  const movement = new MutationObserver(invalidate);
+
+  function invalidate() {
+    movement.disconnect();
+    for (const lens of strips.values()) lens.hide();
+    refresh();
+  }
+
   function refresh() {
     clearTimeout(timer);
     if (document.hidden || !strips.size) return;
     timer = setTimeout(() => {
-      const slide = source.querySelector('.slide-frame:not([inert])');
-      if (!slide || slide.getAnimations().some(animation => animation.playState === 'running')) return;
+      const slide = source.querySelector<HTMLElement>('.slide-frame:only-child:not([inert])');
+      if (!slide || isFlying(slide)) return;
+      const pose = framePose(slide);
+      if (pose.x !== 0 || pose.opacity !== 1) return;
+      movement.observe(slide, { attributeFilter: ['style'] });
       const bounds = slide.getBoundingClientRect();
       for (const lens of strips.values()) lens.capture(slide, bounds);
     }, 110);
@@ -168,15 +183,13 @@ export function projectDock(nav: HTMLElement, source: HTMLElement) {
   }
 
   const changes = new MutationObserver(records => {
-    if (records.some(record => record.target === source || record.attributeName === 'inert')) {
-      for (const lens of strips.values()) lens.hide();
-    }
-    refresh();
+    if (records.some(record => record.target === source || record.attributeName === 'inert')) invalidate();
+    else refresh();
   });
   changes.observe(source, { childList: true, subtree: true, characterData: true, attributeFilter: ['inert', 'src', 'aria-expanded', 'aria-current'] });
   const controls = new MutationObserver(sync);
   controls.observe(nav, { childList: true, subtree: true });
-  const sizes = new ResizeObserver(refresh);
+  const sizes = new ResizeObserver(invalidate);
   sizes.observe(source);
   sizes.observe(nav);
   const stopFonts = onFontsReady(refresh);
@@ -185,12 +198,13 @@ export function projectDock(nav: HTMLElement, source: HTMLElement) {
     for (const lens of strips.values()) lens.draw();
     refresh();
   }, { signal: events.signal, passive: true });
-  window.addEventListener('resize', refresh, listen);
-  document.addEventListener('visibilitychange', refresh, listen);
+  window.addEventListener('resize', invalidate, listen);
+  document.addEventListener('visibilitychange', invalidate, listen);
   sync();
   return () => {
     clearTimeout(timer);
     stopFonts();
+    movement.disconnect();
     changes.disconnect();
     controls.disconnect();
     sizes.disconnect();

@@ -70,18 +70,19 @@
       <defs>
         <filter {id} x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
           <feImage href={map} x="0" y="0" width={shape.width} height={shape.height} preserveAspectRatio="none" result="field" />
-          <feDisplacementMap in="SourceGraphic" in2="field" xChannelSelector="R" yChannelSelector="G" scale={displacement.red} />
+          <feGaussianBlur in="SourceGraphic" stdDeviation="1.35" edgeMode="duplicate" result="soft" />
+          <feDisplacementMap in="soft" in2="field" xChannelSelector="R" yChannelSelector="G" scale={displacement.red} />
           <feColorMatrix values="{LENS_CHROMA} 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="red" />
-          <feDisplacementMap in="SourceGraphic" in2="field" xChannelSelector="R" yChannelSelector="G" scale={displacement.green} />
+          <feDisplacementMap in="soft" in2="field" xChannelSelector="R" yChannelSelector="G" scale={displacement.green} />
           <feColorMatrix values="{neutral} 0 0 0 0  0 1 0 0 0  0 0 {neutral} 0 0  0 0 0 1 0" result="green" />
-          <feDisplacementMap in="SourceGraphic" in2="field" xChannelSelector="R" yChannelSelector="G" scale={displacement.blue} />
+          <feDisplacementMap in="soft" in2="field" xChannelSelector="R" yChannelSelector="G" scale={displacement.blue} />
           <feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 {LENS_CHROMA} 0 0  0 0 0 1 0" result="blue" />
           <feComposite in="red" in2="green" operator="arithmetic" k2="1" k3="1" result="rg" />
-          <feComposite in="rg" in2="blue" operator="arithmetic" k2="1" k3="1" result="rim" />
-          <feColorMatrix in="field" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 1 0 0" result="center" />
-          <feGaussianBlur in="SourceGraphic" stdDeviation={refractive ? 6 : 4} edgeMode="duplicate" />
-          <feComposite in2="center" operator="in" />
-          <feComposite in2="rim" operator="over" />
+          <feComposite in="rg" in2="blue" operator="arithmetic" k2="1" k3="1" result="refracted" />
+          <feColorMatrix in="field" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 1 0 0" result="depth" />
+          <feGaussianBlur in="refracted" stdDeviation="2.2" edgeMode="duplicate" />
+          <feComposite in2="depth" operator="in" />
+          <feComposite in2="refracted" operator="over" />
         </filter>
       </defs>
     </svg>
@@ -125,8 +126,8 @@
   .lens {
     border-radius: inherit;
     overflow: hidden;
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(2.6px);
+    backdrop-filter: blur(2.6px);
     background-color: color-mix(in srgb, var(--lg-base) 14%, transparent);
     transition: background-color var(--glass-tone-fade);
   }
@@ -136,9 +137,7 @@
     border-radius: inherit;
     color: color-mix(in srgb, var(--lg-base) var(--veil), transparent);
     transition: color var(--glass-tone-fade);
-    background:
-      linear-gradient(180deg, rgb(255 255 255 / 12%), transparent 20% 80%, rgb(255 255 255 / 9%)),
-      radial-gradient(ellipse 64% 61% at center, currentColor 52%, transparent);
+    background: linear-gradient(180deg, rgb(255 255 255 / 7%), transparent 55%, rgb(255 255 255 / 4%)) currentColor;
     box-shadow:
       inset 0 1px 0 rgb(255 255 255 / 46%),
       inset 0 -0.8px 0 rgb(255 255 255 / 32%),
@@ -147,41 +146,17 @@
   }
 
   .refractive {
-    --lg-spec-x: inherit;
-    --lg-spec-y: inherit;
-    --edge-x: var(--lg-spec-x, 24%);
-    --edge-y: var(--lg-spec-y, 0%);
     box-shadow:
       0 0 0 0.5px rgb(0 0 0 / 13%),
       0 3px 8px -2px rgb(0 0 0 / 13%),
       0 9px 22px -7px rgb(0 0 0 / 16%);
   }
 
-  .refractive::before {
-    content: '';
-    position: absolute;
-    inset: -2px;
-    border-radius: inherit;
-    background:
-      radial-gradient(ellipse 46% 48% at var(--edge-x) var(--edge-y), rgb(255 255 255 / 45%), transparent),
-      radial-gradient(ellipse 38% 43% at calc(100% - var(--edge-x)) calc(100% - var(--edge-y)), rgb(255 255 255 / 36%), transparent);
-    filter: blur(2px);
-    opacity: 0.78;
-  }
-
   .refractive .lens::after {
-    background:
-      radial-gradient(ellipse 90% 70% at var(--edge-x) var(--edge-y), rgb(255 255 255 / 14%), transparent 62%),
-      radial-gradient(ellipse 72% 80%, currentColor 16%, transparent 90%);
     box-shadow:
       inset 0 0 0 0.65px rgb(255 255 255 / 34%),
       inset 0 1.5px 1px -1px rgb(255 255 255 / 76%),
       inset 0 -2px 2px -1.5px rgb(255 255 255 / 52%);
-  }
-
-  .glass[data-optics='projection'] .lens {
-    -webkit-backdrop-filter: blur(5px) saturate(1.4);
-    backdrop-filter: blur(5px) saturate(1.4);
   }
 
   canvas {
@@ -190,11 +165,11 @@
     display: block;
     filter: var(--lens);
     opacity: 0;
-    transition: opacity 140ms ease;
   }
 
   canvas:global([data-painted]) {
-    opacity: 0.92;
+    opacity: 1;
+    transition: opacity 140ms ease;
   }
 
   .prominent {
@@ -229,7 +204,6 @@
       border: 1px solid currentColor;
     }
 
-    .refractive::before,
     .lens::after {
       display: none;
     }
