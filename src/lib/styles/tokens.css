@@ -13,7 +13,7 @@
 @property --lg-tl {
   syntax: '<number>';
   inherits: false;
-  initial-value: 1;
+  initial-value: 0.16;
 }
 
 @property --lg-tr {
@@ -31,13 +31,13 @@
 @property --lg-br {
   syntax: '<number>';
   inherits: false;
-  initial-value: 0.66;
+  initial-value: 0.16;
 }
 
 @property --lg-spec-x {
   syntax: '<percentage>';
   inherits: false;
-  initial-value: 24%;
+  initial-value: 50%;
 }
 
 @property --lg-spec-y {
@@ -478,13 +478,7 @@ a {
 
 .lg-card.is-active {
   --glass-rim:
-    linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--lg-tint-edge) 54%, transparent) 0%,
-      transparent 38%,
-      transparent 62%,
-      color-mix(in srgb, var(--lg-tint-edge) 38%, transparent) 100%
-    ),
+    linear-gradient(color-mix(in srgb, var(--lg-tint-edge) 16%, transparent) 0 0),
     var(--lg-card-rim);
 }
 
@@ -521,15 +515,20 @@ a {
   background: var(--lg-spec), var(--lg-card-sheen), linear-gradient(var(--glass-row-active) 0 0), var(--glass-fill);
 }
 
-:root .lg-surface:has(> .cg-shell.is-live) {
+:root .lg-surface:has(> .cg-shell > canvas) {
   background: color-mix(in srgb, var(--lg-base) var(--glass-clear-opacity), transparent);
   box-shadow: none;
   -webkit-backdrop-filter: blur(20px) saturate(120%);
   backdrop-filter: blur(20px) saturate(120%);
 }
 
+:root .lg-surface:has(> .cg-shell > canvas)::before {
+  opacity: 0.3;
+  transition: opacity var(--glass-tone-fade);
+}
+
 :root .lg-surface:has(> .cg-shell.is-live)::before {
-  display: none;
+  opacity: 0;
 }
 
 :root .lens-seg.lg-surface.active {

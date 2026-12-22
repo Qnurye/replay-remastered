@@ -29,7 +29,7 @@ export interface SeamLighting {
 type Corner = 'tl' | 'tr' | 'bl' | 'br';
 
 export const HDR_PEAK = 1.6;
-export const RESTING_LIGHT: Readonly<CornerLighting> = { tl: 1, tr: 0.16, bl: 0.16, br: 0.66, x: 24, y: 0 };
+export const RESTING_LIGHT: Readonly<CornerLighting> = { tl: 0.16, tr: 0.16, bl: 0.16, br: 0.16, x: 50, y: 0 };
 
 const CORNERS: readonly Corner[] = ['tl', 'tr', 'bl', 'br'];
 const LIGHT_KEYS: readonly (keyof CornerLighting)[] = [...CORNERS, 'x', 'y'];
