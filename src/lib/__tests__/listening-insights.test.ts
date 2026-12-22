@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest';
+import { genreSeasons, genreShift, MIN_GENRE_COVERAGE, peakHour, peakMonth } from '../listening-insights';
+import type { ListeningInsights } from '../types';
+
+const MINUTE = 60000;
+
+function year(entries: Record<number, number>) {
+  return Array.from({ length: 12 }, (_, month) => (entries[month] ?? 0) * MINUTE);
+}
+
+function song(rank: number, genreNames: string[], months: number[]) {
+  return { rank, genreNames, history: { plays: 1, ms: months.reduce((a, b) => a + b, 0), months } };
+}
+
+const shares = (values: number[]) => values.map(value => Number(value.toFixed(3)));
+
+describe('genreSeasons', () => {
+  it('follows the lead genre when it changes mid-year', () => {
+    const seasons = genreSeasons([
+      song(1, ['Pop'], year({ 0: 70, 1: 70, 2: 70, 3: 70, 4: 70, 5: 70, 6: 10, 7: 10, 8: 10, 9: 10, 10: 10, 11: 10 })),
+      song(2, ['Mandopop', 'Pop'], year({ 0: 20, 1: 20 })),
+      song(3, ['Alternative Rock'], year({ 0: 20, 1: 20, 2: 20, 3: 20, 4: 20, 5: 20, 6: 60, 7: 60, 8: 60, 9: 60, 10: 60, 11: 60 })),
+    ]);
+    expect(seasons.covered).toBe(1);
+    expect(seasons.genres.map(genre => [genre.key, genre.name])).toEqual([['pop', 'Pop'], ['rock', 'Alternative Rock']]);
+    expect(shares(seasons.genres[0].share)).toEqual([0.818, 0.818, 0.778, 0.778, 0.778, 0.778, 0.143, 0.143, 0.143, 0.143, 0.143, 0.143]);
+    for (let month = 0; month < 12; month++) {
+      expect(seasons.genres[0].share[month] + seasons.genres[1].share[month] + seasons.other[month]).toBeCloseTo(1);
+    }
+    const shift = genreShift(seasons);
+    expect(shift).toMatchObject({ month: 6, from: { key: 'pop' }, to: { key: 'rock' } });
+  });
+
+  it('reports how much listening carries a genre so thin coverage can be held back', () => {
+    const seasons = genreSeasons([
+      song(1, ['Jazz'], year({ 0: 30, 1: 30 })),
+      song(2, [], year({ 0: 40, 1: 40 })),
+      song(3, ['Music'], year({ 0: 30, 1: 30 })),
+      { rank: 4, genreNames: ['Rock'], history: { plays: 3, ms: 900000 } },
+    ]);
+    expect(seasons.covered).toBeCloseTo(0.3);
+    expect(seasons.covered).toBeLessThan(MIN_GENRE_COVERAGE);
+    expect(seasons.genres.map(genre => genre.key)).toEqual(['jazz']);
+    expect(seasons.genres[0].share.slice(0, 3)).toEqual([1, 1, 0]);
+  });
+
+  it('breaks equal listening by the better chart rank and keeps the earlier genre on tied months', () => {
+    const seasons = genreSeasons([
+      song(4, ['Jazz'], year({ 0: 30, 1: 10 })),
+      song(2, ['Rock'], year({ 0: 30, 1: 10 })),
+      song(9, ['Folk'], year({ 1: 40 })),
+    ]);
+    expect(seasons.genres.map(genre => genre.key)).toEqual(['rock', 'jazz', 'folk']);
+    expect(genreShift(seasons)).toBeNull();
+    const pair = genreSeasons([song(1, ['Rock'], year({ 0: 10, 1: 10, 2: 10 })), song(2, ['Jazz'], year({ 0: 10, 1: 10, 2: 10 }))]);
+    expect(genreShift(pair)).toBeNull();
+  });
+
+  it('shows a single-genre listener as one full band', () => {
+    const seasons = genreSeasons([
+      song(1, ['K-Pop'], year({ 2: 50, 3: 40 })),
+      song(2, ['Pop'], year({ 2: 10, 4: 30 })),
+    ]);
+    expect(seasons.genres).toHaveLength(1);
+    expect(seasons.genres[0]).toMatchObject({ key: 'pop', name: 'K-Pop' });
+    expect(seasons.genres[0].share).toEqual(year({ 2: 1, 3: 1, 4: 1 }).map(value => value / MINUTE));
+    expect(seasons.other.every(value => value === 0)).toBe(true);
+    expect(genreShift(seasons)).toBeNull();
+  });
+
+  it('leaves silent months empty and reads a change across them', () => {
+    const seasons = genreSeasons([
+      song(1, ['Classical'], year({ 0: 50, 1: 50, 2: 50 })),
+      song(2, ['Jazz'], year({ 6: 50, 7: 50, 9: 50 })),
+    ]);
+    expect(seasons.genres[0].share.slice(3, 6)).toEqual([0, 0, 0]);
+    expect(seasons.genres[1].share.slice(3, 6)).toEqual([0, 0, 0]);
+    expect(seasons.other).toEqual(Array(12).fill(0));
+    expect(genreShift(seasons)).toMatchObject({ month: 6, from: { key: 'classical' }, to: { key: 'jazz' } });
+    expect(genreShift(genreSeasons([]))).toBeNull();
+    expect(genreSeasons([])).toEqual({ genres: [], other: Array(12).fill(0), covered: 0 });
+  });
+
+  it('names at most five genres and folds the long tail into other', () => {
+    const names = ['Pop', 'Rock', 'Jazz', 'Classical', 'Folk', 'Country', 'Reggae'];
+    const seasons = genreSeasons([
+      ...names.map((name, index) => song(index + 1, [name], year({ 0: 100 - index * 10 }))),
+      song(8, ['Ambient'], year({ 0: 5 })),
+    ]);
+    expect(seasons.genres.map(genre => genre.key)).toEqual(['pop', 'rock', 'jazz', 'classical', 'folk']);
+    expect(seasons.other[0]).toBeCloseTo((50 + 40 + 5) / 495);
+  });
+
+  it('prefers the change that holds the longest, ignoring one-month blips', () => {
+    const seasons = genreSeasons([
+      song(1, ['Pop'], year({ 0: 50, 1: 50, 2: 5, 3: 50, 4: 50, 5: 5, 6: 5, 7: 5, 8: 5, 9: 5, 10: 5, 11: 5 })),
+      song(2, ['Rock'], year({ 0: 5, 1: 5, 2: 50, 3: 5, 4: 5, 5: 50, 6: 50, 7: 50, 8: 50, 9: 50, 10: 50, 11: 50 })),
+    ]);
+    expect(genreShift(seasons)).toMatchObject({ month: 5, from: { key: 'pop' }, to: { key: 'rock' } });
+  });
+});
+
+describe('peaks', () => {
+  const insights = (monthlyMs: number[], hourlyMs: number[] | null): ListeningInsights => ({
+    totalMinutes: 1, monthlyMs, hourlyMs,
+  });
+
+  it('finds the busiest local hour and month, earliest on ties', () => {
+    const hours = Array<number>(24).fill(0);
+    hours[8] = 40;
+    hours[22] = 90;
+    hours[23] = 90;
+    expect(peakHour(insights(year({ 3: 5, 9: 5 }), hours))).toBe(22);
+    expect(peakMonth(insights(year({ 3: 5, 9: 5 }), hours))).toBe(3);
+  });
+
+  it('has no peak without a clock or without listening', () => {
+    expect(peakHour(insights(year({ 1: 1 }), null))).toBeNull();
+    expect(peakHour(insights(year({ 1: 1 }), Array(24).fill(0)))).toBeNull();
+    expect(peakMonth(insights(year({}), null))).toBeNull();
+  });
+});

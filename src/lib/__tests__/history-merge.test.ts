@@ -23,8 +23,9 @@ function track(id: string, rank: number, name = 'Same'): RankedSong {
 }
 
 function live(songs = [track('444', 1), track('111', 2, 'Renamed')]): ReplayDataset {
+  const { insights, ...local } = imported().dataset;
   return {
-    ...imported().dataset, source: 'apple-music', songs,
+    ...local, source: 'apple-music', songs,
     extended: {
       monthly: [{ month: 1, topSong: songs[0] }], ratingsAvailable: true, libraryAvailable: true,
       songSignals: { '444': { rating: 1, inLibrary: true } }, recentRotation: [],
@@ -47,6 +48,9 @@ it('combines both charts by ID and keeps pristine originals for clear and sign o
   expect(dataset.songs.reduce((sum, song) => sum + (song.history?.plays ?? 0), 0)).toBe(8);
   expect(dataset.songs[1]).toMatchObject({ name: 'Renamed', composerName: 'Composer', history: { plays: 5, ms: 500000 },
     durationInMillis: 200000, artwork: official.songs[1].artwork });
+  expect(dataset.songs[1].history?.months).toEqual([500000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  expect(dataset.songs[2].history?.months).toEqual([0, 300000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  expect(dataset.insights).toEqual({ totalMinutes: 15, monthlyMs: [500000, 395000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], hourlyMs: null });
   expect(dataset.songs[0].history).toBeUndefined();
   expect(dataset.songs[2].artwork.url).toMatch(/^data:/);
   expect(dataset.extended?.monthly.map(item => [item.month, item.topSong?.id])).toEqual([[1, '444'], [2, '222']]);

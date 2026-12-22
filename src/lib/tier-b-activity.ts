@@ -74,10 +74,51 @@ function combine(a: ActivityDetail, b: ActivityDetail) {
   return { artist: a.artist || b.artist, album: a.album || b.album, albumId: a.albumId || b.albumId, duration: a.duration || b.duration };
 }
 
+const HOUR_MS = 3_600_000;
+const LONGEST_PLAY_MS = 24 * HOUR_MS;
+
+export class ListeningClock {
+  private hourly = Array<number>(24).fill(0);
+  private events = new Set<string>();
+  private counted = false;
+  private readonly from: number;
+  private readonly to: number;
+
+  constructor(year: number) {
+    this.from = Date.UTC(year, 0, 1);
+    this.to = Date.UTC(year + 1, 0, 1);
+  }
+
+  add(start: number, offsetSeconds: number, ms: number, eventId: string) {
+    if (eventId) {
+      if (this.events.has(eventId)) return;
+      this.events.add(eventId);
+    }
+    let local = start + offsetSeconds * 1000;
+    const end = local + Math.min(ms, LONGEST_PLAY_MS);
+    while (local < end) {
+      const hour = Math.floor(local / HOUR_MS);
+      const next = Math.min(end, (hour + 1) * HOUR_MS);
+      if (local >= this.from && local < this.to) {
+        this.hourly[hour % 24] += next - local;
+        this.counted = true;
+      }
+      local = next;
+    }
+  }
+
+  hours() {
+    return this.counted ? [...this.hourly] : null;
+  }
+}
+
 export class ActivityDetails {
   private byDay = new Map<string, (ActivityDetail & { ms: number }) | null>();
+  readonly clock: ListeningClock;
 
-  constructor(readonly completed?: CompletedTracks) {}
+  constructor(year: number, readonly completed?: CompletedTracks) {
+    this.clock = new ListeningClock(year);
+  }
 
   record(date: string, name: string, ms: number, detail: ActivityDetail) {
     if (!ms || !name || name === '未命名曲目') return;

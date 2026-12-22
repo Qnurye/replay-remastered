@@ -14,15 +14,18 @@ const daily = [
 ].join('\n');
 
 const activity = [
-  'Event Type,Event Start Timestamp,Event End Timestamp,Song Name,Album Name,Play Duration Milliseconds,End Reason Type',
-  'PLAY_END,2025-12-31T23:59:30Z,2026-01-01T00:01:00Z,Old,Old Album,90000,NATURAL_END_OF_TRACK',
-  'PLAY_START,2026-01-01T09:00:00Z,,Song,First,,',
-  'PLAY_END,2026-01-01T09:00:00Z,2026-01-01T09:04:00Z,Song,First,240000,NATURAL_END_OF_TRACK',
-  'PLAY_END,2026-01-02T10:00:00Z,2026-01-02T10:01:00Z,Song,Second,60000,TRACK_SKIPPED_FORWARDS',
-  'PLAY_END,2026-01-03T11:00:00Z,2026-01-03T11:03:00Z,Song,First,180000,NATURAL_END_OF_TRACK',
-  'LYRIC_DISPLAY,2026-01-04T11:00:00Z,,Lyrics,First,180000,',
-  'PLAY_END,2026-01-05T12:00:00Z,,Empty,First,0,FAILED_TO_LOAD',
+  'Event Type,Event Start Timestamp,Event End Timestamp,Song Name,Album Name,Play Duration Milliseconds,End Reason Type,UTC Offset In Seconds',
+  'PLAY_END,2025-12-31T23:59:30Z,2026-01-01T00:01:00Z,Old,Old Album,90000,NATURAL_END_OF_TRACK,28800',
+  'PLAY_START,2026-01-01T09:00:00Z,,Song,First,,,-18000',
+  'PLAY_END,2026-01-01T09:00:00Z,2026-01-01T09:04:00Z,Song,First,240000,NATURAL_END_OF_TRACK,-18000',
+  'PLAY_END,2026-01-02T10:00:00Z,2026-01-02T10:01:00Z,Song,Second,60000,TRACK_SKIPPED_FORWARDS,-18000',
+  'PLAY_END,2026-01-03T11:00:00Z,2026-01-03T11:03:00Z,Song,First,180000,NATURAL_END_OF_TRACK,28800',
+  'LYRIC_DISPLAY,2026-01-04T11:00:00Z,,Lyrics,First,180000,,28800',
+  'PLAY_END,2026-01-05T12:00:00Z,,Empty,First,0,FAILED_TO_LOAD,28800',
 ].join('\r\n');
+
+const activityClock = Array.from({ length: 24 }, (_, hour) =>
+  ({ 4: 240000, 5: 60000, 7: 30000, 8: 60000, 19: 180000 })[hour] ?? 0);
 
 const dailyName = 'Apple Music - Play History Daily Tracks.csv';
 const activityName = 'Apple Music Play Activity.csv';
@@ -139,7 +142,10 @@ it('compares daily counts with positive playback segments without double countin
     .file('StoreCreditRedemptionHistory.zip', 'unrelated'), 'Apple Media Services Information Part 1 of 2.zip');
   const result = await parsePlayHistoryImport(outer);
   const direct = parsePlayHistoryCsvText(daily, outer.name);
-  expect(result.dataset).toEqual(direct.dataset);
+  expect(direct.dataset.insights).toEqual({
+    totalMinutes: 8, monthlyMs: [480000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], hourlyMs: null,
+  });
+  expect(result.dataset).toEqual({ ...direct.dataset, insights: { ...direct.dataset.insights, hourlyMs: activityClock } });
   expect(result.tierB).toEqual({
     ...direct.tierB,
     activityCoverage: { firstPlayDate: '2026-01-01', lastPlayDate: '2026-01-03', activeDays: 3, longestStreakDays: 3 },
@@ -171,7 +177,9 @@ it('keeps same-titled songs on different albums apart and counts only timed PLAY
     firstPlayDate: '2026-01-01', lastPlayDate: '2026-01-03',
   });
   expect(direct.dataset.songs.map(song => song.albumName)).toEqual(['First', 'Second']);
-  expect(direct.tierB.hourlyDistribution[9]).toBe(1);
+  expect(direct.dataset.insights).toEqual({
+    totalMinutes: 8, monthlyMs: [480000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], hourlyMs: activityClock,
+  });
   const zip = await zipped(new JSZip().file('Video Play Activity.csv', daily).file(activityName, activity));
   expect(await parseTierBFile(zip)).toEqual({ ...direct.tierB, sourceFileName: zip.name });
 });
@@ -182,7 +190,7 @@ it('reads milliseconds since epoch in UTC and collapses repeated flags for the s
     recordKind: 'tracks', activeDays: 2, firstPlayDate: '2026-01-01', lastPlayDate: '2026-01-02',
     totalPlays: 3, totalMinutes: null, skipRate: null,
   });
-  expect(tierB.hourlyDistribution[0]).toBe(3);
+  expect(dataset.insights).toBeUndefined();
   expect(dataset.songs).toMatchObject([{ name: 'First', artistName: 'One' }, { name: 'Second', artistName: 'Two' }]);
   expect(parseTierBCsvText(tracks, 'track.csv', 2025).lastPlayDate).toBe('2025-12-31');
 });
@@ -275,12 +283,36 @@ it('falls back to a valid CSV when a preferred one is malformed, including strea
   expect(await parsePlayHistoryImport(zip)).toEqual(direct);
 });
 
-it('assigns exactly matched hour lists and avoids converting skip-only rows to plays', () => {
+it('keeps UTC hour lists off the clock and avoids converting skip-only rows to plays', () => {
   const input = daily + '\n20260106,404,D - Song,2,0,120000,"8, "\n20260107,505,E - Song,0,3,0,15';
-  const result = parseTierBCsvText(input, dailyName);
-  expect(result).toMatchObject({ activeDays: 3, totalPlays: 5, skipCount: 5, skipRate: null, lastPlayDate: '2026-01-06' });
-  expect(result.hourlyDistribution.slice(10, 13)).toEqual([1, 1, 1]);
-  expect(result.hourlyDistribution.reduce((a, b) => a + b)).toBe(3);
+  const { tierB, dataset } = parsePlayHistoryCsvText(input, dailyName);
+  expect(tierB).toMatchObject({ activeDays: 3, totalPlays: 5, skipCount: 5, skipRate: null, lastPlayDate: '2026-01-06' });
+  expect(dataset.insights?.hourlyMs).toBeNull();
+});
+
+it('builds the clock from audio playback in local time, splitting plays across hours and years', async () => {
+  const events = [
+    'Event Type,Event Start Timestamp,Song Name,Album Name,Play Duration Milliseconds,Media Type,Event ID,UTC Offset In Seconds',
+    'PLAY_END,2027-01-01T04:50:00Z,Eve,Night,1200000,AUDIO,a,-18000',
+    'PLAY_END,2025-12-31T15:55:00Z,Dawn,Night,600000,AUDIO,b,28800',
+    'PLAY_END,2026-03-01T14:30:00Z,Late,Night,3600000,AUDIO,c,28800',
+    'PLAY_END,2026-03-01T14:30:00Z,Late,Night,3600000,AUDIO,c,28800',
+    'PLAY_END,2026-03-02T10:00:00Z,Clip,Night,240000,VIDEO,d,28800',
+    'PLAY_END,2026-03-03T10:00:00Z,Blank,Night,240000,AUDIO,e,',
+    'PLAY_END,2026-03-04T10:00:00Z,Silent,Night,0,AUDIO,f,28800',
+    'PLAY_START,2026-03-05T10:00:00Z,Start,Night,240000,AUDIO,g,28800',
+  ].join('\n');
+  const clock = Array.from({ length: 24 }, (_, hour) => ({ 0: 300000, 22: 1800000, 23: 2400000 })[hour] ?? 0);
+  const direct = parsePlayHistoryCsvText(events, activityName);
+  expect(direct.tierB).toMatchObject({ recordKind: 'activity', firstPlayDate: '2026-03-01', lastPlayDate: '2026-03-03' });
+  expect(direct.dataset.insights?.hourlyMs).toEqual(clock);
+  const stats = 'Date Played,Track Identifier,Track Description,Play Count,Play Duration Milliseconds\n20260301,101,A - Late,1,3600000';
+  const { dataset } = await parsePlayHistoryImport(await zipped(new JSZip().file(dailyName, stats).file(activityName, events)));
+  expect(dataset.insights).toEqual({
+    totalMinutes: 60, monthlyMs: [0, 0, 3600000, 0, 0, 0, 0, 0, 0, 0, 0, 0], hourlyMs: clock,
+  });
+  const unknown = events.replace(/,-?\d+$/gm, ',');
+  expect(parsePlayHistoryCsvText(unknown, activityName).dataset.insights?.hourlyMs).toBeNull();
 });
 
 it('joins split activity events by day, title and exact playback time without counting them twice', async () => {

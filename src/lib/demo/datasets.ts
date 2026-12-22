@@ -20,6 +20,7 @@ import type {
   ResolvedArtwork,
 } from '../types';
 import { createRng, derivePalette, generateArtwork, hashString, type ArtworkPalette } from './artwork-generator';
+import { withListening, type ListeningProfile } from './listening';
 export { DEMO_SCENARIOS } from './meta';
 
 type TrackSpec = string | readonly [title: string, composer: string];
@@ -60,6 +61,7 @@ interface PersonaSpec {
   otherWeight: number;
   freshBoost: number;
   pulse?: PulseSpec;
+  listening?: ListeningProfile;
 }
 
 type ScenarioError = {
@@ -696,6 +698,17 @@ const companionGenres: Record<GenreSampleId, string[]> = {
   cantopop: [GENRE.mandopop, GENRE.jpop, GENRE.rock, GENRE.singer],
 };
 
+const sampleListening: Record<GenreSampleId, ListeningProfile> = {
+  rock: { minutes: 33_000, day: 'commute', year: 'summer' },
+  jazz: { minutes: 24_000, day: 'night', year: 'winter' },
+  hiphop: { minutes: 41_000, day: 'night', year: 'summer' },
+  electronic: { minutes: 36_000, day: 'night', year: 'autumn' },
+  kpop: { minutes: 44_000, day: 'commute', year: 'rising' },
+  rnb: { minutes: 29_000, day: 'evening', year: 'autumn' },
+  soundtrack: { minutes: 31_000, day: 'desk', year: 'winter' },
+  cantopop: { minutes: 26_000, day: 'evening', year: 'steady' },
+};
+
 function genreSample(id: GenreSampleId): PersonaSpec {
   const { tag, title, records } = genreSamples[id];
   const featured = records.map(([artist, name, year, bg, titles, composer]) =>
@@ -710,7 +723,7 @@ function genreSample(id: GenreSampleId): PersonaSpec {
   return {
     id, label: title, year: CURRENT_YEAR, expectedYear: CURRENT_YEAR, albumCount: 12, artistCount: 12, songLimit: 100,
     topAlbums, otherAlbums: others,
-    topWeight: 1, otherWeight: 0.32, freshBoost: 1,
+    topWeight: 1, otherWeight: 0.32, freshBoost: 1, listening: sampleListening[id],
   };
 }
 
@@ -736,6 +749,7 @@ const PERSONA_SPECS: Record<SampleId, PersonaSpec> = {
     topWeight: 1,
     otherWeight: 0.6,
     freshBoost: 1,
+    listening: { minutes: 21_000, day: 'evening', year: 'autumn' },
     pulse: {
       history: [
         { year: 2024, topSongName: '浮躁', topArtistName: '王菲', songCount: 100, averageYear: 2002.3 },
@@ -763,6 +777,7 @@ const PERSONA_SPECS: Record<SampleId, PersonaSpec> = {
     topWeight: 1,
     otherWeight: 0.62,
     freshBoost: 1.1,
+    listening: { minutes: 38_000, day: 'desk', year: 'steady' },
     pulse: {
       history: [
         { year: 2024, topSongName: 'Weird Fishes / Arpeggi', topArtistName: 'Radiohead', songCount: 88, averageYear: 2009.5 },
@@ -790,6 +805,7 @@ const PERSONA_SPECS: Record<SampleId, PersonaSpec> = {
     topWeight: 1,
     otherWeight: 0.5,
     freshBoost: 1,
+    listening: { minutes: 27_000, day: 'morning', year: 'winter' },
     pulse: {
       history: [
         { year: 2024, topSongName: 'On the Nature of Daylight', topArtistName: 'Max Richter', songCount: 100, averageYear: 2007.2 },
@@ -820,6 +836,7 @@ const PERSONA_SPECS: Record<SampleId, PersonaSpec> = {
     topWeight: 0.85,
     otherWeight: 1,
     freshBoost: 1.45,
+    listening: { minutes: 46_000, day: 'commute', year: 'rising' },
     pulse: {
       history: [
         { year: 2024, topSongName: 'Espresso', topArtistName: 'Sabrina Carpenter', songCount: 95, averageYear: 2022.8 },
@@ -854,6 +871,7 @@ const SPARSE_SPEC: PersonaSpec = {
   topWeight: 1,
   otherWeight: 0.8,
   freshBoost: 1,
+  listening: { minutes: 2_100, day: 'evening', year: 'steady' },
 };
 
 const OUTDATED_YEAR = 2024;
@@ -871,6 +889,7 @@ const OUTDATED_SPEC: PersonaSpec = {
   topWeight: 1,
   otherWeight: 0.7,
   freshBoost: 1,
+  listening: { minutes: 30_000, day: 'desk', year: 'summer' },
 };
 
 const EMPTY_SPEC: PersonaSpec = {
@@ -1168,7 +1187,7 @@ function buildScenario(spec: PersonaSpec): ScenarioDataset {
     return created;
   };
 
-  const songs: RankedSong[] = rankCandidates(spec).map((candidate, index) => {
+  const charted: RankedSong[] = rankCandidates(spec).map((candidate, index) => {
     const entry = entryFor(candidate.album);
     const key = `${candidate.album.artist}/${candidate.album.name}/${candidate.title}`;
     const id = catalogId('song', key);
@@ -1192,6 +1211,8 @@ function buildScenario(spec: PersonaSpec): ScenarioDataset {
       audioSeed: hashString(`audio:${key}`),
     };
   });
+  const listening = spec.listening && charted.length ? withListening(charted, spec.year, spec.listening, spec.id) : undefined;
+  const songs = listening?.songs ?? charted;
 
   const albums: RankedAlbum[] = spec.topAlbums.slice(0, spec.albumCount).map((albumSpec, index) => {
     const entry = entryFor(albumSpec);
@@ -1245,6 +1266,7 @@ function buildScenario(spec: PersonaSpec): ScenarioDataset {
     songs,
     albums,
     artists,
+    ...(listening && { insights: listening.insights }),
   };
 
   if (spec.pulse) dataset.extended = demoPulse(dataset, spec.pulse);
