@@ -291,16 +291,30 @@ describe('lens connection', () => {
 
   function stubBrowser() {
     const query = { matches: false, addEventListener() {}, removeEventListener() {} };
+    const watched: { target: unknown; options: MutationObserverInit }[] = [];
+    let measure: (entries: { target: unknown; contentRect: { width: number; height: number } }[]) => void = () => {};
     vi.stubGlobal('matchMedia', () => query);
     vi.stubGlobal('devicePixelRatio', 2);
     vi.stubGlobal('OffscreenCanvas', class {});
     vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {} });
-    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
-    vi.stubGlobal('MutationObserver', class { observe() {} disconnect() {} });
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: typeof measure) {
+        measure = callback;
+      }
+      observe() {}
+      disconnect() {}
+    });
+    vi.stubGlobal('MutationObserver', class {
+      observe(target: unknown, options: MutationObserverInit) {
+        watched.push({ target, options });
+      }
+      disconnect() {}
+    });
+    return { watched, measure: (...entries: Parameters<typeof measure>[0]) => measure(entries) };
   }
 
   function harness() {
-    stubBrowser();
+    const { watched, measure } = stubBrowser();
     const posted: LensMessage[] = [];
     const worker = {
       postMessage: (message: LensMessage) => posted.push(message),
@@ -309,12 +323,15 @@ describe('lens connection', () => {
       onmessage: null,
     };
     const transfer = vi.fn(() => ({}));
+    const stage = {};
+    const track = { clientWidth: 252, clientHeight: 42, closest: () => stage };
     const canvas = {
       clientWidth: 300,
       clientHeight: 90,
-      parentElement: { clientWidth: 252, clientHeight: 42, parentElement: null },
+      parentElement: track,
       transferControlToOffscreen: transfer,
     };
+    const resize = (width: number) => measure({ target: canvas, contentRect: { width, height: 90 } });
     const state = { index: 0, highlight: 0, bgColor: '#11100f' };
     const rasterize = vi.fn(() => ({ close() {} }) as unknown as ImageBitmap);
     const settings = (): LensSettings => ({
@@ -334,7 +351,7 @@ describe('lens connection', () => {
       () => {},
       rasterize,
     );
-    return { lens, posted, transfer, canvas, state, rasterize };
+    return { lens, posted, transfer, canvas, track, stage, state, rasterize, resize, measure, watched };
   }
 
   it('transfers the canvas once and sends the first full layout', () => {
@@ -362,18 +379,16 @@ describe('lens connection', () => {
   });
 
   it('keeps preview labels live during drag and flushes the latest geometry and palette once after release', () => {
-    const { lens, posted, canvas, state, transfer } = harness();
+    const { lens, posted, state, transfer, resize } = harness();
     posted.length = 0;
     lens.setInteracting(true);
     lens.input({ type: 'down', x: 40, index: 0, time: 0 });
-    canvas.clientWidth++;
-    lens.update();
+    resize(301);
     state.bgColor = '#223344';
     state.highlight = 1;
     lens.update();
-    canvas.clientWidth++;
     state.index = 1;
-    lens.update();
+    resize(302);
     expect(posted.map(({ type }) => type)).toEqual(['down', 'labels']);
     lens.input({ type: 'up', index: 1, time: 100 });
     lens.setInteracting(false);
@@ -385,23 +400,49 @@ describe('lens connection', () => {
   });
 
   it('drops transient resize changes when the original size returns before cancellation', () => {
-    const { lens, posted, canvas } = harness();
+    const { lens, posted, resize } = harness();
     lens.setInteracting(true);
-    canvas.clientWidth++;
-    lens.update();
-    canvas.clientWidth--;
+    resize(301);
+    resize(300);
     lens.setInteracting(false);
     expect(posted).toHaveLength(1);
   });
 
   it('only resends the layout when the canvas geometry changes', () => {
-    const { lens, posted, canvas, transfer } = harness();
+    const { lens, posted, transfer, resize } = harness();
     posted.length = 0;
-    canvas.clientWidth = 320;
+    resize(320);
     lens.update();
     expect(posted).toHaveLength(1);
     expect(posted[0]).toMatchObject({ type: 'layout', canvas: undefined, layout: { width: 320 } });
     expect(transfer).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads its size from resize observations instead of measuring on every update', () => {
+    const { lens, posted, canvas } = harness();
+    posted.length = 0;
+    canvas.clientWidth = 320;
+    lens.update();
+    lens.update();
+    expect(posted).toHaveLength(0);
+  });
+
+  it('waits while its track is collapsed and draws once it has room', () => {
+    const { posted, track, measure, resize } = harness();
+    posted.length = 0;
+    measure({ target: track, contentRect: { width: 0, height: 0 } });
+    resize(320);
+    expect(posted).toHaveLength(0);
+    measure({ target: track, contentRect: { width: 252, height: 42 } });
+    expect(posted.map(({ type }) => type)).toEqual(['layout']);
+  });
+
+  it('follows the page palette and its own tone without watching every ancestor', () => {
+    const { watched, track, stage } = harness();
+    expect(watched).toEqual([
+      { target: track, options: { attributes: true, attributeFilter: ['data-glass-tone'] } },
+      { target: stage, options: { attributes: true, attributeFilter: ['data-surface', 'style'] } },
+    ]);
   });
 
   it('forwards taps straight to the worker', () => {

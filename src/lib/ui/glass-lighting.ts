@@ -41,16 +41,31 @@ const PROBE_SPILL = 0.5;
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const mix = (from: number, to: number, amount: number) => from + (to - from) * amount;
 
+export interface Rgb {
+  r: number;
+  g: number;
+  b: number;
+}
+
+export interface Rgba extends Rgb {
+  alpha: number;
+}
+
+export interface ArtworkSample {
+  color?: Rgb;
+  known: boolean;
+}
+
 export function lumaOfRgb(red: number, green: number, blue: number) {
   return clamp((0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255, 0, 1);
 }
 
-export function lumaOfHex(hex: string): number | undefined {
+export function parseHex(hex: string): Rgba | undefined {
   const digits = hex.trim().replace(/^#/, '');
   if (!/^(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(digits)) return undefined;
   const full = digits.length <= 4 ? [...digits].map((digit) => digit + digit).join('') : digits;
-  const [red, green, blue] = [0, 2, 4].map((offset) => Number.parseInt(full.slice(offset, offset + 2), 16));
-  return lumaOfRgb(red, green, blue);
+  const [r, g, b, alpha = 255] = (full.match(/../g) ?? []).map((pair) => Number.parseInt(pair, 16));
+  return { r, g, b, alpha: alpha / 255 };
 }
 
 function channelAlpha(raw: string | undefined) {
@@ -58,31 +73,31 @@ function channelAlpha(raw: string | undefined) {
   return raw.endsWith('%') ? Number.parseFloat(raw) / 100 : Number.parseFloat(raw);
 }
 
-export function colorLayer(css: string) {
+export function parseColor(css: string): Rgba | undefined {
   const value = css.trim();
-  if (value.startsWith('#')) {
-    const luma = lumaOfHex(value);
-    if (luma === undefined) return;
-    const alpha = value.length === 5 ? value[4].repeat(2) : value.slice(7, 9);
-    return { luma, alpha: alpha ? Number.parseInt(alpha, 16) / 255 : 1 };
-  }
+  if (value.startsWith('#')) return parseHex(value);
   const rgb = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i.exec(value);
-  if (rgb) {
-    return { luma: lumaOfRgb(Number(rgb[1]), Number(rgb[2]), Number(rgb[3])), alpha: channelAlpha(rgb[4]) };
-  }
+  if (rgb) return { r: Number(rgb[1]), g: Number(rgb[2]), b: Number(rgb[3]), alpha: channelAlpha(rgb[4]) };
   const srgb = /^color\(\s*srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+%?))?\s*\)$/i.exec(value);
   if (srgb) {
     return {
-      luma: lumaOfRgb(Number(srgb[1]) * 255, Number(srgb[2]) * 255, Number(srgb[3]) * 255),
+      r: Number(srgb[1]) * 255,
+      g: Number(srgb[2]) * 255,
+      b: Number(srgb[3]) * 255,
       alpha: channelAlpha(srgb[4]),
     };
   }
   return undefined;
 }
 
+export function lumaOfHex(hex: string): number | undefined {
+  const color = parseHex(hex);
+  return color && lumaOfRgb(color.r, color.g, color.b);
+}
+
 export function lumaOfColor(css: string, minAlpha = 0.5): number | undefined {
-  const layer = colorLayer(css);
-  return layer && layer.alpha >= minAlpha ? layer.luma : undefined;
+  const color = parseColor(css);
+  return color && color.alpha >= minAlpha ? lumaOfRgb(color.r, color.g, color.b) : undefined;
 }
 
 export function lightReach(glass: Pick<GlassRect, 'width' | 'height'>) {
@@ -236,15 +251,13 @@ function readImageGrid(image: HTMLImageElement) {
     const context = canvas.getContext('2d', { willReadFrequently: true });
     if (!context) return null;
     context.drawImage(image, 0, 0, 8, 8);
-    const { data } = context.getImageData(0, 0, 8, 8);
+    const { data: pixels } = context.getImageData(0, 0, 8, 8);
     const quadrants = [0, 0, 0, 0];
-    const samples = new Float32Array(64);
     for (let pixel = 0; pixel < 64; pixel++) {
       const quadrant = (Math.floor(pixel / 8) >= 4 ? 2 : 0) + (pixel % 8 >= 4 ? 1 : 0);
-      samples[pixel] = lumaOfRgb(data[pixel * 4], data[pixel * 4 + 1], data[pixel * 4 + 2]);
-      quadrants[quadrant] += samples[pixel] / 16;
+      quadrants[quadrant] += lumaOfRgb(pixels[pixel * 4], pixels[pixel * 4 + 1], pixels[pixel * 4 + 2]) / 16;
     }
-    return { quadrants, samples };
+    return { quadrants, pixels };
   } catch {
     return null;
   }
@@ -264,12 +277,14 @@ function imageGrid(image: HTMLImageElement) {
 export function artworkSampler(image: HTMLImageElement) {
   const rect = image.getBoundingClientRect();
   const grid = imageGrid(image);
-  const fallback = lumaOfHex(image.dataset.artworkColor ?? '');
-  return (x: number, y: number) => {
+  const declared = parseHex(image.dataset.artworkColor ?? '');
+  return (x: number, y: number): ArtworkSample | undefined => {
     if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) return;
+    if (!grid) return { color: declared, known: false };
     const col = Math.floor((x - rect.left) * 8 / rect.width);
     const row = Math.floor((y - rect.top) * 8 / rect.height);
-    return grid?.samples[row * 8 + col] ?? fallback;
+    const at = 4 * (row * 8 + col);
+    return { color: { r: grid.pixels[at], g: grid.pixels[at + 1], b: grid.pixels[at + 2] }, known: true };
   };
 }
 

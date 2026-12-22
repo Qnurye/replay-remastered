@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RIM_SAMPLES, sampleRimLighting } from '../glass-lighting';
+import { roundedRectSdf } from '../lens-optics';
 import {
   CRYSTAL_CONTEXT,
   CRYSTAL_DARK_SPEC,
@@ -14,7 +15,6 @@ import {
   easeRim,
   normalizeCrystalConfig,
   parseCssRgb,
-  roundedRectSdf,
   shouldUseCrystalGlass,
 } from '../crystal-glass.worker';
 

@@ -1,5 +1,4 @@
 import { onFontsReady } from '../styles/font-loading';
-import { drawText } from '../ui/dock-projection';
 
 export const HEADLINE_BLEED = 48;
 
@@ -8,6 +7,35 @@ export interface HeadlineLayer {
   readonly version: number;
   rect(): DOMRect;
   dispose(): void;
+}
+
+function drawText(ctx: CanvasRenderingContext2D, node: Text, style: CSSStyleDeclaration) {
+  if (!node.data.trim()) return;
+  const range = document.createRange();
+  range.selectNodeContents(node);
+  const lines = range.getClientRects();
+  ctx.fillStyle = style.color;
+  ctx.font = [style.fontStyle, style.fontWeight, style.fontSize, style.fontFamily].join(' ');
+  ctx.textBaseline = 'middle';
+  ctx.letterSpacing = style.letterSpacing === 'normal' ? '0px' : style.letterSpacing;
+  let start = 0;
+  for (const [index, line] of Array.from(lines).entries()) {
+    let end = node.length;
+    if (index + 1 < lines.length) {
+      let lo = start;
+      while (lo + 1 < end) {
+        const mid = (lo + end) >>> 1;
+        range.setStart(node, start);
+        range.setEnd(node, mid);
+        if (range.getClientRects().length > 1) end = mid;
+        else lo = mid;
+      }
+      end = lo;
+    }
+    const text = node.data.slice(start, end).replace(/\s+/g, ' ').trim();
+    if (text && line.width) ctx.fillText(text, line.left, line.top + line.height / 2, line.width);
+    start = end;
+  }
 }
 
 export function createHeadlineLayer(element: HTMLElement, onPaint: () => void): HeadlineLayer {

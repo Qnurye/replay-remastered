@@ -89,7 +89,7 @@ export function hslToHex({ h, s, l }: ReturnType<typeof rgbToHsl>): string {
     byteHex(hslChannelByte(h, l, amplitude, 4));
 }
 
-function luminanceRgb(r: number, g: number, b: number): number {
+export function luminanceRgb(r: number, g: number, b: number): number {
   return 0.2126 * SRGB_LINEAR[r] + 0.7152 * SRGB_LINEAR[g] + 0.0722 * SRGB_LINEAR[b];
 }
 
@@ -98,12 +98,16 @@ export function relativeLuminance(hex: string): number {
   return luminanceRgb(r, g, b);
 }
 
-function contrastFromLum(a: number, b: number): number {
+export function contrastFromLum(a: number, b: number): number {
   return a >= b ? (a + 0.05) / (b + 0.05) : (b + 0.05) / (a + 0.05);
 }
 
 export function contrastRatio(hexA: string, hexB: string): number {
   return contrastFromLum(relativeLuminance(hexA), relativeLuminance(hexB));
+}
+
+export function isDarkLuminance(luminance: number): boolean {
+  return contrastFromLum(luminance, 1) >= contrastFromLum(luminance, 0);
 }
 
 function adjustLightness(hex: string, lighter: boolean, againstLum: number, target: number) {
@@ -140,7 +144,7 @@ export function buildSlidePalette(artwork: ResolvedArtwork): SlidePalette {
 
   const sourceBg = normalizeHex(artwork.bgColor, '#161412');
   const sourceLum = relativeLuminance(sourceBg);
-  const isDark = contrastFromLum(sourceLum, 1) >= contrastFromLum(sourceLum, 0);
+  const isDark = isDarkLuminance(sourceLum);
   const ink = isDark ? '#ffffff' : '#000000';
   const inkLum = isDark ? 1 : 0;
   const bg = adjustLightness(sourceBg, !isDark, inkLum, 7);

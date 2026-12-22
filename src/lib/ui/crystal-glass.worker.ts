@@ -76,12 +76,6 @@ export interface CrystalCapabilityEnv {
   highContrast: boolean;
 }
 
-export interface RoundedRectSample {
-  distance: number;
-  nx: number;
-  ny: number;
-}
-
 export interface RefractionSample {
   shiftGreen: [number, number];
   shiftRed: [number, number];
@@ -212,29 +206,6 @@ export function parseCssRgb(color: string, fallback: [number, number, number] = 
     ];
   }
   return fallback;
-}
-
-export function roundedRectSdf(px: number, py: number, halfW: number, halfH: number, corner: number): RoundedRectSample {
-  const radius = Math.min(Math.min(halfW, halfH), Math.max(0, corner));
-  const qx = Math.abs(px) - (halfW - radius);
-  const qy = Math.abs(py) - (halfH - radius);
-  const sx = Math.max(qx, 0);
-  const sy = Math.max(qy, 0);
-  const spineLen = Math.hypot(sx, sy);
-  let nx = 0;
-  let ny = 1;
-  if (spineLen > 0.0001) {
-    nx = (sx / spineLen) * Math.sign(px + 0.00001);
-    ny = (sy / spineLen) * Math.sign(py + 0.00001);
-  } else if (qx > qy) {
-    nx = Math.sign(px + 0.00001);
-    ny = 0;
-  } else {
-    nx = 0;
-    ny = Math.sign(py + 0.00001);
-  }
-  const distance = spineLen + Math.min(Math.max(qx, qy), 0) - radius;
-  return { distance, nx, ny };
 }
 
 export function computeRefraction(
