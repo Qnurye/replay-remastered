@@ -4,6 +4,61 @@ export function createGlassWorker() {
   return new Worker(new URL('./liquid-lens.worker.ts', import.meta.url), { type: 'module' });
 }
 
+function surfaceLayers(canvas: HTMLCanvasElement) {
+  return canvas.dataset.glassSlice ? [...canvas.parentElement!.querySelectorAll('canvas')] : [canvas];
+}
+
+let probe: CanvasRenderingContext2D | null | undefined;
+
+function painted(pixel: ImageBitmap) {
+  if (probe === undefined) {
+    const sample = document.createElement('canvas');
+    sample.width = sample.height = 1;
+    probe = sample.getContext('2d', { willReadFrequently: true });
+  }
+  if (!probe) return true;
+  probe.globalCompositeOperation = 'copy';
+  probe.drawImage(pixel, 0, 0);
+  return probe.getImageData(0, 0, 1, 1).data[3] > 0;
+}
+
+async function presentLayer(canvas: HTMLCanvasElement) {
+  const x = Math.floor(canvas.width / 2);
+  const y = Math.floor(canvas.height / 2);
+  const pixel = await createImageBitmap(canvas, x, y, 1, 1);
+  try {
+    return canvas.dataset.glassRenderer !== 'segmented' || painted(pixel);
+  } finally {
+    pixel.close();
+  }
+}
+
+export function onGlassPaint(canvas: HTMLCanvasElement, show: (ready: boolean) => void) {
+  let revision = 0;
+  return (ready: boolean) => {
+    const current = ++revision;
+    if (!ready || typeof createImageBitmap !== 'function') return show(ready);
+    const mounted = () => current === revision && canvas.isConnected;
+    const deadline = performance.now() + 1500;
+    let attempts = 0;
+    async function reveal() {
+      if (!mounted()) return;
+      if (canvas.dataset.glassRenderer !== 'surface' && (canvas.width <= 1 || canvas.height <= 1)) {
+        if (performance.now() < deadline) requestAnimationFrame(reveal);
+        else show(false);
+        return;
+      }
+      const layers = await Promise.allSettled(surfaceLayers(canvas).map(presentLayer));
+      if (!mounted()) return;
+      if (layers.every(layer => layer.status === 'fulfilled' && layer.value)) {
+        requestAnimationFrame(() => { if (mounted()) show(true); });
+      } else if (++attempts < 6) requestAnimationFrame(reveal);
+      else show(false);
+    }
+    requestAnimationFrame(reveal);
+  };
+}
+
 const clients = new Map<number, (ready: boolean) => void>();
 let worker: Worker | undefined;
 let serial = 0;
@@ -16,7 +71,7 @@ function post(message: SurfaceMessage) {
 
 function transferSurface(canvas: HTMLCanvasElement): SurfaceTarget {
   if (!canvas.dataset.glassSlice) return canvas.transferControlToOffscreen();
-  const [top, middle, bottom] = canvas.parentElement!.querySelectorAll('canvas');
+  const [top, middle, bottom] = surfaceLayers(canvas);
   return [top.transferControlToOffscreen(), middle.transferControlToOffscreen(), bottom.transferControlToOffscreen()];
 }
 

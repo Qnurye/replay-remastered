@@ -4,7 +4,7 @@
   import { liquidGlass, type LiquidGlassVariant } from './liquid-glass';
   import { watchNativeGlass } from './glass-optics';
   import { CRYSTAL_MARGIN } from './glass-surface';
-  import { connectSurface, createGlassWorker } from './glass-surface-client';
+  import { connectSurface, createGlassWorker, onGlassPaint } from './glass-surface-client';
 
   interface Props {
     mode?: 'segmented' | 'handle' | 'surface';
@@ -28,7 +28,7 @@
     show: (active: boolean) => void,
     rasterize?: (dpr: number) => ImageBitmap | undefined,
   ) {
-    return connectLens(canvas, createGlassWorker, settings, show, rasterize);
+    return connectLens(canvas, createGlassWorker, settings, onGlassPaint(canvas, show), rasterize);
   }
 
   onMount(() => {
@@ -51,7 +51,8 @@
   });
 
   function renderSurface(node: HTMLCanvasElement) {
-    surface = connectSurface(node, ready => live = ready, { radius, bezel, rim: untrack(() => rim) ?? lighting });
+    const reveal = onGlassPaint(node, ready => live = ready);
+    surface = connectSurface(node, reveal, { radius, bezel, rim: untrack(() => rim) ?? lighting });
     return () => {
       surface?.destroy();
       surface = undefined;
@@ -75,7 +76,7 @@
     {/if}
   </span>
 {:else}
-  <canvas bind:this={canvas} class="lens-canvas" data-glass-renderer={mode} aria-hidden="true"></canvas>
+  <canvas bind:this={canvas} class="lens-canvas" width="1" height="1" data-glass-renderer={mode} aria-hidden="true"></canvas>
 {/if}
 
 <style>

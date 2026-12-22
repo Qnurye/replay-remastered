@@ -204,6 +204,7 @@
       const copy = viewport.querySelector<HTMLElement>('.copy');
       if (!copy || typeof ResizeObserver === 'undefined') return;
       const sizes = { available: 0, content: 0 };
+      let frame = 0;
       const observer = new ResizeObserver((entries) => {
         for (const entry of entries) {
           if (entry.target === viewport) sizes.available = entry.contentRect.width;
@@ -212,14 +213,17 @@
         if (sizes.available <= 0) return;
         const overflow = sizes.content > sizes.available + 0.5;
         const distance = overflow ? sizes.content + MARQUEE_GAP_PX : 0;
+        cancelAnimationFrame(frame);
         const current = untrack(() => fits[line]);
-        if (current.overflow !== overflow || Math.abs(current.distance - distance) > 0.25) {
-          fits[line] = { overflow, distance };
-        }
+        if (current.overflow === overflow && Math.abs(current.distance - distance) <= 0.25) return;
+        frame = requestAnimationFrame(() => { fits[line] = { overflow, distance }; });
       });
       observer.observe(viewport);
       observer.observe(copy);
-      return () => observer.disconnect();
+      return () => {
+        cancelAnimationFrame(frame);
+        observer.disconnect();
+      };
     };
   }
 
