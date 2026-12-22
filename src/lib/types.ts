@@ -290,13 +290,12 @@ export interface SlidePalette {
 export interface ColorRibbonStop {
   rank: number;
   songId: string;
-  songName: string;
-  artistName: string;
+  ranks: number[];
+  start: number;
+  end: number;
   hex: string;
-  hue: number;
-  lightness: number;
-  hasSourceBg?: boolean;
-  artworkUrl?: string;
+  hasSourceBg: boolean;
+  artworkUrl: string;
 }
 
 export interface ReleaseYearBucket {

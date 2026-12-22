@@ -4,7 +4,6 @@ import { prefersReducedMotion } from './transition';
 
 export interface RibbonDropOptions {
   rank: number;
-  total: number;
   hex?: string;
   delay?: number;
   disabled?: boolean;
@@ -14,15 +13,13 @@ export interface HeroCoverOptions {
   key: string;
   artworkUrl: string;
   rank: number;
-  total: number;
   hex?: string;
   disabled?: boolean;
   onLanding?: (state: 'pending' | 'landed') => void;
 }
 
 export interface RibbonPulseEvent {
-  index: number;
-  total: number;
+  position: number;
   hex?: string;
 }
 
@@ -31,7 +28,6 @@ export interface OutgoingHeroSnapshot extends Sighting {
   key: string;
   artworkUrl: string;
   rank: number;
-  total: number;
   hex?: string;
 }
 
@@ -51,7 +47,7 @@ interface Flight {
   stop: () => void;
 }
 
-let ribbonElement: HTMLElement | null = null;
+let ribbonTrack: { node: HTMLElement; position: (rank: number) => number | null } | null = null;
 const heroNodes = new Map<HTMLElement, HeroCoverOptions>();
 let lastMountedNode: HTMLElement | null = null;
 const flights = new Set<Flight>();
@@ -61,11 +57,11 @@ const drawDuration = 740;
 const drawEasing = 'cubic-bezier(0.16, 1, 0.3, 1)';
 const pulseListeners = new Set<PulseListener>();
 
-export function registerRibbonTrack(node: HTMLElement) {
-  ribbonElement = node;
+export function registerRibbonTrack(node: HTMLElement, position: (rank: number) => number | null) {
+  ribbonTrack = { node, position };
   return () => {
-    if (ribbonElement !== node) return;
-    ribbonElement = null;
+    if (ribbonTrack?.node !== node) return;
+    ribbonTrack = null;
     settleFlights();
   };
 }
@@ -77,13 +73,13 @@ export function subscribeRibbonPulse(listener: PulseListener) {
   };
 }
 
-export function emitRibbonPulse(index: number, total: number, hex?: string) {
+function emitRibbonPulse(position: number, hex?: string) {
   for (const listener of pulseListeners) {
-    listener({ index, total, hex });
+    listener({ position, hex });
   }
 }
 
-export function heroCover(node: HTMLElement, options: HeroCoverOptions) {
+export function heroCover<Options extends HeroCoverOptions>(node: HTMLElement, options: Options) {
   heroNodes.set(node, options);
   lastMountedNode = node;
   return {
@@ -134,10 +130,10 @@ export function captureOutgoingHero(): OutgoingHeroSnapshot | null {
   if (!hero) return null;
   const rect = hero.node.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
-  const { key, artworkUrl, rank, total, hex } = hero.options;
+  const { key, artworkUrl, rank, hex } = hero.options;
   const angle = coverAngle(getComputedStyle(hero.node));
   const opacity = opacityOf(hero.node.closest('.slide-frame'));
-  return { node: hero.node, key, artworkUrl, rank, total, hex, rect, angle, opacity };
+  return { node: hero.node, key, artworkUrl, rank, hex, rect, angle, opacity };
 }
 
 function landingRect(node: HTMLElement) {
@@ -148,15 +144,16 @@ function landingRect(node: HTMLElement) {
   return new DOMRect(rect.left - shift, rect.top, rect.width, rect.height);
 }
 
-function ribbonOrigin({ rank, total, hex }: RibbonDropOptions, rect: DOMRect) {
-  if (!ribbonElement || total <= 0 || !rect.width || !rect.height) return null;
-  const track = ribbonElement.getBoundingClientRect();
+function ribbonOrigin({ rank, hex }: RibbonDropOptions, rect: DOMRect) {
+  if (!ribbonTrack || !rect.width || !rect.height) return null;
+  const track = ribbonTrack.node.getBoundingClientRect();
   if (!track.width) return null;
-  const index = Math.max(0, Math.min(total - 1, rank - 1));
+  const position = ribbonTrack.position(rank);
+  if (position === null) return null;
   return {
-    dx: track.left + ((index + 0.5) / total) * track.width - (rect.left + rect.width / 2),
+    dx: track.left + position * track.width - (rect.left + rect.width / 2),
     dy: track.top + track.height / 2 - (rect.top + rect.height / 2),
-    pulse: () => emitRibbonPulse(index, total, hex),
+    pulse: () => emitRibbonPulse(position, hex),
   };
 }
 

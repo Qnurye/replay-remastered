@@ -164,7 +164,6 @@
     }),
   );
   const currentCount = $derived(report.newVsOld.currentYearCount);
-  const ribbonTotal = $derived(report.colorRibbon.length || report.analysis.tracks.length);
 
   const boundary = $derived.by<[RankedSong, RankedSong] | null>(() => {
     const pair = split.boundary;
@@ -1107,7 +1106,6 @@
           key: left.song.artwork.url,
           artworkUrl: left.song.artwork.url,
           rank: left.song.rank,
-          total: ribbonTotal || tracks.length,
           hex: left.song.artwork.bgColor,
           onLanding: coverLanding,
         }}
@@ -1196,7 +1194,6 @@
           key: tracks[0].artwork.url,
           artworkUrl: tracks[0].artwork.url,
           rank: tracks[0].rank,
-          total: ribbonTotal || tracks.length,
           hex: tracks[0].artwork.bgColor,
         }}
       >

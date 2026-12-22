@@ -140,7 +140,6 @@
   const ageGap = $derived(i18n.t('coverage.ageGap', {
     n: datedMinimum(report.analysis.tracks.length) - report.analysis.age.dated.length,
   }));
-  const ribbonTotal = $derived(report.colorRibbon.length || report.analysis.tracks.length);
   const activeFace = $derived<Face>(frontFace === 'b' && sideB ? 'b' : 'a');
   const chosenFace = $derived<Face>(selectedFace === 'b' && sideB ? 'b' : 'a');
   const tucked = $derived(Boolean(sideB) && !opened);
@@ -774,7 +773,6 @@
                 key: song.artwork.url,
                 artworkUrl: song.artwork.url,
                 rank: song.rank,
-                total: ribbonTotal,
                 hex: song.artwork.bgColor,
                 disabled: !foremost,
                 onLanding: trackLanding,
@@ -817,7 +815,6 @@
               key: song.artwork.url,
               artworkUrl: song.artwork.url,
               rank: song.rank,
-              total: ribbonTotal,
               hex: song.artwork.bgColor,
               disabled: !!focus.live,
             }}

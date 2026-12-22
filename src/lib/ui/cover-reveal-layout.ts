@@ -1,5 +1,3 @@
-import { coverRadius } from '../cover-geometry';
-
 export type RevealMode = 'dock' | 'fan';
 export type RevealDirection = 'up' | 'down';
 
@@ -25,7 +23,6 @@ export interface RevealSettings {
   gap: number;
   lift: number;
   reach: number;
-  cellRadius: number;
   margin: number;
 }
 
@@ -37,7 +34,6 @@ export interface RevealPose {
   y: number;
   width: number;
   height: number;
-  radius: number;
 }
 
 const VISIBLE_WEIGHT = 0.002;
@@ -77,11 +73,12 @@ export function locate(spans: Array<[number, number]>, x: number) {
   return { index, frac: end > start ? unit((x - start) / (end - start)) : 0.5 };
 }
 
-export function uniformCells(strip: RevealBox, count: number): RevealBox[] {
-  const step = (strip.right - strip.left) / Math.max(1, count);
+export function revealCells(strip: RevealBox, count: number, ends?: (number | undefined)[]): RevealBox[] {
+  const width = strip.right - strip.left;
+  const edge = (index: number) => strip.left + width * (ends?.[index - 1] ?? index / count);
   return Array.from({ length: count }, (_, index) => ({
-    left: strip.left + index * step,
-    right: strip.left + (index + 1) * step,
+    left: edge(index),
+    right: edge(index + 1),
     top: strip.top,
     bottom: strip.bottom,
   }));
@@ -98,7 +95,15 @@ export function revealWeights(spans: Array<[number, number]>, settings: Pick<Rev
   return spans.map((_, index) => settings.open * dockProfile((index - center) / settings.reach));
 }
 
-type ShapeSettings = Pick<RevealSettings, 'size' | 'lift' | 'cellRadius' | 'direction'>;
+export function cellCorners(cell: RevealBox, radius: number) {
+  const width = cell.right - cell.left;
+  const height = cell.bottom - cell.top;
+  if (!width || !height) return '0';
+  const corner = Math.min(width / 2, height / 2, radius);
+  return `${100 * corner / width}% / ${100 * corner / height}%`;
+}
+
+type ShapeSettings = Pick<RevealSettings, 'size' | 'lift' | 'direction'>;
 
 function growPose(index: number, cell: RevealBox, strip: RevealBox, settings: ShapeSettings, weight: number, centerX: number, presence: number): RevealPose {
   const cellWidth = cell.right - cell.left;
@@ -110,11 +115,7 @@ function growPose(index: number, cell: RevealBox, strip: RevealBox, settings: Sh
     settings.direction === 'up'
       ? mix(cell.bottom, strip.top - settings.lift, rise) - height
       : mix(cell.top, strip.bottom + settings.lift, rise);
-  const cellHalf = Math.min(cellWidth, cellHeight) / 2;
-  const roundness = cellHalf > 0 ? Math.min(settings.cellRadius, cellHalf) / cellHalf : 0;
-  const half = Math.min(width, height) / 2;
-  const radius = Math.min(mix(roundness * half, coverRadius(settings.size), unit(weight)), half);
-  return { index, weight, presence, x: centerX - width / 2, y, width, height, radius };
+  return { index, weight, presence, x: centerX - width / 2, y, width, height };
 }
 
 export interface WaveSettings extends ShapeSettings {

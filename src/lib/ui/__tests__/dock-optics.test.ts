@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DOCK_DISPLACEMENT, DOCK_HEIGHT, DOCK_PROGRESS_WIDTH, DOCK_SCALE, lensMap } from '../dock-optics';
-import { LENS_BEZEL, LENS_EDGE_SCALE, LENS_FALLOFF, LENS_SPLIT, lensFit } from '../lens-optics';
+import { glassBand } from '../glass-optics';
+import { LENS_EDGE_SCALE, LENS_FALLOFF, LENS_SPLIT } from '../lens-optics';
 
 describe.each([DOCK_PROGRESS_WIDTH, DOCK_HEIGHT])('floating glass at %i CSS pixels', (width) => {
   const map = lensMap(width);
@@ -29,7 +30,7 @@ describe.each([DOCK_PROGRESS_WIDTH, DOCK_HEIGHT])('floating glass at %i CSS pixe
   });
 
   it('follows the pressed tab lens at the same distance from both rims', () => {
-    const band = LENS_BEZEL * lensFit(DOCK_PROGRESS_WIDTH);
+    const band = glassBand({ width, height: DOCK_HEIGHT, radius: DOCK_HEIGHT / 2 });
     const pull = band * (1 - LENS_EDGE_SCALE);
     for (let y = 0; y < h / 2; y++) {
       const depth = (y + 0.5) / DOCK_SCALE;

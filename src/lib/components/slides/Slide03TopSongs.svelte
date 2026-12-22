@@ -65,7 +65,6 @@
   const runtime = $derived(totalSeconds === null ? '' : `${songs.some(song => song.estimatedDuration) ? '≈' : ''}${clock(totalSeconds)}`);
   const runtimeLabel = $derived(i18n.t('slide03.runtime', { count: songs.length }));
   const active = $derived(songs[Math.min(activeIndex, songs.length - 1)]);
-  const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
   const seconds = (song: RankedSong) => song.durationInMillis > 0
     ? `${song.estimatedDuration ? '≈' : ''}${clock(song.durationInMillis / 1000)}`
     : '-';
@@ -364,7 +363,6 @@
           key: active.artwork.url,
           artworkUrl: active.artwork.url,
           rank: active.rank,
-          total: ribbonTotal,
           hex: active.artwork.bgColor,
         }}
       >

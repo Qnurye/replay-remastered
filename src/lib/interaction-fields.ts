@@ -6,7 +6,7 @@ export const reportScreens = [
 ] as const satisfies readonly SlideId[];
 export const baseScreens = ['landing', 'loading', 'empty', 'error', ...reportScreens] as const;
 export const overlays = [
-  'menu', 'privacy', 'chapters', 'facts', 'analysis-tracks', 'import-guide', 'import-upload', 'poster-preview', 'reload',
+  'menu', 'privacy', 'facts', 'import-guide', 'import-upload', 'poster-preview', 'reload',
   'entry-notice',
 ] as const;
 export const listenerTypes = [
@@ -32,7 +32,7 @@ export const actions = [
   'menu-open', 'connect', 'reconnect', 'history-open', 'sign-out-arm', 'sign-out', 'privacy-open', 'language-open',
   'language-select', 'sheet-close', 'sheet-backdrop', 'copy-link', 'retry', 'try-demo', 'home',
   'import-guide', 'import-upload', 'import-pick', 'import-clear', 'import-lookup', 'apple-privacy-link', 'reload-cancel', 'reload-confirm',
-  'facts-open', 'facts-more', 'analysis-tracks', 'analysis-more', 'chapters-open', 'chapter-select', 'rewatch', 'preview-toggle',
+  'facts-open', 'facts-more', 'rewatch', 'preview-toggle',
   'player-expand', 'player-back', 'player-play', 'player-forward', 'player-pause',
   'song-link', 'artist-link', 'album-link', 'palette-open', 'swatch-select', 'mix-replay',
   'longest-select', 'shortest-select', 'song-select', 'crate-open', 'crate-close', 'crate-track', 'artists-toggle', 'albums-toggle',
