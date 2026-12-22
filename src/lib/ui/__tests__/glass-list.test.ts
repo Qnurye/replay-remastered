@@ -154,17 +154,26 @@ describe('glass list selection', () => {
     }
   });
 
-  it('keeps the rows out of the document while collapsed', () => {
-    expect(rows(listOf({ collapsed: true }))).toHaveLength(0);
+  it('keeps the same rows in the clipped container while collapsed', () => {
+    const closed = listOf({ collapsed: true, id: 'library' });
+    const open = listOf({ collapsed: false, id: 'library' });
+    expect(closed).toMatch(/id="library"[^>]*inert[^>]*height:\s*0px/);
+    expect(open).not.toContain('inert');
+    expect(rows(closed).map(row => row.key)).toEqual(['a', 'b', 'c']);
+    expect(rows(closed)).toEqual(rows(open));
   });
 });
 
 describe('glass disclosure', () => {
-  it('stays closed until opened', () => {
-    const html = disclosureOf({ open: false });
+  it('keeps the trigger connected to an inert list when closed', () => {
+    const html = disclosureOf({ open: false, action: 'artist-select', onselect: () => {} });
+    const controls = html.match(/aria-controls="([^"]+)"/)?.[1];
     expect(html).toMatch(/data-action="artists-toggle"[^>]*aria-expanded="false"/);
-    expect(html).not.toContain('aria-controls');
-    expect(rows(html)).toHaveLength(0);
+    expect(controls).toBeTruthy();
+    const panel = html.match(/<div[^>]*class="list-expansion[^>]*>/)?.[0];
+    expect(panel).toContain(`id="${controls}"`);
+    expect(panel).toContain('inert');
+    expect(rows(html)).toHaveLength(tracks.length);
   });
 
   it('opens onto the list it controls', () => {
@@ -172,7 +181,8 @@ describe('glass disclosure', () => {
     const controls = html.match(/aria-controls="([^"]+)"/)?.[1];
     expect(html).toMatch(/data-action="artists-toggle"[^>]*aria-expanded="true"/);
     expect(controls).toBeTruthy();
-    expect(html).toContain(`<ol id="${controls}"`);
+    expect(html).toContain(`<div id="${controls}"`);
+    expect(html).not.toContain('inert');
     expect(rows(html).map((row) => row.active)).toEqual([true, false, false]);
   });
 

@@ -1,5 +1,4 @@
 <script lang="ts" generics="T">
-  import { reveal } from '../motion/auto-height';
   import ListExpansion from './ListExpansion.svelte';
   import GlassPanel from './GlassPanel.svelte';
   import { focusStep, revealScroll, type GlassListProps } from './glass-list';
@@ -13,7 +12,7 @@
     label,
     ordered = true,
     scroll,
-    collapsed = false,
+    collapsed,
     expands = false,
     id,
     active,
@@ -35,7 +34,7 @@
   $effect(() => {
     const host = list;
     const index = current;
-    if (!scroll || !host || index < 0) return;
+    if (!scroll || !host || collapsed || index < 0) return;
     const frame = requestAnimationFrame(() => {
       const row = host.children[index];
       if (!(row instanceof HTMLElement)) return;
@@ -72,7 +71,7 @@
   <span class="body">
     <span class="name">{name(item)}</span>
     {#if detail}
-      <span class="meta" transition:reveal>{detail}</span>
+      <span class="meta">{detail}</span>
     {/if}
   </span>
   {#if trail}
@@ -80,74 +79,82 @@
   {/if}
 {/snippet}
 
-<GlassPanel interactive={Boolean(scroll)} {header}>
-  {#if !collapsed}
-    <div class="rows" transition:reveal>
-      <svelte:element
-        this={ordered ? 'ol' : 'ul'}
-        bind:this={list}
-        {id}
-        class="list"
-        class:is-scroll={Boolean(scroll)}
-        role="list"
-        style:--glass-scroll={scroll}
-        aria-label={label}
-        {@attach roving}
-      >
-        {#each items as item, index (key(item))}
-          {@const isActive = current === index}
-          {@const detailId = `${listId}-detail-${index}`}
-          <li class="glass-row" class:is-active={isActive} class:is-pressable={pressable} data-key={key(item)} lang={lang?.(item)}>
-            {#if onselect}
-              <button
-                type="button"
-                class="main"
-                data-action={action}
-                aria-current={!expands && isActive ? 'true' : undefined}
-                aria-expanded={expands ? isActive : undefined}
-                aria-controls={expands && below ? detailId : undefined}
-                onclick={() => onselect(item, index)}
-              >
-                {@render content(item, index)}
-              </button>
-            {:else if href}
-              <a class="main" data-action={action} href={href(item)} target="_blank" rel="noopener noreferrer">
-                {@render content(item, index)}
-              </a>
-            {:else}
-              <div class="main">
-                {@render content(item, index)}
-              </div>
-            {/if}
-            {#if external}
-              <a
-                class="external"
-                data-action={external.action}
-                href={external.href(item)}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={external.label(item)}
-              >
-                <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
-                  <path d="M3.5 2.5h6v6M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
-                </svg>
-              </a>
-            {/if}
-            {#if below}
-              <div class="below">
-                {#if expands}
-                  <ListExpansion id={detailId} open={isActive}>
-                    {@render below(item, index)}
-                  </ListExpansion>
-                {:else}
+{#snippet rows()}
+  <div class="rows">
+    <svelte:element
+      this={ordered ? 'ol' : 'ul'}
+      bind:this={list}
+      id={collapsed === undefined ? id : undefined}
+      class="list"
+      class:is-scroll={Boolean(scroll)}
+      role="list"
+      style:--glass-scroll={scroll}
+      aria-label={label}
+      {@attach roving}
+    >
+      {#each items as item, index (key(item))}
+        {@const isActive = current === index}
+        {@const detailId = `${listId}-detail-${index}`}
+        <li class="glass-row" class:is-active={isActive} class:is-pressable={pressable} data-key={key(item)} lang={lang?.(item)}>
+          {#if onselect}
+            <button
+              type="button"
+              class="main"
+              data-action={action}
+              aria-current={!expands && isActive ? 'true' : undefined}
+              aria-expanded={expands ? isActive : undefined}
+              aria-controls={expands && below ? detailId : undefined}
+              onclick={() => onselect(item, index)}
+            >
+              {@render content(item, index)}
+            </button>
+          {:else if href}
+            <a class="main" data-action={action} href={href(item)} target="_blank" rel="noopener noreferrer">
+              {@render content(item, index)}
+            </a>
+          {:else}
+            <div class="main">
+              {@render content(item, index)}
+            </div>
+          {/if}
+          {#if external}
+            <a
+              class="external"
+              data-action={external.action}
+              href={external.href(item)}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={external.label(item)}
+            >
+              <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+                <path d="M3.5 2.5h6v6M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </a>
+          {/if}
+          {#if below}
+            <div class="below">
+              {#if expands}
+                <ListExpansion id={detailId} open={isActive}>
                   {@render below(item, index)}
-                {/if}
-              </div>
-            {/if}
-          </li>
-        {/each}
-      </svelte:element>
-    </div>
+                </ListExpansion>
+              {:else}
+                {@render below(item, index)}
+              {/if}
+            </div>
+          {/if}
+        </li>
+      {/each}
+    </svelte:element>
+  </div>
+{/snippet}
+
+<GlassPanel interactive={Boolean(scroll)} {header}>
+  {#if collapsed === undefined}
+    {@render rows()}
+  {:else}
+    <ListExpansion {id} open={!collapsed}>
+      {@render rows()}
+    </ListExpansion>
   {/if}
 </GlassPanel>
 

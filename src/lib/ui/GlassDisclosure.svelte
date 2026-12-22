@@ -22,7 +22,7 @@
     class="toggle"
     data-action={toggle}
     aria-expanded={open}
-    aria-controls={open ? id : undefined}
+    aria-controls={id}
     onclick={ontoggle}
   >
     <span class="summary">{@render summary()}</span>

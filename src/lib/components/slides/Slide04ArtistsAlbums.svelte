@@ -10,10 +10,11 @@
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { heroCover } from '../../motion/ribbon-drop';
   import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
-  import { autoHeight, reveal, swapIn, swapOut } from '../../motion/auto-height';
+  import { swapIn, swapOut } from '../../motion/text-swap';
   import GlassLens from '../../ui/GlassLens.svelte';
   import GlassDisclosure from '../../ui/GlassDisclosure.svelte';
   import GlassList from '../../ui/GlassList.svelte';
+  import ListExpansion from '../../ui/ListExpansion.svelte';
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { trackAt } from '../../report-tracks';
   import { i18n } from '../../i18n/store.svelte';
@@ -63,6 +64,8 @@
   const HOVER = { response: 0.33, dampingRatio: 0.92 };
   const POSITION = { response: 0.314, dampingRatio: 0.84 };
 
+  const tracksId = $props.id();
+  let tracksToggle = $state<HTMLButtonElement>();
   let expanded = $state<'artists' | 'albums' | null>(null);
   let selection = $state<{ kind: 'album'; id: string } | { kind: 'artist'; id: string } | null>(null);
   let fanHover = $state(false);
@@ -225,7 +228,7 @@
 
   $effect(() => {
     if (!crateMode) return;
-    const handleOutside = (event: PointerEvent) => {
+    const handleOutside = (event: MouseEvent) => {
       const target = event.target;
       if (target instanceof Node && (stageViewportNode?.contains(target) || trackPanel?.contains(target))) {
         return;
@@ -236,6 +239,7 @@
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
+        if (trackPanel?.contains(document.activeElement)) tracksToggle?.focus({ preventScroll: true });
         collapseCrate();
         return;
       }
@@ -254,10 +258,10 @@
       event.stopPropagation();
       aimCrate(nextIndex);
     };
-    window.addEventListener('pointerdown', handleOutside, true);
+    window.addEventListener('click', handleOutside, true);
     window.addEventListener('keydown', handleKeyDown, true);
     return () => {
-      window.removeEventListener('pointerdown', handleOutside, true);
+      window.removeEventListener('click', handleOutside, true);
       window.removeEventListener('keydown', handleKeyDown, true);
     };
   });
@@ -513,41 +517,35 @@
   <span class="tabular">{pad(entry.rank)}</span>
 {/snippet}
 
-{#snippet leader(label: string, name: string)}
+{#snippet leader(label: string, name: string, open: boolean)}
   <span class="leader-body">
     <span class="leader-label">{label}</span>
-    <span class="leader-name-slot" {@attach autoHeight()}>
-      <span class="swap-host">
-        {#if name}
-          {#key name}
-            <span class="leader-name" in:swapIn out:swapOut lang={catalogLang(i18n.locale, name)}>{name}</span>
-          {/key}
-        {/if}
-      </span>
-    </span>
+    <ListExpansion as="span" open={!open}>
+      <span class="leader-name" lang={catalogLang(i18n.locale, name)}>{name}</span>
+    </ListExpansion>
   </span>
 {/snippet}
 
 <article class="slide" data-locale={i18n.locale}>
   <section class="copy">
-    <div class="kicker-slot" {@attach autoHeight()}>
+    <ListExpansion>
       <div class="swap-host">
         {#key kicker}
           <p class="kicker" in:swapIn out:swapOut {@attach node => fitReading(node, i18n.locale, '', 'caption')}><ReadingText text={kicker} /></p>
         {/key}
       </div>
-    </div>
+    </ListExpansion>
     <h1 class="stat tabular" aria-label={`${spines.length}${countUnit ? ` ${countUnit}` : ''}, ${kicker}`}>
       <span class="stat-big">{spines.length}</span>
       {#if countUnit}
         <span class="stat-unit">{countUnit}</span>
       {/if}
     </h1>
-    {#if outlier}
-      <div class="exception-slot" transition:reveal>
+    <ListExpansion open={!!outlier}>
+      <div class="exception-slot">
         <p class="exception">{i18n.t('slide04.onlyOneException')}</p>
       </div>
-    {/if}
+    </ListExpansion>
   </section>
 
   {#if heroArtwork}
@@ -650,47 +648,51 @@
 
       <figcaption class="caption-frame" bind:this={trackPanel}>
         <div class="caption-main">
-          <div class="caption-slot">
-            <div
-              class="caption-layer caption"
-              class:is-resting={crateMode}
-              bind:this={caption}
-              aria-hidden={crateMode}
-            >
-              {#key `${heroTitle}\u0000${heroMetaArtist}`}
-                <div class="caption-body" in:swapIn out:swapOut lang={catalogLang(i18n.locale, heroTitle, heroMetaArtist)}>
-                  <span class="caption-title">{heroTitle}</span>
-                  {#if heroMetaArtist}
-                    <span class="caption-artist">{heroMetaArtist}</span>
-                  {/if}
-                </div>
-              {/key}
-            </div>
-
-            {#if focusedTrack}
+          <ListExpansion>
+            <div class="caption-slot">
               <div
-                class="caption-layer crate-readout"
-                class:is-resting={!crateMode}
-                bind:this={readout}
-                aria-hidden={!crateMode}
+                class="caption-layer caption"
+                class:is-resting={crateMode}
+                bind:this={caption}
+                aria-hidden={crateMode}
               >
-                {#key focusedTrack.id}
-                  <div class="caption-body" in:swapIn={{ duration: 220, delay: 0 }} out:swapOut={{ duration: 140 }} lang={catalogLang(i18n.locale, focusedTrack.name, focusedTrack.artistName)}>
-                    <p class="crate-track">
-                      <span class="crate-rank tabular">#{pad(focusedTrack.rank)}</span>
-                      <span class="crate-name">{focusedTrack.name}</span>
-                    </p>
-                    <p class="crate-sub">{focusedTrack.artistName}</p>
+                {#key `${heroTitle}\u0000${heroMetaArtist}`}
+                  <div class="caption-body" in:swapIn out:swapOut lang={catalogLang(i18n.locale, heroTitle, heroMetaArtist)}>
+                    <span class="caption-title">{heroTitle}</span>
+                    {#if heroMetaArtist}
+                      <span class="caption-artist">{heroMetaArtist}</span>
+                    {/if}
                   </div>
                 {/key}
               </div>
-            {/if}
-          </div>
+
+              {#if focusedTrack}
+                <div
+                  class="caption-layer crate-readout"
+                  class:is-resting={!crateMode}
+                  bind:this={readout}
+                  aria-hidden={!crateMode}
+                >
+                  {#key focusedTrack.id}
+                    <div class="caption-body" in:swapIn={{ duration: 220, delay: 0 }} out:swapOut={{ duration: 140 }} lang={catalogLang(i18n.locale, focusedTrack.name, focusedTrack.artistName)}>
+                      <p class="crate-track">
+                        <span class="crate-rank tabular">#{pad(focusedTrack.rank)}</span>
+                        <span class="crate-name">{focusedTrack.name}</span>
+                      </p>
+                      <p class="crate-sub">{focusedTrack.artistName}</p>
+                    </div>
+                  {/key}
+                </div>
+              {/if}
+            </div>
+          </ListExpansion>
           {#if spines.length > 1}
             <button
               type="button"
               class="show-tracks"
+              bind:this={tracksToggle}
               aria-expanded={crateMode}
+              aria-controls={tracksId}
               data-action={crateMode ? 'crate-close' : 'crate-open'}
               onclick={() => crateMode ? collapseCrate() : openCrate(0)}
             >
@@ -703,8 +705,8 @@
             </button>
           {/if}
         </div>
-        {#if crateMode}
-          <div class="tracks" transition:reveal use:observeReveal={'album-tracks'}>
+        <ListExpansion open={crateMode} id={tracksId}>
+          <div class="tracks" {@attach node => crateMode ? observeReveal(node, 'album-tracks')?.destroy : undefined}>
             <GlassList
               items={spines}
               key={(song) => song.id}
@@ -718,7 +720,7 @@
               lead={rank}
             />
           </div>
-        {/if}
+        </ListExpansion>
       </figcaption>
     </figure>
   {/if}
@@ -740,7 +742,7 @@
         lead={rank}
       >
         {#snippet summary()}
-          {@render leader(i18n.t('slide04.topArtist'), expanded === 'artists' ? '' : leadArtistName)}
+          {@render leader(i18n.t('slide04.topArtist'), leadArtistName, expanded === 'artists')}
         {/snippet}
       </GlassDisclosure>
     {/if}
@@ -761,7 +763,7 @@
         lead={rank}
       >
         {#snippet summary()}
-          {@render leader(i18n.t('slide04.topAlbum'), expanded === 'albums' ? '' : leadAlbumName)}
+          {@render leader(i18n.t('slide04.topAlbum'), leadAlbumName, expanded === 'albums')}
         {/snippet}
       </GlassDisclosure>
     {/if}
@@ -780,13 +782,6 @@
   .copy {
     display: flex;
     flex-direction: column;
-    width: 100%;
-    min-width: 0;
-  }
-
-  .kicker-slot,
-  .leader-name-slot {
-    display: block;
     width: 100%;
     min-width: 0;
   }
@@ -1184,19 +1179,18 @@
   }
 
   .leader-body {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
+    display: block;
     width: 100%;
     min-width: 0;
   }
 
   .leader-label {
+    display: block;
     font-family: var(--font-ui);
     font-size: 11px;
     font-weight: 500;
     letter-spacing: 0.06em;
-    line-height: 1.25;
+    line-height: 18px;
     color: var(--text-muted);
   }
 
