@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
+import { checkRefraction } from './lens';
 import { writeFile } from 'node:fs/promises';
 import { action, enter, expect, frames, reportScreens, saveFrames, test, turn, workerWebGL } from './report';
 
@@ -165,12 +166,18 @@ test('player, song flights and album stack keep a single selection', async ({ pa
 test('tap, drag past the edge and reverse on each shared tab bar', async ({ page, browserName }) => {
   await enter(page);
   const webgl = await workerWebGL(page);
+  const canvases = await page.evaluateHandle(() => new Set<Element>());
   for (const screen of ['release-era', 'composers', 'share-poster'] as const) {
     await turn(page, screen);
     const tab = page.locator('.lens-seg');
     if (browserName === 'chromium' || webgl) await expect(tab).toHaveClass(/active/);
     else await expect(tab).not.toHaveClass(/active/);
+    if (screen === 'composers') await expect(tab.locator('button[value=credit]')).toHaveAttribute('aria-pressed', 'true');
     await checkPaintedLabels(tab, screen + '-initial');
+    if (webgl) {
+      await tab.locator('.lens-canvas').evaluate((canvas, seen) => { seen.add(canvas); }, canvases);
+      await checkRefraction(tab, screen);
+    }
     const choice = tab.locator('button[aria-pressed=true]');
     const initial = await choice.getAttribute('value');
     await tab.locator('button[aria-pressed=false]').first().click();
@@ -192,6 +199,8 @@ test('tap, drag past the edge and reverse on each shared tab bar', async ({ page
     await expect(page.locator('.slide-frame')).toHaveCount(1);
     await checkPaintedLabels(tab, screen + '-reversed');
   }
+  if (webgl) expect(await canvases.evaluate(seen => seen.size)).toBe(1);
+  await canvases.dispose();
   await action(page, 'poster-enlarge').click();
   await expect(page.locator('dialog[open] .zoomed')).toBeVisible();
   await action(page, 'poster-close').locator('.dismiss-icon').click();
