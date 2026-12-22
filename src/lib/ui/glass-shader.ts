@@ -134,13 +134,17 @@ vec3 boundedFringe(vec3 split, vec3 middle, float limit) {
   return middle + clamp(split - middle, -limit, limit);
 }
 
+float refractionCurve(float within, float band, float falloff, out float edge) {
+  edge = 1.0 - clamp(within / band, 0.0, 1.0);
+  return pow(edge, falloff);
+}
+
 void glassRefraction(vec2 p, vec2 normal, float within, float radius, float bend, vec2 lens, out vec2 shiftGreen, out float spread, out float edge) {
   float band = clamp(barBezel, 1.0, radius);
-  edge = 1.0 - clamp(within / band, 0.0, 1.0);
+  float curve = refractionCurve(within, band, barEdgeFalloff, edge);
   shiftGreen = vec2(0.0);
   spread = 0.0;
   if (edge > 0.0 && bend > 0.0) {
-    float curve = pow(edge, barEdgeFalloff);
     float pull = radius * (lens.x - 1.0) * curve * bend;
     spread = lens.y * curve * bend;
     vec2 tangent = vec2(-normal.y, normal.x);
@@ -275,8 +279,8 @@ vec4 navColor(vec2 here) {
     normal = vec2(0.0, sign(p.y + 0.00001));
   }
   float band = clamp(barBezel, 1.0, radius);
-  float edge = 1.0 - clamp(within / band, 0.0, 1.0);
-  float curve = pow(edge, barEdgeFalloff);
+  float edge;
+  float curve = refractionCurve(within, band, barEdgeFalloff, edge);
   vec2 inner = p * mix(1.0, 0.903, bend);
   vec2 shiftGreen = normal * band * (barEdgeScale - 1.0) * curve * bend;
   float split = chroma * ${LENS_SPLIT} * curve * bend;
@@ -343,8 +347,8 @@ vec4 crystalColor(vec2 here) {
     return over(vec4(0.0, 0.0, 0.0, hairline), baseShadow);
   }
   float within = max(-d, 0.0);
-  float edge = 1.0 - within / band;
-  float curve = pow(edge, edgeFalloff);
+  float edge;
+  float curve = refractionCurve(within, band, edgeFalloff, edge);
   float basePull = band * (1.0 - edgeScale);
   float pull = chromaticAberration > 0.001
     ? max(basePull, min(fringeReach / (chromaticAberration * 2.0), band))

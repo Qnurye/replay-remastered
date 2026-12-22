@@ -21,6 +21,7 @@
   let allowed = $state(false);
   let live = $state(false);
   let surface: ReturnType<typeof connectSurface> | undefined;
+  let lighting: Uint8Array | undefined;
 
   export function connect(
     settings: () => LensSettings,
@@ -29,8 +30,6 @@
   ) {
     return connectLens(canvas, createGlassWorker, settings, show, rasterize);
   }
-
-  let lighting: Uint8Array | undefined;
 
   onMount(() => {
     if (mode !== 'surface') return;

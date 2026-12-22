@@ -50,6 +50,7 @@ export function connectSurface(
   const id = ++serial;
   const host = canvas.parentElement!;
   const owner = host.parentElement!;
+  const source = owner.hasAttribute('data-glass-lens') ? owner.parentElement! : owner;
   const scene = owner.closest<HTMLElement>('[data-surface]');
   let visible = false;
   let width = 0;
@@ -61,7 +62,7 @@ export function connectSurface(
   function update() {
     if (!visible || failed || width < 2 || height < 2) return;
     const style = getComputedStyle(owner);
-    const tone = owner.closest<HTMLElement>('[data-glass-tone]')?.dataset.glassTone;
+    const tone = source.dataset.glassTone;
     const config = normalizeCrystalConfig({
       width, height,
       radius: options.radius ?? parseFloat(style.borderTopLeftRadius),
@@ -79,16 +80,22 @@ export function connectSurface(
       post({ type: 'surface', id, canvas: surface, config, rim });
       previous = signature;
     } catch {
+      clients.delete(id);
+      if (!clients.size) releaseWorker();
       show(false);
     }
+  }
+
+  function scheduleUpdate() {
+    clearTimeout(timer);
+    if (previous) timer = window.setTimeout(update, 80);
+    else update();
   }
 
   const resize = new ResizeObserver(([{ contentRect }]) => {
     width = contentRect.width - 2 * CRYSTAL_MARGIN;
     height = contentRect.height - 2 * CRYSTAL_MARGIN;
-    clearTimeout(timer);
-    if (previous) timer = window.setTimeout(update, 80);
-    else update();
+    scheduleUpdate();
   });
   resize.observe(canvas);
   const observer = new IntersectionObserver(([entry]) => {
@@ -96,9 +103,9 @@ export function connectSurface(
     if (visible) update();
   });
   observer.observe(host);
-  const theme = new MutationObserver(update);
+  const theme = new MutationObserver(scheduleUpdate);
   if (scene) theme.observe(scene, { attributes: true, attributeFilter: ['style', 'data-surface'] });
-  theme.observe(owner.hasAttribute('data-glass-lens') ? owner.parentElement! : owner, { attributes: true, attributeFilter: ['data-glass-tone'] });
+  theme.observe(source, { attributes: true, attributeFilter: ['data-glass-tone'] });
 
   return {
     light(next: Uint8Array) {

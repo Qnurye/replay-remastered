@@ -53,7 +53,7 @@ export function connectLens(
   show: (active: boolean) => void,
   rasterize?: (dpr: number) => ImageBitmap | undefined,
 ) {
-  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const flat = matchMedia('(prefers-reduced-motion: reduce), (prefers-contrast: more), (forced-colors: active)');
   const transparency = matchMedia('(prefers-reduced-transparency: reduce)');
   const scheme = matchMedia('(prefers-color-scheme: dark)');
   const host = canvas.parentElement;
@@ -91,7 +91,7 @@ export function connectLens(
   function update() {
     const config = settings();
     if (failed || typeof OffscreenCanvas === 'undefined' || typeof canvas.transferControlToOffscreen !== 'function') return;
-    if (motion.matches) {
+    if (flat.matches) {
       sent = { ...unsent };
       show(false);
       post({ type: 'pause' });
@@ -121,7 +121,7 @@ export function connectLens(
         worker = makeWorker();
         worker.onerror = stop;
         worker.onmessage = ({ data }) => {
-          if (data === 'ready') show(!motion.matches);
+          if (data === 'ready') show(!flat.matches);
           if (data === 'failed') stop();
         };
         surface = canvas.transferControlToOffscreen();
@@ -151,7 +151,7 @@ export function connectLens(
     theme.observe(host, { attributes: true, attributeFilter: ['data-glass-tone'] });
   }
   if (scene) theme.observe(scene, { attributes: true, attributeFilter: ['data-surface', 'style'] });
-  const queries = [motion, transparency, scheme];
+  const queries = [flat, transparency, scheme];
   for (const query of queries) query.addEventListener('change', update);
   window.addEventListener('resize', update);
   update();
@@ -165,7 +165,7 @@ export function connectLens(
       }
     },
     input(event: LensInput) {
-      if (!motion.matches) post(event);
+      if (!flat.matches) post(event);
     },
     destroy() {
       resize.disconnect();

@@ -7,8 +7,10 @@
   import { acquireProMotionBoost } from '../motion/promotion';
   import { prefersReducedMotion } from '../motion/reduced-motion';
   import { onFontsReady } from '../styles/font-loading';
+  import { attachLensInput, type LensSample } from './lens-input';
   import { glassLighting } from './liquid-glass';
-  import { connectLens, segmentPress, settleOn } from './liquid-lens-client';
+  import LiquidGlassRenderer from './LiquidGlassRenderer.svelte';
+  import { segmentPress, settleOn } from './liquid-lens-client';
   import { measureLensLabels, rasterizeLensLabels } from './liquid-lens-labels';
   import {
     fitDockSimulation,
@@ -42,10 +44,9 @@
   const count = $derived(Math.max(1, options.length));
 
   let track: HTMLDivElement;
-  let canvas: HTMLCanvasElement;
+  let renderer: ReturnType<typeof LiquidGlassRenderer>;
   let active = $state(false);
-  let lens = $state.raw<ReturnType<typeof connectLens>>();
-  let pointer: number | undefined;
+  let lens = $state.raw<ReturnType<typeof renderer.connect>>();
   let origin = 0;
   let extent = 1;
   let dragged = false;
@@ -161,7 +162,7 @@
     choose(next, event);
   }
 
-  function point(event: PointerEvent) {
+  function point(event: LensSample) {
     const rect = bounds;
     return {
       x: ((event.clientX - rect.left) * width) / Math.max(1, rect.width),
@@ -179,10 +180,7 @@
   }
 
   function down(event: PointerEvent) {
-    event.stopImmediatePropagation();
-    if (!event.isPrimary || event.button !== 0 || pointer !== undefined) return;
     bounds = track.getBoundingClientRect();
-    pointer = event.pointerId;
     isPressed = true;
     lens?.setInteracting(true);
     const position = point(event);
@@ -200,12 +198,9 @@
       pullDock(dock, position.x, position.y);
       startDomLoop();
     }
-    track.setPointerCapture(pointer);
   }
 
-  function move(event: PointerEvent) {
-    if (pointer !== event.pointerId) return;
-    event.stopPropagation();
+  function move(event: LensSample) {
     const position = point(event);
     dragged ||= Math.abs(position.x - origin) >= 4;
     if (dragged) preview = nearest(position.x);
@@ -218,15 +213,12 @@
     }
   }
 
-  function finish(event: PointerEvent) {
-    if (pointer !== event.pointerId) return;
-    event.stopPropagation();
-    pointer = undefined;
+  function finish(event: PointerEvent | TouchEvent, sample: LensSample) {
     isPressed = false;
     preview = undefined;
     suppressClick = true;
-    const position = point(event);
-    const released = event.type === 'pointerup';
+    const position = point(sample);
+    const released = event.type === 'pointerup' || event.type === 'touchend';
     const index = !released ? activeIndex : dragged ? nearest(position.x) : pressedIndex;
     lens?.input({ type: 'up', ...position, dragged, index });
     const dock = ensureDomDock();
@@ -236,9 +228,9 @@
     }
     commit(released ? index : pressedIndex, dragged ? 'drag' : 'tap', event, !released);
     queueMicrotask(() => {
-      if (pointer === undefined) lens?.setInteracting(false);
+      if (!isPressed) lens?.setInteracting(false);
     });
-    if (event.pointerType === 'mouse') return;
+    if ('pointerType' in event && event.pointerType === 'mouse') return;
     touchReleasedAt = performance.now();
     dropTouchFocus();
   }
@@ -250,10 +242,6 @@
 
   function settleTouchFocus() {
     if (performance.now() - touchReleasedAt < TOUCH_FOCUS_WINDOW_MS) dropTouchFocus();
-  }
-
-  function contain(event: TouchEvent) {
-    event.stopPropagation();
   }
 
   function readAppearance(fontRevision: number) {
@@ -279,9 +267,7 @@
     exposure?.observe(track);
     let appearance: ReturnType<typeof readAppearance>;
     let fontRevision = 0;
-    lens = connectLens(
-      canvas,
-      () => new Worker(new URL('./liquid-lens.worker.ts', import.meta.url), { type: 'module' }),
+    lens = renderer.connect(
       () => {
         if (!isPressed || !appearance) appearance = readAppearance(fontRevision);
         return {
@@ -305,14 +291,8 @@
       fontRevision++;
       if (!isPressed) lens?.update();
     });
-    const touches = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
-    track.addEventListener('pointerdown', down);
-    track.addEventListener('pointermove', move);
-    track.addEventListener('pointerup', finish);
-    track.addEventListener('pointercancel', finish);
-    track.addEventListener('lostpointercapture', finish);
+    const detachInput = attachLensInput(track, { down, move, finish });
     track.addEventListener('focusin', settleTouchFocus);
-    for (const name of touches) track.addEventListener(name, contain, { passive: true });
     const resize = new ResizeObserver(() => {
       width = track.clientWidth;
       height = track.clientHeight;
@@ -331,13 +311,8 @@
       stopDomLoop();
       resize.disconnect();
       lens?.destroy();
-      track.removeEventListener('pointerdown', down);
-      track.removeEventListener('pointermove', move);
-      track.removeEventListener('pointerup', finish);
-      track.removeEventListener('pointercancel', finish);
-      track.removeEventListener('lostpointercapture', finish);
+      detachInput();
       track.removeEventListener('focusin', settleTouchFocus);
-      for (const name of touches) track.removeEventListener(name, contain);
     };
   });
 
@@ -375,7 +350,7 @@
   data-interactive
   style:--seg-count={count}
 >
-  <canvas bind:this={canvas} class="lens-canvas" aria-hidden="true"></canvas>
+  <LiquidGlassRenderer mode="segmented" bind:this={renderer} />
   <span bind:this={glow} class="seg-glow" aria-hidden="true"></span>
   <span
     bind:this={thumb}
