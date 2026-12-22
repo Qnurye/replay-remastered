@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { fade } from 'svelte/transition';
   import { artworkThumb } from '../../api/apple-artwork';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
@@ -23,7 +22,7 @@
   let { report, onTintOverride }: Props = $props();
 
   const FOLD_DELAY = 480;
-  const MORPH_MS = 760;
+  const MORPH_MS = 600;
   const ROW_LIMIT = 6;
   const MOSAIC_COLUMNS = 12;
   const MOSAIC_ROWS = 6;
@@ -253,6 +252,7 @@
     <div class="spotlight">
       <div
         class="liner"
+        class:intro={!userChose}
         class:is-credit={view === 'credit'}
         style={`--bloom: ${bloom}`}
       >
@@ -271,7 +271,7 @@
         </div>
         <div class="credit-name" inert={view !== 'credit'}>
           {#key focus.name}
-            <div class="credit-face" transition:fade={{ duration: reducedMotion ? 0 : 220 }}>
+            <div class="credit-face">
               <span class="credit-value" lang={catalogLang(i18n.locale, focus.name)} class:has-quotes={useCornerQuotes}>
                 {#if useCornerQuotes}
                   <span class="credit-quote is-open" aria-hidden="true">「</span>
@@ -324,7 +324,7 @@
         {#if detailTab}
           <div class="detail-shell">
             {#key detailTab + ':' + focus.name}
-              <div class="detail-drawer" transition:fade={{ duration: reducedMotion ? 0 : 200 }}>
+              <div class="detail-drawer">
                 {#if detailTab === 'tracks'}
                   <GlassList
                     items={focus.songs}
@@ -452,6 +452,7 @@
   }
 
   .liner {
+    --handoff: 320ms cubic-bezier(0.4, 0, 0.2, 1);
     position: relative;
     isolation: isolate;
     display: block;
@@ -483,11 +484,9 @@
     transform-origin: var(--origin);
     opacity: 1;
     will-change: transform, opacity;
-    animation: tile-in 320ms var(--ease-editorial) backwards;
-    animation-delay: calc(var(--i) * 45ms);
     transition:
-      transform 560ms cubic-bezier(0.16, 1, 0.3, 1) calc(180ms + var(--i) * 28ms),
-      opacity 320ms ease calc(180ms + var(--i) * 28ms);
+      transform 440ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--i) * 18ms),
+      opacity var(--handoff);
   }
 
   .tile::after {
@@ -532,7 +531,7 @@
     opacity: 0;
     transition:
       transform 360ms cubic-bezier(0.4, 0, 0.2, 1) calc((var(--n) - 1 - var(--i)) * 18ms),
-      opacity 300ms cubic-bezier(0.4, 0, 0.2, 1) calc(40ms + (var(--n) - 1 - var(--i)) * 18ms);
+      opacity var(--handoff);
   }
 
   .liner.is-credit .tile-artist {
@@ -548,8 +547,8 @@
     transform: scale(0.86);
     pointer-events: none;
     transition:
-      opacity 220ms ease,
-      transform 220ms ease;
+      opacity var(--handoff),
+      transform 320ms ease;
   }
 
   .credit-face {
@@ -670,18 +669,30 @@
     transform: scale(1);
     pointer-events: auto;
     transition:
-      opacity 400ms var(--ease-editorial) 280ms,
-      transform 400ms cubic-bezier(0.16, 1, 0.3, 1) 280ms;
+      opacity var(--handoff),
+      transform 400ms var(--ease-editorial);
   }
 
   .detail-shell {
-    position: relative;
     margin-top: 14px;
   }
 
-  .detail-drawer:global([inert]) {
-    position: absolute;
-    inset: 0 0 auto;
+  @media (prefers-reduced-motion: no-preference) {
+    .intro .tile {
+      animation: tile-in 320ms var(--ease-editorial) calc(var(--i) * 45ms) backwards;
+    }
+
+    .credit-face,
+    .detail-drawer {
+      animation: selection-in 200ms var(--ease-editorial);
+    }
+  }
+
+  @keyframes selection-in {
+    from {
+      opacity: 0.68;
+      transform: translateY(3px);
+    }
   }
 
   .detail-title {

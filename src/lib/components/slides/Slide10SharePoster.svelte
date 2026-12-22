@@ -1,18 +1,17 @@
 <script lang="ts">
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
-  import { onMount, untrack } from 'svelte';
+  import { flushSync, onMount, untrack } from 'svelte';
   import type { ReportAction } from '../../metrics';
   import type { PosterVariant, ReplayReport, SlidePalette } from '../../types';
   import type { Locale } from '../../i18n';
   import { createImageLoader } from '../../poster/images';
-  import { tiltCard } from '../../motion/transition';
+  import { prefersReducedMotion, tiltCard } from '../../motion/transition';
   import {
     POSTER_HEIGHT,
     POSTER_WIDTH,
     posterSides,
     posterSilhouette,
     renderSharePoster,
-    type PosterShape,
   } from '../../poster/render-poster';
   import PosterSkeleton from '../../poster/PosterSkeleton.svelte';
   import { diagnostics } from '../../diagnostics';
@@ -33,20 +32,34 @@
     onTintOverride?: (palette: SlidePalette | null) => void;
   }
 
-  interface PosterPrint {
-    id: number;
-    report: ReplayReport;
-    variant: PosterVariant;
-    locale: Locale;
-    palette: SlidePalette;
-    shapes: PosterShape[];
-    description: string;
+  interface ReadyPrint {
+    preview: HTMLCanvasElement;
+    sign: () => HTMLCanvasElement;
+    png: Blob | null;
+    clippedText: string[];
   }
 
   type PrintPhase = 'pending' | 'skeleton' | 'quick' | 'drawn';
 
+  class PosterPrint {
+    phase = $state<PrintPhase>('pending');
+    ready = $state.raw<ReadyPrint>();
+    stale = false;
+    readonly report: ReplayReport;
+    readonly variant: PosterVariant;
+    readonly locale: Locale;
+    readonly layout: ReturnType<typeof posterSilhouette>;
+
+    constructor(report: ReplayReport, variant: PosterVariant, locale: Locale) {
+      this.report = report;
+      this.variant = variant;
+      this.locale = locale;
+      this.layout = posterSilhouette(report, variant, locale);
+    }
+  }
+
   const REVEAL_DELAY = 150;
-  const CROSSFADE = 480;
+  const WIPE_MS = 360;
 
   let { report, onRestart, onBackToLanding, onOpenTierB, onConnectAppleMusic, onReportAction, onTintOverride }: Props = $props();
   const demo = $derived(report.source === 'demo');
@@ -62,23 +75,19 @@
   const frontSong = $derived(preview.variant === 'b-front' && sides.b ? sides.b : sides.a);
 
   let prints = $state.raw<PosterPrint[]>([]);
-  let phases = $state<Record<number, PrintPhase>>({});
+  let current = $state.raw<PosterPrint>();
   const loadImage = createImageLoader();
-  let serial = 0;
-  const current = $derived(prints.at(-1));
-  const drawn = $derived(current !== undefined && (phases[current.id] === 'quick' || phases[current.id] === 'drawn'));
-  let readyPrint = $state.raw<{
-    preview: HTMLCanvasElement;
-    sign: () => HTMLCanvasElement;
-    png: Blob | null;
-    clippedText: string[];
-  }>();
+  const drawn = $derived(current?.phase === 'quick' || current?.phase === 'drawn');
+  const readyPrint = $derived(current?.ready);
   let viewer: HTMLDialogElement;
+  let zoomed = $state<HTMLDivElement>();
+  let zoom: Animation | undefined;
+  let scrim: Animation | undefined;
   let enlarged = $state.raw<HTMLCanvasElement>();
   let imageUrl = $state<string>();
 
   $effect(() => {
-    if (current) onTintOverride?.(current.palette);
+    if (current) onTintOverride?.(current.layout.palette);
   });
 
   $effect(() => () => onTintOverride?.(null));
@@ -113,57 +122,53 @@
   });
 
   function queuePrint(source: ReplayReport, chosen: PosterVariant, locale: Locale) {
-    const print = { id: ++serial, report: source, variant: chosen, locale, ...posterSilhouette(source, chosen, locale) };
-    const previous = prints.at(-1);
-    if (previous && phases[previous.id] === 'pending') {
-      delete phases[previous.id];
-      prints = prints.slice(0, -1);
-    }
-    phases[print.id] = 'pending';
-    prints = [...prints, print];
-    readyPrint = undefined;
     if (!exporting) status = 'idle';
+    const cached = prints.find(print =>
+      !print.stale && print.report === source && print.variant === chosen && print.locale === locale);
+    if (cached) {
+      current = cached;
+      return;
+    }
+    const previous = current && drawn ? current : prints.find(print => print.phase !== 'pending');
+    current = new PosterPrint(source, chosen, locale);
+    prints = previous ? [previous, current] : [current];
   }
 
-  function retire(id: number) {
-    const kept = prints.filter((print) => print.id >= id);
-    if (kept.length === prints.length) return;
-    for (const print of prints) if (print.id < id) delete phases[print.id];
-    prints = kept;
-  }
+  $effect(() => {
+    const active = current;
+    if (!active || prints.length < 2 || !drawn) return;
+    const retirement = setTimeout(() => (prints = [active]), prefersReducedMotion() ? 0 : WIPE_MS + 80);
+    return () => clearTimeout(retirement);
+  });
 
   function paint(print: PosterPrint) {
     return (canvas: HTMLCanvasElement) => untrack(() => {
       let live = true;
-      const latest = () => live && prints.at(-1) === print;
-      let retirement: ReturnType<typeof setTimeout> | undefined;
-      function revealAs(phase: PrintPhase) {
-        phases[print.id] = phase;
-        retirement ??= setTimeout(() => retire(print.id), CROSSFADE);
-      }
       const reveal = setTimeout(() => {
-        if (latest() && phases[print.id] === 'pending') revealAs('skeleton');
+        if (live && print === current && !prints.some(sheet => sheet !== print && sheet.ready)) print.phase = 'skeleton';
       }, REVEAL_DELAY);
       const refreshFonts = () => {
-        if (latest()) queuePrint(print.report, print.variant, print.locale);
+        print.stale = true;
+        if (live && print === current) queuePrint(print.report, print.variant, print.locale);
       };
       renderSharePoster(canvas, print.report, print.variant, print.locale, loadImage, refreshFonts).then(async ({ clippedText, sign }) => {
-        if (!latest()) return;
+        if (!live) return;
         clearTimeout(reveal);
-        revealAs(phases[print.id] === 'skeleton' ? 'drawn' : 'quick');
+        print.phase = print.phase === 'skeleton' ? 'drawn' : 'quick';
         const png = await canvasToPngBlob(sign()).catch(() => null);
-        if (latest()) readyPrint = { preview: canvas, sign, png, clippedText };
+        if (live) print.ready = { preview: canvas, sign, png, clippedText };
       }).catch(error => {
-        if (!latest()) return;
+        if (!live) return;
         clearTimeout(reveal);
-        revealAs('skeleton');
+        print.stale = true;
+        if (print !== current) return;
+        print.phase = 'skeleton';
         status = 'failed';
         onReportAction({ event: 'poster_export_error', stage: 'render', ...diagnostics('poster', error) });
       });
       return () => {
         live = false;
         clearTimeout(reveal);
-        clearTimeout(retirement);
       };
     });
   }
@@ -178,9 +183,47 @@
   }
 
   function enlarge() {
-    if (!readyPrint || viewer.open) return;
-    enlarged = readyPrint.preview;
+    const source = readyPrint?.preview;
+    if (!source) return;
+    if (viewer.open) {
+      if (zoom && zoom.playbackRate < 0) reverseZoom();
+      return;
+    }
+    if (enlarged) closed();
+    flushSync(() => (enlarged = source));
     viewer.showModal();
+    if (!zoomed || prefersReducedMotion()) return;
+    const start = source.getBoundingClientRect();
+    const end = zoomed.getBoundingClientRect();
+    const x = start.left - end.left + (start.width - end.width) / 2;
+    const y = start.top - end.top + (start.height - end.height) / 2;
+    const transform = `translate(${x}px, ${y}px) scale(${start.width / end.width})`;
+    const timing: KeyframeAnimationOptions = { duration: 220, easing: 'ease-out', fill: 'both' };
+    scrim = viewer.animate({ backgroundColor: ['transparent', '#000'] }, timing);
+    zoom = zoomed.animate({ transform: [transform, 'none'] }, timing);
+    zoom.onfinish = () => {
+      if (zoom && zoom.playbackRate < 0) viewer.close();
+    };
+  }
+
+  function reverseZoom() {
+    zoom?.reverse();
+    scrim?.reverse();
+  }
+
+  function dismiss(event: Event) {
+    event.preventDefault();
+    if (!zoom || prefersReducedMotion()) viewer.close();
+    else if (zoom.playbackRate > 0) reverseZoom();
+  }
+
+  function closed() {
+    if (viewer.open) return;
+    zoom?.cancel();
+    scrim?.cancel();
+    zoom = undefined;
+    scrim = undefined;
+    enlarged = undefined;
   }
 
   function reprint(source: HTMLCanvasElement) {
@@ -229,14 +272,15 @@
 
   <div class="preview">
     <div class="proof" use:tiltCard={{ maxDeg: 4 }} data-interactive>
-      <div class="print" aria-busy={!drawn} style:background-color={prints[0]?.palette.bg}>
-        {#each prints as print (print.id)}
-          {@const phase = phases[print.id]}
-          <div class="sheet" data-phase={phase} aria-hidden={print !== current} style:background-color={print.palette.bg}>
+      <div class="print" aria-busy={!drawn} style:--wipe="{WIPE_MS}ms" style:background-color={prints[0]?.layout.palette.bg}>
+        {#each prints as print (print)}
+          {@const phase = print.phase}
+          {@const layout = print.layout}
+          <div class="sheet" class:reverse={print.variant === 'a-front'} data-phase={phase} aria-hidden={print !== current} style:background-color={layout.palette.bg}>
             {#if phase === 'skeleton' || phase === 'drawn'}
-              <PosterSkeleton shapes={print.shapes} ink={print.palette.textPrimary} settled={phase === 'drawn'} />
+              <PosterSkeleton shapes={layout.shapes} ink={layout.palette.textPrimary} settled={phase === 'drawn'} />
             {/if}
-            <canvas {@attach paint(print)} width={POSTER_WIDTH} height={POSTER_HEIGHT} aria-label={print.description}></canvas>
+            <canvas {@attach paint(print)} width={POSTER_WIDTH} height={POSTER_HEIGHT} aria-label={layout.description}></canvas>
           </div>
         {/each}
       </div>
@@ -252,8 +296,8 @@
     </div>
   </div>
 
-  <dialog data-surface="dark" bind:this={viewer} aria-label={i18n.t('slide10.enlarge')} onclose={() => (enlarged = undefined)}>
-    <button data-action="poster-close" class="dismiss" type="button" aria-label={i18n.t('common.close')} onclick={() => viewer.close()}>
+  <dialog data-surface="dark" bind:this={viewer} aria-label={i18n.t('slide10.enlarge')} oncancel={dismiss} onclose={closed}>
+    <button data-action="poster-close" class="dismiss" type="button" aria-label={i18n.t('common.close')} onclick={dismiss}>
       <span class="dismiss-icon">
         <GlassLens />
         <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
@@ -262,10 +306,10 @@
       </span>
     </button>
     {#if enlarged}
-      <div class="zoomed">
-        <canvas {@attach reprint(enlarged)} width={POSTER_WIDTH} height={POSTER_HEIGHT} aria-hidden={!!imageUrl} aria-label={current?.description}></canvas>
+      <div class="zoomed" bind:this={zoomed}>
+        <canvas {@attach reprint(enlarged)} width={POSTER_WIDTH} height={POSTER_HEIGHT} aria-hidden={!!imageUrl} aria-label={current?.layout.description}></canvas>
         {#if imageUrl}
-          <img src={imageUrl} alt={current?.description ?? ''} width={POSTER_WIDTH} height={POSTER_HEIGHT} />
+          <img src={imageUrl} alt={current?.layout.description ?? ''} width={POSTER_WIDTH} height={POSTER_HEIGHT} />
         {/if}
       </div>
       {#if readyPrint?.clippedText.length}
@@ -382,6 +426,10 @@
     transition: transform var(--dur-micro) var(--ease-tactile);
   }
 
+  .poster:has(dialog[open]) .proof {
+    visibility: hidden;
+  }
+
   .enlarge {
     position: absolute;
     inset: 0;
@@ -423,7 +471,7 @@
     padding: calc(48px + env(safe-area-inset-top)) env(safe-area-inset-right) calc(8px + env(safe-area-inset-bottom)) env(safe-area-inset-left);
     margin: 0;
     border: 0;
-    background: transparent;
+    background: #000;
   }
 
   dialog[open] {
@@ -449,7 +497,7 @@
   }
 
   dialog::backdrop {
-    background: #000;
+    background: transparent;
   }
 
   .dismiss {
@@ -491,17 +539,6 @@
     -webkit-touch-callout: default;
   }
 
-  @media (prefers-reduced-motion: no-preference) {
-    dialog[open] .zoomed {
-      animation: enlarge-print 240ms var(--ease-editorial);
-    }
-  }
-
-  @keyframes enlarge-print {
-    from { opacity: 0; transform: scale(.92); }
-    to { opacity: 1; transform: scale(1); }
-  }
-
   .print {
     position: absolute;
     inset: 0;
@@ -511,12 +548,20 @@
   .sheet {
     position: absolute;
     inset: 0;
-    opacity: 0;
-    transition: opacity 420ms var(--ease-editorial);
   }
 
-  .sheet:not([data-phase='pending']) {
-    opacity: 1;
+  .sheet + .sheet {
+    --hidden: inset(0 0 0 100%);
+    clip-path: inset(0);
+    transition: clip-path var(--wipe) var(--ease-editorial);
+  }
+
+  .sheet + .sheet.reverse {
+    --hidden: inset(0 100% 0 0);
+  }
+
+  .sheet + .sheet:is([data-phase='pending'], [aria-hidden='true']) {
+    clip-path: var(--hidden);
   }
 
   .sheet canvas {
@@ -535,6 +580,14 @@
   [data-phase='drawn'] canvas {
     opacity: 1;
     transition: opacity 420ms var(--ease-editorial);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .print,
+    .print .sheet,
+    .sheet canvas {
+      transition: none;
+    }
   }
 
   @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {

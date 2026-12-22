@@ -607,15 +607,14 @@
     flex-direction: column;
     gap: 3px;
     min-width: 0;
-    opacity: 0;
+    opacity: 0.68;
     visibility: hidden;
-    transition: opacity 120ms ease, visibility 0s linear 120ms;
   }
 
   .face.is-shown {
     opacity: 1;
     visibility: visible;
-    transition: opacity 220ms ease 60ms, visibility 0s;
+    transition: opacity 220ms var(--ease-editorial);
   }
 
   .readout-name,
