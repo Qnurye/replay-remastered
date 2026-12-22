@@ -156,6 +156,43 @@ test('the language picker keeps focus outside hidden options', async ({ page }) 
   await expect(page.locator('[data-action="language-select"]:focus')).toHaveCount(0);
 });
 
+test('a wrapping list follows width changes and a switch to reduced motion', async ({ page }) => {
+  await enter(page, 'classical');
+  await turn(page, 'artists-albums');
+  const button = action(page, 'albums-toggle');
+  const region = page.locator('[id="' + await button.getAttribute('aria-controls') + '"]');
+  const size = () => region.evaluate(node => ({
+    height: node.getBoundingClientRect().height,
+    natural: node.firstElementChild!.getBoundingClientRect().height,
+    inert: node.hasAttribute('inert'),
+  }));
+  await button.click();
+  await expect.poll(async () => (await size()).height).toBeGreaterThan(40);
+  const trace = [];
+  for (const width of [320, 430, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await frames(page, 5);
+    trace.push({ width, ...await size() });
+  }
+  await expect.poll(async () => {
+    const { height, natural } = await size();
+    return Math.abs(height - natural);
+  }).toBeLessThan(0.1);
+  await saveFrames('wrap-and-resize', trace);
+  expect(trace.every(s => !s.inert && s.height > 0)).toBe(true);
+  expect(trace[0].natural).toBeGreaterThan(trace[1].natural);
+  await button.click();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await frames(page, 3);
+  expect(await size()).toMatchObject({ height: 0, inert: true });
+  for (let i = 0; i < 5; i++) await button.evaluate(node => (node as HTMLButtonElement).click());
+  await frames(page, 2);
+  const final = await size();
+  expect(final.height).toBeGreaterThan(40);
+  expect(final.height).toBe(final.natural);
+  expect(final.inert).toBe(false);
+});
+
 test('reduced motion settles without an intermediate height', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await enter(page);

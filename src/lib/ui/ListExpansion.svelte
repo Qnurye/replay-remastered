@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { measuredHeight } from './measured-height';
 
   interface Props {
     id?: string;
@@ -11,8 +12,10 @@
   }
 
   let { id, open = true, progress, allowOverflow = false, as = 'div', children }: Props = $props();
-  let content = $state<DOMRectReadOnly>();
+  let contentHeight = $state<number>();
+  const measure = measuredHeight(value => contentHeight = value);
   const fraction = $derived(progress ?? Number(open));
+  const height = $derived(!fraction ? '0px' : contentHeight === undefined ? undefined : `${contentHeight * fraction}px`);
 </script>
 
 <svelte:element
@@ -23,9 +26,9 @@
   inert={!open}
   style:overflow={allowOverflow ? 'visible' : undefined}
   style:opacity={allowOverflow ? Number(fraction > 0) : undefined}
-  style:height={fraction ? content && `${content.height * fraction}px` : '0px'}
+  style:height
 >
-  <svelte:element this={as} class="content" bind:contentRect={content}>
+  <svelte:element this={as} class="content" bind:contentRect={null, measure}>
     {@render children()}
   </svelte:element>
 </svelte:element>

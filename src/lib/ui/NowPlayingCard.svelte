@@ -1,5 +1,6 @@
 <script lang="ts">
   import { interruptDrag } from '../motion/pointer-interruption';
+  import { measuredHeight } from './measured-height';
   import { fitReading } from './reading-layout';
   import { untrack } from 'svelte';
   import type { PreviewPlayerSnapshot, RankedSong } from '../types';
@@ -70,7 +71,11 @@
     title: { overflow: false, distance: 0 },
     subtitle: { overflow: false, distance: 0 },
   });
-  let wrapped = $state<Record<Line, DOMRectReadOnly | undefined>>({ title: undefined, subtitle: undefined });
+  let wrapped = $state<Partial<Record<Line, number>>>({});
+  const measure = {
+    title: measuredHeight(value => wrapped.title = value),
+    subtitle: measuredHeight(value => wrapped.subtitle = value),
+  };
   let expandedSong = $state<string | null>(null);
   const expandable = $derived(fits.title.overflow || fits.subtitle.overflow);
   const expanded = $derived(expandable && expandedSong === song.id);
@@ -384,7 +389,7 @@
         <div
           class="lane is-{line}"
           class:is-overflowing={fits[line].overflow}
-          style:height={expanded && wrapped[line] ? `${wrapped[line].height}px` : undefined}
+          style:height={expanded && wrapped[line] ? `${wrapped[line]}px` : undefined}
         >
           <p class="line" {@attach fitLine(line)}>
             <span class="run" style:column-gap={`${MARQUEE_GAP_PX}px`} bind:this={runs[line]}>
@@ -397,7 +402,7 @@
           {#if expandable}
             <span
               class="wrapped"
-              bind:contentRect={wrapped[line]}
+              bind:contentRect={null, measure[line]}
               {@attach node => fitReading(node, i18n.locale, '', line === 'title' ? 'title' : 'caption')}
             >{text}</span>
           {/if}
