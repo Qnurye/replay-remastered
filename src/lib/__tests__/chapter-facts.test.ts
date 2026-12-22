@@ -100,7 +100,7 @@ describe('chart dates', () => {
 
 it.each(LOCALE_LIST)('explains the selected chapter and its source in $value', ({ value: locale }) => {
   const report = buildReplayReport(sample('classical-archivist'), undefined, locale);
-  expect(report.slides).toHaveLength(11);
+  expect(report.slides).toHaveLength(13);
   const { range } = reportCoverage(report, locale);
   expect(Object.keys(methods[locale])).toEqual(Object.keys(methods.zh));
   for (const slide of report.slides) {

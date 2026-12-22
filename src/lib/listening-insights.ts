@@ -1,13 +1,21 @@
 import { canonical } from './catalog-name';
+import { normalizeHex } from './color';
 import { classifyGenre, primaryGenre } from './listening-preference';
-import type { GenreSeason, GenreSeasons, GenreShift, ListeningInsights, RankedSong } from './types';
+import type { GenreSeason, GenreSeasons, GenreShift, ListeningInsights, MonthlyHighlight, RankedSong, ResolvedArtwork } from './types';
 
 const SEASON_GENRES = 5;
 const MIN_SEASON_SHARE = 0.04;
 const MIN_SHIFT_MONTHS = 2;
 export const MIN_GENRE_COVERAGE = 0.6;
+const MIN_BAND_SHARE = 0.1;
 
-type SeasonSong = Pick<RankedSong, 'rank' | 'genreNames' | 'history'>;
+type SeasonSong = Pick<RankedSong, 'rank' | 'genreNames' | 'history'>
+  & Partial<Pick<RankedSong, 'id' | 'albumId' | 'albumName' | 'artistName' | 'artwork'>>;
+
+interface Album {
+  ms: number;
+  artwork: ResolvedArtwork;
+}
 
 interface Bucket {
   key: string;
@@ -15,6 +23,7 @@ interface Bucket {
   bestRank: number;
   months: number[];
   names: Map<string, number>;
+  albums: Map<string, Album>;
 }
 
 const emptyYear = () => Array<number>(12).fill(0);
@@ -41,23 +50,39 @@ export function peakMonth({ monthlyMs }: ListeningInsights) {
   return peak(monthlyMs);
 }
 
-function loudestName(names: Map<string, number>) {
-  let loudest = '';
-  let loudestMs = -1;
-  for (const [name, ms] of names) {
-    if (ms > loudestMs) {
-      loudest = name;
-      loudestMs = ms;
-    }
+export function hasYearShape(insights: ListeningInsights | undefined): insights is ListeningInsights {
+  return !!insights && peakMonth(insights) !== null;
+}
+
+export function hasClock(insights: ListeningInsights | undefined): insights is ListeningInsights {
+  return !!insights && peakHour(insights) !== null;
+}
+
+export function coverColor(artwork: ResolvedArtwork | null) {
+  if (!artwork || artwork.hasSourceBg === false || artwork.isPlaceholder) return null;
+  return normalizeHex(artwork.bgColor, '') || null;
+}
+
+function loudest<T>(entries: Map<string, T>, weight: (entry: T) => number) {
+  let best: [string, T] | undefined;
+  for (const entry of entries) {
+    if (!best || weight(entry[1]) > weight(best[1])) best = entry;
   }
-  return loudest;
+  return best;
+}
+
+function albumKey({ id, albumId, albumName, artistName }: SeasonSong) {
+  if (albumId) return `id:${albumId}`;
+  if (albumName?.trim()) return `album:${canonical(artistName ?? '')}\n${canonical(albumName)}`;
+  return `song:${id ?? ''}`;
 }
 
 export function genreSeasons(songs: readonly SeasonSong[]): GenreSeasons {
   const buckets = new Map<string, Bucket>();
   let heard = 0;
   let covered = 0;
-  for (const { rank, genreNames, history } of songs) {
+  for (const song of songs) {
+    const { rank, genreNames, history, artwork } = song;
     const months = history?.months;
     if (!months) continue;
     const ms = total(months);
@@ -70,13 +95,19 @@ export function genreSeasons(songs: readonly SeasonSong[]): GenreSeasons {
     const family = classifyGenre(key).family ?? key;
     let bucket = buckets.get(family);
     if (!bucket) {
-      bucket = { key: family, ms: 0, bestRank: rank, months: emptyYear(), names: new Map() };
+      bucket = { key: family, ms: 0, bestRank: rank, months: emptyYear(), names: new Map(), albums: new Map() };
       buckets.set(family, bucket);
     }
     bucket.ms += ms;
     bucket.bestRank = Math.min(bucket.bestRank, rank);
     for (let month = 0; month < 12; month++) bucket.months[month] += months[month] ?? 0;
     bucket.names.set(name, (bucket.names.get(name) ?? 0) + ms);
+    if (artwork) {
+      const album = albumKey(song);
+      const entry = bucket.albums.get(album);
+      if (entry) entry.ms += ms;
+      else bucket.albums.set(album, { ms, artwork });
+    }
   }
   const ranked = [...buckets.values()].sort((a, b) => b.ms - a.ms || a.bestRank - b.bestRank);
   const named = ranked.filter((bucket, index) => index < SEASON_GENRES && bucket.ms >= covered * MIN_SEASON_SHARE);
@@ -91,10 +122,34 @@ export function genreSeasons(songs: readonly SeasonSong[]): GenreSeasons {
   }
   const share = (months: number[]) => months.map((ms, month) => monthCovered[month] ? ms / monthCovered[month] : 0);
   return {
-    genres: named.map(bucket => ({ key: bucket.key, name: loudestName(bucket.names), share: share(bucket.months) })),
+    genres: named.map(bucket => ({
+      key: bucket.key,
+      name: loudest(bucket.names, ms => ms)?.[0] ?? '',
+      share: share(bucket.months),
+      cover: loudest(bucket.albums, album => album.ms)?.[1].artwork ?? null,
+    })),
     other: share(rest),
     covered: heard ? covered / heard : 0,
   };
+}
+
+function heardMonths({ genres, other }: GenreSeasons) {
+  return other.map((value, month) => genres.reduce((sum, genre) => sum + genre.share[month], value) > 0);
+}
+
+export function genreBands(seasons: GenreSeasons): GenreSeasons {
+  const heard = heardMonths(seasons);
+  const count = heard.filter(Boolean).length;
+  const meanShare = (genre: GenreSeason) => count ? total(genre.share.filter((_, month) => heard[month])) / count : 0;
+  const leads = new Set(leaders(seasons.genres).map(entry => entry.leader));
+  const genres = seasons.genres.filter(genre => leads.has(genre) || meanShare(genre) >= MIN_BAND_SHARE);
+  const folded = seasons.genres.filter(genre => !genres.includes(genre));
+  const other = seasons.other.map((value, month) => folded.reduce((sum, genre) => sum + genre.share[month], value));
+  return { genres, other, covered: seasons.covered };
+}
+
+export function hasGenreSeasons(bands: GenreSeasons | null | undefined): bands is GenreSeasons {
+  return !!bands && bands.covered >= MIN_GENRE_COVERAGE && bands.genres.length >= 2;
 }
 
 function monthLeader(genres: readonly GenreSeason[], month: number) {
@@ -105,21 +160,63 @@ function monthLeader(genres: readonly GenreSeason[], month: number) {
   return leader;
 }
 
-export function genreShift({ genres }: GenreSeasons): GenreShift | null {
-  const led = Array.from({ length: 12 }, (_, month) => ({ month, leader: monthLeader(genres, month) }))
+function leaders(genres: readonly GenreSeason[]) {
+  return Array.from({ length: 12 }, (_, month) => ({ month, leader: monthLeader(genres, month) }))
     .filter((entry): entry is { month: number; leader: GenreSeason } => !!entry.leader);
+}
+
+export function genreShift({ genres }: GenreSeasons): GenreShift | null {
+  const led = leaders(genres);
   let shift: GenreShift | null = null;
   let longestRun = 0;
-  for (let index = 1; index < led.length; index++) {
+  let previous: GenreSeason | undefined;
+  for (let index = 0; index < led.length;) {
     const { month, leader } = led[index];
-    const from = led[index - 1].leader;
-    if (leader === from) continue;
-    let run = 1;
-    while (index + run < led.length && led[index + run].leader === leader) run++;
-    if (run >= MIN_SHIFT_MONTHS && run > longestRun) {
-      shift = { month, from, to: leader };
-      longestRun = run;
+    let end = index + 1;
+    while (end < led.length && led[end].leader === leader) end++;
+    const run = end - index;
+    if (run >= MIN_SHIFT_MONTHS) {
+      if (previous && previous !== leader && run > longestRun) {
+        shift = { month, from: previous, to: leader };
+        longestRun = run;
+      }
+      previous = leader;
     }
+    index = end;
   }
   return shift;
+}
+
+export function genreLead({ genres }: GenreSeasons) {
+  const led = leaders(genres);
+  let lead: GenreSeason | null = null;
+  let months = 0;
+  for (const genre of genres) {
+    const count = led.filter(entry => entry.leader === genre).length;
+    if (count > months) {
+      lead = genre;
+      months = count;
+    }
+  }
+  return lead && { genre: lead, allYear: months === 12 };
+}
+
+export function monthlySongs(monthly: MonthlyHighlight[], tracks: RankedSong[], insights?: ListeningInsights) {
+  const songs = new Map<number, NonNullable<MonthlyHighlight['topSong']>>();
+  for (const { month, topSong } of monthly) {
+    if (topSong) songs.set(month - 1, topSong);
+  }
+  if (!insights || songs.size === 12) return songs;
+  insights.monthlyMs.forEach((ms, month) => {
+    if (!ms || songs.has(month)) return;
+    let longest = 0;
+    for (const track of tracks) {
+      const time = track.history?.months?.[month] ?? 0;
+      if (time > longest) {
+        longest = time;
+        songs.set(month, track);
+      }
+    }
+  });
+  return songs;
 }

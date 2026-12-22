@@ -1,3 +1,4 @@
+import { hasYearShape } from './listening-insights';
 import { posterEdition } from './poster/edition';
 import type { Engagement } from './engagement';
 import type { Variant } from './interaction-fields';
@@ -19,7 +20,7 @@ function variant(report: ReplayReport, screen: SlideId): Variant {
     case 'artists-albums': return report.artistsAndAlbums.isAlbumListener ? 'album' : 'single';
     case 'release-era': return portrait.age.basis;
     case 'new-vs-old': return report.newVsOld.stance;
-    case 'year-pulse': return portrait.pulse.monthly.length ? 'monthly' : 'highlights';
+    case 'year-pulse': return hasYearShape(report.insights) ? 'minutes' : 'monthly';
     case 'identity': return portrait.verdict.archetypeKey ? 'classified' : 'unclassified';
     case 'share-poster': return posterEdition(report);
     default: return report.summaryCounts.songs < 10 ? 'sparse' : 'standard';

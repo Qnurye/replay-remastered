@@ -90,7 +90,9 @@
     'new-vs-old': () => import('./slides/Slide06NewVsOld.svelte'),
     composers: () => import('./slides/Slide07Composers.svelte'),
     'genre-map': () => import('./slides/Slide08GenreMap.svelte'),
+    'genre-seasons': () => import('./slides/SlideGenreSeasons.svelte'),
     'year-pulse': () => import('./slides/SlideYearPulse.svelte'),
+    'listening-clock': () => import('./slides/SlideListeningClock.svelte'),
     identity: () => import('./slides/Slide09Identity.svelte'),
     'share-poster': () => import('./slides/Slide10SharePoster.svelte'),
   };
@@ -254,6 +256,10 @@
         return report.composers.palette;
       case 'genre-map':
         return report.genreMap.palette;
+      case 'genre-seasons':
+        return report.genreSeasons?.palette ?? report.masterPalette;
+      case 'listening-clock':
+        return report.listeningClock?.palette ?? report.masterPalette;
       case 'year-pulse': {
         const artwork = report.portrait.pulse.monthly[0]?.topSong?.artwork;
         return artwork ? buildSlidePalette(artwork) : report.masterPalette;

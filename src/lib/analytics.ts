@@ -4,9 +4,10 @@ import { buildSlidePalette, hexToRgb, normalizeHex, rgbToHsl } from './color';
 import { sanitizeDisplayText } from './copy/zh';
 import { analysisPortrait, buildPortrait, composerCoverage, localizeGenres, rankedTracks, visibleSlides } from './portrait';
 import { factsSummaryCopy } from './i18n/facts-summary';
+import { genreBands, genreLead, genreSeasons, genreShift, peakHour } from './listening-insights';
 import type {
-  ColorRibbonStop, GenreCell, IdentityAxis, Portrait, RankedSong, ReplayDataset, ReplayReport,
-  ReportState, TierBEnrichment, TreemapRect,
+  ColorRibbonStop, GenreCell, GenreSeasons, IdentityAxis, ListeningInsights, Portrait, RankedSong, ReplayDataset, ReplayReport,
+  ReportState, SlidePalette, SlideId, TierBEnrichment, TreemapRect,
 } from './types';
 
 const percent = (value: number) => `${Math.round(value * 1000) / 10}%`;
@@ -353,15 +354,30 @@ function charts(portrait: Portrait, year: number, locale: Locale) {
   };
 }
 
+function seasonsView(bands: GenreSeasons, slides: SlideId[], fallback: SlidePalette): ReplayReport['genreSeasons'] {
+  if (!slides.includes('genre-seasons')) return null;
+  const lead = genreShift(bands)?.to ?? genreLead(bands)?.genre;
+  return { bands, palette: lead?.cover ? buildSlidePalette(lead.cover) : fallback };
+}
+
+function clockView(insights: ListeningInsights | undefined, slides: SlideId[], palettes: SlidePalette[]): ReplayReport['listeningClock'] {
+  const hour = insights && peakHour(insights);
+  if (hour === undefined || hour === null || !slides.includes('listening-clock')) return null;
+  const night = hour < 6 || hour >= 18;
+  return { peakHour: hour, palette: palettes.slice(1).find(palette => palette.isDark === night) ?? palettes[0] };
+}
+
 export function buildReplayReport(dataset: ReplayDataset, tierB?: TierBEnrichment, locale: Locale = getLocale()): ReplayReport {
   const { year, expectedYear, source } = dataset;
   if (!dataset.songs.length) throw new RangeError(t('edge.emptyTitle', undefined, locale));
   const allTracks = dataset.songs.length > OVERVIEW_TRACKS ? rankedTracks(dataset) : undefined;
   const chart = allTracks ? { ...dataset, songs: allTracks.slice(0, OVERVIEW_TRACKS) } : dataset;
-  const portrait = buildPortrait(chart, undefined, tierB, locale);
+  const bands = genreBands(genreSeasons(allTracks ?? rankedTracks(dataset)));
+  const portrait = buildPortrait(chart, undefined, tierB, locale, bands);
   const { tracks: songs, cues } = portrait;
   const analysis = allTracks ? analysisPortrait(portrait, allTracks, year, locale) : portrait;
-  const slides = visibleSlides(analysis, !!dataset.albums.length);
+  const { insights } = dataset;
+  const slides = visibleSlides(analysis, !!dataset.albums.length, { insights, seasons: bands });
   const topSongs = songs.slice(0, 10).map(song => ({ ...song, palette: buildSlidePalette(song.artwork) }));
   const first = topSongs[0];
   return {
@@ -375,6 +391,9 @@ export function buildReplayReport(dataset: ReplayDataset, tierB?: TierBEnrichmen
     artistsAndAlbums: albumComparison(portrait, dataset, locale),
     ...charts(analysis, year, locale),
     identity: identity(portrait, locale), slides, portrait, tierB,
+    ...(insights && { insights }),
+    genreSeasons: seasonsView(bands, slides, first.palette),
+    listeningClock: clockView(insights, slides, topSongs.map(song => song.palette)),
   };
 }
 
