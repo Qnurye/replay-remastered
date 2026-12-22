@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { catalogLabel } from '../copy/display-text';
   import RollingNumber from './RollingNumber.svelte';
   import { interruptDrag } from '../motion/pointer-interruption';
   import { measuredHeight } from './measured-height';
@@ -385,7 +386,7 @@
   <div class="meta-stack" class:is-expanded={expanded} lang={catalogLang(i18n.locale, song.name, song.artistName)}>
     <div class="meta" aria-hidden={expandable}>
       {#each LINES as line (line)}
-        {@const text = line === 'title' ? song.name : song.artistName}
+        {@const text = catalogLabel(line === 'title' ? song.name : song.artistName)}
         {@const gliding = fits[line].overflow && !reducedMotion}
         <div
           class="lane is-{line}"
@@ -415,7 +416,7 @@
         data-action="player-expand"
         type="button"
         class="meta-toggle"
-        aria-label={`${song.name}, ${song.artistName}`}
+        aria-label={`${catalogLabel(song.name)}, ${catalogLabel(song.artistName)}`}
         aria-expanded={expanded}
         data-interactive
         onclick={() => (expandedSong = expanded ? null : song.id)}

@@ -92,7 +92,7 @@ it.each(LOCALE_LIST)('prints the flipped identity, lettering and reading without
   expect(page.lettering.mock.calls[0][0]).toEqual(design);
   expect(page.cover.mock.calls.map(([art]) => art)).toEqual([back.artwork, song.artwork]);
   expect(page.text.mock.calls.map(([text]) => text)).toEqual([
-    verdict.title, verdict.aside, song.name, `${song.artistName}  ·  ${song.releaseYear}`,
+    verdict.title, verdict.aside, song.name, `${song.artistName}\u2003${song.releaseYear}`,
   ]);
   expect(page.draw).toHaveBeenCalledTimes(1);
 });

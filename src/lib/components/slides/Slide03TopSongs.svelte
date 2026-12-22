@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { catalogLabel } from '../../copy/display-text';
   import { fade } from 'svelte/transition';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { fitReading } from '../../ui/reading-layout';
@@ -95,7 +96,7 @@
   const stepMs = $derived(packing ? Math.max(40, Math.min(110, Math.round(1100 / packing.fits))) : 0);
 
   const hasArt = (song: RankedSong) => Boolean(song.artwork.url) && !brokenCoverIds[song.id];
-  const monogram = (song: RankedSong) => (Array.from(song.name.trim())[0] ?? '#').toUpperCase();
+  const monogram = (song: RankedSong) => (Array.from(catalogLabel(song.name).trim())[0] ?? '#').toUpperCase();
   const tone = (song: RankedSong) => normalizeHex(song.artwork.bgColor);
   const songCovers = $derived<RevealItem[]>(songs.map((song) => ({ hex: tone(song), artwork: song.artwork.url })));
   const pad = (rank: number) => String(rank).padStart(2, '0');
@@ -286,7 +287,7 @@
 
     const name = document.createElement('span');
     name.className = 's03-flight-name';
-    name.textContent = song.name;
+    name.textContent = catalogLabel(song.name);
     face.append(name);
     if (packing?.shortest.id === song.id) {
       const time = document.createElement('span');
@@ -395,7 +396,7 @@
             type="button"
             class="hero-play-wrap"
             aria-pressed={isActivePlaying}
-            aria-label={`${i18n.t(isActivePlaying ? 'slide02.pause' : 'slide02.play')} ${active.name}`}
+            aria-label={`${i18n.t(isActivePlaying ? 'slide02.pause' : 'slide02.play')} ${catalogLabel(active.name)}`}
             data-interactive
             onclick={() => player?.toggle(active)}
           >
@@ -472,7 +473,7 @@
                     {/each}
                   </span>
                   <span class="lane-label">
-                    <span class="slot-name" lang={catalogLang(i18n.locale, longest.name)}>{longest.name}</span>
+                    <span class="slot-name" lang={catalogLang(i18n.locale, longest.name)}>{catalogLabel(longest.name)}</span>
                   </span>
                 </span>
               </button>
@@ -484,7 +485,7 @@
               {#if shortLanded}
                 <button data-action="shortest-select" type="button" class="slot-face is-pill" onclick={() => focusSong(shortest)}>
                   {@render art(shortest, 28, 'is-pill-art')}
-                  <span class="slot-name" lang={catalogLang(i18n.locale, shortest.name)}>{shortest.name}</span>
+                  <span class="slot-name" lang={catalogLang(i18n.locale, shortest.name)}>{catalogLabel(shortest.name)}</span>
                   <span class="slot-time tabular">{seconds(shortest)}</span>
                 </button>
               {/if}
@@ -504,7 +505,7 @@
       aria-valuemin={1}
       aria-valuemax={songs.length}
       aria-valuenow={activeIndex + 1}
-      aria-valuetext={active ? `#${active.rank} ${active.name}, ${seconds(active)}` : ''}
+      aria-valuetext={active ? `#${active.rank} ${catalogLabel(active.name)}, ${seconds(active)}` : ''}
       data-interactive
       onpointerdown={down}
       onpointermove={move}

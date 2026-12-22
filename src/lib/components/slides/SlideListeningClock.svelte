@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { catalogLabel } from '../../copy/display-text';
   import RollingNumber from '../../ui/RollingNumber.svelte';
   import { interruptDrag } from '../../motion/pointer-interruption';
   import { i18n } from '../../i18n/store.svelte';
@@ -179,11 +180,12 @@
             {#if result.songs.length}
               <ol aria-label={labels.songs}>
                 {#each result.songs as { song, ms }, index}
+                  {@const songTitle = catalogLabel(song.name)}
                   <li>
                     <span class="rank">0{index + 1}</span>
                     <div lang={catalogLang(i18n.locale, song.name, song.artistName)}>
-                      <strong dir="auto" title={song.name}>{song.name}</strong>
-                      <span dir="auto">{song.artistName || song.albumName}</span>
+                      <strong dir="auto" title={songTitle}>{songTitle}</strong>
+                      <span dir="auto">{catalogLabel(song.artistName || song.albumName)}</span>
                     </div>
                     <span class="time"><RollingNumber value={minutes(ms)} /></span>
                   </li>

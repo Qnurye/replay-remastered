@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { catalogLabel } from '../../copy/display-text';
   import RollingNumber from '../../ui/RollingNumber.svelte';
   import { artworkThumb } from '../../api/apple-artwork';
   import { i18n } from '../../i18n/store.svelte';
@@ -13,7 +14,7 @@
   import ListExpansion from '../../ui/ListExpansion.svelte';
   import GlassList from '../../ui/GlassList.svelte';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
-  import { usePagePoster } from '../../poster/page';
+  import { posterCaption, usePagePoster } from '../../poster/page';
   import { composerPoster } from '../../poster/pages/composers';
   import { trackAt } from '../../report-tracks';
 
@@ -282,7 +283,7 @@
     if (!focus) return;
     composerPoster(page, {
       name: focus.name,
-      stats: [songCount(focus.songs.length), countLabel('slide07.performers', { count: focus.artists.length })].join(' · '),
+      stats: posterCaption(songCount(focus.songs.length), countLabel('slide07.performers', { count: focus.artists.length })),
       mosaic: tiles,
       columns: MOSAIC_COLUMNS,
       bands: MOSAIC_ROWS,
@@ -312,7 +313,7 @@
             >
               <img data-artwork-color={tile.tone} src={artworkThumb(tile.url)} alt="" decoding="async" draggable="false" />
               {#if tile.artist}
-                <span class="tile-artist" lang={catalogLang(i18n.locale, tile.artist)}>{tile.artist}</span>
+                <span class="tile-artist" lang={catalogLang(i18n.locale, tile.artist)}>{catalogLabel(tile.artist)}</span>
               {/if}
             </span>
           {/each}
@@ -324,7 +325,7 @@
                 {#if useCornerQuotes}
                   <span class="credit-quote is-open" aria-hidden="true">「</span>
                 {/if}
-                <span class="credit-label" {@attach node => fitReading(node, i18n.locale, '', 'title', 132)}>{focus.name}</span>
+                <span class="credit-label" {@attach node => fitReading(node, i18n.locale, '', 'title', 132)}>{catalogLabel(focus.name)}</span>
                 {#if useCornerQuotes}
                   <span class="credit-quote is-close" aria-hidden="true">」</span>
                 {/if}
@@ -442,10 +443,10 @@
           <span class="stat-caret" class:is-open={albumsOpen && credit.name === focus?.name} aria-hidden="true"></span>
         {/snippet}
         {#snippet below(credit)}
-          <ul class="albums" aria-label={credit.name}>
+          <ul class="albums" aria-label={catalogLabel(credit.name)}>
             {#each credit.albums as album}
               <li>
-                <span lang={catalogLang(i18n.locale, album.albumName)}>{album.albumName || album.artistName}</span>
+                <span lang={catalogLang(i18n.locale, album.albumName)}>{catalogLabel(album.albumName || album.artistName)}</span>
                 <img
                   data-artwork-color={album.bgColor}
                   src={artworkThumb(album.artworkUrl)}

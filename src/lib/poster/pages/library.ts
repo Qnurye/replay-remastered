@@ -1,6 +1,6 @@
 import { quoteTitle, t } from '../../i18n';
 import type { ColorRibbonStop, RankedSong, ResolvedArtwork } from '../../types';
-import type { PageText, PosterPage } from '../page';
+import { posterCaption, type PageText, type PosterPage } from '../page';
 
 function centered(page: PosterPage, value: string, top: number, size: number, options: PageText = {}) {
   page.text(value, 72, top, 936, size, { align: 'center', ...options });
@@ -78,7 +78,7 @@ export function topSongPoster(page: PosterPage, song: RankedSong, rankLabel: str
       t('slide02.tripleArtist', undefined, locale),
     ];
     centered(page, song.artistName, 1136, 108, { family: 'display', lines: 2, height: 254 });
-    centered(page, accolades.join(' · '), 1410, 40, { color: palette.textSecondary, minSize: 24 });
+    centered(page, posterCaption(...accolades), 1410, 40, { color: palette.textSecondary, minSize: 24 });
     centered(page, quoteTitle(song.name, locale), 1500, 66, { lines: 2 });
   } else {
     centered(page, rankLabel, 1160, 50, { color: palette.textSecondary });
@@ -104,7 +104,7 @@ export function topSongsPoster(page: PosterPage, { songs, active, runtime, timed
     centered(page, t('slide03.longestLead', { count }, locale), 188, 42);
     centered(page, seconds(packing.longest), 244, 96, { family: 'display' });
     centered(page, t('slide03.fitsTimes', { count: packing.fits }, locale), 364, 42);
-    centered(page, `${label} · ${runtime}`, 448, 38, { color: palette.textSecondary });
+    centered(page, `${label} ${runtime}`, 448, 38, { color: palette.textSecondary });
   } else if (runtime) {
     page.headline(runtime, label);
   } else {

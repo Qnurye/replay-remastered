@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { catalogLabel } from '../../copy/display-text';
   import { interruptDrag } from '../../motion/pointer-interruption';
   import { interactions } from '../../interactions';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
@@ -265,7 +266,7 @@
     return comparisonRole(i18n.locale, song.rank === newest?.rank ? 'newest' : 'oldest');
   }
 
-  const paneLabel = (song: RankedSong) => [role(song), comparisonYear(song), song.name, song.artistName].filter(Boolean).join(', ');
+  const paneLabel = (song: RankedSong) => catalogLabel([role(song), comparisonYear(song), song.name, song.artistName].filter(Boolean).join(', '));
 
   const posterPane = (song: RankedSong) => ({ song, role: role(song), year: comparisonYear(song) });
   usePagePoster('new-vs-old', page => newVsOldPoster(page, header,
@@ -450,9 +451,9 @@
   {@const lang = catalogLang(i18n.locale, song.name, song.artistName)}
   <span class="card-role">{role(song)}</span>
   <span class="card-year">{comparisonYear(song)}</span>
-  <span class="card-title" {lang}>{song.name}</span>
+  <span class="card-title" {lang}>{catalogLabel(song.name)}</span>
   {#if song.artistName}
-    <span class="card-artist" {lang}>{song.artistName}</span>
+    <span class="card-artist" {lang}>{catalogLabel(song.artistName)}</span>
   {/if}
 {/snippet}
 
@@ -579,7 +580,7 @@
           hex: tracks[0].artwork.bgColor,
         }}
       >
-        <img class="side" src={tracks[0].artwork.url} alt={tracks[0].name} decoding="async" />
+        <img class="side" src={tracks[0].artwork.url} alt={catalogLabel(tracks[0].name)} decoding="async" />
         <SleeveGlass />
       </div>
     </div>

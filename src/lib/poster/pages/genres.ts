@@ -1,7 +1,7 @@
 import { genreTreemap } from '../../genre-treemap';
 import { formatPercent, t } from '../../i18n';
 import type { RankedSong } from '../../types';
-import type { PosterPage } from '../page';
+import { posterCaption, type PosterPage } from '../page';
 
 interface Genre {
   key: string;
@@ -23,7 +23,7 @@ export function genrePoster(page: PosterPage, { genres, total, selectedKey, isla
   const selection = genres.find(genre => genre.key === selectedKey);
   const percent = (count: number) => formatPercent(count / total, locale);
   const title = t('chapter.genre-map', undefined, locale);
-  if (selection) page.headline(selection.name, `${title} · ${percent(selection.count)}`);
+  if (selection) page.headline(selection.name, `${title} ${percent(selection.count)}`);
   else page.headline(title);
 
   const mapHeight = selection ? 710 : 780;
@@ -81,6 +81,6 @@ export function genrePoster(page: PosterPage, { genres, total, selectedKey, isla
     page.text(percent(genre.count), x + width - 128, y, 128, 37, { align: 'right', height: pitch, color: palette.textSecondary });
   });
   if (island) page.row({
-    artwork: island.song.artwork, title: island.song.name, detail: island.title + ' · ' + island.song.artistName,
+    artwork: island.song.artwork, title: island.song.name, detail: posterCaption(island.title, island.song.artistName),
   }, 1620, 134);
 }

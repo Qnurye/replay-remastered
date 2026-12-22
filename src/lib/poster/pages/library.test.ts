@@ -39,7 +39,7 @@ it('features the artist for a triple first and otherwise prints the actual song 
   const page = canvas();
   topSongPoster(page, songs[0], 'rank', true);
   expect(page.text.mock.calls.map(([text]) => text)).toEqual([
-    songs[0].artistName, '最常听的单曲 · 最常听的专辑 · 最常听的艺人', `《${songs[0].name}》`,
+    songs[0].artistName, '最常听的单曲\u2003最常听的专辑\u2003最常听的艺人', `《${songs[0].name}》`,
   ]);
   const single = canvas();
   topSongPoster(single, songs[2], '第三常听的单曲', false);
@@ -55,7 +55,7 @@ it('keeps the full running order, runtime and selected row alongside the longest
   expect(rows.map(row => row.title)).toEqual(songs.map(song => song.name));
   expect(rows.map(row => row.detail)).toEqual(songs.map(song => song.artistName || song.albumName));
   expect(rows.filter(row => row.highlight)).toMatchObject([{ leading: '09', trailing: '≈4:12', artwork: songs[8].artwork }]);
-  expect(page.text.mock.calls.map(([text]) => text)).toContain('前十时长 · ≈41:32');
+  expect(page.text.mock.calls.map(([text]) => text)).toContain('前十时长 ≈41:32');
 });
 
 it('reports duration coverage instead of inventing a runtime for partial charts', () => {

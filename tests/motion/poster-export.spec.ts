@@ -41,6 +41,15 @@ async function downloadPoster(save: Locator, screen: typeof reportScreens[number
 }
 
 test('each chapter has one download, preserves selections and keeps facts in the menu', async ({ page }) => {
+  await page.addInitScript(() => {
+    const paint = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (value, x, y, ...width) {
+      if (this.canvas.width === 1080 && this.canvas.height === 1920 && value.includes('\u00b7')) {
+        document.documentElement.dataset.invalidCaption = value;
+      }
+      return paint.call(this, value, x, y, ...width);
+    };
+  });
   await enter(page);
   const save = action(page, 'poster-save').filter({ visible: true });
   const facts = action(page, 'facts-open').filter({ visible: true });
@@ -52,6 +61,7 @@ test('each chapter has one download, preserves selections and keeps facts in the
       await expect(save.and(page.locator('header button'))).toBeInViewport();
       await expect(save).toBeEnabled();
       await expect(facts).toHaveCount(0);
+      await expect(page.locator('.slide-frame')).not.toContainText('\u00b7');
       await expect(page.locator('[data-action="age-facts"]:visible')).toHaveCount(0);
 
       const initial = await downloadPoster(save, screen);
@@ -92,6 +102,7 @@ test('each chapter has one download, preserves selections and keeps facts in the
         expect(reverse !== initial, 'flipping covers should change the poster').toBe(true);
         await expect(flip).toHaveAttribute('aria-pressed', 'true');
       }
+      expect(await page.locator('html').getAttribute('data-invalid-caption')).toBeNull();
     });
   }
 });

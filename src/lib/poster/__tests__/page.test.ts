@@ -95,7 +95,7 @@ it('prints only the selected genre’s titles with its real share and the full a
   ];
   const page = capturePage(context, writer => genrePoster(writer, { genres: groups, selectedKey: 'last', total: 10 }));
   const labels = page.blocks.flatMap(b => b.kind === 'text' ? [b.text] : []);
-  expect(labels).toEqual(expect.arrayContaining(['原声', '音乐流派 · 20%', songs[8].name, songs[9].name]));
+  expect(labels).toEqual(expect.arrayContaining(['原声', '音乐流派 20%', songs[8].name, songs[9].name]));
   expect(labels).not.toContain(songs[0].name);
   const colors = new Set<string>();
   const ctx = { fillStyle: '', roundRect: vi.fn(), fill() { colors.add(this.fillStyle); } };
@@ -103,6 +103,16 @@ it('prints only the selected genre’s titles with its real share and the full a
     if (layer.kind === 'drawing') layer.paint(ctx as unknown as CanvasRenderingContext2D);
   }
   expect(colors.has(groups[0].color) && colors.has(groups[1].color)).toBe(true);
+});
+
+it('keeps catalog words readable without separator marks in headings, details or multiline text', () => {
+  const page = capturePage(context, p => {
+    p.headline('音乐\u00b7流派');
+    p.row({ title: 'Debussy \u00b7 Rameau', detail: 'A\u00b7\u00b7B' }, 702, 134);
+    p.text('C \u00b7 D\nE\u00b7F', 72, 1100, 936, 48, { lines: 2 });
+  });
+  const lines = page.blocks.flatMap(b => b.kind === 'text' ? [b.text] : []);
+  expect(lines).toEqual(['音乐 流派', 'Debussy Rameau', 'A B', 'C D\nE F']);
 });
 
 it('fits long artist credits and album titles on two lines without moving adjoining rows', () => {

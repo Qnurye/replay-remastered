@@ -4,6 +4,10 @@ import type { GenreDesign } from '../genre-design';
 import type { Locale } from '../i18n';
 import type { ReplayReport, ResolvedArtwork, SlideId, SlidePalette } from '../types';
 
+export function posterCaption(...parts: (string | number)[]) {
+  return parts.filter(Boolean).join('\u2003');
+}
+
 export interface PageText {
   family?: 'display' | 'body' | 'mono';
   align?: 'left' | 'center' | 'right';

@@ -393,6 +393,13 @@ describe('sample Tier B CSV', () => {
 describe('artwork generator', () => {
   const palette = derivePalette('#262b4f');
 
+  it('keeps imported separators off the generated sleeves', () => {
+    ARTWORK_MOTIFS.forEach((_, seed) => {
+      const labeled = generateArtwork(seed, 'A\u00b7B', 'C \u00b7 D', palette);
+      expect(labeled).toBe(generateArtwork(seed, 'A B', 'C D', palette));
+    });
+  });
+
   it('is deterministic per seed and varies across motifs', () => {
     expect(generateArtwork(7, 'Title', 'Artist', palette)).toBe(generateArtwork(7, 'Title', 'Artist', palette));
     const motifs = new Set(Array.from({ length: ARTWORK_MOTIFS.length }, (_, seed) => motifForSeed(seed)));

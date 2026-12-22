@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { catalogLabel } from '../../copy/display-text';
   import RollingNumber from '../../ui/RollingNumber.svelte';
   import { interruptDrag } from '../../motion/pointer-interruption';
   import InsightSlide from '../../ui/InsightSlide.svelte';
@@ -122,7 +123,8 @@
     const song = highlights.get(month);
     const minutes = shape && Math.round(shape.monthlyMs[month] / 60000);
     const duration = minutes ? i18n.t('facts.minutesUnit', { value: minutes }) : '';
-    return [monthName(month, i18n.locale), duration, song?.name, leaders[month].artist, leaders[month].album].filter(Boolean).join(', ');
+    const parts = [monthName(month, i18n.locale), duration, song?.name, leaders[month].artist, leaders[month].album];
+    return catalogLabel(parts.filter(Boolean).join(', '));
   };
   const stop = (event: Event) => event.stopPropagation();
 </script>
@@ -204,6 +206,7 @@
 
       {#if active && activeMonth !== null}
         {@const song = active}
+        {@const songTitle = catalogLabel(song.name)}
         {@const leader = leaders[activeMonth]}
         <GlassPanel as="section" label={i18n.t('pulse.monthTop', { month: monthName(activeMonth, i18n.locale) })}>
           <div class="month-result" style:--result-height={hasArtist && hasAlbum ? '169px' : hasArtist || hasAlbum ? '143px' : undefined} aria-live="polite" aria-atomic="true">
@@ -211,7 +214,7 @@
               <img
                 class="readout-cover"
                 src={song.artwork.url}
-                alt={song.albumName}
+                alt={catalogLabel(song.albumName)}
                 width="56"
                 height="56"
                 decoding="async"
@@ -220,8 +223,8 @@
               />
               <div class="readout-text">
                 <span class="caption"><RollingNumber value={i18n.t('pulse.monthTop', { month: monthName(activeMonth, i18n.locale) })} /></span>
-                <span class="title" lang={catalogLang(i18n.locale, song.name, song.artistName)} title={song.name}>{i18n.quote(song.name)}</span>
-                <span class="artist" lang={catalogLang(i18n.locale, song.artistName)}>{song.artistName}</span>
+                <span class="title" lang={catalogLang(i18n.locale, song.name, song.artistName)} title={songTitle}>{i18n.quote(songTitle)}</span>
+                <span class="artist" lang={catalogLang(i18n.locale, song.artistName)}>{catalogLabel(song.artistName)}</span>
               </div>
               <a
                 data-action="song-link"
@@ -229,7 +232,7 @@
                 href={song.appleMusicUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                aria-label={`${i18n.t('common.appleMusic')}: ${song.name}`}
+                aria-label={`${i18n.t('common.appleMusic')}: ${songTitle}`}
                 data-interactive
                 onpointerdown={stop}
               >
@@ -240,12 +243,14 @@
             {#if hasArtist || hasAlbum}
               <dl class="leaders">
                 {#if leader.artist}
+                  {@const artistName = catalogLabel(leader.artist)}
                   <dt>{i18n.t('slide04.topArtist')}</dt>
-                  <dd lang={catalogLang(i18n.locale, leader.artist)} title={leader.artist}>{leader.artist}</dd>
+                  <dd lang={catalogLang(i18n.locale, leader.artist)} title={artistName}>{artistName}</dd>
                 {/if}
                 {#if leader.album}
+                  {@const albumName = catalogLabel(leader.album)}
                   <dt>{i18n.t('slide04.topAlbum')}</dt>
-                  <dd lang={catalogLang(i18n.locale, leader.album)} title={leader.album}>{leader.album}</dd>
+                  <dd lang={catalogLang(i18n.locale, leader.album)} title={albumName}>{albumName}</dd>
                 {/if}
               </dl>
             {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { catalogLabel } from '../../copy/display-text';
   import RollingNumber from '../../ui/RollingNumber.svelte';
   import { interruptDrag } from '../../motion/pointer-interruption';
   import { observeReveal } from '../../interactions';
@@ -161,9 +162,9 @@
   );
 
   const heroTitle = $derived(
-    selectedArtist ? selectedArtist.name : selectedAlbum ? i18n.quote(selectedAlbum.name) : '',
+    selectedArtist ? catalogLabel(selectedArtist.name) : selectedAlbum ? i18n.quote(catalogLabel(selectedAlbum.name)) : '',
   );
-  const heroMetaArtist = $derived(selectedArtist ? '' : selectedAlbum?.artistName ?? '');
+  const heroMetaArtist = $derived(selectedArtist ? '' : catalogLabel(selectedAlbum?.artistName ?? ''));
   const kicker = $derived(
     selectedArtist
       ? i18n.t('slide04.artistKicker', { base: eligibleCount })
@@ -606,7 +607,7 @@
                     <CoverPlayButton
                       interactive
                       playing={isTrackPlaying(song)}
-                      ariaLabel={`${i18n.t(isTrackPlaying(song) ? 'slide02.pause' : 'slide02.play')} ${song.name}`}
+                      ariaLabel={`${i18n.t(isTrackPlaying(song) ? 'slide02.pause' : 'slide02.play')} ${catalogLabel(song.name)}`}
                       onToggle={() => player?.toggle(song)}
                     />
                     <span class="hairline" style={`transform: scaleX(${trackProgress(song)})`} aria-hidden="true"></span>
@@ -677,8 +678,8 @@
                     <div class="track-info">
                       {#key focusedTrack.id}
                         <div class="caption-body" in:swapIn={{ duration: 220, delay: 0 }} out:swapOut={{ duration: 140 }} lang={catalogLang(i18n.locale, focusedTrack.name, focusedTrack.artistName)}>
-                          <span class="crate-name">{focusedTrack.name}</span>
-                          <p class="crate-sub">{focusedTrack.artistName}</p>
+                          <span class="crate-name">{catalogLabel(focusedTrack.name)}</span>
+                          <p class="crate-sub">{catalogLabel(focusedTrack.artistName)}</p>
                         </div>
                       {/key}
                     </div>

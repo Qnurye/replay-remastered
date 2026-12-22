@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { catalogLabel } from '../../copy/display-text';
   import { artworkThumb } from '../../api/apple-artwork';
   import { fitReading } from '../../ui/reading-layout';
   import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
@@ -53,7 +54,7 @@
     const genres = groups.map(group => {
       const songs = group.ranks.map(rank => trackAt(report.analysis, rank)!);
       const color = cells.find(cell => cell.name === group.name)?.dominantColor ?? songs[0].artwork.bgColor;
-      return { key: group.name, name: group.name, count: songs.length, songs, color };
+      return { key: group.name, name: catalogLabel(group.name), count: songs.length, songs, color };
     });
     if (unknown.length) {
       const songs = unknown.map(rank => trackAt(report.analysis, rank)!);
@@ -103,7 +104,7 @@
   });
   const islandTrack = $derived(island ? trackAt(report.analysis, island.rank) : null);
 
-  const songTitle = (name: string) => i18n.quote(name);
+  const songTitle = (name: string) => i18n.quote(catalogLabel(name));
   const share = (value: number, span: number) => `${((value / span) * 100).toFixed(3)}%`;
   const placeIn = (rect: Rect, frame: Rect) =>
     `left: ${share(rect.x - frame.x, frame.width)}; top: ${share(rect.y - frame.y, frame.height)}; width: ${share(rect.width, frame.width)}; height: ${share(rect.height, frame.height)}`;
@@ -289,10 +290,10 @@
                 <a data-action="song-link" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
                   <img data-artwork-color={song.artwork.bgColor} src={artworkThumb(song.artwork.url)} alt="" width="40" height="40" loading="lazy" decoding="async" />
                   <span class="track" lang={catalogLang(i18n.locale, song.name, song.artistName)}>
-                    <span class="track-name">{song.name}</span>
+                    <span class="track-name">{catalogLabel(song.name)}</span>
                     <span class="track-meta track-meta-row">
                       <span class="tabular">#{song.rank}</span>
-                      <span class="track-artist">{song.artistName}</span>
+                      <span class="track-artist">{catalogLabel(song.artistName)}</span>
                     </span>
                   </span>
                   <span class="track-link">
@@ -317,7 +318,7 @@
             class="island-cover"
             data-artwork-color={islandTrack.artwork.bgColor}
             src={islandTrack.artwork.url}
-            alt={islandTrack.name}
+            alt={catalogLabel(islandTrack.name)}
             width="48"
             height="48"
             decoding="async"
@@ -327,7 +328,7 @@
             <span class="island-name">{songTitle(islandTrack.name)}</span>
             <span class="track-meta track-meta-row">
               <span class="tabular">{i18n.t('pulse.annualRank', { rank: island.rank })}</span>
-              <span class="track-artist">{islandTrack.artistName}</span>
+              <span class="track-artist">{catalogLabel(islandTrack.artistName)}</span>
             </span>
           </span>
           <span class="track-link">

@@ -1,4 +1,5 @@
 <script lang="ts" generics="T">
+  import { catalogLabel } from '../copy/display-text';
   import ListExpansion from './ListExpansion.svelte';
   import GlassPanel from './GlassPanel.svelte';
   import { focusStep, revealScroll, type GlassListProps } from './glass-list';
@@ -91,9 +92,9 @@
     <span class="lead">{@render lead(item, index)}</span>
   {/if}
   <span class="body">
-    <span class="name">{name(item)}</span>
+    <span class="name">{catalogLabel(name(item))}</span>
     {#if detail}
-      <span class="meta">{detail}</span>
+      <span class="meta">{catalogLabel(detail)}</span>
     {/if}
   </span>
   {#if trail}
@@ -153,7 +154,7 @@
               href={external.href(item)}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={external.label(item)}
+              aria-label={catalogLabel(external.label(item))}
             >
               <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
                 <path d="M3.5 2.5h6v6M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />

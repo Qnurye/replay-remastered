@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { catalogLabel } from '../../copy/display-text';
   import RollingNumber from '../../ui/RollingNumber.svelte';
   import { interruptDrag } from '../../motion/pointer-interruption';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
@@ -512,7 +513,7 @@
     aria-valuemin={1}
     aria-valuemax={stripes.length}
     aria-valuenow={active?.song.rank ?? 1}
-    aria-valuetext={active ? `#${active.song.rank} ${active.song.name}, ${active.song.artistName}` : ''}
+    aria-valuetext={active ? `#${active.song.rank} ${catalogLabel(active.song.name)}, ${catalogLabel(active.song.artistName)}` : ''}
     data-interactive
     bind:clientWidth={stageWidth}
     style={`--sleeve: ${sleeve}px; --spotlight: ${active?.hex ?? 'var(--accent)'}`}

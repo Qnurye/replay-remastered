@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { catalogLabel } from '../../copy/display-text';
   import RollingNumber from '../../ui/RollingNumber.svelte';
   import { interruptDrag } from '../../motion/pointer-interruption';
   import { resolveSides } from '../../report-tracks';
@@ -150,7 +151,7 @@
   const tagB = $derived(sideB ? i18n.t('slide05.sideB') : '');
   const ageUnit = $derived(i18n.t('slide05.ageUnit'));
   const toggleAria = $derived(i18n.t('slide05.toggleAria'));
-  const quote = (song: RankedSong) => i18n.quote(song.name);
+  const quote = (song: RankedSong) => i18n.quote(catalogLabel(song.name));
   const faceOptions = $derived(
     sideB
       ? [
@@ -169,7 +170,7 @@
     const year = effectiveYear(song);
     if (year <= 0) return '';
     const origin = report.analysis.age.effectiveYears[song.rank]?.source === 'composition' ? 'composition' : 'release';
-    const explanation = eraExplain(i18n.locale, face, origin, song.name, year);
+    const explanation = eraExplain(i18n.locale, face, origin, catalogLabel(song.name), year);
     if (!i18n.isZh) return explanation;
     const basis = i18n.t('slide05.avgYear', { year: sides.birthYear });
     return readingUnits(`${basis}，${explanation}。`);
@@ -602,7 +603,7 @@
     <CoverPlayButton
       {playing}
       interactive={true}
-      ariaLabel={`${i18n.t(playing ? 'slide05.pause' : 'slide05.listen')} ${tag} ${quote(song)}, ${song.artistName}`}
+      ariaLabel={`${i18n.t(playing ? 'slide05.pause' : 'slide05.listen')} ${tag} ${quote(song)}, ${catalogLabel(song.artistName)}`}
       onToggle={() => void player?.toggle(song)}
     />
   {/if}
@@ -729,7 +730,7 @@
               class:is-back={activeFace !== face}
               class:is-playing={foremost && snapshot.activeSongId === song.id && snapshot.isPlaying}
               data-face={face}
-              aria-label={`${tag} ${quote(song)}, ${song.artistName}`}
+              aria-label={`${tag} ${quote(song)}, ${catalogLabel(song.artistName)}`}
               aria-current={foremost}
               aria-hidden={!!yearSong}
               style:transform={faceTransform(face)}
@@ -771,7 +772,7 @@
             data-face="year"
             aria-current={!focus.live}
             aria-hidden={!!focus.live}
-            aria-label={`${quote(song)}, ${song.artistName}, ${song.releaseYear}`}
+            aria-label={`${quote(song)}, ${catalogLabel(song.artistName)}, ${song.releaseYear}`}
             style:background-color={normalizeHex(song.artwork.bgColor)}
             style:transform={dragTransform()}
             use:observeReveal={'year-preview'}
@@ -803,23 +804,24 @@
         <p class="readout-tag">{tagA}</p>
       {/if}
       <p class="readout-title" lang={frontLang}>
-        <span class="readout-name" class:is-long={front.name.length > 32}>{front.name}</span>
+        <span class="readout-name" class:is-long={front.name.length > 32}>{catalogLabel(front.name)}</span>
       </p>
       <p class="readout-meta tabular">
-        <span class="readout-artist" lang={frontLang}>{front.artistName}</span>
+        <span class="readout-artist" lang={frontLang}>{catalogLabel(front.artistName)}</span>
         {#if frontYear > 0}
           <span class="readout-year"><RollingNumber value={frontYear} /></span>
         {/if}
       </p>
       {#if yearSong}
         {@const language = catalogLang(i18n.locale, yearSong.name, yearSong.artistName)}
+        {@const trackTitle = catalogLabel(yearSong.name)}
         <div class="year-caption" class:inline={railLayout?.inline}>
           {#if railLayout?.inline && focus.live}
             {@render previewCover(focus.live)}
           {/if}
-          <span class="readout-name" class:is-long={yearSong.name.length > 32} lang={language} title={yearSong.name}>{yearSong.name}</span>
+          <span class="readout-name" class:is-long={yearSong.name.length > 32} lang={language} title={trackTitle}>{trackTitle}</span>
           <p class="readout-meta tabular">
-            <span class="readout-artist" lang={language}>{yearSong.artistName}</span>
+            <span class="readout-artist" lang={language}>{catalogLabel(yearSong.artistName)}</span>
             <span class="readout-year"><RollingNumber value={yearSong.releaseYear} /></span>
           </p>
         </div>
@@ -903,9 +905,9 @@
           <div class="year-readout">
             <div class="year-top">
               <span class="year-number tabular"><RollingNumber value={i18n.t('slide05.yearLabel', { year: activeBucket.year })} /></span>
-              <span class="year-artist" lang={catalogLang(i18n.locale, activeBucket.topSong.artistName)}>{activeBucket.topSong.artistName}</span>
+              <span class="year-artist" lang={catalogLang(i18n.locale, activeBucket.topSong.artistName)}>{catalogLabel(activeBucket.topSong.artistName)}</span>
             </div>
-            <p class="year-album" lang={catalogLang(i18n.locale, albumTitle, activeBucket.topSong.artistName)}>{albumTitle}</p>
+            <p class="year-album" lang={catalogLang(i18n.locale, albumTitle, activeBucket.topSong.artistName)}>{catalogLabel(albumTitle)}</p>
             <div class="year-tracks-wrap">
               <ul
                 bind:this={trackListEl}
@@ -920,7 +922,7 @@
                 {#each activeBucketTracks as song (song.id)}
                   <li class="year-track">
                     <span class="year-track-rank tabular">#{String(song.rank).padStart(2, '0')}</span>
-                    <span class="year-track-title" lang={catalogLang(i18n.locale, song.name, song.artistName)}>{song.name}</span>
+                    <span class="year-track-title" lang={catalogLang(i18n.locale, song.name, song.artistName)}>{catalogLabel(song.name)}</span>
                   </li>
                 {/each}
               </ul>

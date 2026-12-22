@@ -3,7 +3,7 @@ import type { GenreDesign } from '../../genre-design';
 import { t } from '../../i18n';
 import type { RankedSong } from '../../types';
 import { paintDisc } from '../disc';
-import type { PosterPage } from '../page';
+import { posterCaption, type PosterPage } from '../page';
 
 type RecordFace = {
   song: RankedSong;
@@ -29,7 +29,7 @@ function sleeve(page: PosterPage, { song, back }: RecordFace, x: number, y: numb
 }
 
 function caption(page: PosterPage, { song, year }: RecordFace, y: number, tag = '') {
-  const detail = [tag, song.artistName, year > 0 && year].filter(Boolean).join('  ·  ');
+  const detail = posterCaption(tag, song.artistName, year > 0 ? year : '');
   page.text(song.name, 72, y, 936, 57, { family: 'display', align: 'center', lines: 2 });
   if (detail) page.text(detail, 72, y + 142, 936, 36, { align: 'center', color: page.palette.textSecondary, lines: 2 });
 }

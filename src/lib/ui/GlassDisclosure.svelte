@@ -1,5 +1,6 @@
 <script lang="ts" generics="T">
   import { untrack, type Snippet } from 'svelte';
+  import { catalogLabel } from '../copy/display-text';
   import { springValue } from '../motion/spring-value.svelte';
   import type { Control } from '../interaction-fields';
   import GlassList from './GlassList.svelte';
@@ -38,7 +39,7 @@
       {@render summary()}
       {#if sharedName && leader !== undefined}
         <span class="name-slot" inert={open} style:grid-template-rows={`${1 - progress}fr`}>
-          <span class="leader-name" lang={list.lang?.(leader)} style:opacity={progress === 0 ? 1 : 0}>{list.name(leader)}</span>
+          <span class="leader-name" lang={list.lang?.(leader)} style:opacity={progress === 0 ? 1 : 0}>{catalogLabel(list.name(leader))}</span>
         </span>
       {/if}
     </span>

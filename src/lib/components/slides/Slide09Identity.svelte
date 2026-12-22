@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { catalogLabel } from '../../copy/display-text';
   import { interruptDrag } from '../../motion/pointer-interruption';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import GenreMark from '../../ui/GenreMark.svelte';
@@ -249,7 +250,7 @@
           class:is-settle={phase === 'settle'}
           style:--phase-duration={phase ? `${PHASE_MS[phase]}ms` : null}
           aria-pressed={flipped}
-          aria-label={`${activeLabel}: ${shown.name}, ${i18n.t('slide09.flip')}`}
+          aria-label={`${activeLabel}: ${catalogLabel(shown.name)}, ${i18n.t('slide09.flip')}`}
           data-interactive
           data-local-drag
           onpointerdown={recordDown}
@@ -314,7 +315,7 @@
               onLanding: trackLanding,
             }}
           >
-            <img data-artwork-color={sideA.artwork.bgColor} src={sideA.artwork.url} alt={sideA.name} width="212" height="212" decoding="async" />
+            <img data-artwork-color={sideA.artwork.bgColor} src={sideA.artwork.url} alt={catalogLabel(sideA.name)} width="212" height="212" decoding="async" />
             <SleeveGlass active={shown === sideA} />
           </span>
         </span>
@@ -326,9 +327,9 @@
       {#each faces as face}
         {@const year = yearOf(face)}
         <div class="face" class:is-shown={face === shown} lang={catalogLang(i18n.locale, face.name, face.artistName)} aria-hidden={face !== shown}>
-          <p class="readout-name">{face.name}</p>
+          <p class="readout-name">{catalogLabel(face.name)}</p>
           <p class="readout-meta tabular">
-            <span class="readout-artist">{face.artistName}</span>
+            <span class="readout-artist">{catalogLabel(face.artistName)}</span>
             {#if year > 0 && !spanNote}
               <span class="readout-year">{year}</span>
             {/if}
