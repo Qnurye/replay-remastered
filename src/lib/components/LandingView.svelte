@@ -33,7 +33,7 @@
     onDisconnectAppleMusic,
   }: Props = $props();
 
-  const ACCENT = '#d9a066';
+  const ACCENT = '#8f8a84';
 
   let menuOpen = $state(false);
   let privacyOpen = $state(false);
@@ -447,8 +447,6 @@
 
   .privacy-lock {
     flex-shrink: 0;
-    color: color-mix(in srgb, var(--accent) calc(55% + var(--lift) * 45%), currentColor);
-    transition: color 320ms var(--ease-chip);
   }
 
   .privacy-label {
@@ -519,7 +517,7 @@
     justify-content: center;
     background: var(--text-primary);
     color: #11100f;
-    box-shadow: 0 0 0 0 rgb(241 235 226 / 0%), 0 10px 26px -14px rgb(217 160 102 / 0%);
+    box-shadow: 0 0 0 0 rgb(241 235 226 / 0%), 0 10px 26px -14px rgb(0 0 0 / 0%);
     transition:
       opacity 180ms ease,
       transform 280ms cubic-bezier(0.32, 0.72, 0, 1),
@@ -528,7 +526,7 @@
 
   @media (hover: hover) {
     .primary:hover:not(:disabled) {
-      box-shadow: 0 0 0 1px rgb(241 235 226 / 26%), 0 14px 32px -12px rgb(217 160 102 / 34%);
+      box-shadow: 0 0 0 1px rgb(241 235 226 / 26%), 0 14px 32px -12px rgb(0 0 0 / 60%);
     }
   }
 
@@ -555,7 +553,7 @@
 
   .primary:active:not(:disabled) {
     transform: scale(0.955);
-    box-shadow: 0 0 0 6px rgb(241 235 226 / 20%), 0 0 28px rgb(217 160 102 / 42%);
+    box-shadow: 0 0 0 6px rgb(241 235 226 / 20%);
     transition-duration: 90ms;
   }
 
@@ -574,9 +572,6 @@
   .session-chip {
     --armed: 0;
     --lift: 0;
-    --linked: #7fc79a;
-    --unlinked: #ff8a7a;
-    --tone: color-mix(in srgb, var(--linked), var(--unlinked) calc(var(--armed) * 100%));
     position: relative;
     flex: 0 0 auto;
     display: inline-flex;
@@ -586,9 +581,9 @@
     min-height: 32px;
     margin-top: 0;
     padding: 5px 8px 5px 7px;
-    border: 0.5px solid color-mix(in srgb, var(--tone) calc(28% + var(--lift) * 12% + var(--armed) * 18%), transparent);
+    border: 0.5px solid color-mix(in srgb, var(--text-primary) calc(14% + var(--lift) * 10%), transparent);
     border-radius: 999px;
-    background-color: color-mix(in srgb, rgba(24, 24, 26, 0.52) 60%, color-mix(in srgb, var(--tone) calc(10% + var(--lift) * 5% + var(--armed) * 8%), transparent));
+    background-color: color-mix(in srgb, rgba(24, 24, 26, 0.52) 64%, color-mix(in srgb, var(--text-primary) calc(6% + var(--lift) * 5%), transparent));
     box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
     -webkit-backdrop-filter: blur(18px) saturate(170%);
     backdrop-filter: blur(18px) saturate(170%);
@@ -612,7 +607,9 @@
 
   button.session-chip.is-armed {
     --armed: 1;
-    color: var(--unlinked);
+    border-color: transparent;
+    background-color: var(--text-primary);
+    color: var(--bg);
   }
 
   button.session-chip:focus-visible {
@@ -640,8 +637,6 @@
   .chain {
     flex-shrink: 0;
     overflow: visible;
-    color: var(--tone);
-    transition: color 360ms var(--ease-chip);
   }
 
   .chain-upper,
