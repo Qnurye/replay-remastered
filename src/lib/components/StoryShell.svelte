@@ -1011,7 +1011,7 @@
     overflow: hidden;
     font-size: 18px;
     line-height: 1.2;
-    color: var(--text-primary);
+    color: var(--lg-ink);
     white-space: nowrap;
     text-overflow: ellipsis;
   }
@@ -1032,7 +1032,7 @@
     border: 0;
     border-radius: 50%;
     background: none;
-    color: var(--text-secondary);
+    color: var(--lg-ink);
     cursor: pointer;
     pointer-events: auto;
     -webkit-tap-highlight-color: transparent;
@@ -1042,13 +1042,8 @@
       transform var(--dur-glass-settle) var(--ease-glass-settle);
   }
 
-  .method:hover,
   .method:focus-visible {
-    color: var(--text-primary);
-  }
-
-  .method:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
+    outline: 2px solid currentColor;
     outline-offset: 2px;
   }
 
@@ -1318,7 +1313,7 @@
     text-align: left;
     font-family: var(--font-ui);
     font-size: 15px;
-    color: var(--text-primary);
+    color: var(--lg-ink);
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     transition: background-color 120ms ease;
@@ -1348,6 +1343,6 @@
   .chevron {
     flex-shrink: 0;
     margin-left: -4px;
-    color: color-mix(in srgb, var(--text-primary) 36%, transparent);
+    color: color-mix(in srgb, currentColor 55%, transparent);
   }
 </style>
