@@ -44,9 +44,9 @@
   import AmbientMesh from './AmbientMesh.svelte';
   import NativeSheet, { trackPress } from './NativeSheet.svelte';
   import ReportEntryNotice, { entryNoticeDue } from './ReportEntryNotice.svelte';
-  import DockGlass from '../ui/DockGlass.svelte';
+  import GlassLens from '../ui/GlassLens.svelte';
   import { DOCK_HEIGHT, DOCK_PROGRESS_WIDTH, trackDock } from '../ui/dock-optics';
-  import { glassLighting, liquidGlass, prioritizeFloatingGlass } from '../ui/liquid-glass';
+  import { liquidGlass, prioritizeFloatingGlass } from '../ui/liquid-glass';
   import { coverReveal, ghostReveal, revealExtent, type RevealItem } from '../ui/cover-reveal';
   import { playThreadWave, type ThreadWaveHandle, type WaveCrest } from '../motion/thread-wave';
   import LanguagePicker from '../ui/LanguagePicker.svelte';
@@ -707,41 +707,41 @@
       data-action="chapters-open"
       type="button"
       class="dock-pill tabular"
-      {@attach node => glassLighting(node, 'floating')}
+      style:--dock-width="{DOCK_PROGRESS_WIDTH}px"
+      style:--dock-height="{DOCK_HEIGHT}px"
       aria-haspopup="dialog"
       aria-expanded={chaptersOpen}
       aria-label={`${i18n.t('common.chapters')}, ${currentIndex + 1} / ${slides.length}, ${activeLabel}`}
       onclick={() => (chaptersOpen = true)}
     >
-      <DockGlass width={DOCK_PROGRESS_WIDTH}>
-        <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
+      <GlassLens backdrop="floating" />
+      <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
           <path d="M2 4h.25M6 4h10M2 9h.25M6 9h10M2 14h.25M6 14h10" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
-        </svg>
-        <span class="dock-track" class:is-loading={!!pendingNavigation} aria-hidden="true">
-          <span style:width={`${100 * (requestedIndex + 1) / slides.length}%`}></span>
-        </span>
-        <span class="dock-count">
-          <span class="dock-current">{pad(currentIndex + 1)}</span>
-          <span class="dock-slash" aria-hidden="true">/</span>
-          <span class="dock-total">{pad(slides.length)}</span>
-        </span>
-      </DockGlass>
+      </svg>
+      <span class="dock-track" class:is-loading={!!pendingNavigation} aria-hidden="true">
+        <span style:width={`${100 * (requestedIndex + 1) / slides.length}%`}></span>
+      </span>
+      <span class="dock-count">
+        <span class="dock-current">{pad(currentIndex + 1)}</span>
+        <span class="dock-slash" aria-hidden="true">/</span>
+        <span class="dock-total">{pad(slides.length)}</span>
+      </span>
     </button>
     <button
       data-action="menu-open"
       type="button"
       class="dock-menu"
-      {@attach node => glassLighting(node, 'floating')}
+      style:--dock-width="{DOCK_HEIGHT}px"
+      style:--dock-height="{DOCK_HEIGHT}px"
       aria-label={i18n.t('common.menu')}
       aria-haspopup="dialog"
       aria-expanded={menuOpen}
       onclick={() => (menuOpen = true)}
     >
-      <DockGlass width={DOCK_HEIGHT}>
-        <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
-          <path d="M4 9h16M4 15h16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" />
-        </svg>
-      </DockGlass>
+      <GlassLens backdrop="floating" />
+      <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
+        <path d="M4 9h16M4 15h16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" />
+      </svg>
     </button>
   </nav>
 </div>
@@ -1195,12 +1195,20 @@
 
   .dock-pill,
   .dock-menu {
+    position: relative;
+    isolation: isolate;
     display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    width: var(--dock-width);
+    height: var(--dock-height);
     padding: 0;
     border: 0;
     border-radius: 999px;
     background: none;
-    color: var(--text-primary);
+    color: var(--lg-ink);
+    text-shadow: 0 1px 3px var(--lg-base);
     cursor: pointer;
     pointer-events: auto;
     touch-action: manipulation;

@@ -1,29 +1,61 @@
 <script lang="ts">
-  import { onMount, type Snippet } from 'svelte';
-  import { DOCK_DISPLACEMENT, DOCK_HEIGHT, DOCK_SCALE, lensSource } from './dock-optics';
+  import type { BackdropKind } from './glass-backdrop';
+  import { GLASS_SCALE, glassDisplacement, glassSource, watchNativeGlass, type GlassShape } from './glass-optics';
   import { LENS_CHROMA } from './lens-optics';
+  import { glassLighting } from './liquid-glass';
 
-  let { width, children }: { width: number; children: Snippet } = $props();
+  interface Props {
+    backdrop?: BackdropKind;
+    radius?: number;
+    tone?: 'auto' | 'light' | 'dark';
+    veil?: number;
+  }
+
+  let { backdrop = 'surface', radius = 999, tone = 'auto', veil }: Props = $props();
+
   const id = $props.id();
   const neutral = 1 - LENS_CHROMA;
-  let map = $state<string | null>(null);
+  let width = $state(0);
+  let height = $state(0);
+  let host = $state<HTMLElement>();
+  let native = $state(false);
 
-  onMount(() => {
-    map = lensSource(width);
+  const shape = $derived<GlassShape | null>(width && height ? { width: Math.round(width), height: Math.round(height), radius } : null);
+  const map = $derived(shape ? glassSource(shape) : null);
+  const displacement = $derived(shape ? glassDisplacement(shape) : null);
+
+  $effect(() => watchNativeGlass((value) => (native = value)));
+
+  $effect(() => {
+    const owner = host?.parentElement;
+    if (!owner) return;
+    if (tone === 'auto') return glassLighting(owner, backdrop);
+    owner.dataset.glassTone = tone;
+    return () => delete owner.dataset.glassTone;
   });
 </script>
 
-<span class="glass" style:width="{width}px" style:height="{DOCK_HEIGHT}px" style:--lens="url(#{id})">
-  {#if map}
-    <svg class="optics" width="0" height="0" aria-hidden="true">
+<span
+  bind:this={host}
+  bind:clientWidth={width}
+  bind:clientHeight={height}
+  class="glass"
+  data-glass-lens
+  data-optics={native ? 'backdrop' : undefined}
+  style:--lens="url(#{id})"
+  style:--veil={veil === undefined ? undefined : `${veil}%`}
+  aria-hidden="true"
+>
+  {#if shape && map && displacement}
+    <svg class="optics" width="0" height="0">
       <defs>
         <filter {id} x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
-          <feImage href={map} x="0" y="0" {width} height={DOCK_HEIGHT} preserveAspectRatio="none" result="field" />
-          <feDisplacementMap in="SourceGraphic" in2="field" xChannelSelector="R" yChannelSelector="G" scale={DOCK_DISPLACEMENT.red} />
+          <feImage href={map} x="0" y="0" width={shape.width} height={shape.height} preserveAspectRatio="none" result="field" />
+          <feDisplacementMap in="SourceGraphic" in2="field" xChannelSelector="R" yChannelSelector="G" scale={displacement.red} />
           <feColorMatrix values="{LENS_CHROMA} 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="red" />
-          <feDisplacementMap in="SourceGraphic" in2="field" xChannelSelector="R" yChannelSelector="G" scale={DOCK_DISPLACEMENT.green} />
+          <feDisplacementMap in="SourceGraphic" in2="field" xChannelSelector="R" yChannelSelector="G" scale={displacement.green} />
           <feColorMatrix values="{neutral} 0 0 0 0  0 1 0 0 0  0 0 {neutral} 0 0  0 0 0 1 0" result="green" />
-          <feDisplacementMap in="SourceGraphic" in2="field" xChannelSelector="R" yChannelSelector="G" scale={DOCK_DISPLACEMENT.blue} />
+          <feDisplacementMap in="SourceGraphic" in2="field" xChannelSelector="R" yChannelSelector="G" scale={displacement.blue} />
           <feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 {LENS_CHROMA} 0 0  0 0 0 1 0" result="blue" />
           <feComposite in="red" in2="green" operator="arithmetic" k2="1" k3="1" result="rg" />
           <feComposite in="rg" in2="blue" operator="arithmetic" k2="1" k3="1" result="rim" />
@@ -35,20 +67,21 @@
       </defs>
     </svg>
   {/if}
-  <span class="lens" class:ready={map !== null} aria-hidden="true">
-    <canvas width={width * DOCK_SCALE} height={DOCK_HEIGHT * DOCK_SCALE} data-refraction></canvas>
+  <span class="lens" class:ready={map !== null}>
+    {#if shape}
+      <canvas width={shape.width * GLASS_SCALE} height={shape.height * GLASS_SCALE} data-refraction></canvas>
+    {/if}
   </span>
-  <span class="ink">{@render children()}</span>
 </span>
 
 <style>
   .glass {
     --veil: var(--glass-clear-opacity);
-    position: relative;
-    display: inline-grid;
-    place-items: center;
-    border-radius: 999px;
-    isolation: isolate;
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    display: block;
+    border-radius: inherit;
     box-shadow:
       0 0 0 0.5px rgb(0 0 0 / 14%),
       0 2px 4px rgb(0 0 0 / 5%),
@@ -111,15 +144,10 @@
     filter: var(--lens);
   }
 
-  .ink {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 9px;
-    color: var(--lg-ink);
-    text-shadow: 0 1px 3px var(--lg-base);
-    transition: color var(--glass-ink-fade), text-shadow var(--glass-tone-fade);
+  :global([data-optics='scene']) .glass .lens {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: transparent;
   }
 
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
@@ -129,6 +157,7 @@
       background: var(--lg-base);
       border: 1px solid currentColor;
     }
+
     .lens::after {
       display: none;
     }
