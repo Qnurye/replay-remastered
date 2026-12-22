@@ -2,7 +2,7 @@
   import type { BackdropKind } from './glass-backdrop';
   import { glassDisplacement, glassSource, watchNativeGlass, GLASS_SCALE, type GlassShape } from './glass-optics';
   import { LENS_CHROMA } from './lens-optics';
-  import CrystalGlass from './CrystalGlass.svelte';
+  import LiquidGlassRenderer from './LiquidGlassRenderer.svelte';
   import { glassLighting } from './liquid-glass';
 
   interface Props {
@@ -48,9 +48,14 @@
   $effect(() => {
     const owner = host?.parentElement;
     if (!owner) return;
-    if (tone === 'auto') return backdrop === 'surface' ? undefined : glassLighting(owner, backdrop, refractive ? value => (rim = value) : undefined);
+    const light = (value: Uint8Array) => rim = value;
+    if (tone === 'auto') return glassLighting(owner, backdrop, light);
     owner.dataset.glassTone = tone;
-    return () => delete owner.dataset.glassTone;
+    const stop = glassLighting(owner, 'surface', light);
+    return () => {
+      stop();
+      delete owner.dataset.glassTone;
+    };
   });
 </script>
 
@@ -92,8 +97,8 @@
       <canvas data-refraction width={shape.width * GLASS_SCALE} height={shape.height * GLASS_SCALE}></canvas>
     {/if}
   </span>
-  {#if refractive && enabled}
-    <CrystalGlass {rim} radius={height / 2} bezel={12} />
+  {#if enabled}
+    <LiquidGlassRenderer {rim} {radius} bezel={12} />
   {/if}
 </span>
 
@@ -136,7 +141,7 @@
     content: '';
     border-radius: inherit;
     color: color-mix(in srgb, var(--lg-base) var(--veil), transparent);
-    transition: color var(--glass-tone-fade);
+    transition: color var(--glass-tone-fade), box-shadow var(--glass-tone-fade);
     background: linear-gradient(180deg, rgb(255 255 255 / 7%), transparent 55%, rgb(255 255 255 / 4%)) currentColor;
     box-shadow:
       inset 0 1px 0 rgb(255 255 255 / 46%),
@@ -157,6 +162,10 @@
       inset 0 0 0 0.65px rgb(255 255 255 / 34%),
       inset 0 1.5px 1px -1px rgb(255 255 255 / 76%),
       inset 0 -2px 2px -1.5px rgb(255 255 255 / 52%);
+  }
+
+  .glass:has(> :global(.glass-material.is-live)) .lens::after {
+    box-shadow: none;
   }
 
   canvas {

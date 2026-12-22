@@ -16,7 +16,7 @@
     type ScrollControllerSample,
   } from '../../motion/promotion';
   import { lumaOfHex } from '../../ui/glass-lighting';
-  import { liquidGlass } from '../../ui/liquid-glass';
+  import LiquidGlassRenderer from '../../ui/LiquidGlassRenderer.svelte';
   import NowPlayingCard from '../../ui/NowPlayingCard.svelte';
   import { i18n } from '../../i18n/store.svelte';
   import type { MessageKey } from '../../i18n';
@@ -602,8 +602,8 @@
           class="thumb"
           class:is-pressed={railActive}
           style={`--thumb: ${active?.hex ?? 'transparent'}`}
-          use:liquidGlass={{ variant: 'pill' }}
         >
+          <LiquidGlassRenderer variant="pill" />
           <span class="thumb-core" data-glass-emitter={thumbLight}></span>
         </span>
       </span>

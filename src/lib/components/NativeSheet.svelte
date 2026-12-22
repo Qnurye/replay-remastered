@@ -12,7 +12,7 @@
   import { i18n } from '../i18n/store.svelte';
   import type { Overlay } from '../interaction-fields';
   import { interactions } from '../interactions';
-  import { liquidGlass } from '../ui/liquid-glass';
+  import LiquidGlassRenderer from '../ui/LiquidGlassRenderer.svelte';
   import { acquireProMotionBoost } from '../motion/promotion';
 
   interface Props {
@@ -108,9 +108,9 @@
             draggable={!desktop.current}
             aria-label={ariaLabel ?? title}
             aria-describedby={describedBy}
-            {@attach node => liquidGlass(node, { variant: 'sheet' }).destroy}
             {@attach boostDrag}
           >
+            <LiquidGlassRenderer variant="sheet" />
             {#if !desktop.current}
               <Drawer.Grabber class="sheet-handle"><span class="grabber"></span></Drawer.Grabber>
             {/if}

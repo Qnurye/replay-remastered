@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { liquidGlass } from './liquid-glass';
+  import LiquidGlassRenderer from './LiquidGlassRenderer.svelte';
 
   interface Props {
     as?: 'div' | 'section';
@@ -20,8 +20,8 @@
   class:is-active={active}
   aria-label={label}
   data-interactive={interactive ? '' : undefined}
-  use:liquidGlass={{ variant: 'card' }}
 >
+  <LiquidGlassRenderer variant="card" />
   {@render header?.()}
   {@render children?.()}
 </svelte:element>

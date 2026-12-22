@@ -46,7 +46,7 @@ function* elements(node: unknown, onDeck = false): Generator<{ element: AST.Regu
 it('renders the record readout as liquid glass and keeps glass off the artwork', () => {
   const { fragment } = parse(readFileSync('src/lib/components/slides/Slide09Identity.svelte', 'utf8'), { modern: true });
   const glass = [...elements(fragment)].filter(({ element }) =>
-    element.attributes.some(attr => attr.type === 'UseDirective' && attr.name === 'liquidGlass'));
+    element.fragment.nodes.some(child => child.type === 'Component' && child.name === 'LiquidGlassRenderer'));
   expect(glass.length).toBeGreaterThan(0);
   for (const { element, onDeck } of glass) {
     expect(onDeck, `glass at ${element.start}`).toBe(false);

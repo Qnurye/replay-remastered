@@ -13,7 +13,7 @@
     type ScrollControllerHandle,
     type ScrollControllerSample,
   } from '../../motion/promotion';
-  import { liquidGlass } from '../../ui/liquid-glass';
+  import LiquidGlassRenderer from '../../ui/LiquidGlassRenderer.svelte';
   import LiquidLensHandle from '../../ui/LiquidLensHandle.svelte';
   import { prefersReducedMotion } from '../../motion/reduced-motion';
   import { lockScroll } from '../../motion/scroll-lock';
@@ -537,8 +537,8 @@
         aria-label={paneLabel(left)}
         data-interactive
         onclick={() => focusSeam(LEFT_FOCUS)}
-        use:liquidGlass={{ variant: 'card' }}
       >
+        <LiquidGlassRenderer variant="card" />
         {@render facts(left)}
       </button>
       <button
@@ -550,8 +550,8 @@
         aria-label={paneLabel(right)}
         data-interactive
         onclick={() => focusSeam(RIGHT_FOCUS)}
-        use:liquidGlass={{ variant: 'card' }}
       >
+        <LiquidGlassRenderer variant="card" />
         {@render facts(right)}
       </button>
     </div>

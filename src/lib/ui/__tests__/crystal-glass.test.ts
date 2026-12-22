@@ -2,25 +2,25 @@ import { describe, expect, it } from 'vitest';
 import { RIM_SAMPLES, sampleRimLighting } from '../glass-lighting';
 import { roundedRectSdf } from '../lens-optics';
 import {
-  CRYSTAL_CONTEXT,
+  LENS_CONTEXT,
   CRYSTAL_DARK_SPEC,
   CRYSTAL_LIGHT_SPEC,
   CRYSTAL_MARGIN,
   CRYSTAL_OPTICS_DEFAULTS,
   applyBodyTone,
   boundedFringeChannel,
-  buildCrystalShaderSources,
   computeHairlineAlpha,
   computeRefraction,
   easeRim,
   normalizeCrystalConfig,
   parseCssRgb,
   shouldUseCrystalGlass,
-} from '../crystal-glass.worker';
+} from '../glass-surface';
+import { buildGlassShaderSources } from '../glass-shader';
 
 describe('crystal glass context & spec', () => {
   it('enforces transparent premultiplied preserveDrawingBuffer context for WebKit safety', () => {
-    expect(CRYSTAL_CONTEXT).toMatchObject({
+    expect(LENS_CONTEXT).toMatchObject({
       alpha: true,
       premultipliedAlpha: true,
       antialias: true,
@@ -193,14 +193,14 @@ describe('crystal glass optical math', () => {
   });
 
   it('emits valid WebGL2 and WebGL1 shader variants', () => {
-    const gl2 = buildCrystalShaderSources(true);
+    const gl2 = buildGlassShaderSources(true, 'surface');
     expect(gl2.vertex).toContain('#version 300 es');
     expect(gl2.fragment).toContain('#version 300 es');
     expect(gl2.fragment).toContain('out highp vec4 result;');
     expect(gl2.fragment).toContain('texture(backdropTexture');
     expect(gl2.fragment).not.toContain('texture2D');
 
-    const gl1 = buildCrystalShaderSources(false);
+    const gl1 = buildGlassShaderSources(false, 'surface');
     expect(gl1.vertex).not.toContain('#version 300 es');
     expect(gl1.vertex).toContain('attribute vec2 point;');
     expect(gl1.fragment).not.toContain('#version 300 es');

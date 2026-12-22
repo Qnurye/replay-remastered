@@ -1,0 +1,130 @@
+import { RIM_SAMPLES } from './glass-lighting';
+import { createGlassProgram } from './glass-shader';
+import {
+  CRYSTAL_MARGIN, LENS_CONTEXT, easeRim, parseCssRgb,
+  type CrystalGlassConfig, type SurfaceMessage,
+} from './glass-surface';
+
+function presenter(canvas: OffscreenCanvas) {
+  const renderer = canvas.getContext('bitmaprenderer');
+  const ctx = renderer ? null : canvas.getContext('2d');
+  if (!renderer && !ctx) throw Error('No surface context');
+  return (frame: ImageBitmap) => {
+    if (canvas.width !== frame.width) canvas.width = frame.width;
+    if (canvas.height !== frame.height) canvas.height = frame.height;
+    if (renderer) renderer.transferFromImageBitmap(frame);
+    else if (ctx) {
+      ctx.globalCompositeOperation = 'copy';
+      ctx.drawImage(frame, 0, 0);
+      frame.close();
+    }
+  };
+}
+
+function surfaceState(canvas: OffscreenCanvas, config: CrystalGlassConfig) {
+  const bg = parseCssRgb(config.bgColor);
+  const rim: Uint8Array = new Uint8Array(RIM_SAMPLES * 4).fill(128);
+  return {
+    config, present: presenter(canvas), ready: false, bg, targetBg: bg,
+    dark: Number(config.isDark), rim, targetRim: rim, dirty: true,
+  };
+}
+
+type Surface = ReturnType<typeof surfaceState>;
+
+function advance(layer: Surface, amount: number) {
+  let pending = easeRim(layer.rim, layer.targetRim, amount);
+  for (let i = 0; i < 3; i++) {
+    const delta = layer.targetBg[i] - layer.bg[i];
+    layer.bg[i] += Math.abs(delta) < 0.5 ? delta : delta * amount;
+    pending ||= layer.bg[i] !== layer.targetBg[i];
+  }
+  const dark = Number(layer.config.isDark);
+  const change = dark - layer.dark;
+  layer.dark += Math.abs(change) < 0.004 ? change : change * amount;
+  layer.dirty = pending || dark !== layer.dark;
+}
+
+function surfacePainter(fail: () => void) {
+  const surface = new OffscreenCanvas(1, 1);
+  const modern = surface.getContext('webgl2', LENS_CONTEXT);
+  const gl = modern ?? surface.getContext('webgl', LENS_CONTEXT);
+  if (!gl) throw Error('WebGL unavailable');
+  surface.addEventListener('webglcontextlost', fail);
+  const uniform = createGlassProgram(gl, Boolean(modern), 'surface');
+  return ({ config, present, bg, dark, rim }: Surface) => {
+    const width = config.width + CRYSTAL_MARGIN * 2;
+    const height = config.height + CRYSTAL_MARGIN * 2;
+    const w = Math.round(width * config.dpr);
+    const h = Math.round(height * config.dpr);
+    if (surface.width !== w) surface.width = w;
+    if (surface.height !== h) surface.height = h;
+    gl.viewport(0, 0, w, h);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, RIM_SAMPLES, 1, gl.RGBA, gl.UNSIGNED_BYTE, rim);
+    gl.uniform2f(uniform('viewport'), width, height);
+    gl.uniform2f(uniform('cardCenter'), width / 2, height / 2);
+    gl.uniform2f(uniform('cardSize'), config.width, config.height);
+    gl.uniform3f(uniform('bgColor'), bg[0] / 255, bg[1] / 255, bg[2] / 255);
+    gl.uniform1f(uniform('pixel'), 1 / config.dpr);
+    gl.uniform1f(uniform('radius'), config.radius);
+    gl.uniform1f(uniform('bezel'), config.bezel);
+    gl.uniform1f(uniform('edgeScale'), config.edgeScale);
+    gl.uniform1f(uniform('edgeFalloff'), config.edgeFalloff);
+    gl.uniform1f(uniform('chromaticAberration'), config.chromaticAberration);
+    gl.uniform1f(uniform('fringeReach'), config.fringeReach);
+    gl.uniform1f(uniform('dark'), dark);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    present(surface.transferToImageBitmap());
+  };
+}
+
+export function surfaceRenderer(scope: DedicatedWorkerGlobalScope) {
+  const layers = new Map<number, Surface>();
+  const draw = surfacePainter(() => scope.postMessage('failed'));
+  let timer: number | undefined;
+  let last = 0;
+  let hidden = false;
+
+  function render() {
+    timer = undefined;
+    if (hidden) return;
+    const now = performance.now();
+    const elapsed = Math.max(1, Math.min(40, now - last));
+    last = now;
+    const amount = 1 - Math.exp(-elapsed / 55);
+    let pending = false;
+    for (const [id, layer] of layers) {
+      if (!layer.dirty) continue;
+      advance(layer, amount);
+      draw(layer);
+      if (!layer.ready) {
+        scope.postMessage({ id, type: 'ready' });
+        layer.ready = true;
+      }
+      pending ||= layer.dirty;
+    }
+    if (pending) timer = scope.setTimeout(render, Math.max(0, 1000 / 120 - (performance.now() - now)));
+  }
+
+  return (data: SurfaceMessage) => {
+    if (data.type === 'dispose') {
+      layers.delete(data.id);
+      return;
+    }
+    if (data.type === 'visibility') hidden = data.hidden;
+    else {
+      const layer = data.type === 'surface' && data.canvas
+        ? surfaceState(data.canvas, data.config)
+        : layers.get(data.id);
+      if (!layer) return;
+      if (data.type === 'surface') {
+        layer.config = data.config;
+        layer.targetBg = parseCssRgb(data.config.bgColor);
+      }
+      if (data.rim) layer.targetRim = data.rim;
+      layer.dirty = true;
+      layers.set(data.id, layer);
+    }
+    if (!hidden && timer === undefined) timer = scope.setTimeout(render, 0);
+  };
+}

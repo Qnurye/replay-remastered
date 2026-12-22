@@ -12,7 +12,7 @@
   import { heroCover } from '../../motion/ribbon-drop';
   import { acquireProMotionBoost } from '../../motion/promotion';
   import { fitReading } from '../../ui/reading-layout';
-  import { liquidGlass } from '../../ui/liquid-glass';
+  import LiquidGlassRenderer from '../../ui/LiquidGlassRenderer.svelte';
   import GlassPanel from '../../ui/GlassPanel.svelte';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
@@ -900,7 +900,8 @@
           style={`transform: translate3d(${activeSpan ? railOffset(activeSpan.start + activeSpan.size / 2, activeSpan.index, barBase / 2) : '0px'}, 0, 0)`}
         >
           {#if railActive && activeBucket}
-            <span class="thumb-loupe tabular" use:liquidGlass={{ variant: 'pill' }}>
+            <span class="thumb-loupe tabular">
+              <LiquidGlassRenderer variant="pill" />
               <span>{activeBucket.year}</span>
             </span>
           {/if}
@@ -908,8 +909,8 @@
             class="thumb"
             class:is-pressed={railActive}
             style={`--thumb: ${normalizeHex(railActive && activeBucket ? activeBucket.topSong.artwork.bgColor : focus.song.artwork.bgColor)}`}
-            use:liquidGlass={{ variant: 'pill' }}
           >
+            <LiquidGlassRenderer variant="pill" />
             <span class="thumb-core"></span>
           </span>
         </span>

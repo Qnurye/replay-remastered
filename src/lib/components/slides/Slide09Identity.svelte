@@ -9,7 +9,7 @@
   import { heroCover } from '../../motion/ribbon-drop';
   import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
   import { fitReading } from '../../ui/reading-layout';
-  import { liquidGlass } from '../../ui/liquid-glass';
+  import LiquidGlassRenderer from '../../ui/LiquidGlassRenderer.svelte';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { formatRecordSpan } from '../../i18n/record-span';
@@ -317,7 +317,8 @@
       {/if}
     </div>
 
-    <div class="readout" aria-live="polite" use:liquidGlass={{ variant: 'card' }}>
+    <div class="readout" aria-live="polite">
+      <LiquidGlassRenderer variant="card" />
       {#each faces as face}
         {@const year = yearOf(face)}
         <div class="face" class:is-shown={face === shown} lang={catalogLang(i18n.locale, face.name, face.artistName)} aria-hidden={face !== shown}>

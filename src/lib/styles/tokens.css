@@ -420,6 +420,18 @@ a {
     );
 }
 
+.cover-glass:has(> .glass-material.is-live) {
+  box-shadow: none;
+}
+
+.cover-glass:has(> .glass-material.is-live)::after {
+  opacity: 0;
+}
+
+.cover-glass > .glass-material {
+  overflow: hidden;
+}
+
 .cover-glass {
   position: absolute;
   inset: 0;
@@ -441,6 +453,7 @@ a {
     border-radius: inherit;
     background: var(--lg-spec), var(--lg-rim);
     opacity: 0.58;
+    transition: opacity var(--glass-tone-fade);
     -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     -webkit-mask-composite: xor;
     mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
@@ -515,19 +528,19 @@ a {
   background: var(--lg-spec), var(--lg-card-sheen), linear-gradient(var(--glass-row-active) 0 0), var(--glass-fill);
 }
 
-:root .lg-surface:has(> .cg-shell > canvas) {
+:root .now-playing.lg-surface:has(> .glass-material > canvas) {
   background: color-mix(in srgb, var(--lg-base) var(--glass-clear-opacity), transparent);
   box-shadow: none;
   -webkit-backdrop-filter: blur(20px) saturate(120%);
   backdrop-filter: blur(20px) saturate(120%);
 }
 
-:root .lg-surface:has(> .cg-shell > canvas)::before {
+:root .lg-surface:has(> .glass-material > canvas)::before {
   opacity: 0.3;
   transition: opacity var(--glass-tone-fade);
 }
 
-:root .lg-surface:has(> .cg-shell.is-live)::before {
+:root .lg-surface:has(> .glass-material.is-live)::before {
   opacity: 0;
 }
 
@@ -558,7 +571,7 @@ a {
   z-index: 2;
 }
 
-.lg-surface > :where(:not(.seg-thumb, .cg-shell)) {
+.lg-surface > :where(:not(.seg-thumb, .glass-material)) {
   position: relative;
   z-index: 1;
 }
@@ -637,7 +650,7 @@ a.lg-surface.lg-pill {
 
   :root .lg-surface:is(.lg-pill, .lg-control, .lg-card, .lg-sheet),
   :root .lg-surface.lg-card,
-  :root .lg-surface:has(> .cg-shell.is-live) {
+  :root .lg-surface:has(> .glass-material.is-live) {
     background: var(--glass-fill);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -649,7 +662,7 @@ a.lg-surface.lg-pill {
     box-shadow: inset 0 0 0 1.5px var(--text-primary);
   }
 
-  .cg-shell,
+  .glass-material,
   .lg-surface:not(.play-glyph)::before,
   .lg-surface:is(button.lg-pill, a.lg-pill, button.lg-control, button.lg-card, a.lg-card)::after {
     display: none;

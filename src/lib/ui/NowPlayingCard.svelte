@@ -4,8 +4,7 @@
   import type { PreviewPlayerSnapshot, RankedSong } from '../types';
   import { PREVIEW_SECONDS, isPlaybackEngaged, type PreviewPlayerController } from '../audio/preview-player';
   import { createSpringRig, type SpringTuning } from '../motion/spring-rig';
-  import { liquidGlass } from './liquid-glass';
-  import CrystalGlass from './CrystalGlass.svelte';
+  import LiquidGlassRenderer from './LiquidGlassRenderer.svelte';
   import { PLAY_PAUSE_VIEWBOX, SKIP_VIEWBOX, playPausePath, skipPath } from './transport-glyphs';
   import { i18n } from '../i18n/store.svelte';
   import { catalogLang } from '../i18n/catalog-language';
@@ -57,10 +56,6 @@
   const MARQUEE_HOLD_MS = 2500;
   const MARQUEE_PX_PER_SECOND = 30;
   const MARQUEE_GAP_PX = 40;
-  let rim = $state.raw<Uint8Array>();
-  function updateRim(next: Uint8Array) {
-    rim = next;
-  }
 
   let visibility = $state<DocumentVisibilityState>('visible');
   let zoneEl = $state<HTMLElement>();
@@ -363,8 +358,8 @@
 
 <svelte:document bind:visibilityState={visibility} />
 
-<div class="now-playing" use:liquidGlass={{ variant: 'card', onRim: updateRim }}>
-  <CrystalGlass {rim} radius={22} {reducedMotion} />
+<div class="now-playing">
+  <LiquidGlassRenderer variant="card" radius={22} {reducedMotion} />
   <div class="meta-stack" class:is-expanded={expanded} lang={catalogLang(i18n.locale, song.name, song.artistName)}>
     <div class="meta" aria-hidden={expandable}>
       {#each LINES as line (line)}
