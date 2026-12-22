@@ -645,7 +645,7 @@ it('removes whole emoji sequences while preserving ordinary text, digits and pro
     firstPlayDate: '2026-05-01', lastPlayDate: '2026-05-31', activeDays: 21, recordKind: 'plays',
     timedPlays: 36, playsWithSkipData: 36,
     rowCount: 31, sourceFileName: `plays${decoration}.csv`, totalPlays: 36, totalMinutes: 50, skipRate: 0.25,
-    longestStreakDays: 6, busiestDay: { date: '2026-05-01', minutes: 20, plays: 10 }, monthlyTop: [], hourlyDistribution: [],
+    longestStreakDays: 6, busiestDay: { date: '2026-05-01', minutes: 20, plays: 10 }, monthlyTop: [],
   });
   expect(portrait.tracks[0].name).toEqual(data.songs[0].name);
   expect(JSON.stringify([portrait.cues, portrait.facts, portrait.verdict.title])).not.toMatch(pictographs);

@@ -133,10 +133,16 @@ export interface ResolvedArtwork {
   textColor4: string;
 }
 
+export interface SongHistory {
+  plays: number;
+  ms: number;
+  months?: number[];
+}
+
 export interface RankedSong {
   catalogMatch?: { id: string; by: 'equivalent' | 'title' };
   importedArtistName?: string;
-  history?: { plays: number; ms: number };
+  history?: SongHistory;
   rank: number;
   id: string;
   name: string;
@@ -258,6 +264,30 @@ export interface ExtendedAppleData {
   recentRotation: RecentRotationItem[];
 }
 
+export interface ListeningInsights {
+  totalMinutes: number;
+  monthlyMs: number[];
+  hourlyMs: number[] | null;
+}
+
+export interface GenreSeason {
+  key: string;
+  name: string;
+  share: number[];
+}
+
+export interface GenreSeasons {
+  genres: GenreSeason[];
+  other: number[];
+  covered: number;
+}
+
+export interface GenreShift {
+  month: number;
+  from: GenreSeason;
+  to: GenreSeason;
+}
+
 export interface ReplayDataset {
   year: number;
   expectedYear: number;
@@ -270,6 +300,7 @@ export interface ReplayDataset {
   albums: RankedAlbum[];
   artists: RankedArtist[];
   extended?: ExtendedAppleData;
+  insights?: ListeningInsights;
 }
 
 export interface SlidePalette {
@@ -386,7 +417,6 @@ export interface TierBEnrichment extends HistoryCoverage {
     topTrack: string;
     topArtist: string;
   }>;
-  hourlyDistribution: number[];
   rowCount: number;
   sourceFileName: string;
 }
