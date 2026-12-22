@@ -56,6 +56,10 @@ export function connectLens(
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const transparency = matchMedia('(prefers-reduced-transparency: reduce)');
   const scheme = matchMedia('(prefers-color-scheme: dark)');
+  const host = canvas.parentElement;
+  let width = canvas.clientWidth;
+  let height = canvas.clientHeight;
+  let hosted = !host || (host.clientWidth > 0 && host.clientHeight > 0);
   let worker: Worker | undefined;
   let failed = false;
   let interacting = false;
@@ -93,10 +97,7 @@ export function connectLens(
       post({ type: 'pause' });
       return;
     }
-    const width = canvas.clientWidth;
-    const height = canvas.clientHeight;
-    const host = canvas.parentElement;
-    if (!width || !height || (host && (!host.clientWidth || !host.clientHeight))) return;
+    if (!width || !height || !hosted) return;
     const minPadding = config.mode === 'handle' ? 28 : 48;
     if (width <= minPadding || height <= minPadding) return;
     try {
@@ -131,12 +132,25 @@ export function connectLens(
       stop();
     }
   }
-  const resize = new ResizeObserver(update);
+  const resize = new ResizeObserver((entries) => {
+    for (const { target, contentRect } of entries) {
+      if (target === canvas) {
+        width = Math.round(contentRect.width);
+        height = Math.round(contentRect.height);
+      } else {
+        hosted = contentRect.width > 0 && contentRect.height > 0;
+      }
+    }
+    update();
+  });
   resize.observe(canvas);
   const theme = new MutationObserver(update);
-  for (let node = canvas.parentElement; node; node = node.parentElement) {
-    theme.observe(node, { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-surface', 'data-glass-tone'] });
+  const scene = host?.closest('[data-surface]');
+  if (host) {
+    resize.observe(host);
+    theme.observe(host, { attributes: true, attributeFilter: ['data-glass-tone'] });
   }
+  if (scene) theme.observe(scene, { attributes: true, attributeFilter: ['data-surface', 'style'] });
   const queries = [motion, transparency, scheme];
   for (const query of queries) query.addEventListener('change', update);
   window.addEventListener('resize', update);
