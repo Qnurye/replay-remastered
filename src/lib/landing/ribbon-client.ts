@@ -38,11 +38,21 @@ export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor,
     function measure() {
       const rect = host.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
+      function localRect(node: HTMLElement) {
+        const box = node.getBoundingClientRect();
+        return new DOMRect(box.left - rect.left, box.top - rect.top, box.width, box.height);
+      }
+      const glass = measureLenses(lenses);
+      for (let i = 0; i < glass.count; i++) {
+        glass.boxes[i * 4] -= rect.left;
+        glass.boxes[i * 4 + 1] -= rect.top;
+      }
       send({ type: 'layout', layout: {
+        left: rect.left, top: rect.top,
         width: rect.width, height: rect.height, ratio: Math.min(devicePixelRatio || 1, 2),
-        anchor: anchor?.getBoundingClientRect().toJSON(),
-        headline: headline.getBoundingClientRect().toJSON(),
-        lenses: measureLenses(lenses),
+        anchor: anchor && localRect(anchor).toJSON(),
+        headline: localRect(headline).toJSON(),
+        lenses: glass,
       } });
     }
     const sizes = new ResizeObserver(measure);
@@ -62,11 +72,24 @@ export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor,
     let pointer: number | undefined;
     let pageHidden = false;
     let awake = false;
+    let cruise = false;
+    const desktop = matchMedia('(any-hover: hover) and (any-pointer: fine)');
+    let visible = typeof IntersectionObserver === 'undefined';
     syncVisibility = () => {
-      awake = !covered && !pageHidden && !document.hidden;
+      const next = visible && !covered && !pageHidden && !document.hidden;
+      const drifting = next && animated && desktop.matches;
+      if (awake === next && cruise === drifting) return;
+      awake = next;
+      cruise = drifting;
       if (!awake) pointer = undefined;
-      send({ type: 'awake', value: awake });
+      send({ type: 'awake', value: awake, cruise });
     };
+    const viewport = visible ? undefined : new IntersectionObserver(entries => {
+      visible = entries[entries.length - 1].isIntersecting;
+      syncVisibility?.();
+    });
+    viewport?.observe(host);
+    desktop.addEventListener('change', syncVisibility, passive);
     document.addEventListener('visibilitychange', syncVisibility, passive);
     window.addEventListener('pagehide', () => { pageHidden = true; syncVisibility?.(); }, passive);
     window.addEventListener('pageshow', () => { pageHidden = false; syncVisibility?.(); }, passive);
@@ -94,14 +117,18 @@ export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor,
       input('down', event.pointerId, event.clientX, event.clientY, event, false);
       if (pointer === event.pointerId) surface.setPointerCapture(pointer);
     }, passive);
-    for (const [name, type] of [['pointermove', 'move'], ['pointerup', 'up'], ['pointercancel', 'cancel']] as const) {
+    for (const [name, type] of [['pointermove', 'move'], ['pointerup', 'up'], ['pointercancel', 'cancel'], ['lostpointercapture', 'cancel']] as const) {
       window.addEventListener(name, event => {
         if (event.isPrimary && event.pointerType !== 'touch') input(type, event.pointerId, event.clientX, event.clientY, event, false);
       }, passive);
     }
+    window.addEventListener('blur', event => {
+      if (pointer !== undefined) input('cancel', pointer, 0, 0, event, false);
+    }, passive);
     return () => {
       events.abort();
       syncVisibility = undefined;
+      viewport?.disconnect();
       controls.disconnect();
       sizes.disconnect();
       delete surface.dataset.optics;

@@ -3,7 +3,7 @@ import type { LandingCover } from './covers';
 import { createWebGLFrameLoop } from '../ui/webgl-frame-loop';
 import type { RibbonLayout, RibbonMessage, RibbonRect } from './ribbon-messages';
 import { createRibbon, VERTEX_FLOATS, type KnotShape, type RibbonPose } from './ribbon-geometry';
-import { angleAround, createRibbonMotion, type RibbonCenter } from './ribbon-motion';
+import { createRibbonMotion, projectPointer } from './ribbon-motion';
 import {
   compositeFragment,
   compositeVertex,
@@ -63,8 +63,10 @@ function placement(anchor: RibbonRect | undefined, width: number, height: number
   const aspect = width / height;
   const halfWidth = anchor ? anchor.width / height : 0;
   const hole = (halfWidth * HOLE_MARGIN + 0.04) / ((KNOT.radius - KNOT.tube) * SCALE);
+  const stretch = Math.max(aspect * 0.95, hole);
   return {
-    shape: { ...KNOT, stretch: Math.max(aspect * 0.95, hole) },
+    shape: { ...KNOT, stretch },
+    stretch,
     x: anchor ? ((anchor.left + anchor.width / 2) / width * 2 - 1) * aspect : 0,
     y: anchor ? 1 - ((anchor.top + anchor.height / 2) / height) * 2 : 0,
   };
@@ -258,19 +260,29 @@ export function createRibbonRenderer(
   let width = 1;
   let height = 1;
   let ratio = 1;
+  let point: { x: number; y: number } | undefined;
   let pointerX = 0;
   let pointerY = 0;
   let leanX = 0;
   let leanY = 0;
   const motion = createRibbonMotion();
-  let center: RibbonCenter = { x: 0, y: 0, stretch: 1 };
+  let place = placement(undefined, width, height);
   let flowPerRadian = 1;
 
-  let last = performance.now();
+  let last: number | undefined;
+
+  function updatePointer() {
+    const projected = projectPointer(point, layout, place);
+    pointerX = animated ? projected.x : 0;
+    pointerY = animated ? projected.y : 0;
+    return projected.angle;
+  }
 
   function resize(next: RibbonLayout) {
     layout = next;
     ({ width, height, ratio } = next);
+    place = placement(next.anchor, width, height);
+    motion.rebase(updatePointer());
     const pixelWidth = Math.round(width * ratio);
     const pixelHeight = Math.round(height * ratio);
     const changed = canvas.width !== pixelWidth || canvas.height !== pixelHeight;
@@ -288,16 +300,12 @@ export function createRibbonRenderer(
   }
 
   function advance(now: number) {
-    const dt = Math.max(now - last, 0) / 1000;
-    last = Math.max(last, now);
+    const dt = Math.max(now - (last ?? now), 0) / 1000;
+    last = Math.max(last ?? now, now);
     if (animated) motion.coast(dt);
     const ease = animated ? 1 - Math.exp(-dt * 5) : 1;
     leanX += (pointerX - leanX) * ease;
     leanY += (pointerY - leanY) * ease;
-  }
-
-  function world(x: number, y: number) {
-    return [(x / width * 2 - 1) * (width / height), 1 - (y / height) * 2];
   }
 
   function shade() {
@@ -311,9 +319,8 @@ export function createRibbonRenderer(
       resize(nextLayout);
       nextLayout = undefined;
     }
-    if (!layout) return false;
+    if (!layout) return 0;
     advance(now);
-    const place = placement(layout.anchor, width, height);
     const spin = motion.flow * 0.045;
     const pose: RibbonPose = {
       spin,
@@ -326,7 +333,6 @@ export function createRibbonRenderer(
       z: 0,
     };
     const built = ribbon.build(place.shape, pose, motion.flow, GAP);
-    center = { x: place.x, y: place.y, stretch: place.shape.stretch };
     flowPerRadian = built.length / SCALE / (Math.PI * 2 * KNOT.windings);
     allocate((built.pitch * canvas.height) / 2);
 
@@ -334,7 +340,9 @@ export function createRibbonRenderer(
     gl!.bindTexture(gl!.TEXTURE_2D_ARRAY, texture);
     uploadCovers(now);
     for (let index = 0; index < count; index++) {
-      tones[index * 4 + 3] = Math.min(1, Math.max(0, (now - arrivals[index]) / FADE_MS));
+      tones[index * 4 + 3] = animated
+        ? Math.min(1, Math.max(0, (now - arrivals[index]) / FADE_MS))
+        : Number(arrivals[index] <= now);
     }
 
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, target.multisample);
@@ -371,9 +379,10 @@ export function createRibbonRenderer(
       painted = true;
       onFirstFrame();
     }
-    return (animated && motion.coasting)
+    const moving = animated && (motion.coasting
       || Math.abs(pointerX - leanX) + Math.abs(pointerY - leanY) > 0.001
-      || arrivals.some(time => time <= now && now - time < FADE_MS);
+      || arrivals.some(time => time <= now && now - time < FADE_MS));
+    return moving ? 120 : motion.cruising ? 60 : 0;
   }
 
   const loop = createWebGLFrameLoop(gl, draw, typeof document === 'undefined');
@@ -381,8 +390,13 @@ export function createRibbonRenderer(
   function receive(message: RibbonMessage) {
     switch (message.type) {
       case 'awake':
-        if (!message.value) motion.stop();
-        last = performance.now();
+        motion.setCruising(animated && message.cruise);
+        last = undefined;
+        if (!message.value) {
+          motion.stop();
+          point = undefined;
+          updatePointer();
+        }
         loop.setAwake(message.value);
         return;
       case 'layout':
@@ -390,15 +404,13 @@ export function createRibbonRenderer(
         break;
       default: {
         advance(performance.now());
-        const [x, y] = world(message.x, message.y);
-        const angle = angleAround(x, y, center);
+        const resting = message.type === 'cancel' || (message.touch && message.type === 'up');
+        point = resting ? undefined : message;
+        const angle = updatePointer();
         if (message.type === 'down') motion.grab(message.id, angle, message.time);
         if (message.type === 'move') motion.drag(message.id, angle, message.time, flowPerRadian);
         if (message.type === 'up') motion.release(message.id, message.time);
         if (message.type === 'cancel') motion.stop();
-        const resting = !animated || (message.touch && !motion.held);
-        pointerX = resting ? 0 : message.x / width * 2 - 1;
-        pointerY = resting ? 0 : message.y / height * 2 - 1;
       }
     }
     loop.request();

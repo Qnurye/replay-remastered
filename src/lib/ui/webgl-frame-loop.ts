@@ -1,17 +1,18 @@
 export function createWebGLFrameLoop(
   gl: WebGL2RenderingContext,
-  draw: (now: number) => boolean,
+  draw: (now: number) => number,
   worker: boolean,
 ) {
   const fences: WebGLSync[] = [];
   let pending: number | undefined;
   let awake = false;
   let previous = -Infinity;
+  let interval = 0;
 
   function request() {
     if (!awake || pending !== undefined) return;
     pending = worker
-      ? self.setTimeout(() => frame(performance.now()), Math.max(0, previous + 1000 / 120 - performance.now()))
+      ? self.setTimeout(() => frame(performance.now()), Math.max(0, previous + interval - performance.now()))
       : requestAnimationFrame(frame);
   }
 
@@ -26,11 +27,12 @@ export function createWebGLFrameLoop(
       request();
       return;
     }
-    const moving = draw(now);
+    const targetFps = draw(now);
     const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     if (fence) fences.push(fence);
     gl.flush();
-    if (moving) request();
+    interval = 1000 / (targetFps || 120);
+    if (targetFps) request();
   }
 
   function setAwake(next: boolean) {
