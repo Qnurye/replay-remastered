@@ -2,6 +2,7 @@
   import { i18n } from '../i18n/store.svelte';
   import type { Locale } from '../i18n';
   import { fontFamilies } from '../styles/font-stacks';
+  import ListExpansion from './ListExpansion.svelte';
 
   const listId = $props.id();
 
@@ -21,7 +22,7 @@
     type="button"
     class="lang-trigger"
     aria-expanded={open}
-    aria-controls={open ? listId : undefined}
+    aria-controls={listId}
     bind:this={trigger}
     onclick={() => (open = !open)}
   >
@@ -32,8 +33,8 @@
     </svg>
   </button>
 
-  {#if open}
-    <ul id={listId} class="lang-list" aria-label={i18n.t('common.language')}>
+  <ListExpansion id={listId} {open}>
+    <ul class="lang-list" aria-label={i18n.t('common.language')}>
       {#each i18n.locales as item (item.value)}
         {@const selected = i18n.locale === item.value}
         <li>
@@ -55,7 +56,7 @@
         </li>
       {/each}
     </ul>
-  {/if}
+  </ListExpansion>
 </div>
 
 <style>
