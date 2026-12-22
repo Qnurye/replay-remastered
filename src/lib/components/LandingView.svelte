@@ -319,6 +319,7 @@
   }
 
   .landing {
+    --focus-ring: var(--text-primary);
     --column: var(--stage-max-width);
     --gutter: clamp(16px, 5vw, 24px);
     position: relative;
@@ -369,12 +370,6 @@
     color: var(--lg-ink);
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition: transform var(--dur-glass-settle) var(--ease-glass-settle);
-  }
-
-  .icon-button:active {
-    transform: scale(1.06);
-    transition: transform var(--dur-glass-rise) var(--ease-glass-rise);
   }
 
   .icon-button:focus-visible {
@@ -475,9 +470,7 @@
     text-align: center;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition:
-      color 320ms var(--ease-chip),
-      scale 320ms var(--ease-chip);
+    transition: color 320ms var(--ease-chip);
   }
 
   .privacy::before,
@@ -512,8 +505,6 @@
 
   .privacy:active {
     --lift: 1;
-    scale: 0.96;
-    transition-duration: 90ms;
   }
 
   @media (hover: hover) {
@@ -580,15 +571,9 @@
   }
 
 
-  .primary:active:not(:disabled),
-  .secondary:active:not(:disabled) {
-    transform: scale(1.04);
-    transition-duration: 160ms;
-  }
-
   .primary:focus-visible,
   .secondary:focus-visible {
-    outline: 2px solid var(--text-primary);
+    outline: 2px solid var(--focus-ring);
     outline-offset: 3px;
   }
 
@@ -621,9 +606,7 @@
     letter-spacing: 0.005em;
     white-space: nowrap;
     -webkit-tap-highlight-color: transparent;
-    transition:
-      color 360ms var(--ease-chip),
-      scale 360ms var(--ease-chip);
+    transition: color 360ms var(--ease-chip);
   }
 
   button.session-chip {
@@ -636,14 +619,10 @@
 
   button.session-chip:focus-visible {
     --lift: 1;
-    outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
+    outline: 2px solid color-mix(in srgb, var(--focus-ring) 70%, transparent);
     outline-offset: 3px;
   }
 
-  button.session-chip:active:not(:disabled) {
-    scale: 0.96;
-    transition-duration: 360ms, 90ms;
-  }
 
   @media (hover: hover) {
     button.session-chip:hover:not(:disabled) {
