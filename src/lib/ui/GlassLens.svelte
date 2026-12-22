@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { BackdropKind } from './glass-backdrop';
-  import { GLASS_SCALE, glassDisplacement, glassSource, watchNativeGlass, type GlassShape } from './glass-optics';
+  import { glassDisplacement, glassSource, watchNativeGlass, type GlassShape } from './glass-optics';
   import { LENS_CHROMA } from './lens-optics';
   import { glassLighting } from './liquid-glass';
 
@@ -16,21 +16,31 @@
 
   const id = $props.id();
   const neutral = 1 - LENS_CHROMA;
-  let width = $state(0);
-  let height = $state(0);
   let host = $state<HTMLElement>();
   let native = $state(false);
+  let width = $state(0);
+  let height = $state(0);
 
-  const shape = $derived<GlassShape | null>(width && height ? { width: Math.round(width), height: Math.round(height), radius } : null);
-  const map = $derived(shape ? glassSource(shape) : null);
-  const displacement = $derived(shape ? glassDisplacement(shape) : null);
+  const shape = $derived<GlassShape | null>(native && width && height ? { width, height, radius } : null);
+  const map = $derived(shape && glassSource(shape));
+  const displacement = $derived(shape && glassDisplacement(shape));
 
   $effect(() => watchNativeGlass((value) => (native = value)));
 
   $effect(() => {
+    if (!native || !host) return;
+    const sizes = new ResizeObserver(([entry]) => {
+      width = Math.round(entry.contentRect.width);
+      height = Math.round(entry.contentRect.height);
+    });
+    sizes.observe(host);
+    return () => sizes.disconnect();
+  });
+
+  $effect(() => {
     const owner = host?.parentElement;
     if (!owner) return;
-    if (tone === 'auto') return glassLighting(owner, backdrop);
+    if (tone === 'auto') return backdrop === 'surface' ? undefined : glassLighting(owner, backdrop);
     owner.dataset.glassTone = tone;
     return () => delete owner.dataset.glassTone;
   });
@@ -38,13 +48,11 @@
 
 <span
   bind:this={host}
-  bind:clientWidth={width}
-  bind:clientHeight={height}
   class="glass"
   class:prominent
   data-glass-lens
   data-optics={native ? 'backdrop' : undefined}
-  style:--lens="url(#{id})"
+  style:--lens={native ? `url(#${id})` : undefined}
   style:--veil={veil === undefined ? undefined : `${veil}%`}
   aria-hidden="true"
 >
@@ -69,11 +77,7 @@
       </defs>
     </svg>
   {/if}
-  <span class="lens" class:ready={map !== null}>
-    {#if shape}
-      <canvas width={shape.width * GLASS_SCALE} height={shape.height * GLASS_SCALE} data-refraction></canvas>
-    {/if}
-  </span>
+  <span class="lens" class:ready={!!map}></span>
 </span>
 
 <style>
@@ -97,8 +101,7 @@
 
   .optics,
   .lens,
-  .lens::after,
-  canvas {
+  .lens::after {
     position: absolute;
     inset: 0;
   }
@@ -137,23 +140,12 @@
       linear-gradient(currentColor, currentColor);
   }
 
-  canvas {
-    display: none;
-    width: 100%;
-    height: 100%;
-  }
-
   :global([data-optics]) .ready {
     background: transparent;
   }
 
   :global([data-optics='backdrop']) .ready {
     backdrop-filter: var(--lens);
-  }
-
-  :global([data-optics='projection']) .ready canvas {
-    display: block;
-    filter: var(--lens);
   }
 
   :global([data-optics='scene']) .glass .lens {

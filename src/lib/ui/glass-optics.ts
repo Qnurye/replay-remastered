@@ -51,11 +51,13 @@ export function glassMap(shape: GlassShape, scale = GLASS_SCALE) {
   return map;
 }
 
+const SOURCE_LIMIT = 48;
 const sources = new Map<string, string | null>();
 
 export function glassSource(shape: GlassShape) {
   const key = `${shape.width}x${shape.height}r${glassRadius(shape)}`;
-  if (sources.has(key)) return sources.get(key)!;
+  const cached = sources.get(key);
+  if (cached !== undefined) return cached;
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(shape.width * GLASS_SCALE);
   canvas.height = Math.round(shape.height * GLASS_SCALE);
@@ -68,13 +70,15 @@ export function glassSource(shape: GlassShape) {
     const url = canvas.toDataURL();
     if (url !== 'data:,') source = url;
   }
+  const oldest = sources.keys().next().value;
+  if (sources.size >= SOURCE_LIMIT && oldest !== undefined) sources.delete(oldest);
   sources.set(key, source);
   return source;
 }
 
-export const FLAT_GLASS = '(prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)';
+const FLAT_GLASS = '(prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)';
 
-export function nativeGlassOptics() {
+function nativeGlassOptics() {
   return typeof window !== 'undefined' && 'chrome' in window && CSS.supports('backdrop-filter', 'url("#lens")');
 }
 
