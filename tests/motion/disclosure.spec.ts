@@ -6,6 +6,7 @@ async function expand(trigger: Locator, reverse = false, scope = '') {
   await frames(trigger.page());
   const result = await trigger.evaluate(async (button, interrupt) => {
     if (!(button instanceof HTMLButtonElement)) throw new Error('Expected a disclosure button');
+    if (button.closest('[inert]')) throw new Error('Cannot interact with a hidden list');
     const region = document.getElementById(button.getAttribute('aria-controls')!)!;
     const block = button.closest('.glass-row, .glass-panel, .lang-picker, .caption-frame') ?? region;
     const next = block.nextElementSibling ?? (block.matches('.caption-frame') ? document.querySelector('.leaders') : null);
@@ -131,6 +132,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
       await expand(button);
     }
     await turn(page, 'composers');
+    await expect(page.locator('.switch .lens-opt[value=credit]')).toHaveAttribute('aria-pressed', 'true');
     await expand(action(page, 'credit-select').first());
     await expand(action(page, 'credit-select').first());
     await expand(action(page, 'credit-tracks'));

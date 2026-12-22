@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { springValue } from '../motion/spring-value.svelte';
   import { measuredHeight } from './measured-height';
 
   interface Props {
@@ -14,18 +15,27 @@
   let { id, open = true, progress, allowOverflow = false, as = 'div', children }: Props = $props();
   let contentHeight = $state<number>();
   const measure = measuredHeight(value => contentHeight = value);
-  const fraction = $derived(progress ?? Number(open));
-  const height = $derived(!fraction ? '0px' : contentHeight === undefined ? undefined : `${contentHeight * fraction}px`);
+  const size = springValue(0, 'px');
+  let initialized = false;
+  $effect.pre(() => {
+    if (contentHeight === undefined || progress !== undefined) return;
+    const target = open ? contentHeight : 0;
+    if (initialized) size.to(target);
+    else size.set(target);
+    initialized = true;
+  });
+  const height = $derived(contentHeight === undefined
+    ? (open ? undefined : '0px')
+    : (progress === undefined ? size.current : contentHeight * progress) + 'px');
 </script>
 
 <svelte:element
   this={as}
   {id}
   class="list-expansion"
-  class:is-driven={progress !== undefined}
   inert={!open}
   style:overflow={allowOverflow ? 'visible' : undefined}
-  style:opacity={allowOverflow ? Number(fraction > 0) : undefined}
+  style:opacity={allowOverflow ? Number((progress ?? size.current) > 0) : undefined}
   style:height
 >
   <svelte:element this={as} class="content" bind:contentRect={null, measure}>
@@ -44,11 +54,5 @@
 
   .content {
     display: flow-root;
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .list-expansion:not(.is-driven) {
-      transition: height 360ms cubic-bezier(0.32, 0.08, 0.22, 1);
-    }
   }
 </style>

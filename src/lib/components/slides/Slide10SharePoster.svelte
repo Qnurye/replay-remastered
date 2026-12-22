@@ -4,6 +4,7 @@
   import type { ReportAction } from '../../metrics';
   import type { PosterVariant, ReplayReport, SlidePalette } from '../../types';
   import type { Locale } from '../../i18n';
+  import { springValue } from '../../motion/spring-value.svelte';
   import { createImageLoader } from '../../poster/images';
   import { prefersReducedMotion, tiltCard } from '../../motion/transition';
   import {
@@ -59,7 +60,7 @@
   }
 
   const REVEAL_DELAY = 150;
-  const WIPE_MS = 360;
+  const wipe = springValue();
 
   let { report, onRestart, onBackToLanding, onOpenTierB, onConnectAppleMusic, onReportAction, onTintOverride }: Props = $props();
   const demo = $derived(report.source === 'demo');
@@ -130,6 +131,7 @@
       return;
     }
     const previous = current && drawn ? current : prints.find(print => print.phase !== 'pending');
+    wipe.set(0);
     current = new PosterPrint(source, chosen, locale);
     prints = previous ? [previous, current] : [current];
   }
@@ -137,8 +139,9 @@
   $effect(() => {
     const active = current;
     if (!active || prints.length < 2 || !drawn) return;
-    const retirement = setTimeout(() => (prints = [active]), prefersReducedMotion() ? 0 : WIPE_MS + 80);
-    return () => clearTimeout(retirement);
+    const target = active === prints[1] ? 1 : 0;
+    wipe.to(target);
+    if (wipe.current === target) prints = [active];
   });
 
   function paint(print: PosterPrint) {
@@ -272,11 +275,11 @@
 
   <div class="preview">
     <div class="proof" use:tiltCard={{ maxDeg: 4 }} data-interactive>
-      <div class="print" aria-busy={!drawn} style:--wipe="{WIPE_MS}ms" style:background-color={prints[0]?.layout.palette.bg}>
+      <div class="print" aria-busy={!drawn} style:background-color={prints[0]?.layout.palette.bg}>
         {#each prints as print (print)}
           {@const phase = print.phase}
           {@const layout = print.layout}
-          <div class="sheet" class:reverse={print.variant === 'a-front'} data-phase={phase} aria-hidden={print !== current} style:background-color={layout.palette.bg}>
+          <div class="sheet" class:reverse={print.variant === 'a-front'} style:--hidden={print === prints[1] ? (1 - wipe.current) * 100 + '%' : undefined} data-phase={phase} aria-hidden={print !== current} style:background-color={layout.palette.bg}>
             {#if phase === 'skeleton' || phase === 'drawn'}
               <PosterSkeleton shapes={layout.shapes} ink={layout.palette.textPrimary} settled={phase === 'drawn'} />
             {/if}
@@ -551,17 +554,11 @@
   }
 
   .sheet + .sheet {
-    --hidden: inset(0 0 0 100%);
-    clip-path: inset(0);
-    transition: clip-path var(--wipe) var(--ease-editorial);
+    clip-path: inset(0 0 0 var(--hidden));
   }
 
   .sheet + .sheet.reverse {
-    --hidden: inset(0 100% 0 0);
-  }
-
-  .sheet + .sheet:is([data-phase='pending'], [aria-hidden='true']) {
-    clip-path: var(--hidden);
+    clip-path: inset(0 var(--hidden) 0 0);
   }
 
   .sheet canvas {

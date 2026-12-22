@@ -1,7 +1,6 @@
 <script lang="ts" generics="T">
   import { untrack, type Snippet } from 'svelte';
-  import { createSpringRig } from '../motion/spring-rig';
-  import { observeReducedMotion, prefersReducedMotion } from '../motion/reduced-motion';
+  import { springValue } from '../motion/spring-value.svelte';
   import type { Control } from '../interaction-fields';
   import GlassList from './GlassList.svelte';
   import type { GlassListProps } from './glass-list';
@@ -18,17 +17,12 @@
 
   const id = $props.id();
   const leader = $derived(list.items.find((item, index) => list.active?.(item, index)) ?? list.items[0]);
-  let progress = $state(untrack(() => Number(open)));
-  let reduced = $state(prefersReducedMotion());
-  const rig = createSpringRig({ value: untrack(() => progress) }, ({ value }) => (progress = value));
+  const fold = springValue(untrack(() => Number(open)));
+  const progress = $derived(fold.current);
 
-  $effect(() => observeReducedMotion(value => (reduced = value)));
   $effect(() => {
-    if (!sharedName) return;
-    if (reduced) rig.set('value', Number(open));
-    else rig.to('value', Number(open), { response: 0.24, dampingRatio: 1 });
+    if (sharedName) fold.to(Number(open));
   });
-  $effect(() => () => rig.destroy());
 </script>
 
 {#snippet header()}

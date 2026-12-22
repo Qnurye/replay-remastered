@@ -51,8 +51,9 @@ test('reversing a record and its poster keeps one visible title and a painted sh
       await new Promise(requestAnimationFrame);
       const stack = [...node.querySelectorAll('.sheet')];
       const backing = stack[0]?.querySelector('canvas');
-      const wipe = stack[1]?.getAnimations().find(animation => animation instanceof CSSTransition);
-      const progress = wipe?.effect?.getComputedTiming().progress;
+      const clip = stack[1] && getComputedStyle(stack[1]).clipPath;
+      const hidden = clip?.match(/([\d.]+)%/);
+      const progress = hidden && 1 - Number(hidden[1]) / 100;
       trace.push({
         count: stack.length,
         active: stack.filter(sheet => sheet.getAttribute('aria-hidden') === 'false').length,
