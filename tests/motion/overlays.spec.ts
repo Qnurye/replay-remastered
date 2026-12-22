@@ -129,3 +129,14 @@ test('launch holds input until the first report is ready', async ({ page }) => {
   await continueFromNotice(page);
   await expect(page.locator('main.canvas .slide-frame')).toHaveAttribute('data-slide', 'color-ribbon');
 });
+
+test('the privacy button stays on screen in a short desktop window', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 600 });
+  await page.goto('/');
+  const privacy = action(page, 'privacy-open');
+  await expect(privacy).toHaveAccessibleName('你的隐私已被保护');
+  await page.evaluate(async () => { await document.fonts.ready; });
+  await expect(privacy).toBeInViewport({ ratio: 0.99 });
+  await privacy.click();
+  await expect(page.locator('.sheet[data-screen="privacy"]')).toBeVisible();
+});

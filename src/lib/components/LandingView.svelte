@@ -822,7 +822,7 @@
     }
 
     .question { font-size: clamp(72px, 7.6vw, 132px); max-width: 15ch; }
-    .question:lang(zh) { font-size: clamp(60px, 6.4vw, 112px); max-width: none; }
+    .question:lang(zh) { font-size: clamp(60px, 6.4vw, min(112px, 14.5dvh)); max-width: none; }
     .question:lang(ja) { font-size: clamp(48px, 5vw, 84px); max-width: none; }
     .question:lang(ko) { font-size: clamp(52px, 5.4vw, 92px); max-width: 13em; }
 
