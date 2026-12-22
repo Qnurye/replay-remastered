@@ -38,16 +38,3 @@ export function clock(seconds: number): string {
   const rest = String(whole % 60).padStart(2, '0');
   return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
 }
-
-export function releaseTicks(songs: RankedSong[], year: number) {
-  const count = Math.min(4, songs.length);
-  return Array.from({ length: count }, (_, i) => {
-    const start = Math.floor(i * songs.length / count);
-    const end = Math.floor((i + 1) * songs.length / count);
-    let current = 0;
-    for (let index = start; index < end; index++) {
-      if (songs[index].releaseYear === year) current++;
-    }
-    return { total: end - start, current };
-  });
-}
