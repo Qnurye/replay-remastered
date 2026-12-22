@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fade } from 'svelte/transition';
   import { artworkThumb } from '../../api/apple-artwork';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
@@ -7,10 +8,9 @@
   import type { PortraitComposerAlbum, RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { observeReducedMotion } from '../../motion/transition';
   import { acquireProMotionBoost } from '../../motion/promotion';
-  import { autoHeight, reveal, swapIn, swapOut } from '../../motion/auto-height';
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { fitReading } from '../../ui/reading-layout';
-  import GlassLens from '../../ui/GlassLens.svelte';
+  import ListExpansion from '../../ui/ListExpansion.svelte';
   import GlassList from '../../ui/GlassList.svelte';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
   import { trackAt } from '../../report-tracks';
@@ -25,8 +25,6 @@
   const FOLD_DELAY = 480;
   const MORPH_MS = 760;
   const ROW_LIMIT = 6;
-  const STACK_LIMIT = 4;
-  const STACK_ANGLES = ['-3deg', '2deg', '-1.5deg', '2.5deg'];
   const MOSAIC_COLUMNS = 12;
   const MOSAIC_ROWS = 6;
   const CAPTION_AREA = 10;
@@ -79,12 +77,14 @@
     { value: 'credit', label: i18n.t('slide07.byComposer') },
   ]);
 
+  const detailId = $props.id();
   let reducedMotion = $state(false);
   let view = $state<'performers' | 'credit'>('performers');
   let introFolded = $state(false);
   let userChose = $state(false);
   let focusName = $state<string | null>(null);
-  let detailTab = $state<'tracks' | 'performers'>('tracks');
+  let albumsOpen = $state(true);
+  let detailTab = $state<'tracks' | 'performers' | null>(null);
   let detailOpen = $state(false);
   const expanded = $derived(view === 'credit' && detailOpen);
 
@@ -167,7 +167,7 @@
   }
 
   function pick(credit: Credit) {
-    if (credit.name === focus?.name) return;
+    albumsOpen = credit.name !== focus?.name || !albumsOpen;
     userChose = true;
     introFolded = true;
     focusName = credit.name;
@@ -241,14 +241,6 @@
     });
   }
 
-  const albumTitle = (name: string) => i18n.quote(name);
-
-  const albumLine = (credit: Credit, limit: number) =>
-    credit.albums
-      .slice(0, limit)
-      .map((album) => albumTitle(album.albumName))
-      .join(i18n.isZh ? ' ' : ', ');
-
   const pad = (rank: number) => String(rank).padStart(2, '0');
 </script>
 
@@ -278,39 +270,43 @@
           {/each}
         </div>
         <div class="credit-name" inert={view !== 'credit'}>
-          <span class="credit-value" lang={catalogLang(i18n.locale, focus.name)} class:has-quotes={useCornerQuotes}>
-            {#if useCornerQuotes}
-              <span class="credit-quote is-open" aria-hidden="true">「</span>
-            {/if}
-            <span class="credit-label" {@attach node => fitReading(node, i18n.locale, '', 'title', 132)}>{focus.name}</span>
-            {#if useCornerQuotes}
-              <span class="credit-quote is-close" aria-hidden="true">」</span>
-            {/if}
-          </span>
-          <div class="credit-stats">
-            <button
-              data-action="credit-tracks"
-              type="button"
-              class="credit-stat tabular"
-              aria-expanded={expanded && detailTab === 'tracks'}
-              onclick={(event) => toggleDetail('tracks', event)}
-            >
-              <GlassLens radius={10} prominent={expanded && detailTab === 'tracks'} />
-              <span>{countLabel('slide07.songs', { count: focus.songs.length })}</span>
-              <span class="stat-caret" class:is-open={expanded && detailTab === 'tracks'} aria-hidden="true"></span>
-            </button>
-            <button
-              data-action="credit-performers"
-              type="button"
-              class="credit-stat tabular"
-              aria-expanded={expanded && detailTab === 'performers'}
-              onclick={(event) => toggleDetail('performers', event)}
-            >
-              <GlassLens radius={10} prominent={expanded && detailTab === 'performers'} />
-              <span>{countLabel('slide07.performers', { count: focus.artists.length })}</span>
-              <span class="stat-caret" class:is-open={expanded && detailTab === 'performers'} aria-hidden="true"></span>
-            </button>
-          </div>
+          {#key focus.name}
+            <div class="credit-face" transition:fade={{ duration: reducedMotion ? 0 : 220 }}>
+              <span class="credit-value" lang={catalogLang(i18n.locale, focus.name)} class:has-quotes={useCornerQuotes}>
+                {#if useCornerQuotes}
+                  <span class="credit-quote is-open" aria-hidden="true">「</span>
+                {/if}
+                <span class="credit-label" {@attach node => fitReading(node, i18n.locale, '', 'title', 132)}>{focus.name}</span>
+                {#if useCornerQuotes}
+                  <span class="credit-quote is-close" aria-hidden="true">」</span>
+                {/if}
+              </span>
+              <div class="credit-stats">
+                <button
+                  data-action="credit-tracks"
+                  type="button"
+                  class="credit-stat tabular"
+                  aria-controls={detailId}
+                  aria-expanded={expanded && detailTab === 'tracks'}
+                  onclick={(event) => toggleDetail('tracks', event)}
+                >
+                  <span>{countLabel('slide07.songs', { count: focus.songs.length })}</span>
+                  <span class="stat-caret" class:is-open={expanded && detailTab === 'tracks'} aria-hidden="true"></span>
+                </button>
+                <button
+                  data-action="credit-performers"
+                  type="button"
+                  class="credit-stat tabular"
+                  aria-controls={detailId}
+                  aria-expanded={expanded && detailTab === 'performers'}
+                  onclick={(event) => toggleDetail('performers', event)}
+                >
+                  <span>{countLabel('slide07.performers', { count: focus.artists.length })}</span>
+                  <span class="stat-caret" class:is-open={expanded && detailTab === 'performers'} aria-hidden="true"></span>
+                </button>
+              </div>
+            </div>
+          {/key}
         </div>
       </div>
 
@@ -324,60 +320,58 @@
         />
       </div>
 
-      {#if expanded}
-        <div class="detail-shell" transition:reveal>
-          <div {@attach autoHeight()}>
-            <div class="detail-content">
-              {#key detailTab + ':' + focus.name}
-                <div class="detail-drawer" in:swapIn out:swapOut>
-                  {#if detailTab === 'tracks'}
-                    <GlassList
-                      items={focus.songs}
-                      key={(song) => song.id}
-                      name={(song) => song.name}
-                      meta={(song) => song.artistName}
-                      lang={(song) => catalogLang(i18n.locale, song.name, song.artistName)}
-                      label={i18n.t('slide07.tracksTitle')}
-                      scroll={focus.songs.length > 4 ? '204px' : undefined}
-                      action="song-link"
-                      href={(song) => song.appleMusicUrl}
-                      header={detailTitle}
-                    >
-                      {#snippet lead(song)}
-                        <img class="detail-art" data-artwork-color={song.artwork.bgColor} src={artworkThumb(song.artwork.url)} alt="" width="34" height="34" loading="lazy" decoding="async" />
-                      {/snippet}
-                      {#snippet trail(song)}
-                        <span class="tabular">#{pad(song.rank)}</span>
-                      {/snippet}
-                    </GlassList>
-                  {:else}
-                    <GlassList
-                      items={focus.artists}
-                      key={(artist) => artist.name}
-                      name={(artist) => artist.name}
-                      meta={(artist) => artist.songs[0]?.name}
-                      lang={(artist) => catalogLang(i18n.locale, artist.name, artist.songs[0]?.name)}
-                      label={i18n.t('slide07.performersTitle')}
-                      ordered={false}
-                      scroll={focus.artists.length > 4 ? '204px' : undefined}
-                      header={detailTitle}
-                    >
-                      {#snippet lead(artist)}
-                        {#if artist.songs[0]}
-                          <img class="detail-art" data-artwork-color={artist.songs[0].artwork.bgColor} src={artworkThumb(artist.songs[0].artwork.url)} alt="" width="34" height="34" loading="lazy" decoding="async" />
-                        {/if}
-                      {/snippet}
-                      {#snippet trail(artist)}
-                        <span class="tabular">{countLabel('slide07.songs', { count: artist.songs.length })}</span>
-                      {/snippet}
-                    </GlassList>
-                  {/if}
-                </div>
-              {/key}
-            </div>
+      <ListExpansion id={detailId} open={expanded}>
+        {#if detailTab}
+          <div class="detail-shell">
+            {#key detailTab + ':' + focus.name}
+              <div class="detail-drawer" transition:fade={{ duration: reducedMotion ? 0 : 200 }}>
+                {#if detailTab === 'tracks'}
+                  <GlassList
+                    items={focus.songs}
+                    key={(song) => song.id}
+                    name={(song) => song.name}
+                    meta={(song) => song.artistName}
+                    lang={(song) => catalogLang(i18n.locale, song.name, song.artistName)}
+                    label={i18n.t('slide07.tracksTitle')}
+                    scroll={focus.songs.length > 4 ? '204px' : undefined}
+                    action="song-link"
+                    href={(song) => song.appleMusicUrl}
+                    header={detailTitle}
+                  >
+                    {#snippet lead(song)}
+                      <img class="detail-art" data-artwork-color={song.artwork.bgColor} src={artworkThumb(song.artwork.url)} alt="" width="34" height="34" loading="lazy" decoding="async" />
+                    {/snippet}
+                    {#snippet trail(song)}
+                      <span class="tabular">#{pad(song.rank)}</span>
+                    {/snippet}
+                  </GlassList>
+                {:else}
+                  <GlassList
+                    items={focus.artists}
+                    key={(artist) => artist.name}
+                    name={(artist) => artist.name}
+                    meta={(artist) => artist.songs[0]?.name}
+                    lang={(artist) => catalogLang(i18n.locale, artist.name, artist.songs[0]?.name)}
+                    label={i18n.t('slide07.performersTitle')}
+                    ordered={false}
+                    scroll={focus.artists.length > 4 ? '204px' : undefined}
+                    header={detailTitle}
+                  >
+                    {#snippet lead(artist)}
+                      {#if artist.songs[0]}
+                        <img class="detail-art" data-artwork-color={artist.songs[0].artwork.bgColor} src={artworkThumb(artist.songs[0].artwork.url)} alt="" width="34" height="34" loading="lazy" decoding="async" />
+                      {/if}
+                    {/snippet}
+                    {#snippet trail(artist)}
+                      <span class="tabular">{countLabel('slide07.songs', { count: artist.songs.length })}</span>
+                    {/snippet}
+                  </GlassList>
+                {/if}
+              </div>
+            {/key}
           </div>
-        </div>
-      {/if}
+        {/if}
+      </ListExpansion>
     </div>
   {/if}
 
@@ -387,36 +381,35 @@
         items={credits}
         key={(credit) => credit.name}
         name={(credit) => credit.name}
-        meta={(credit) => (credit.name === focus?.name ? undefined : albumLine(credit, 2) || undefined)}
         lang={(credit) => catalogLang(i18n.locale, credit.name)}
         label={i18n.t('chapter.composers')}
         ordered={false}
-        active={(credit) => credit.name === focus?.name}
+        expands
+        active={(credit) => albumsOpen && credit.name === focus?.name}
         action="credit-select"
         onselect={pick}
       >
         {#snippet trail(credit)}
-          {@const albums = credit.albums.slice(0, STACK_LIMIT)}
-          {#if credit.name !== focus?.name || view !== 'credit'}
-            <span class="count tabular">{countLabel('slide07.songs', { count: credit.songs.length })}</span>
-          {/if}
-          <span class="stack" class:is-active={credit.name === focus?.name} style={`--n: ${albums.length}`} aria-hidden="true">
-            {#each albums as album, index (`${album.albumName}-${album.artistName}`)}
-              <span
-                class="sleeve"
-                style={`--i: ${index}; --r: ${STACK_ANGLES[index % STACK_ANGLES.length]}; --tone: ${album.bgColor}`}
-              >
-                <img data-artwork-color={album.bgColor} src={artworkThumb(album.artworkUrl)} alt="" width="36" height="36" loading="lazy" decoding="async" />
-              </span>
-            {/each}
-          </span>
+          <span class="count tabular">{countLabel('slide07.songs', { count: credit.songs.length })}</span>
+          <span class="stat-caret" class:is-open={albumsOpen && credit.name === focus?.name} aria-hidden="true"></span>
         {/snippet}
         {#snippet below(credit)}
-          {#if credit.name === focus?.name && credit.albums.length}
-            <span class="row-albums" transition:reveal>
-              <span class="row-albums-text" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{albumLine(credit, credit.albums.length)}</span>
-            </span>
-          {/if}
+          <ul class="albums" aria-label={credit.name}>
+            {#each credit.albums as album}
+              <li>
+                <span lang={catalogLang(i18n.locale, album.albumName)}>{album.albumName || album.artistName}</span>
+                <img
+                  data-artwork-color={album.bgColor}
+                  src={artworkThumb(album.artworkUrl)}
+                  alt=""
+                  width="40"
+                  height="40"
+                  loading="lazy"
+                  decoding="async"
+                />
+              </li>
+            {/each}
+          </ul>
         {/snippet}
       </GlassList>
     </div>
@@ -550,6 +543,17 @@
     position: absolute;
     inset: 0;
     z-index: 1;
+    opacity: 0;
+    transform: scale(0.86);
+    pointer-events: none;
+    transition:
+      opacity 220ms ease,
+      transform 220ms ease;
+  }
+
+  .credit-face {
+    position: absolute;
+    inset: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -558,12 +562,6 @@
     padding: 0 22px;
     text-align: center;
     color: var(--text-primary);
-    opacity: 0;
-    transform: scale(0.86);
-    pointer-events: none;
-    transition:
-      opacity 220ms ease,
-      transform 220ms ease;
   }
 
   .credit-name::before {
@@ -629,8 +627,8 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    min-height: 36px;
-    padding: 7px 12px;
+    min-height: 44px;
+    padding: 7px 6px;
     border: 0;
     border-radius: var(--radius-sm);
     background: none;
@@ -642,6 +640,10 @@
     white-space: nowrap;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  .credit-stat[aria-expanded='true'] {
+    color: var(--accent);
   }
 
   .credit-stat:focus-visible {
@@ -672,11 +674,13 @@
   }
 
   .detail-shell {
+    position: relative;
     margin-top: 14px;
   }
 
-  .detail-content {
-    position: relative;
+  .detail-drawer:global([inert]) {
+    position: absolute;
+    inset: 0 0 auto;
   }
 
   .detail-title {
@@ -717,68 +721,32 @@
     min-width: 0;
   }
 
-  .row-albums {
-    display: block;
-    padding: 0 10px 10px;
-  }
-
-  .row-albums-text {
-    display: block;
-    font-size: 12px;
-    line-height: 1.55;
-    color: var(--text-secondary);
-    overflow-wrap: anywhere;
-  }
-
   .count {
     white-space: nowrap;
   }
 
-  .stack {
-    position: relative;
-    display: flex;
+  .albums {
+    margin: 0;
+    padding: 0 10px 10px;
+    list-style: none;
+  }
+
+  .albums li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 40px;
     align-items: center;
-    justify-content: flex-end;
-    width: clamp(94px, 25vw, 112px);
-    height: 44px;
-    padding-right: 2px;
+    gap: 16px;
+    padding-block: 4px;
+    font: 13px/1.4 var(--font-ui);
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
   }
 
-  .sleeve {
-    position: relative;
-    z-index: calc(10 - var(--i));
-    flex-shrink: 0;
-    width: 36px;
-    height: 36px;
-    margin-left: -20px;
-    border: 0;
-    border-radius: var(--sleeve-radius);
-    background: var(--tone);
-    box-shadow: 0 4px 10px -2px rgba(0, 0, 0, 0.36);
-    transform: rotate(var(--r));
-    transition: transform 280ms var(--ease-editorial);
-  }
-
-  .sleeve:first-child {
-    margin-left: 0;
-  }
-
-  .sleeve img {
+  .albums img {
     display: block;
-    width: 100%;
-    height: 100%;
-    border-radius: inherit;
+    border-radius: 4px;
     object-fit: cover;
-  }
-
-  .stack.is-active .sleeve {
-    transform: translateX(calc((var(--i) - var(--n) + 1) * 2px)) translateY(-2px) rotate(calc(var(--r) * 1.6));
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .sleeve {
-      will-change: transform;
-    }
+    box-shadow: 0 2px 6px -2px rgb(0 0 0 / 30%);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -788,21 +756,9 @@
     .liner.is-credit .tile,
     .liner.is-credit .tile-artist,
     .liner.is-credit .credit-name,
-    .sleeve {
+    .stat-caret {
       animation: none;
       transition: none;
-    }
-  }
-
-  @media (max-width: 360px) {
-    .stack {
-      width: 80px;
-    }
-
-    .sleeve {
-      width: 30px;
-      height: 30px;
-      margin-left: -17px;
     }
   }
 

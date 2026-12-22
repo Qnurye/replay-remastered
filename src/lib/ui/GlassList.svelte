@@ -1,5 +1,6 @@
 <script lang="ts" generics="T">
   import { reveal } from '../motion/auto-height';
+  import ListExpansion from './ListExpansion.svelte';
   import GlassPanel from './GlassPanel.svelte';
   import { focusStep, revealScroll, type GlassListProps } from './glass-list';
 
@@ -26,6 +27,7 @@
     below,
   }: GlassListProps<T> = $props();
 
+  const listId = $props.id();
   let list = $state<HTMLElement>();
   const pressable = $derived(Boolean(onselect || href));
   const current = $derived(active ? items.findIndex((item, index) => active(item, index)) : -1);
@@ -94,6 +96,7 @@
       >
         {#each items as item, index (key(item))}
           {@const isActive = current === index}
+          {@const detailId = `${listId}-detail-${index}`}
           <li class="glass-row" class:is-active={isActive} class:is-pressable={pressable} data-key={key(item)} lang={lang?.(item)}>
             {#if onselect}
               <button
@@ -102,6 +105,7 @@
                 data-action={action}
                 aria-current={!expands && isActive ? 'true' : undefined}
                 aria-expanded={expands ? isActive : undefined}
+                aria-controls={expands && below ? detailId : undefined}
                 onclick={() => onselect(item, index)}
               >
                 {@render content(item, index)}
@@ -130,7 +134,15 @@
               </a>
             {/if}
             {#if below}
-              <div class="below">{@render below(item, index)}</div>
+              <div class="below">
+                {#if expands}
+                  <ListExpansion id={detailId} open={isActive}>
+                    {@render below(item, index)}
+                  </ListExpansion>
+                {:else}
+                  {@render below(item, index)}
+                {/if}
+              </div>
             {/if}
           </li>
         {/each}

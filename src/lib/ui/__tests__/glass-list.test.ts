@@ -103,6 +103,35 @@ describe('glass list selection', () => {
     expect(list.every((row) => row.current === undefined)).toBe(true);
   });
 
+  it('keeps every disclosure mounted and makes only the expanded content interactive', () => {
+    const list = rows(listOf({
+      action: 'genre-select',
+      onselect: () => {},
+      expands: true,
+      active: (track: Track) => track.id === 'b',
+      below: createRawSnippet<[Track, number]>((track) => ({
+        render: () => `<a href="/${track().id}">${track().artist}</a>`,
+      })),
+    }));
+    const ids = list.map(({ html }) => html.match(/aria-controls="([^"]+)"/)?.[1]);
+    expect(new Set(ids).size).toBe(tracks.length);
+    for (const [index, { html, active }] of list.entries()) {
+      const panel = html.match(/<div[^>]*class="list-expansion[^>]*>/)?.[0];
+      expect(panel).toContain(`id="${ids[index]}"`);
+      expect(panel?.includes('inert')).toBe(!active);
+      expect(html).toContain(`href="/${tracks[index].id}"`);
+    }
+  });
+
+  it('leaves supplementary content outside disclosure behavior for plain lists', () => {
+    const html = listOf({
+      below: createRawSnippet(() => ({ render: () => '<span>Notes</span>' })),
+    });
+    expect(html.match(/>Notes</g)).toHaveLength(tracks.length);
+    expect(html).not.toContain('list-expansion');
+    expect(html).not.toContain('aria-controls');
+  });
+
   it('renders link rows and static rows without a selection control', () => {
     const linked = rows(listOf({ action: 'song-link', href: (track: Track) => `https://music.apple.com/${track.id}` }));
     expect(linked.map((row) => row.control)).toEqual(['a', 'a', 'a']);

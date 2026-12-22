@@ -3,7 +3,6 @@
   import { fitReading } from '../../ui/reading-layout';
   import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
   import { buildSlidePalette, hexToRgb, hslToHex, normalizeHex, relativeLuminance, rgbToHsl } from '../../color';
-  import { reveal } from '../../motion/auto-height';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
   import GlassList from '../../ui/GlassList.svelte';
   import GlassPanel from '../../ui/GlassPanel.svelte';
@@ -246,6 +245,7 @@
     <div class="genres">
       <GlassList
         items={genres}
+        label={i18n.t('chapter.genre-map')}
         key={(genre) => genre.key}
         name={(genre) => genre.name}
         meta={(genre) => {
@@ -272,28 +272,26 @@
           </span>
         {/snippet}
         {#snippet below(genre)}
-          {#if selected?.key === genre.key}
-            <ol class="strip" aria-label={genre.name} transition:reveal={{ duration: 360 }}>
-              {#each genre.songs.slice(0, 3) as song (song.id)}
-                <li>
-                  <a data-action="song-link" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
-                    <img data-artwork-color={song.artwork.bgColor} src={artworkThumb(song.artwork.url)} alt="" width="40" height="40" loading="lazy" decoding="async" />
-                    <span class="track" lang={catalogLang(i18n.locale, song.name, song.artistName)}>
-                      <span class="track-name">{song.name}</span>
-                      <span class="track-meta track-meta-row">
-                        <span class="tabular">#{song.rank}</span>
-                        <span class="track-artist">{song.artistName}</span>
-                      </span>
+          <ol class="strip" aria-label={genre.name}>
+            {#each genre.songs.slice(0, 3) as song (song.id)}
+              <li>
+                <a data-action="song-link" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
+                  <img data-artwork-color={song.artwork.bgColor} src={artworkThumb(song.artwork.url)} alt="" width="40" height="40" loading="lazy" decoding="async" />
+                  <span class="track" lang={catalogLang(i18n.locale, song.name, song.artistName)}>
+                    <span class="track-name">{song.name}</span>
+                    <span class="track-meta track-meta-row">
+                      <span class="tabular">#{song.rank}</span>
+                      <span class="track-artist">{song.artistName}</span>
                     </span>
-                    <span class="track-link">
-                      {@render linkIcon()}
-                      <span>{i18n.t('common.appleMusic')}</span>
-                    </span>
-                  </a>
-                </li>
-              {/each}
-            </ol>
-          {/if}
+                  </span>
+                  <span class="track-link">
+                    {@render linkIcon()}
+                    <span>{i18n.t('common.appleMusic')}</span>
+                  </span>
+                </a>
+              </li>
+            {/each}
+          </ol>
         {/snippet}
       </GlassList>
     </div>
@@ -447,7 +445,8 @@
   .plate {
     position: absolute;
     inset: calc(var(--cluster-gap) / 2);
-    border-radius: 12px;
+    --plate-radius: 12px;
+    border-radius: var(--plate-radius);
     background: color-mix(in srgb, var(--tone) 44%, color-mix(in srgb, var(--text-primary) 6%, transparent));
     box-shadow:
       inset 0 0 0 1px color-mix(in srgb, var(--tone) 64%, transparent),
@@ -484,6 +483,8 @@
   .tiles {
     position: absolute;
     inset: var(--plate-pad);
+    --edge: calc(var(--tile-gap) / 2);
+    clip-path: inset(var(--edge) round calc(var(--plate-radius) - var(--plate-pad) - var(--edge)));
   }
 
   .tile {
@@ -495,7 +496,7 @@
     position: absolute;
     inset: calc(var(--tile-gap) / 2);
     display: block;
-    border-radius: var(--sleeve-radius);
+    border-radius: max(3px, var(--sleeve-radius));
   }
 
   .tile::before {
@@ -570,7 +571,7 @@
     height: 34px;
     margin-left: -10px;
     border: 0;
-    border-radius: var(--sleeve-radius);
+    border-radius: max(3px, var(--sleeve-radius));
     overflow: hidden;
     box-shadow: 0 4px 10px -2px rgba(0, 0, 0, 0.34);
   }
@@ -623,7 +624,7 @@
     width: 40px;
     height: 40px;
     object-fit: cover;
-    border-radius: var(--sleeve-radius);
+    border-radius: max(3px, var(--sleeve-radius));
   }
 
   .track {
@@ -700,7 +701,7 @@
     height: 48px;
     object-fit: cover;
     border: 0;
-    border-radius: var(--sleeve-radius);
+    border-radius: max(3px, var(--sleeve-radius));
     box-shadow: 0 6px 14px -4px rgba(0, 0, 0, 0.36);
   }
 
