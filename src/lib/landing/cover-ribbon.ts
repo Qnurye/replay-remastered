@@ -227,22 +227,27 @@ export function mountCoverRibbon(canvas: HTMLCanvasElement, options: RibbonOptio
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     width = Math.max(canvas.clientWidth, 1);
     height = Math.max(canvas.clientHeight, 1);
-    canvas.width = Math.round(width * ratio);
-    canvas.height = Math.round(height * ratio);
-    gl!.viewport(0, 0, canvas.width, canvas.height);
+    const pixelWidth = Math.round(width * ratio);
+    const pixelHeight = Math.round(height * ratio);
+    if (canvas.width === pixelWidth && canvas.height === pixelHeight) return false;
+    canvas.width = pixelWidth;
+    canvas.height = pixelHeight;
+    gl!.viewport(0, 0, pixelWidth, pixelHeight);
     gl!.uniformMatrix4fv(projectionUniform, false, perspective(width / height));
+    return true;
+  }
+
+  function advance(now: number) {
+    const dt = Math.min(Math.max(now - last, 0) / 1000, 1 / 20);
+    last = now;
+    flow += FLOW_SPEED * dt;
+    spin += SPIN_SPEED * dt;
+    const ease = 1 - Math.exp(-dt * 2.4);
+    leanX += (pointerX - leanX) * ease;
+    leanY += (pointerY - leanY) * ease;
   }
 
   function draw(now: number) {
-    const dt = Math.min((now - last) / 1000, 1 / 20);
-    last = now;
-    if (options.animated) {
-      flow += FLOW_SPEED * dt;
-      spin += SPIN_SPEED * dt;
-      const ease = 1 - Math.exp(-dt * 2.4);
-      leanX += (pointerX - leanX) * ease;
-      leanY += (pointerY - leanY) * ease;
-    }
     const place = placement(options.anchor(), width, height);
     const pose: RibbonPose = {
       spin,
@@ -274,6 +279,7 @@ export function mountCoverRibbon(canvas: HTMLCanvasElement, options: RibbonOptio
 
   function tick(now: number) {
     frame = requestAnimationFrame(tick);
+    advance(now);
     draw(now);
   }
 
@@ -305,8 +311,7 @@ export function mountCoverRibbon(canvas: HTMLCanvasElement, options: RibbonOptio
   };
   const onVisibility = () => (document.hidden ? stop() : start());
   const observer = new ResizeObserver(() => {
-    resize();
-    if (!options.animated) requestDraw();
+    if (resize()) draw(performance.now());
   });
 
   gl.enable(gl.DEPTH_TEST);

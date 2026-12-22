@@ -154,7 +154,7 @@ export function createRibbon(cells: number, subdivisions: number) {
         width[0] = face[1] * tangent[2] - face[2] * tangent[1];
         width[1] = face[2] * tangent[0] - face[0] * tangent[2];
         width[2] = face[0] * tangent[1] - face[1] * tangent[0];
-        for (const side of [1, -1]) {
+        for (let side = 1; side >= -1; side -= 2) {
           vertices[cursor++] = pose.x + (point[0] + width[0] * half * side) * pose.scale;
           vertices[cursor++] = pose.y + (point[1] + width[1] * half * side) * pose.scale;
           vertices[cursor++] = pose.z + (point[2] + width[2] * half * side) * pose.scale;

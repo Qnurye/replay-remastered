@@ -11,11 +11,16 @@
 
   let canvas = $state<HTMLCanvasElement>();
 
+  function pageRect(element: HTMLElement) {
+    const rect = element.getBoundingClientRect();
+    return new DOMRect(rect.x + window.scrollX, rect.y + window.scrollY, rect.width, rect.height);
+  }
+
   $effect(() => {
     if (!canvas) return;
     return mountCoverRibbon(canvas, {
       covers: landingCovers,
-      anchor: () => anchor?.getBoundingClientRect(),
+      anchor: () => anchor && pageRect(anchor),
       animated: !reducedMotion,
     });
   });
@@ -26,10 +31,11 @@
 <style>
   .cover-ribbon {
     position: fixed;
-    inset: 0;
+    top: 0;
+    left: 0;
     z-index: -1;
     width: 100%;
-    height: 100%;
+    height: 100lvh;
     pointer-events: none;
   }
 </style>

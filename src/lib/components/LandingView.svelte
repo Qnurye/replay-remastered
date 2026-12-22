@@ -310,7 +310,7 @@
     flex-direction: column;
     align-items: center;
     gap: clamp(12px, 2.5dvh, 20px);
-    overflow-x: clip;
+    overflow: clip;
     color: var(--text-primary);
   }
 
