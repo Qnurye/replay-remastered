@@ -81,6 +81,8 @@ type Draw = (layout: Layout, frame: Frame, labels?: ImageBitmap) => void;
 
 function webgl(gl: WebGLRenderingContext | WebGL2RenderingContext, modern: boolean, mode: Layout['mode']): Draw {
   const uniform = createGlassProgram(gl, modern, mode);
+  const glyphs = mode === 'segmented' ? new OffscreenCanvas(1, 1).getContext('bitmaprenderer') : null;
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
   const parser = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })!;
   function rgbOf(css: string): [number, number, number] {
     parser.fillStyle = css;
@@ -115,8 +117,12 @@ function webgl(gl: WebGLRenderingContext | WebGL2RenderingContext, modern: boole
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     if (labels) {
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, labels);
+      if (glyphs) {
+        if (glyphs.canvas.width !== labels.width) glyphs.canvas.width = labels.width;
+        if (glyphs.canvas.height !== labels.height) glyphs.canvas.height = labels.height;
+        glyphs.transferFromImageBitmap(labels);
+      }
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, glyphs?.canvas ?? labels);
       labels.close();
     }
     const handle = layout.mode === 'handle';

@@ -24,7 +24,7 @@ export async function checkRefraction(tab: Locator, name: string) {
   const pressed = await capture('pressed');
   await page.mouse.up();
 
-  const scores = await page.evaluate(async ({ rest, pressed, box, clip, held }) => {
+  const scores = await tab.evaluate(async (node, { rest, pressed, box, clip, held }) => {
     async function decode(src: string) {
       const image = new Image();
       image.src = src;
@@ -38,7 +38,9 @@ export async function checkRefraction(tab: Locator, name: string) {
     const dpr = devicePixelRatio;
     const cx = (box.x - clip.x + box.width / 2) * dpr;
     const cy = (box.y - clip.y + box.height / 2) * dpr;
-    return [-1, 1].map(side => {
+    const tone = new OffscreenCanvas(1, 1).getContext('2d')!;
+    const buttons = node.querySelectorAll('button');
+    return [-1, 1].map((side, index) => {
       const offset = (box.width - 6) / 4 * side * dpr;
       const samples: { x: number; y: number; ink: number }[] = [];
       for (let y = -6 * dpr; y <= 6 * dpr; y++) {
@@ -49,6 +51,13 @@ export async function checkRefraction(tab: Locator, name: string) {
         }
       }
       const n = samples.length;
+      const button = buttons[index];
+      const text = button.getAttribute('aria-pressed') === 'true' ? '--text-primary' : '--text-secondary';
+      tone.fillStyle = getComputedStyle(button).getPropertyValue(text).trim();
+      tone.fillRect(0, 0, 1, 1);
+      const ink = tone.getImageData(0, 0, 1, 1).data[1];
+      const background = original(cx + offset, cy - 12 * dpr);
+      const excess = Math.max(...samples.map(p => p.ink)) - Math.max(ink, background);
       const mean = samples.reduce((sum, p) => sum + p.ink, 0) / n;
       const variance = samples.reduce((sum, p) => sum + (p.ink - mean) ** 2, 0);
       function correlate(scale: number, dx: number, dy: number) {
@@ -73,10 +82,11 @@ export async function checkRefraction(tab: Locator, name: string) {
           }
         }
       }
-      return best;
+      return { ...best, ink, background, excess };
     });
   }, { rest, pressed, box, clip, held });
   await saveFrames(name + '-refraction', { box, selected, scores });
+  expect(Math.max(...scores.map(s => s.excess)), 'bright outline on translucent glyph edges').toBeLessThan(16);
   expect(Math.min(...scores.map(s => s.correlation))).toBeGreaterThan(0.65);
   expect(scores[selected].zoom - scores[1 - selected].zoom).toBeGreaterThan(0.045);
   expect(Math.abs(scores[1 - selected].zoom - 1)).toBeLessThan(0.055);
