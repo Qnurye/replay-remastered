@@ -36,7 +36,7 @@ export const actions = [
   'player-expand', 'player-back', 'player-play', 'player-forward', 'player-pause',
   'song-link', 'artist-link', 'album-link', 'mix-replay',
   'longest-select', 'shortest-select', 'song-select', 'crate-open', 'crate-close', 'crate-track', 'artists-toggle', 'albums-toggle',
-  'artist-select', 'album-select', 'age-facts', 'era-flip', 'compare-left', 'compare-right',
+  'artist-select', 'album-select', 'era-flip', 'compare-left', 'compare-right',
   'credit-tracks', 'credit-performers', 'credit-select', 'genre-select', 'genre-key', 'month-select',
   'identity-flip', 'poster-enlarge', 'poster-close', 'poster-connect', 'poster-save',
   'poster-share', 'entry-fullscreen', 'entry-continue',

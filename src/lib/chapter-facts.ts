@@ -4,6 +4,7 @@ import { formatPercent, t, type Locale } from './i18n';
 import { clockHeadline, seasonsHeadline } from './i18n/listening-copy';
 import { methods } from './i18n/methods';
 import { analysisSlides } from './portrait';
+import { summaryStats } from './poster/summary-stats';
 import { shelfAlbums } from './poster/albums';
 import { featuredTracks } from './report-tracks';
 import type { FactsSheetRow, FactsSheetSection, ReplayReport, SlideId } from './types';
@@ -104,7 +105,9 @@ export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Local
     case 'share-poster': {
       const { a, b } = featuredTracks(report);
       const shelf = shelfAlbums(report, b ? [a, b] : [a]);
-      row(title, b ? `A #${a.rank} / B #${b.rank}` : `A #${a.rank}`, copy.side);
+      const stats = summaryStats(report, locale);
+      row(stats.lead.label, stats.lead.value);
+      for (const stat of stats.details) row(stat.label, stat.value);
       row(copy.shelf, String(shelf.length), hasCatalogCovers ? copy.covers : copy.localCovers);
       break;
     }

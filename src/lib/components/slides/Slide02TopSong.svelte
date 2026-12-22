@@ -10,6 +10,8 @@
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { resolveSides } from '../../report-tracks';
+  import { usePagePoster } from '../../poster/page';
+  import { topSongPoster } from '../../poster/pages/library';
 
   interface Props {
     report: ReplayReport;
@@ -69,6 +71,8 @@
   );
   const openAppleMusic = $derived(i18n.t('slide02.openAppleMusic'));
   const quoted = $derived(i18n.quote(song.name));
+
+  usePagePoster('top-song', page => topSongPoster(page, song, rankLabel, tripleFirst));
 </script>
 
 {#snippet external()}

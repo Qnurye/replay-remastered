@@ -13,6 +13,8 @@
   import ListExpansion from '../../ui/ListExpansion.svelte';
   import GlassList from '../../ui/GlassList.svelte';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
+  import { usePagePoster } from '../../poster/page';
+  import { composerPoster } from '../../poster/pages/composers';
   import { trackAt } from '../../report-tracks';
 
   interface Props {
@@ -65,6 +67,7 @@
   }
 
   interface Tile {
+    cell: Cell;
     url: string;
     tone: string;
     artist: string | null;
@@ -232,6 +235,7 @@
       const cell = layout[index];
       const [column, row, width, height] = cell;
       return {
+        cell,
         url: cover.url,
         tone: cover.tone,
         artist: width * height >= CAPTION_AREA ? artist : null,
@@ -242,6 +246,49 @@
   }
 
   const pad = (rank: number) => String(rank).padStart(2, '0');
+
+  const songCount = (count: number) => countLabel('slide07.songs', { count });
+
+  function posterList(credit: Credit) {
+    if (view === 'performers' || (expanded && detailTab === 'performers')) {
+      return {
+        label: i18n.t('slide07.performersTitle'),
+        rows: credit.artists.map(artist => ({
+          title: artist.name, detail: artist.songs[0]?.name, trailing: songCount(artist.songs.length),
+        })),
+      };
+    }
+    if (expanded && detailTab === 'tracks') {
+      return {
+        label: i18n.t('slide07.tracksTitle'),
+        rows: credit.songs.map(song => ({ title: song.name, detail: song.artistName, leading: pad(song.rank) })),
+      };
+    }
+    if (albumsOpen) {
+      return {
+        rows: credit.albums.map(album => ({
+          title: album.albumName || album.artistName, detail: album.albumName ? album.artistName : undefined,
+        })),
+      };
+    }
+    return {
+      rows: credits.filter(item => item !== credit).map(item => ({
+        title: item.name, trailing: songCount(item.songs.length),
+      })),
+    };
+  }
+
+  usePagePoster('composers', page => {
+    if (!focus) return;
+    composerPoster(page, {
+      name: focus.name,
+      stats: [songCount(focus.songs.length), countLabel('slide07.performers', { count: focus.artists.length })].join(' · '),
+      mosaic: tiles,
+      columns: MOSAIC_COLUMNS,
+      bands: MOSAIC_ROWS,
+      ...posterList(focus),
+    });
+  });
 </script>
 
 <article class="slide">
@@ -292,7 +339,7 @@
                 aria-expanded={expanded && detailTab === 'tracks'}
                 onclick={(event) => toggleDetail('tracks', event)}
               >
-                <span><RollingNumber value={countLabel('slide07.songs', { count: focus.songs.length })} /></span>
+                <span><RollingNumber value={songCount(focus.songs.length)} /></span>
                 <span class="stat-caret" class:is-open={expanded && detailTab === 'tracks'} aria-hidden="true"></span>
               </button>
               <button
@@ -364,7 +411,7 @@
                       {/if}
                     {/snippet}
                     {#snippet trail(artist)}
-                      <span class="tabular">{countLabel('slide07.songs', { count: artist.songs.length })}</span>
+                      <span class="tabular">{songCount(artist.songs.length)}</span>
                     {/snippet}
                   </GlassList>
                 {/if}
@@ -391,7 +438,7 @@
         onselect={pick}
       >
         {#snippet trail(credit)}
-          <span class="count tabular">{countLabel('slide07.songs', { count: credit.songs.length })}</span>
+          <span class="count tabular">{songCount(credit.songs.length)}</span>
           <span class="stat-caret" class:is-open={albumsOpen && credit.name === focus?.name} aria-hidden="true"></span>
         {/snippet}
         {#snippet below(credit)}

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { clockHeadline, pulseHeadline } from '../../i18n/listening-copy';
+import { clockHeadline, hourPhrase, monthName, pulseHeadline } from '../../i18n/listening-copy';
 import { clockRangeLabel } from '../../i18n/clock';
 import { listeningNotes } from '../../i18n/listening-notes';
 import { genreLabels } from '../../i18n/listener-notes';
@@ -58,8 +58,18 @@ it.each([
   const body = ranges.get('sans-' + code + '.woff2')!;
   const eastAsian = (text: string) => [...new Set([...text].filter(c => c.charCodeAt(0) >= 0x3000))];
   const heavy = new Set([...ranges.get('black-' + code + '.woff2')!, ...ranges.get('black-' + code + '-start.woff2')!]);
+  const posterInk = ranges.get('black-' + code + '-poster.woff2')!;
+  expect([...posterInk].filter(c => heavy.has(c))).toEqual([]);
   const heavyHeading = ranges.get('black-' + code + '-start.woff2')!;
   const display = ['-stats', '-ribbon', ''].map(suffix => ranges.get(`serif-${code}${suffix}.woff2`)!);
+  const posterLabels = eastAsian([
+    copy['poster.artistUnit'], copy['poster.chartSong'], copy['poster.chartSongs'],
+    copy['poster.ageValue'], copy['slide01.heroUnit'], copy['slide01.heroSingleUnit'],
+    ...Array.from({ length: 24 }, (_, hour) => hourPhrase(hour, locale)),
+    ...Array.from({ length: 12 }, (_, month) => monthName(month, locale)),
+  ].join(''));
+  expect(posterLabels.filter(c => !heavy.has(c) && !posterInk.has(c))).toEqual([]);
+  expect(posterLabels.filter(c => !display.some(face => face.has(c)))).toEqual([]);
   const headlines = [
     ...Array.from({ length: 24 }, (_, hour) => clockHeadline(hour, locale)),
     ...Array.from({ length: 12 }, (_, month) => pulseHeadline(month, locale)),

@@ -16,7 +16,8 @@
   } from '../../poster/render-poster';
   import PosterSkeleton from '../../poster/PosterSkeleton.svelte';
   import { diagnostics } from '../../diagnostics';
-  import { canvasToPngBlob, downloadPosterBlob, sharePosterBlob } from '../../poster/share';
+  import { useSummaryPoster } from '../../poster/page';
+  import { canvasToPngBlob, canNativeShareFiles, sharePosterBlob } from '../../poster/share';
   import GlassLens from '../../ui/GlassLens.svelte';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
   import { interactions } from '../../interactions';
@@ -67,19 +68,22 @@
   const sides = $derived(posterSides(report));
   onMount(() => onReportAction('report_end'));
   const editions = $derived<Array<{ value: PosterVariant; label: string }>>([
-    { value: 'a-front', label: i18n.t('slide10.mostPlayed') },
-    { value: 'b-front', label: i18n.t(sides.bByAge ? 'slide10.ageSong' : 'slide10.alsoPlayed') },
+    { value: 'a-front', label: i18n.t('slide10.coverOne') },
+    { value: 'b-front', label: i18n.t('slide10.coverTwo') },
   ]);
 
   let variant = $state<PosterVariant>('a-front');
   const preview = $derived({ report, variant: sides.canFlip ? variant : 'a-front' } as const);
-  const frontSong = $derived(preview.variant === 'b-front' && sides.b ? sides.b : sides.a);
+  const nativeShare = canNativeShareFiles();
 
   let prints = $state.raw<PosterPrint[]>([]);
   let current = $state.raw<PosterPrint>();
   const loadImage = createImageLoader();
   const drawn = $derived(current?.phase === 'quick' || current?.phase === 'drawn');
-  const readyPrint = $derived(current?.ready);
+  const readyPrint = $derived(
+    current?.report === report && current.variant === preview.variant && current.locale === i18n.locale
+      ? current.ready : undefined,
+  );
   let viewer: HTMLDialogElement;
   let zoomed = $state<HTMLDivElement>();
   let zoom: Animation | undefined;
@@ -235,10 +239,17 @@
     };
   }
 
-  async function exportPoster(action: 'download' | 'share') {
+  async function signedPng() {
+    if (!readyPrint) throw new Error('Poster is not ready');
+    return readyPrint.png ?? canvasToPngBlob(readyPrint.sign());
+  }
+
+  useSummaryPoster(() => !!readyPrint && !exporting, signedPng);
+
+  async function sharePoster() {
     if (!readyPrint || exporting) return;
     const print = readyPrint;
-    const fileName = `replay-remastered-${report.year}-rank-${String(frontSong.rank).padStart(2, '0')}.png`;
+    const fileName = `replay-remastered-${report.year}-share-poster.png`;
     const shareTitle = report.year === REPORT_YEAR
       ? i18n.t('app.title')
       : `${i18n.t('app.title')} ${report.year}`;
@@ -246,12 +257,10 @@
     status = 'idle';
     const slow = setTimeout(() => (status = 'busy'), REVEAL_DELAY);
     try {
-      const blob = print.png ?? await canvasToPngBlob(print.sign());
+      const blob = print.png ?? await signedPng();
       clearTimeout(slow);
       status = 'idle';
-      const result = action === 'share'
-        ? await sharePosterBlob(blob, fileName, shareTitle)
-        : downloadPosterBlob(blob, fileName);
+      const result = await sharePosterBlob(blob, fileName, shareTitle);
       if (result.method === 'web-share') onReportAction('poster_share');
       if (result.method === 'download') onReportAction('poster_save');
       if (result.method === 'failed') {
@@ -268,7 +277,7 @@
   }
 </script>
 
-<section class="poster" class:demo aria-label={i18n.t('chapter.share-poster')}>
+<section class="poster" aria-label={i18n.t('chapter.share-poster')}>
   {#if sides.canFlip}
     <LiquidLensSegmented bar="share-poster" options={editions} value={variant} ariaLabel={i18n.t('slide10.toggleAria')} onChange={chooseEdition} />
   {/if}
@@ -332,23 +341,19 @@
     </button>
   {/if}
 
-  <div class="actions" data-interactive>
-    <button data-action="poster-save" type="button" data-interactive disabled={!readyPrint || exporting} onclick={() => exportPoster('download')}>
-      <GlassLens tone={demo ? 'auto' : 'light'} prominent={!demo} radius={24} />
-      {i18n.t('slide10.save')}
-    </button>
+  {#if nativeShare}
     <button
       data-action="poster-share"
       type="button"
       class="share"
       data-interactive
       disabled={!readyPrint || exporting}
-      onclick={() => exportPoster('share')}
+      onclick={sharePoster}
     >
-      <GlassLens radius={24} />
+      <GlassLens tone={demo ? 'auto' : 'light'} prominent={!demo} radius={24} />
       <span>{i18n.t('slide10.share')}</span>
     </button>
-  </div>
+  {/if}
 
   <p role="status">{statusText}</p>
 
@@ -383,11 +388,6 @@
     align-items: center;
     font-family: var(--font-ui);
     color: var(--text-primary);
-  }
-
-  .navigation, .actions {
-    display: flex;
-    justify-content: center;
   }
 
   button {
@@ -606,42 +606,24 @@
     }
   }
 
-  .actions {
-    width: min(100%, 342px);
-    gap: 12px;
-  }
-
-  .actions button {
+  .make-mine, .share {
     position: relative;
     isolation: isolate;
-    flex: 1;
-    padding: 4px;
-    font-weight: 500;
-    color: var(--text-primary);
-    border: 0;
+    width: min(100%, 342px);
     border-radius: 24px;
+    color: var(--lg-ink);
+    font-weight: 500;
+    font-size: 16px;
     transition: opacity 200ms var(--ease-editorial), transform 200ms var(--ease-tactile), var(--glass-color-transition);
   }
 
-  .actions button:disabled {
-    transition-delay: 150ms;
-  }
-
-  .make-mine, .poster:not(.demo) .actions button:first-child {
-    color: var(--lg-ink);
-  }
-
-  .make-mine {
-    position: relative;
-    isolation: isolate;
-    width: min(100%, 342px);
-    border-radius: 24px;
-    font-weight: 500;
-    font-size: 16px;
-    margin-bottom: 10px;
+  .make-mine + .share {
+    margin-top: 10px;
   }
 
   .navigation {
+    display: flex;
+    justify-content: center;
     width: min(100%, 342px);
     align-items: center;
     gap: clamp(14px, 5vw, 24px);
@@ -680,77 +662,42 @@
     text-decoration-color: var(--border);
   }
 
-  @media (min-width: 425px) and (max-height: 500px) {
+  @media (min-width: 720px), (min-width: 425px) and (max-height: 520px) {
     .poster {
-      height: max(184px, calc(100dvh - 124px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
-      display: grid;
-      grid-template-columns: 34% 1fr;
-      grid-template-rows: repeat(5, auto);
-      gap: 6px 14px;
-      align-content: center;
-      justify-items: center;
+      --preview-width: calc(50% - 12px);
+      position: relative;
+      box-sizing: border-box;
+      justify-content: center;
+      padding-left: calc(var(--preview-width) + 24px);
+      gap: 14px;
     }
 
     .preview {
-      grid-area: 1 / 1 / -1;
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: var(--preview-width);
       height: 100%;
       margin-block: 0;
     }
 
-    .enlarge .zoom-icon, .enlarge:enabled .zoom-icon, p:empty {
-      display: none;
-    }
+    .make-mine + .share { margin-top: 0; }
+    p:empty { display: none; }
+  }
 
-    .poster :global(.lens-opt) {
-      padding-inline: 7px;
-    }
-
-    .actions {
+  @media (min-width: 425px) and (max-height: 520px) {
+    .poster {
+      --preview-width: 34%;
+      height: max(184px, calc(100dvh - 124px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
       gap: 6px;
     }
 
-    .make-mine {
-      margin: 0;
-      font-size: 15px;
-    }
+    .enlarge .zoom-icon, .enlarge:enabled .zoom-icon { display: none; }
+    .poster :global(.lens-opt) { padding-inline: 7px; }
+    .make-mine, .share { font-size: 15px; }
 
     .navigation button {
       padding-inline: 10px;
       font-size: 12px;
-    }
-  }
-
-  @media (min-width: 720px) {
-    .poster {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      grid-template-rows: 1fr repeat(3, auto) 1fr;
-      gap: 14px 24px;
-      justify-items: center;
-    }
-
-    .preview {
-      grid-area: 1 / 1 / -1 / 2;
-      height: 100%;
-      margin-block: 0;
-    }
-
-    .poster :global(.lens-seg) {
-      align-self: end;
-    }
-
-    .navigation {
-      align-self: start;
-    }
-
-    .make-mine {
-      margin: 0;
-    }
-
-    @media (max-height: 520px) {
-      .poster {
-        row-gap: 6px;
-      }
     }
   }
 </style>

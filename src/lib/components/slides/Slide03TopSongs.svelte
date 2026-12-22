@@ -16,6 +16,8 @@
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { clock } from '../../report-tracks';
+  import { usePagePoster } from '../../poster/page';
+  import { topSongsPoster } from '../../poster/pages/library';
 
   interface Props {
     report: ReplayReport;
@@ -98,6 +100,10 @@
   const songCovers = $derived<RevealItem[]>(songs.map((song) => ({ hex: tone(song), artwork: song.artwork.url })));
   const pad = (rank: number) => String(rank).padStart(2, '0');
   const appleMusic = $derived(i18n.t('common.appleMusic'));
+
+  usePagePoster('top-songs', page => topSongsPoster(page, {
+    songs, active, runtime, timedCount, packing, seconds,
+  }));
 
   function markBroken(id: string) {
     if (!brokenCoverIds[id]) brokenCoverIds = { ...brokenCoverIds, [id]: true };

@@ -26,16 +26,11 @@ function datasetFor(id: Parameters<typeof loadDemoScenario>[0]) {
   return demo.dataset;
 }
 
-it('formats poster spans as durations only', () => {
-  expect(Object.fromEntries(Object.entries(MESSAGES).map(([locale, bundle]) => [locale, bundle['poster.spanValue']]))).toEqual({
-    zh: '{span} 年',
-    'zh-TW': '{span} 年',
-    en: '{span} yrs',
-    ja: '{span} 年',
-    ko: '{span}년',
-    fr: '{span} ans',
-    es: '{span} años',
-  });
+it('uses distinct poster cover names and listening stats across locales', () => {
+  for (const copy of Object.values(MESSAGES)) {
+    expect(copy['slide10.coverOne']).not.toBe(copy['slide10.coverTwo']);
+    expect(new Set([copy['poster.peakMonth'], copy['poster.peakHour'], copy['poster.ageLabel']]).size).toBe(3);
+  }
 });
 
 it('matches all translation keys, values and placeholders across every locale', () => {
@@ -223,9 +218,9 @@ it('uses an explicit locale without changing the active locale', () => {
   expect(state.message).not.toMatch(cjk);
   const report = buildReplayReport(dataset, undefined, 'en');
   expect(report.identity).toEqual(state.report.identity);
-  expect(computePosterLayout(report, 'a-front', 'zh').blocks).toContainEqual(expect.objectContaining({ text: '年度最常听' }));
+  expect(computePosterLayout(report, 'a-front', 'zh').blocks).toContainEqual(expect.objectContaining({ text: '听歌最多的月份' }));
   report.source = 'apple-music';
-  expect(computePosterLayout(report, 'a-front', 'en').blocks).toContainEqual(expect.objectContaining({ text: 'Most played this year' }));
+  expect(computePosterLayout(report, 'a-front', 'en').blocks).toContainEqual(expect.objectContaining({ text: 'Peak month' }));
   expect(getLocale()).toBe('zh');
   setLocale('en');
   const old = buildReportState(datasetFor('edge-outdated-year'));

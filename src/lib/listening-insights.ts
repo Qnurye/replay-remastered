@@ -1,7 +1,7 @@
 import { canonical } from './catalog-name';
 import { normalizeHex } from './color';
 import { classifyGenre, primaryGenre } from './listening-preference';
-import type { ClockSong, GenreSeason, GenreSeasons, GenreShift, ListeningInsights, MonthlyHighlight, RankedSong, ResolvedArtwork } from './types';
+import type { ClockSong, GenreSeason, GenreSeasons, GenreShift, ListeningInsights, MonthlyHighlight, RankedSong, ReplayReport, ResolvedArtwork } from './types';
 
 const SEASON_GENRES = 5;
 const MIN_SEASON_SHARE = 0.04;
@@ -40,6 +40,11 @@ function peak(values: readonly number[]) {
     if (values[index] > 0 && (best < 0 || values[index] > values[best])) best = index;
   }
   return best < 0 ? null : best;
+}
+
+export function annualMinutes({ insights, tierB }: Pick<ReplayReport, 'insights' | 'tierB'>) {
+  return [insights?.totalMinutes, tierB?.totalMinutes]
+    .find((value): value is number => typeof value === 'number' && value > 0 && Number.isFinite(value));
 }
 
 export function peakHour({ hourlyMs }: ListeningInsights) {

@@ -2,6 +2,8 @@
   import RollingNumber from '../../ui/RollingNumber.svelte';
   import { interruptDrag } from '../../motion/pointer-interruption';
   import { resolveSides } from '../../report-tracks';
+  import { usePagePoster } from '../../poster/page';
+  import { releaseEraPoster } from '../../poster/pages/records';
   import { observeReveal } from '../../interactions';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { datedMinimum } from '../../eligibility';
@@ -34,7 +36,6 @@
   interface Props {
     report: ReplayReport;
     player?: PreviewPlayerController;
-    onOpenFacts?: () => void;
     onTintOverride?: (palette: SlidePalette | null) => void;
   }
 
@@ -45,7 +46,7 @@
     samples: Array<{ t: number; x: number }>;
   }
 
-  let { report, player, onOpenFacts, onTintOverride }: Props = $props();
+  let { report, player, onTintOverride }: Props = $props();
 
   const START_AGE = 18;
   const ARRIVE_MS = 480;
@@ -204,6 +205,16 @@
       ? hex
       : `color-mix(in oklch, ${hex} 62%, ${palette.isDark ? '#ffffff' : '#11100f'})`,
   ));
+
+  usePagePoster('release-era', page => releaseEraPoster(page, {
+    song: focus.song,
+    back: yearSong ? front : chosenFace === 'a' ? sideB : sideA,
+    tag: yearSong ? '' : chosenFace === 'a' ? tagA : tagB,
+    year: yearSong?.releaseYear ?? frontYear,
+    ageGap,
+    activeYear,
+    tones: cellTones,
+  }));
 
   const activeSpan = $derived.by(() => {
     let cursor = 0;
@@ -616,19 +627,13 @@
 
 <article class="slide" data-locale={i18n.locale}>
   <header class="age-block">
-    <button
-      data-action="age-facts"
-      type="button"
-      class="age"
-      aria-label={age === null ? ageGap : `${i18n.t('slide05.kicker')} ${age} ${ageUnit}`}
-      onclick={() => onOpenFacts?.()}
-    >
+    <div class="age">
       <span class="kicker">{i18n.t('slide05.kicker')}</span>
       {#if age === null}
         <span class="basis">{ageGap}</span>
       {:else}
         <span class="reading">
-          <span class="numeral tabular" aria-hidden="true">
+          <span class="numeral tabular">
             <RollingNumber value={age} from={START_AGE} />
           </span>
           <span class="unit">{ageUnit}</span>
@@ -637,7 +642,7 @@
       {#if sides.birthYear !== null && (!i18n.isZh || !boards.length)}
         <span class="basis tabular">{i18n.t('slide05.avgYear', { year: sides.birthYear })}</span>
       {/if}
-    </button>
+    </div>
     {#if boards.length}
       <div class="explain-slot">
         <p class="explain-host">
@@ -1030,16 +1035,7 @@
     flex-direction: column;
     align-items: center;
     gap: 2px;
-    padding: 0;
-    border: 0;
-    background: none;
-    cursor: pointer;
     color: var(--text-primary);
-  }
-
-  .age:focus-visible {
-    outline: 1px solid var(--accent);
-    outline-offset: 6px;
   }
 
   .kicker {

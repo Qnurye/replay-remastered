@@ -92,10 +92,14 @@ def make_cjk(locale, region):
                        'landing.private', 'common.sessionSaved', 'common.signOut')
     titles = extract('.title', '.kicker', '.slogan', '.topSong', '.secondSong', '.thirdSong', '.nthSong',
                      '.age', '.span', '.years', '.most', '.least', '.heading')
-    titles |= extract('pulse.peak', 'pulse.monthlyTitle', 'clock.peak', 'seasons.')
+    poster_stats = extract('poster.personalTitle', 'poster.ageValue', 'poster.artistUnit', 'poster.chartSong',
+                           'slide01.heroUnit', 'slide01.heroSingleUnit') | cjk(localized['listening-copy'] + ('월' if region == 'kr' else '月'))
+    poster_headings = poster_stats | extract('pulse.peak', 'pulse.monthlyTitle', 'clock.peak', 'seasons.',
+                                            'chapter.top-songs', 'chapter.genre-map', 'chapter.listening-clock')
+    titles |= poster_headings
     genres = (root / 'src/lib/i18n/listener-notes.ts').read_text().split('export const genreLabels = {', 1)[1]
     genre_names = genres.split(f'\n  {key}: {{', 1)[1].split('\n  },', 1)[0]
-    titles |= cjk(localized['listening-copy'] + genre_names)
+    titles |= cjk(genre_names)
     if region in ('sc', 'tc'):
         titles |= cjk('醉酒')
     titles |= cjk(localized['listener-titles'] + localized['report-entry'] + '年月日次首张張岁歲面曲最听聽常')
@@ -103,8 +107,7 @@ def make_cjk(locale, region):
     sans = source / f'NotoSansCJK{region}-Regular.otf'
     serif = source / f'NotoSerifCJK{region}-Regular.otf'
     black = source / f'NotoSansCJK{region}-Black.otf'
-    bold_titles = cjk(localized['listener-titles']) | extract('slide01.mood', 'slide01.shelf', 'slide01.hero', 'slide05.ageUnit',
-                                                               'poster.personalTitle', 'poster.ageValue', 'poster.spanValue', 'poster.sameYear')
+    bold_titles = cjk(localized['listener-titles']) | extract('slide01.mood', 'slide01.shelf', 'slide01.hero', 'slide05.ageUnit')
     body = f'Replay Text {region.upper()}'
     display = f'Replay Display {region.upper()}'
     write(sans, f'sans-{region}-start', controls, body)
@@ -114,6 +117,7 @@ def make_cjk(locale, region):
     write(serif, f'serif-{region}', titles - palette - units, display)
     write(black, f'black-{region}-start', headings, f'Replay Black {region.upper()}', weight=900)
     write(black, f'black-{region}', bold_titles - headings, f'Replay Black {region.upper()}', weight=900)
+    write(black, f'black-{region}-poster', poster_headings - bold_titles - headings, f'Replay Black {region.upper()}', weight=900)
     return text
 
 

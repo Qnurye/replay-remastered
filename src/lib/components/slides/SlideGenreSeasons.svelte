@@ -4,6 +4,8 @@
   import { coverColor } from '../../listening-insights';
   import { genreLabel } from '../../i18n/listening-copy';
   import { i18n } from '../../i18n/store.svelte';
+  import { usePagePoster } from '../../poster/page';
+  import { genreSeasonsPoster } from '../../poster/pages/charts';
   import { bandTones } from '../../ui/band-tones';
   import MonthTicks from '../../ui/MonthTicks.svelte';
   import type { ReplayReport } from '../../types';
@@ -25,28 +27,32 @@
   const headline = $derived(report.portrait.cues['genre-seasons']!.line);
   const tones = $derived(bands && view ? bandTones(bands.genres.map(genre => coverColor(genre.cover)), view.palette.bg) : []);
   const albums = $derived(streamAlbums(report.analysis.tracks));
-  const shapes = $derived(bands && width && height
-    ? streamBands([...bands.genres.map(genre => genre.share), bands.other], width, height)
-    : []);
-  const layout = $derived(streamLayout(shapes, labelWidths, bands?.genres.map(genre => albums.get(genre.key)) ?? [], width, height));
-  const layers = $derived.by(() => {
-    if (!bands) return [];
-    return shapes.map((shape, index) => {
-      const genre = bands.genres[index];
-      const tone = genre ? tones[index] : null;
-      const mono = `color-mix(in srgb, var(--text-primary) ${genre ? MONO_FILLS[index % 2] : 8}%, transparent)`;
-      return {
-        key: genre?.key ?? 'other',
-        name: genre ? genreLabel(genre, i18n.locale) : i18n.t('slide08.other'),
-        path: shape.path,
-        fill: tone?.fill ?? mono,
-        ink: tone?.ink ?? 'var(--text-primary)',
-        label: layout.labels[index],
-        covers: layout.stickers[index],
-        labelled: !!genre || shape.label.room >= LABEL_ROOM * height,
-      };
-    });
-  });
+  const series = $derived(bands ? [...bands.genres, null].map((genre, index) => ({
+    key: genre?.key ?? 'other',
+    name: genre ? genreLabel(genre, i18n.locale) : i18n.t('slide08.other'),
+    share: genre?.share ?? bands.other,
+    tone: tones[index],
+    mono: genre ? MONO_FILLS[index % 2] : 8,
+    albums: genre ? albums.get(genre.key) : undefined,
+    minRoom: genre ? 0 : LABEL_ROOM,
+  })) : []);
+  const shapes = $derived(width && height ? streamBands(series.map(item => item.share), width, height) : []);
+  const layout = $derived(streamLayout(shapes, labelWidths, series.map(item => item.albums), width, height));
+  const layers = $derived(shapes.map((shape, index) => {
+    const item = series[index];
+    return {
+      key: item.key,
+      name: item.name,
+      path: shape.path,
+      fill: item.tone?.fill ?? `color-mix(in srgb, var(--text-primary) ${item.mono}%, transparent)`,
+      ink: item.tone?.ink ?? 'var(--text-primary)',
+      label: layout.labels[index],
+      covers: layout.stickers[index],
+      labelled: shape.label.room >= item.minRoom * height,
+    };
+  }));
+
+  usePagePoster('genre-seasons', page => genreSeasonsPoster(page, headline, series, labelWidths));
 </script>
 
 <InsightSlide {headline}>

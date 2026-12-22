@@ -1,4 +1,4 @@
-import { hasYearShape } from '../listening-insights';
+import { annualMinutes, hasYearShape } from '../listening-insights';
 import { historyCountLabel, historyDates, historyNote } from '../history-summary';
 import { formatNumber, isZhLocale, t } from './index';
 import type { Locale } from './messages';
@@ -7,6 +7,7 @@ import type { ReplayReport, SlideId } from '../types';
 interface FactsSummaryCopy {
   source: Record<ReplayReport['source'], string>;
   chapters: Record<SlideId, string>;
+  chartPoster: string;
   history: string;
 }
 
@@ -23,7 +24,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       demo: '这是一份示例报告，用固定的模拟榜单演示排版与计算。',
     },
     chapters: {
-      'color-ribbon': '每道颜色对应一首歌的封面底色，按名次排列。',
+      'color-ribbon': '色带取自上榜专辑的封面。相邻的近似色会合并。',
       'top-song': '年度第一就是榜单首位。名次只代表先后，不代表播放次数或时长。',
       'top-songs': '前十首各放一遍。最长曲时长除以最短曲时长，取整得出次数。',
       'artists-albums': '统计前 50 首里属于同一艺人或专辑的歌，再按专辑名和艺人对照专辑榜前十。',
@@ -35,8 +36,9 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       'year-pulse': '按月份看收听时长，以及每个月最常听的歌。',
       'listening-clock': '一年的收听时长，按当地时间分到一天中的每个小时。',
       identity: '根据年榜里常听的曲风、发行年份、专辑和艺人判断听歌偏好。',
-      'share-poster': 'A 面是年度第一，B 面是最接近平均年份的歌。海报在本机绘制。',
+      'share-poster': '全年时长取自播放记录。收听高峰按累计时长计算。海报在本机绘制。',
     },
+    chartPoster: '年榜里重复出现的艺人和专辑只计一次。海报在本机绘制。',
     history: '{from} 至 {to} 有 {days}的记录，最长连续 {streak}，{label} {count} 次。',
   },
   'zh-TW': {
@@ -46,7 +48,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       demo: '這是一份範例報告，用固定的模擬榜單示範排版與計算。',
     },
     chapters: {
-      'color-ribbon': '每道顏色對應一首歌的封面底色，依名次排列。',
+      'color-ribbon': '色帶取自上榜專輯的封面。相鄰的近似色會合併。',
       'top-song': '年度第一就是榜單首位。名次只代表先後，不代表播放次數或時長。',
       'top-songs': '前十首各放一遍。最長曲時長除以最短曲時長，取整得出次數。',
       'artists-albums': '統計前 50 首裡屬於同一藝人或專輯的歌，再依專輯名與藝人對照專輯榜前十。',
@@ -58,8 +60,9 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       'year-pulse': '依月份看聆聽時長，以及每個月最常聽的歌。',
       'listening-clock': '一年的聆聽時長，依當地時間分到一天中的每個小時。',
       identity: '根據年榜裡常聽的曲風、發行年份、專輯和藝人判斷聽歌偏好。',
-      'share-poster': 'A 面是年度第一，B 面是最接近平均年份的歌。海報在本機繪製。',
+      'share-poster': '全年時長取自播放記錄。聆聽高峰按累計時長計算。海報在本機繪製。',
     },
+    chartPoster: '年榜裡重複出現的藝人和專輯只計一次。海報在本機繪製。',
     history: '{from} 至 {to} 有 {days}的紀錄，最長連續 {streak}，{label} {count} 次。',
   },
   en: {
@@ -69,7 +72,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       demo: 'This is a sample report. A fixed chart shows the layout and the math.',
     },
     chapters: {
-      'color-ribbon': 'Each stripe is one song’s cover color, in rank order.',
+      'color-ribbon': 'The ribbon uses album cover colors from your chart. Similar colors next to each other merge into one band.',
       'top-song': 'Your #1 tops the chart. Rank shows order, not plays or minutes.',
       'top-songs': 'Play the top ten once each. Divide the longest track by the shortest and count whole plays.',
       'artists-albums': 'We count top 50 songs by the same artist or album, then match the top ten albums by title and artist.',
@@ -81,8 +84,9 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       'year-pulse': 'Your listening time by month, and the song you played most in each.',
       'listening-clock': 'A year of listening, spread across the hours of the day in your local time.',
       identity: 'Your top tracks show which genres, release years, albums and artists you return to.',
-      'share-poster': 'Side A is your #1. Side B is the song closest to your average year. The poster is drawn on this device.',
+      'share-poster': 'Your listening history gives the total minutes. The month and hour with the most listening time are your peaks. The poster is drawn on this device.',
     },
+    chartPoster: 'Each artist and album on your chart counts once. The poster is drawn on this device.',
     history: 'From {from} to {to}, you listened on {days}. Your longest streak lasted {streak}. {label} ({count}).',
   },
   ja: {
@@ -92,7 +96,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       demo: 'これはサンプルです。固定の模擬チャートでレイアウトと計算を示しています。',
     },
     chapters: {
-      'color-ribbon': '色の帯は 1 曲ずつのジャケット背景色で、順位どおりに並びます。',
+      'color-ribbon': 'チャートに入ったアルバムのジャケットから色を選び、隣り合う似た色をひとつにまとめています。',
       'top-song': '年間 1 位はチャートの先頭曲です。順位は並び順で、再生回数や時間ではありません。',
       'top-songs': 'トップ 10 を 1 回ずつ再生。最長曲を最短曲で割り、丸ごと再生できる回数を出します。',
       'artists-albums': 'トップ 50 で同じアーティストやアルバムの曲を数え、アルバム名とアーティストでアルバムのトップ 10 と照合します。',
@@ -104,8 +108,9 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       'year-pulse': '月ごとの再生時間と、その月にいちばん聴いた曲です。',
       'listening-clock': '一年分の再生時間を、現地時刻で一日の各時間に振り分けています。',
       identity: '年間ランキングのジャンル、発売年、アルバム、アーティストから好みを読み取ります。',
-      'share-poster': 'A 面は年間 1 位、B 面は平均の年に最も近い曲です。ポスターはこの端末で描画します。',
+      'share-poster': '年間の再生時間は再生履歴の合計です。最も長く聴いた月と時間帯を集計します。ポスターはこの端末で作成します。',
     },
+    chartPoster: '年間チャートで同じアーティストやアルバムは一度だけ数えます。ポスターはこの端末で作成します。',
     history: '{from} から {to} までの{label}は {count} です。音楽を聴いたのは {days}、最長で {streak}連続でした。',
   },
   ko: {
@@ -115,7 +120,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       demo: '샘플 리포트입니다. 고정된 모의 차트로 레이아웃과 계산을 보여 줍니다.',
     },
     chapters: {
-      'color-ribbon': '색 띠 하나가 곡 하나의 커버 배경색이며, 순위대로 놓입니다.',
+      'color-ribbon': '차트에 오른 앨범 표지에서 색을 골라 서로 이웃한 비슷한 색을 하나로 합쳤어요.',
       'top-song': '올해의 1위는 차트 맨 위 곡입니다. 순위는 순서일 뿐, 재생 횟수나 시간이 아닙니다.',
       'top-songs': '톱 10을 한 번씩 재생합니다. 가장 긴 곡을 가장 짧은 곡으로 나눠 완곡 횟수를 냅니다.',
       'artists-albums': '톱 50에서 같은 아티스트나 앨범의 곡을 세고, 앨범명과 아티스트로 앨범 톱 10과 맞춰 봅니다.',
@@ -127,8 +132,9 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       'year-pulse': '달마다 들은 시간과, 그달 가장 많이 들은 곡입니다.',
       'listening-clock': '1년 동안 들은 시간을 현지 시각 기준으로 하루의 시간대에 나눴습니다.',
       identity: '연간 순위에 오른 곡의 장르, 발매 연도, 앨범과 아티스트를 살펴봤어요.',
-      'share-poster': 'A면은 올해의 1위, B면은 평균 연도에 가장 가까운 곡입니다. 포스터는 이 기기에서 그립니다.',
+      'share-poster': '재생 기록에서 총 감상 시간을 더하고 가장 오래 들은 달과 시간대를 찾아요. 포스터는 이 기기에서 만들어요.',
     },
+    chartPoster: '연간 차트에 여러 번 나온 아티스트와 앨범은 한 번만 세요. 포스터는 이 기기에서 만들어요.',
     history: '{from}부터 {to}까지의 기록입니다. {label} {count}회. 총 {days} 동안 들었고 최장 연속 기록은 {streak}입니다.',
   },
   fr: {
@@ -138,7 +144,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       demo: 'Rapport d’exemple. Un classement fictif et fixe montre la mise en page et les calculs.',
     },
     chapters: {
-      'color-ribbon': 'Chaque bande reprend la couleur de pochette d’un titre, dans l’ordre du classement.',
+      'color-ribbon': 'Les couleurs du ruban viennent des pochettes de votre classement. Les teintes voisines proches sont regroupées.',
       'top-song': 'Votre n° 1 est en tête du classement. Le rang donne l’ordre, pas les écoutes ni les minutes.',
       'top-songs': 'Le top 10 joué une fois chacun. Le plus long divisé par le plus court donne le nombre d’écoutes complètes.',
       'artists-albums': 'On compte les titres du top 50 d’un même artiste ou album, puis on compare au top 10 des albums par titre et artiste.',
@@ -150,8 +156,9 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       'year-pulse': 'Votre temps d’écoute mois par mois, et le titre le plus écouté de chaque mois.',
       'listening-clock': 'Une année d’écoute répartie sur les heures de la journée, à l’heure locale.',
       identity: 'Vos goûts ressortent des genres, des années de sortie, des albums et des artistes de votre classement.',
-      'share-poster': 'Face A, votre n° 1. Face B, le titre le plus proche de votre année moyenne. L’affiche est dessinée sur cet appareil.',
+      'share-poster': 'Le total provient de votre historique d’écoute. Les pics correspondent au mois et à l’heure où vous avez écouté le plus longtemps. L’affiche est créée sur cet appareil.',
     },
+    chartPoster: 'Chaque artiste et chaque album du classement ne comptent qu’une fois. L’affiche est créée sur cet appareil.',
     history: 'Du {from} au {to}, votre historique indique {days} d’écoute. La plus longue série dure {streak}. {label} ({count}).',
   },
   es: {
@@ -161,7 +168,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       demo: 'Informe de ejemplo. Una lista simulada y fija muestra el diseño y los cálculos.',
     },
     chapters: {
-      'color-ribbon': 'Cada franja es el color de portada de una canción, en orden de ranking.',
+      'color-ribbon': 'La cinta toma sus colores de las portadas de tu lista. Los tonos parecidos que quedan juntos forman una sola franja.',
       'top-song': 'Tu n.º 1 encabeza la lista. El puesto indica el orden, no reproducciones ni minutos.',
       'top-songs': 'El top 10 sonando una vez cada uno. La más larga dividida entre la más corta da las reproducciones completas.',
       'artists-albums': 'Contamos las canciones del top 50 de un mismo artista o álbum y las cruzamos con el top 10 de álbumes por título y artista.',
@@ -173,8 +180,9 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       'year-pulse': 'Tu tiempo de escucha mes a mes y la canción que más sonó en cada uno.',
       'listening-clock': 'Un año de escucha repartido por las horas del día, en tu hora local.',
       identity: 'Tus preferencias se basan en los géneros, años de lanzamiento, álbumes y artistas de tu lista.',
-      'share-poster': 'Cara A, tu n.º 1. Cara B, la canción más cercana a tu año medio. El póster se dibuja en este dispositivo.',
+      'share-poster': 'El total de minutos sale de tu historial. Los máximos indican el mes y la hora en que más tiempo escuchaste música. El póster se crea en este dispositivo.',
     },
+    chartPoster: 'Cada artista y cada álbum de tu lista anual cuentan una sola vez. El póster se crea en este dispositivo.',
     history: 'Del {from} al {to}, tu historial registra {days} de escucha, con una racha de {streak}. {label} ({count}).',
   },
 };
@@ -204,7 +212,8 @@ export function summarizeFacts(report: ReplayReport, slide: SlideId, locale: Loc
   const { verdict } = report.portrait;
   const method = slide === 'identity' && verdict.preference === 'mixed' ? 'genre-map' : slide;
   const evidence = slide === 'identity' ? verdict.evidence : '';
-  const chapter = [copy.chapters[method], evidence].filter(Boolean).join(isZhLocale(locale) ? '' : ' ');
+  const explanation = slide === 'share-poster' && !annualMinutes(report) ? copy.chartPoster : copy.chapters[method];
+  const chapter = [explanation, evidence].filter(Boolean).join(isZhLocale(locale) ? '' : ' ');
   if (isZhLocale(locale)) {
     return { paragraphs: [chapter + source], history };
   }

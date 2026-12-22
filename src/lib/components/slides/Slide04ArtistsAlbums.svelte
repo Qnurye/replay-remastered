@@ -21,6 +21,8 @@
   import { trackAt } from '../../report-tracks';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
+  import { usePagePoster } from '../../poster/page';
+  import { artistsAlbumsPoster } from '../../poster/pages/library';
 
   interface Props {
     report: ReplayReport;
@@ -170,6 +172,11 @@
   const countUnit = $derived(i18n.t('slide04.countUnit'));
   const appleMusic = $derived(i18n.t('common.appleMusic'));
 
+  usePagePoster('artists-albums', page => artistsAlbumsPoster(page, {
+    kicker, countUnit, artwork: heroArtwork, title: heroTitle, artist: heroMetaArtist,
+    tracks: spines, focus: crateMode ? activeIndex : undefined, outlier,
+  }));
+
   const canPreviewTrack = (song: RankedSong | undefined) =>
     Boolean(player && song && ((report.source !== 'apple-music' && report.source !== 'local') || Boolean(song.previewUrl)));
 
@@ -230,6 +237,7 @@
     if (!crateMode) return;
     const handleOutside = (event: MouseEvent) => {
       const target = event.target;
+      if (target instanceof Element && target.closest('[data-action="poster-save"]')) return;
       if (target instanceof Node && (stageViewportNode?.contains(target) || trackPanel?.contains(target))) {
         return;
       }

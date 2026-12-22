@@ -6,6 +6,8 @@
   import { clockLabels, clockRangeLabel } from '../../i18n/clock';
   import { listeningNotes } from '../../i18n/listening-notes';
   import { clockRange, clockSelection, peakPeriod } from '../../listening-insights';
+  import { usePagePoster } from '../../poster/page';
+  import { CENTER, INNER, MOON_PATH, chartMinutes, clockSpokes, listeningClockPoster } from '../../poster/pages/chart-clock';
   import { fontFamilies } from '../../styles/font-stacks';
   import InsightSlide from '../../ui/InsightSlide.svelte';
   import type { ReplayReport } from '../../types';
@@ -17,26 +19,12 @@
   let { report }: Props = $props();
 
   const hintId = $props.id();
-  const CENTER = 120;
-  const INNER = 60;
-  const REACH = 52;
-  const MIN_REACH = 3;
   const clock = $derived(report.listeningClock);
   const hours = $derived(report.insights?.hourlyMs ?? []);
   const headline = $derived(report.portrait.cues['listening-clock']!.line);
   const labels = $derived(clockLabels[i18n.locale]);
   const period = $derived(clock && peakPeriod(hours, clock.peakHour));
-  const spokes = $derived.by(() => {
-    const loudest = Math.max(...hours, 1);
-    return hours.map((ms, hour) => {
-      const angle = hour / 24 * Math.PI * 2;
-      const outer = INNER + Math.max(MIN_REACH, ms / loudest * REACH);
-      const point = (radius: number) => [CENTER + radius * Math.sin(angle), CENTER - radius * Math.cos(angle)] as const;
-      const [x1, y1] = point(INNER);
-      const [x2, y2] = point(outer);
-      return { hour, x1, y1, x2, y2 };
-    });
-  });
+  const spokes = $derived(clockSpokes(hours));
 
   let picked = $state<number | null>(null);
   let steps = $state(0);
@@ -47,8 +35,13 @@
   const result = $derived(report.insights && clockSelection(report.insights, selected));
   const range = $derived(clockRangeLabel(selected, i18n.locale));
   const arcStart = $derived(selected[0] * 15 - 97.5);
-  const minutes = (ms: number) => i18n.t('facts.minutesUnit', {
-    value: ms > 0 && ms < 60000 ? '<1' : i18n.number(Math.round(ms / 60000)),
+  const minutes = (ms: number) => chartMinutes(ms, i18n.locale);
+
+  usePagePoster('listening-clock', page => {
+    if (!clock || !result) return;
+    listeningClockPoster(page, {
+      headline, period, peakHour: clock.peakHour, spokes, selected, range, arcStart, result,
+    });
   });
 
   function select(hour: number) {
@@ -167,7 +160,7 @@
                 />
               {/each}
               <g class="mark" transform="translate(120 87)">
-                <path d="M3.2 -6.4a6.6 6.6 0 1 0 3.4 11.2A7.6 7.6 0 0 1 3.2 -6.4Z" />
+                <path d={MOON_PATH} />
               </g>
               <g class="mark" transform="translate(120 153)">
                 <circle r="3.4" />

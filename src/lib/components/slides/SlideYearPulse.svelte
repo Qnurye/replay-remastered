@@ -14,6 +14,8 @@
   import { catalogLang } from '../../i18n/catalog-language';
   import { monthName } from '../../i18n/listening-copy';
   import { monthNote } from '../../i18n/listening-notes';
+  import { usePagePoster } from '../../poster/page';
+  import { yearPulsePoster } from '../../poster/pages/charts';
 
   interface Props {
     report: ReplayReport;
@@ -43,6 +45,18 @@
   let picked = $state<number | null>(null);
   const activeMonth = $derived(picked !== null && highlights.has(picked) ? picked : defaultMonth);
   const active = $derived(activeMonth === null ? undefined : highlights.get(activeMonth));
+  const note = $derived(story ? monthNote(story, i18n.locale) : undefined);
+  const hideNote = $derived(story?.kind === 'song' && activeMonth !== peak);
+
+  usePagePoster('year-pulse', page => {
+    const month = activeMonth ?? peak;
+    if (month === null) return;
+    yearPulsePoster(page, {
+      headline, note: hideNote ? undefined : note, levels, peak, month,
+      ms: shape?.monthlyMs[month], leader: leaders[month], highlights, selectable,
+    });
+  });
+
   const activeMatch = $derived.by(() => {
     const song = active;
     if (picked !== null || !song) return null;
@@ -119,7 +133,7 @@
   </svg>
 {/snippet}
 
-<InsightSlide {headline} note={story ? monthNote(story, i18n.locale) : undefined} hideNote={story?.kind === 'song' && activeMonth !== peak}>
+<InsightSlide {headline} {note} {hideNote}>
   {#snippet children(headingId)}
     <div class="body">
       {#if shape}

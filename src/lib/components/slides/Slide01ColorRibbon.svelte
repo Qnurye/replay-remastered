@@ -2,6 +2,7 @@
   import RollingNumber from '../../ui/RollingNumber.svelte';
   import { interruptDrag } from '../../motion/pointer-interruption';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
+  import { annualMinutes } from '../../listening-insights';
   import { buildColorRibbon, ribbonGradient, ribbonSongStops } from '../../analytics';
   import { createSpringRig } from '../../motion/spring-rig';
   import { untrack } from 'svelte';
@@ -22,6 +23,8 @@
   import NowPlayingCard from '../../ui/NowPlayingCard.svelte';
   import { i18n } from '../../i18n/store.svelte';
   import type { MessageKey } from '../../i18n';
+  import { usePagePoster } from '../../poster/page';
+  import { colorRibbonPoster } from '../../poster/pages/library';
 
   interface Props {
     report: ReplayReport;
@@ -118,8 +121,9 @@
   const selectedStop = $derived(stops.find(stop => stop.rank === active?.song.rank));
   const focusedSong = $derived(stripes[Math.min(last, Math.max(0, tintIndex))]?.song);
   const palette = $derived(focusedSong ? buildSlidePalette(focusedSong.artwork) : null);
-  const minuteUnit = $derived(i18n.t(report.insights?.totalMinutes === 1 ? 'slide01.heroSingleUnit' : 'slide01.heroUnit'));
-  const minutes = $derived(report.insights && i18n.number(report.insights.totalMinutes));
+  const totalMinutes = $derived(annualMinutes(report));
+  const minuteUnit = $derived(i18n.t(totalMinutes === 1 ? 'slide01.heroSingleUnit' : 'slide01.heroUnit'));
+  const minutes = $derived(totalMinutes === undefined ? undefined : i18n.number(totalMinutes));
   const mood = $derived<Mood>(portrait.light.validRanks.length ? portrait.light.paletteMood : 'shelf');
 
   const MOOD_KEYS: Record<Mood, [MessageKey, MessageKey]> = {
@@ -135,6 +139,10 @@
   const words = $derived(MOOD_KEYS[mood].map((key) => i18n.t(key)));
   const canPreview = $derived(canPreviewSong(active?.song));
   const hasPreviews = $derived(stripes.some(({ song }) => canPreviewSong(song)));
+
+  usePagePoster('color-ribbon', page => colorRibbonPoster(page, {
+    tracks: portrait.tracks, center, bands, minutes, minuteUnit, words,
+  }));
 
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
 

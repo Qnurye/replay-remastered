@@ -15,10 +15,11 @@
   import { catalogLang } from '../../i18n/catalog-language';
   import { formatRecordSpan } from '../../i18n/record-span';
   import { featuredTracks } from '../../report-tracks';
+  import { usePagePoster } from '../../poster/page';
+  import { identityPoster } from '../../poster/pages/records';
 
   interface Props {
     report: ReplayReport;
-    onOpenFacts?: () => void;
     onTintOverride?: (palette: SlidePalette | null) => void;
   }
 
@@ -100,6 +101,15 @@
   });
   const spanNote = $derived(span ? formatRecordSpan(i18n.locale, span.yearA, span.yearB, span.gap) : null);
   const activeLabel = $derived(i18n.t(flipped && sideB ? 'slide09.sideBMark' : 'slide09.sideAMark'));
+
+  usePagePoster('identity', page => identityPoster(page, {
+    design,
+    title,
+    portraitLine,
+    song: shown,
+    back: flipped && sideB ? sideA : sideB,
+    year: yearOf(shown),
+  }));
 
   function openRecord() {
     airborne = false;

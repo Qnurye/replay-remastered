@@ -11,6 +11,7 @@ export interface Sleeve {
 }
 
 export interface SleeveRenderOptions {
+  imprint?: boolean;
   phase?: number;
   breathe?: number;
   pointerX?: number;
@@ -270,7 +271,7 @@ export function printSleeve(
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   ctx.font = titleFont;
-  ctx.fillText(APP_TITLE, 60, 82, 880);
+  if (options?.imprint !== false) ctx.fillText(APP_TITLE, 60, 82, 880);
 
   ctx.restore();
 }

@@ -10,6 +10,8 @@
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { trackAt } from '../../report-tracks';
+  import { usePagePoster } from '../../poster/page';
+  import { genrePoster } from '../../poster/pages/genres';
   import { countLabel } from '../../i18n/count-label';
 
   interface Props {
@@ -165,6 +167,15 @@
   });
 
   $effect(() => () => onTintOverride?.(null));
+
+  usePagePoster('genre-map', page => genrePoster(page, {
+    genres: genres.map(genre => ({ ...genre, color: normalizeHex(toneOf(genre).fill, page.palette.textMuted) })),
+    total,
+    selectedKey,
+    island: island && islandTrack
+      ? { title: i18n.t('slide08.loneTrack', { genre: island.name }), song: islandTrack }
+      : undefined,
+  }));
 </script>
 
 {#snippet linkIcon()}

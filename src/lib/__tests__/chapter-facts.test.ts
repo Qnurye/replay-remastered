@@ -5,6 +5,7 @@ import { chapterFacts } from '../chapter-facts';
 import { monthCoverage, reportCoverage } from '../coverage';
 import { loadDemoScenario } from '../demo/datasets';
 import { LOCALE_LIST, t } from '../i18n';
+import { factsSummaryCopy, summarizeFacts } from '../i18n/facts-summary';
 import { methods } from '../i18n/methods';
 import { computePosterLayout } from '../poster/render-poster';
 import { parsePlayHistoryCsvText } from '../tier-b';
@@ -38,6 +39,17 @@ function posterHead(report: ReplayReport) {
     .map(item => item.kind === 'text' && item.text);
 }
 
+it.each(LOCALE_LIST)('explains only the available poster data in $value', ({ value }) => {
+  const report = buildReplayReport(sample());
+  const copy = factsSummaryCopy[value];
+  const paragraph = () => summarizeFacts(report, 'share-poster', value).paragraphs.join(' ');
+  expect(paragraph()).toContain(copy.chapters['share-poster']);
+  expect(paragraph()).not.toContain(copy.chartPoster);
+  delete report.insights;
+  expect(paragraph()).toContain(copy.chartPoster);
+  expect(paragraph()).not.toContain(copy.chapters['share-poster']);
+});
+
 describe('chart dates', () => {
   it('keeps monthly data separate from the Apple annual cutoff, even after all twelve months arrive', () => {
     const data = sample();
@@ -48,9 +60,9 @@ describe('chart dates', () => {
     expect(reportCoverage(apple, 'zh').range).toBe('截止日未提供');
     expect(posterHead(apple)).toEqual(['Replay ’26 Remastered']);
     const poster = chapterFacts(apple, 'share-poster', 'zh');
-    expect(poster.rows[1].detail).toContain('封面可能带有歌名或艺人名');
+    expect(poster.rows.at(-2)?.detail).toContain('封面可能带有歌名或艺人名');
     expect(poster.rows.at(-1)?.value).toBe('截止日未提供');
-    expect(chapterFacts(demo, 'share-poster', 'zh').rows[1].detail).toContain('本机绘制');
+    expect(chapterFacts(demo, 'share-poster', 'zh').rows.at(-2)?.detail).toContain('本机绘制');
     expect(chapterFacts(apple, 'year-pulse', 'zh').rows[0].value).toBe('1 月–12 月');
     expect(chapterFacts(apple, 'color-ribbon', 'zh').rows.at(-1)?.detail).toContain('重新取榜');
   });

@@ -23,8 +23,9 @@
   import { buildSlidePalette, paletteToCssVars, plainSleeve } from '../color';
   import { acquireProMotionBoost } from '../motion/promotion';
   import { loadFactsSheet, warmReportOverlays } from '../preload';
-  import { genreDesign, usesHeavyType } from '../genre-design';
-  import { posterEdition } from '../poster/edition';
+  import { createPagePosters } from '../poster/page';
+  import PosterDownload from '../poster/PosterDownload.svelte';
+  import { posterTheme } from '../poster/edition';
   import { DEFAULT_THEME_COLOR, syncThemeColor } from '../theme-color';
   import { attachStageGestures, observeReducedMotion, pageScrollsVertically } from '../motion/transition';
   import { createSpringRig } from '../motion/spring-rig';
@@ -148,6 +149,7 @@
   }: Props = $props();
 
   provideLensPool();
+  const posters = createPagePosters();
   onMount(() => onReportAction('report_ready'));
 
   onMount(() => {
@@ -236,9 +238,7 @@
   const overlayOpen = $derived(factsOpen || menuOpen || entryOpen);
   const reportIdentity = $derived(`${report.source}:${report.year}:${report.summaryCounts.songs}`);
   const activeLabel = $derived(chapterLabel(activeSlide));
-  const edition = $derived(posterEdition(report));
-  const design = $derived(genreDesign(report.portrait.verdict));
-  const heavy = $derived(design ? usesHeavyType(design) : edition === 'modern');
+  const { edition, design, heavy } = $derived(posterTheme(report));
 
   function chapterLabel(slide: SlideId) {
     return i18n.t(`chapter.${slide}`);
@@ -301,7 +301,7 @@
   let threadNode = $state<HTMLElement | null>(null);
   let waving = $state(false);
   let chromeLeft = $state<HTMLElement | null>(null);
-  let helpButton = $state<HTMLButtonElement>();
+  let downloadButton = $state<HTMLButtonElement>();
   let hintLearned = $state(false);
   let hintReady = $state(false);
   const hintVisible = $derived(hintReady && !hintLearned && activeSlide === 'color-ribbon' && !overlayOpen && !pendingNavigation);
@@ -318,18 +318,18 @@
 
   function runWave(surface: HTMLElement) {
     const wordmark = chromeLeft;
-    const help = helpButton;
+    const download = downloadButton;
     let wordmarkBounds: DOMRect | undefined;
-    let helpBounds: DOMRect | undefined;
+    let downloadBounds: DOMRect | undefined;
     const measure = () => {
       wordmarkBounds = wordmark?.getBoundingClientRect();
-      helpBounds = help?.getBoundingClientRect();
+      downloadBounds = download?.getBoundingClientRect();
     };
     measure();
     const observer = new ResizeObserver(measure);
     window.addEventListener('resize', measure);
     if (wordmark) observer.observe(wordmark);
-    if (help) observer.observe(help);
+    if (download) observer.observe(download);
     window.addEventListener('scroll', measure, { passive: true });
     const peek = (crest: WaveCrest | null) => {
       if (!threadNode) return;
@@ -339,7 +339,7 @@
       const overlaps = (bounds?: DOMRect) => Boolean(bounds && covers && covers.bottom > bounds.top
         && covers.right > bounds.left - YIELD_MARGIN_PX && covers.left < bounds.right + YIELD_MARGIN_PX);
       wordmark?.classList.toggle('is-yielding', overlaps(wordmarkBounds));
-      if (overlaps(helpBounds)) waveHandle?.release();
+      if (overlaps(downloadBounds)) waveHandle?.release();
     };
     const handle = playThreadWave(surface, { onCrest: peek, onEnd: () => (waving = false) });
     waveHandle = handle;
@@ -673,7 +673,6 @@
       else delete slideTints[slide];
     };
   }
-  const openFacts = () => void showFacts();
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
@@ -729,22 +728,17 @@
     <div class="chrome-left" bind:this={chromeLeft}>
       <span class="wordmark"><Wordmark /></span>
     </div>
-    <button
-      data-action="facts-open"
-      type="button"
-      class="method"
-      bind:this={helpButton}
-      aria-label={`${i18n.t('coverage.button')}, ${activeLabel}`}
-      aria-haspopup="dialog"
-      data-interactive
-      onclick={openFacts}
-    >
-      <GlassLens backdrop="floating" />
-      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-        <path d="M6.5 6.7a3.5 3.5 0 1 1 5.3 3c-1.2.7-1.8 1.2-1.8 2.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-        <circle cx="10" cy="15.8" r="1.1" fill="currentColor" />
-      </svg>
-    </button>
+    <PosterDownload
+      bind:button={downloadButton}
+      source={posters.get(activeSlide)}
+      slide={activeSlide}
+      label={activeLabel}
+      palette={effectivePalette}
+      disabled={overlayOpen || !!pendingNavigation || dragging}
+      {heavy}
+      {report}
+      {onReportAction}
+    />
   </header>
 
   {#if warning && currentIndex === 0}
@@ -770,12 +764,10 @@
                   <p>{i18n.t('analysis.missing')}</p>
                 </section>
               {:else if slideId === 'release-era'}
-                <ActiveSlideComponent {report} {player} onOpenFacts={openFacts} {onTintOverride} />
+                <ActiveSlideComponent {report} {player} {onTintOverride} />
               {:else}
                 <ActiveSlideComponent {report} {onTintOverride} />
               {/if}
-            {:else if slideId === 'identity'}
-              <ActiveSlideComponent {report} onOpenFacts={openFacts} {onTintOverride} />
             {:else if slideId === 'share-poster'}
               <ActiveSlideComponent
                 {report}
@@ -1084,7 +1076,7 @@
   .chrome {
     --chrome-gutter: clamp(16px, 5vw, 24px);
     --chrome-inset: max(3px, env(safe-area-inset-top));
-    --help-size: 38px;
+    --chrome-size: 38px;
     display: contents;
   }
 
@@ -1095,8 +1087,8 @@
     z-index: 5;
     display: flex;
     align-items: center;
-    height: var(--help-size);
-    max-width: calc(100% - 2 * var(--chrome-gutter) - var(--help-size) - 8px);
+    height: var(--chrome-size);
+    max-width: calc(100% - 2 * var(--chrome-gutter) - var(--chrome-size) - 8px);
     pointer-events: none;
     transition: opacity 240ms ease;
   }
@@ -1109,37 +1101,6 @@
     white-space: nowrap;
     text-overflow: ellipsis;
     transition: color var(--glass-ink-fade);
-  }
-
-  .method {
-    --glass-press-scale: 1.1;
-    position: sticky;
-    top: calc(3px + var(--chrome-inset));
-    z-index: 10;
-    display: inline-flex;
-    justify-content: center;
-    align-items: center;
-    flex: none;
-    width: var(--help-size);
-    height: var(--help-size);
-    margin: var(--chrome-inset) var(--chrome-gutter) 3px auto;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: none;
-    color: var(--lg-ink);
-    cursor: pointer;
-    pointer-events: auto;
-    -webkit-tap-highlight-color: transparent;
-    transition:
-      opacity 240ms ease,
-      var(--glass-color-transition),
-      transform var(--dur-glass-settle) var(--ease-glass-settle);
-  }
-
-  .method:focus-visible {
-    outline: 2px solid currentColor;
-    outline-offset: 2px;
   }
 
   .chrome-left:global(.is-yielding) {

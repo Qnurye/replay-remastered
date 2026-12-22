@@ -19,6 +19,8 @@
   import { prefersReducedMotion } from '../../motion/reduced-motion';
   import { lockScroll } from '../../motion/scroll-lock';
   import { trackAt } from '../../report-tracks';
+  import { usePagePoster } from '../../poster/page';
+  import { newVsOldPoster } from '../../poster/pages/records';
   import { i18n } from '../../i18n/store.svelte';
   import { comparisonRole } from '../../i18n/comparison';
   import { formatPercent } from '../../i18n';
@@ -264,6 +266,11 @@
   }
 
   const paneLabel = (song: RankedSong) => [role(song), comparisonYear(song), song.name, song.artistName].filter(Boolean).join(', ');
+
+  const posterPane = (song: RankedSong) => ({ song, role: role(song), year: comparisonYear(song) });
+  usePagePoster('new-vs-old', page => newVsOldPoster(page, header,
+    comparison ? [posterPane(comparison[0]), posterPane(comparison[1])] : null, seam,
+  ));
 
   const pointerHold = (pointerId: number) => `pointer:${pointerId}`;
 

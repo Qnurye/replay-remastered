@@ -65,7 +65,7 @@ it('keeps small shares visible in large charts', () => {
   expect(formatPercent(1, 'zh')).toBe('100%');
 });
 
-it('keeps the poster and its facts aligned with the active age, span and B-side beyond rank 100', () => {
+it('uses the full chart for the poster, its cover choice and the listening stats in the menu', () => {
   const { dataset, tierB } = history();
   const representative = dataset.songs[151];
   representative.releaseYear = 1997;
@@ -73,13 +73,14 @@ it('keeps the poster and its facts aligned with the active age, span and B-side 
   const report = buildReplayReport(dataset, tierB, 'zh');
   expect(report.analysis.sides.b).toBe(152);
   expect(posterSides(report).b?.id).toBe(representative.id);
-  expect(chapterFacts(report, 'share-poster', 'zh').rows[0].value).toBe('A #1 / B #152');
+  const facts = chapterFacts(report, 'share-poster', 'zh').rows;
+  expect(facts[0]).toMatchObject({ label: '首歌上榜', value: '160' });
+  expect(facts.map(row => row.value)).not.toContain('A #1 / B #152');
   const lines = computePosterLayout(report, 'a-front', 'zh').blocks.flatMap(block => block.kind === 'text' ? [block.text] : []);
   const age = report.analysis.age.listeningAge!;
-  const span = report.analysis.split.yearSpan!;
   expect(lines).toContain(t('poster.ageValue', { age }, 'zh'));
-  expect(lines).toContain(span ? t('poster.spanValue', { span }, 'zh') : t('poster.sameYear', { year: 1980 }, 'zh'));
-  expect(lines.join(' ')).not.toMatch(/本机|Apple \+/);
+  expect(lines).toEqual(expect.arrayContaining(['160', '首歌上榜', '上榜专辑', '上榜新歌', '59']));
+  expect(lines.join(' ')).not.toMatch(/本机|Apple \+|#152|作品跨度|46 年|分钟/);
 });
 
 it.each([
