@@ -1,4 +1,5 @@
 import type { Locator } from '@playwright/test';
+import { writeFile } from 'node:fs/promises';
 import { stretchBar } from '../../src/lib/ui/rida-physics';
 import { expect, saveFrames, test } from './report';
 
@@ -11,15 +12,21 @@ export async function checkRefraction(tab: Locator, name: string) {
   const held = stretchBar(box.width, box.height, 1, 0, 0);
   const clip = { x: Math.floor(box.x), y: Math.floor(box.y), width: Math.ceil(box.width), height: Math.ceil(box.height) };
   const capture = async (state: string) => {
-    const png = await page.screenshot({ clip, path: test.info().outputPath(name + '-lens-' + state + '.png') });
+    let png = await page.screenshot({ clip });
+    let stable = 0;
+    await expect.poll(async () => {
+      const next = await page.screenshot({ clip });
+      stable = png.equals(next) ? stable + 1 : 0;
+      png = next;
+      return stable;
+    }, { intervals: [100, 120, 150], message: name + ' did not settle while ' + state }).toBeGreaterThanOrEqual(2);
+    await writeFile(test.info().outputPath(name + '-lens-' + state + '.png'), png);
     return 'data:image/png;base64,' + png.toString('base64');
   };
   const rest = await capture('rest');
   const center = (await choice.boundingBox())!;
   await page.mouse.move(center.x + center.width / 2, center.y + center.height / 2);
   await page.mouse.down();
-  const start = await page.evaluate(() => performance.now());
-  await page.waitForFunction(t => performance.now() - t >= 500, start);
   await expect(tab).toHaveClass(/is-pressed/);
   const pressed = await capture('pressed');
   await page.mouse.up();

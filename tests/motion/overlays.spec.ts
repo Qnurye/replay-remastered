@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { REPORT_YEAR } from '../../src/lib/season';
-import { action, enter, expect, frames, saveFrames, test } from './report';
+import { action, continueFromNotice, enter, expect, frames, saveFrames, test } from './report';
 
 for (const width of [390, 1100]) {
   test('menu, facts and import hand off focus and release the page at ' + width, async ({ page }) => {
@@ -126,6 +126,6 @@ test('launch holds input until the first report is ready', async ({ page }) => {
   expect(samples.some(f => f.opacity > 0 && f.opacity < 1)).toBe(true);
   expect(samples.filter(f => f.opacity > 0.7 && !f.held)).toEqual([]);
   await expect(page.locator('.launch')).toHaveCount(0);
-  await action(page, 'entry-continue').click();
+  await continueFromNotice(page);
   await expect(page.locator('main.canvas .slide-frame')).toHaveAttribute('data-slide', 'color-ribbon');
 });

@@ -53,10 +53,20 @@ export async function workerWebGL(page: Page) {
   }, LENS_CONTEXT);
 }
 
+export async function continueFromNotice(page: Page) {
+  const button = action(page, 'entry-continue');
+  await page.getByRole('alertdialog').evaluate(async sheet => {
+    await document.fonts.ready;
+    await Promise.allSettled(sheet.getAnimations().map(animation => animation.finished));
+  }, undefined, { timeout: 15_000 });
+  await expect(button).toBeInViewport({ ratio: 0.98 });
+  await button.click();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+}
+
 export async function enter(page: Page, demo: 'crate' | 'classical' = 'crate') {
   await page.goto('/?demo=' + demo);
-  await action(page, 'entry-continue').click({ timeout: 15_000 });
-  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await continueFromNotice(page);
   await expect(page.locator('.stage [role="progressbar"][aria-valuemax]')).toHaveAttribute('aria-valuemax', String(reportScreens.length));
   await page.evaluate(async () => { await document.fonts.ready; });
   await frames(page);
