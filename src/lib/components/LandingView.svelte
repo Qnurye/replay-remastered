@@ -401,10 +401,7 @@
     line-height: 0.98;
     letter-spacing: -0.045em;
     text-wrap: balance;
-  }
-
-  .question:global([data-painted]) {
-    -webkit-text-fill-color: transparent;
+    text-shadow: 0 0 30px rgb(9 8 7 / 72%);
   }
 
   .hero:lang(zh) {

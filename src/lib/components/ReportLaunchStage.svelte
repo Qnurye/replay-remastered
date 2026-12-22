@@ -21,13 +21,12 @@
   } from '../motion/launch-progress';
   import { prefersReducedMotion } from '../motion/reduced-motion';
   import {
-    ABORT_MS,
     CALM_FADE_MS,
-    REVEAL_MS,
+    REVEAL_EASING,
     SHIMMER_PERIOD_MS,
     VEIL_DURATION_MS,
     hairlineRingOpacity,
-    revealHoldDelay,
+    releaseLaunch,
     veilRadius,
     veilReach,
   } from '../motion/sonic-blast';
@@ -56,8 +55,6 @@
 
   let { active, origin = null, label, reducedMotion, mode = 'reveal', stage = 'opening', hasPreviews = false }: Props = $props();
 
-  const EASE_EDITORIAL = 'cubic-bezier(0.22, 1, 0.36, 1)';
-  const EASE_ABORT = 'cubic-bezier(0.4, 0, 0.2, 1)';
   const SWATCHES = ['#3a3a3c', '#2e2e30', '#48484a', '#262628', '#525254'];
   const SLEEVE_TONES = ['#1c1c1e', '#222224', '#262629', '#18181a', '#202022', '#1a1a1c', '#242426'];
   const RAIL_TONES = [
@@ -74,15 +71,13 @@
   }));
   const SKIP_GLYPH = skipPath(0);
   const PLAY_GLYPH = playPausePath(0);
-  const LAUNCH_STYLE = `--dock-height: ${DOCK_HEIGHT}px; --progress-width: ${DOCK_PROGRESS_WIDTH}px; --shimmer-period: ${SHIMMER_PERIOD_MS}ms; --part-enter: ${PART_ENTER_MS}ms ${EASE_EDITORIAL}; --calm-fade: ${CALM_FADE_MS}ms ease-out`;
+  const LAUNCH_STYLE = `--dock-height: ${DOCK_HEIGHT}px; --progress-width: ${DOCK_PROGRESS_WIDTH}px; --shimmer-period: ${SHIMMER_PERIOD_MS}ms; --part-enter: ${PART_ENTER_MS}ms ${REVEAL_EASING}; --calm-fade: ${CALM_FADE_MS}ms ease-out`;
 
   let run = $state.raw<Run | null>(null);
   let exit = $state<Exit | null>(null);
-  let released = $state(false);
   let entered = $state(0);
   let serial = 0;
   let progress: LaunchProgress | null = null;
-  const timers = new Set<ReturnType<typeof setTimeout>>();
 
   $effect(() => {
     if (active) untrack(ignite);
@@ -95,31 +90,15 @@
   });
 
   $effect(() => () => {
-    clearTimers();
     progress?.stop();
   });
 
   const shows = (part: LaunchPart) => entered > partIndex(part);
 
-  function later(delay: number, task: () => void) {
-    const timer = setTimeout(() => {
-      timers.delete(timer);
-      task();
-    }, delay);
-    timers.add(timer);
-  }
-
-  function clearTimers() {
-    for (const timer of timers) clearTimeout(timer);
-    timers.clear();
-  }
-
   function ignite() {
-    clearTimers();
     progress?.stop();
     const point = origin ?? { x: window.innerWidth / 2, y: window.innerHeight * 0.78 };
     exit = null;
-    released = false;
     entered = 0;
     run = {
       id: ++serial,
@@ -132,20 +111,9 @@
   }
 
   function settle() {
-    const current = run;
-    if (!current || released) return;
-    released = true;
+    if (!run || exit) return;
     progress?.stop();
-    const style: Exit = mode === 'abort' ? 'abort' : 'reveal';
-    const hold = style === 'reveal' ? revealHoldDelay(performance.now() - current.startedAt, current.calm) : 0;
-    later(hold, () => {
-      exit = style;
-      later(style === 'abort' ? ABORT_MS : REVEAL_MS, () => {
-        run = null;
-        exit = null;
-        released = false;
-      });
-    });
+    exit = mode;
   }
 
   function launch(node: HTMLElement) {
@@ -155,8 +123,9 @@
     const fit = () => {
       if (crate) crate.style.setProperty('--sleeve', `${sleeveSize(window.innerWidth, window.innerHeight, crate.clientWidth)}px`);
     };
+    if (!current.calm && typeof node.animate === 'function') return unfold(node, current, fit);
     fit();
-    return current.calm ? fadeIn(node, fit) : unfold(node, current, fit);
+    return fadeIn(node, fit);
   }
 
   function fadeIn(node: HTMLElement, fit: () => void) {
@@ -197,14 +166,11 @@
   }
 
   function depart(node: HTMLElement, style: Exit | null) {
-    if (!style || typeof node.animate !== 'function') return;
-    const reveal = style === 'reveal';
-    const motion = node.animate([{ opacity: getComputedStyle(node).opacity }, { opacity: 0 }], {
-      duration: reveal ? REVEAL_MS : ABORT_MS,
-      easing: reveal ? EASE_EDITORIAL : EASE_ABORT,
-      fill: 'forwards',
+    const current = untrack(() => run);
+    if (!style || !current) return;
+    return releaseLaunch(node, style, current, () => {
+      if (run === current) run = null;
     });
-    return () => motion.cancel();
   }
 </script>
 
@@ -213,7 +179,7 @@
     <div
       class="launch"
       class:is-calm={run.calm}
-      class:is-released={released}
+      class:is-released={!!exit}
       data-surface="dark"
       data-locale={i18n.locale}
       style={LAUNCH_STYLE}
@@ -353,14 +319,11 @@
     contain: strict;
     color: rgba(255, 255, 255, 0.72);
     font-family: var(--font-ui);
+    pointer-events: auto;
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
-  }
-
-  .launch.is-released {
-    pointer-events: none;
   }
 
   .veil {

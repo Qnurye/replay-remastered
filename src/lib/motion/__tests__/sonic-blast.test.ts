@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ABORT_MS,
   CALM_FADE_MS,
@@ -15,6 +15,7 @@ import {
   editorialEase,
   hairlineRingOpacity,
   maxCornerDistance,
+  releaseLaunch,
   revealHoldDelay,
   veilRadius,
   veilReach,
@@ -145,5 +146,75 @@ describe('calm luminance shimmer', () => {
       expect(opacity).toBeGreaterThanOrEqual(SHIMMER_BASE_OPACITY - 1e-9);
       expect(opacity).toBeLessThanOrEqual(SHIMMER_PEAK_OPACITY + 1e-9);
     }
+  });
+});
+
+describe('launch handoff', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function stage() {
+    const fade = { onfinish: null as (() => void) | null, oncancel: null as (() => void) | null, cancel: vi.fn() };
+    const move = { cancel: vi.fn() };
+    const rise = { pause: vi.fn() };
+    const crate = {
+      getBoundingClientRect: () => ({ top: 140 }),
+      animate: vi.fn(() => move),
+      getAnimations: () => [rise],
+    };
+    const target = { getBoundingClientRect: () => ({ top: 174 }) };
+    const pause = vi.fn();
+    const node = {
+      animate: vi.fn(() => fade),
+      getAnimations: () => [{ pause }],
+      querySelector: (selector: string) => selector === '.crate.is-in' ? crate : null,
+    };
+    const report = { querySelector: (selector: string) => selector === '.crate' ? target : null };
+    vi.stubGlobal('document', { querySelector: () => report });
+    vi.stubGlobal('getComputedStyle', () => ({ opacity: '0.8' }));
+    vi.stubGlobal('performance', { now: () => 80 });
+    const finish = vi.fn();
+    const release = (mode: 'abort' | 'reveal', calm = false) =>
+      releaseLaunch(node as unknown as HTMLElement, mode, { startedAt: 0, calm }, finish);
+    return { node, release, fade, move, crate, pause, finish };
+  }
+
+  it('aligns visible placeholders and releases input with the actual fade', () => {
+    const { node, release, fade, finish, crate } = stage();
+    release('reveal');
+    expect(crate.getAnimations()[0].pause).toHaveBeenCalledOnce();
+    expect(crate.animate).toHaveBeenCalledWith([
+      { transform: 'translateY(0)' }, { transform: 'translateY(34px)' },
+    ], expect.objectContaining({ fill: 'forwards' }));
+    expect(node.animate).toHaveBeenCalledWith([
+      { opacity: '0.8', pointerEvents: 'auto' }, { opacity: 0, pointerEvents: 'none' },
+    ], expect.objectContaining({ delay: MIN_HOLD_MS - 80, duration: REVEAL_MS }));
+    expect(finish).not.toHaveBeenCalled();
+    fade.onfinish?.();
+    expect(finish).toHaveBeenCalledOnce();
+  });
+
+  it('freezes the blast on a failed connection and fades without a hold', () => {
+    const { node, release, pause, crate } = stage();
+    release('abort');
+    expect(pause).toHaveBeenCalledOnce();
+    expect(crate.animate).not.toHaveBeenCalled();
+    expect(node.animate).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ delay: 0, duration: ABORT_MS }));
+  });
+
+  it('skips spatial adjustment and the hold for reduced motion', () => {
+    const { node, release, crate } = stage();
+    release('reveal', true);
+    expect(crate.animate).not.toHaveBeenCalled();
+    expect(node.animate).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ delay: 0 }));
+  });
+
+  it('stops both animations on a restart without completing the previous run', () => {
+    const { release, fade, move, finish } = stage();
+    release('reveal')?.();
+    expect(fade.cancel).toHaveBeenCalledOnce();
+    expect(move.cancel).toHaveBeenCalledOnce();
+    expect(fade.onfinish).toBeNull();
+    expect(fade.oncancel).toBeNull();
+    expect(finish).not.toHaveBeenCalled();
   });
 });

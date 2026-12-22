@@ -2,6 +2,7 @@
   import { nativeGlassOptics } from '../ui/glass-optics';
   import { ribbonGradient, ribbonPosition } from '../analytics';
   import { analysisSlides } from '../portrait';
+  import { resolveSides } from '../report-tracks';
   import { fitReading } from '../ui/reading-layout';
   import ReadingText from '../ui/ReadingText.svelte';
   import { onMount, tick, untrack, type Component } from 'svelte';
@@ -252,8 +253,10 @@
         return report.topSongs[0]?.palette ?? report.masterPalette;
       case 'artists-albums':
         return report.artistsAndAlbums.palette;
-      case 'release-era':
-        return report.releaseEra.palette;
+      case 'release-era': {
+        const artwork = resolveSides(report.analysis).a?.artwork;
+        return artwork ? buildSlidePalette(artwork) : report.releaseEra.palette;
+      }
       case 'new-vs-old':
         return report.newVsOld.palette;
       case 'composers':

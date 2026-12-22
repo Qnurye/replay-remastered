@@ -139,6 +139,7 @@
     position: absolute;
     inset: 0;
     will-change: opacity;
+    transition-property: none;
   }
 
   .theme-edge {

@@ -395,7 +395,7 @@ function drawFrames(dx: number, dy: number): Keyframe[] {
   ];
 }
 
-function sendHome(node: HTMLElement, cover: OutgoingHeroSnapshot, from: Sighting) {
+function sendHome(node: HTMLElement, cover: OutgoingHeroSnapshot, from: Sighting, onReturn?: () => void) {
   const origin = ribbonOrigin(cover, from.rect);
   if (!origin) return;
   launch(
@@ -404,7 +404,14 @@ function sendHome(node: HTMLElement, cover: OutgoingHeroSnapshot, from: Sighting
     [node],
     returnFrames(origin.dx, origin.dy, from.opacity),
     { duration: 460, easing: 'cubic-bezier(0.32, 0, 0.2, 1)' },
-    { homing: true, startAngle: from.angle, onFinish: origin.pulse },
+    {
+      homing: true,
+      startAngle: from.angle,
+      onFinish: () => {
+        origin.pulse();
+        onReturn?.();
+      },
+    },
   );
 }
 
@@ -434,6 +441,13 @@ function drawIn(node: HTMLElement, options: HeroCoverOptions, target: DOMRect, d
     keepHidden(flight);
     landed();
   }
+
+  return () => {
+    if (!flights.delete(flight)) return;
+    clearTimeout(timer);
+    revealHeld(flight);
+    landed();
+  };
 }
 
 export function runCoverTransition(outgoing: OutgoingHeroSnapshot | null): void {
@@ -465,8 +479,10 @@ export function runCoverTransition(outgoing: OutgoingHeroSnapshot | null): void 
       { startAngle: arriving.angle, onEnd: landingSignal(incoming.node) },
     );
   }
-  if (outgoing && departing && !matched) sendHome(outgoing.node, outgoing, departing);
-  if (incoming && target && !arriving) drawIn(incoming.node, incoming.options, target, departing ? 120 : 60);
+  const settlePending = incoming && target && !arriving
+    ? drawIn(incoming.node, incoming.options, target, departing ? 120 : 60)
+    : undefined;
+  if (outgoing && departing && !matched) sendHome(outgoing.node, outgoing, departing, settlePending);
   if (incoming && !holders.has(incoming.node)) reveal(incoming.node);
 }
 

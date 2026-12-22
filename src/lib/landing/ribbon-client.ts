@@ -1,7 +1,6 @@
 import { mountWorkerCanvas } from '../ui/worker-canvas';
 import { landingCovers } from './covers';
 import { measureLenses } from './glass-lenses';
-import { createHeadlineLayer } from './headline-layer';
 import type { RibbonInit, RibbonMessage } from './ribbon-messages';
 import { createRibbonRenderer } from './cover-ribbon';
 
@@ -18,7 +17,6 @@ export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor,
 
   const destroy = mountWorkerCanvas(host, () => new Worker(new URL('./ribbon.worker.ts', import.meta.url), { type: 'module' }), (canvas, worker) => {
     const painted = () => {
-      headline.dataset.painted = '';
       surface.dataset.optics = 'scene';
     };
     const renderer = worker ? undefined : createRibbonRenderer(canvas, landingCovers, animated, painted);
@@ -28,8 +26,8 @@ export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor,
       worker.postMessage({ type: 'init', canvas: offscreen, covers: landingCovers, animated } satisfies RibbonInit, [offscreen]);
     }
 
-    function send(message: RibbonMessage, transfer: Transferable[] = []) {
-      if (worker) worker.postMessage(message, transfer);
+    function send(message: RibbonMessage) {
+      if (worker) worker.postMessage(message);
       else renderer?.receive(message);
     }
 
@@ -60,14 +58,6 @@ export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor,
     window.addEventListener('scroll', measure, passive);
     window.addEventListener('resize', measure, passive);
 
-    let paintVersion = 0;
-    const disposeHeadline = createHeadlineLayer(headline, async source => {
-      const version = ++paintVersion;
-      const bitmap = await createImageBitmap(source, { premultiplyAlpha: 'premultiply' });
-      if (version !== paintVersion || events.signal.aborted) bitmap.close();
-      else send({ type: 'headline', bitmap }, [bitmap]);
-    });
-
     let pointer: number | undefined;
     let pageHidden = false;
     let awake = false;
@@ -87,7 +77,7 @@ export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor,
       if (type === 'down') {
         if (pointer !== undefined || (event.target as Element).closest(interactive)) return;
         pointer = id;
-      } else if (pointer !== id && !(pointer === undefined && !touch && type === 'move')) return;
+      } else if (pointer !== id && !(animated && pointer === undefined && !touch && type === 'move')) return;
       send({ type, id, x, y, time: event.timeStamp, touch });
       if (type === 'up' || type === 'cancel') pointer = undefined;
     }
@@ -113,8 +103,6 @@ export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor,
       syncVisibility = undefined;
       controls.disconnect();
       sizes.disconnect();
-      disposeHeadline();
-      delete headline.dataset.painted;
       delete surface.dataset.optics;
       renderer?.destroy();
     };

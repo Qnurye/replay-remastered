@@ -257,6 +257,21 @@ describe('ribbon cover transitions', () => {
     expect(body.children).toHaveLength(0);
   });
 
+  it('reveals the incoming sleeve if the return finishes before its delayed draw runs', () => {
+    mount(first);
+    const outgoing = captureOutgoingHero();
+    const onLanding = vi.fn();
+    const { node } = mount({ ...second, onLanding });
+    runCoverTransition(outgoing);
+    animations[0].onfinish?.();
+    expect(node.style.visibility).toBe('');
+    expect(node.dataset.coverMoving).toBeUndefined();
+    vi.runAllTimers();
+    expect(animations).toHaveLength(1);
+    expect(onLanding.mock.calls).toEqual([['pending'], ['landed']]);
+    expect(body.children).toHaveLength(0);
+  });
+
   it('tells only the entering hero when its cover is pending and when it has landed', () => {
     const leaving = vi.fn();
     const entering = vi.fn();

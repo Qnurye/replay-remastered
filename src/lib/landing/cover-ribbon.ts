@@ -1,14 +1,12 @@
 import { hexToRgb } from '../color';
 import type { LandingCover } from './covers';
 import { createWebGLFrameLoop } from '../ui/webgl-frame-loop';
-import { HEADLINE_BLEED, type RibbonLayout, type RibbonMessage, type RibbonRect } from './ribbon-messages';
+import type { RibbonLayout, RibbonMessage, RibbonRect } from './ribbon-messages';
 import { createRibbon, VERTEX_FLOATS, type KnotShape, type RibbonPose } from './ribbon-geometry';
 import { angleAround, createRibbonMotion, type RibbonCenter } from './ribbon-motion';
 import {
   compositeFragment,
   compositeVertex,
-  headlineFragment,
-  headlineVertex,
   MAX_COVERS,
   ribbonFragment,
   ribbonVertex,
@@ -128,7 +126,7 @@ export function createRibbonRenderer(
   canvas: OffscreenCanvas | HTMLCanvasElement,
   artwork: readonly LandingCover[],
   animated: boolean,
-  onHeadline: () => void,
+  onFirstFrame: () => void,
 ) {
   const gl = canvas.getContext('webgl2', {
     antialias: false,
@@ -141,7 +139,7 @@ export function createRibbonRenderer(
   const count = covers.length;
   const ribbon = createRibbon(count, SUBDIVISIONS);
   const ribbonProgram = link(gl, ribbonVertex, ribbonFragment);
-  const headlineProgram = link(gl, headlineVertex, headlineFragment);
+  let painted = false;
   const compositeProgram = link(gl, compositeVertex, compositeFragment);
   const anisotropy = gl.getExtension('EXT_texture_filter_anisotropic');
   const target = createTarget(gl);
@@ -162,16 +160,6 @@ export function createRibbonRenderer(
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ribbon.indices, gl.STATIC_DRAW);
 
-  const headlineVao = gl.createVertexArray();
-  gl.bindVertexArray(headlineVao);
-  const headlineBuffer = gl.createBuffer();
-  const headlineVertices = new Float32Array(4 * 5);
-  gl.bindBuffer(gl.ARRAY_BUFFER, headlineBuffer);
-  gl.bufferData(gl.ARRAY_BUFFER, headlineVertices.byteLength, gl.DYNAMIC_DRAW);
-  gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
-  gl.enableVertexAttribArray(1);
-  gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 20, 12);
   const compositeVao = gl.createVertexArray();
   gl.bindVertexArray(null);
 
@@ -186,10 +174,6 @@ export function createRibbonRenderer(
   const shadeUniform = ribbonUniform('uShade');
   const shadeStyleUniform = ribbonUniform('uShadeStyle');
 
-  gl.useProgram(headlineProgram);
-  gl.uniform1i(gl.getUniformLocation(headlineProgram, 'uHeadline'), 1);
-  const headlineProjection = gl.getUniformLocation(headlineProgram, 'uProjection');
-
   const compositeUniform = (name: string) => gl.getUniformLocation(compositeProgram, name);
   gl.useProgram(compositeProgram);
   gl.uniform1i(compositeUniform('uScene'), 2);
@@ -199,16 +183,6 @@ export function createRibbonRenderer(
   const countUniform = compositeUniform('uCount');
   const boxUniform = compositeUniform('uBox');
   const shapeUniform = compositeUniform('uShape');
-
-  const headlineTexture = gl.createTexture();
-  gl.activeTexture(gl.TEXTURE1);
-  gl.bindTexture(gl.TEXTURE_2D, headlineTexture);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  let headlineBitmap: ImageBitmap | undefined;
-  let hasHeadline = false;
 
   const tones = new Float32Array(MAX_COVERS * 4);
   covers.forEach((cover, index) => {
@@ -308,8 +282,6 @@ export function createRibbonRenderer(
     const projection = perspective(width / height);
     gl!.useProgram(ribbonProgram);
     gl!.uniformMatrix4fv(ribbonProjection, false, projection);
-    gl!.useProgram(headlineProgram);
-    gl!.uniformMatrix4fv(headlineProjection, false, projection);
     gl!.useProgram(compositeProgram);
     gl!.uniform2f(sizeUniform, width, height);
     gl!.uniform1f(ratioUniform, pixelWidth / width);
@@ -326,32 +298,6 @@ export function createRibbonRenderer(
 
   function world(x: number, y: number) {
     return [(x / width * 2 - 1) * (width / height), 1 - (y / height) * 2];
-  }
-
-  function drawHeadline() {
-    if (!layout || (!hasHeadline && !headlineBitmap)) return;
-    if (headlineBitmap) {
-      gl!.activeTexture(gl!.TEXTURE1);
-      gl!.bindTexture(gl!.TEXTURE_2D, headlineTexture);
-      gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, gl!.RGBA, gl!.UNSIGNED_BYTE, headlineBitmap);
-      headlineBitmap.close();
-      headlineBitmap = undefined;
-      hasHeadline = true;
-    }
-    const rect = layout.headline;
-    const [left, top] = world(rect.left - HEADLINE_BLEED, rect.top - HEADLINE_BLEED);
-    const [right, bottom] = world(rect.right + HEADLINE_BLEED, rect.bottom + HEADLINE_BLEED);
-    headlineVertices.set([
-      left, top, 0, 0, 0,
-      right, top, 0, 1, 0,
-      left, bottom, 0, 0, 1,
-      right, bottom, 0, 1, 1,
-    ]);
-    gl!.useProgram(headlineProgram);
-    gl!.bindVertexArray(headlineVao);
-    gl!.bindBuffer(gl!.ARRAY_BUFFER, headlineBuffer);
-    gl!.bufferSubData(gl!.ARRAY_BUFFER, 0, headlineVertices);
-    gl!.drawArrays(gl!.TRIANGLE_STRIP, 0, 4);
   }
 
   function shade() {
@@ -405,10 +351,8 @@ export function createRibbonRenderer(
     gl!.bufferSubData(gl!.ARRAY_BUFFER, 0, built.vertices);
     gl!.uniform4fv(tonesUniform, tones);
     gl!.uniform4fv(shadeUniform, shade());
-    gl!.uniform3f(shadeStyleUniform, SHADE.reach, hasHeadline || headlineBitmap ? SHADE.strength : 0, width / height);
+    gl!.uniform3f(shadeStyleUniform, SHADE.reach, SHADE.strength, width / height);
     gl!.drawElements(gl!.TRIANGLES, ribbon.indices.length, gl!.UNSIGNED_SHORT, 0);
-    const painted = !!headlineBitmap;
-    drawHeadline();
     target.blit();
 
     gl!.viewport(0, 0, canvas.width, canvas.height);
@@ -423,7 +367,10 @@ export function createRibbonRenderer(
     gl!.uniform4fv(shapeUniform, layout.lenses.shapes);
     gl!.drawArrays(gl!.TRIANGLES, 0, 3);
     gl!.bindVertexArray(null);
-    if (painted) onHeadline();
+    if (!painted) {
+      painted = true;
+      onFirstFrame();
+    }
     return (animated && motion.coasting)
       || Math.abs(pointerX - leanX) + Math.abs(pointerY - leanY) > 0.001
       || arrivals.some(time => time <= now && now - time < FADE_MS);
@@ -441,10 +388,6 @@ export function createRibbonRenderer(
       case 'layout':
         nextLayout = message.layout;
         break;
-      case 'headline':
-        headlineBitmap?.close();
-        headlineBitmap = message.bitmap;
-        break;
       default: {
         advance(performance.now());
         const [x, y] = world(message.x, message.y);
@@ -453,7 +396,7 @@ export function createRibbonRenderer(
         if (message.type === 'move') motion.drag(message.id, angle, message.time, flowPerRadian);
         if (message.type === 'up') motion.release(message.id, message.time);
         if (message.type === 'cancel') motion.stop();
-        const resting = message.touch && !motion.held;
+        const resting = !animated || (message.touch && !motion.held);
         pointerX = resting ? 0 : message.x / width * 2 - 1;
         pointerY = resting ? 0 : message.y / height * 2 - 1;
       }
@@ -464,19 +407,14 @@ export function createRibbonRenderer(
   function destroy() {
     loop.destroy();
     loader?.abort();
-    headlineBitmap?.close();
     clearDecoded();
     target.dispose();
     gl!.deleteTexture(texture);
-    gl!.deleteTexture(headlineTexture);
     gl!.deleteBuffer(vertexBuffer);
     gl!.deleteBuffer(indexBuffer);
-    gl!.deleteBuffer(headlineBuffer);
     gl!.deleteVertexArray(ribbonVao);
-    gl!.deleteVertexArray(headlineVao);
     gl!.deleteVertexArray(compositeVao);
     gl!.deleteProgram(ribbonProgram);
-    gl!.deleteProgram(headlineProgram);
     gl!.deleteProgram(compositeProgram);
   }
 

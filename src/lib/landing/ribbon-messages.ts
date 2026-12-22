@@ -1,7 +1,5 @@
 import type { LandingCover } from './covers';
 
-export const HEADLINE_BLEED = 48;
-
 export type RibbonRect = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom' | 'width' | 'height'>;
 
 export interface RibbonLayout {
@@ -15,7 +13,6 @@ export interface RibbonLayout {
 
 export type RibbonMessage =
   | { type: 'layout'; layout: RibbonLayout }
-  | { type: 'headline'; bitmap: ImageBitmap }
   | { type: 'awake'; value: boolean }
   | { type: 'down' | 'move' | 'up' | 'cancel'; x: number; y: number; id: number; time: number; touch: boolean };
 
