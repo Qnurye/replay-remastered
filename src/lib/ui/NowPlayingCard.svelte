@@ -1,7 +1,6 @@
 <script lang="ts">
   import { fitReading } from './reading-layout';
   import { untrack } from 'svelte';
-  import GlassLens from './GlassLens.svelte';
   import type { PreviewPlayerSnapshot, RankedSong } from '../types';
   import { PREVIEW_SECONDS, isPlaybackEngaged, type PreviewPlayerController } from '../audio/preview-player';
   import { createSpringRig, type SpringTuning } from '../motion/spring-rig';
@@ -393,7 +392,6 @@
         data-interactive
         onclick={() => (expandedSong = expanded ? null : song.id)}
       >
-        <GlassLens radius={6} />
         {#if expanded}
           <strong {@attach node => fitReading(node, i18n.locale, '', 'title')}>{song.name}</strong>
           <span {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{song.artistName}</span>
@@ -458,7 +456,6 @@
           onpointerleave={() => controlLeave(control.kind)}
           onclick={(event) => controlClick(event, control.kind)}
         >
-          <GlassLens />
           <span class="halo" aria-hidden="true"></span>
           <svg class="glyph" viewBox={control.viewBox} aria-hidden="true">
             <path d={control.d} fill="currentColor" class:muted={control.kind === 'play' && showsPause} />
@@ -518,13 +515,6 @@
     cursor: pointer;
   }
 
-  .meta-toggle :global([data-glass-lens]) {
-    inset: 1px -4px auto auto;
-    width: 22px;
-    height: 20px;
-    border-radius: var(--radius-xs);
-  }
-
   .meta-toggle span,
   .meta-toggle svg {
     color: var(--np-secondary);
@@ -533,7 +523,14 @@
   .meta-toggle svg {
     position: absolute;
     top: 7px;
-    right: 0;
+    right: 2px;
+    transition: transform 220ms var(--ease-editorial);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .meta-toggle svg {
+      transition: none;
+    }
   }
 
   .is-expanded .meta-toggle svg {
@@ -542,7 +539,7 @@
 
   .meta-toggle strong {
     display: block;
-    font-size: 16px;
+    font-size: 18px;
     font-weight: 600;
   }
 
@@ -749,7 +746,6 @@
     inset: 4px;
     border-radius: 50%;
     background: var(--np-halo);
-    box-shadow: inset 0 0 0 0.5px var(--np-halo);
     opacity: var(--halo);
     transform: scale(calc(0.66 + var(--halo) * 0.34));
     pointer-events: none;
@@ -762,6 +758,11 @@
     height: 20px;
     overflow: visible;
     transform: scale(calc(var(--direction) * var(--shrink)), var(--shrink));
+  }
+
+  .is-play .glyph {
+    width: 38px;
+    height: 26px;
   }
 
   .control.is-back {

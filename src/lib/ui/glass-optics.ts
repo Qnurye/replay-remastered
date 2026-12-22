@@ -82,10 +82,10 @@ function nativeGlassOptics() {
   return typeof window !== 'undefined' && 'chrome' in window && CSS.supports('backdrop-filter', 'url("#lens")');
 }
 
-export function watchNativeGlass(update: (native: boolean) => void) {
+export function watchNativeGlass(update: (native: boolean, allowed: boolean) => void) {
   const flat = matchMedia(FLAT_GLASS);
   const native = nativeGlassOptics();
-  const apply = () => update(native && !flat.matches);
+  const apply = () => update(native && !flat.matches, !flat.matches);
   flat.addEventListener('change', apply);
   apply();
   return () => flat.removeEventListener('change', apply);

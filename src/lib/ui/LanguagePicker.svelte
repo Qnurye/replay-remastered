@@ -1,6 +1,5 @@
 <script lang="ts">
   import { i18n } from '../i18n/store.svelte';
-  import GlassLens from './GlassLens.svelte';
   import type { Locale } from '../i18n';
   import { fontFamilies } from '../styles/font-stacks';
 
@@ -26,7 +25,6 @@
     bind:this={trigger}
     onclick={() => (open = !open)}
   >
-    <GlassLens radius={14} />
     <span class="lang-title">{i18n.t('common.language')}</span>
     <span class="lang-current">{i18n.meta.label}</span>
     <svg class="lang-chevron" class:is-open={open} viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
@@ -49,7 +47,6 @@
             aria-current={selected ? 'true' : undefined}
             onclick={() => choose(item.value)}
           >
-            <GlassLens radius={10} />
             <span>{item.label}</span>
             <svg class="lang-check" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
               <path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />

@@ -92,7 +92,7 @@
       Math.abs(barScaleX - 1) > 0.0005 || Math.abs(barScaleY - 1) > 0.0005 || Math.abs(barShiftX) > 0.1 || Math.abs(barShiftY) > 0.1
         ? `translate3d(${barShiftX.toFixed(2)}px, ${barShiftY.toFixed(2)}px, 0) scale(${barScaleX.toFixed(4)}, ${barScaleY.toFixed(4)})`
         : '';
-    glow.style.transform = `translate3d(${frame.touchX - width / 2}px, 0, 0)`;
+    glow.style.setProperty('--glow-x', `${frame.touchX}px`);
     glow.style.opacity = String(frame.light);
   }
 
@@ -101,7 +101,7 @@
     thumb.style.removeProperty('transform');
     track.style.removeProperty('transform');
     glow.style.removeProperty('opacity');
-    glow.style.removeProperty('transform');
+    glow.style.removeProperty('--glow-x');
   }
 
   function startDomLoop() {

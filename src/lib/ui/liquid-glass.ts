@@ -109,7 +109,7 @@ function settle() {
   const backdrop = createBackdropSampler();
   for (const [node, surface] of surfaces) {
     if (!surface.visible || !node.isConnected) continue;
-    const glows = node.matches(GLOWING);
+    const glows = !!surface.onRim || node.matches(GLOWING);
     if (surface.kind === 'surface' && !glows) continue;
     const box = node.getBoundingClientRect();
     if (!box.width || !box.height) continue;

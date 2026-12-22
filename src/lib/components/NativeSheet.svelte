@@ -13,7 +13,6 @@
   import type { Overlay } from '../interaction-fields';
   import { interactions } from '../interactions';
   import { acquireProMotionBoost } from '../motion/promotion';
-  import GlassLens from '../ui/GlassLens.svelte';
 
   interface Props {
     analysisScreen: Overlay;
@@ -116,7 +115,6 @@
             <header class="sheet-head">
               <h2 class="sheet-title">{title}</h2>
               <Drawer.CloseTrigger data-action="sheet-close" class="sheet-close" aria-label={i18n.t('common.close')}>
-                <GlassLens />
                 <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
                   <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
                 </svg>

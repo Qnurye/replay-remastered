@@ -145,6 +145,16 @@ describe('dock motion', () => {
     expect(bar.y).toBeCloseTo(20 - rubberBand(50) / 2);
   });
 
+  it('keeps the light on the track even when dragging far outside it', () => {
+    const dock = createDockSimulation(168, 40, 2, 0);
+    pressDock(dock, 0);
+    for (const x of [80, 900, -700, 28]) {
+      pullDock(dock, x, 20);
+      const frame = stepDockSimulation(dock, dt);
+      expect(frame.touchX).toBe(Math.max(0, Math.min(168, x)));
+    }
+  });
+
   it('crossfades the pill, carries the lens with the bar and sleeps after release', () => {
     const d = createDockSimulation(300, 40, 3, 0);
     pressDock(d, 1);

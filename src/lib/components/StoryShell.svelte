@@ -577,6 +577,20 @@
     };
   }
 
+  function dockOptics(node: HTMLElement) {
+    const source = node.parentElement?.querySelector<HTMLElement>('main.canvas');
+    if (!source || 'chrome' in window) return;
+    let live = true;
+    let stop: (() => void) | undefined;
+    void import('../ui/dock-projection').then(({ projectDock }) => {
+      if (live) stop = projectDock(node, source);
+    }).catch(() => {});
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }
+
   function primeGlass(node: HTMLElement) {
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => delete node.dataset.priming);
@@ -750,7 +764,7 @@
     {/each}
   </main>
 
-  <nav class="dock-bar" aria-label={i18n.t('common.reportControls')}>
+  <nav class="dock-bar" {@attach dockOptics} aria-label={i18n.t('common.reportControls')}>
     {#if hintVisible}
       <div
         class="swipe-hint"
@@ -778,7 +792,7 @@
       style:--dock-width="{DOCK_PROGRESS_WIDTH}px"
       style:--dock-height="{DOCK_HEIGHT}px"
     >
-      <GlassLens backdrop="floating" />
+      <GlassLens backdrop="floating" refractive />
       <span class="dock-count">
         <span class="dock-current">{currentIndex + 1}</span>
         <span class="dock-slash">/</span>
@@ -799,7 +813,7 @@
       aria-expanded={menuOpen}
       onclick={() => (menuOpen = true)}
     >
-      <GlassLens backdrop="floating" />
+      <GlassLens backdrop="floating" refractive />
       <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
         <path d="M4 9h16M4 15h16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" />
       </svg>
@@ -816,14 +830,12 @@
     <ul class="group group-spaced">
       <li>
         <button data-action="facts-open" type="button" class="option" aria-haspopup="dialog" onclick={openFactsFromMenu}>
-          <GlassLens radius={0} />
           <span class="option-title">{i18n.t('common.howItWorks')}</span>
           {@render chevron()}
         </button>
       </li>
       <li>
         <button data-action="history-open" type="button" class="option" aria-haspopup="dialog" onclick={openTierB}>
-          <GlassLens radius={0} />
           <span class="option-title">{i18n.t(report.tierB ? 'facts.manageAction' : 'tierB.title')}</span>
           {@render chevron()}
         </button>
@@ -833,7 +845,6 @@
     <ul class="group group-spaced">
       <li>
         <button data-action="home" type="button" class="option" onclick={backHome}>
-          <GlassLens radius={0} />
           <span class="option-title">{i18n.t('common.home')}</span>
           {@render chevron()}
         </button>
@@ -841,7 +852,6 @@
       {#if canConnectHistory}
         <li>
           <button data-action="connect" type="button" class="option" onclick={onConnectAppleMusic}>
-            <GlassLens radius={0} />
             <span class="option-title">{i18n.t('tierB.connect')}</span>
             {@render chevron()}
           </button>
@@ -850,7 +860,6 @@
       {#if appleConnected && onDisconnectAppleMusic}
         <li>
           <button data-action="sign-out" type="button" class="option option-destructive" onclick={disconnectApple}>
-            <GlassLens radius={0} />
             <span class="option-title">{i18n.t('common.signOut')}</span>
           </button>
         </li>

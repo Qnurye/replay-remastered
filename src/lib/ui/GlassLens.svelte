@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { BackdropKind } from './glass-backdrop';
-  import { glassDisplacement, glassSource, watchNativeGlass, type GlassShape } from './glass-optics';
+  import { glassDisplacement, glassSource, watchNativeGlass, GLASS_SCALE, type GlassShape } from './glass-optics';
   import { LENS_CHROMA } from './lens-optics';
+  import CrystalGlass from './CrystalGlass.svelte';
   import { glassLighting } from './liquid-glass';
 
   interface Props {
@@ -10,25 +11,32 @@
     tone?: 'auto' | 'light' | 'dark';
     veil?: number;
     prominent?: boolean;
+    refractive?: boolean;
   }
 
-  let { backdrop = 'surface', radius = 999, tone = 'auto', veil, prominent = false }: Props = $props();
+  let { backdrop = 'surface', radius = 999, tone = 'auto', veil, prominent = false, refractive = false }: Props = $props();
 
   const id = $props.id();
   const neutral = 1 - LENS_CHROMA;
   let host = $state<HTMLElement>();
   let native = $state(false);
+  let enabled = $state(false);
+  let rim = $state.raw<Uint8Array>();
+  const project = $derived(refractive && enabled && !native);
   let width = $state(0);
   let height = $state(0);
 
-  const shape = $derived<GlassShape | null>(native && width && height ? { width, height, radius } : null);
+  const shape = $derived<GlassShape | null>((native || project) && width && height ? { width, height, radius } : null);
   const map = $derived(shape && glassSource(shape));
   const displacement = $derived(shape && glassDisplacement(shape));
 
-  $effect(() => watchNativeGlass((value) => (native = value)));
+  $effect(() => watchNativeGlass((value, allowed) => {
+    native = value;
+    enabled = allowed;
+  }));
 
   $effect(() => {
-    if (!native || !host) return;
+    if ((!native && !project) || !host) return;
     const sizes = new ResizeObserver(([entry]) => {
       width = Math.round(entry.contentRect.width);
       height = Math.round(entry.contentRect.height);
@@ -40,7 +48,7 @@
   $effect(() => {
     const owner = host?.parentElement;
     if (!owner) return;
-    if (tone === 'auto') return backdrop === 'surface' ? undefined : glassLighting(owner, backdrop);
+    if (tone === 'auto') return backdrop === 'surface' ? undefined : glassLighting(owner, backdrop, refractive ? value => (rim = value) : undefined);
     owner.dataset.glassTone = tone;
     return () => delete owner.dataset.glassTone;
   });
@@ -50,9 +58,10 @@
   bind:this={host}
   class="glass"
   class:prominent
+  class:refractive
   data-glass-lens
-  data-optics={native ? 'backdrop' : undefined}
-  style:--lens={native ? `url(#${id})` : undefined}
+  data-optics={native ? 'backdrop' : project ? 'projection' : undefined}
+  style:--lens={native || project ? `url(#${id})` : undefined}
   style:--veil={veil === undefined ? undefined : `${veil}%`}
   aria-hidden="true"
 >
@@ -72,12 +81,22 @@
           <feColorMatrix in="field" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 .96 0 0" result="center" />
           <feGaussianBlur in="SourceGraphic" stdDeviation="4" edgeMode="duplicate" />
           <feComposite in2="center" operator="in" />
-          <feComposite in2="rim" operator="over" />
+          <feComposite in2="rim" operator="over" result="refracted" />
+          {#if project}
+            <feComposite in="refracted" in2="center" operator="out" />
+          {/if}
         </filter>
       </defs>
     </svg>
   {/if}
-  <span class="lens" class:ready={!!map}></span>
+  <span class="lens" class:ready={!!map}>
+    {#if project && shape && map}
+      <canvas data-refraction width={shape.width * GLASS_SCALE} height={shape.height * GLASS_SCALE}></canvas>
+    {/if}
+  </span>
+  {#if refractive && enabled}
+    <CrystalGlass {rim} radius={height / 2} bezel={12} />
+  {/if}
 </span>
 
 <style>
@@ -130,6 +149,53 @@
       inset 0 -4px 8px -5px rgb(0 0 0 / 15%);
   }
 
+  .refractive {
+    box-shadow:
+      0 0 0 0.5px rgb(0 0 0 / 13%),
+      0 3px 8px -2px rgb(0 0 0 / 13%),
+      0 9px 22px -7px rgb(0 0 0 / 16%);
+  }
+
+  .refractive::before {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    border-radius: inherit;
+    background:
+      radial-gradient(ellipse 46% 48% at var(--lg-spec-x) 0%, rgb(255 255 255 / 45%), transparent),
+      radial-gradient(ellipse 38% 43% at calc(100% - var(--lg-spec-x)) 100%, rgb(255 255 255 / 36%), transparent);
+    filter: blur(2px);
+    opacity: 0.78;
+  }
+
+  .refractive .lens::after {
+    background:
+      radial-gradient(ellipse 90% 70% at var(--lg-spec-x) 0%, rgb(255 255 255 / 14%), transparent 62%),
+      radial-gradient(ellipse 72% 80%, currentColor 16%, transparent 90%);
+    box-shadow:
+      inset 0 0 0 0.65px rgb(255 255 255 / 34%),
+      inset 0 1.5px 1px -1px rgb(255 255 255 / 76%),
+      inset 0 -2px 2px -1.5px rgb(255 255 255 / 52%);
+  }
+
+  .glass[data-optics='projection'] .lens {
+    -webkit-backdrop-filter: blur(5px) saturate(1.4);
+    backdrop-filter: blur(5px) saturate(1.4);
+  }
+
+  canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    filter: var(--lens);
+    opacity: 0;
+    transition: opacity 140ms ease;
+  }
+
+  canvas:global([data-painted]) {
+    opacity: 0.92;
+  }
+
   .prominent {
     --veil: 86%;
   }
@@ -162,6 +228,7 @@
       border: 1px solid currentColor;
     }
 
+    .refractive::before,
     .lens::after {
       display: none;
     }

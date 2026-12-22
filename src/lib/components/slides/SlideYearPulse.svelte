@@ -5,10 +5,9 @@
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { hasYearShape, monthlySongs, peakMonth } from '../../listening-insights';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
-  import GlassLens from '../../ui/GlassLens.svelte';
   import GlassPanel from '../../ui/GlassPanel.svelte';
   import MonthTicks from '../../ui/MonthTicks.svelte';
-  import { fitReading } from '../../ui/reading-layout';
+  import { monthlyLeaders } from '../../monthly-leaders';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { monthName } from '../../i18n/listening-copy';
@@ -25,6 +24,9 @@
   const shape = $derived(hasYearShape(report.insights) ? report.insights : null);
   const peak = $derived(shape && peakMonth(shape));
   const highlights = $derived(monthlySongs(report.portrait.pulse.monthly, report.analysis.tracks, shape ?? undefined));
+  const leaders = $derived(monthlyLeaders(report.analysis.tracks, report.portrait.pulse.monthly));
+  const hasArtist = $derived(leaders.some(month => month.artist));
+  const hasAlbum = $derived(leaders.some(month => month.album));
   const selectable = $derived([...highlights.keys()].sort((a, b) => a - b));
   const levels = $derived.by(() => {
     if (!shape) return [];
@@ -102,7 +104,7 @@
     const song = highlights.get(month);
     const minutes = shape && Math.round(shape.monthlyMs[month] / 60000);
     const duration = minutes ? i18n.t('facts.minutesUnit', { value: minutes }) : '';
-    return [monthName(month, i18n.locale), duration, song?.name].filter(Boolean).join(', ');
+    return [monthName(month, i18n.locale), duration, song?.name, leaders[month].artist, leaders[month].album].filter(Boolean).join(', ');
   };
   const stop = (event: Event) => event.stopPropagation();
 </script>
@@ -147,7 +149,6 @@
                   data-month={month}
                   onclick={() => select(month)}
                 >
-                  <GlassLens radius={10} />
                   <span class="bar" class:is-peak={month === peak} style:--level={level} style:--delay={`${month * 40}ms`}></span>
                 </button>
               {:else}
@@ -176,7 +177,6 @@
               data-interactive
               onclick={() => select(month)}
             >
-              <GlassLens radius={10} />
               <img class="month-cover" src={song.artwork.url} alt="" width="48" height="48" loading="lazy" decoding="async" draggable="false" style:background={normalizeHex(song.artwork.bgColor)} />
               <span class="month-label">{i18n.month(month + 1)}</span>
             </button>
@@ -186,36 +186,51 @@
 
       {#if active && activeMonth !== null}
         {@const song = active}
+        {@const leader = leaders[activeMonth]}
         <GlassPanel as="section" label={i18n.t('pulse.monthTop', { month: monthName(activeMonth, i18n.locale) })}>
-          <div class="readout" aria-live="polite">
-            <img
-              class="readout-cover"
-              src={song.artwork.url}
-              alt={song.albumName}
-              width="56"
-              height="56"
-              decoding="async"
-              style:background={normalizeHex(song.artwork.bgColor)}
-              use:dropFromRibbon={{ rank: activeMatch?.rank ?? 1, hex: song.artwork.bgColor, disabled: !activeMatch }}
-            />
-            <div class="readout-text">
-              <span class="caption">{i18n.t('pulse.monthTop', { month: monthName(activeMonth, i18n.locale) })}</span>
-              <span class="title" lang={catalogLang(i18n.locale, song.name, song.artistName)} {@attach node => fitReading(node, i18n.locale, '', 'title')}>{i18n.quote(song.name)}</span>
-              <span class="artist" lang={catalogLang(i18n.locale, song.artistName)}>{song.artistName}</span>
+          <div class="month-result" style:--result-height={hasArtist && hasAlbum ? '169px' : hasArtist || hasAlbum ? '143px' : undefined} aria-live="polite" aria-atomic="true">
+            <div class="readout">
+              <img
+                class="readout-cover"
+                src={song.artwork.url}
+                alt={song.albumName}
+                width="56"
+                height="56"
+                decoding="async"
+                style:background={normalizeHex(song.artwork.bgColor)}
+                use:dropFromRibbon={{ rank: activeMatch?.rank ?? 1, hex: song.artwork.bgColor, disabled: !activeMatch }}
+              />
+              <div class="readout-text">
+                <span class="caption">{i18n.t('pulse.monthTop', { month: monthName(activeMonth, i18n.locale) })}</span>
+                <span class="title" lang={catalogLang(i18n.locale, song.name, song.artistName)} title={song.name}>{i18n.quote(song.name)}</span>
+                <span class="artist" lang={catalogLang(i18n.locale, song.artistName)}>{song.artistName}</span>
+              </div>
+              <a
+                data-action="song-link"
+                class="readout-link"
+                href={song.appleMusicUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`${i18n.t('common.appleMusic')}: ${song.name}`}
+                data-interactive
+                onpointerdown={stop}
+              >
+                <span>{i18n.t('common.appleMusic')}</span>
+                {@render arrow()}
+              </a>
             </div>
-            <a
-              data-action="song-link"
-              class="readout-link"
-              href={song.appleMusicUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={`${i18n.t('common.appleMusic')}: ${song.name}`}
-              data-interactive
-              onpointerdown={stop}
-            >
-              <span>{i18n.t('common.appleMusic')}</span>
-              {@render arrow()}
-            </a>
+            {#if hasArtist || hasAlbum}
+              <dl class="leaders">
+                {#if leader.artist}
+                  <dt>{i18n.t('slide04.topArtist')}</dt>
+                  <dd lang={catalogLang(i18n.locale, leader.artist)} title={leader.artist}>{leader.artist}</dd>
+                {/if}
+                {#if leader.album}
+                  <dt>{i18n.t('slide04.topAlbum')}</dt>
+                  <dd lang={catalogLang(i18n.locale, leader.album)} title={leader.album}>{leader.album}</dd>
+                {/if}
+              </dl>
+            {/if}
           </div>
         </GlassPanel>
       {/if}
@@ -240,7 +255,7 @@
     display: grid;
     grid-template-columns: repeat(12, minmax(0, 1fr));
     gap: 2px;
-    height: clamp(150px, 26dvh, 220px);
+    height: clamp(116px, 25svh, 220px);
     touch-action: pan-y;
     user-select: none;
     -webkit-user-select: none;
@@ -266,15 +281,14 @@
     cursor: default;
   }
 
-  .column :global([data-glass-lens]),
-  .month :global([data-glass-lens]) {
-    opacity: 0;
-    transition: opacity 220ms var(--ease-editorial);
+  .column,
+  .month {
+    transition: background-color 180ms var(--ease-editorial);
   }
 
-  .column.is-active :global([data-glass-lens]),
-  .month.is-active :global([data-glass-lens]) {
-    opacity: 1;
+  .column.is-active,
+  .month.is-active {
+    background-color: color-mix(in srgb, currentColor 12%, transparent);
   }
 
   .column:focus-visible,
@@ -348,11 +362,46 @@
     color: var(--text-primary);
   }
 
+  .month-result {
+    min-height: var(--result-height, 100px);
+    padding-inline: 14px;
+  }
+
+  .leaders {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: start;
+    align-items: center;
+    gap: 6px 16px;
+    margin: 0;
+    padding: 10px 0 12px;
+    border-top: 0.5px solid color-mix(in srgb, currentColor 16%, transparent);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .leaders dt {
+    color: var(--text-muted);
+  }
+
+  .leaders dd {
+    margin: 0;
+    text-align: end;
+    font-weight: 500;
+  }
+
+  .leaders dd,
+  .artist {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .readout {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    padding: 12px 14px;
+    height: 100px;
   }
 
   .readout-cover {
@@ -379,6 +428,12 @@
   }
 
   .title {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    font-weight: 550;
     font-size: 16px;
     line-height: 1.3;
     overflow-wrap: anywhere;
@@ -406,11 +461,11 @@
     letter-spacing: 0.02em;
     white-space: nowrap;
     color: var(--text-primary);
-    transition: transform 200ms var(--ease-tactile);
+    transition: opacity 160ms ease;
   }
 
   .readout-link:active {
-    transform: scale(0.92);
+    opacity: 0.65;
   }
 
   .readout-link:focus-visible {
@@ -429,8 +484,8 @@
       animation: none;
     }
 
-    .column :global([data-glass-lens]),
-    .month :global([data-glass-lens]),
+    .column,
+    .month,
     .readout-link {
       transition: none;
     }

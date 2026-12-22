@@ -284,7 +284,6 @@
     <ul class="group group-spaced">
       <li>
         <button data-action="history-open" type="button" class="option" aria-haspopup="dialog" disabled={isLoading} onclick={openTierB}>
-          <GlassLens radius={14} />
           <span class="option-title">{i18n.t('tierB.title')}</span>
           {@render chevron()}
         </button>
@@ -295,7 +294,6 @@
       <ul class="group group-spaced">
         <li>
           <button data-action="sign-out" type="button" class="option option-destructive" disabled={isLoading} onclick={disconnectApple}>
-            <GlassLens radius={14} />
             <span class="option-title">{i18n.t('common.signOut')}</span>
           </button>
         </li>

@@ -199,7 +199,7 @@ export function pressDock(d: Dock, index: number) {
 }
 
 export function pullDock(d: Dock, x: number, y: number) {
-  d.touchX = x;
+  d.touchX = Math.max(0, Math.min(d.width, x));
   retargetSpring(d.bar.pull.x, rubberBand(x - Math.min(d.width, Math.max(0, x))), follow);
   retargetSpring(d.bar.pull.y, rubberBand(y - Math.min(d.height, Math.max(0, y))), follow);
 }
