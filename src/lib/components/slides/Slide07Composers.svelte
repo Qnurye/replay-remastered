@@ -459,6 +459,7 @@
     height: 224px;
     border-radius: var(--radius-lg);
     overflow: hidden;
+    overflow-anchor: none;
     background: color-mix(in srgb, var(--text-primary) 5%, transparent);
   }
 
