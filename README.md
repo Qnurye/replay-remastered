@@ -176,6 +176,18 @@ pnpm run build
 pnpm run test:worker
 ```
 
+### 动画回归检查
+
+本地和 CI 使用同一套无头 Chromium、WebKit 测试。首次运行时安装浏览器，之后每次先构建再测试。
+
+```sh
+pnpm exec playwright install --only-shell chromium webkit
+VITE_ENABLE_LIVE_MUSICKIT=true VITE_TOKEN_ENDPOINT=/token pnpm run build
+pnpm run test:motion
+```
+
+测试使用示例报告和模拟授权数据，拦截外部请求。列表开合会逐帧记录文字可见性、面板高度、相邻内容的位置和玻璃边缘。测试还会检查中途反向、取消拖动、翻页、弹层焦点和减弱动态效果。失败时可在 `test-results/` 查看截图和采样记录。CI、预览和生产部署都先运行这套检查，失败时保留 `motion-failures` 供复查。真机刷新率需要单独测量。
+
 [生产工作流](.github/workflows/deploy.yml) 在 `main` 更新或手动运行时构建。部署需在 GitHub Actions 中配置 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID` 和 Worker 的 `MUSICKIT_PRIVATE_KEY`。自行部署还需替换域名、来源白名单、签名标识、[站点常量](src/lib/season.ts) 与页面元数据。
 
 ## 许可与归属

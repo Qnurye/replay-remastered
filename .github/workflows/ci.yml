@@ -41,3 +41,5 @@ jobs:
 
       - name: Verify Worker bundle and outbound requests
         run: pnpm run test:worker
+
+      - uses: ./.github/actions/check-motion

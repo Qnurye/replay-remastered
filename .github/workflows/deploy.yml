@@ -41,6 +41,8 @@ jobs:
           VITE_ENABLE_COUNTERS: ${{ secrets.POSTHOG_PROJECT_TOKEN != '' }}
         run: pnpm run build
 
+      - uses: ./.github/actions/check-motion
+
       - name: Check Cloudflare deployment secrets
         id: cf
         env:
