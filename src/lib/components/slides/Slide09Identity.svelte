@@ -319,7 +319,7 @@
       {/if}
     </div>
 
-    <div class="readout" aria-live="polite" use:liquidGlass={{ variant: 'card', radius: 18 }}>
+    <div class="readout" aria-live="polite" use:liquidGlass={{ variant: 'card' }}>
       {#each faces as face}
         {@const year = yearOf(face)}
         <div class="face" class:is-shown={face === shown} lang={catalogLang(i18n.locale, face.name, face.artistName)} aria-hidden={face !== shown}>

@@ -264,21 +264,19 @@
         class:is-credit={view === 'credit'}
         style={`--bloom: ${bloom}`}
       >
-        {#key focus.name}
-          <div class="mosaic" aria-hidden={view === 'credit'} style={`--n: ${tiles.length}`}>
-            {#each tiles as tile, index (tile.url)}
-              <span
-                class="tile"
-                style={`grid-area: ${tile.area}; --i: ${index}; --tone: ${tile.tone}; --origin: ${tile.origin}`}
-              >
-                <img data-artwork-color={tile.tone} src={artworkThumb(tile.url)} alt="" decoding="async" draggable="false" />
-                {#if tile.artist}
-                  <span class="tile-artist" lang={catalogLang(i18n.locale, tile.artist)}>{tile.artist}</span>
-                {/if}
-              </span>
-            {/each}
-          </div>
-        {/key}
+        <div class="mosaic" aria-hidden={view === 'credit'} style={`--n: ${tiles.length}`}>
+          {#each tiles as tile, index (tile.url)}
+            <span
+              class="tile"
+              style={`grid-area: ${tile.area}; --i: ${index}; --tone: ${tile.tone}; --origin: ${tile.origin}`}
+            >
+              <img data-artwork-color={tile.tone} src={artworkThumb(tile.url)} alt="" decoding="async" draggable="false" />
+              {#if tile.artist}
+                <span class="tile-artist" lang={catalogLang(i18n.locale, tile.artist)}>{tile.artist}</span>
+              {/if}
+            </span>
+          {/each}
+        </div>
         <div class="credit-name" inert={view !== 'credit'}>
           <span class="credit-value" lang={catalogLang(i18n.locale, focus.name)} class:has-quotes={useCornerQuotes}>
             {#if useCornerQuotes}

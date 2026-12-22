@@ -3,6 +3,7 @@
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { fitReading } from '../../ui/reading-layout';
   import ReadingText from '../../ui/ReadingText.svelte';
+  import { createSpringRig } from '../../motion/spring-rig';
   import { untrack } from 'svelte';
   import type { PreviewPlayerSnapshot, RankedAlbum, RankedArtist, RankedSong, ReplayReport, SlidePalette } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
@@ -28,7 +29,6 @@
     cast: number;
     castX: number;
     castY: number;
-    blur: number;
     floor: number;
     reach: number;
     skew: number;
@@ -68,13 +68,9 @@
   const FRICTION_MS = 190;
   const MAX_FLING = 6;
   const EDGE_RESISTANCE = 0.3;
-  const SUBSTEP_MS = 4;
-  const MORPH_OMEGA = 0.0155;
-  const MORPH_DAMPING = 0.86;
-  const HOVER_OMEGA = 0.019;
-  const HOVER_DAMPING = 0.92;
-  const POS_OMEGA = 0.02;
-  const POS_DAMPING = 0.84;
+  const EXPAND = { response: 0.405, dampingRatio: 0.86 };
+  const HOVER = { response: 0.33, dampingRatio: 0.92 };
+  const POSITION = { response: 0.314, dampingRatio: 0.84 };
 
   let expanded = $state<'artists' | 'albums' | null>(null);
   let selection = $state<{ kind: 'album'; id: string } | { kind: 'artist'; id: string } | null>(null);
@@ -83,9 +79,15 @@
   let crateDragging = $state(false);
   let stageWidth = $state(360);
   let reducedMotion = $state(prefersReducedMotion());
-  let morph = $state(0);
-  let hoverMorph = $state(0);
-  let displayPos = $state(0);
+  let morph = 0;
+  let hoverMorph = 0;
+  let displayPos = 0;
+  let selectedIndex = $state(0);
+  let spotlight = $state<HTMLElement>();
+  let loose = $state<HTMLElement>();
+  let caption = $state<HTMLElement>();
+  let readout = $state<HTMLElement>();
+  const records = new Map<HTMLElement, number>();
   let snapshot = $state<PreviewPlayerSnapshot>({
     activeSongId: null,
     isPlaying: false,
@@ -98,14 +100,13 @@
   let stageViewportNode = $state<HTMLElement>();
   let trackPanel = $state<HTMLElement>();
   let drag: DragState | null = null;
-  let morphTarget = 0;
-  let morphVel = 0;
-  let hoverTarget = 0;
-  let hoverVel = 0;
   let posTarget = 0;
-  let posVel = 0;
-  let rafId = 0;
-  let lastFrameTime = 0;
+  const rig = createSpringRig({ expand: 0, hover: 0, position: 0 }, values => {
+    morph = values.expand;
+    hoverMorph = values.hover;
+    displayPos = values.position;
+    paintCrate();
+  });
 
   $effect(() => player?.subscribe((next) => (snapshot = next)));
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
@@ -151,7 +152,7 @@
   const eligibleCount = $derived(eligiblePool.length);
 
   const crateLast = $derived(Math.max(0, spines.length - 1));
-  const crateCenter = $derived(Math.min(crateLast, Math.max(0, Math.round(displayPos))));
+  const crateCenter = $derived(Math.min(crateLast, Math.max(0, selectedIndex)));
   const activeIndex = $derived(crateMode ? crateCenter : 0);
   const focusedTrack = $derived<RankedSong | undefined>(spines[activeIndex] ?? spines[0]);
 
@@ -188,36 +189,27 @@
 
   const sleeveSize = $derived(Math.min(SLEEVE_LIMIT, Math.round((stageWidth * SLEEVE_PERCENT) / 100)));
   const fanCount = $derived(Math.min(Math.max(0, spines.length - 1), MAX_STACK_BACK));
-  const stackPeek = $derived.by(() => {
+  function peek() {
     if (fanCount === 0) return 0;
     const rest = Math.min(58, Math.round(stageWidth * 0.145), 14 + fanCount * 7);
     const hovered = Math.min(92, Math.round(stageWidth * 0.23), 24 + fanCount * 11);
     return 2 * lerp(Math.round(rest / 2), Math.round(hovered / 2), hoverMorph);
-  });
-  const stackShift = $derived(fanCount > 0 ? -stackPeek * 0.5 : 0);
-  const stackFrontRightEdge = $derived(stackShift + sleeveSize * 0.5);
-  const stackRightEdge = $derived(stackFrontRightEdge + stackPeek);
-  const stackOverlayOpacity = $derived(clamp01(1 - morph * 2.2));
-  const captionStackOpacity = $derived(clamp01(1 - morph * 1.8));
-  const captionReadoutOpacity = $derived(clamp01((morph - 0.18) * 1.5));
+  }
 
   const renderedIndices = $derived.by(() => {
-    if (spines.length === 0) return [] as number[];
-    const indices = new Set<number>();
-    if (morph < 0.995) {
-      const stackEnd = Math.min(crateLast, MAX_STACK_BACK);
-      for (let i = 0; i <= stackEnd; i += 1) {
-        indices.add(i);
-      }
-    }
-    if (morph > 0.005) {
-      const start = Math.max(0, crateCenter - VISIBLE_RADIUS);
-      const end = Math.min(crateLast, crateCenter + VISIBLE_RADIUS);
-      for (let i = start; i <= end; i += 1) {
-        indices.add(i);
-      }
-    }
-    return Array.from(indices).sort((a, b) => a - b);
+    const radius = VISIBLE_RADIUS + MAX_FLING;
+    return spines.flatMap((_, index) => index <= MAX_STACK_BACK || Math.abs(index - crateCenter) <= radius ? [index] : []);
+  });
+
+  $effect(() => {
+    void caption;
+    void readout;
+    void loose;
+    void spotlight;
+    void stageWidth;
+    void fanCount;
+    void renderedIndices;
+    untrack(paintCrate);
   });
 
   $effect(() => {
@@ -229,10 +221,14 @@
     const nextHoverTarget = !crateMode && fanHover && spines.length > 1 ? 1 : 0;
     const reduced = reducedMotion;
     untrack(() => {
-      morphTarget = nextMorphTarget;
-      hoverTarget = nextHoverTarget;
-      if (reduced || prefersReducedMotion()) snapSprings();
-      else scheduleSpring();
+      if (reduced) {
+        rig.set('expand', nextMorphTarget);
+        rig.set('hover', nextHoverTarget);
+        rig.set('position', posTarget);
+      } else {
+        rig.to('expand', nextMorphTarget, EXPAND);
+        rig.to('hover', nextHoverTarget, HOVER);
+      }
     });
   });
 
@@ -276,7 +272,7 @@
   });
 
   $effect(() => () => {
-    stopSpring();
+    rig.destroy();
     onTintOverride?.(null);
   });
 
@@ -290,123 +286,20 @@
     return value;
   }
 
-  function stepSpring(
-    value: number,
-    velocity: number,
-    target: number,
-    omega: number,
-    damping: number,
-    elapsed: number,
-  ): [number, number] {
-    let next = value;
-    let vel = velocity;
-    for (let step = 0; step < elapsed; step += SUBSTEP_MS) {
-      const dt = Math.min(SUBSTEP_MS, elapsed - step);
-      const accel = omega * omega * (target - next) - 2 * damping * omega * vel;
-      vel += accel * dt;
-      next += vel * dt;
-    }
-    return [next, vel];
-  }
-
-  function stopSpring() {
-    cancelAnimationFrame(rafId);
-    rafId = 0;
-  }
-
-  function snapSprings() {
-    stopSpring();
-    morph = morphTarget;
-    morphVel = 0;
-    hoverMorph = hoverTarget;
-    hoverVel = 0;
-    if (!crateDragging) {
-      displayPos = posTarget;
-      posVel = 0;
-    }
-    if (!crateMode && morph === 0) {
-      displayPos = 0;
-      posTarget = 0;
-      posVel = 0;
-    }
-  }
-
-  function tick(now: number) {
-    const elapsed = Math.min(48, Math.max(1, now - lastFrameTime));
-    lastFrameTime = now;
-    let active = false;
-
-    const [nextMorph, nextMorphVel] = stepSpring(morph, morphVel, morphTarget, MORPH_OMEGA, MORPH_DAMPING, elapsed);
-    if (Math.abs(nextMorph - morphTarget) < 0.0008 && Math.abs(nextMorphVel) < 0.0001) {
-      morph = morphTarget;
-      morphVel = 0;
-    } else {
-      morph = nextMorph;
-      morphVel = nextMorphVel;
-      active = true;
-    }
-
-    const [nextHover, nextHoverVel] = stepSpring(hoverMorph, hoverVel, hoverTarget, HOVER_OMEGA, HOVER_DAMPING, elapsed);
-    if (Math.abs(nextHover - hoverTarget) < 0.0008 && Math.abs(nextHoverVel) < 0.0001) {
-      hoverMorph = hoverTarget;
-      hoverVel = 0;
-    } else {
-      hoverMorph = nextHover;
-      hoverVel = nextHoverVel;
-      active = true;
-    }
-
-    if (!crateDragging) {
-      const [nextPos, nextPosVel] = stepSpring(displayPos, posVel, posTarget, POS_OMEGA, POS_DAMPING, elapsed);
-      if (Math.abs(nextPos - posTarget) < 0.001 && Math.abs(nextPosVel) < 0.00015) {
-        displayPos = posTarget;
-        posVel = 0;
-      } else {
-        displayPos = nextPos;
-        posVel = nextPosVel;
-        active = true;
-      }
-    }
-
-    if (!crateMode && morph === 0 && displayPos !== 0 && !crateDragging) {
-      displayPos = 0;
-      posTarget = 0;
-      posVel = 0;
-    }
-
-    if (active) {
-      rafId = requestAnimationFrame(tick);
-    } else {
-      rafId = 0;
-    }
-  }
-
-  function scheduleSpring() {
-    if (reducedMotion || prefersReducedMotion()) {
-      snapSprings();
-      return;
-    }
-    if (rafId) return;
-    lastFrameTime = performance.now();
-    rafId = requestAnimationFrame(tick);
-  }
-
-  function jumpCrate(index: number) {
-    const clamped = clampCrate(index);
-    posTarget = clamped;
-    displayPos = clamped;
-    posVel = 0;
-  }
-
-  function aimCrate(index: number) {
+  function aimCrate(index: number, velocity = 0) {
     posTarget = clampCrate(index);
-    scheduleSpring();
+    selectedIndex = Math.round(posTarget);
+    if (reducedMotion) rig.set('position', posTarget);
+    else {
+      rig.to('position', posTarget, POSITION);
+      if (velocity) rig.kick('position', velocity, POSITION);
+    }
   }
 
   function openCrate(index: number) {
     if (spines.length <= 1) return;
     fanHover = false;
-    jumpCrate(index);
+    aimCrate(index);
     crateMode = true;
   }
 
@@ -419,14 +312,14 @@
     selection = { kind: 'album', id: album.id };
     crateMode = false;
     fanHover = false;
-    jumpCrate(0);
+    aimCrate(0);
   }
 
   function selectArtist(artist: RankedArtist) {
     selection = { kind: 'artist', id: artist.id };
     crateMode = false;
     fanHover = false;
-    jumpCrate(0);
+    aimCrate(0);
   }
 
   function toggle(panel: 'artists' | 'albums') {
@@ -439,7 +332,6 @@
       cast: 1 - depth * 0.35,
       castX: (3 + hoverMorph * 5) * reach,
       castY: (6 + hoverMorph * 6) * reach,
-      blur: (12 + hoverMorph * 10) * reach,
       floor: 1 - depth * 0.55,
       reach: (12 + hoverMorph * 6) * reach,
       skew: 14 + hoverMorph * 10,
@@ -451,7 +343,6 @@
       cast: clamp01(1 - near * 0.3 - far * 0.12),
       castX: side * near * 8,
       castY: 16 - near * 6,
-      blur: 26 - near * 10,
       floor: clamp01(1 - near * 0.35 - far * 0.15),
       reach: 18 - near * 6,
       skew: side * near * 16,
@@ -459,6 +350,9 @@
   }
 
   function stackPose(index: number): Pose {
+    const stackPeek = peek();
+    const stackShift = -stackPeek / 2;
+    const stackFrontRightEdge = stackShift + sleeveSize / 2;
     if (index === 0 || fanCount === 0) {
       return {
         x: stackShift,
@@ -517,26 +411,45 @@
     };
   }
 
-  function recordStyle(index: number) {
+  function record(node: HTMLElement, index: number) {
+    records.set(node, index);
+    untrack(() => paintRecord(node, index));
+    return () => { records.delete(node); };
+  }
+
+  function paintCrate() {
+    for (const [node, index] of records) paintRecord(node, index);
+    if (spotlight) spotlight.style.opacity = String(0.35 + morph * 0.65);
+    if (loose) {
+      loose.style.transform = `translate3d(${(peek() + sleeveSize) / 2 + 12}px, 0, 0)`;
+      loose.style.opacity = String(clamp01(1 - morph * 2.2));
+    }
+    if (caption) {
+      caption.style.opacity = String(clamp01(1 - morph * 1.8));
+      caption.style.transform = `translate3d(0, ${-morph * 5}px, 0)`;
+    }
+    if (readout) {
+      readout.style.opacity = String(clamp01((morph - 0.18) * 1.5));
+      readout.style.transform = `translate3d(0, ${(1 - morph) * 5}px, 0)`;
+    }
+  }
+
+  function paintRecord(node: HTMLElement, index: number) {
     const stack = stackPose(index);
     const crate = cratePose(index);
     const at = (key: keyof Pose) => lerp(stack[key], crate[key], morph);
     const z = at('z');
     const opacity = clamp01(at('opacity'));
-    return [
-      `transform: translate3d(${at('x').toFixed(2)}px, ${at('y').toFixed(2)}px, ${z.toFixed(2)}px) rotateY(${at('rotY').toFixed(2)}deg) rotateZ(${at('rotZ').toFixed(2)}deg) scale(${at('scale').toFixed(4)})`,
-      `z-index: ${Math.round(120 + z)}`,
-      `opacity: ${opacity.toFixed(3)}`,
-      `pointer-events: ${opacity > 0.06 ? 'auto' : 'none'}`,
-      `--shade: ${clamp01(at('shade')).toFixed(3)}`,
-      `--cast: ${clamp01(at('cast')).toFixed(3)}`,
-      `--cast-x: ${at('castX').toFixed(2)}`,
-      `--cast-y: ${at('castY').toFixed(2)}`,
-      `--cast-blur: ${at('blur').toFixed(2)}`,
-      `--floor: ${clamp01(at('floor')).toFixed(3)}`,
-      `--floor-reach: ${at('reach').toFixed(2)}`,
-      `--floor-skew: ${at('skew').toFixed(2)}`,
-    ].join('; ');
+    node.style.transform = `translate3d(${at('x').toFixed(2)}px, ${at('y').toFixed(2)}px, ${z.toFixed(2)}px) rotateY(${at('rotY').toFixed(2)}deg) rotateZ(${at('rotZ').toFixed(2)}deg) scale(${at('scale').toFixed(4)})`;
+    node.style.opacity = opacity.toFixed(3);
+    node.style.pointerEvents = opacity > 0.06 ? 'auto' : 'none';
+    node.style.setProperty('--shade', clamp01(at('shade')).toFixed(3));
+    node.style.setProperty('--cast', clamp01(at('cast')).toFixed(3));
+    node.style.setProperty('--cast-x', at('castX').toFixed(2));
+    node.style.setProperty('--cast-y', at('castY').toFixed(2));
+    node.style.setProperty('--floor', clamp01(at('floor')).toFixed(3));
+    node.style.setProperty('--floor-reach', (at('reach') / 12).toFixed(3));
+    node.style.setProperty('--floor-skew', at('skew').toFixed(2));
   }
 
   function releaseVelocity(samples: DragState['samples']) {
@@ -591,9 +504,9 @@
     const next = resistCrate(drag.startPos - (event.clientX - drag.startX) / PX_PER_RECORD);
     drag.samples.push({ t: event.timeStamp, pos: next });
     if (drag.samples.length > 16) drag.samples.shift();
-    displayPos = next;
     posTarget = next;
-    posVel = 0;
+    selectedIndex = Math.round(clampCrate(next));
+    rig.set('position', next);
   }
 
   function stageUp(event: PointerEvent) {
@@ -605,7 +518,7 @@
     if (finished.claimed) {
       finished.samples.push({ t: event.timeStamp, pos: displayPos });
       const fling = Math.max(-MAX_FLING, Math.min(MAX_FLING, releaseVelocity(finished.samples) * FRICTION_MS));
-      aimCrate(Math.round(displayPos + fling));
+      aimCrate(Math.round(displayPos + fling), fling * 1000 / FRICTION_MS);
       return;
     }
     if (!crateMode) {
@@ -703,7 +616,7 @@
         onpointerup={stageUp}
         onpointercancel={stageCancel}
       >
-        <div class="spotlight" style={`opacity: ${(0.35 + morph * 0.65).toFixed(3)}`} aria-hidden="true"></div>
+        <div class="spotlight" bind:this={spotlight} aria-hidden="true"></div>
 
         <div class="crate-row">
           {#if spines.length > 0}
@@ -714,7 +627,8 @@
                 class="crate-record"
                 class:is-focused={isFocused}
                 data-record-index={index}
-                style={recordStyle(index)}
+                style:z-index={spines.length - Math.abs(index - activeIndex)}
+                {@attach node => record(node, index)}
               >
                 <span class="crate-floor" aria-hidden="true"></span>
                 <span class="crate-shadow" aria-hidden="true"></span>
@@ -745,7 +659,7 @@
               </div>
             {/each}
           {:else}
-            <div class="crate-record is-focused" style={recordStyle(0)}>
+            <div class="crate-record is-focused" {@attach node => record(node, 0)}>
               <span class="crate-floor" aria-hidden="true"></span>
               <span class="crate-shadow" aria-hidden="true"></span>
               <span
@@ -766,10 +680,10 @@
           {/if}
         </div>
 
-        {#if outlier && stackOverlayOpacity > 0.01}
+        {#if outlier}
           <span
             class="loose"
-            style={`transform: translate3d(${(stackRightEdge + 12).toFixed(2)}px, 0, 0); opacity: ${stackOverlayOpacity.toFixed(3)}`}
+            bind:this={loose}
             aria-hidden="true"
           >
             <span class="loose-spine" style={`--tone: ${normalizeHex(outlier.artwork.bgColor)}`}></span>
@@ -784,7 +698,7 @@
             <div
               class="caption-layer caption"
               class:is-resting={crateMode}
-              style={`opacity: ${captionStackOpacity.toFixed(3)}; transform: translate3d(0, ${(-morph * 5).toFixed(2)}px, 0); pointer-events: ${crateMode ? 'none' : 'auto'}`}
+              bind:this={caption}
               aria-hidden={crateMode}
             >
               {#key `${heroTitle}\u0000${heroMetaArtist}`}
@@ -801,7 +715,7 @@
               <div
                 class="caption-layer crate-readout"
                 class:is-resting={!crateMode}
-                style={`opacity: ${captionReadoutOpacity.toFixed(3)}; transform: translate3d(0, ${((1 - morph) * 5).toFixed(2)}px, 0); pointer-events: ${crateMode ? 'auto' : 'none'}`}
+                bind:this={readout}
                 aria-hidden={!crateMode}
               >
                 {#key focusedTrack.id}
@@ -1045,7 +959,6 @@
     border-radius: 50%;
     background: radial-gradient(closest-side, color-mix(in srgb, var(--spotlight) 34%, transparent), transparent 74%);
     pointer-events: none;
-    transition: background 380ms var(--ease-color);
   }
 
   .crate-row {
@@ -1077,7 +990,7 @@
     left: 2px;
     right: 2px;
     top: calc(100% - 1px);
-    height: calc(var(--floor-reach, 12) * 1px);
+    height: 12px;
     opacity: var(--floor, 0);
     background: linear-gradient(
       180deg,
@@ -1086,7 +999,7 @@
       rgba(0, 0, 0, 0.1) 45%,
       transparent
     );
-    transform: skewX(calc(var(--floor-skew, 0) * 1deg));
+    transform: skewX(calc(var(--floor-skew, 0) * 1deg)) scaleY(var(--floor-reach, 1));
     transform-origin: 50% 0;
     -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
     mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
@@ -1101,9 +1014,10 @@
     box-shadow:
       0 0.5px 1px rgba(0, 0, 0, 0.55),
       0 1.5px 3px -1px rgba(0, 0, 0, 0.42),
-      calc(var(--cast-x, 0) * 0.4px) calc(var(--cast-y, 0) * 0.4px) calc(var(--cast-blur, 0) * 0.4px) rgba(0, 0, 0, 0.3),
-      calc(var(--cast-x, 0) * 1px) calc(var(--cast-y, 0) * 1px) calc(var(--cast-blur, 0) * 1px) -2px rgba(0, 0, 0, 0.36),
-      calc(var(--cast-x, 0) * 2px) calc(var(--cast-y, 0) * 2px) calc(var(--cast-blur, 0) * 2px) -6px rgba(0, 0, 0, 0.2);
+      0 0 5px rgba(0, 0, 0, 0.3),
+      0 0 12px -2px rgba(0, 0, 0, 0.36),
+      0 0 24px -6px rgba(0, 0, 0, 0.2);
+    transform: translate3d(calc(var(--cast-x, 0) * 1px), calc(var(--cast-y, 0) * 1px), 0);
     pointer-events: none;
   }
 
@@ -1247,6 +1161,7 @@
   }
 
   .caption-layer.is-resting {
+    pointer-events: none;
     position: absolute;
     top: 0;
     left: 0;

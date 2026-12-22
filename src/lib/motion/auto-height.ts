@@ -1,8 +1,5 @@
-import { fade, slide, type TransitionConfig } from 'svelte/transition';
-import { createSpringRig, type SpringTuning } from './spring-rig';
+import { fade, type TransitionConfig } from 'svelte/transition';
 import { prefersReducedMotion } from './reduced-motion';
-
-export const HEIGHT_SPRING: SpringTuning = { dampingRatio: 1, response: 0.42 };
 
 const REVEAL_MS = 460;
 const SWAP_IN_MS = 300;
@@ -15,75 +12,39 @@ export function springEase(t: number) {
   return Math.min(1, (1 - (1 + k * t) * Math.exp(-k * t)) / end);
 }
 
-export function autoHeight(tuning: SpringTuning = HEIGHT_SPRING) {
+export function autoHeight() {
   return (node: HTMLElement) => {
-    let content = node.firstElementChild as HTMLElement | null;
-    let resting = content?.getBoundingClientRect().height ?? 0;
-    let animating = false;
-
-    const release = () => {
-      animating = false;
-      node.style.removeProperty('height');
-      node.style.removeProperty('overflow');
-    };
-
-    const rig = createSpringRig({ height: resting }, ({ height }) => {
-      if (!animating) return;
-      if (Math.abs(height - rig.target('height')) < SETTLED_PX) {
-        release();
-        return;
-      }
-      node.style.height = `${height.toFixed(2)}px`;
+    let height = 0;
+    let motion: Animation | undefined;
+    let from = 1;
+    const observer = new ResizeObserver(([entry]) => {
+      const next = entry.contentRect.height;
+      if (Math.abs(next - height) < SETTLED_PX) return;
+      const progress = motion?.effect?.getComputedTiming().progress ?? 1;
+      const previous = height * (1 + (from - 1) * (1 - progress));
+      height = next;
+      motion?.cancel();
+      motion = undefined;
+      if (!previous || !next || prefersReducedMotion()) return;
+      from = previous / next;
+      motion = node.animate(
+        [{ transform: `scaleY(${from})` }, { transform: 'scaleY(1)' }],
+        { duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      );
     });
-
-    const measure = () => {
-      const next = content?.getBoundingClientRect().height ?? 0;
-      if (Math.abs(next - rig.target('height')) < SETTLED_PX) return;
-      if (prefersReducedMotion() || !node.isConnected) {
-        resting = next;
-        rig.set('height', next);
-        release();
-        return;
-      }
-      if (!animating) {
-        rig.set('height', resting);
-        animating = true;
-        node.style.overflow = 'clip';
-        node.style.height = `${resting}px`;
-      }
-      resting = next;
-      rig.to('height', next, tuning);
-    };
-
-    const observer = new ResizeObserver(measure);
-    const watch = () => {
-      const next = node.firstElementChild as HTMLElement | null;
-      if (next === content && content) return;
-      if (content) observer.unobserve(content);
-      content = next;
-      if (content) observer.observe(content);
-    };
-    if (content) observer.observe(content);
-    const children = new MutationObserver(() => {
-      watch();
-      measure();
-    });
-    children.observe(node, { childList: true, subtree: true });
-
+    observer.observe(node);
     return () => {
+      motion?.cancel();
       observer.disconnect();
-      children.disconnect();
-      rig.destroy();
-      release();
     };
   };
 }
 
-export function reveal(node: HTMLElement, { duration = REVEAL_MS }: { duration?: number } = {}): TransitionConfig {
-  const base = slide(node, { duration: prefersReducedMotion() ? 0 : duration, easing: springEase });
+export function reveal(_node: HTMLElement, { duration = REVEAL_MS }: { duration?: number } = {}): TransitionConfig {
   return {
-    ...base,
-    css: (t, u) => `${base.css?.(t, u) ?? ''}; opacity: ${Math.max(0, (t - 0.2) / 0.8).toFixed(3)}`,
+    duration: prefersReducedMotion() ? 0 : duration,
+    easing: springEase,
+    css: (t, u) => `transform: translateY(${-8 * u}px) scaleY(${1 - u * 0.04}); opacity: ${t}`,
   };
 }
 
@@ -93,15 +54,9 @@ export function swapIn(node: HTMLElement, { duration = SWAP_IN_MS, delay = 60 }:
 }
 
 export function swapOut(node: HTMLElement, { duration = SWAP_OUT_MS }: { duration?: number } = {}) {
-  const parent = node.offsetParent instanceof HTMLElement ? node.offsetParent : null;
-  if (parent) {
-    const { offsetTop, offsetLeft, offsetWidth } = node;
-    node.style.position = 'absolute';
-    node.style.top = `${offsetTop}px`;
-    node.style.left = `${offsetLeft}px`;
-    node.style.width = `${offsetWidth}px`;
-    node.style.margin = '0';
-    node.style.pointerEvents = 'none';
-  }
+  node.style.position = 'absolute';
+  node.style.inset = '0 0 auto';
+  node.style.marginInline = 'auto';
+  node.style.pointerEvents = 'none';
   return fade(node, { duration: prefersReducedMotion() ? 0 : duration });
 }

@@ -47,7 +47,6 @@
 
   const START_AGE = 18;
   const ROLL_MS = 1100;
-  const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
   const ARRIVE_MS = 480;
   const SPLIT_SHIFT = 0.5;
   const SPLIT_MARGIN = 16;
@@ -70,7 +69,6 @@
   let airborne = $state(false);
   let opened = $state(prefersReducedMotion());
   let revealing = $state(false);
-  let shownAge = $state(START_AGE);
   let frontFace = $state<Face>('a');
   let selectedFace = $state<Face>('a');
   let phase = $state<Phase | null>(null);
@@ -239,15 +237,24 @@
   const previewProgress = $derived(snapshot.duration > 0 ? Math.min(1, snapshot.currentTime / snapshot.duration) : 0);
 
   const columnCount = $derived(age === null ? 1 : age >= 100 ? 3 : age >= 10 ? 2 : 1);
-  const digitColumns = $derived.by(() => {
-    const value = Math.max(0, shownAge);
-    return Array.from({ length: columnCount }, (_, index) => {
-      const place = 10 ** (columnCount - 1 - index);
-      if (place === 1) return { position: value % 10, lead: false };
-      const carry = Math.max(0, (value % place) - (place - 1));
-      return { position: (Math.floor(value / place) % 10) + carry, lead: index === 0 && value < place };
+  const digitColumns = $derived(Array.from({ length: columnCount }, (_, index) => {
+    const place = 10 ** (columnCount - 1 - index);
+    const last = Math.floor((age ?? 0) / place);
+    const first = Math.max(Math.floor(Math.min(START_AGE, age ?? 0) / place), last - 10);
+    return Array.from({ length: last - first + 1 }, (_, offset) => {
+      const n = first + offset;
+      return index === 0 && !n && place > 1 ? '' : n % 10;
     });
-  });
+  }));
+
+  function rollDigits(node: HTMLElement, steps: number) {
+    if (!steps || reducedMotion) return;
+    const animation = node.animate(
+      [{ transform: 'translate3d(0, 0, 0)' }, { transform: `translate3d(0, ${-steps}em, 0)` }],
+      { duration: ROLL_MS, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    );
+    return () => animation.cancel();
+  }
 
   function clamp(value: number, min: number, max: number) {
     return Math.min(max, Math.max(min, value));
@@ -454,24 +461,6 @@
     dragX = 0;
   }
 
-  $effect(() => {
-    const target = age;
-    if (target === null) return;
-    if (reducedMotion) {
-      shownAge = target;
-      return;
-    }
-    const from = Math.min(START_AGE, target);
-    const started = performance.now();
-    let frame = requestAnimationFrame(function roll(now) {
-      const t = Math.min(1, (now - started) / ROLL_MS);
-      shownAge = from + (target - from) * (1 - (1 - t) ** 3);
-      if (t < 1) frame = requestAnimationFrame(roll);
-      else shownAge = target;
-    });
-    return () => cancelAnimationFrame(frame);
-  });
-
   function yearAt(event: PointerEvent) {
     if (!railSpans.length) return;
     const bucket = buckets[locate(railSpans, event.clientX).index];
@@ -641,9 +630,7 @@
     style:width={railLayout ? `${railLayout.size}px` : undefined}
     aria-hidden="true"
   >
-    {#key song.id}
-      <img src={song.artwork.url} data-artwork-color={song.artwork.bgColor} alt="" draggable="false" />
-    {/key}
+    <img src={song.artwork.url} data-artwork-color={song.artwork.bgColor} alt="" draggable="false" />
     <SleeveGlass />
   </div>
 {/snippet}
@@ -664,9 +651,9 @@
         <span class="reading">
           <span class="numeral tabular" aria-hidden="true">
             {#each digitColumns as column, index (index)}
-              <span class="digit-window" class:is-lead={column.lead}>
-                <span class="digit-reel" style={`transform: translate3d(0, ${-column.position}em, 0)`}>
-                  {#each DIGITS as digit, slot (slot)}
+              <span class="digit-window">
+                <span class="digit-reel" style:transform={`translate3d(0, ${1 - column.length}em, 0)`} {@attach node => rollDigits(node, column.length - 1)}>
+                  {#each column as digit, slot (slot)}
                     <span class="digit">{digit}</span>
                   {/each}
                 </span>
@@ -1162,10 +1149,6 @@
     height: 1em;
     overflow: hidden;
     transition: opacity 240ms ease;
-  }
-
-  .digit-window.is-lead {
-    opacity: 0;
   }
 
   .digit-reel {

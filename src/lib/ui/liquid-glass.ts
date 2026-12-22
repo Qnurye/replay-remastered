@@ -21,8 +21,6 @@ export interface LiquidGlassActionOptions {
   disabled?: boolean;
   onRim?: RimListener;
   radius?: number;
-  tint?: number;
-  blur?: number;
 }
 
 interface LitSurface {
