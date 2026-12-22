@@ -6,6 +6,7 @@
   import { i18n } from '../i18n/store.svelte';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
   import { liquidGlass } from '../ui/liquid-glass';
+  import Wordmark from '../ui/Wordmark.svelte';
 
   type EdgeState = Extract<ReportState, { kind: 'empty' | 'error' }>;
   type ErrorCode = Extract<EdgeState, { kind: 'error' }>['code'];
@@ -61,7 +62,7 @@
 
 <section class="edge">
   <header class="masthead">
-    <span class="wordmark">{i18n.t('app.title')}</span>
+    <span class="wordmark"><Wordmark /></span>
   </header>
 
   <div class="body" role="status">
@@ -128,9 +129,7 @@
   }
 
   .wordmark {
-    font-family: var(--font-wordmark);
-    font-style: italic;
-    font-size: 21px;
+    font-size: 20px;
   }
 
   .body {

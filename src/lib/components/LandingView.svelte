@@ -11,6 +11,7 @@
   import { liquidGlass } from '../ui/liquid-glass';
   import LanguagePicker from '../ui/LanguagePicker.svelte';
   import PrivacyNotice from './PrivacyNotice.svelte';
+  import Wordmark from '../ui/Wordmark.svelte';
 
   interface Props {
     isLoading: boolean;
@@ -123,7 +124,7 @@
 
 <section class="landing" data-surface="dark" aria-busy={isLoading} {@attach trackPress}>
   <header class="masthead">
-    <p class="wordmark">{i18n.t('app.title')}</p>
+    <p class="wordmark"><Wordmark /></p>
     <button
       data-action="menu-open"
       type="button"
@@ -320,10 +321,7 @@
 
   .wordmark {
     margin: 0;
-    font-family: var(--font-wordmark);
-    font-style: italic;
-    font-size: clamp(17px, 5.9vw, 21px);
-    letter-spacing: -0.01em;
+    font-size: clamp(19px, 5.6vw, 22px);
   }
 
   .icon-button {
@@ -818,7 +816,7 @@
       grid-column: 1 / -1;
     }
 
-    .wordmark { font-size: 27px; }
+    .wordmark { font-size: 24px; }
     .hero { display: contents; }
 
     .pitch {

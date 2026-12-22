@@ -42,6 +42,12 @@ pnpm exec vitest run src/lib/styles/__tests__ src/lib/poster/__tests__/render-po
 
 提交生成的 `src/lib/styles/fonts/` 文件。原始 OTF 和 TTF 留在本地。升级字体依赖时一并核对[字体许可](../public/font-licenses.txt)。
 
+网站图标是 Inter Black 的「’26」字形。换年份时先改脚本里的 `mark`，升级 Inter 后也要重新生成 `public/` 里的四个图标：
+
+```sh
+uv run --python 3.13 --with fonttools==4.69.1 --with brotli==1.2.1 python scripts/render-icons.py
+```
+
 ## 验证
 
 用空缓存打开首页，然后进入示例报告。在网络面板按 `woff2` 过滤，首页应只请求所用语言和样式的字体。切换语言后检查标题和控件，打开带有升降号或生僻字的曲目并保存海报。阻止字体请求或调低网速时，首页仍应可操作，海报应能保存。

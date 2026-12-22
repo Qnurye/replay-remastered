@@ -50,6 +50,7 @@
   import { coverReveal, ghostReveal, revealExtent, type RevealItem } from '../ui/cover-reveal';
   import { playThreadWave, type ThreadWaveHandle, type WaveCrest } from '../motion/thread-wave';
   import LanguagePicker from '../ui/LanguagePicker.svelte';
+  import Wordmark from '../ui/Wordmark.svelte';
   import Slide01ColorRibbon from './slides/Slide01ColorRibbon.svelte';
 
   interface Props {
@@ -628,7 +629,7 @@
 
   <header class="chrome">
     <div class="chrome-left" class:is-yielding={chromeYield} bind:this={chromeLeft}>
-      <span class="wordmark">{i18n.t('app.title')}</span>
+      <span class="wordmark"><Wordmark /></span>
     </div>
     <button
       data-action="facts-open"
@@ -1021,12 +1022,8 @@
 
   .wordmark {
     overflow: hidden;
-    padding-inline-end: 0.08em;
-    font-family: var(--font-wordmark);
-    font-style: italic;
-    font-size: 19px;
+    font-size: 18px;
     line-height: 1.2;
-    letter-spacing: -0.01em;
     color: var(--text-primary);
     white-space: nowrap;
     text-overflow: ellipsis;

@@ -51,6 +51,5 @@ export function fontFamilies(locale: Locale) {
     lead: `Ogg, "Replay Lead", "Instrument Serif", ${heading}`,
     ui: `"IBM Plex Sans", Inter, ${symbols}, ${text}, sans-serif`,
     mono: `"IBM Plex Mono", "IBM Plex Sans", ${symbols}, ${text}, ui-monospace, monospace`,
-    wordmark: `Ogg, ${signature}`,
   };
 }
