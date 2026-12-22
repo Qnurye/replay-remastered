@@ -24,5 +24,6 @@ export const appChunks = [
   'index', 'musickit', 'apple-music', 'preview-player', 'analytics', 'StoryShell', 'LandingView', 'EdgeStateView',
   'tier-b', 'tier-b.worker', 'TierBModal', 'NativeSheet', 'FactsSheet', 'datasets', 'Slide10SharePoster',
   'Slide02TopSong', 'Slide03TopSongs', 'Slide04ArtistsAlbums', 'Slide05ReleaseEra', 'Slide06NewVsOld',
-  'Slide07Composers', 'Slide08GenreMap', 'Slide09Identity', 'SlideYearPulse',
+  'Slide07Composers', 'Slide08GenreMap', 'Slide09Identity', 'SlideYearPulse', 'SlideGenreSeasons', 'SlideListeningClock',
+  'InsightSlide', 'MonthTicks',
 ] as const;

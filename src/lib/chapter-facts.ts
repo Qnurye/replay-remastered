@@ -1,6 +1,7 @@
 import { monthCoverage, reportCoverage } from './coverage';
 import { albumMinimum, artistMinimum, datedMinimum, titleTrackMinimum } from './eligibility';
 import { formatPercent, t, type Locale } from './i18n';
+import { clockHeadline, seasonsHeadline } from './i18n/listening-copy';
 import { methods } from './i18n/methods';
 import { analysisSlides } from './portrait';
 import { shelfAlbums } from './poster/albums';
@@ -75,6 +76,12 @@ export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Local
       for (const group of territories.groups.slice(0, 3)) {
         row(group.name, share(group.ranks.length, total), rows.length ? undefined : copy.genres);
       }
+      break;
+    case 'genre-seasons':
+      if (report.genreSeasons) row(title, seasonsHeadline(report.genreSeasons.bands, locale));
+      break;
+    case 'listening-clock':
+      if (report.listeningClock) row(title, clockHeadline(report.listeningClock.peakHour, locale));
       break;
     case 'year-pulse': {
       const months = monthCoverage(report, locale);

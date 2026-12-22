@@ -1,15 +1,17 @@
 <script lang="ts">
-  import type { Control } from '../../interaction-fields';
-  import type { MonthlyHighlight, RankedSong, ReplayReport, SlidePalette } from '../../types';
+  import InsightSlide from '../../ui/InsightSlide.svelte';
+  import { canonical } from '../../catalog-name';
+  import type { ReplayReport, SlidePalette } from '../../types';
   import { buildSlidePalette, normalizeHex } from '../../color';
-  import { animateDetails } from '../../motion/animate-details';
+  import { hasYearShape, monthlySongs, peakMonth } from '../../listening-insights';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
-  import { liquidGlass } from '../../ui/liquid-glass';
+  import GlassLens from '../../ui/GlassLens.svelte';
+  import GlassPanel from '../../ui/GlassPanel.svelte';
+  import MonthTicks from '../../ui/MonthTicks.svelte';
   import { fitReading } from '../../ui/reading-layout';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
-  import type { Locale } from '../../i18n';
-  import { trackAt } from '../../report-tracks';
+  import { monthName } from '../../i18n/listening-copy';
 
   interface Props {
     report: ReplayReport;
@@ -18,151 +20,90 @@
 
   let { report, onTintOverride }: Props = $props();
 
-  const RETURNING_ARTIST_LIMIT = 4;
-  const ROTATION_LIMIT = 4;
-  const LABEL_LIMIT = 3;
-  const LABEL_STACK = 3;
-  const ORIGIN_LIMIT = 4;
-  const QUALITY_LABELS: Record<Locale, Record<'hires' | 'lossless' | 'atmos', string>> = {
-    zh: { hires: '高解析度无损', lossless: '无损', atmos: '杜比全景声' },
-    'zh-TW': { hires: '高解析度無損', lossless: '無損', atmos: '杜比全景聲' },
-    en: { hires: 'Hi-Res Lossless', lossless: 'Lossless', atmos: 'Dolby Atmos' },
-    ja: { hires: 'ハイレゾロスレス', lossless: 'ロスレス', atmos: 'ドルビーアトモス' },
-    ko: { hires: '고해상도 무손실', lossless: '무손실', atmos: 'Dolby Atmos' },
-    fr: { hires: 'Lossless Haute Résolution', lossless: 'Lossless', atmos: 'Dolby Atmos' },
-    es: { hires: 'Lossless de alta resolución', lossless: 'Lossless', atmos: 'Dolby Atmos' },
-  };
+  const MIN_LEVEL = 0.03;
 
-  const canonical = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
-
-  const pulse = $derived(report.portrait.pulse);
-  const tracks = $derived(report.portrait.tracks.length ? report.portrait.tracks : report.topSongs);
-  const totalTracks = $derived(tracks.length || report.summaryCounts.songs);
-
-  const months = $derived([...pulse.monthly].sort((a, b) => a.month - b.month));
-  const showMonths = $derived(months.length >= 2);
-  const signals = $derived(pulse.signals);
-  const showSignals = $derived(signals.ratingsAvailable || signals.libraryAvailable);
-  const previous = $derived(pulse.previousYear);
-  const rotation = $derived(pulse.recentRotation.slice(0, ROTATION_LIMIT));
-  const craft = $derived(report.portrait.craft);
-  const labels = $derived(craft.labels.slice(0, LABEL_LIMIT));
-  const origins = $derived(craft.origins.slice(0, ORIGIN_LIMIT));
-  const percent = (value: number) => `${Math.round(value * 100)}%`;
-  const qualities = $derived.by(() => {
-    const { trackedCount, hiResCount, losslessCount, atmosCount } = craft.audioQuality;
-    if (trackedCount <= 0) return [];
-    const labelsFor = QUALITY_LABELS[i18n.locale];
-    return [
-      { key: 'hires' as const, count: hiResCount },
-      { key: 'lossless' as const, count: losslessCount },
-      { key: 'atmos' as const, count: atmosCount },
-    ]
-      .filter((entry) => entry.count > 0)
-      .map((entry) => ({ ...entry, label: labelsFor[entry.key], share: percent(entry.count / trackedCount) }));
+  const shape = $derived(hasYearShape(report.insights) ? report.insights : null);
+  const peak = $derived(shape && peakMonth(shape));
+  const highlights = $derived(monthlySongs(report.portrait.pulse.monthly, report.analysis.tracks, shape ?? undefined));
+  const selectable = $derived([...highlights.keys()].sort((a, b) => a - b));
+  const levels = $derived.by(() => {
+    if (!shape) return [];
+    const loudest = Math.max(...shape.monthlyMs);
+    return shape.monthlyMs.map(ms => ms > 0 ? Math.max(MIN_LEVEL, ms / loudest) : 0);
   });
-  const regionNames = $derived.by(() => {
-    try {
-      const tag = i18n.locale === 'zh' ? 'zh-Hans' : i18n.locale === 'zh-TW' ? 'zh-Hant' : i18n.meta.htmlLang;
-      return new Intl.DisplayNames([tag], { type: 'region' });
-    } catch {
-      return null;
-    }
+  const headline = $derived(report.portrait.cues['year-pulse']!.line);
+
+  const defaultMonth = $derived(peak !== null && highlights.has(peak) ? peak : selectable.at(-1) ?? null);
+  let picked = $state<number | null>(null);
+  const activeMonth = $derived(picked !== null && highlights.has(picked) ? picked : defaultMonth);
+  const active = $derived(activeMonth === null ? undefined : highlights.get(activeMonth));
+  const activeMatch = $derived.by(() => {
+    const song = active;
+    if (picked !== null || !song) return null;
+    const tracks = report.portrait.tracks;
+    return tracks.find(track => track.id === song.id)
+      ?? tracks.find(track => canonical(track.name) === canonical(song.name) && canonical(track.artistName) === canonical(song.artistName))
+      ?? null;
   });
-  const regionName = (code: string, fallback: string) => {
-    if (!regionNames || !/^[A-Za-z]{2}$/.test(code)) return fallback;
-    try {
-      return regionNames.of(code.toUpperCase()) ?? fallback;
-    } catch {
-      return fallback;
-    }
-  };
-  const songTitle = (name: string) => i18n.quote(name);
-  const chronicle = $derived(
-    craft.multiYear.length >= 2
-      ? [...craft.multiYear]
-          .sort((a, b) => a.year - b.year)
-          .map((entry) => ({ year: entry.year, name: entry.topArtistName ?? entry.topSongName ?? null }))
-      : [],
-  );
-  const showCraft = $derived(labels.length > 0 || origins.length > 0 || qualities.length > 0 || chronicle.length > 0);
-  const hasDetails = $derived(Boolean(showSignals || previous || rotation.length || showCraft));
-  const firstDetail = $derived(showMonths ? null : showSignals ? 'signals' : previous ? 'previous' :
-    rotation.length ? 'rotation' : labels.length ? 'labels' : origins.length ? 'origins' : qualities.length ? 'quality' : 'chronicle');
 
-  const defaultMonth = $derived(
-    [...months].reverse().find((entry) => entry.topSong)?.month ?? months[months.length - 1]?.month ?? null,
-  );
-  let pickedMonth = $state<number | null>(null);
-  let touched = $state(false);
-  let scrubbing = false;
-
-  const activeMonth = $derived<MonthlyHighlight | undefined>(
-    months.find((entry) => entry.month === (pickedMonth ?? defaultMonth)),
-  );
-
-  $effect(() => {
-    const artwork = activeMonth?.topSong?.artwork;
-    if (artwork) onTintOverride?.(buildSlidePalette(artwork));
-  });
+  let rail = $state<HTMLElement>();
+  let scrub: { left: number; width: number; moved: boolean } | null = null;
 
   $effect(() => () => onTintOverride?.(null));
 
-  function annualMatch(song: MonthlyHighlight['topSong']): RankedSong | null {
-    if (!song) return null;
-    return (
-      tracks.find((track) => track.id === song.id) ??
-      tracks.find(
-        (track) =>
-          canonical(track.name) === canonical(song.name) && canonical(track.artistName) === canonical(song.artistName),
-      ) ??
-      null
-    );
+  function tint() {
+    const artwork = active?.artwork;
+    if (artwork) onTintOverride?.(buildSlidePalette(artwork));
   }
 
-  const activeMatch = $derived(annualMatch(activeMonth?.topSong));
-
-  const unloved = $derived(signals.ratingsAvailable ? trackAt(report.portrait, signals.highestUnlovedRank) : null);
-  const returningArtists = $derived(previous ? previous.returningArtists.slice(0, RETURNING_ARTIST_LIMIT) : []);
-
-  function pickMonth(month: number) {
-    touched = true;
-    pickedMonth = month;
+  function select(month: number, settle = true) {
+    if (!highlights.has(month)) return;
+    picked = month;
+    if (settle) tint();
   }
 
-  function monthAt(x: number, y: number): number | null {
-    const target = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-month]');
-    const value = target ? Number(target.dataset.month) : NaN;
-    return Number.isFinite(value) ? value : null;
-  }
-
-  function handlePointerDown(event: PointerEvent) {
+  function beginScrub(event: PointerEvent) {
     event.stopPropagation();
-    scrubbing = true;
+    if (!rail || !event.isPrimary || event.button !== 0) return;
+    const box = rail.getBoundingClientRect();
+    scrub = { left: box.left, width: box.width, moved: false };
   }
 
-  function handlePointerMove(event: PointerEvent) {
-    if (!scrubbing) return;
-    const month = monthAt(event.clientX, event.clientY);
-    if (month !== null && month !== activeMonth?.month) pickMonth(month);
+  function moveScrub(event: PointerEvent) {
+    if (!scrub || !scrub.width) return;
+    const month = Math.min(11, Math.max(0, Math.floor((event.clientX - scrub.left) / scrub.width * 12)));
+    if (month === activeMonth || !highlights.has(month)) return;
+    scrub.moved = true;
+    select(month, false);
   }
 
   function endScrub() {
-    scrubbing = false;
+    if (scrub?.moved) {
+      tint();
+      if (rail?.contains(document.activeElement)) {
+        rail.querySelector<HTMLElement>('[aria-checked="true"]')?.focus({ preventScroll: true });
+      }
+    }
+    scrub = null;
   }
 
-  function handleKeydown(event: KeyboardEvent) {
-    if (!activeMonth || (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft')) return;
+  function step(event: KeyboardEvent) {
+    if (activeMonth === null || (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft')) return;
     event.preventDefault();
     event.stopPropagation();
-    const index = months.findIndex((entry) => entry.month === activeMonth.month);
-    const next = months[Math.max(0, Math.min(months.length - 1, index + (event.key === 'ArrowRight' ? 1 : -1)))];
-    if (!next) return;
-    pickMonth(next.month);
-    const node = (event.currentTarget as HTMLElement).querySelector<HTMLElement>(`[data-month="${next.month}"]`);
-    node?.focus();
+    const index = selectable.indexOf(activeMonth);
+    const next = selectable[Math.max(0, Math.min(selectable.length - 1, index + (event.key === 'ArrowRight' ? 1 : -1)))];
+    if (next === undefined) return;
+    select(next);
+    rail?.querySelector<HTMLElement>(`[data-month="${next}"]`)?.focus();
   }
 
+  const monthLabel = (month: number) => {
+    const song = highlights.get(month);
+    const minutes = shape && Math.round(shape.monthlyMs[month] / 60000);
+    const duration = minutes ? i18n.t('facts.minutesUnit', { value: minutes }) : '';
+    return [monthName(month, i18n.locale), duration, song?.name].filter(Boolean).join(', ');
+  };
   const stop = (event: Event) => event.stopPropagation();
 </script>
 
@@ -172,539 +113,221 @@
   </svg>
 {/snippet}
 
-{#snippet summary(control: Control, title: string, value: string)}
-  <summary data-action={control} class="label" data-interactive {@attach animateDetails}>
-    <span>{title}</span>
-    <span class="hint">{value}</span>
-    <svg viewBox="0 0 12 8" width="12" height="8" aria-hidden="true">
-      <path d="M1 1.5L6 6.5L11 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-    </svg>
-  </summary>
-{/snippet}
-
-<article class="slide">
-  <div class="overview">
-    <header class="hero">
-      <h1 class="hero-title">{i18n.t('pulse.kicker')}</h1>
-    </header>
-
-    {#if showMonths}
-      <section class="block" use:liquidGlass={{ variant: 'card' }} aria-labelledby="pulse-months">
-        <h2 class="label" id="pulse-months">{i18n.t('pulse.monthlyTitle')}</h2>
-        <div
-          class="months"
-          role="radiogroup"
-          aria-label={i18n.t('pulse.monthlyTitle')}
-          tabindex="-1"
-          data-interactive
-          data-gesture="month-rail"
-          onpointerdown={handlePointerDown}
-          onpointermove={handlePointerMove}
-          onpointerup={endScrub}
-          onpointercancel={endScrub}
-          onpointerleave={endScrub}
-          onkeydown={handleKeydown}
-        >
-          {#each months as entry (entry.month)}
-            {@const isActive = entry.month === activeMonth?.month}
+<InsightSlide {headline}>
+  {#snippet children(headingId)}
+    <div class="body">
+      {#if shape}
+        <figure class="chart">
+          <div
+            bind:this={rail}
+            class="bars"
+            role={selectable.length ? 'radiogroup' : 'img'}
+            aria-labelledby={headingId}
+            tabindex="-1"
+            data-interactive={selectable.length ? '' : undefined}
+            data-gesture={selectable.length ? 'month-rail' : undefined}
+            onpointerdown={selectable.length ? beginScrub : undefined}
+            onpointermove={moveScrub}
+            onpointerup={endScrub}
+            onpointercancel={endScrub}
+            onpointerleave={endScrub}
+            onkeydown={step}
+          >
+            {#each levels as level, month (month)}
+              {#if highlights.has(month)}
+                <button
+                  data-action="month-select"
+                  type="button"
+                  class="column"
+                  class:is-active={month === activeMonth}
+                  role="radio"
+                  aria-checked={month === activeMonth}
+                  aria-label={monthLabel(month)}
+                  tabindex={month === activeMonth ? 0 : -1}
+                  data-month={month}
+                  onclick={() => select(month)}
+                >
+                  <GlassLens radius={10} />
+                  <span class="bar" class:is-peak={month === peak} style:--level={level} style:--delay={`${month * 40}ms`}></span>
+                </button>
+              {:else}
+                <span class="column">
+                  <span class="bar" class:is-peak={month === peak} style:--level={level} style:--delay={`${month * 40}ms`}></span>
+                </span>
+              {/if}
+            {/each}
+          </div>
+          <MonthTicks at={month => (month + 0.5) / 12} />
+        </figure>
+      {:else if selectable.length}
+        <div class="covers" role="radiogroup" aria-labelledby={headingId} tabindex="-1" bind:this={rail} onkeydown={step}>
+          {#each selectable as month (month)}
+            {@const song = highlights.get(month)!}
             <button
               data-action="month-select"
               type="button"
               class="month"
-              class:is-active={isActive}
-              class:is-empty={!entry.topSong}
+              class:is-active={month === activeMonth}
               role="radio"
-              aria-checked={isActive}
-              aria-label={entry.topSong
-                ? `${i18n.t('pulse.monthTop', { month: i18n.month(entry.month) })}, ${entry.topSong.name}`
-                : i18n.month(entry.month)}
-              tabindex={isActive ? 0 : -1}
-              data-month={entry.month}
+              aria-checked={month === activeMonth}
+              aria-label={monthLabel(month)}
+              tabindex={month === activeMonth ? 0 : -1}
+              data-month={month}
               data-interactive
-              onclick={() => pickMonth(entry.month)}
+              onclick={() => select(month)}
             >
-              {#if entry.topSong}
-                <img
-                  class="month-cover"
-                  src={entry.topSong.artwork.url}
-                  alt=""
-                  width="48"
-                  height="48"
-                  loading="lazy"
-                  decoding="async"
-                  draggable="false"
-                  style={`background: ${normalizeHex(entry.topSong.artwork.bgColor)}`}
-                />
-              {:else}
-                <span class="month-cover month-swatch" aria-hidden="true"></span>
-              {/if}
-              <span class="month-label tabular">{i18n.month(entry.month)}</span>
+              <GlassLens radius={10} />
+              <img class="month-cover" src={song.artwork.url} alt="" width="48" height="48" loading="lazy" decoding="async" draggable="false" style:background={normalizeHex(song.artwork.bgColor)} />
+              <span class="month-label">{i18n.month(month + 1)}</span>
             </button>
           {/each}
         </div>
+      {/if}
 
-        {#if activeMonth}
-          {#key activeMonth.month}
-            <div class="readout" aria-live="polite">
-              {#if activeMonth.topSong}
-                {@const song = activeMonth.topSong}
-                <img
-                  class="readout-cover"
-                  src={song.artwork.url}
-                  alt={song.albumName}
-                  width="56"
-                  height="56"
-                  decoding="async"
-                  style={`background: ${normalizeHex(song.artwork.bgColor)}`}
-                  use:dropFromRibbon={{
-                    rank: activeMatch?.rank ?? 1,
-                    hex: song.artwork.bgColor,
-                    disabled: touched || !activeMatch,
-                  }}
-                />
-                <div class="readout-text">
-                  <span class="type">
-                    {i18n.t('pulse.monthTop', { month: i18n.month(activeMonth.month) })}
-                  </span>
-                  <span class="value" lang={catalogLang(i18n.locale, song.name, song.artistName)} {@attach node => fitReading(node, i18n.locale, '', 'title')}>{songTitle(song.name)}</span>
-                  <span class="meta">
-                    <span class="meta-artist" lang={catalogLang(i18n.locale, song.artistName)}>{song.artistName}</span>
-                    {#if activeMatch}
-                      <span class="rank tabular">{i18n.t('pulse.annualRank', { rank: activeMatch.rank })}</span>
-                    {/if}
-                  </span>
-                </div>
-                <a
-                  data-action="song-link"
-                  class="readout-link"
-                  href={song.appleMusicUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={`${i18n.t('common.appleMusic')}: ${song.name}`}
-                  data-interactive
-                  onpointerdown={stop}
-                >
-                  <span>{i18n.t('common.appleMusic')}</span>
-                  {@render arrow()}
-                </a>
-              {:else if activeMonth.topArtist}
-                <span class="readout-cover month-swatch" aria-hidden="true"></span>
-                <div class="readout-text">
-                  <span class="type">{i18n.month(activeMonth.month)}</span>
-                  <span class="value" lang={catalogLang(i18n.locale, activeMonth.topArtist.name)}>{activeMonth.topArtist.name}</span>
-                </div>
-              {:else}
-                <span class="readout-cover month-swatch" aria-hidden="true"></span>
-                <div class="readout-text">
-                  <span class="type">{i18n.month(activeMonth.month)}</span>
-                </div>
-              {/if}
+      {#if active && activeMonth !== null}
+        {@const song = active}
+        <GlassPanel as="section" label={i18n.t('pulse.monthTop', { month: monthName(activeMonth, i18n.locale) })}>
+          <div class="readout" aria-live="polite">
+            <img
+              class="readout-cover"
+              src={song.artwork.url}
+              alt={song.albumName}
+              width="56"
+              height="56"
+              decoding="async"
+              style:background={normalizeHex(song.artwork.bgColor)}
+              use:dropFromRibbon={{ rank: activeMatch?.rank ?? 1, hex: song.artwork.bgColor, disabled: !activeMatch }}
+            />
+            <div class="readout-text">
+              <span class="caption">{i18n.t('pulse.monthTop', { month: monthName(activeMonth, i18n.locale) })}</span>
+              <span class="title" lang={catalogLang(i18n.locale, song.name, song.artistName)} {@attach node => fitReading(node, i18n.locale, '', 'title')}>{i18n.quote(song.name)}</span>
+              <span class="artist" lang={catalogLang(i18n.locale, song.artistName)}>{song.artistName}</span>
             </div>
-          {/key}
-        {/if}
-      </section>
-    {/if}
-  </div>
-
-  {#if hasDetails}
-    <div class="details" {@attach node => fitReading(node, i18n.locale, '.row-title, .row-meta, .artist-names, .label-name', 'title')}>
-      {#if showSignals}
-        <details class="block" use:liquidGlass={{ variant: 'card' }} open={firstDetail === 'signals'}>
-          {@render summary('pulse-library', i18n.t('pulse.libraryTitle'), `${signals.libraryAvailable ? signals.inLibraryRanks.length : signals.lovedRanks.length} / ${totalTracks}`)}
-          <dl class="stats">
-            {#if signals.ratingsAvailable}
-              <div class="stat">
-                <dt class="type">{i18n.t('pulse.loved')}</dt>
-                <dd class="stat-value tabular">{signals.lovedRanks.length}<span class="stat-of">/ {totalTracks}</span></dd>
-              </div>
-            {/if}
-            {#if signals.libraryAvailable}
-              <div class="stat">
-                <dt class="type">{i18n.t('pulse.inLibrary')}</dt>
-                <dd class="stat-value tabular">{signals.inLibraryRanks.length}<span class="stat-of">/ {totalTracks}</span></dd>
-              </div>
-            {/if}
-          </dl>
-          {#if unloved}
             <a
               data-action="song-link"
-              class="row"
-              href={unloved.appleMusicUrl}
+              class="readout-link"
+              href={song.appleMusicUrl}
               target="_blank"
               rel="noopener noreferrer"
+              aria-label={`${i18n.t('common.appleMusic')}: ${song.name}`}
               data-interactive
               onpointerdown={stop}
             >
-              <img
-                class="thumb"
-                src={unloved.artwork.url}
-                alt=""
-                width="40"
-                height="40"
-                loading="lazy"
-                decoding="async"
-                style={`background: ${normalizeHex(unloved.artwork.bgColor)}`}
-              />
-              <span class="row-text">
-                <span class="type">{i18n.t('pulse.unlovedHighest')}</span>
-                <span class="row-title" lang={catalogLang(i18n.locale, unloved.name, unloved.artistName)}>{songTitle(unloved.name)}</span>
-                <span class="row-meta" lang={catalogLang(i18n.locale, unloved.artistName)}>{unloved.artistName}</span>
-              </span>
-              <span class="rank tabular">{i18n.t('pulse.annualRank', { rank: unloved.rank })}</span>
+              <span>{i18n.t('common.appleMusic')}</span>
+              {@render arrow()}
             </a>
-          {/if}
-        </details>
-      {/if}
-
-      {#if previous}
-        <details class="block" use:liquidGlass={{ variant: 'card' }} open={firstDetail === 'previous'}>
-          {@render summary('pulse-previous', i18n.t('pulse.vsPrevTitle', { year: previous.year }), i18n.t('slide05.songsCount', { count: previous.returningSongRanks.length }))}
-          <dl class="stats">
-            <div class="stat">
-              <dt class="type">{i18n.t('pulse.returningSongs')}</dt>
-              <dd class="stat-value tabular">{previous.returningSongRanks.length}</dd>
-            </div>
-            <div class="stat">
-              <dt class="type">{i18n.t('pulse.returningArtists')}</dt>
-              <dd class="stat-value tabular">{previous.returningArtists.length}</dd>
-            </div>
-            {#if returningArtists.length}
-              <div class="stat artists">
-                <dt class="type">{i18n.t('pulse.familiar')}</dt>
-                <dd class="artist-names">{returningArtists.join(i18n.isZh || i18n.locale === 'ja' ? '、' : ', ')}</dd>
-              </div>
-            {/if}
-            {#if previous.highestNewArtist}
-              <div class="stat artists">
-                <dt class="type">{i18n.t('pulse.highestNewArtist')}</dt>
-                <dd class="artist-names" lang={catalogLang(i18n.locale, previous.highestNewArtist)}>{previous.highestNewArtist}</dd>
-              </div>
-            {/if}
-          </dl>
-        </details>
-      {/if}
-
-      {#if rotation.length}
-        <details class="block" use:liquidGlass={{ variant: 'card' }} open={firstDetail === 'rotation'}>
-          {@render summary('pulse-recent', i18n.t('pulse.recentTitle'), rotation[0].artistName)}
-          <ul class="rotation">
-            {#each rotation as item (item.id)}
-              <li>
-                <a
-                  data-action="song-link"
-                  class="row"
-                  href={item.appleMusicUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-interactive
-                  onpointerdown={stop}
-                >
-                  <img
-                    class="thumb"
-                    src={item.artwork.url}
-                    alt=""
-                    width="40"
-                    height="40"
-                    loading="lazy"
-                    decoding="async"
-                    style={`background: ${normalizeHex(item.artwork.bgColor)}`}
-                  />
-                  <span class="row-text" lang={catalogLang(i18n.locale, item.name, item.artistName)}>
-                    <span class="row-title">{item.name}</span>
-                    <span class="row-meta">{item.artistName}</span>
-                  </span>
-                  <span class="rank tabular" class:is-outside={item.inAnnualRank === null}>
-                    {item.inAnnualRank !== null
-                      ? i18n.t('pulse.annualRank', { rank: item.inAnnualRank })
-                      : i18n.t('pulse.outsideTop', { total: totalTracks })}
-                  </span>
-                </a>
-              </li>
-            {/each}
-          </ul>
-        </details>
-      {/if}
-
-      {#if labels.length}
-        <details class="block" use:liquidGlass={{ variant: 'card' }} open={firstDetail === 'labels'}>
-          {@render summary('pulse-labels', i18n.t('pulse.labelsTitle'), labels[0].name)}
-          <ol class="labels">
-            {#each labels as label, index (label.name)}
-              {@const stack = label.artworks.slice(0, LABEL_STACK)}
-              <li class="label-row">
-                <span class="label-rank tabular">{String(index + 1).padStart(2, '0')}</span>
-                <span class="stack" aria-hidden="true">
-                  {#each stack as url, layer}
-                    <img class="stack-cover" src={url} alt="" width="36" height="36" loading="lazy" decoding="async" style={`--layer: ${layer}`} />
-                  {:else}
-                    <span class="stack-cover month-swatch"></span>
-                  {/each}
-                </span>
-                <span class="label-name" lang={catalogLang(i18n.locale, label.name)}>{label.name}</span>
-                <span class="label-count tabular">{i18n.t('pulse.itemsUnit', { count: label.count })}</span>
-              </li>
-            {/each}
-          </ol>
-        </details>
-      {/if}
-
-      {#if origins.length}
-        <details class="block" use:liquidGlass={{ variant: 'card' }} open={firstDetail === 'origins'}>
-          {@render summary('pulse-origins', i18n.t('pulse.originsTitle'), regionName(origins[0].code, origins[0].name))}
-          <div class="origin-bar" aria-hidden="true">
-            {#each origins as origin, index (origin.code)}
-              <span class="origin-segment" style={`flex-grow: ${Math.max(origin.share, 0.02)}; --tone: ${index}`}></span>
-            {/each}
           </div>
-          <ul class="origins">
-            {#each origins as origin, index (origin.code)}
-              <li class="origin" style={`--tone: ${index}`}>
-                <span class="origin-key" aria-hidden="true"></span>
-                <span class="origin-name">{regionName(origin.code, origin.name)}</span>
-                <span class="origin-share tabular">{percent(origin.share)}</span>
-              </li>
-            {/each}
-          </ul>
-        </details>
-      {/if}
-
-      {#if qualities.length}
-        <details class="block" use:liquidGlass={{ variant: 'card' }} open={firstDetail === 'quality'}>
-          {@render summary('pulse-audio', i18n.t('pulse.audioTitle'), qualities[0].label)}
-          <ul class="qualities" style={`--quality-count: ${qualities.length}`}>
-            {#each qualities as quality (quality.key)}
-              <li class="quality">
-                <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-                  {#if quality.key === 'atmos'}
-                    <circle cx="10" cy="10" r="2" fill="currentColor" />
-                    <path d="M6 6.5a5 5 0 0 0 0 7M14 6.5a5 5 0 0 1 0 7M3.5 4a8.5 8.5 0 0 0 0 12M16.5 4a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
-                  {:else if quality.key === 'hires'}
-                    <path d="M2.5 10h2l1.5-5 2.5 10 2.5-12 2.5 12 1.5-5h2.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
-                  {:else}
-                    <path d="M2.5 10c1.6-4 3.4-4 5 0s3.4 4 5 0 3.4-4 5 0" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
-                  {/if}
-                </svg>
-                <span class="quality-share tabular">{quality.share}</span>
-                <span class="type">{quality.label}</span>
-              </li>
-            {/each}
-          </ul>
-        </details>
-      {/if}
-
-      {#if chronicle.length}
-        <details class="block" use:liquidGlass={{ variant: 'card' }} open={firstDetail === 'chronicle'}>
-          {@render summary('pulse-history', i18n.t('pulse.historyTitle'), `${chronicle[0].year}–${chronicle[chronicle.length - 1].year}`)}
-          <ol class="chronicle">
-            {#each chronicle as entry (entry.year)}
-              <li class="era" class:is-current={entry.year === report.year}>
-                <span class="era-year tabular">{entry.year}</span>
-                <span class="era-track" aria-hidden="true">
-                  <span class="era-node"></span>
-                  <span class="era-line"></span>
-                </span>
-                {#if entry.name}
-                  <span class="era-name" lang={catalogLang(i18n.locale, entry.name)}>{entry.name}</span>
-                {/if}
-              </li>
-            {/each}
-          </ol>
-        </details>
+        </GlassPanel>
       {/if}
     </div>
-  {:else if !showMonths}
-    <p class="empty">{i18n.t('landing.connect')}</p>
-  {/if}
-</article>
+  {/snippet}
+</InsightSlide>
 
 <style>
-  .slide {
-    --hairline: color-mix(in srgb, var(--text-primary) 10%, transparent);
-    --press-fill: color-mix(in srgb, var(--text-primary) 5%, transparent);
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
+  .body {
     min-width: 0;
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  .slide :is(summary, button, a, .block, .row, .month, .readout-link) {
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  .slide :is(summary, button, a):focus:not(:focus-visible) {
-    outline: none;
-  }
-
-  .hero {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 2px 4px 6px;
-  }
-
-  .hero-title {
-    margin: 0;
-    font-family: var(--font-display);
-    font-weight: 400;
-    font-size: clamp(38px, 11.5vw, 48px);
-    line-height: 1.02;
-    letter-spacing: -0.015em;
-    color: var(--text-primary);
-    text-wrap: balance;
-  }
-
-  .block {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    min-width: 0;
-    padding: 14px 16px 16px;
-    border: 0;
-  }
-
-  .overview,
-  .details {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    min-width: 0;
-  }
-
-  .overview {
+    gap: 18px;
     container-type: inline-size;
   }
 
-  details.block {
-    display: block;
-    overflow: clip;
-    padding-block: 0;
-  }
-
-  details[open] {
-    padding-bottom: 16px;
-  }
-
-  details[open] > :not(summary) {
-    margin-top: 6px;
-  }
-
-  details[open]:not([data-closing]) .hint {
-    opacity: 0;
-  }
-
-  summary svg {
-    transition: transform 280ms var(--ease-editorial);
-  }
-
-  details[open]:not([data-closing]) summary svg {
-    transform: rotate(180deg);
-  }
-
-  summary.label {
-    display: grid;
-    grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 10px;
-    min-height: 46px;
-    margin-inline: -10px;
-    padding: 8px 10px;
-    border: 0;
-    border-radius: 14px;
-    background: transparent;
-    outline: none;
-    cursor: pointer;
-    list-style: none;
-    overflow-wrap: anywhere;
-    appearance: none;
-    -webkit-appearance: none;
-    user-select: none;
-    -webkit-user-select: none;
-    -webkit-tap-highlight-color: transparent;
-    transition: background-color var(--dur-micro) ease;
-  }
-
-  summary.label:active {
-    background: var(--press-fill);
-  }
-
-  summary.label:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
-  }
-
-  summary::-webkit-details-marker {
-    display: none;
-  }
-
-  summary::marker {
-    content: '';
-  }
-
-  .hint {
-    transition: opacity 160ms ease;
-    text-align: right;
-    color: var(--text-secondary);
-    font-size: 12px;
-    font-weight: 400;
-  }
-
-  .label {
+  .chart {
     margin: 0;
-    font-family: var(--font-ui);
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 0.01em;
-    color: var(--text-primary);
   }
 
-  .type {
-    font-family: var(--font-ui);
-    font-size: 11px;
-    letter-spacing: 0.04em;
-    color: var(--text-muted);
-  }
-
-  .months {
+  .bars {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 4px;
-    margin: 0 -6px;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 2px;
+    height: clamp(150px, 26dvh, 220px);
     touch-action: pan-y;
     user-select: none;
     -webkit-user-select: none;
     outline: none;
   }
 
+  .column {
+    position: relative;
+    isolation: isolate;
+    display: block;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: inherit;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  span.column {
+    cursor: default;
+  }
+
+  .column :global([data-glass-lens]),
+  .month :global([data-glass-lens]) {
+    opacity: 0;
+    transition: opacity 220ms var(--ease-editorial);
+  }
+
+  .column.is-active :global([data-glass-lens]),
+  .month.is-active :global([data-glass-lens]) {
+    opacity: 1;
+  }
+
+  .column:focus-visible,
+  .month:focus-visible {
+    outline: 2px solid var(--text-primary);
+    outline-offset: -2px;
+  }
+
+  .bar {
+    position: absolute;
+    inset-inline: 22%;
+    bottom: 6px;
+    height: calc((100% - 12px) * var(--level));
+    border-radius: var(--radius-xs);
+    background: color-mix(in srgb, var(--text-primary) 30%, transparent);
+    transform-origin: 50% 100%;
+    animation: bar-in 640ms var(--ease-editorial) var(--delay) both;
+  }
+
+  .bar.is-peak {
+    background: var(--text-primary);
+  }
+
+  @keyframes bar-in {
+    from {
+      opacity: 0;
+      transform: scaleY(0);
+    }
+  }
+
+  .covers {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 4px;
+    margin: 0 -6px;
+    outline: none;
+  }
+
   .month {
+    position: relative;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 5px;
     min-width: 0;
-    min-height: 44px;
-    padding: 5px 4px 6px;
+    padding: 6px 5px;
     border: 0;
-    border-radius: 12px;
-    background: transparent;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: inherit;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition: transform var(--dur-micro) var(--ease-tactile);
-  }
-
-  .month:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
-  }
-
-  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-    .month:hover {
-      transform: translateY(-2px);
-    }
-  }
-
-  .month:active {
-    transform: scale(0.95);
   }
 
   .month-cover {
@@ -717,48 +340,19 @@
     pointer-events: none;
   }
 
-  .month-swatch {
-    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
-  }
-
-  .month.is-active .month-cover {
-    outline: 1.5px solid var(--text-primary);
-    outline-offset: 2px;
-  }
-
-  .month.is-empty .month-label {
-    color: var(--text-muted);
-  }
-
   .month-label {
     font-family: var(--font-ui);
     font-size: 10px;
     line-height: 1;
     white-space: nowrap;
-    color: var(--text-secondary);
-  }
-
-  .month.is-active .month-label {
     color: var(--text-primary);
-    font-weight: 600;
   }
 
   .readout {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    animation: reveal 260ms var(--ease-editorial);
-  }
-
-  @keyframes reveal {
-    from {
-      opacity: 0;
-      transform: translate3d(0, 4px, 0);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
+    padding: 12px 14px;
   }
 
   .readout-cover {
@@ -770,35 +364,32 @@
     object-fit: cover;
   }
 
-  .readout-text,
-  .row-text {
+  .readout-text {
     display: flex;
     flex-direction: column;
     gap: 3px;
     min-width: 0;
   }
 
-  .value {
+  .caption {
+    font-family: var(--font-ui);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+  }
+
+  .title {
     font-size: 16px;
     line-height: 1.3;
     overflow-wrap: anywhere;
     color: var(--text-primary);
   }
 
-  .meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 8px;
-    min-width: 0;
-  }
-
-  .meta-artist {
-    min-width: 0;
+  .artist {
     font-size: 12px;
     line-height: 1.4;
     overflow-wrap: anywhere;
-    color: var(--text-secondary);
+    color: var(--text-primary);
   }
 
   .readout-link {
@@ -814,12 +405,8 @@
     font-weight: 500;
     letter-spacing: 0.02em;
     white-space: nowrap;
-    color: var(--text-secondary);
-    transition: color var(--dur-micro) ease, transform 200ms var(--ease-tactile);
-  }
-
-  .readout-link:hover {
     color: var(--text-primary);
+    transition: transform 200ms var(--ease-tactile);
   }
 
   .readout-link:active {
@@ -827,351 +414,8 @@
   }
 
   .readout-link:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--text-primary);
     outline-offset: -2px;
-  }
-
-  .rank {
-    font-family: var(--font-ui);
-    font-size: 11px;
-    line-height: 1.4;
-    letter-spacing: 0.02em;
-    color: var(--text-secondary);
-  }
-
-  .row .rank {
-    text-align: end;
-    text-wrap: balance;
-  }
-
-  .meta .rank,
-  .rank.is-outside {
-    color: var(--text-muted);
-  }
-
-  .stats {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
-    margin: 0;
-  }
-
-  .stat {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-  }
-
-  .stat:only-child,
-  .artists {
-    grid-column: 1 / -1;
-  }
-
-  .artist-names {
-    margin: 0;
-    font-size: 14px;
-    line-height: 1.5;
-    overflow-wrap: anywhere;
-    color: var(--text-primary);
-  }
-
-  .stat-value {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-    margin: auto 0 0;
-    font-family: var(--font-display);
-    font-size: 30px;
-    line-height: 1.05;
-    color: var(--text-primary);
-  }
-
-  .stat-of {
-    font-family: var(--font-ui);
-    font-size: 12px;
-    color: var(--text-muted);
-  }
-
-  .row {
-    display: grid;
-    grid-template-columns: 40px minmax(0, 1fr) fit-content(36%);
-    align-items: center;
-    gap: 12px;
-    min-height: 56px;
-    margin-inline: -10px;
-    padding: 8px 10px;
-    border-radius: 14px;
-    color: var(--text-primary);
-    -webkit-tap-highlight-color: transparent;
-    transition: background-color var(--dur-micro) ease;
-  }
-
-  .row:active {
-    background: var(--press-fill);
-  }
-
-  .row:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
-  }
-
-  details[open] > .row {
-    margin-block: 12px -6px;
-  }
-
-  .thumb {
-    display: block;
-    width: 40px;
-    height: 40px;
-    border-radius: var(--sleeve-radius);
-    object-fit: cover;
-  }
-
-  .row-title,
-  .row-meta {
-    overflow-wrap: anywhere;
-  }
-
-  .row-title {
-    font-size: 14px;
-    line-height: 1.35;
-    color: var(--text-primary);
-  }
-
-  .row-meta {
-    font-size: 12px;
-    line-height: 1.4;
-    color: var(--text-secondary);
-  }
-
-  .rotation {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin: -4px 0 -6px;
-    padding: 0;
-    list-style: none;
-  }
-
-  .labels {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    margin: -2px 0 -4px;
-    padding: 0;
-    list-style: none;
-  }
-
-  .label-row {
-    display: grid;
-    grid-template-columns: 18px auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 12px;
-    min-height: 52px;
-    padding: 6px 0;
-  }
-
-  .label-rank {
-    font-family: var(--font-ui);
-    font-size: 10px;
-    color: var(--text-muted);
-  }
-
-  .stack {
-    position: relative;
-    width: 60px;
-    height: 36px;
-  }
-
-  .stack-cover {
-    position: absolute;
-    top: 0;
-    left: calc(var(--layer, 0) * 12px);
-    z-index: calc(10 - var(--layer, 0));
-    display: block;
-    width: 36px;
-    height: 36px;
-    border-radius: var(--sleeve-radius);
-    object-fit: cover;
-    box-shadow: 4px 0 10px -4px rgba(0, 0, 0, 0.5);
-  }
-
-  .label-name {
-    min-width: 0;
-    font-size: 14px;
-    line-height: 1.35;
-    overflow-wrap: anywhere;
-    color: var(--text-primary);
-  }
-
-  .label-count {
-    font-family: var(--font-ui);
-    font-size: 11px;
-    white-space: nowrap;
-    color: var(--text-secondary);
-  }
-
-  .origin-bar {
-    display: flex;
-    gap: 2px;
-    height: 8px;
-    overflow: hidden;
-    border-radius: 999px;
-  }
-
-  .origin-segment,
-  .origin-key {
-    background: color-mix(in srgb, var(--text-primary) calc(88% - var(--tone) * 20%), transparent);
-  }
-
-  .origin-segment {
-    flex-basis: 0;
-    min-width: 4px;
-  }
-
-  .origins {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 14px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .origin {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    color: var(--text-secondary);
-  }
-
-  .origin-key {
-    width: 8px;
-    height: 8px;
-    border-radius: 2px;
-  }
-
-  .origin-name {
-    color: var(--text-primary);
-  }
-
-  .origin-share {
-    font-family: var(--font-ui);
-    font-size: 11px;
-  }
-
-  .qualities {
-    display: grid;
-    grid-template-columns: repeat(var(--quality-count), minmax(0, 1fr));
-    gap: 12px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .quality {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-    color: var(--text-secondary);
-  }
-
-  .quality-share {
-    font-family: var(--font-display);
-    font-size: 28px;
-    line-height: 1.05;
-    color: var(--text-primary);
-  }
-
-  .chronicle {
-    display: grid;
-    grid-auto-columns: minmax(0, 1fr);
-    grid-auto-flow: column;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .era {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    min-width: 0;
-    padding-right: 8px;
-  }
-
-  .era-year {
-    font-family: var(--font-ui);
-    font-size: 11px;
-    letter-spacing: 0.04em;
-    color: var(--text-muted);
-  }
-
-  .era-track {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    margin-right: -8px;
-  }
-
-  .era-node {
-    flex-shrink: 0;
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    background: color-mix(in srgb, var(--text-primary) 28%, transparent);
-  }
-
-  .era-line {
-    flex: 1;
-    height: 1px;
-    margin-right: 4px;
-    background: var(--hairline);
-  }
-
-  .era:last-child .era-line {
-    visibility: hidden;
-  }
-
-  .era.is-current .era-year {
-    color: var(--text-primary);
-  }
-
-  .era.is-current .era-node {
-    background: var(--text-primary);
-  }
-
-  .era-name {
-    font-size: 13px;
-    line-height: 1.35;
-    overflow-wrap: anywhere;
-    color: var(--text-primary);
-  }
-
-  .empty {
-    margin: 0;
-    font-size: 14px;
-    line-height: 1.6;
-    color: var(--text-secondary);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .readout {
-      animation: none;
-    }
-
-    .month,
-    .readout-link,
-    .row,
-    summary.label,
-    summary svg,
-    .hint {
-      transition: none;
-    }
   }
 
   @container (max-width: 390px) {
@@ -1180,15 +424,21 @@
     }
   }
 
-  @media (min-width: 720px) {
-    .slide {
-      align-items: start;
+  @media (prefers-reduced-motion: reduce) {
+    .bar {
+      animation: none;
     }
 
-    .overview:only-child {
-      grid-column: 1 / -1;
-      width: min(100%, 520px);
-      justify-self: center;
+    .column :global([data-glass-lens]),
+    .month :global([data-glass-lens]),
+    .readout-link {
+      transition: none;
+    }
+  }
+
+  @media (min-width: 720px) {
+    .bars {
+      height: clamp(180px, 32dvh, 260px);
     }
   }
 </style>

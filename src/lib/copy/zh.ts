@@ -1,3 +1,4 @@
+import { listeningChapters } from '../i18n/listening-copy';
 import { historyCountLabel, historyNote } from '../history-summary';
 import { sanitizeDisplayText } from './display-text';
 import type { FactsSheetSection, Portrait, PortraitCue, SlideId, TierBEnrichment } from '../types';
@@ -189,56 +190,6 @@ function genreCue({ territories, tracks }: Portrait) {
   return cue(`榜上曲目最多的是「${first.name}」，共有 ${first.ranks.length} 首上榜。`, both, pair);
 }
 
-function pulseCue({ tracks, pulse, craft }: Portrait, year: number) {
-  const { signals, previousYear, monthly, recentRotation } = pulse;
-  const { lovedRanks, highestUnlovedRank, inLibraryRanks, highestOutsideLibraryRank } = signals;
-  if (signals.ratingsAvailable && highestUnlovedRank === 1 && lovedRanks.length < tracks.length * 0.3) {
-    const name = sanitizeDisplayText(tracks[0].name);
-    const line = name && [...name].length <= 12
-      ? `《${name}》排在第一，你还没给它点过喜欢。`
-      : '榜首这首歌，你还没给它点过喜欢。';
-    return cue(line, `前 ${tracks.length} 首里共 ${lovedRanks.length} 首点了喜欢`, [1]);
-  }
-  if (previousYear && previousYear.returningArtists.length >= 3) {
-    const { returningArtists, returningSongRanks } = previousYear;
-    return cue(`对比 ${previousYear.year} 年，前十艺人里有 ${returningArtists.length} 位今年还在榜上。`,
-      `另有 ${returningSongRanks.length} 首单曲连续两年上榜`, returningSongRanks);
-  }
-  if (monthly.length >= 6) {
-    const artists = new Set(monthly.map(item => item.topArtist?.name ?? item.topSong?.artistName));
-    const line = artists.size <= 3
-      ? `一年 ${monthly.length} 个月里，月度第一几乎都在少数几张唱片之间打转。`
-      : `有数据的 ${monthly.length} 个月里，一共换了 ${artists.size} 位月度第一。`;
-    return cue(line, `涵盖 ${monthly[0].month} 月到 ${monthly[monthly.length - 1].month} 月`, []);
-  }
-  if (signals.libraryAvailable) {
-    const pct = Math.round(inLibraryRanks.length / tracks.length * 100);
-    const proof = highestOutsideLibraryRank ? `第 ${highestOutsideLibraryRank} 名还没加入资料库` : '全部已加入资料库';
-    return cue(`前 ${tracks.length} 首单曲里，有 ${inLibraryRanks.length} 首收进了资料库（${pct}%）。`, proof, inLibraryRanks);
-  }
-  const first = recentRotation[0];
-  if (first) {
-    const line = first.inAnnualRank
-      ? `最近还在循环的《${first.name}》，排在单曲榜第 ${first.inAnnualRank} 名。`
-      : `最近常听的《${first.name}》，还没来得及挤进今年前 ${tracks.length}。`;
-    return cue(line, `近期常听 ${recentRotation.length} 首`, first.inAnnualRank ? [first.inAnnualRank] : []);
-  }
-  if (!pulse.available) {
-    const { multiYear, labels, origins, audioQuality } = craft;
-    if (multiYear.length >= 2) {
-      return cue(`从 ${multiYear[0].year} 到 ${multiYear.at(-1)!.year} 年，留下了 ${multiYear.length} 份年度榜单。`, null, []);
-    }
-    const origin = origins[0];
-    if (origin) return cue(`有 ${origin.count} 首单曲的录音编码以 ${origin.code} 开头。`, `登记地区 ${origin.name}`, []);
-    const label = labels[0];
-    if (label) return cue(`上榜的专辑和单曲中，有 ${label.count} 项来自 ${label.name}。`, null, []);
-    if (audioQuality.trackedCount) {
-      return cue(`有音质信息的 ${audioQuality.trackedCount} 首里，${audioQuality.losslessCount} 首支持无损音频。`, null, []);
-    }
-  }
-  return cue('从月度榜单到最近常听，这是你这一年的延伸记录。', `${year} 年单曲榜 ${tracks.length} 首`, []);
-}
-
 function ageFormula({ birthYear, recordingAge, listeningAge, basis, compositionMatchedCount }: Portrait['age'], year: number) {
   if (recordingAge === null || listeningAge === null) return '有效年份不足，不推算年龄';
   const raw = recordingAge + 18;
@@ -346,7 +297,7 @@ function factsFor({ tracks, verdict, age, credits, sides, light, pulse, craft }:
   return sections;
 }
 
-export function buildPortraitCopy(portrait: Portrait, year: number, slides: SlideId[], tierB?: TierBEnrichment) {
+export function buildPortraitCopy(portrait: Portrait, year: number, slides: SlideId[], tierB?: TierBEnrichment, listening = listeningChapters('zh')) {
   const { tracks, sides, verdict } = portrait;
   const index = new Map(tracks.map(track => [track.rank, track]));
   const song: SongAt = rank => index.get(rank)!;
@@ -366,7 +317,7 @@ export function buildPortraitCopy(portrait: Portrait, year: number, slides: Slid
     'new-vs-old': () => splitCue(portrait, song, year),
     composers: () => creditCue(portrait),
     'genre-map': () => genreCue(portrait),
-    'year-pulse': () => pulseCue(portrait, year),
+    ...listening,
     identity: () => cue(title, verdict.evidence || aside, ranks),
     'share-poster': () => cue(posterLine, title, ranks),
   };

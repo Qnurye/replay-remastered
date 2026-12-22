@@ -18,7 +18,7 @@ describe('end-to-end demo and v0.2 portrait integration', () => {
       const state = buildReportState(curator.dataset, tierB);
       expect(state.kind).toBe('ready');
       if (state.kind === 'ready') {
-        expect(state.report.slides).toHaveLength(11);
+        expect(state.report.slides).toHaveLength(13);
         expect(state.report.portrait.pulse.available).toBe(true);
         expect(state.report.composers.enabled).toBe(true);
         expect(state.report.portrait.age.listeningAge).toBe(30);
@@ -55,7 +55,7 @@ describe('end-to-end demo and v0.2 portrait integration', () => {
       expect(state.kind).toBe('ready');
       if (state.kind === 'ready') {
         expect(state.report.composers.enabled).toBe(false);
-        expect(state.report.slides).toHaveLength(10);
+        expect(state.report.slides).toHaveLength(12);
         expect(state.report.portrait.pulse.available).toBe(true);
         expect(state.report.portrait.age.listeningAge).toBe(20);
         expect(state.report.portrait.sides.b).toBe(20);

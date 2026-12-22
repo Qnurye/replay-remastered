@@ -7,7 +7,9 @@ export type SlideId =
   | 'new-vs-old'
   | 'composers'
   | 'genre-map'
+  | 'genre-seasons'
   | 'year-pulse'
+  | 'listening-clock'
   | 'identity'
   | 'share-poster';
 
@@ -274,6 +276,7 @@ export interface GenreSeason {
   key: string;
   name: string;
   share: number[];
+  cover: ResolvedArtwork | null;
 }
 
 export interface GenreSeasons {
@@ -624,7 +627,6 @@ export interface Portrait {
 export type SongAnalysis = Pick<Portrait, 'tracks' | 'age' | 'sides' | 'split' | 'credits' | 'territories'>;
 
 export interface ReplayReport {
-  insights?: ListeningInsights;
   analysis: SongAnalysis;
   year: number;
   expectedYear: number;
@@ -714,6 +716,9 @@ export interface ReplayReport {
     palette: SlidePalette;
   };
   sharePalette: SlidePalette;
+  insights?: ListeningInsights;
+  genreSeasons: { bands: GenreSeasons; palette: SlidePalette } | null;
+  listeningClock: { peakHour: number; palette: SlidePalette } | null;
   slides: SlideId[];
   portrait: Portrait;
   tierB?: TierBEnrichment;

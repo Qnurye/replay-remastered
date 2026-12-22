@@ -2,7 +2,7 @@ import type { PortraitArchetypeKey, SlideId } from './types';
 
 export const reportScreens = [
   'color-ribbon', 'top-song', 'top-songs', 'artists-albums', 'release-era', 'new-vs-old',
-  'composers', 'genre-map', 'year-pulse', 'identity', 'share-poster',
+  'composers', 'genre-map', 'genre-seasons', 'year-pulse', 'listening-clock', 'identity', 'share-poster',
 ] as const satisfies readonly SlideId[];
 export const baseScreens = ['landing', 'loading', 'empty', 'error', ...reportScreens] as const;
 export const overlays = [
@@ -17,7 +17,7 @@ export const listenerTypes = [
 ] as const satisfies readonly (PortraitArchetypeKey | 'album-pop' | 'single-pop' | 'unclassified')[];
 export const contentVariants = [
   'standard', 'sparse', 'album', 'single', 'composition', 'release', 'fresh', 'balanced', 'archival',
-  'programme', 'gatefold', 'modern', 'vinyl', 'monthly', 'highlights', 'classified', 'unclassified',
+  'programme', 'gatefold', 'modern', 'vinyl', 'minutes', 'monthly', 'classified', 'unclassified',
 ] as const;
 
 export const featureScreens = {
@@ -38,8 +38,7 @@ export const actions = [
   'longest-select', 'shortest-select', 'song-select', 'crate-open', 'crate-close', 'crate-track', 'artists-toggle', 'albums-toggle',
   'artist-select', 'album-select', 'age-facts', 'era-flip', 'compare-left', 'compare-right',
   'credit-tracks', 'credit-performers', 'credit-select', 'genre-select', 'genre-key', 'month-select',
-  'pulse-library', 'pulse-previous', 'pulse-recent', 'pulse-labels', 'pulse-origins', 'pulse-audio',
-  'pulse-history', 'identity-flip', 'poster-enlarge', 'poster-close', 'poster-connect', 'poster-save',
+  'identity-flip', 'poster-enlarge', 'poster-close', 'poster-connect', 'poster-save',
   'poster-share', 'entry-fullscreen', 'entry-continue',
 ] as const;
 export const surfaces = [
