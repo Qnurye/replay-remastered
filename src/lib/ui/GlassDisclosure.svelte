@@ -1,19 +1,34 @@
 <script lang="ts" generics="T">
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
+  import { createSpringRig } from '../motion/spring-rig';
+  import { observeReducedMotion, prefersReducedMotion } from '../motion/reduced-motion';
   import type { Control } from '../interaction-fields';
   import GlassList from './GlassList.svelte';
   import type { GlassListProps } from './glass-list';
 
-  type Props = Omit<GlassListProps<T>, 'header' | 'collapsed' | 'id'> & {
+  type Props = Omit<GlassListProps<T>, 'header' | 'collapsed' | 'id' | 'disclosureProgress'> & {
     open: boolean;
     toggle: Control;
     ontoggle: () => void;
     summary: Snippet;
+    sharedName?: boolean;
   };
 
-  let { open, toggle, ontoggle, summary, ...list }: Props = $props();
+  let { open, toggle, ontoggle, summary, sharedName = false, ...list }: Props = $props();
 
   const id = $props.id();
+  const leader = $derived(list.items.find((item, index) => list.active?.(item, index)) ?? list.items[0]);
+  let progress = $state(untrack(() => Number(open)));
+  let reduced = $state(prefersReducedMotion());
+  const rig = createSpringRig({ value: untrack(() => progress) }, ({ value }) => (progress = value));
+
+  $effect(() => observeReducedMotion(value => (reduced = value)));
+  $effect(() => {
+    if (!sharedName) return;
+    if (reduced) rig.set('value', Number(open));
+    else rig.to('value', Number(open), { response: 0.24, dampingRatio: 1 });
+  });
+  $effect(() => () => rig.destroy());
 </script>
 
 {#snippet header()}
@@ -25,15 +40,24 @@
     aria-controls={id}
     onclick={ontoggle}
   >
-    <span class="summary">{@render summary()}</span>
+    <span class="summary">
+      {@render summary()}
+      {#if sharedName && leader !== undefined}
+        <span class="name-slot" inert={open} style:grid-template-rows={`${1 - progress}fr`}>
+          <span class="leader-name" lang={list.lang?.(leader)} style:opacity={progress === 0 ? 1 : 0}>{list.name(leader)}</span>
+        </span>
+      {/if}
+    </span>
     <span class="chevron" class:is-open={open} aria-hidden="true"></span>
   </button>
 {/snippet}
 
-<GlassList {...list} {id} {header} collapsed={!open} />
+<GlassList {...list} {id} {header} collapsed={!open} disclosureProgress={sharedName ? progress : undefined} />
 
 <style>
   .toggle {
+    position: relative;
+    z-index: 1;
     display: grid;
     grid-template-columns: minmax(0, 1fr) 16px;
     align-items: center;
@@ -59,6 +83,19 @@
   .summary {
     display: block;
     min-width: 0;
+  }
+
+  .name-slot {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .leader-name {
+    min-height: 0;
+    overflow: clip;
+    font: 500 15px/1.4 var(--font-ui);
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
   }
 
   .chevron {

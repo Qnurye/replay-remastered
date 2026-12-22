@@ -17,6 +17,7 @@ export interface GlassListProps<T> {
   ordered?: boolean;
   scroll?: string;
   collapsed?: boolean;
+  disclosureProgress?: number;
   expands?: boolean;
   id?: string;
   active?: (item: T, index: number) => boolean;

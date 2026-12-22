@@ -13,6 +13,7 @@
     ordered = true,
     scroll,
     collapsed,
+    disclosureProgress,
     expands = false,
     id,
     active,
@@ -95,7 +96,14 @@
       {#each items as item, index (key(item))}
         {@const isActive = current === index}
         {@const detailId = `${listId}-detail-${index}`}
-        <li class="glass-row" class:is-active={isActive} class:is-pressable={pressable} data-key={key(item)} lang={lang?.(item)}>
+        <li
+          class="glass-row"
+          class:is-active={isActive}
+          class:is-summary={disclosureProgress !== undefined && index === Math.max(0, current)}
+          class:is-pressable={pressable}
+          data-key={key(item)}
+          lang={lang?.(item)}
+        >
           {#if onselect}
             <button
               type="button"
@@ -148,8 +156,19 @@
   </div>
 {/snippet}
 
-<GlassPanel interactive={Boolean(scroll)} {header}>
-  {#if collapsed === undefined}
+<GlassPanel interactive={Boolean(scroll)} header={disclosureProgress === undefined ? header : undefined}>
+  {#if disclosureProgress !== undefined}
+    <div
+      class="disclosure"
+      style:--progress={disclosureProgress}
+      style:--track-size={`${disclosureProgress}fr`}
+    >
+      {@render header?.()}
+      <div {id} class="list-expansion" inert={collapsed} style:opacity={disclosureProgress === 0 ? 0 : 1}>
+        {@render rows()}
+      </div>
+    </div>
+  {:else if collapsed === undefined}
     {@render rows()}
   {:else}
     <ListExpansion {id} open={!collapsed}>
@@ -159,6 +178,69 @@
 </GlassPanel>
 
 <style>
+  .disclosure {
+    --fold: calc(1 - var(--progress));
+    --details: clamp(0, (var(--progress) - 0.62) / 0.38, 1);
+    overflow: clip;
+    overflow-anchor: none;
+  }
+
+  .disclosure .rows {
+    padding-block: calc(6px * var(--progress));
+  }
+
+  .disclosure .list {
+    gap: calc(2px * var(--progress));
+  }
+
+  .disclosure .glass-row {
+    grid-template-rows: minmax(0, var(--track-size));
+  }
+
+  .disclosure .glass-row:not(.is-summary),
+  .disclosure .is-summary :is(.lead, .external, .meta),
+  .disclosure .is-summary.is-active::before {
+    opacity: var(--details);
+  }
+
+  .disclosure .glass-row:not(.is-summary) {
+    transform: scale(var(--progress));
+    transform-origin: left center;
+  }
+
+  .disclosure .is-summary ~ .glass-row {
+    opacity: clamp(0, (var(--progress) - 0.2) / 0.8, 1);
+  }
+
+  .disclosure .is-summary .meta {
+    transform: translateY(calc(-150% * var(--fold))) scale(var(--progress));
+    transform-origin: left center;
+  }
+
+  .disclosure .is-summary .main {
+    gap: calc(10px * var(--progress));
+  }
+
+  .disclosure .is-summary .lead {
+    min-width: 0;
+    width: calc(18px * var(--progress));
+  }
+
+  .disclosure .is-summary .external {
+    margin-inline-end: calc(4px - 8px * var(--fold));
+  }
+
+  .disclosure .is-summary .body {
+    transform: translateY(calc(50% * var(--fold)));
+  }
+
+  .disclosure .is-summary .name {
+    font-size: calc(14px + 1px * var(--fold));
+    font-weight: calc(400 + 100 * var(--fold));
+    line-height: calc(1.3 + 0.1 * var(--fold));
+    transform: translateY(calc((-100% - 13px) * var(--fold)));
+  }
+
   .rows {
     padding: 6px;
   }

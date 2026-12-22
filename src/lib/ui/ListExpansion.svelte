@@ -4,20 +4,23 @@
   interface Props {
     id?: string;
     open?: boolean;
+    progress?: number;
     as?: 'div' | 'span';
     children: Snippet;
   }
 
-  let { id, open = true, as = 'div', children }: Props = $props();
+  let { id, open = true, progress, as = 'div', children }: Props = $props();
   let content = $state<DOMRectReadOnly>();
+  const fraction = $derived(progress ?? Number(open));
 </script>
 
 <svelte:element
   this={as}
   {id}
   class="list-expansion"
+  class:is-driven={progress !== undefined}
   inert={!open}
-  style:height={open ? content && `${content.height}px` : '0px'}
+  style:height={fraction ? content && `${content.height * fraction}px` : '0px'}
 >
   <svelte:element this={as} class="content" bind:contentRect={content}>
     {@render children()}
@@ -38,7 +41,7 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .list-expansion {
+    .list-expansion:not(.is-driven) {
       transition: height 360ms cubic-bezier(0.32, 0.08, 0.22, 1);
     }
   }

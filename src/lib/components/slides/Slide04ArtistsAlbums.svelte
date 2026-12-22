@@ -63,6 +63,7 @@
   const EXPAND = { response: 0.405, dampingRatio: 0.86 };
   const HOVER = { response: 0.33, dampingRatio: 0.92 };
   const POSITION = { response: 0.314, dampingRatio: 0.84 };
+  const CAPTION_HANDOFF = 0.38;
 
   const tracksId = $props.id();
   let tracksToggle = $state<HTMLButtonElement>();
@@ -73,7 +74,7 @@
   let crateDragging = $state(false);
   let stageWidth = $state(360);
   let reducedMotion = $state(prefersReducedMotion());
-  let morph = 0;
+  let morph = $state(0);
   let hoverMorph = 0;
   let displayPos = 0;
   let selectedIndex = $state(0);
@@ -96,7 +97,7 @@
   let drag: DragState | null = null;
   let posTarget = 0;
   const rig = createSpringRig({ expand: 0, hover: 0, position: 0 }, values => {
-    morph = values.expand;
+    morph = clamp01(values.expand);
     hoverMorph = values.hover;
     displayPos = values.position;
     paintCrate();
@@ -122,9 +123,6 @@
     selection?.kind === 'artist' ? artists.find((a) => a.id === selection?.id) : undefined,
   );
   const isArtistFocus = $derived(Boolean(selectedArtist));
-  const leadArtistName = $derived(selectedArtist?.name ?? artists[0]?.name ?? '');
-  const leadAlbumName = $derived(isArtistFocus ? albums[0]?.name ?? '' : selectedAlbum?.name ?? albums[0]?.name ?? '');
-
   const spines = $derived.by<RankedSong[]>(() => {
     if (selectedArtist) {
       const artistKey = canonical(selectedArtist.name);
@@ -284,7 +282,7 @@
   function aimCrate(index: number, velocity = 0) {
     posTarget = clampCrate(index);
     selectedIndex = Math.round(posTarget);
-    if (reducedMotion) rig.set('position', posTarget);
+    if (reducedMotion || morph === 0) rig.set('position', posTarget);
     else {
       rig.to('position', posTarget, POSITION);
       if (velocity) rig.kick('position', velocity, POSITION);
@@ -394,11 +392,11 @@
       loose.style.opacity = String(clamp01(1 - morph * 2.2));
     }
     if (caption) {
-      caption.style.opacity = String(clamp01(1 - morph * 1.8));
+      caption.style.opacity = String(clamp01(1 - morph / CAPTION_HANDOFF));
       caption.style.transform = `translate3d(0, ${-morph * 5}px, 0)`;
     }
     if (readout) {
-      readout.style.opacity = String(clamp01((morph - 0.18) * 1.5));
+      readout.style.opacity = String(clamp01((morph - CAPTION_HANDOFF) / 0.46));
       readout.style.transform = `translate3d(0, ${(1 - morph) * 5}px, 0)`;
     }
   }
@@ -515,15 +513,6 @@
 
 {#snippet rank(entry: { rank: number })}
   <span class="tabular">{pad(entry.rank)}</span>
-{/snippet}
-
-{#snippet leader(label: string, name: string, open: boolean)}
-  <span class="leader-body">
-    <span class="leader-label">{label}</span>
-    <ListExpansion as="span" open={!open}>
-      <span class="leader-name" lang={catalogLang(i18n.locale, name)}>{name}</span>
-    </ListExpansion>
-  </span>
 {/snippet}
 
 <article class="slide" data-locale={i18n.locale}>
@@ -705,7 +694,7 @@
             </button>
           {/if}
         </div>
-        <ListExpansion open={crateMode} id={tracksId}>
+        <ListExpansion open={crateMode} progress={morph} id={tracksId}>
           <div class="tracks" {@attach node => crateMode ? observeReveal(node, 'album-tracks')?.destroy : undefined}>
             <GlassList
               items={spines}
@@ -728,6 +717,7 @@
   <div class="leaders">
     {#if artists.length}
       <GlassDisclosure
+        sharedName
         open={expanded === 'artists'}
         toggle="artists-toggle"
         ontoggle={() => toggle('artists')}
@@ -742,12 +732,13 @@
         lead={rank}
       >
         {#snippet summary()}
-          {@render leader(i18n.t('slide04.topArtist'), leadArtistName, expanded === 'artists')}
+          <span class="leader-label">{i18n.t('slide04.topArtist')}</span>
         {/snippet}
       </GlassDisclosure>
     {/if}
     {#if albums.length}
       <GlassDisclosure
+        sharedName
         open={expanded === 'albums'}
         toggle="albums-toggle"
         ontoggle={() => toggle('albums')}
@@ -763,7 +754,7 @@
         lead={rank}
       >
         {#snippet summary()}
-          {@render leader(i18n.t('slide04.topAlbum'), leadAlbumName, expanded === 'albums')}
+          <span class="leader-label">{i18n.t('slide04.topAlbum')}</span>
         {/snippet}
       </GlassDisclosure>
     {/if}
@@ -1178,12 +1169,6 @@
     min-width: 0;
   }
 
-  .leader-body {
-    display: block;
-    width: 100%;
-    min-width: 0;
-  }
-
   .leader-label {
     display: block;
     font-family: var(--font-ui);
@@ -1192,19 +1177,6 @@
     letter-spacing: 0.06em;
     line-height: 18px;
     color: var(--text-muted);
-  }
-
-  .leader-name {
-    display: block;
-    width: 100%;
-    min-width: 0;
-    font-size: 15px;
-    font-weight: 500;
-    line-height: 1.4;
-    overflow-wrap: break-word;
-    word-break: normal;
-    text-wrap: pretty;
-    color: var(--text-primary);
   }
 
   @media (prefers-reduced-motion: reduce) {

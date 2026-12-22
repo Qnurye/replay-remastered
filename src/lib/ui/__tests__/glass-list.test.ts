@@ -165,6 +165,30 @@ describe('glass list selection', () => {
 });
 
 describe('glass disclosure', () => {
+  it.each([
+    { selected: undefined, index: 0 },
+    { selected: 'c', index: 2 },
+  ])('keeps the summary paired with row $index through both disclosure states', ({ selected, index }) => {
+    for (const open of [false, true]) {
+      const html = disclosureOf({
+        sharedName: true,
+        open,
+        active: (track: Track) => track.id === selected,
+        lang: () => 'fr',
+        action: 'artist-select',
+        onselect: () => {},
+      });
+      const leader = html.match(/<span class="leader-name[^>]*>[^<]*<\/span>/)?.[0];
+      expect(leader).toContain(`>${tracks[index].title}</span>`);
+      expect(leader).toContain('lang="fr"');
+      expect(leader).toContain(`opacity: ${Number(!open)}`);
+      const panel = html.match(/<div[^>]*class="list-expansion[^>]*>/)?.[0];
+      expect(panel?.includes('inert')).toBe(!open);
+      expect(panel).toContain(`opacity: ${Number(open)}`);
+      expect(rows(html).filter(row => row.html.includes('is-summary')).map(row => row.key)).toEqual([tracks[index].id]);
+    }
+  });
+
   it('keeps the trigger connected to an inert list when closed', () => {
     const html = disclosureOf({ open: false, action: 'artist-select', onselect: () => {} });
     const controls = html.match(/aria-controls="([^"]+)"/)?.[1];
