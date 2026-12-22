@@ -100,16 +100,18 @@ jobs:
             echo "::error::Wrangler did not emit a preview URL."
             exit 1
           fi
-          echo "alias_url=$ALIAS_URL" >> "$GITHUB_OUTPUT"
-          echo "version_url=$VERSION_URL" >> "$GITHUB_OUTPUT"
-          echo "preview_url=$PREVIEW_URL" >> "$GITHUB_OUTPUT"
+          {
+            echo "alias_url=$ALIAS_URL"
+            echo "version_url=$VERSION_URL"
+            echo "preview_url=$PREVIEW_URL"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Verify preview endpoints
         if: steps.cf.outputs.ready == 'true'
         env:
           PREVIEW_URL: ${{ steps.upload.outputs.preview_url }}
         run: |
-          for attempt in 1 2 3 4 5 6 7 8; do
+          for _ in 1 2 3 4 5 6 7 8; do
             root_code=$(curl -sS -o /dev/null -w "%{http_code}" "${PREVIEW_URL}/" || echo 000)
             token_status=$(curl -sS -o /tmp/token.json -w "%{http_code}" -H "Origin: ${PREVIEW_URL}" "${PREVIEW_URL}/token" || echo 000)
             if [ "$root_code" = "200" ] && [ "$token_status" = "200" ]; then
