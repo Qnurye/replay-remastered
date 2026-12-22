@@ -44,7 +44,7 @@ export const actions = [
 ] as const;
 export const surfaces = [
   'background', 'tab-bar', 'thread', 'player-seek', 'ribbon-dial', 'ribbon-cover', 'ribbon-rail',
-  'song-dial', 'crate', 'era-stage', 'era-rail', 'compare-slider', 'compare-grip', 'compare-axis', 'month-rail',
+  'song-dial', 'crate', 'era-stage', 'era-rail', 'compare-slider', 'compare-grip', 'month-rail',
 ] as const;
 export const tabs = {
   'release-era': ['a', 'b'],

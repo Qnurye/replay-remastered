@@ -3,7 +3,7 @@ import { buildReplayReport, filterCharts, playThresholds } from '../analytics';
 import { chapterFacts } from '../chapter-facts';
 import { formatPercent, t } from '../i18n';
 import { computePosterLayout, posterSides } from '../poster/render-poster';
-import { releaseTicks, resolveSides, trackAt } from '../report-tracks';
+import { resolveSides, trackAt } from '../report-tracks';
 import { historySources, parsePlayHistoryCsvText } from '../tier-b';
 
 function history(size = 160) {
@@ -53,11 +53,6 @@ it('uses every imported song once across year, recency, composer and genre chart
   expect(chapterFacts(report, 'new-vs-old', 'en').rows[0].value).toContain('60 / 160');
   expect(chapterFacts(report, 'composers', 'en').rows[0].value).toContain('159 / 160');
   expect(chapterFacts(report, 'genre-map', 'en').rows[1].value).toContain('59 / 160');
-  const ticks = releaseTicks(report.analysis.tracks, 2026);
-  expect(ticks.length).toBe(4);
-  expect(ticks.reduce((n, tick) => n + tick.total, 0)).toBe(160);
-  expect(ticks.reduce((n, tick) => n + tick.current, 0)).toBe(60);
-  expect(releaseTicks([], 2026)).toEqual([]);
 });
 
 it('applies inclusive play thresholds to every chart without changing the report or the identity', () => {

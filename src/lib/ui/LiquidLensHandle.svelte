@@ -7,17 +7,22 @@
     leftColor: string;
     rightColor: string;
     dragging?: boolean;
-    velocity?: number;
     seamPercent?: number;
   }
 
-  let { leftColor, rightColor, dragging = false, velocity = 0, seamPercent = 50 }: Props = $props();
+  let { leftColor, rightColor, dragging = false, seamPercent = 50 }: Props = $props();
 
   let canvas: HTMLCanvasElement;
   let active = $state(false);
   let lens = $state.raw<ReturnType<typeof connectLens>>();
 
   let pressed = $state(false);
+  let live = { seamPercent: 50, velocity: 0 };
+
+  export function track(percent: number, velocity: number) {
+    live = { seamPercent: percent, velocity };
+    lens?.update();
+  }
 
   const lighting = $derived(
     seamLighting(lumaOfColor(leftColor, 0) ?? 0.5, lumaOfColor(rightColor, 0) ?? 0.5, seamPercent),
@@ -31,7 +36,7 @@
       upgraded = true;
       lens = connectLens(canvas,
         () => new Worker(new URL('./liquid-lens.worker.ts', import.meta.url), { type: 'module' }),
-        () => ({ mode: 'handle', leftColor, rightColor, dragging: dragging || pressed, velocity, seamPercent }),
+        () => ({ mode: 'handle', leftColor, rightColor, dragging: dragging || pressed, ...live }),
         (ready) => active = ready,
       );
     }
