@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ribbonPosition } from '../analytics';
+  import { ribbonGradient, ribbonPosition } from '../analytics';
   import { analysisSlides } from '../portrait';
   import { fitReading } from '../ui/reading-layout';
   import ReadingText from '../ui/ReadingText.svelte';
@@ -59,7 +59,6 @@
     report: ReplayReport;
     demoVariant?: DemoVariant;
     warning?: { kind: 'outdated-year'; reportedYear: number; expectedYear: number; message: string };
-    sparseNotice?: string;
     player: PreviewPlayerController;
     onBackToLanding: () => void;
     onOpenTierB: () => void;
@@ -131,7 +130,6 @@
     report,
     demoVariant,
     warning,
-    sparseNotice,
     player,
     onBackToLanding,
     onOpenTierB,
@@ -222,7 +220,6 @@
   $effect(() => {
     if (report.source === 'demo' && activeSlide === 'share-poster') onPrepareAppleMusic();
   });
-  const notice = $derived(warning?.message ?? sparseNotice);
   const overlayOpen = $derived(factsOpen || menuOpen || entryOpen);
   const reportIdentity = $derived(`${report.source}:${report.year}:${report.summaryCounts.songs}`);
   const activeLabel = $derived(chapterLabel(activeSlide));
@@ -269,13 +266,7 @@
   const effectivePalette = $derived(activeTint?.identity === reportIdentity ? activeTint.palette : paletteFor(activeSlide));
   const cssVars = $derived(`${paletteToCssVars(effectivePalette)}; --glass-scene: ${effectivePalette.bg}`);
 
-  const threadGradient = $derived.by(() => {
-    const stops = report.colorRibbon;
-    if (stops.length === 0) return null;
-    return `linear-gradient(to right, ${stops
-      .map(stop => `${stop.hex} ${(100 * stop.start).toFixed(3)}% ${(100 * stop.end).toFixed(3)}%`)
-      .join(', ')})`;
-  });
+  const threadGradient = $derived(ribbonGradient(report.colorRibbon));
   const threadProgress = $derived(lastIndex > 0 ? currentIndex / lastIndex : 1);
   const showChromaticThread = $derived(activeSlide !== 'color-ribbon' && threadGradient !== null);
   const threadCovers = $derived<RevealItem[]>(report.colorRibbon.map((stop) => ({ hex: stop.hex, artwork: stop.artworkUrl, end: stop.end })));
@@ -651,8 +642,8 @@
     </button>
   </header>
 
-  {#if notice && currentIndex === 0}
-    <p class="notice" role="status" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={notice} /></p>
+  {#if warning && currentIndex === 0}
+    <p class="notice" role="status" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={warning.message} /></p>
   {/if}
 
   <main bind:this={content} class="canvas" aria-label={activeLabel} aria-busy={!!pendingNavigation} onerrorcapture={replaceUnavailableCover}>

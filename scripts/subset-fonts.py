@@ -85,12 +85,11 @@ def make_cjk(locale, region):
         return cjk(''.join(line for line in entries if any(part in line for part in parts)))
 
     headings = extract('landing.questionFallback')
-    palette = extract('slide01.mood', 'slide01.shelf') - headings
+    palette = extract('slide01.mood', 'slide01.shelf', 'slide01.hero') - headings
     units = extract('slide02.topSong', 'slide02.secondSong', 'slide02.thirdSong', 'slide02.nthSong',
                     'slide03.loopUnit', 'slide04.countUnit', 'slide05.ageUnit', 'slide06.unitYears') - headings - palette
     controls = extract('landing.connect', 'landing.openMine', 'landing.loading', 'landing.importHistory',
-                       'landing.private', 'common.sessionSaved', 'common.signOut',
-                       'slide01.mostPlayed', 'slide01.leastPlayed')
+                       'landing.private', 'common.sessionSaved', 'common.signOut')
     titles = extract('.title', '.kicker', '.slogan', '.topSong', '.secondSong', '.thirdSong', '.nthSong',
                      '.age', '.span', '.years', '.most', '.least', '.heading')
     titles |= cjk(localized['listener-titles'] + localized['report-entry'] + '年月日次首张張岁歲面曲最听聽常')
@@ -98,7 +97,7 @@ def make_cjk(locale, region):
     sans = source / f'NotoSansCJK{region}-Regular.otf'
     serif = source / f'NotoSerifCJK{region}-Regular.otf'
     black = source / f'NotoSansCJK{region}-Black.otf'
-    bold_titles = cjk(localized['listener-titles']) | extract('slide01.mood', 'slide01.shelf', 'slide05.ageUnit',
+    bold_titles = cjk(localized['listener-titles']) | extract('slide01.mood', 'slide01.shelf', 'slide01.hero', 'slide05.ageUnit',
                                                                'poster.personalTitle', 'poster.ageValue', 'poster.spanValue', 'poster.sameYear')
     body = f'Replay Text {region.upper()}'
     display = f'Replay Display {region.upper()}'

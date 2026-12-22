@@ -34,7 +34,7 @@ export const actions = [
   'import-guide', 'import-upload', 'import-pick', 'import-clear', 'import-lookup', 'apple-privacy-link', 'reload-cancel', 'reload-confirm',
   'facts-open', 'facts-more', 'rewatch', 'preview-toggle',
   'player-expand', 'player-back', 'player-play', 'player-forward', 'player-pause',
-  'song-link', 'artist-link', 'album-link', 'palette-open', 'swatch-select', 'mix-replay',
+  'song-link', 'artist-link', 'album-link', 'mix-replay',
   'longest-select', 'shortest-select', 'song-select', 'crate-open', 'crate-close', 'crate-track', 'artists-toggle', 'albums-toggle',
   'artist-select', 'album-select', 'age-facts', 'era-flip', 'compare-left', 'compare-right',
   'credit-tracks', 'credit-performers', 'credit-select', 'genre-select', 'genre-key', 'month-select',

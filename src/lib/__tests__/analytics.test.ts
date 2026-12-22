@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { buildColorRibbon, buildReportState, ribbonPosition } from '../analytics';
+import { buildColorRibbon, buildReportState, ribbonGradient, ribbonPosition, ribbonSongStops } from '../analytics';
 import { fetchMusicSummaries, normalizeMusicSummaryResponse } from '../api/apple-music';
 import { authorizeAppleMusic, clearInMemoryMusicTokens } from '../api/musickit';
 import { RIBBON_ALBUMS } from '../season';
@@ -47,6 +47,30 @@ it('gives repeated albums one weighted band at their best rank', () => {
   expect(bands[1].end).toBe(1);
   expect(ribbonPosition(bands, 5)).toBe(ribbonPosition(bands, 1));
   expect(ribbonPosition(bands, 4)).toBe((1 + bands[1].start) / 2);
+});
+
+it('paints each album band up to its measured edge', () => {
+  const [band] = buildColorRibbon(dataset(1).songs);
+  expect(ribbonGradient([])).toBeNull();
+  expect(ribbonGradient([{ ...band, start: 0, end: 0.75 }, { ...band, hex: '#123456', start: 0.75, end: 1 }]))
+    .toBe('linear-gradient(to right, #101b33 0.000% 75.000%, #123456 75.000% 100.000%)');
+});
+
+it('places every represented rank in a contiguous part of its album band', () => {
+  const songs = dataset(4).songs;
+  for (const [index, song] of songs.entries()) {
+    song.albumId = index % 2 ? 'b' : 'a';
+    song.artwork = { ...artwork, bgColor: index % 2 ? '#eeeeee' : '#222222' };
+  }
+  const bands = buildColorRibbon(songs);
+  const slots = ribbonSongStops(bands);
+  expect(slots.map(slot => slot.rank)).toEqual([1, 3, 2, 4]);
+  expect(slots[0].start).toBe(0);
+  expect(slots[0].end).toBe(bands[0].end / 2);
+  expect(slots[1].end).toBe(bands[0].end);
+  expect(slots.at(-1)?.end).toBe(1);
+  expect(slots.slice(1).map(slot => slot.start)).toEqual(slots.slice(0, -1).map(slot => slot.end));
+  expect(ribbonSongStops([])).toEqual([]);
 });
 
 it('caps singles at the first distinct albums and reserves a visible width for quiet bands', () => {

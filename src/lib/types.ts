@@ -624,6 +624,7 @@ export interface Portrait {
 export type SongAnalysis = Pick<Portrait, 'tracks' | 'age' | 'sides' | 'split' | 'credits' | 'territories'>;
 
 export interface ReplayReport {
+  insights?: ListeningInsights;
   analysis: SongAnalysis;
   year: number;
   expectedYear: number;

@@ -88,6 +88,23 @@ export function ribbonPosition(stops: ColorRibbonStop[], rank: number) {
   return stop ? (stop.start + stop.end) / 2 : null;
 }
 
+export function ribbonGradient(bands: ColorRibbonStop[]) {
+  if (!bands.length) return null;
+  const colors = bands.map(band => `${band.hex} ${(100 * band.start).toFixed(3)}% ${(100 * band.end).toFixed(3)}%`);
+  return `linear-gradient(to right, ${colors.join(', ')})`;
+}
+
+export function ribbonSongStops(bands: ColorRibbonStop[]) {
+  return bands.flatMap(({ ranks, start, end }) => {
+    const width = (end - start) / ranks.length;
+    return ranks.map((rank, index) => ({
+      rank,
+      start: start + index * width,
+      end: index === ranks.length - 1 ? end : start + (index + 1) * width,
+    }));
+  });
+}
+
 function ribbon(songs: RankedSong[], locale: Locale) {
   const colorRibbon = buildColorRibbon(songs);
   let count = 0;
@@ -368,6 +385,7 @@ export function buildReplayReport(dataset: ReplayDataset, tierB?: TierBEnrichmen
     year, expectedYear, isOutdatedYear: year < expectedYear, source, personaLabel: personaName(dataset, locale, portrait.verdict.title),
     summaryCounts: { songs: analysis.tracks.length, artists: dataset.artists.length, albums: dataset.albums.length },
     masterPalette: first.palette, sharePalette: first.palette,
+    insights: dataset.insights,
     ...ribbon(analysis.tracks, locale),
     ribbonFocusIndex: Math.max(0, songs.findIndex(song => song.rank === portrait.light.focusRank)),
     topSong: { ...first, judgment: cues['top-song']!.line },

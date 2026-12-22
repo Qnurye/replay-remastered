@@ -538,7 +538,6 @@
       report={reportState.report}
       demoVariant={activeDataset?.source === 'demo' ? currentSample : undefined}
       warning={reportState.kind === 'ready' ? reportState.warning : undefined}
-      sparseNotice={reportState.kind === 'sparse' ? reportState.message : undefined}
       {player}
       {onReportAction}
       onLoadError={(error: unknown) => showLoadError(error, 'chapter')}
