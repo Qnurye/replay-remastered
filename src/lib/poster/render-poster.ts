@@ -185,7 +185,7 @@ export function computePosterLayout(
   const loyal = verdict.archetypeKey?.endsWith('-loyal');
   const programme = edition === 'programme';
   const heading = modern ? heavy : display;
-  const numbers = modern ? body : programme ? signature : mono;
+  const numbers = modern ? body : programme ? display : mono;
   const weight = modern ? '900' : programme ? '' : '500';
 
   const imprintWidth = demo ? 112 : 302;

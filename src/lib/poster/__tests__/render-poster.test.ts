@@ -377,6 +377,19 @@ it.each(LOCALE_LIST)('aligns same-year spans and reclaims the empty age column i
   expect(standalone.width).toBe(span.width + 310);
 });
 
+it('paints the programme ranks and years with the regular display serif', async () => {
+  const report = editionFixture('programme');
+  const { canvas, ctx } = mockCanvas();
+  const numericRuns = new Map<string, string>();
+  ctx.fillText.mockImplementation((value: string) => {
+    if (/^(#\d+|\d{4})$/.test(value)) numericRuns.set(value, ctx.font);
+  });
+  mockImages();
+  await renderSharePoster(canvas, report, 'a-front', 'zh');
+  expect([...numericRuns.keys()]).toEqual(['#01', '2005', '#91', '2014']);
+  for (const font of numericRuns.values()) expect(font).toMatch(/^\d+px Ogg, "Instrument Serif"/);
+});
+
 it('prints composition years on track rows and clear labeled age and era span stats', () => {
   const report = fixture();
   report.portrait.isClassical = true;

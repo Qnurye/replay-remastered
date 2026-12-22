@@ -98,8 +98,8 @@
     return { yearA, yearB, gap: Math.abs(yearA - yearB) };
   });
   const spanNote = $derived(span ? formatRecordSpan(i18n.locale, span.yearA, span.yearB, span.gap) : null);
-  const markA = $derived(i18n.t('slide09.sideAMark', { rank: sideA.rank }));
-  const markB = $derived(sideB ? i18n.t('slide09.sideBMark', { rank: sideB.rank }) : null);
+  const markA = $derived(i18n.t('slide09.sideAMark'));
+  const markB = $derived(sideB ? i18n.t('slide09.sideBMark') : null);
   const activeLabel = $derived(flipped && markB ? markB : markA);
   const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
 
@@ -212,9 +212,9 @@
   <span class="vinyl-shadow" style={`transform: ${vinylShift}`} aria-hidden="true"></span>
   <span class="vinyl-disc" style={`transform: ${vinylTransform}`} aria-hidden="true">
     <span class="vinyl-label" style={`background-color: ${normalizeHex(labelHex)}`}></span>
-    <span class="engraving tabular" class:is-shown={!flipped || !markB}>{markA}</span>
+    <span class="engraving" class:is-shown={!flipped || !markB}>{markA}</span>
     {#if markB}
-      <span class="engraving tabular" class:is-shown={flipped}>{markB}</span>
+      <span class="engraving" class:is-shown={flipped}>{markB}</span>
     {/if}
   </span>
   <span class="vinyl-sheen" style={`transform: ${vinylShift}`} aria-hidden="true"></span>
@@ -273,7 +273,7 @@
               onLanding: trackLanding,
             }}
           >
-            <img src={sideA.artwork.url} alt="" width="212" height="212" decoding="async" draggable="false" />
+            <img data-artwork-color={sideA.artwork.bgColor} src={sideA.artwork.url} alt="" width="212" height="212" decoding="async" draggable="false" />
             <SleeveGlass active={shown === sideA} />
             <span class="dim" aria-hidden="true"></span>
           </span>
@@ -292,7 +292,7 @@
               onLanding: trackLanding,
             }}
           >
-            <img src={sideB.artwork.url} alt="" width="212" height="212" decoding="async" draggable="false" />
+            <img data-artwork-color={sideB.artwork.bgColor} src={sideB.artwork.url} alt="" width="212" height="212" decoding="async" draggable="false" />
             <SleeveGlass active={shown === sideB} />
             <span class="dim" aria-hidden="true"></span>
           </span>
@@ -316,7 +316,7 @@
               onLanding: trackLanding,
             }}
           >
-            <img src={sideA.artwork.url} alt={sideA.name} width="212" height="212" decoding="async" />
+            <img data-artwork-color={sideA.artwork.bgColor} src={sideA.artwork.url} alt={sideA.name} width="212" height="212" decoding="async" />
             <SleeveGlass active={shown === sideA} />
           </span>
         </span>
@@ -498,16 +498,14 @@
     position: absolute;
     top: 50%;
     left: 88%;
-    writing-mode: vertical-rl;
     transform: translate(-50%, -50%);
-    font-family: var(--font-ui);
-    font-size: 9.5px;
-    font-weight: 600;
+    font-family: var(--font-display);
+    font-size: 14px;
+    font-weight: 400;
     line-height: 1;
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
+    letter-spacing: 0.02em;
     white-space: nowrap;
-    color: #f0e6ce;
+    color: #eee;
     text-shadow:
       0 -0.5px 0 rgba(0, 0, 0, 0.75),
       0 0.5px 0 rgba(255, 255, 255, 0.16);

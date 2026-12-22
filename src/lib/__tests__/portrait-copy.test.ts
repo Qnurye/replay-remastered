@@ -91,7 +91,7 @@ it('keeps the three personas distinct in every shared chapter', () => {
     { label: '近期常听', value: '4 首' },
   ]);
   expect(curator.identity.subtitle).toBe('第一名是 2005 年的《Feather》，第二名是今年的新歌。');
-  expect(classical.identity.subtitle).toBe('和朋友聊到巴赫，你可能会问你听的哪个版本');
+  expect(classical.identity.subtitle).toBe('和朋友聊到巴赫，你可能会问：「你听的是哪个版本？」');
   expect(singles.identity.subtitle).toBe('年榜里有 52 首新歌，榜首是《Northbound》。');
   expect(curator.portrait.cues.identity?.proof).toBe('榜单里有 13 种曲风，最多的一种也只有 16 首。');
   expect(classical.portrait.cues.identity?.proof).toBe('你最常听的 100 首歌里，有 83 首是古典音乐。');
@@ -171,7 +171,7 @@ it('finds different details for two listeners with the same title', () => {
     song.composerName = song.composerName === 'Johann Sebastian Bach' ? 'Claude Debussy' : undefined;
   }
   expect(reportFor(other).identity.label).toBe(classical.identity.label);
-  expect(reportFor(other).identity.subtitle).toBe('和朋友聊到德彪西，你可能会问你听的哪个版本');
+  expect(reportFor(other).identity.subtitle).toBe('和朋友聊到德彪西，你可能会问：「你听的是哪个版本？」');
   for (const song of other.songs) {
     if (song.artistName !== 'Glenn Gould') song.composerName = undefined;
   }
