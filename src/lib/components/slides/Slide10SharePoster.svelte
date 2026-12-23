@@ -318,7 +318,7 @@
   <dialog data-surface="dark" bind:this={viewer} aria-label={i18n.t('slide10.enlarge')} oncancel={dismiss} onclose={closed}>
     <button data-action="poster-close" class="dismiss" type="button" aria-label={i18n.t('common.close')} onclick={dismiss}>
       <span class="dismiss-icon">
-        <GlassLens />
+        <GlassLens tone="dark" />
         <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
           <path d="M12 12l12 12m0-12L12 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
         </svg>

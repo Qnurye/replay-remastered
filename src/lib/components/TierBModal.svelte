@@ -400,7 +400,7 @@
     margin: 0;
     font-family: var(--font-mono);
     font-size: 11px;
-    color: var(--text-muted);
+    color: var(--text-secondary);
     overflow-wrap: anywhere;
   }
 
@@ -426,7 +426,7 @@
 
   .stat dt {
     font-size: 12px;
-    color: var(--text-muted);
+    color: var(--text-secondary);
   }
 
   .stat dd {
@@ -558,7 +558,7 @@
     max-width: 280px;
     font-size: 12px;
     line-height: 1.5;
-    color: var(--text-muted);
+    color: var(--text-secondary);
   }
 
   .drop-cta {

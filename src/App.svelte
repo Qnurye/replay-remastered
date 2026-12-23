@@ -81,7 +81,9 @@
   const importYear = $derived(liveReport?.year ?? REPORT_YEAR);
   const onReportAction = $derived(activeDataset ? reportCounter(activeDataset, count, currentSample) : undefined);
 
-  let StoryShellComponent = $state.raw<Component<any> | null>(null);
+  type StoryShell = typeof import('./lib/components/StoryShell.svelte').default;
+  let StoryShellComponent = $state.raw<StoryShell | null>(null);
+  let storyShell = $state.raw<ReturnType<StoryShell>>();
   let EdgeStateViewComponent = $state.raw<Component<any> | null>(null);
   let TierBModalComponent = $state.raw<Component<any> | null>(null);
   let buildReportStateFn = $state.raw<BuildReportStateFn | null>(null);
@@ -527,9 +529,10 @@
     {appleConnected}
     onDisconnectAppleMusic={() => void handleDisconnectAppleMusic()}
   />
-{:else if (reportState.kind === 'ready' || reportState.kind === 'sparse') && StoryShellComponent && player}
+{:else if (reportState.kind === 'ready' || reportState.kind === 'sparse') && StoryShellComponent && player && onReportAction}
   {#key activeDataset}
     <StoryShellComponent
+      bind:this={storyShell}
       report={reportState.report}
       demoVariant={activeDataset?.source === 'demo' ? currentSample : undefined}
       warning={reportState.kind === 'ready' ? reportState.warning : undefined}
@@ -556,21 +559,23 @@
 {/if}
 
 {#if TierBModalComponent}
-  <TierBModalComponent
-    open={tierBOpen}
-    existing={tierB}
-    catalogAvailable={availability.configured}
-    {loadingCatalog}
-    {catalogProgress}
-    onFillCatalog={fillCatalog}
-    onConnectAppleMusic={() => void connectAppleMusic()}
-    year={importYear}
-    isParsing={isParsingTierB}
-    errorMessage={tierBError}
-    onClose={closeTierBModal}
-    onSelectFile={handleSelectTierBFile}
-    onClearTierB={handleClearTierB}
-  />
+  <div class="sheet-palette" {...(storyShell?.getSheetPalette() ?? { 'data-surface': 'dark' })}>
+    <TierBModalComponent
+      open={tierBOpen}
+      existing={tierB}
+      catalogAvailable={availability.configured}
+      {loadingCatalog}
+      {catalogProgress}
+      onFillCatalog={fillCatalog}
+      onConnectAppleMusic={() => void connectAppleMusic()}
+      year={importYear}
+      isParsing={isParsingTierB}
+      errorMessage={tierBError}
+      onClose={closeTierBModal}
+      onSelectFile={handleSelectTierBFile}
+      onClearTierB={handleClearTierB}
+    />
+  </div>
 {/if}
 
 <ReportLaunchStage
@@ -591,6 +596,10 @@
 </dialog>
 
 <style>
+  .sheet-palette {
+    display: contents;
+  }
+
   .sample-loading {
     display: grid;
     min-height: 100dvh;

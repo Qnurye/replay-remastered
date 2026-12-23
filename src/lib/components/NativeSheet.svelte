@@ -192,8 +192,8 @@
     --sheet-action-radius: var(--radius-pill);
     --sheet-exit: translate3d(0, 100%, 0);
     --text-primary: var(--lg-ink);
-    --text-secondary: color-mix(in srgb, var(--lg-ink) 82%, var(--lg-base));
-    --text-muted: color-mix(in srgb, var(--lg-ink) 67%, var(--lg-base));
+    --text-secondary: color-mix(in srgb, var(--lg-ink) 88%, var(--lg-base));
+    --text-muted: color-mix(in srgb, var(--lg-ink) 80%, var(--lg-base));
     --sheet-gutter: clamp(16px, 4vw, 24px);
     box-sizing: border-box;
     display: flex;

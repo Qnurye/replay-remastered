@@ -21,7 +21,7 @@
   import { reportTracker } from '../report-engagement';
   import type { PreviewPlayerController } from '../audio/preview-player';
   import { i18n } from '../i18n/store.svelte';
-  import { buildSlidePalette, paletteToCssVars, plainSleeve } from '../color';
+  import { buildSlidePalette, paletteToCssVars, plainSleeve, sheetBackground } from '../color';
   import { acquireProMotionBoost } from '../motion/promotion';
   import { loadFactsSheet, warmReportOverlays } from '../preload';
   import { createPagePosters } from '../poster/page';
@@ -296,6 +296,18 @@
 
   const effectivePalette = $derived(tintedPalette(activeSlide));
   const cssVars = $derived(paletteStyle(effectivePalette));
+  const sheetPalette = $derived({
+    'data-surface': effectivePalette.isDark ? 'dark' : 'light',
+    style: paletteStyle({
+      ...effectivePalette,
+      bg: sheetBackground(effectivePalette),
+      textPrimary: effectivePalette.isDark ? '#fcfcfd' : '#101013',
+    }),
+  });
+
+  export function getSheetPalette() {
+    return sheetPalette;
+  }
 
   const threadGradient = $derived(ribbonGradient(report.colorRibbon));
   const threadProgress = $derived(lastIndex > 0 ? currentIndex / lastIndex : 1);
@@ -848,7 +860,7 @@
   </nav>
 </div>
 
-<div class="sheet-palette" data-surface={effectivePalette.isDark ? 'dark' : 'light'} style={cssVars}>
+<div class="sheet-palette" {...sheetPalette}>
   <NativeSheet analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} onClose={() => (menuOpen = false)}>
     <SheetMenu
       onFacts={openFactsFromMenu}
