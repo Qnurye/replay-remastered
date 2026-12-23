@@ -3,8 +3,9 @@ import { LOCALE_LIST } from './i18n/messages';
 import { interactionBatch } from './interaction-schema';
 import { reportScreens } from './interaction-fields';
 import {
-  apiFailures, apiGroups, appChunks, authMethods, authPageStates, authReasons, authStages, campaigns, channels, components, connectionFailures,
-  contents, errorKinds, exportStages, importFailures, issueTypes, mediums, referrals, reportActions, reportDurations,
+  apiFailures, apiGroups, appChunks, authCredentials, authMethods, authPageStates, authReasons, authStages, authStatuses,
+  campaigns, channels, components, connectionFailures, contents, errorKinds, exportStages, importFailures, issueTypes,
+  mediums, referrals, reportActions, reportDurations,
 } from './metric-fields';
 import { sampleVariants } from './season';
 
@@ -32,6 +33,9 @@ const connection = {
   auth_method: z.optional(z.enum(authMethods)),
   auth_activation: z.optional(z.boolean()),
   auth_page: z.optional(z.enum(authPageStates)),
+  auth_status: z.optional(z.enum(authStatuses)),
+  auth_credential: z.optional(z.enum(authCredentials)),
+  asset_resume: z.optional(z.literal(true)),
   authorized: z.optional(z.boolean()),
   retry_result: z.optional(z.enum(['succeeded', 'failed'])),
   report_ms: duration,
@@ -43,6 +47,11 @@ const authFailure = {
   auth_stage: z.enum(authStages),
   auth_reason: z.enum(authReasons),
 };
+const connectionResult = z.union([
+  z.strictObject({ ...connection, result: z.literal('success'), report_duration: z.enum(reportDurations) }),
+  z.strictObject({ ...connection, result: z.enum(connectionFailures) }),
+  z.strictObject({ ...connection, ...authFailure, result: z.enum(connectionFailures) }),
+]).check(z.refine(item => item.auth_credential === undefined || item.auth_method === 'reauth'));
 const position = z.int().check(z.gte(1), z.lte(9999999));
 const diagnostics = {
   component: z.optional(z.enum(components)),
@@ -68,9 +77,7 @@ export const counterSchema = z.union([
   z.strictObject({ ...context, event: z.literal('landing_view') }),
   z.strictObject({ ...context, event: z.enum(['demo_start', 'connect_click']), demo_variant: z.optional(demo) }),
   z.strictObject({ ...context, event: z.literal('demo_end'), demo_variant: demo }),
-  z.strictObject({ ...connection, result: z.literal('success'), report_duration: z.enum(reportDurations) }),
-  z.strictObject({ ...connection, result: z.enum(connectionFailures) }),
-  z.strictObject({ ...connection, ...authFailure, result: z.enum(connectionFailures) }),
+  connectionResult,
   z.strictObject({ ...context, ...file, event: z.enum(['import_start', 'import_success']) }),
   z.strictObject({ ...context, ...file, event: z.literal('import_error'), reason: z.enum(importFailures) }),
   z.strictObject({ ...context, event: z.literal('api_error'), status: z.enum(apiFailures),

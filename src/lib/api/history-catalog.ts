@@ -6,8 +6,8 @@ import type {
   AppleMusicAlbumResource, AppleMusicArtistResource, AppleMusicSongResource,
   RankedAlbum, RankedArtist, RankedSong, ReplayDataset,
 } from '../types';
-import { catalogAlbum, catalogBase, catalogSong, fetchMusicSummaries } from './apple-music';
-import { fetchDeveloperToken, hasSavedAppleSession, tryRestoreAppleSession } from './musickit';
+import { catalogAlbum, catalogBase, catalogSong, fetchMusicSummaries, isAppleMusicAuthError } from './apple-music';
+import { fetchDeveloperToken, hasSavedAppleSession, rejectAppleSession, tryRestoreAppleSession } from './musickit';
 
 type CatalogSong = Omit<AppleMusicSongResource, 'relationships' | 'type'> & {
   type: 'songs' | 'music-videos';
@@ -186,7 +186,10 @@ export async function savedReplayForImport(year: number, endpoint: string, cance
     const session = await tryRestoreAppleSession(endpoint);
     if (!session || signal.aborted) return;
     const replay = await fetchMusicSummaries(session, year, (status, api_group) =>
-      count({ event: 'api_error', status, api_group, impact: 'degraded' }), undefined, signal);
+      count({ event: 'api_error', status, api_group, impact: 'degraded' }), undefined, signal).catch(error => {
+      if (isAppleMusicAuthError(error)) rejectAppleSession(session);
+      throw error;
+    });
     if (replay.year === year && replay.songs.length) return replay;
   });
 }

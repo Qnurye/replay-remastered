@@ -31,12 +31,12 @@ it.each([
   [new DOMException('Cross origin window', 'SecurityError'), 'security', 'auth-unavailable', 'edge.browserHint'],
   [new DOMException('Offline', 'NetworkError'), 'network', 'network', 'edge.networkHint'],
   [new Error('Apple authorization timed out'), 'timeout', 'auth-unavailable', 'edge.timeoutHint'],
-  [Object.assign(new Error('Unauthorized'), { name: 'AUTHORIZATION_ERROR' }), 'unauthorized', 'auth-unavailable', 'edge.authHint'],
-  [{ reason: 'UNAUTHORIZED_ERROR' }, 'unauthorized', 'auth-unavailable', 'edge.authHint'],
+  [Object.assign(new Error('Unauthorized'), { name: 'AUTHORIZATION_ERROR' }), 'unauthorized', 'auth-unavailable', 'edge.confirmationHint'],
+  [{ reason: 'UNAUTHORIZED_ERROR' }, 'unauthorized', 'auth-unavailable', 'edge.confirmationHint'],
   [{ status: 403, message: 'Unauthorized' }, 'http-403', 'auth-unavailable', 'edge.sessionHint'],
   [{ status: 503 }, 'http-5xx', 'auth-unavailable', 'edge.serviceHint'],
   [{ errorCode: 'INVALID_DEVELOPER_TOKEN' }, 'invalid-token', 'auth-unavailable', 'edge.serviceHint'],
-  [Object.assign(new Error('Unknown response'), { errorCode: 'AUTHORIZATION_ERROR' }), 'authorization-error', 'auth-unavailable', 'edge.authHint'],
+  [Object.assign(new Error('Unknown response'), { errorCode: 'AUTHORIZATION_ERROR' }), 'authorization-error', 'auth-unavailable', 'edge.confirmationHint'],
   ['window did not respond', 'unknown', 'auth-unavailable', 'edge.authHint'],
   ['blocked request', 'unknown', 'auth-unavailable', 'edge.authHint'],
 ] as const)('classifies %j without blaming a popup by default', (cause, reason, result, line) => {
@@ -44,6 +44,36 @@ it.each([
   expect(error.failure).toEqual({ auth_stage: 'authorize', auth_reason: reason });
   expect(musicKitFailure(error)).toBe(result);
   expect(connectionCopy(result, error.failure).line).toBe(line);
+});
+
+it.each([
+  [1, 'denied', 'denied', 'edge.deniedHint'],
+  [-1, 'unavailable', 'unavailable', 'edge.unavailableHint'],
+  [0, 'undetermined', 'unauthorized', 'edge.confirmationHint'],
+] as const)('keeps the current MusicKit status %i through a generic failure and reset', async (status, observed, reason, hint) => {
+  const { authorize, configure } = setup();
+  const emitter = new EventTarget();
+  const remove = vi.spyOn(emitter, 'removeEventListener');
+  configure.mockReturnValue(Object.assign(emitter, { authorize, isAuthorized: false }));
+  authorize.mockImplementationOnce(async () => {
+    for (const authorizationStatus of [status, 0]) {
+      emitter.dispatchEvent(Object.assign(new Event('authorizationStatusDidChange'), {
+        authorizationStatus, musicUserToken: 'token-secret',
+      }));
+    }
+    throw { code: 'AUTHORIZATION_ERROR', message: 'Unauthorized' };
+  });
+  const send = vi.fn();
+  const attempt = beginConnection(send);
+  const error = await authorizeAppleMusic('/token', { onAuthMethod: attempt.onAuthMethod }).catch((error: unknown) => error);
+  if (!(error instanceof AppleAuthError)) throw new Error('Expected an authorization failure');
+  expect(connectionCopy(musicKitFailure(error), error.failure).line).toBe(hint);
+  attempt.finish(musicKitFailure(error), error.failure);
+  expect(send.mock.calls[1][0]).toMatchObject({ auth_method: 'interactive', auth_status: observed, auth_reason: reason });
+  expect(JSON.stringify(send.mock.calls)).not.toMatch(/secret|AUTHORIZATION_ERROR|musicUserToken/);
+  expect(remove).toHaveBeenCalledOnce();
+  await expect(authorizeAppleMusic()).resolves.toMatchObject({ musicUserToken: 'user-secret' });
+  expect(remove).toHaveBeenCalledTimes(2);
 });
 
 it('only sends categories and reuses the prepared SDK on a manual retry', async () => {
@@ -170,6 +200,13 @@ it('keeps an unavailable service distinct from an unconfigured deployment and a 
     .toBe('edge.noToken');
   expect(connectionCopy('auth-unavailable', { auth_stage: 'sdk-load', auth_reason: 'script-error' }).line)
     .toBe('edge.serviceHint');
-  expect(connectionCopy('auth-unavailable', { auth_stage: 'apple-api', auth_reason: 'http-403' }).line)
+  expect(connectionCopy('auth-unavailable', { auth_stage: 'authorize', auth_reason: 'unavailable' }).line)
+    .toBe('edge.unavailableHint');
+  expect(connectionCopy('auth-unavailable', { auth_stage: 'apple-api', auth_reason: 'http-5xx' }).line)
+    .toBe('edge.serviceHint');
+});
+
+it.each(['http-401', 'http-403'] as const)('suggests reconnecting after Apple Music returns %s', reason => {
+  expect(connectionCopy('auth-unavailable', { auth_stage: 'apple-api', auth_reason: reason }).line)
     .toBe('edge.sessionHint');
 });

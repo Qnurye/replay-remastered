@@ -1,5 +1,34 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createModuleLoader, scheduleWarm } from '../preload';
+import { createModuleLoader, prepareLiveReport, scheduleWarm } from '../preload';
+
+describe('prepareLiveReport', () => {
+  it('waits for authorization before reporting a failed module', async () => {
+    let allow!: () => void;
+    const authorization = new Promise<void>(resolve => { allow = resolve; });
+    const cause = new TypeError('Importing a module script failed.');
+    const failed = vi.fn();
+    const ready = prepareLiveReport(authorization, Promise.reject(cause), Promise.resolve()).catch(failed);
+    await new Promise(resolve => setImmediate(resolve));
+    expect(failed).not.toHaveBeenCalled();
+    allow();
+    await ready;
+    expect(failed).toHaveBeenCalledWith(expect.objectContaining({ cause, component: 'apple-api' }));
+  });
+
+  it('preserves a rejected authorization even if an import also failed', async () => {
+    const denied = new Error('Unauthorized');
+    await expect(prepareLiveReport(Promise.reject(denied), Promise.resolve({}), Promise.reject(new TypeError())))
+      .rejects.toBe(denied);
+  });
+
+  it('distinguishes the report module from the API client and the authorization', async () => {
+    const cause = new SyntaxError('Unexpected token');
+    await expect(prepareLiveReport(Promise.resolve('session'), Promise.resolve('api'), Promise.reject(cause)))
+      .rejects.toMatchObject({ component: 'report', cause });
+    await expect(prepareLiveReport(Promise.resolve('session'), Promise.resolve('api'), Promise.resolve()))
+      .resolves.toEqual({ session: 'session', api: 'api' });
+  });
+});
 
 describe('createModuleLoader', () => {
   it('shares the in-flight promise across concurrent requests', async () => {

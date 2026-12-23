@@ -1,4 +1,4 @@
-import type { AuthFailure } from '../metric-fields';
+import type { AuthFailure, AuthSignals } from '../metric-fields';
 
 type AuthStage = AuthFailure['auth_stage'];
 type AuthReason = AuthFailure['auth_reason'];
@@ -30,7 +30,7 @@ export function httpReason(status: number): AuthReason {
   return 'invalid-response';
 }
 
-export function musicKitReason(error: unknown): AuthReason {
+export function musicKitReason(error: unknown, status?: AuthSignals['auth_status']): AuthReason {
   const text = describeMusicKitError(error).toLowerCase().replace(/[_-]/g, ' ');
   if (/time ?out|timed out|超时/.test(text)) return 'timeout';
   if (/securityerror/.test(text)) return 'security';
@@ -45,6 +45,7 @@ export function musicKitReason(error: unknown): AuthReason {
   if (/invalid (developer |music user )?token|token (?:has )?expired/.test(text)) return 'invalid-token';
   if (error && typeof error === 'object' && 'status' in error && typeof error.status === 'number'
     && error.status >= 400 && error.status < 600) return httpReason(error.status);
+  if (status === 'denied' || status === 'unavailable') return status;
   if (/unauthori[sz]ed|not authori[sz]ed/.test(text)) return 'unauthorized';
   if (/authorization error|authorization failed|failed to authori[sz]e/.test(text)) return 'authorization-error';
   return 'unknown';

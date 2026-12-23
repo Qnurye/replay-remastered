@@ -74,6 +74,19 @@ it('reports one final connection, aggregate stage times and each distinct failur
   ]);
 });
 
+it('marks report recovery without inventing a second click', async () => {
+  const send = vi.fn();
+  const connection = beginConnection(send, undefined, 'resume');
+  connection.onAuthMethod('restored');
+  await connection.measure('auth_ms', async () => true);
+  await connection.measure('fetch_ms', async () => true);
+  connection.finish('success');
+  expect(send).toHaveBeenCalledOnce();
+  expect(send.mock.calls[0][0]).toMatchObject({
+    event: 'connect_result', result: 'success', asset_resume: true, auth_method: 'restored', authorized: true,
+  });
+});
+
 it('treats failed reauthorization as blocking and separates it from an intentional cancellation', async () => {
   const send = vi.fn();
   const connection = beginConnection(send);

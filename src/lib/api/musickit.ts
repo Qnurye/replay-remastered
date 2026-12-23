@@ -4,6 +4,7 @@ import type { AuthMethod } from '../metrics';
 import type { AuthSignals } from '../metric-fields';
 import { APP_TITLE } from '../season';
 import { AppleAuthError, httpReason, musicKitReason } from './auth-failure';
+import { observeAuthorization, type AuthorizationInstance } from './authorization-observer';
 
 export { AppleAuthError, describeMusicKitError, httpReason, musicKitFailure } from './auth-failure';
 
@@ -18,7 +19,7 @@ export interface MusicKitAvailability {
   tokenEndpoint: string;
 }
 
-interface MusicKitInstance {
+interface MusicKitInstance extends AuthorizationInstance {
   authorize(): Promise<string | undefined>;
   unauthorize?(): Promise<void>;
   storefrontId?: string;
@@ -51,6 +52,7 @@ let preparing: { endpoint: string; promise: Promise<PreparedMusicKit> } | undefi
 let tokenRequest: { endpoint: string; promise: Promise<DeveloperToken> } | undefined;
 let sessionVersion = 0;
 let cachedSession: { session: MusicKitSession; endpoint: string; expiresAt: number } | undefined;
+const rejectedUserTokens = new Set<string>();
 
 export function getMusicKitAvailability(): MusicKitAvailability {
   const tokenEndpoint = import.meta.env.VITE_TOKEN_ENDPOINT?.trim() || '/token';
@@ -173,26 +175,7 @@ export async function prepareMusicKit(
 export interface AuthorizeOptions {
   onAuthMethod?: (method: AuthMethod, signals?: AuthSignals) => void;
   forceReauth?: boolean;
-}
-
-function observeAuthorization() {
-  const signals: AuthSignals = {
-    auth_activation: typeof navigator !== 'undefined' ? navigator.userActivation?.isActive : undefined,
-  };
-  if (!window.addEventListener || !document.addEventListener) return () => signals;
-  const controller = new AbortController();
-  const { signal } = controller;
-  signals.auth_page = document.hidden ? 'hidden' : 'unchanged';
-  window.addEventListener('blur', () => {
-    if (signals.auth_page === 'unchanged') signals.auth_page = 'blurred';
-  }, { signal });
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) signals.auth_page = 'hidden';
-  }, { signal });
-  return () => {
-    controller.abort();
-    return signals;
-  };
+  restoreOnly?: boolean;
 }
 
 const sessionKey = 'replay-rewritten:apple-music-session:v1';
@@ -222,6 +205,7 @@ function readSession(): SavedSession | undefined {
     const saved = JSON.parse(raw) as Partial<SavedSession> | null;
     if (
       typeof saved?.musicUserToken === 'string' && saved.musicUserToken.trim() &&
+      !rejectedUserTokens.has(saved.musicUserToken) &&
       typeof saved.storefront === 'string' && saved.storefront.trim() &&
       typeof saved.savedAt === 'number' && saved.savedAt <= Date.now() &&
       saved.savedAt + sessionLifetime > Date.now()
@@ -235,7 +219,7 @@ function readSession(): SavedSession | undefined {
 }
 
 function authorizedUser(instance?: MusicKitInstance): SavedSession | undefined {
-  if (!instance?.isAuthorized || !instance.musicUserToken) return;
+  if (!instance?.isAuthorized || !instance.musicUserToken?.trim() || rejectedUserTokens.has(instance.musicUserToken)) return;
   return {
     musicUserToken: instance.musicUserToken,
     storefront: instance.storefrontId || 'us',
@@ -260,7 +244,9 @@ function cacheSession(endpoint: string, developer: DeveloperToken, user: SavedSe
 async function restoreSession(endpoint: string, user: SavedSession) {
   const version = sessionVersion;
   const developer = await fetchDeveloperToken(endpoint);
-  if (version !== sessionVersion) throw new AppleAuthError('session', 'session-changed');
+  if (version !== sessionVersion || rejectedUserTokens.has(user.musicUserToken)) {
+    throw new AppleAuthError('session', 'session-changed');
+  }
   return cacheSession(endpoint, developer, user);
 }
 
@@ -286,32 +272,52 @@ export async function tryRestoreAppleSession(
 }
 
 export async function disconnectAppleMusic(): Promise<void> {
+  const instance = prepared?.instance;
+  writeSession(null);
+  clearInMemoryMusicTokens();
   try {
-    await prepared?.instance.unauthorize?.();
+    await instance?.unauthorize?.();
   } catch {
     return;
-  } finally {
-    writeSession(null);
-    clearInMemoryMusicTokens();
   }
 }
 
 export function invalidateSavedAppleSession(): void {
+  const token = cachedSession?.session.musicUserToken ?? readSession()?.musicUserToken;
+  if (token) rejectedUserTokens.add(token);
   sessionVersion++;
   cachedSession = undefined;
   writeSession(null);
+}
+
+export function rejectAppleSession(session: MusicKitSession): MusicKitSession | null {
+  const token = session.musicUserToken;
+  const saved = readSession();
+  rejectedUserTokens.add(token);
+  if (saved?.musicUserToken === token) writeSession(null);
+  if (cachedSession?.session.musicUserToken !== token) return null;
+  const { endpoint } = cachedSession;
+  sessionVersion++;
+  cachedSession = undefined;
+  if (saved && saved.musicUserToken !== token) return null;
+  if (prepared?.endpoint !== endpoint || prepared.expiresAt <= Date.now()) return null;
+  const replacement = authorizedUser(prepared.instance);
+  if (!replacement) return null;
+  writeSession(replacement);
+  return cacheSession(endpoint, prepared, replacement);
 }
 
 export async function authorizeAppleMusic(
   tokenEndpoint = getMusicKitAvailability().tokenEndpoint,
   options: AuthorizeOptions = {},
 ): Promise<MusicKitSession> {
-  if (!options.forceReauth) {
+  if (options.restoreOnly || !options.forceReauth) {
     const cached = freshSession(tokenEndpoint);
     const saved = cached ? undefined : readSession();
     if (cached || saved) options.onAuthMethod?.('restored');
     if (cached) return cached;
     if (saved) return restoreSession(tokenEndpoint, saved);
+    if (options.restoreOnly) throw new AppleAuthError('session', 'session-changed');
   } else {
     options.onAuthMethod?.('reauth');
   }
@@ -323,17 +329,37 @@ export async function authorizeAppleMusic(
       : await prepareMusicKit(tokenEndpoint);
 
   if (version !== sessionVersion) throw new AppleAuthError('session', 'session-changed');
-  let musicUserToken = options.forceReauth ? undefined : authorizedUser(ready.instance)?.musicUserToken;
+  const { instance } = ready;
+  const reconnect = !!instance.musicUserToken && rejectedUserTokens.has(instance.musicUserToken);
+  if (reconnect) {
+    options.onAuthMethod?.('reauth');
+    try {
+      await instance.unauthorize?.();
+    } catch (error) {
+      throw new AppleAuthError('authorize', musicKitReason(error), error);
+    }
+    if (version !== sessionVersion) throw new AppleAuthError('session', 'session-changed');
+    if (instance.musicUserToken && rejectedUserTokens.has(instance.musicUserToken)) {
+      options.onAuthMethod?.('reauth', { auth_credential: 'same' });
+      throw new AppleAuthError('authorize', 'invalid-token');
+    }
+  }
+  let musicUserToken = options.forceReauth ? undefined : authorizedUser(instance)?.musicUserToken;
   if (musicUserToken) {
     options.onAuthMethod?.('restored');
   } else {
-    const finishObservation = options.onAuthMethod && observeAuthorization();
+    const finishObservation = observeAuthorization(instance);
+    const reauth = options.forceReauth || reconnect || rejectedUserTokens.size > 0;
     try {
-      musicUserToken = await ready.instance.authorize();
+      musicUserToken = await instance.authorize();
     } catch (error) {
-      throw new AppleAuthError('authorize', musicKitReason(error), error);
+      throw new AppleAuthError('authorize', musicKitReason(error, finishObservation().auth_status), error);
     } finally {
-      options.onAuthMethod?.(options.forceReauth ? 'reauth' : 'interactive', finishObservation?.());
+      const signals = finishObservation();
+      if (reauth && rejectedUserTokens.size && musicUserToken) {
+        signals.auth_credential = rejectedUserTokens.has(musicUserToken) ? 'same' : 'different';
+      }
+      options.onAuthMethod?.(reauth ? 'reauth' : 'interactive', signals);
     }
   }
 
@@ -342,22 +368,30 @@ export async function authorizeAppleMusic(
   }
 
   if (version !== sessionVersion) throw new AppleAuthError('session', 'session-changed');
+  if (rejectedUserTokens.has(musicUserToken)) throw new AppleAuthError('authorize', 'invalid-token');
   const user = {
     musicUserToken,
-    storefront: ready.instance.storefrontId || 'us',
+    storefront: instance.storefrontId || 'us',
     savedAt: Date.now(),
   };
+  sessionVersion++;
   writeSession(user);
   return cacheSession(tokenEndpoint, ready, user);
 }
 
 export function resetAfterConnectionFailure(error: unknown) {
+  if (error instanceof AppleAuthError && error.failure.auth_reason === 'session-changed') return;
   if (error instanceof AppleAuthError && error.failure.auth_stage === 'authorize'
     && error.failure.auth_reason !== 'invalid-token' && !prepared?.instance.isAuthorized) return;
-  clearInMemoryMusicTokens();
+  resetMusicKit();
 }
 
 export function clearInMemoryMusicTokens(): void {
+  rejectedUserTokens.clear();
+  resetMusicKit();
+}
+
+function resetMusicKit(): void {
   sessionVersion++;
   cachedSession = undefined;
   prepared = undefined;

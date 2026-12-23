@@ -89,7 +89,7 @@ function rounded(ms: number) {
 type Phase = 'auth_ms' | 'fetch_ms' | 'render_ms';
 type ConnectionResult = Extract<Metric, { event: 'connect_result' }>['result'];
 
-export function beginConnection(send: Send, variant?: DemoVariant) {
+export function beginConnection(send: Send, variant?: DemoVariant, trigger: 'click' | 'resume' = 'click') {
   const context = variant ? { demo_variant: variant } : {};
   const start = performance.now();
   const times: Partial<Record<Phase, number>> = {};
@@ -99,7 +99,7 @@ export function beginConnection(send: Send, variant?: DemoVariant) {
   let authorized = false;
   let fetched = false;
   let finished = false;
-  send({ event: 'connect_click', ...context });
+  if (trigger === 'click') send({ event: 'connect_click', ...context });
 
   async function measure<T>(phase: Phase, work: () => Promise<T>) {
     const before = performance.now();
@@ -125,6 +125,7 @@ export function beginConnection(send: Send, variant?: DemoVariant) {
     const outcome = result === 'success' ? { result, report_duration: durationBucket(ms) } as const : { result, ...failure };
     send({
       event: 'connect_result', ...context, ...outcome, ...elapsed, report_ms: rounded(ms),
+      ...(trigger === 'resume' && { asset_resume: true as const }),
       authorized, auth_method: authMethod,
       ...authSignals,
       retry_result: authMethod === 'reauth' ? (fetched ? 'succeeded' : 'failed') : undefined,
@@ -133,6 +134,11 @@ export function beginConnection(send: Send, variant?: DemoVariant) {
 
   return {
     finish, measure,
+    onReplacement() {
+      authMethod = 'reauth';
+      authSignals = { auth_credential: 'different' };
+      authorized = true;
+    },
     onAuthMethod(method: AuthMethod, signals?: AuthSignals) {
       authMethod = method;
       authSignals = signals;
