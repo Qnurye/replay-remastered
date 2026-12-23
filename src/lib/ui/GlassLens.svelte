@@ -163,10 +163,7 @@
   .refractive {
     --veil: 22%;
     --glass-body-opacity: 0.22;
-    box-shadow:
-      0 0 0 0.5px rgb(0 0 0 / 13%),
-      0 3px 8px -2px rgb(0 0 0 / 13%),
-      0 9px 22px -7px rgb(0 0 0 / 16%);
+    box-shadow: none;
   }
 
   :global([data-glass-mixed]) .glass.refractive {
