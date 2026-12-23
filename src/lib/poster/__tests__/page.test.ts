@@ -143,21 +143,23 @@ it('ranks named genres before grouping the long tail and shows ties without pick
   expect(headings([other])[0]).toBe('音乐流派');
 });
 
-it('stacks the extra song’s rank over its duration without moving the cover or title', () => {
+it('keeps the extra song’s rank in the left column and its duration on the right', () => {
   const { blocks } = capturePage(context, page => {
     const row = { artwork: report.topSong.artwork, title: 'Feather', detail: 'Nujabes', trailing: '2:22' };
     page.row({ ...row, leading: '10' }, 1470, 107);
-    page.row({ ...row, leading: '…', trailingLabel: '第 37 首', trailing: '8:37' }, 1609, 107);
+    page.row({ ...row, leading: '37', trailing: '8:37' }, 1609, 107);
   });
   const covers = blocks.filter(block => block.kind === 'art');
   expect(covers[1]).toMatchObject({ x: covers[0].x, width: covers[0].width, height: covers[0].height });
   const texts = blocks.filter(block => block.kind === 'text');
   const titles = texts.filter(block => block.text === 'Feather');
   expect(titles[1].x).toBe(titles[0].x);
-  const rank = texts.find(block => block.text === '第 37 首')!;
+  const rank = texts.find(block => block.text === '37')!;
   const duration = texts.find(block => block.text === '8:37')!;
-  expect(rank.y + rank.height).toBeLessThanOrEqual(duration.y);
-  expect(rank.x + rank.width).toBe(duration.x + duration.width);
+  expect(rank.x).toBe(texts.find(block => block.text === '10')!.x);
+  expect(rank.x + rank.width).toBeLessThan(covers[1].x);
+  expect(rank.y).toBe(duration.y);
+  expect(duration.align).toBe('right');
 });
 
 it('keeps catalog words readable without separator marks in headings, details or multiline text', () => {

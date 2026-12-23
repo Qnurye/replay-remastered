@@ -46,24 +46,27 @@ it('features the artist for a triple first and otherwise prints the actual song 
   expect(single.text.mock.calls.map(([text]) => text)).toEqual(['第三常听的单曲', songs[2].name, songs[2].artistName]);
 });
 
-it('keeps the full running order, runtime and selected row alongside the longest song comparison', () => {
+it('shows both song lengths and whole repeats above the selected row without a total', () => {
   const page = canvas();
-  const packing = { longest: songs[4], fits: 3 };
-  topSongsPoster(page, { songs, active: songs[8], runtime: '≈41:32', timedCount: 10, packing, seconds: () => '≈4:12' });
+  const extremes = {
+    longest: { ...songs[4], durationInMillis: 517000 },
+    shortest: { ...songs[0], durationInMillis: 142000 },
+  };
+  topSongsPoster(page, { songs, active: songs[8], timedCount: 10, extremes, seconds: () => '≈4:12' });
   const rows = page.row.mock.calls.map(([row]) => row);
   expect(rows).toHaveLength(10);
   expect(rows.map(row => row.title)).toEqual(songs.map(song => song.name));
   expect(rows.map(row => row.detail)).toEqual(songs.map(song => song.artistName || song.albumName));
   expect(rows.filter(row => row.highlight)).toMatchObject([{ leading: '09', trailing: '≈4:12', artwork: songs[8].artwork }]);
   expect(page.text.mock.calls.map(([text]) => text)).toEqual([
-    '最长的一首', '≈4:12', '最短的一首能循环 3 次', '前十时长 ≈41:32',
+    '最长的一首', '8 分 37 秒', '最短的一首 2 分 22 秒，可以循环 3 次',
   ]);
 });
 
 it('reports duration coverage instead of inventing a runtime for partial charts', () => {
   const page = canvas();
   topSongsPoster(page, {
-    songs: songs.slice(0, 2), active: songs[1], runtime: '', timedCount: 1, packing: null, seconds: () => '-',
+    songs: songs.slice(0, 2), active: songs[1], timedCount: 1, extremes: null, seconds: () => '-',
   });
   expect(page.headline).toHaveBeenCalledWith('1 / 2', t('slide03.timed', undefined, 'zh'));
   expect(page.cover.mock.calls[0][0]).toBe(songs[1].artwork);

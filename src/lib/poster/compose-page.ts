@@ -13,7 +13,7 @@ export const pageWidth = POSTER_WIDTH - 2 * margin;
 
 function listRow(page: PosterPage, row: PageRow, top: number, height: number) {
   const { textPrimary, textSecondary } = page.palette;
-  const { leading, artwork, title, detail, trailingLabel, trailing, highlight } = row;
+  const { leading, artwork, title, detail, trailing, highlight } = row;
   const center = top + height / 2;
   const edge = margin + pageWidth;
   const size = Math.min(42, Math.round(height * 0.34));
@@ -37,12 +37,9 @@ function listRow(page: PosterPage, row: PageRow, top: number, height: number) {
   }
   let right = edge;
   if (trailing) {
-    const width = Math.min(10, Math.max(4, Array.from(trailing).length, trailingLabel?.length ?? 0)) * 26;
-    if (trailingLabel) page.text(trailingLabel, right - width, top, width, 30, {
-      height: height / 2, align: 'right', minSize: 22, weight: '600',
-    });
-    page.text(trailing, right - width, trailingLabel ? center : top, width, Math.min(34, size), {
-      height: trailingLabel ? height / 2 : height, align: 'right', minSize: 22, color: textSecondary,
+    const width = Math.min(10, Math.max(4, Array.from(trailing).length)) * 26;
+    page.text(trailing, right - width, top, width, Math.min(34, size), {
+      height, align: 'right', minSize: 22, color: textSecondary,
     });
     right -= width + 24;
   }

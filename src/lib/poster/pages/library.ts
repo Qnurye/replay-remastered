@@ -1,4 +1,4 @@
-import { formatNumber, quoteTitle, t } from '../../i18n';
+import { formatNumber, isZhLocale, quoteTitle, t, type Locale } from '../../i18n';
 import { trackAt } from '../../report-tracks';
 import type { ColorRibbonStop, RankedSong, ResolvedArtwork } from '../../types';
 import { posterCaption, type PageText, type PosterPage } from '../page';
@@ -93,38 +93,45 @@ export function topSongPoster(page: PosterPage, song: RankedSong, rankLabel: str
 interface LineupStory {
   songs: RankedSong[];
   active: RankedSong;
-  runtime: string;
   timedCount: number;
-  packing: { longest: RankedSong; fits: number } | null;
+  extremes: { longest: RankedSong; shortest: RankedSong } | null;
   seconds: (song: RankedSong) => string;
 }
 
-function durationComparison({ report, locale }: PosterPage, { packing }: LineupStory) {
+function durationComparison({ report }: PosterPage, { extremes }: LineupStory) {
   const history = report.tierB?.chart?.durationComparison;
-  if (!history) return packing;
+  if (!history) return extremes;
   const longest = trackAt(report.analysis, history.longestRank);
-  if (!longest) return packing;
-  const fits = history.fits >= 2 ? `${history.fitsEstimated ? '≈' : ''}${formatNumber(history.fits, locale)}` : null;
-  return { longest, fits };
+  const shortest = trackAt(report.analysis, history.shortestRank);
+  return longest && shortest ? { longest, shortest } : extremes;
+}
+
+function songLength(song: RankedSong, locale: Locale, seconds: LineupStory['seconds']) {
+  if (!isZhLocale(locale)) return seconds(song);
+  const total = Math.round(song.durationInMillis / 1000);
+  const minutes = Math.floor(total / 60);
+  const rest = total % 60;
+  const length = !minutes ? `${rest} 秒` : rest ? `${minutes} 分 ${rest} 秒` : `${minutes} ${t('slide01.heroUnit', undefined, locale)}`;
+  return (song.estimatedDuration ? '≈' : '') + length;
 }
 
 export function topSongsPoster(page: PosterPage, story: LineupStory) {
-  const { songs, active, runtime, timedCount, seconds } = story;
+  const { songs, active, timedCount, seconds } = story;
   const { locale, palette } = page;
-  const count = songs.length;
-  const label = count === 10 ? t('chapter.top-songs', undefined, locale) : t('slide05.songsCount', { count }, locale);
   const comparison = durationComparison(page, story);
   const extra = comparison && !songs.some(song => song.id === comparison.longest.id) ? comparison.longest : null;
-  if (comparison && (comparison.fits || extra)) {
-    const { longest, fits } = comparison;
-    centered(page, t('poster.longestSong', undefined, locale), 188, 40, { color: palette.textSecondary });
-    centered(page, seconds(longest), 244, 96, { family: 'display' });
-    if (fits) centered(page, t('slide03.fitsTimes', { count: fits }, locale), 364, 42);
-    if (runtime) centered(page, `${label} ${runtime}`, fits ? 448 : 394, 38, { color: palette.textSecondary });
-  } else if (runtime) {
-    page.headline(runtime, label);
+  if (comparison) {
+    const { longest, shortest } = comparison;
+    const fits = Math.floor(longest.durationInMillis / shortest.durationInMillis);
+    centered(page, t('poster.longestSong', undefined, locale), 194, 40, { color: palette.textSecondary });
+    centered(page, songLength(longest, locale, seconds), 260, 96, { family: 'display' });
+    if (fits >= 2) {
+      const duration = songLength(shortest, locale, seconds);
+      const count = (longest.estimatedDuration || shortest.estimatedDuration ? '≈' : '') + formatNumber(fits, locale);
+      centered(page, t('slide03.fitsTimes', { duration, count }, locale), 410, 42);
+    }
   } else {
-    page.headline(`${timedCount} / ${count}`, t('slide03.timed', undefined, locale));
+    page.headline(`${timedCount} / ${songs.length}`, t('slide03.timed', undefined, locale));
   }
 
   const rows = extra ? [...songs, extra] : songs;
@@ -138,11 +145,10 @@ export function topSongsPoster(page: PosterPage, story: LineupStory) {
   }
   const top = 524 + (showCover ? gap : gap / 2);
   rows.forEach((song, index) => page.row({
-    leading: song === extra ? '…' : String(song.rank).padStart(2, '0'),
+    leading: String(song.rank).padStart(2, '0'),
     artwork: song.artwork,
     title: song.name,
     detail: song.artistName || song.albumName,
-    trailingLabel: song === extra ? t('poster.trackPosition', { rank: song.rank }, locale) : undefined,
     trailing: seconds(song),
     highlight: song.id === active.id,
   }, top + index * height + (song === extra ? separation : 0), height));

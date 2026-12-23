@@ -103,7 +103,7 @@
   const appleMusic = $derived(i18n.t('common.appleMusic'));
 
   usePagePoster('top-songs', page => topSongsPoster(page, {
-    songs, active, runtime, timedCount, packing, seconds,
+    songs, active, timedCount, extremes, seconds,
   }));
 
   function markBroken(id: string) {

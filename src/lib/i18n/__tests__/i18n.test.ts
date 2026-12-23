@@ -67,7 +67,9 @@ it.each([
   expect(t('slide03.longestLead', { count: 10 }, locale)).toBe(lead);
   expect(t('slide03.shortestBridge', undefined, locale)).toBe(bridge);
   expect(t('slide03.loopUnit', undefined, locale)).toBe('次');
-  expect(t('slide03.fitsTimes', { count: 3 }, locale)).toBe(`${bridge} 3 次`);
+  expect(t('slide03.fitsTimes', { duration: '2 分 22 秒', count: 3 }, locale)).toBe(
+    locale === 'zh' ? '最短的一首 2 分 22 秒，可以循环 3 次' : '最短的一首 2 分 22 秒，可以循環 3 次',
+  );
   expect(t('slide04.kicker', { base: 50 }, locale)).toBe(album);
   expect(t('slide04.artistKicker', { base: 50 }, locale)).toBe(artist);
   expect(eraExplain(locale, 'a', 'release', 'Track', 2020)).toBe(most);

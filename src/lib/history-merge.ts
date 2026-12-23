@@ -38,8 +38,7 @@ function historyCoverage({ songs }: ReplayDataset, rankOf = (song: RankedSong) =
   const total = songs.length;
   const durationComparison = shortest && longest && longest.durationInMillis > shortest.durationInMillis ? {
     longestRank: rankOf(longest),
-    fits: Math.floor(longest.durationInMillis / shortest.durationInMillis),
-    fitsEstimated: !!(shortest.estimatedDuration || longest.estimatedDuration),
+    shortestRank: rankOf(shortest),
   } : undefined;
   const coverage = { total, covers: total - missingArtwork.size, details, searched, equivalents, canSearch, canRetry, durationComparison };
   return { coverage, missingArtwork };

@@ -402,8 +402,7 @@ export interface TierBEnrichment extends HistoryCoverage {
     total: number;
     durationComparison?: {
       longestRank: number;
-      fits: number;
-      fitsEstimated: boolean;
+      shortestRank: number;
     };
     covers: number;
     details: number;

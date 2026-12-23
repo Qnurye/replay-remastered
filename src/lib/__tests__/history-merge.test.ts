@@ -41,7 +41,7 @@ it('compares imported durations after enrichment without including Apple-only so
   official.songs[0].durationInMillis = 1800000;
   const { tierB } = historySources(input, official);
   expect(tierB.chart.durationComparison).toEqual({
-    longestRank: 2, fits: 2, fitsEstimated: true,
+    longestRank: 2, shortestRank: 4,
   });
 });
 
@@ -60,7 +60,7 @@ it('excludes missing and invalid durations and avoids a one-song comparison', ()
   expect(historySources(input).tierB.chart.durationComparison).toBeUndefined();
   input.dataset.songs[1].durationInMillis = 290000;
   expect(historySources(input).tierB.chart.durationComparison).toEqual({
-    longestRank: 2, fits: 3, fitsEstimated: true,
+    longestRank: 2, shortestRank: 3,
   });
 });
 
