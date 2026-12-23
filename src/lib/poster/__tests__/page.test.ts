@@ -15,12 +15,12 @@ if (demo.kind !== 'dataset') throw new Error(demo.kind);
 const report = buildReplayReport(demo.dataset);
 const context = { report, locale: 'zh', palette: report.masterPalette, heavy: false } as const;
 
-function measure() {
+function measure(glyphWidthEm = 1) {
   const ctx = {
     font: '',
     measureText(value: string) {
       const size = Number(/(\d+)px/.exec(this.font)?.[1]);
-      return { width: size * Array.from(value).length };
+      return { width: size * glyphWidthEm * Array.from(value).length };
     },
   };
   return ctx as unknown as CanvasRenderingContext2D;
@@ -115,6 +115,19 @@ it('keeps catalog words readable without separator marks in headings, details or
   });
   const lines = page.blocks.flatMap(b => b.kind === 'text' ? [b.text] : []);
   expect(lines).toEqual(['音乐 流派', 'Debussy Rameau', 'A B', 'C D\nE F']);
+});
+
+it('keeps the movement number beside a duration with wider fallback fonts', () => {
+  const title = 'Goldberg Variations, BWV 988: Variation 5';
+  const { blocks } = capturePage(context, page => {
+    page.row({ leading: '05', artwork: report.topSong.artwork, title, detail: 'Glenn Gould', trailing: '5:03' }, 524, 121);
+  });
+  const row = blocks.filter(block => block.kind === 'text');
+  const song = row.find(block => block.text === title)!;
+  const time = row.find(block => block.text === '5:03')!;
+  expect(setText(measure(0.56), song).lines).toEqual([title]);
+  expect(setText(measure(0.56), time).lines).toEqual(['5:03']);
+  expect(song.x + song.width).toBeLessThan(time.x);
 });
 
 it('fits long artist credits and album titles on two lines without moving adjoining rows', () => {

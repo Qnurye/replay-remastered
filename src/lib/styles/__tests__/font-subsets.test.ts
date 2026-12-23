@@ -62,6 +62,8 @@ it.each([
   expect([...posterInk].filter(c => heavy.has(c))).toEqual([]);
   const heavyHeading = ranges.get('black-' + code + '-start.woff2')!;
   const display = ['-stats', '-ribbon', ''].map(suffix => ranges.get(`serif-${code}${suffix}.woff2`)!);
+  const composerHeading = eastAsian(copy['chapter.composers']);
+  expect(display.some(face => composerHeading.every(c => face.has(c)))).toBe(true);
   const posterLabels = eastAsian([
     copy['chapter.composers'], copy['slide08.kicker'],
     copy['poster.artistUnit'], copy['poster.chartSong'], copy['poster.chartSongs'],

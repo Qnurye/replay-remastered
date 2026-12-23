@@ -37,7 +37,7 @@ function listRow(page: PosterPage, row: PageRow, top: number, height: number) {
   }
   let right = edge;
   if (trailing) {
-    const width = Math.min(260, Math.max(115, Array.from(trailing).length * 26));
+    const width = Math.min(10, Math.max(4, Array.from(trailing).length)) * 26;
     page.text(trailing, right - width, top, width, Math.min(34, size), {
       height, align: 'right', minSize: 22, color: textSecondary,
     });
