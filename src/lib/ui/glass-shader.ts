@@ -1,5 +1,5 @@
 import { RIM_SAMPLES } from './glass-lighting';
-import { CRYSTAL_OPTICS_DEFAULTS } from './glass-surface';
+import { CRYSTAL_OPTICS_DEFAULTS, GLASS_FROST } from './glass-surface';
 import { LENS_BEZEL, LENS_CHROMA, LENS_EDGE_SCALE, LENS_FALLOFF, LENS_INNER_SCALE, LENS_SPLIT } from './lens-optics';
 
 type GlassMode = 'segmented' | 'handle' | 'surface' | 'projection';
@@ -184,8 +184,8 @@ vec3 barGround(vec2 p, vec2 extent, float radius, vec2 normal, float within, flo
   float spread, edge;
   glassRefraction(p, normal, within, max(1.0, radius), 1.0, vec2(barEdgeScale, 0.0), shift, spread, edge);
   vec2 uv = (p + shift) / extent + 0.5;
-  vec3 frost = mix(paper, ink, 0.018 + 0.012 * (1.0 - uv.y));
-  frost = mix(frost, accent, 0.015 + 0.035 * glow);
+  vec3 frost = mix(paper, ink, ${GLASS_FROST.ink} + 0.012 * (0.5 - uv.y));
+  frost = mix(frost, accent, ${GLASS_FROST.accent} + 0.035 * glow);
   if (highlightsOnly) frost = mix(paper, frost, glow);
   vec3 tone = bodyTone(frost, 1.0 + mix(0.008, 0.043, dark) * glow);
   vec3 finish = glassFinish(tone, normal, within, 1.0);

@@ -74,7 +74,6 @@
   data-glass-lens
   data-optics={native ? 'backdrop' : project ? 'projection' : undefined}
   style:--lens={native ? `url(#${id})` : undefined}
-  style:--veil={veil === undefined ? undefined : `${veil}%`}
   style:--glass-body-opacity={veil === undefined ? undefined : veil / 100}
   aria-hidden="true"
 >
@@ -112,22 +111,21 @@
 
 <style>
   .glass {
-    --veil: var(--glass-clear-opacity);
+    --face: var(--glass-face, var(--lg-base));
     --glass-body-opacity: 0.42;
     position: absolute;
     inset: 0;
     z-index: -1;
     display: block;
     border-radius: inherit;
-    box-shadow:
-      0 0 0 0.5px rgb(0 0 0 / 14%),
-      0 2px 4px rgb(0 0 0 / 5%),
-      0 6px 16px -5px rgb(0 0 0 / 18%);
     pointer-events: none;
   }
 
+  :global([data-glass-tone]) > .glass {
+    --face: var(--lg-base);
+  }
+
   :global([data-glass-mixed]) .glass {
-    --veil: 46%;
     --glass-body-opacity: 0.54;
   }
 
@@ -143,31 +141,22 @@
     overflow: hidden;
     -webkit-backdrop-filter: blur(2.6px);
     backdrop-filter: blur(2.6px);
-    background-color: color-mix(in srgb, var(--lg-base) 14%, transparent);
-    transition: background-color var(--glass-tone-fade);
   }
 
   .lens::after {
     content: '';
     border-radius: inherit;
-    color: color-mix(in srgb, var(--lg-base) var(--veil), transparent);
+    color: color-mix(in srgb, var(--face) calc(100% * var(--glass-body-opacity)), transparent);
     transition: color var(--glass-tone-fade), opacity var(--glass-tone-fade);
-    background: linear-gradient(180deg, rgb(255 255 255 / 7%), transparent 55%, rgb(255 255 255 / 4%)) currentColor;
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 46%),
-      inset 0 -0.8px 0 rgb(255 255 255 / 32%),
-      inset 0 0 0 0.5px rgb(255 255 255 / 13%),
-      inset 0 -4px 8px -5px rgb(0 0 0 / 15%);
+    background-color: currentColor;
+    box-shadow: var(--glass-soft-edge);
   }
 
   .refractive {
-    --veil: var(--glass-clear-opacity);
     --glass-body-opacity: 0.10;
-    box-shadow: none;
   }
 
   :global([data-glass-mixed]) .glass.refractive {
-    --veil: 36%;
     --glass-body-opacity: 0.36;
   }
 
@@ -177,17 +166,7 @@
   }
 
   .refractive .lens::after {
-    box-shadow:
-      inset 0 1px 3px -1px rgb(255 255 255 / 12%),
-      inset 0 -1px 3px -1px rgb(255 255 255 / 10%);
-  }
-
-  .glass:has(> :global(.glass-material.is-live)) {
-    box-shadow: none;
-  }
-
-  .glass:has(> :global(.glass-material.is-live)) .lens {
-    background-color: transparent;
+    background-image: linear-gradient(180deg, rgb(255 255 255 / 7%), transparent 55%, rgb(255 255 255 / 4%));
   }
 
   .glass:has(> :global(.glass-material.is-live)) .lens::after {
@@ -207,7 +186,6 @@
   }
 
   .prominent {
-    --veil: 86%;
     --glass-body-opacity: 0.86;
   }
 
@@ -215,10 +193,6 @@
     background:
       linear-gradient(180deg, rgb(255 255 255 / 18%), transparent 34% 70%, rgb(0 0 0 / 5%)),
       linear-gradient(currentColor, currentColor);
-  }
-
-  :global([data-optics]) .ready {
-    background: transparent;
   }
 
   .glass:global([data-optics='backdrop']) .ready {

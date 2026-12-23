@@ -146,6 +146,7 @@ export function connectSurface(
   const owner = host.parentElement!;
   const source = owner.hasAttribute('data-glass-lens') ? owner.parentElement! : owner;
   const scene = owner.closest<HTMLElement>('[data-surface]');
+  const primeCard = owner.classList.contains('lg-card');
   let visible = false;
   let width = 0;
   let height = 0;
@@ -165,7 +166,8 @@ export function connectSurface(
   }
 
   function update() {
-    if (!visible || failed || width < 2 || height < 2) return;
+    if (failed || width < 2 || height < 2) return;
+    if (!visible && (!primeCard || previous)) return;
     const style = getComputedStyle(host);
     const config = normalizeCrystalConfig({
       ...glassPalette(source, style),

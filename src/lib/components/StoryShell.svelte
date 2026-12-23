@@ -1,6 +1,7 @@
 <script lang="ts">
   import RollingNumber from '../ui/RollingNumber.svelte';
   import { nativeGlassOptics } from '../ui/glass-optics';
+  import { glassFaceColor } from '../ui/glass-surface';
   import { ribbonGradient, ribbonPosition } from '../analytics';
   import { analysisSlides } from '../portrait';
   import { resolveSides } from '../report-tracks';
@@ -287,7 +288,10 @@
   }
 
   function paletteStyle(palette: SlidePalette) {
-    return `${paletteToCssVars(palette)}; --glass-scene: ${palette.bg}`;
+    const face = glassFaceColor({
+      bgColor: palette.bg, inkColor: palette.textPrimary, accentColor: palette.accent, isDark: palette.isDark,
+    });
+    return `${paletteToCssVars(palette)}; --glass-scene: ${palette.bg}; --glass-face: ${face}`;
   }
 
   const effectivePalette = $derived(tintedPalette(activeSlide));

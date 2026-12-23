@@ -40,24 +40,23 @@ test('long titles unwrap in place and reverse with exactly one copy visible', as
     };
     const samples = [read()];
     let changes = 0;
-    const start = performance.now();
+    let changedAt = performance.now();
     button.click();
-    while (performance.now() - start < 2200) {
+    while (performance.now() - changedAt < 2200) {
       await new Promise(requestAnimationFrame);
       const sample = read();
       samples.push(sample);
-      if (changes === 0 && sample.height >= samples[0].height + 3) {
+      const growth = sample.height - samples[0].height;
+      if (changes === 3 && growth === 0) break;
+      const reverse = changes === 0 && growth >= 3;
+      const reopen = changes === 1 && growth <= 0.5;
+      const collapse = changes === 2 && growth >= 10 && !stack.getAnimations({ subtree: true })
+        .some(a => 'transitionProperty' in a && a.transitionProperty === 'height');
+      if (reverse || reopen || collapse) {
         button.click();
         changes++;
-      } else if (changes === 1 && sample.height <= samples[0].height + 0.5) {
-        button.click();
-        changes++;
-      } else if (changes === 2 && !stack.getAnimations({ subtree: true }).some(a => 'transitionProperty' in a && a.transitionProperty === 'height')) {
-        if (sample.height >= samples[0].height + 10) {
-          button.click();
-          changes++;
-        }
-      } else if (changes === 3 && sample.height === samples[0].height) break;
+        changedAt = performance.now();
+      }
     }
     return { changes, samples };
   });

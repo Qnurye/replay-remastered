@@ -64,6 +64,10 @@ test('the primary share button sends the selected poster and respects cancellati
   });
   await enter(page, 'classical');
   await turn(page, 'share-poster');
+  await expect(page.locator('.poster button[value="a-front"]')).toHaveAccessibleName('最多播放');
+  await expect(page.locator('.poster button[value="b-front"]')).toHaveAccessibleName('年龄代表');
+  const star = page.getByRole('link', { name: /GitHub/ });
+  await expect(star).toHaveCount(0);
   await expect(action(page, 'poster-save')).toHaveCount(0);
   const share = action(page, 'poster-share');
   await expect(share).toHaveAccessibleName('分享');
@@ -85,6 +89,10 @@ test('the primary share button sends the selected poster and respects cancellati
   await page.locator('.poster button[value="b-front"]').click();
   await page.evaluate(() => document.documentElement.dataset.download = 'true');
   const png = await downloadPng(share, 'share-poster');
+  await expect(star).toHaveAttribute('href', 'https://github.com/Qnurye/replay-remastered');
+  await expect(star).toHaveAttribute('target', '_blank');
+  await page.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(star).toHaveCount(0);
   await page.evaluate(() => delete document.documentElement.dataset.download);
   const downloads: string[] = [];
   page.on('download', download => downloads.push(download.suggestedFilename()));

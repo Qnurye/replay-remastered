@@ -12,6 +12,7 @@ import {
   computeHairlineAlpha,
   computeRefraction,
   easeRim,
+  glassFaceColor,
   normalizeCrystalConfig,
   parseCssRgb,
   surfaceRadius,
@@ -196,6 +197,15 @@ describe('crystal glass optical math', () => {
     expect(lightBlack[0]).toBeCloseTo(132.5 / 255, 5);
     const lightWhite = applyBodyTone([1, 1, 1], false);
     expect(lightWhite[0]).toBeCloseTo(132.5 / 255 + 0.474, 4);
+  });
+
+  it.each([
+    [true, '#030406', '#fcfcfd', '#deba56', 'rgb(44 44 45)'],
+    [true, '#11100f', '#f4efe8', '#d9a066', 'rgb(57 54 52)'],
+    [false, '#c7d4db', '#101013', '#1f3759', 'rgb(219 231 237)'],
+    [false, '#fff', '#101013', '#d9a066', 'rgb(251 250 249)'],
+  ] as const)('matches the center of the unpressed WebGL card on %s / %s', (isDark, bgColor, inkColor, accentColor, expected) => {
+    expect(glassFaceColor({ isDark, bgColor, inkColor, accentColor })).toBe(expected);
   });
 
   it('renders subtractive outer hairline strongest on flanks and quiet on dark top/bottom caps', () => {
