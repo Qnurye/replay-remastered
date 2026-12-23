@@ -323,7 +323,7 @@ void main() {
 
 const surface = `
 uniform sampler2D backdropTexture;
-uniform vec2 cardCenter, cardSize, radii;
+uniform vec2 pixelSize, cardSize, radii;
 uniform vec3 bgColor;
 uniform float bezel, edgeScale, edgeFalloff, chromaticAberration, fringeReach;
 const float shadowOpacity = 0.012;
@@ -346,9 +346,8 @@ float incident(vec2 pos, vec2 normal) {
   return (mix(lateral, vertical, normal.y * normal.y) * 255.0 - 128.0) / 127.0;
 }
 
-vec4 crystalColor(vec2 here) {
+vec4 crystalColor(vec2 p) {
   vec2 halfSize = cardSize * 0.5;
-  vec2 p = here - cardCenter;
   float radius = p.y < 0.0 ? radii.x : radii.y;
   vec2 normal;
   float d = shapeDistance(p, halfSize, radius, normal);
@@ -390,7 +389,8 @@ vec4 crystalColor(vec2 here) {
 }
 
 void main() {
-  OUTPUT = crystalColor(vec2(gl_FragCoord.x * pixel, viewport.y - gl_FragCoord.y * pixel));
+  vec2 point = gl_FragCoord.xy * pixelSize - viewport * 0.5;
+  OUTPUT = crystalColor(vec2(point.x, -point.y));
 }
 `;
 

@@ -55,6 +55,13 @@ async function concentric(children: Locator, ancestor: string, edges: Edges = 'a
   expect.soft(failures, children.toString()).toEqual([]);
 }
 
+async function reloadDialog(page: Page) {
+  const reload = page.locator('dialog.reload');
+  await reload.evaluate(dialog => (dialog as HTMLDialogElement).showModal());
+  await concentric(reload.locator('button'), '.reload', 'bottom-end');
+  await page.keyboard.press('Escape');
+}
+
 async function menu(page: Page) {
   await action(page, 'menu-open').click();
   const sheet = page.locator('.sheet[data-screen="menu"]');
@@ -81,10 +88,7 @@ for (const width of [320, 1100]) {
     await page.setViewportSize({ width, height: 844 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
-    const reload = page.locator('dialog.reload');
-    await reload.evaluate(dialog => (dialog as HTMLDialogElement).showModal());
-    await concentric(reload.locator('button'), '.reload', 'bottom-end');
-    await page.keyboard.press('Escape');
+    await reloadDialog(page);
     await menu(page);
     await action(page, 'privacy-open').click();
     await expect(page.locator('.policy .card .note').first()).toBeVisible();
@@ -239,6 +243,30 @@ async function paintedCorners(material: Locator) {
     }
   }).toPass({ timeout: 4_000 });
 }
+
+test.describe('fractional display scale', () => {
+  test.use({ deviceScaleFactor: 1.5, viewport: { width: 1100, height: 844 } });
+
+  test('border rounding leaves dialog and menu insets unchanged', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    await reloadDialog(page);
+    await menu(page);
+  });
+});
+
+test.describe('one device pixel per CSS pixel', () => {
+  test.use({ deviceScaleFactor: 1, viewport: { width: 1100, height: 844 } });
+
+  test('a fractional cover width retains both painted edges', async ({ page, browserName }) => {
+    await enter(page, 'classical');
+    await turn(page, 'top-song');
+    const cover = page.locator('.cover-glass > .glass-material');
+    await concentric(cover, '.cover-glass');
+    if (browserName !== 'webkit' || await workerWebGL(page)) await paintedCorners(cover);
+    else await expect(cover).not.toHaveClass(/is-live/);
+  });
+});
 
 test('glass follows the percentage cover and square drawer bottom through a desktop resize', async ({ page, browserName }) => {
   await enter(page, 'classical');

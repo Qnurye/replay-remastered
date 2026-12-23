@@ -186,6 +186,7 @@
 
   .sheet-host :global(.sheet) {
     --sheet-border: 1px;
+    --sheet-insets: var(--sheet-border) var(--sheet-border) 0;
     --sheet-inner-radius: max(0px, calc(var(--sheet-radius) - var(--sheet-border)));
     --sheet-inner-corners: var(--sheet-inner-radius) var(--sheet-inner-radius) 0 0;
     --sheet-action-radius: var(--radius-pill);
@@ -202,8 +203,8 @@
     min-height: 0;
     overflow: hidden;
     isolation: isolate;
-    border: var(--sheet-border) solid color-mix(in srgb, var(--lg-ink) 15%, transparent);
-    border-bottom-width: 0;
+    padding: var(--sheet-insets);
+    border: 0;
     border-radius: var(--sheet-radius) var(--sheet-radius) 0 0;
     box-shadow: var(--glass-shadow), var(--lg-sheet-elevation);
     color: var(--lg-ink);
@@ -217,7 +218,18 @@
 
   .sheet-host :global(.sheet)::before,
   .sheet-host :global(.sheet > .glass-material) {
+    inset: var(--sheet-insets);
     border-radius: var(--sheet-inner-corners);
+  }
+
+  .sheet-host :global(.sheet)::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border: solid color-mix(in srgb, var(--lg-ink) 15%, transparent);
+    border-width: var(--sheet-insets);
+    border-radius: inherit;
+    pointer-events: none;
   }
 
   @starting-style {
@@ -328,10 +340,10 @@
       --sheet-gutter: 20px;
       --sheet-action-radius: var(--radius-panel);
       --sheet-radius: calc(var(--radius-panel) + var(--sheet-gutter) + var(--sheet-border));
+      --sheet-insets: var(--sheet-border);
       --sheet-inner-corners: var(--sheet-inner-radius);
       width: min(100%, 40rem);
       max-height: min(100%, 48rem);
-      border-width: var(--sheet-border);
       border-radius: var(--sheet-radius);
     }
 

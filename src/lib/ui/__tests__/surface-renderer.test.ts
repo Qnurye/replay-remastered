@@ -81,6 +81,20 @@ it('updates both edge radii when a drawer becomes a centered dialog', () => {
   }
 });
 
+it('maps each axis of the rounded bitmap back to the entire CSS surface', () => {
+  const { attach, send, gl } = renderer();
+  attach(1, 414.5);
+  const config = normalizeCrystalConfig({ width: 414.5, height: 202.25, dpr: 1.25 });
+  send({ type: 'surface', id: 1, config });
+  vi.runOnlyPendingTimers();
+  const width = config.width + 2 * CRYSTAL_MARGIN;
+  const height = config.height + 2 * CRYSTAL_MARGIN;
+  const w = Math.round(width * config.dpr);
+  const h = Math.round(height * config.dpr);
+  expect(gl.viewport).toHaveBeenCalledWith(0, 0, w, h);
+  expect(gl.uniform2f).toHaveBeenCalledWith('pixelSize', width / w, height / h);
+});
+
 it('shares one WebGL context, presents the right sizes and stops after the first frame', () => {
   const { attach, context, postMessage, gl, send } = renderer();
   const small = attach(1, 48);

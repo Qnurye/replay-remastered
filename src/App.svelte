@@ -608,15 +608,16 @@
   }
 
   .reload {
-    --dialog-border: 1px;
-    --dialog-inset: 15px;
+    --dialog-inset: 16px;
     --button-radius: var(--radius-md);
     width: min(340px, calc(100% - 40px));
-    padding: 24px var(--dialog-inset) var(--dialog-inset);
+    padding: 25px var(--dialog-inset) var(--dialog-inset);
     background: #24211e;
     color: #f4efe8;
-    border: var(--dialog-border) solid #ffffff24;
-    border-radius: calc(var(--button-radius) + var(--dialog-inset) + var(--dialog-border));
+    border: 0;
+    outline: 1px solid #ffffff24;
+    outline-offset: -1px;
+    border-radius: calc(var(--button-radius) + var(--dialog-inset));
     font-family: var(--font-ui);
   }
 

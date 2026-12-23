@@ -83,10 +83,9 @@ function surfacePainter(fail: () => void) {
     gl.viewport(0, 0, w, h);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, RIM_SAMPLES, 1, gl.RGBA, gl.UNSIGNED_BYTE, rim);
     gl.uniform2f(uniform('viewport'), width, height);
-    gl.uniform2f(uniform('cardCenter'), width / 2, height / 2);
+    gl.uniform2f(uniform('pixelSize'), width / w, height / h);
     gl.uniform2f(uniform('cardSize'), config.width, config.height);
     gl.uniform3f(uniform('bgColor'), bg[0] / 255, bg[1] / 255, bg[2] / 255);
-    gl.uniform1f(uniform('pixel'), 1 / config.dpr);
     gl.uniform2f(uniform('radii'), config.radius, config.bottomRadius);
     gl.uniform1f(uniform('bezel'), config.bezel);
     gl.uniform1f(uniform('edgeScale'), config.edgeScale);
