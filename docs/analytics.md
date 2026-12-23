@@ -7,7 +7,7 @@
 1. 在 PostHog 创建独立项目，取项目的 **Project token**（`phc_` 开头）。不用个人 API key、项目管理密钥或浏览器里的 `VITE_*` 密钥。
 2. 在 GitHub 仓库的 Settings → Secrets and variables → Actions 配置下一表的两项。EU 项目先填区域，避免走默认的 US 地址。
 3. 统计代码进入 `main` 后，运行 Actions → Deploy → Run workflow，或等下一次 `main` 部署。设置仓库变量本身不会重新构建。
-4. 生产站打开 [示例](https://replay.qnury.es/?demo=crate)，在 Network 里检查 `POST /c` 和 PostHog 的 Activity。应出现一次 `page_view` 和一次 `demo_start`。翻到示例末页应有 `demo_end`，保存示例不增加个人报告或导出次数。检查 `/26` 跳转可用 `curl -I https://replay.qnury.es/26`，HEAD 不记回流。
+4. 生产站打开 [示例](https://replay.qnury.es/?demo=crate)，在 Network 里检查 `POST /c` 和 PostHog 的 Activity。应各出现一次 `page_view`、`$pageview` 和 `demo_start`。前两个代表同一次浏览。翻到示例末页应有 `demo_end`，保存示例不增加个人报告或导出次数。检查 `/26` 跳转可用 `curl -I https://replay.qnury.es/26`，HEAD 不记回流。
 5. 关闭时删除 GitHub 中的 `POSTHOG_PROJECT_TOKEN` 并重新部署。新构建不发送请求，Worker 同时将区域设为 `off`，旧页面即使发来请求也不转发。要彻底撤销令牌，还应删除 Worker 的同名 secret 并在 PostHog 中轮换该 token。
 
 | 位置 | 名称 | 值 |
@@ -36,27 +36,39 @@
 | `redirect` | 服务器收到海报短链请求时没有浏览器编号 | 只计短链请求，实际打开看 `page_view.entry = 'poster'` |
 | `legacy` 或无字段 | 旧页面或更新前的事件使用一次性标识 | 可统计次数，不能还原历史访客数 |
 
-每条事件都有独立的 `uuid`。同一浏览器的操作和故障共用 `distinct_id` 和 `$session_id`。会话使用 UUIDv7，30 分钟没有事件、满 24 小时或更换访客编号后重新生成。浏览器只保存编号和时间，Worker 不重复写入访客编号属性。计算精确时间段内的总访客时直接对整个时间段去重，不能累加每天或各渠道的访客数。
+每条事件都有独立的 `uuid`。同一浏览器的操作和故障共用 `distinct_id` 和 `$session_id`。会话使用 UUIDv7，30 分钟没有事件、满 24 小时或更换访客编号后重新生成。浏览器还会随编号保存首次和最近已知的来源标签，Worker 不重复写入访客编号属性。计算精确时间段内的总访客时直接对整个时间段去重，不能累加每天或各渠道的访客数。
 
 - 在 Trends 中选择 `page_view`、`visitor_scope = browser`、Unique users，用 `$device_type` 拆分。可继续按 `$browser`、`$os` 和 `in_app_browser` 分析操作失败。
 - `$device_type` 为 `Mobile`、`Tablet`、`Desktop` 或 `Unknown`。Worker 从请求头判断设备、系统、浏览器和内置浏览器。针对桌面模式 iPad，浏览器只额外传一个平板提示。识别结果是估计值，不采集设备型号、浏览器版本、触点数或屏幕尺寸。
 - `country`、`region`、`city` 和 `timezone` 来自 [Cloudflare 请求属性](https://developers.cloudflare.com/workers/runtime-apis/request/#incomingrequestcfproperties)。它们描述网络出口，可能受代理影响。国家或地区未知记为 `XX`，缺失的省州、城市和时区不填。无需设备定位权限。
 - `locale` 是七种界面语言之一，短链请求则从请求的首选语言推断。构建版本 `build` 取 GitHub Actions 的 12 位短 SHA。
 
+## 原生报表
+
+[PostHog 初始看板](https://us.posthog.com/project/831593/dashboard/2533242)和 Web Analytics 用 `$pageview`，现有转化看板沿用 `page_view`。Worker 将一次浏览转换成这两个事件，各自拥有独立事件编号，沿用同一访客、会话和页面编号。**只选其中一个事件统计 PV。** 未上线前的历史浏览仍在[访客与转化](https://us.posthog.com/project/831593/dashboard/2533919)，没有补发历史事件。
+
+- 页面只在挂载时计一次。翻章、重看、弹层和授权切换记录为站内行为。路径分析用 `screen_view` 和 `screen_navigation`。页面的 `$pathname` 固定为 `/`，`$current_url` 由生产域名和公开示例代号重建。例如 `https://replay.qnury.es/?demo=crate`。不会复制浏览器地址、查询串或片段。
+- `$host` 为生产域名。来源匹配公开白名单时，`$referring_domain` 和 `$referrer` 只保留已知域和由它生成的根地址。直接访问标为 `$direct`。已知国家或地区同时写入 `$geoip_country_code`。
+- `page_id`、交互的 `page_instance`、`$pageview_id` 与 `$window_id` 在本次页面挂载中相同。首次收到 `pagehide` 或应用卸载时发送一次 `$pageleave`，通过 `$prev_pageview_id` 关联。总时长 `$prev_pageview_duration` 以秒计，`visible_ms` 只计标签页可见时长。页面隐藏期间暂停可见计时，短暂失焦不触发退出。强制关闭可能没有离开事件。
+- `$web_vitals` 只包含浏览器能提供的测量值。使用 [web-vitals](https://github.com/GoogleChrome/web-vitals) 采集 FCP、LCP、INP、TTFB（毫秒）和 CLS（无单位）。例如 `$web_vitals_LCP_value`。首个数值到达 5 秒后或隐藏时发送该组数值，同一页面可能分批上报。未测量的指标不记零，不收集性能条目、元素、资源地址或选择器。
+- `$autocapture` 从受信任的控件点击和非拖动、未取消的标签操作生成。只用批准的名称、控件种类和同级位置构造 `$elements_chain`。无 DOM 扫描、文本、链接地址、类名或元素 ID。分析点击数时只用一套事件，保留原始 `ui_action` 和 `tab_interaction` 供业务查询。
+
 ## 推广链接
 
-例如小红书首发的示例链接可用 `https://replay.qnury.es/?demo=crate&utm_source=xhs&utm_campaign=launch26&utm_medium=social&utm_content=post`。参数不区分值的大小写，每个参数只接受单个白名单值，重复项和未知值会被忽略。当前页面内沿用首次归因。
+例如小红书首发的示例链接可用 `https://replay.qnury.es/?demo=crate&utm_source=xhs&utm_campaign=launch26&utm_medium=social&utm_content=post`。参数值不区分大小写，每个参数只接受单个白名单值，重复项和未知值会被忽略。当前页面内沿用打开时的归因。
 
 | 参数 | 可选值 |
 | --- | --- |
-| `utm_source` | `v2ex`、`jike`、`x`、`hn`、`github`、`sspai`、`wechat`、`xhs`、`weibo`、`reddit`、`producthunt`、`telegram` |
-| `utm_campaign` | `launch`、`launch26`、`replay-2026`、`followup`、`demo`、`poster` |
+| `utm_source` | `v2ex`、`jike`、`x`、`hn`、`github`、`sspai`、`wechat`、`xhs`、`weibo`、`reddit`、`producthunt`、`telegram`，以及[渠道列表](../src/lib/metric-fields.ts)中的搜索引擎、内容社区和社交平台 |
+| `utm_campaign` | `launch`、`launch26`、`replay-2026`、`followup`、`demo`、`poster`、`share` |
 | `utm_medium` | `social`、`community`、`referral`、`email`、`qr`、`share`、`organic`、`paid` |
-| `utm_content` | `home`、`post`、`reply`、`bio`、`crate`、`classical`、`singles`、`poster`、`a`、`b`、`smoke`（验收专用） |
+| `utm_content` | `home`、`post`、`reply`、`bio`、`crate`、`classical`、`singles`、`poster`、`link`、`a`、`b`、`smoke`（验收专用） |
 
-`ref` 优先取海报短链标记，其次取有效 `utm_source`，最后匹配来源域名及子域。无来源记为 `direct`，未识别的来源记为 `other`。社交应用有时会省略来源。
+`ref` 按海报标记、有效 `utm_source`、有效 `?ref=`、已知来源域、内置浏览器提示的顺序判定。无任何提示时，无来源记为 `direct`，未识别来源记为 `other`。`ref_method` 分别为 `poster`、`utm`、`link`、`referrer`、`in-app`、`direct` 或 `other`。例如 `rednote` 和 `xiaohongshu` 统一为 `xhs`。内置浏览器是推断，不能证明流量来自该平台的具体帖子。外投时应带上已知推广标签。匹配域名边界后只保留[已批准的域名](../src/lib/attribution.ts)，不会记录未知站点或私人子域。
 
-`/26` 返回不可缓存的 302。统计开启时，首页用固定片段 `#26` 标记海报回流并立即移除，刷新后不保留。这个短链与分享者、原图和具体分享操作都无关联。统计关闭时直接跳到首页。
+`first_ref` 是本浏览器开始记录时看到的来源，可能为直接访问。`last_ref` 是最近一次识别到的渠道，直接和未知来源不会覆盖它。推广标签会按 `first_utm_*`、`last_utm_*` 随对应来源保存。原有访客从版本更新后的首次打开开始记录，最长随访客编号保留 30 天。禁用存储时只在当前页面内使用。
+
+`/26` 返回不可缓存的 302。统计开启时，首页用固定片段 `#26` 标记海报回流并立即移除，刷新后不保留。跳转只允许带上已批准的活动、媒介和素材，海报来源优先。这个短链与分享者、原图和具体分享操作都无关联。统计关闭时直接跳到首页。
 
 ## 事件和漏斗
 
@@ -64,17 +76,21 @@
 | --- | --- |
 | `page_view` | 每次页面挂载一次。`entry` 为 `home`、`demo` 或 `poster`，示例开始加载前就计数 |
 | `landing_view` | 首次打开普通首页（含海报回流），直接打开示例或应用内返回首页不计 |
-| `demo_start` / `demo_end` | 成功打开示例 / 该示例首次到达海报页。示例版本 `demo_variant` 为 `crate`、`classical`、`singles` 或 `oldies` |
+| `demo_start` / `demo_end` | 成功打开示例 / 该示例首次到达海报页。示例版本 `demo_variant` 取[公开示例代号](../src/lib/season.ts) |
 | `chapter_view` | 每份示例或当年非空报告首次显示该章。只记录章序号 `chapter` 和来源 `source`，不记录内容。预加载和重复查看不计 |
 | `connect_click` / `connect_result` | 主动连接和最终结果。复用授权和手动重试计入，预热和内部自动重试不增加点击。从示例直接连接时带示例版本 |
+| `connect_progress` | 同一连接尝试的阶段变更、等待满 15 秒、焦点变化、前后台和离开信号 |
 | `import_start` / `import_success` / `import_error` | 选择文件 / 读入完成 / 失败。取消或被取代的操作没有完成事件 |
 | `report_ready` / `report_end` | 当年非空个人报告进入展示页 / 首次到达海报页。少于十首也计入。旧年份、空榜和示例不计入个人报告和海报操作 |
 | `poster_flip` | 每份报告第一次主动切到 B 面 |
-| `poster_save` / `poster_share` | 发起 PNG 下载（含降级下载） / 系统文件分享正常返回。取消不计，重复操作会重复计数 |
+| `poster_intent` / `poster_result` | 每次操作用随机 `export_id` 配对。按 `intent` 区分保存和分享，`surface` 区分章节、末页和预览。结果为 `web-share`、`download`、`preview`、`cancelled` 或 `failed` |
+| `poster_save` / `poster_share` | 发起 PNG 下载（含降级下载） / 主动分享且系统文件分享正常返回。手机「保存」借用系统分享时只记保存意图和系统返回，不增加 `poster_share` |
 | `poster_export_error` | 海报渲染或编码、下载、分享失败，分别记为 `render`、`download`、`share` |
 | `poster_visit` | 海报短链 GET 请求，排除 HEAD 和明确标记的预取。可能包含预览机器人 |
 | `api_error` | Apple Music 返回 401、403、429 或 5xx。同一次主动连接内，按接口组和状态码去重 |
 | `$exception` | 经筛选的前端技术故障 |
+
+旧版 `poster_share` 只说明系统面板正常返回，可能来自保存。渠道表把缺少 `page_id` 的旧记录列为 `legacy_panel_returns`。新记录按 `poster_intent` 计算意图，按 `poster_result` 计算结果。操作意图先于图片生成，渲染失败也有记录。系统接口返回、下载发起和长按预览均不能证实文件已保存或对外发布。示例、空榜和过期报告沿用原有的个人转化过滤规则。
 
 在 Funnels 中按顺序设置以下事件，筛选 `visitor_scope = browser`。需要同一会话时将 `$session_id` 设为保持不变的属性。直接跳到海报页也会记到达，逐章阅读请看[章节统计](posthog/chapters.sql)。
 
@@ -92,7 +108,7 @@
 | `screen_view` | 进入首页、加载、空榜、错误页、某一章或弹层。预加载不计，离开后重进算新访次。切回前台或关闭弹层沿用原访次 |
 | `screen_dwell` | `visible_ms` 为前台可见时间，`active_ms` 为其中的活跃时间。每条都是增量，`end_reason` 标记离开、弹层、隐藏、空闲、检查点或卸载 |
 | `screen_navigation` | 用户发起的有效章节跳转，记录目标和滑动、边缘轻点、按键、选章或重看。跳转意图与实际抵达分别计数 |
-| `ui_action` | 按钮、外链、展开项和文件选择入口的触发。仅发送固定控件名和触发方式，键盘或辅助技术触发的无指针点击归为 `keyboard` |
+| `ui_action` | 按钮、外链、展开项和文件选择入口的触发。优先使用固定控件名。未标记的按钮、链接、摘要和支持的 ARIA 控件记作 `unmarked`，只附控件类型和同级序号（上限 99）。无指针点击归为 `keyboard` |
 | `feature_reveal` | 首页滑动提示 `swipe-hint`、专辑曲目列表 `album-tracks`、年份大封面 `year-preview` 进入视口，或用户第一次把对比唱片切到右侧 `comparison-change`。每次进入对应章节最多记一次，开场自动露出右侧不计。只传预设的 `feature` 名，不传曲名、封面或选择的年份 |
 | `tab_exposure` | 音乐年龄、作曲人、分享海报的分段控件进入视口或首次实际操作。每访次最多一次 |
 | `tab_interaction` | 每次轻点、拖动或键盘操作的起止选项、结果、间隔、本访次累计有效切换次数 `switch_no` 和快速切回标记 `backtrack`。自动演示不计 |
@@ -102,11 +118,13 @@
 
 离开前台、窗口失焦、打开弹层或离开页面时暂停原页面。返回后重新计时。连续 30 秒没有操作后活跃时间停止累加，下次操作才恢复。阅读、长时间听歌时可能低估活跃时长。前台计时按最长约 30 秒切片，切到后台时立即尝试发送。浏览器强制退出可能丢失尾段。查询先按 `page_instance` 和 `view_no` 合并片段，缺失计时的访问不按零秒处理。
 
-`seq` 为页面内递增序号，`elapsed_ms` 为从页面启动到事件发生的相对毫秒。`interval_ms` 为同一前台片段内两次同类操作结束之间的间隔，首次省略，上限 60000 毫秒。浏览器最多约 1.2 秒或 8 条合批，隐藏时强制清空待发送队列。Worker 逐条生成独立事件，以接收时间减去批内延迟作为事件时间，最多回拨 10 秒。跨请求有乱序可能，还原操作以序号为准。不要将传输信封 `interaction_batch` 当作 PostHog 事件。
+`seq` 为页面内递增序号，`elapsed_ms` 为从页面启动到事件发生的相对毫秒。`interval_ms` 为同一前台片段内两次同类操作结束之间的间隔，首次省略，上限 60000 毫秒。浏览器最多约 1.2 秒或 8 条合批，隐藏时强制清空待发送队列。Worker 逐条生成独立事件，以发送时间减去批内延迟作为事件时间，最多回拨 10 秒。跨请求有乱序可能，还原操作以序号为准。不要将传输信封 `interaction_batch` 当作 PostHog 事件。
 
 `path_grid` 的每一点为 `[横格, 纵格, 手势内毫秒]`。视口左上是 `[0, 0]`，右下是 `[15, 23]`。移动中最多每 50 毫秒采样一次，仅保留跨格变化及端点，最多 20 点，时间按 50 毫秒取整并封顶 60 秒。长路径会稀疏化，`distance_cells` 和 `direction_changes` 按稀疏化之前的采样累计。横纵两轴独立计算距离和反向次数。浏览器接管系统滚动等操作时会取消指针，轨迹只到最后一个有效采样。没有悬停、原始像素坐标、屏幕尺寸、按键值、页面文本、DOM 录像或截图。输入框、选择框、可编辑区域和私有区域不采集。控件与枚举见[允许字段](../src/lib/interaction-fields.ts)，校验见[事件定义](../src/lib/interaction-schema.ts)。
 
 ### 排查连接与导入
+
+用 `attempt_id` 关联一次连接的点击、进度、接口错误和最终结果。恢复连接的 `trigger = resume`，不会增加点击。阶段依次可能为 `opening`、`auth`、`fetch`、`render`，重试时会重复。每阶段等待满 15 秒发一次 `pending`，前后台和焦点变化每次连接最多 16 条。离开页面会记录 `pagehide`。没有最终结果时，只能判断已收到的最后阶段与信号，不能当成授权失败或用户取消。
 
 `connect_result.result` 取 `success`（当年非空报告）、`empty`、`outdated-year`、`auth-cancelled`、`popup-blocked`、`auth-unavailable`、`no-developer-token`、`network` 或 `load-error`。`auth_method` 标记复用授权 `restored`、交互授权 `interactive` 或重新授权 `reauth`。`authorized` 表示最后一次授权步骤是否取得会话。重新授权后的接口拉取结果见 `retry_result`。
 
@@ -137,11 +155,28 @@
 
 ### 隐私和故障追踪
 
-[浏览器](../src/lib/count.ts) 和 [Worker](../worker/src/counters.ts) 都检查 DNT 与 GPC。浏览器检测到任一信号时尝试清除本地统计编号。Worker 只接受同源 JSON。单事件上限 1024 字节，`interaction_batch` 上限 8192 字节，按[事件定义](../src/lib/counter-schema.ts)校验类型、枚举、UUID 和数值范围，额外字段会被拒绝。204 表示请求已处理或跳过，不保证 PostHog 已收到，实际入库以 Activity 为准。
+[浏览器](../src/lib/count.ts) 和 [Worker](../worker/src/counters.ts) 都检查 DNT 与 GPC。浏览器检测到任一信号时尝试清除本地统计编号、归因记录和待发队列。Worker 只接受同源 JSON。带页面编号的单事件上限 2048 字节，旧版单事件上限 1024 字节，`interaction_batch` 上限 8192 字节，按[事件定义](../src/lib/counter-schema.ts)校验类型、枚举、UUID 和数值范围，额外字段会被拒绝。204 表示请求已处理或跳过，不保证 PostHog 已收到，实际入库以 Activity 为准。
+
+[浏览器投递](../src/lib/counter-delivery.ts)保留最多 32 个请求。离线、暂时失败、切到后台或离开页面时，会用当前标签页的 `sessionStorage` 暂存可复用访客的待发事件。恢复时只重试同一访客 5 分钟内通过完整校验的数据。临时访客只用内存。网络错误、408、429 和 5xx 最多重试三次，退避 0.5、2、8 秒，遵守 `Retry-After`。关闭标签页或队列溢出仍可能丢失事件。
+
+`X-Replay-Delivery` 和 `X-Replay-Time` 在重发时保持不变。Worker 用发送时间、随机编号及批内位置生成稳定的事件 UUID。发送时间和接收时间相差超过 5 分钟时，以接收时间校正事件时间。[Worker 投递](../worker/src/posthog.ts)在后台最多尝试三次，按 Capture v1 的逐条结果只重发临时失败或未确认的事件。系统没有持久化服务端队列，不能保证每条都到达或只入库一次。
 
 Worker 另建请求，设置 `process_person_profile: false` 和 `$geoip_disable: true`。不转发访客 IP 请求头、原始 User-Agent、完整 URL、登录凭据、播放记录、导入文件名、图片或报错正文。PostHog 可能记录 Worker 子请求的 [Cloudflare 固定地址](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip-in-worker-subrequests)，不能用于定位访客。
 
-浏览器从错误中提取组件、错误类型和最多五个已知本站构建文件的行列号。外部脚本、函数名、参数和原始堆栈不发送。Worker 使用 `@posthog/core` 构造 `ReplayError`，按 MusicKit 初始化、模块加载和三个海报故障阶段分组。缺少可信帧时仍保留故障类别。初始化和模块错误在同一页面按类别与组件去重。当年个人海报故障的一次请求同时生成 `poster_export_error` 和 `$exception`，计算导出失败次数只看前者。
+浏览器捕获全局错误及未处理的 Promise 拒绝，按来源、异常类型和首个可信位置去重，每次页面加载最多 10 种。浏览器从错误中提取组件、错误类型和最多五个已知本站构建文件的行列号。外部脚本、函数名、参数和原始堆栈不发送。Worker 使用 `@posthog/core` 生成固定的错误说明，按受控异常类型和位置，或 MusicKit 初始化、模块加载和三个海报故障阶段分组。缺少可信帧时仍保留故障类别。初始化和模块错误在同一页面按类别与组件去重。当年个人海报故障的一次请求同时生成 `poster_export_error` 和 `$exception`，计算导出失败次数只看前者。
+
+## 诊断看板
+
+[访客与转化](https://us.posthog.com/project/831593/dashboard/2533919)的诊断表跟随日期筛选器，默认最近 7 天。空白表示未采集。旧版连接按会话计，新版按连接尝试计，两者分开呈现。
+
+| 看板明细 | SQL 与口径 |
+| --- | --- |
+| [渠道与推广活动](https://us.posthog.com/project/831593/insights/ymdBBQgC) | [渠道转化](posthog/diagnostics/channels.sql)，区分下载、旧版系统面板返回、保存意图、分享意图和主动分享返回 |
+| [首次、本次与最近已知来源](https://us.posthog.com/project/831593/insights/FnxTJ0Vb) | [来源判定](posthog/diagnostics/attribution.sql)，各行访客不可直接相加 |
+| [保存与分享的操作结果](https://us.posthog.com/project/831593/insights/AO9Lbvqs) | [导出编号配对](posthog/diagnostics/posters.sql)，筛选边界可能截断一侧 |
+| [连接停在哪个阶段](https://us.posthog.com/project/831593/insights/9bajQoh9) | [最后阶段与结果](posthog/diagnostics/connections.sql)，30 分钟从最后一次连接信号算起 |
+| [页面浏览、退出与 Web Vitals](https://us.posthog.com/project/831593/insights/63KEy9oP) | [原生与业务 PV 对照](posthog/diagnostics/web.sql)，按设备展示有样本页面和性能 P75 |
+| [交互事件的断档与重复](https://us.posthog.com/project/831593/insights/oLSTI3zN) | [页面内序号检查](posthog/diagnostics/delivery.sql)，只检查已收到的首尾序号之间的缺口 |
 
 ## 更新 PostHog 报表
 

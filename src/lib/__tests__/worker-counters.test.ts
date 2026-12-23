@@ -133,8 +133,16 @@ describe('production counters', () => {
   it('allows eight long paths inside the interaction limit and honors both privacy signals', async () => {
     const path_grid = Array.from({ length: 20 }, (_, i) => [15, 23, i * 3000]);
     const items = Array.from({ length: 8 }, (_, i) => ({ ...gesture, path_grid, duration_ms: 57000, seq: i + 1 }));
-    const body = { ...batch, items };
+    const touch = {
+      ref: 'producthunt', utm_source: 'producthunt', utm_campaign: 'replay-2026',
+      utm_content: 'classical', utm_medium: 'community',
+    };
+    const body = {
+      ...batch, ...touch, items, page_id: page_instance, page_kind: 'classical', ref_method: 'utm',
+      referrer_domain: 'news.ycombinator.com', first_touch: touch, last_touch: touch,
+    };
     expect(JSON.stringify(body).length).toBeGreaterThan(1024);
+    expect(JSON.stringify(body).length).toBeLessThanOrEqual(8192);
     for (const signal of ['DNT', 'Sec-GPC']) {
       expect((await worker.fetch(post(body, { [signal]: '1' }), env, ctx)).status).toBe(204);
     }
@@ -347,13 +355,15 @@ describe('production counters', () => {
           const [{ uuid }] = JSON.parse(String(init?.body)).batch;
           return Response.json({ results: { [uuid]: { result: 'drop', details: 'private' } } });
         });
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 3; i++) {
         expect((await worker.fetch(post(), env, ctx)).status).toBe(204);
         await expect(ctx.waitUntil.mock.calls[i][0]).resolves.toBeUndefined();
       }
       expect(send).toHaveBeenCalledTimes(4);
+      expect(payload(1)).toEqual(payload(0));
+      expect(send.mock.calls[1][1]?.headers).toMatchObject({ 'PostHog-Attempt': '2' });
       expect(warn.mock.calls).toEqual([
-        ['PostHog unavailable'], ['PostHog request failed', 401],
+        ['PostHog request failed', 401],
         ['PostHog request failed', 307], ['PostHog event unconfirmed'],
       ]);
     } finally {
@@ -381,6 +391,16 @@ it('redirects only to the home page, blocks spoofed visits and ignores prefetch/
   expect(noToken.headers.get('Location')).toBe('/');
   expect((await worker.fetch(new Request(url, { method: 'POST' }), env, ctx)).status).toBe(405);
   expect(send).toHaveBeenCalledOnce();
+});
+
+it('keeps only approved campaign labels across the fixed poster redirect', async () => {
+  const query = '?utm_source=github&utm_medium=qr&utm_campaign=Launch26&utm_content=poster&private=secret';
+  const location = await worker.fetch(new Request(SITE_ORIGIN + '/26' + query), env, ctx);
+  expect(location.headers.get('Location')).toBe('/?utm_campaign=launch26&utm_medium=qr&utm_content=poster#26');
+  const optedOut = await worker.fetch(new Request(SITE_ORIGIN + '/26' + query, { headers: { 'Sec-GPC': '1' } }), env, ctx);
+  expect(optedOut.headers.get('Location')).toBe('/');
+  expect(send).toHaveBeenCalledOnce();
+  expect(JSON.stringify(send.mock.calls)).not.toMatch(/secret|github/);
 });
 
 describe('anonymous browser dimensions', () => {
@@ -502,5 +522,159 @@ describe('anonymous browser dimensions', () => {
       { event: 'chapter_view', source: 'local', chapter: 1, demo_variant: 'crate' },
     ]) expect((await worker.fetch(post({ ...campaign, event: 'landing_view', ...metric }), env, ctx)).status).toBe(400);
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe('native analytics compatibility', () => {
+  const identity = { visitor: crypto.randomUUID(), session: '01a29340-562e-7b6b-84cd-0b549ab1fbca', scope: 'browser' };
+  const page_id = crypto.randomUUID();
+  const page = {
+    identity, page_id, page_kind: 'crate', ref: 'xhs', ref_method: 'utm', utm_source: 'xhs', locale: 'zh',
+    referrer_domain: 'github.com', first_touch: { ref: 'github' }, last_touch: { ref: 'xhs', utm_campaign: 'launch26' },
+  };
+  const visit = { ...page, event: 'page_view', entry: 'demo', demo_variant: 'crate' };
+  const click = {
+    event: 'ui_action', input_method: 'pointer', control: 'song-link', element_kind: 'a', screen: 'top-song',
+    view_no: 2, seq: 1, elapsed_ms: 2100,
+  };
+  const batch = { ...page, event: 'interaction_batch', page_instance: page_id, sent_ms: 2200 };
+  const headers = { 'X-Replay-Delivery': crypto.randomUUID(), 'X-Replay-Time': String(Date.now()) };
+
+  it('keeps the legacy PV and emits one native pageview with the same safe attribution and session', async () => {
+    const request = post(visit, { ...headers, Referer: SITE_ORIGIN + '/?private=secret' });
+    Object.assign(request, { cf: { country: 'JP' } });
+    expect((await worker.fetch(request, env, ctx)).status).toBe(204);
+    const sent = JSON.parse(String(send.mock.calls[0][1]?.body)).batch;
+    expect(sent.map((item: { event: string }) => item.event)).toEqual(['page_view', '$pageview']);
+    for (const item of sent) {
+      expect(item).toMatchObject({
+        distinct_id: identity.visitor, options: { process_person_profile: false },
+        properties: {
+          $session_id: identity.session, $pageview_id: page_id, $window_id: page_id, $geoip_country_code: 'JP',
+          $current_url: SITE_ORIGIN + '/?demo=crate', $pathname: '/', $host: new URL(SITE_ORIGIN).host,
+          $referring_domain: 'github.com', $referrer: 'https://github.com/', first_ref: 'github',
+          last_ref: 'xhs', last_utm_campaign: 'launch26', ref: 'xhs', ref_method: 'utm',
+        },
+      });
+      expect(item.uuid).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    }
+    expect(sent[0].uuid).not.toBe(sent[1].uuid);
+    expect(JSON.stringify(sent)).not.toMatch(/secret|private|first_touch|last_touch/);
+    await worker.fetch(post(visit, headers), env, ctx);
+    expect(payload(1, 1).uuid).toBe(payload(0, 1).uuid);
+    expect(payload(1, 1).timestamp).toBe(payload(0, 1).timestamp);
+    expect((await worker.fetch(post(visit, { 'X-Replay-Delivery': 'private' }), env, ctx)).status).toBe(400);
+  });
+
+  it('corrects a skewed clock without minting new event ids on redelivery', async () => {
+    const now = Date.now();
+    const skewed = { ...headers, 'X-Replay-Time': String(now + 86400000) };
+    for (let i = 0; i < 2; i++) await worker.fetch(post(visit, skewed), env, ctx);
+    expect(payload(0).uuid).toBe(payload(1).uuid);
+    expect(Date.parse(payload().timestamp)).toBeGreaterThanOrEqual(now);
+    expect(Date.parse(payload().timestamp)).toBeLessThanOrEqual(Date.now());
+    const incomplete = { 'X-Replay-Delivery': headers['X-Replay-Delivery'] };
+    expect((await worker.fetch(post(visit, incomplete), env, ctx)).status).toBe(400);
+    expect((await worker.fetch(post(visit, { ...headers, 'X-Replay-Time': 'private' }), env, ctx)).status).toBe(400);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('maps only eligible clicks and never turns chapters into pageviews', async () => {
+    const items = [
+      click,
+      { ...click, control: 'unmarked', element_kind: 'summary', position: 4, seq: 2 },
+      { event: 'screen_view', screen: 'top-song', seq: 3, view_no: 3, elapsed_ms: 2150 },
+    ];
+    await worker.fetch(post({ ...batch, items }), env, ctx);
+    const out = JSON.parse(String(send.mock.calls[0][1]?.body)).batch;
+    expect(out.map((item: { event: string }) => item.event)).toEqual([
+      'ui_action', '$autocapture', 'ui_action', '$autocapture', 'screen_view',
+    ]);
+    expect(out[1].properties).toMatchObject({ $event_type: 'click', $elements_chain: 'a:attr__data-attr="song-link"nth-child="0"nth-of-type="0"' });
+    expect(out[3].properties.$elements_chain).toBe('summary:attr__data-attr="unmarked"nth-child="4"nth-of-type="0"');
+    expect(new Set(out.map((item: { uuid: string }) => item.uuid)).size).toBe(5);
+    expect(out[1].timestamp).toBe(out[0].timestamp);
+    expect(JSON.stringify(out)).not.toMatch(/href|aria-label|\$el_text|text=/);
+  });
+
+  it('uses standard pageleave, web vitals and anonymous exception fields', async () => {
+    for (const metric of [
+      { event: 'page_leave', duration_ms: 10500, visible_ms: 3900, reason: 'pagehide' },
+      { event: 'web_vitals', vitals: { CLS: 0.014, LCP: 450, FCP: 180, TTFB: 56, INP: 138 } },
+      { event: 'client_error', issue: 'uncaught', error_kind: 'TypeError', frames: [['index', 44, 18]] },
+    ]) expect((await worker.fetch(post({ ...page, ...metric }), env, ctx)).status).toBe(204);
+    expect(payload()).toMatchObject({ event: '$pageleave', properties: { $prev_pageview_id: page_id, $prev_pageview_duration: 10.5, visible_ms: 3900 } });
+    expect(payload(1)).toMatchObject({ event: '$web_vitals', properties: {
+      $web_vitals_CLS_value: 0.014, $web_vitals_FCP_value: 180, $web_vitals_TTFB_value: 56,
+      $web_vitals_INP_value: 138, $web_vitals_LCP_value: 450,
+    } });
+    expect(payload(2)).toMatchObject({ event: '$exception', properties: {
+      $exception_list: [{ type: 'TypeError', mechanism: { handled: false } }],
+      $exception_fingerprint: 'replay-uncaught-TypeError-index-44-18',
+    } });
+  });
+
+  it('rejects raw attribution, DOM text, arbitrary diagnostics and forged measurements', async () => {
+    for (const invalid of [
+      { ...visit, first_touch: { ref: 'direct', href: 'secret' } },
+      { ...visit, last_touch: { ref: 'direct', utm_campaign: 'secret' } },
+      { ...visit, referrer_domain: 'private.github.com' },
+      { ...visit, page_kind: 'https://example.com' }, { ...visit, page_id: 'private' },
+      { ...batch, page_id: crypto.randomUUID(), items: [click] },
+      { ...batch, items: [{ ...click, element_kind: 'private' }] }, { ...batch, items: [{ ...click, label: 'private' }] },
+      { ...batch, items: [{ ...click, control: 'unmarked', position: 100 }] },
+      { ...page, event: 'client_error', issue: 'unhandled-rejection', reason: 'private' },
+      { ...page, event: 'page_leave', duration_ms: 150, visible_ms: 200, reason: 'pagehide' },
+      { ...page, event: 'web_vitals', vitals: { CLS: 0.2, url: 'private' } },
+      { ...page, event: 'web_vitals', vitals: {} }, { ...page, event: 'web_vitals', vitals: { INP: -3 } },
+      { ...page, event: 'web_vitals', vitals: { LCP: 600001 } },
+      { ...page, event: 'poster_intent', screen: 'share-poster', source: 'local', surface: 'final', intent: 'share', export_id: 'private' },
+    ]) expect((await worker.fetch(post(invalid), env, ctx)).status).toBe(400);
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe('Capture v1 acknowledgements', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('retries only the unconfirmed events and respects Retry-After without changing UUIDs', async () => {
+    const identity = { visitor: crypto.randomUUID(), session: '01a29340-562e-7b6b-84cd-0b549ab1fbca', scope: 'browser' };
+    const page = { event: 'page_view', entry: 'home', ref: 'direct', locale: 'en', identity };
+    send.mockImplementationOnce(async (_, init) => {
+      const [custom, standard] = JSON.parse(String(init?.body)).batch;
+      return Response.json({ results: {
+        [custom.uuid]: { result: 'warning' }, [standard.uuid]: { result: 'retry' },
+      } }, { headers: { 'Retry-After': '2' } });
+    }).mockResolvedValueOnce(new Response(null, { status: 503 }));
+    expect((await worker.fetch(post(page), env, ctx)).status).toBe(204);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(send).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(send).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(700);
+    await ctx.waitUntil.mock.calls[0][0];
+    expect(send).toHaveBeenCalledTimes(3);
+    const requests = send.mock.calls.map(([, init]) => new Headers(init?.headers));
+    expect(new Set(requests.map(h => h.get('PostHog-Request-Id'))).size).toBe(1);
+    expect(new Set(requests.map(h => h.get('PostHog-Request-Timestamp'))).size).toBe(3);
+    expect(requests.map(h => h.get('PostHog-Attempt'))).toEqual(['1', '2', '3']);
+    for (const index of [1, 2]) {
+      expect(payload(index)).toEqual(payload(0, 1));
+      expect(payload(index, 1)).toBeUndefined();
+    }
+  });
+
+  it('bounds missing acknowledgements and never logs the private response', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    send.mockImplementation(async () => Response.json({ detail: 'private' }));
+    await worker.fetch(post(), env, ctx);
+    await vi.runAllTimersAsync();
+    await ctx.waitUntil.mock.calls[0][0];
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(warn.mock.calls).toEqual([['PostHog delivery retries exhausted', 1]]);
   });
 });

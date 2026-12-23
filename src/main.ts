@@ -3,8 +3,12 @@ import './lib/styles/tokens.css';
 
 import { mount } from 'svelte';
 import App from './App.svelte';
+import { startErrorTracking } from './lib/web-signals';
 import { COVER_RADIUS_PERCENT, RAIL_CELL_RADIUS } from './lib/cover-geometry';
 import { watchFontFallbacks } from './lib/styles/font-loading';
+
+const stopErrors = startErrorTracking();
+if (import.meta.hot && stopErrors) import.meta.hot.dispose(stopErrors);
 
 const target = document.getElementById('app');
 

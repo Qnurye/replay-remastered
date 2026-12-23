@@ -1,9 +1,12 @@
 import { ErrorCoercer, ErrorPropertiesBuilder } from '@posthog/core/error-tracking';
 import { LOCALE_LIST, type Locale } from '../../src/lib/i18n/messages';
 import { counterSchema, type BrowserCounter } from '../../src/lib/counter-schema';
-import { referralFor, type ClientIssue, type Referral } from '../../src/lib/metrics';
+import { campaignTags, referralFor } from '../../src/lib/attribution';
+import type { ClientIssue, Referral } from '../../src/lib/metrics';
 import { POSTER_PATH, SITE_ORIGIN } from '../../src/lib/season';
 import { audience } from './audience';
+import { sendEvents, type CaptureEvent } from './posthog';
+import { clickProperties, vitalProperties, webProperties } from './web-properties';
 
 type Counter = BrowserCounter | {
   event: 'poster_visit'; ref: Referral; locale: Locale; identity?: never; ipad?: never;
@@ -30,6 +33,8 @@ const issues = {
   'poster-render': 'Poster rendering failed',
   'poster-download': 'Poster download failed',
   'poster-share': 'System sharing failed',
+  'uncaught': 'Uncaught application error',
+  'unhandled-rejection': 'Unhandled promise rejection',
 } satisfies Record<ClientIssue, string>;
 
 function requestLocale(request: Request): Locale {
@@ -39,9 +44,10 @@ function requestLocale(request: Request): Locale {
   return included(locales, base) ? base : 'en';
 }
 
-function exceptionProperties(issue: ClientIssue, frames?: Frames) {
+function exceptionProperties(issue: ClientIssue, frames?: Frames, kind?: string) {
+  const unhandled = issue === 'uncaught' || issue === 'unhandled-rejection';
   const error = new Error(issues[issue]);
-  error.name = 'ReplayError';
+  error.name = unhandled && kind && kind !== 'Unknown' ? kind : 'ReplayError';
   error.stack = frames?.length ? issue : undefined;
   const builder = new ErrorPropertiesBuilder([new ErrorCoercer()], () =>
     (frames ?? []).map(([file, lineno, colno]) => ({
@@ -49,81 +55,79 @@ function exceptionProperties(issue: ClientIssue, frames?: Frames) {
     })).reverse(),
   );
   return {
-    ...builder.buildFromUnknown(error, { mechanism: { synthetic: true, handled: true } }),
-    $exception_fingerprint: `replay-${issue}`,
+    ...builder.buildFromUnknown(error, { mechanism: { synthetic: true, handled: !unhandled } }),
+    $exception_fingerprint: unhandled
+      ? ['replay', issue, error.name, ...(frames?.[0] ?? [])].join('-')
+      : `replay-${issue}`,
     $issue_name: issues[issue],
     issue,
   };
 }
 
-function buildBatch(counter: Counter, request: Request, timestamp: string) {
+function buildBatch(counter: Counter, request: Request, requestId: string, sent: number) {
+  const now = Date.now();
+  const time = Math.abs(now - sent) <= 300000 ? sent : now;
   const { identity, ipad, ...payload } = counter;
   const visitor_scope = identity?.scope ?? (payload.event === 'poster_visit' ? 'redirect' : 'legacy');
+  const device = audience(request, visitor_scope, ipad);
+  const web = counter.event !== 'poster_visit' && identity ? webProperties(counter, device.country) : undefined;
+  const modern = counter.event !== 'poster_visit' && !!counter.page_id && !!identity;
   const context = {
-    ...audience(request, visitor_scope, ipad),
+    ...device, ...(modern && web),
     $geoip_disable: true,
     $session_id: identity?.session,
     visitor_scope,
   };
-  function item(event: string, fields: object, at = timestamp) {
-    return {
-      event, uuid: crypto.randomUUID(), distinct_id: identity?.visitor ?? crypto.randomUUID(), timestamp: at,
+  const events: CaptureEvent[] = [];
+  const millis = sent.toString(16).padStart(12, '0');
+  const prefix = millis.slice(0, 8) + '-' + millis.slice(8) + '-7' + requestId.slice(15, -2);
+  function item(event: string, fields: object, at = time) {
+    events.push({
+      event, uuid: prefix + events.length.toString(16).padStart(2, '0'),
+      distinct_id: identity?.visitor ?? crypto.randomUUID(), timestamp: new Date(at).toISOString(),
       options: { process_person_profile: false },
       properties: { ...fields, ...context },
-    };
-  }
-  if (payload.event === 'interaction_batch') {
-    const { event: _, items, sent_ms, ...common } = payload;
-    const received = Date.parse(timestamp);
-    return items.map(({ event, ...fields }) => {
-      const age = Math.min(10000, sent_ms - fields.elapsed_ms);
-      return item(event, { ...common, ...fields }, new Date(received - age).toISOString());
     });
   }
-  if (payload.event === 'client_error') {
-    const { event, issue, frames, ...fields } = payload;
-    return [item('$exception', { ...fields, ...exceptionProperties(issue, frames) })];
+  if (payload.event === 'interaction_batch') {
+    const { event: _, items, sent_ms, first_touch, last_touch, ...common } = payload;
+    for (const action of items) {
+      const { event, ...fields } = action;
+      const at = time - Math.min(10000, sent_ms - fields.elapsed_ms);
+      item(event, { ...common, ...fields }, at);
+      const click = modern && clickProperties(action);
+      if (click) item('$autocapture', { ...common, screen: action.screen, view_no: action.view_no, ...click }, at);
+    }
+    return events;
   }
-  if (payload.event === 'poster_export_error') {
-    const { event, stage, source, frames, ...fields } = payload;
-    return [
-      item(event, { ...fields, source, stage }),
-      item('$exception', { ...fields, ...exceptionProperties(`poster-${stage}`, frames) }),
-    ];
+  if (payload.event === 'poster_visit') {
+    const { event, ...fields } = payload;
+    item(event, fields);
+    return events;
   }
-  const { event, ...fields } = payload;
-  return [item(event, fields)];
-}
-
-async function capture(region: 'us' | 'eu', token: string, counter: Counter, request: Request) {
-  const now = new Date().toISOString();
-  const client = 'replay-worker/1.0.0';
-  const batch = buildBatch(counter, request, now);
-  const response = await fetch(`https://${region}.i.posthog.com/i/v1/analytics/events`, {
-    method: 'POST',
-    redirect: 'manual',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-      'User-Agent': client,
-      'PostHog-Sdk-Info': client,
-      'PostHog-Request-Id': crypto.randomUUID(),
-      'PostHog-Attempt': '1',
-      'PostHog-Request-Timestamp': now,
-    },
-    body: JSON.stringify({ created_at: now, batch }),
-    signal: AbortSignal.timeout(4000),
-  });
-  if (!response.ok) {
-    console.warn('PostHog request failed', response.status);
-    await response.body?.cancel();
-    return;
+  const { first_touch, last_touch, ...data } = payload;
+  if (data.event === 'client_error') {
+    const { issue, frames, event, ...fields } = data;
+    item('$exception', { ...fields, ...exceptionProperties(issue, frames, fields.error_kind) });
+  } else if (data.event === 'poster_export_error') {
+    const { event, stage, source, frames, ...fields } = data;
+    item(event, { ...fields, source, stage });
+    item('$exception', { ...fields, ...exceptionProperties(`poster-${stage}`, frames) });
+  } else if (data.event === 'web_vitals') {
+    const { event, vitals, ...fields } = data;
+    item('$web_vitals', { ...fields, ...vitalProperties(vitals) });
+  } else if (data.event === 'page_leave') {
+    const { event, ...fields } = data;
+    item('$pageleave', {
+      ...fields, $prev_pageview_id: data.page_id, $prev_pageview_duration: data.duration_ms / 1000,
+      $prev_pageview_pathname: '/',
+    });
+  } else {
+    const { event, ...fields } = data;
+    item(event, fields);
+    if (event === 'page_view' && identity) item('$pageview', { ...fields, ...web });
   }
-  const body = await response.json() as { results?: Record<string, { result: string }> };
-  for (const { uuid } of batch) {
-    const result = body.results?.[uuid]?.result;
-    if (result !== 'ok' && result !== 'warning') console.warn('PostHog event unconfirmed');
-  }
+  return events;
 }
 
 export async function handleCounter(request: Request, env: CounterEnv, ctx?: WorkerContext): Promise<Response> {
@@ -135,9 +139,10 @@ export async function handleCounter(request: Request, env: CounterEnv, ctx?: Wor
   const enabled = origin === SITE_ORIGIN && (region === 'us' || region === 'eu') && token?.startsWith('phc_')
     && request.headers.get('DNT') !== '1' && request.headers.get('Sec-GPC') !== '1';
 
-  function record(counter: Counter) {
+  function record(counter: Counter, requestId: string = crypto.randomUUID(), time = Date.now()) {
     if (!enabled || !token || !ctx) return;
-    ctx.waitUntil(capture(region, token, counter, request).catch(() => console.warn('PostHog unavailable')));
+    const batch = buildBatch(counter, request, requestId, time);
+    ctx.waitUntil(sendEvents(region, token, requestId, batch).catch(() => console.warn('PostHog unavailable')));
   }
 
   if (pathname === POSTER_PATH || pathname === POSTER_PATH + '/') {
@@ -145,7 +150,12 @@ export async function handleCounter(request: Request, env: CounterEnv, ctx?: Wor
     if (request.method === 'GET' && !/prefetch/i.test(request.headers.get('Sec-Purpose') ?? request.headers.get('Purpose') ?? '')) {
       record({ event: 'poster_visit', ref: referralFor(request.headers.get('Referer') ?? ''), locale: requestLocale(request) });
     }
-    headers.set('Location', enabled ? '/#26' : '/');
+    const tags = new URLSearchParams();
+    for (const [key, value] of Object.entries(campaignTags(search))) {
+      if (value && key !== 'utm_source') tags.set(key, value);
+    }
+    const query = tags.size ? '?' + tags.toString() : '';
+    headers.set('Location', enabled ? '/' + query + '#26' : '/');
     return empty(302);
   }
 
@@ -156,9 +166,15 @@ export async function handleCounter(request: Request, env: CounterEnv, ctx?: Wor
   const length = Number(request.headers.get('Content-Length'));
   if (!Number.isInteger(length) || length < 1 || length > 8192) return empty(413);
   const body = await request.json().catch(() => null);
-  if (length > 1024 && body?.event !== 'interaction_batch') return empty(413);
+  if (length > (body?.page_id ? 2048 : 1024) && body?.event !== 'interaction_batch') return empty(413);
   const counter = counterSchema.safeParse(body);
   if (!counter.success) return empty(400);
-  record(counter.data);
+  const id = request.headers.get('X-Replay-Delivery');
+  const time = request.headers.get('X-Replay-Time');
+  if (id !== null || time !== null) {
+    if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)) return empty(400);
+    if (!time || !/^[1-9][0-9]{12}$/.test(time)) return empty(400);
+    record(counter.data, id, Number(time));
+  } else record(counter.data);
   return empty(204);
 }

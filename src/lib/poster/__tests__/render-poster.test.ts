@@ -12,7 +12,7 @@ import type { ReplayReport } from '../../types';
 import { computePosterLayout, posterSides, posterSilhouette, posterText, renderSharePoster } from '../render-poster';
 import type { PosterEdition } from '../edition';
 import { shelfAlbums, thumbnail } from '../albums';
-import { canNativeShareFiles, canvasToPngBlob, exportPoster, prefersPhotoSave, sharePosterBlob } from '../share';
+import { beginExport, canNativeShareFiles, canvasToPngBlob, exportPoster, prefersPhotoSave, sharePosterBlob } from '../share';
 
 function fixture(scenario: 'curator-2026' | 'edge-sparse' = 'curator-2026') {
   const demo = loadDemoScenario(scenario);
@@ -644,6 +644,20 @@ describe('PNG export', () => {
   } as HTMLCanvasElement;
 
   const png = () => canvasToPngBlob(canvas);
+
+  it.each(['save', 'share'] as const)('pairs a mobile %s intent with a single system response', async intent => {
+    const report = vi.fn();
+    vi.stubGlobal('navigator', { userAgent: 'iPhone', share: vi.fn(), canShare: () => true });
+    const finish = beginExport(intent, 'color-ribbon', 'chapter', report);
+    const fields = { export_id: report.mock.calls[0][0].export_id, intent, screen: 'color-ribbon', surface: 'chapter' };
+    await exportPoster(intent, await png(), fileName, title, report, finish);
+    finish('failed');
+    expect(report.mock.calls).toEqual([
+      [{ event: 'poster_intent', ...fields }],
+      [{ event: 'poster_result', ...fields, outcome: 'web-share' }],
+      ...(intent === 'share' ? [['poster_share']] : []),
+    ]);
+  });
 
   it('shares the selected summary on desktop and downloads chapter saves', async () => {
     vi.useFakeTimers();

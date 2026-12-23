@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { REPORT_YEAR } from '../../src/lib/season';
 import { action, expect, frames } from './report';
 
-export async function openLogin(page: Page, chart: 'annual' | 'monthly' = 'annual') {
+export async function openLogin(page: Page, chart: 'annual' | 'monthly' = 'annual', entry = '/') {
   await page.route('https://api.music.apple.com/**', route => {
     const url = new URL(route.request().url());
     const songs = Array.from({ length: 12 }, (_, index) => ({
@@ -42,7 +42,7 @@ export async function openLogin(page: Page, chart: 'annual' | 'monthly' = 'annua
     });
   });
   await page.route('**/token', route => route.fulfill({ json: { token: 'demo', expiresIn: 120 } }));
-  await page.goto('/');
+  await page.goto(entry);
   const heading = page.locator('.landing .question');
   await expect(heading).toBeInViewport();
   await expect(heading).toHaveCSS('opacity', '1');

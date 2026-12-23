@@ -1,6 +1,6 @@
+import { traceConnection } from './connection-trace';
 import type { Metric } from './counter-schema';
 import {
-  campaigns, channels, contents, mediums,
   type apiFailures, type apiGroups, type AuthFailure, type authMethods, type AuthSignals, type issueTypes, type referrals, type reportActions,
 } from './metric-fields';
 import type { DemoVariant } from './season';
@@ -14,53 +14,12 @@ export type ApiGroup = typeof apiGroups[number];
 export type AuthMethod = typeof authMethods[number];
 export type ClientIssue = typeof issueTypes[number];
 type ExportFailure = Omit<Extract<Metric, { event: 'poster_export_error' }>, 'source'>;
-export type ReportAction = typeof reportActions[number] | ExportFailure | { event: 'chapter_view'; chapter: number };
+type PosterIntent = Omit<Extract<Metric, { event: 'poster_intent' }>, 'source'>;
+type PosterResult = Omit<Extract<Metric, { event: 'poster_result' }>, 'source'>;
+export type ReportAction = typeof reportActions[number] | ExportFailure | PosterIntent | PosterResult | { event: 'chapter_view'; chapter: number };
 type Send = (metric: Metric) => void;
 
-const domains: [string, Referral][] = [
-  ['v2ex.com', 'v2ex'],
-  ['okjike.com', 'jike'],
-  ['jikeapp.com', 'jike'],
-  ['x.com', 'x'],
-  ['twitter.com', 'x'],
-  ['t.co', 'x'],
-  ['news.ycombinator.com', 'hn'],
-  ['github.com', 'github'],
-  ['sspai.com', 'sspai'],
-  ['weixin.qq.com', 'wechat'],
-  ['xiaohongshu.com', 'xhs'],
-  ['xhslink.com', 'xhs'],
-  ['weibo.com', 'weibo'],
-  ['reddit.com', 'reddit'],
-  ['producthunt.com', 'producthunt'],
-  ['t.me', 'telegram'],
-];
-
-export function referralFor(referrer: string): Referral {
-  if (!referrer) return 'direct';
-  try {
-    const { hostname } = new URL(referrer);
-    return domains.find(([domain]) => hostname === domain || hostname.endsWith('.' + domain))?.[1] ?? 'other';
-  } catch {
-    return 'other';
-  }
-}
-
-export function attribution(search: string, referrer: string, poster: boolean) {
-  if (poster) return { ref: 'poster' as const };
-  const params = new URLSearchParams(search);
-  function tag<T extends string>(key: string, allowed: readonly T[]) {
-    const values = params.getAll(key);
-    if (values.length === 1) return allowed.find(value => value === values[0].toLowerCase());
-  }
-  const utm_source = tag('utm_source', channels);
-  return {
-    ref: utm_source ?? referralFor(referrer), utm_source,
-    utm_campaign: tag('utm_campaign', campaigns),
-    utm_medium: tag('utm_medium', mediums),
-    utm_content: tag('utm_content', contents),
-  };
-}
+export { attribution, referralFor } from './attribution';
 
 export function apiFailure(status: number): ApiFailure | undefined {
   if (status === 401 || status === 403 || status === 429) return `${status}`;
@@ -90,7 +49,9 @@ type Phase = 'auth_ms' | 'fetch_ms' | 'render_ms';
 type ConnectionResult = Extract<Metric, { event: 'connect_result' }>['result'];
 
 export function beginConnection(send: Send, variant?: DemoVariant, trigger: 'click' | 'resume' = 'click') {
-  const context = variant ? { demo_variant: variant } : {};
+  const trace = traceConnection(send, trigger);
+  const attempt = trace ? { attempt_id: trace.attempt_id } : {};
+  const context = { ...attempt, ...(variant && { demo_variant: variant }) };
   const start = performance.now();
   const times: Partial<Record<Phase, number>> = {};
   const failures = new Map<string, { status: ApiFailure; api_group: ApiGroup }>();
@@ -100,8 +61,10 @@ export function beginConnection(send: Send, variant?: DemoVariant, trigger: 'cli
   let fetched = false;
   let finished = false;
   if (trigger === 'click') send({ event: 'connect_click', ...context });
+  trace?.enter('opening');
 
   async function measure<T>(phase: Phase, work: () => Promise<T>) {
+    trace?.enter(({ auth_ms: 'auth', fetch_ms: 'fetch', render_ms: 'render' } as const)[phase]);
     const before = performance.now();
     try {
       const value = await work();
@@ -116,10 +79,11 @@ export function beginConnection(send: Send, variant?: DemoVariant, trigger: 'cli
   function finish(result: ConnectionResult, failure?: AuthFailure) {
     if (finished) return;
     finished = true;
+    trace?.stop();
     const ms = performance.now() - start;
     for (const failure of failures.values()) {
       const impact = failure.api_group !== 'annual' ? 'degraded' : fetched ? 'recovered' : 'blocking';
-      send({ event: 'api_error', ...failure, impact });
+      send({ event: 'api_error', ...failure, ...attempt, impact });
     }
     const elapsed = Object.fromEntries(Object.entries(times).map(([key, value]) => [key, rounded(value)]));
     const outcome = result === 'success' ? { result, report_duration: durationBucket(ms) } as const : { result, ...failure };
@@ -136,11 +100,13 @@ export function beginConnection(send: Send, variant?: DemoVariant, trigger: 'cli
     finish, measure,
     onReplacement() {
       authMethod = 'reauth';
+      trace?.method('reauth');
       authSignals = { auth_credential: 'different' };
       authorized = true;
     },
     onAuthMethod(method: AuthMethod, signals?: AuthSignals) {
       authMethod = method;
+      trace?.method(method);
       authSignals = signals;
       authorized = false;
     },
@@ -181,6 +147,10 @@ export function reportCounter(dataset: ReportData, send: Send, variant?: DemoVar
       return;
     }
     if (!eligible) return;
+    if (typeof action === 'object' && action.event !== 'chapter_view') {
+      if (source !== 'demo') send({ ...action, source });
+      return;
+    }
     const key = typeof action === 'object' ? action.chapter : action;
     if (key !== 'poster_save' && key !== 'poster_share') {
       if (seen.has(key)) return;

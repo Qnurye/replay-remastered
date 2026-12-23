@@ -1,12 +1,16 @@
-import { canCount, count } from './count';
+import { canCount, count, currentPageId } from './count';
 import { Engagement, type Gesture } from './engagement';
 import { gestureTrace } from './gesture-trace';
-import { actions, surfaces, type Control, type Feature, type Surface } from './interaction-fields';
+import { actions, controlKinds, surfaces, type ControlKind, type Feature, type Surface } from './interaction-fields';
 
 const controls = new Set<string>(actions);
 const areas = new Set<string>(surfaces);
 const options = { capture: true, passive: true };
-const privateFields = 'input, textarea, select, [contenteditable], [data-private], iframe';
+const privateFields = 'input, textarea, select, [contenteditable], [data-private], [role="textbox"], iframe';
+const interactive = [
+  'button', 'a[href]', 'summary', '[role="button"]', '[role="link"]', '[role="tab"]', '[role="menuitem"]',
+  '[role="switch"]', '[role="slider"]', '[role="checkbox"]', '[role="radio"]', '[role="option"]',
+].join(',');
 let active: Engagement | undefined;
 
 export const interactions = () => active;
@@ -27,10 +31,27 @@ function targetOf(event: Event) {
   return event.target;
 }
 
-function controlName(element: Element): Control | undefined {
+function controlName(element: Element): typeof actions[number] | undefined {
   if (element.hasAttribute('data-sheet-dismiss')) return 'sheet-backdrop';
   const name = element.closest<HTMLElement>('[data-action]')?.dataset.action;
-  return name && controls.has(name) ? name as Control : undefined;
+  return name && controls.has(name) ? name as typeof actions[number] : undefined;
+}
+
+function controlKind(element: Element): ControlKind {
+  const role = element.getAttribute('role');
+  if (role === 'link') return 'a';
+  return controlKinds.find(kind => kind === role) ?? controlKinds.find(kind => kind === element.localName) ?? 'control';
+}
+
+export function clickTarget(target: Element) {
+  if (target.closest(privateFields + ',:disabled,[aria-disabled="true"],[inert]')) return;
+  const control = controlName(target);
+  const element = target.closest(interactive);
+  if (control) return { control, kind: controlKind(element ?? target) };
+  if (!element || element.hasAttribute('data-gesture') || !element.closest('#app')) return;
+  const siblings = element.parentElement?.children;
+  const position = siblings ? Array.prototype.indexOf.call(siblings, element) + 1 : 1;
+  return { control: 'unmarked' as const, kind: controlKind(element), position: Math.min(99, position) };
 }
 
 function surfaceName(element: Element): Surface {
@@ -44,7 +65,7 @@ function pointerKind(kind: string): Gesture['pointer'] {
 
 export function startInteractions() {
   if (!canCount() || !globalThis.crypto?.randomUUID) return;
-  const page_instance = crypto.randomUUID();
+  const page_instance = currentPageId();
   const start = performance.now();
   const timeline = new Engagement(
     (items, sent_ms) => count({ event: 'interaction_batch', items, page_instance, sent_ms }),
@@ -86,9 +107,9 @@ export function startInteractions() {
 
   function click(event: MouseEvent) {
     const target = targetOf(event);
-    if (!target || target.closest(':disabled, [aria-disabled="true"]')) return;
-    const control = controlName(target);
-    if (control) timeline.action(control, event.detail === 0 ? 'keyboard' : 'pointer');
+    if (!target || !canCount()) return;
+    const action = clickTarget(target);
+    if (action) timeline.action(action.control, event.detail === 0 ? 'keyboard' : 'pointer', action.kind, action.position);
   }
 
   function activity(event: Event) {

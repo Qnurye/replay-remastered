@@ -42,6 +42,7 @@ jobs:
         env:
           VITE_ENABLE_LIVE_MUSICKIT: "true"
           VITE_TOKEN_ENDPOINT: /token
+          VITE_ENABLE_COUNTERS: "true"
         run: pnpm run build
 
       - name: Verify Worker bundle and outbound requests

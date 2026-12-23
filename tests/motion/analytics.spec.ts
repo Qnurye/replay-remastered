@@ -1,0 +1,124 @@
+import type { Page } from '@playwright/test';
+import { counterSchema, type BrowserCounter } from '../../src/lib/counter-schema';
+import { SITE_ORIGIN } from '../../src/lib/season';
+import { openLogin } from './apple';
+import { action, continueFromNotice, expect, test, turn } from './report';
+
+test.use({ reducedMotion: 'reduce' });
+
+async function capture(page: Page) {
+  const events: BrowserCounter[] = [];
+  await page.route(SITE_ORIGIN + '/**', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname === '/c' && request.method() === 'POST') {
+      expect(request.headers()['x-replay-delivery']).toBeTruthy();
+      expect(request.headers()['x-replay-time']).toMatch(/^\d{13}$/);
+      expect(request.postData()).not.toMatch(/sensitive|synthetic|Artist \d|Song \d|https?:|\.png/);
+      events.push(counterSchema.parse(request.postDataJSON()));
+      return route.fulfill({ status: 204 });
+    }
+    if (request.method() !== 'GET' || !(url.pathname === '/' || url.pathname.startsWith('/assets/'))) return route.abort();
+    return route.fulfill({ path: url.pathname === '/' ? 'dist/index.html' : 'dist' + url.pathname });
+  });
+  return events;
+}
+
+function nextEvent(page: Page, name: BrowserCounter['event']) {
+  return page.waitForResponse(response => response.url() === SITE_ORIGIN + '/c'
+    && response.request().postDataJSON().event === name, { timeout: 15000 });
+}
+
+test('a mobile save and an explicit share keep separate outcomes throughout an Apple report', async ({ page }) => {
+  const events = await capture(page);
+  await page.addInitScript(() => {
+    Object.defineProperties(navigator, {
+      userActivation: { value: { isActive: true } },
+      canShare: { value: () => true },
+      share: { value: async () => {
+        if (document.documentElement.dataset.cancel) throw new DOMException('sensitive', 'AbortError');
+      } },
+    });
+  });
+  await openLogin(page, 'monthly', SITE_ORIGIN + '/?utm_source=rednote&utm_content=sensitive');
+  await page.evaluate(() => window.dispatchEvent(new Event('accept-login')));
+  await continueFromNotice(page);
+  const save = nextEvent(page, 'poster_result');
+  await action(page, 'poster-save').click();
+  await save;
+  expect(events.some(event => event.event === 'poster_share')).toBe(false);
+  const meter = page.locator('.stage [role="progressbar"][aria-valuemax]');
+  await turn(page, Number(await meter.getAttribute('aria-valuemax')));
+  await page.locator('html').evaluate(node => node.dataset.cancel = 'true');
+  const cancel = nextEvent(page, 'poster_result');
+  await action(page, 'poster-share').click();
+  await cancel;
+  await page.locator('html').evaluate(node => node.removeAttribute('data-cancel'));
+  const done = nextEvent(page, 'poster_result');
+  const share = nextEvent(page, 'poster_share');
+  await action(page, 'poster-share').click();
+  await Promise.all([done, share]);
+  const views = events.filter(event => event.event === 'page_view');
+  expect(views).toMatchObject([{ ref: 'xhs', ref_method: 'utm', entry: 'home' }]);
+  const steps = events.filter(event => event.event === 'connect_progress');
+  expect(steps.map(event => event.phase)).toEqual(expect.arrayContaining(['opening', 'auth', 'fetch', 'render']));
+  const attempt_id = steps[0].attempt_id;
+  expect(events.filter(event => event.event === 'connect_click')).toMatchObject([{ attempt_id }]);
+  expect(events.filter(event => event.event === 'connect_result')).toMatchObject([{ attempt_id, result: 'success' }]);
+  const intents = events.filter(event => event.event === 'poster_intent');
+  expect(new Set(intents.map(event => event.export_id)).size).toBe(3);
+  expect(events.filter(event => event.event === 'poster_result')).toMatchObject([
+    { intent: 'save', surface: 'chapter', outcome: 'web-share', export_id: intents[0].export_id },
+    { intent: 'share', surface: 'final', outcome: 'cancelled', export_id: intents[1].export_id },
+    { intent: 'share', surface: 'final', outcome: 'web-share', export_id: intents[2].export_id },
+  ]);
+  expect(events.filter(event => event.event === 'poster_share')).toHaveLength(1);
+  expect(events.every(event => event.page_id === views[0].page_id)).toBe(true);
+});
+
+test('automatic clicks exclude sensitive fields, scripted clicks and plain containers', async ({ page, browserName }) => {
+  const events = await capture(page);
+  const vital = browserName === 'chromium' ? nextEvent(page, 'web_vitals') : undefined;
+  await page.goto(SITE_ORIGIN + '/?ref=v2ex&secret=sensitive');
+  await expect(page.locator('.landing .question')).toBeVisible();
+  await page.evaluate(() => {
+    const panel = document.createElement('div');
+    panel.id = 'fixture';
+    panel.style.cssText = 'position:fixed;top:50px;left:5px;z-index:9999;background:white';
+    panel.dataset.gesture = 'thread';
+    panel.dataset.interactive = '';
+    panel.innerHTML = '<button data-private>sensitive</button><button id="sensitive" aria-label="sensitive">sensitive</button><span>sensitive</span>';
+    document.querySelector('#app')!.appendChild(panel);
+    panel.querySelectorAll('button')[1].click();
+  });
+  await page.locator('#fixture button').first().click();
+  await page.locator('#fixture span').click();
+  const click = page.waitForResponse(response => response.url() === SITE_ORIGIN + '/c'
+    && response.request().postDataJSON().items?.some((item: { control: string }) => item.control === 'unmarked'));
+  await page.locator('#fixture button').last().click();
+  await Promise.all([click, vital]);
+  const actions = events.flatMap(event => event.event === 'interaction_batch' ? event.items : []);
+  expect(actions.filter(item => item.event === 'ui_action')).toMatchObject([
+    { control: 'unmarked', element_kind: 'button', position: 2, screen: 'landing' },
+  ]);
+  expect(events.find(event => event.event === 'page_view')).toMatchObject({ ref: 'v2ex', ref_method: 'link' });
+});
+
+for (const signal of ['globalPrivacyControl', 'doNotTrack']) {
+  test(signal + ' disables all event delivery and clears pending browser state', async ({ page }) => {
+    const events = await capture(page);
+    await page.addInitScript(name => {
+      Object.defineProperty(navigator, name, { value: name === 'doNotTrack' ? '1' : true });
+      localStorage.setItem('replay-rewritten:visitor:v1', 'sensitive');
+      sessionStorage.setItem('replay-rewritten:pending:v1', 'sensitive');
+    }, signal);
+    await page.goto(SITE_ORIGIN + '/');
+    await expect(page.locator('.landing .question')).toBeVisible();
+    await action(page, 'history-open').first().click();
+    await expect(action(page, 'import-upload')).toBeVisible();
+    expect(await page.evaluate(() => [
+      localStorage.getItem('replay-rewritten:visitor:v1'), sessionStorage.getItem('replay-rewritten:pending:v1'),
+    ])).toEqual([null, null]);
+    expect(events).toEqual([]);
+  });
+}

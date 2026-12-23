@@ -8,7 +8,7 @@
   import { capturePage } from './compose-page';
   import type { ComposePage } from './page';
   import PosterSavePreview from './PosterSavePreview.svelte';
-  import { exportPoster } from './share';
+  import { beginExport, exportPoster } from './share';
 
   interface Props {
     button?: HTMLButtonElement;
@@ -23,7 +23,7 @@
   }
 
   let { button = $bindable(), source, slide, label, palette, report, heavy, disabled, onReportAction }: Props = $props();
-  let preview = $state.raw<{ blob: Blob; fileName: string; label: string }>();
+  let preview = $state.raw<{ blob: Blob; fileName: string; label: string; screen: SlideId }>();
   let saving = $state(false);
   let failed = $state<SlideId>();
   let reset: ReturnType<typeof setTimeout>;
@@ -38,6 +38,7 @@
     if (!source || saving || disabled) return;
     const id = slide;
     const chapter = label;
+    const finish = beginExport('save', id, 'chapter', onReportAction);
     const fileName = `replay-remastered-${report.year}-${id}.png`;
     saving = true;
     failed = undefined;
@@ -45,11 +46,12 @@
       const page = capturePage({ report, palette, locale: i18n.locale, heavy }, source);
       const { pagePng } = await import('./render-page');
       const blob = await pagePng(page);
-      if (disposed) return;
-      const result = await exportPoster('save', blob, fileName, i18n.t('app.title'), onReportAction);
+      if (disposed) return finish('cancelled');
+      const result = await exportPoster('save', blob, fileName, i18n.t('app.title'), onReportAction, finish);
       if (result === 'failed') failed = id;
-      if (result === 'preview') preview = { blob, fileName, label: chapter };
+      if (result === 'preview') preview = { blob, fileName, label: chapter, screen: id };
     } catch (error) {
+      finish('failed');
       onReportAction({ event: 'poster_export_error', stage: 'render', ...diagnostics('poster', error) });
       failed = id;
     } finally {
