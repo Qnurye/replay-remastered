@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { catalogLabel } from '../../copy/display-text';
   import RollingNumber from '../../ui/RollingNumber.svelte';
   import { interruptDrag } from '../../motion/pointer-interruption';
@@ -88,8 +89,9 @@
   let railSpans: ReturnType<typeof spansOf> = [];
   let railPointer: number | null = null;
   let touchPreview = $state(false);
-  let railLayout = $state.raw<{ height: number; size: number; inline: boolean }>();
-  let yearsPanel = $state<HTMLElement>();
+  let railLayout = $state.raw<{ rows: string; size: number; inline: boolean }>();
+  let yearReadout = $state<HTMLElement>();
+  let readoutMotion: Animation | undefined;
   let trackCaption = $state<HTMLElement>();
   const railActive = $derived(peekYear !== null);
   let scrubbing = $state(false);
@@ -97,6 +99,7 @@
   let stage = $state<HTMLElement>();
   let sleeve = $state<HTMLElement>();
   let trackListEl = $state<HTMLElement>();
+  let trackOffset = 0;
   let canScrollUp = $state(false);
   let canScrollDown = $state(false);
   let snapshot = $state<PreviewPlayerSnapshot>({
@@ -116,6 +119,7 @@
   $effect(() => player?.subscribe((next) => (snapshot = next)));
   $effect(() => () => {
     clearTimeout(sleeveTimer);
+    readoutMotion?.cancel();
     onTintOverride?.(null);
   });
   $effect(() => (swapping ? acquireProMotionBoost() : undefined));
@@ -191,10 +195,14 @@
   const homeYear = $derived(focus.homeYear);
   const activeBucket = $derived(focus.bucket);
   const activeYear = $derived(activeBucket?.year ?? homeYear);
+  const yearDescription = $derived(activeBucket
+    ? `${i18n.t('slide05.yearLabel', { year: activeBucket.year })}, ${i18n.t('slide05.songsCount', { count: activeBucket.count })}`
+    : String(activeYear));
   const yearSong = $derived(focus.live ?? focus.pinned);
   const peekFace = $derived(focus.pinned ? activeFace : other(activeFace));
   const palette = $derived(buildSlidePalette(focus.song.artwork));
   const activeBucketTracks = $derived(activeBucket?.songs ?? []);
+  const rankWidth = $derived(Math.max(2, String(report.analysis.tracks.length).length) + 1);
   const railTotal = $derived(buckets.reduce((sum, bucket) => sum + bucket.count, 0) || 1);
   const yearCovers = $derived<RevealItem[]>(
     buckets.map(({ topSong }) => ({ hex: normalizeHex(topSong.artwork.bgColor), artwork: topSong.artwork.url })),
@@ -461,14 +469,27 @@
   }
 
   function measurePreview() {
-    if (!yearsPanel || !sleeve || !trackCaption) return;
+    if (!yearReadout || !sleeve || !trackCaption) return;
     const cover = sleeve.getBoundingClientRect();
     const visible = Math.max(0, cover.bottom - 14);
     const inline = visible < Math.min(152, cover.width * 0.8);
     const size = inline
       ? Math.max(48, Math.min(144, trackCaption.getBoundingClientRect().bottom - 14))
       : Math.min(visible, cover.width);
-    return { height: yearsPanel.offsetHeight, size, inline };
+    const rows = getComputedStyle(yearReadout).gridTemplateRows;
+    readoutMotion?.cancel();
+    return { rows, size, inline };
+  }
+
+  async function settleReadout(from: string) {
+    await tick();
+    if (!yearReadout || railLayout || reducedMotion) return;
+    const to = getComputedStyle(yearReadout).gridTemplateRows;
+    if (from === to) return;
+    readoutMotion = yearReadout.animate(
+      { gridTemplateRows: [from, to] },
+      { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    );
   }
 
   function railDown(event: PointerEvent) {
@@ -495,10 +516,12 @@
     railPointer = null;
     railSpans = [];
     if (pointer !== null && rail?.hasPointerCapture(pointer)) rail.releasePointerCapture(pointer);
+    const rows = railLayout?.rows;
     railLayout = undefined;
     peekYear = null;
     scrubbing = false;
     touchPreview = false;
+    if (rows) void settleReadout(rows);
   }
 
   function clearYear() {
@@ -564,33 +587,32 @@
 
   function syncTrackScroll() {
     if (!trackListEl) {
+      trackOffset = 0;
       canScrollUp = false;
       canScrollDown = false;
       return;
     }
     const { scrollTop, scrollHeight, clientHeight } = trackListEl;
+    trackOffset = scrollTop;
     canScrollUp = scrollTop > 2;
     canScrollDown = scrollTop + clientHeight < scrollHeight - 2;
   }
 
   $effect(() => {
     void activeYear;
-    if (trackListEl) trackListEl.scrollTop = 0;
+    if (trackListEl && trackOffset) {
+      trackListEl.scrollTop = 0;
+      trackOffset = 0;
+    }
   });
 
   $effect(() => {
-    void activeYear;
-    void activeBucketTracks;
     const el = trackListEl;
-    if (!el) {
-      canScrollUp = false;
-      canScrollDown = false;
-      return;
-    }
     syncTrackScroll();
-    if (typeof ResizeObserver === 'undefined') return;
+    if (!el || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(syncTrackScroll);
     observer.observe(el);
+    if (el.firstElementChild) observer.observe(el.firstElementChild);
     return () => observer.disconnect();
   });
 
@@ -830,7 +852,7 @@
   </div>
 
   {#if buckets.length > 1}
-    <section class="years" bind:this={yearsPanel} style:min-height={railLayout ? `${railLayout.height}px` : undefined} class:is-dark-page={palette.isDark}>
+    <section class="years" class:is-dark-page={palette.isDark}>
       <p class="timeline-label">{i18n.t('slide05.timelineTitle')}</p>
       <div
         bind:this={rail}
@@ -844,9 +866,7 @@
         aria-valuemin={buckets[0].year}
         aria-valuemax={buckets[buckets.length - 1].year}
         aria-valuenow={activeYear}
-        aria-valuetext={activeBucket
-          ? `${i18n.t('slide05.yearLabel', { year: activeBucket.year })}, ${i18n.t('slide05.songsCount', { count: activeBucket.count })}`
-          : String(activeYear)}
+        aria-valuetext={yearDescription}
         data-interactive
         onpointerdown={railDown}
         onpointermove={railMove}
@@ -903,24 +923,32 @@
 
       {#if activeBucket}
         {@const albumTitle = activeBucket.topSong.albumName || activeBucket.topSong.name}
-        <GlassPanel>
-          <div class="year-readout">
+        <GlassPanel stretch>
+          <div
+            bind:this={yearReadout}
+            class="year-readout"
+            class:is-previewing={railActive}
+            style:grid-template-rows={railLayout?.rows}
+            style:--rank-width={`${rankWidth}ch`}
+          >
             <div class="year-top">
               <span class="year-number tabular"><RollingNumber value={i18n.t('slide05.yearLabel', { year: activeBucket.year })} /></span>
               <span class="year-artist" lang={catalogLang(i18n.locale, activeBucket.topSong.artistName)}>{catalogLabel(activeBucket.topSong.artistName)}</span>
             </div>
             <p class="year-album" lang={catalogLang(i18n.locale, albumTitle, activeBucket.topSong.artistName)}>{catalogLabel(albumTitle)}</p>
-            <div class="year-tracks-wrap">
-              <ul
-                bind:this={trackListEl}
-                class="year-tracks"
-                class:fade-top={canScrollUp}
-                class:fade-bottom={canScrollDown}
-                data-interactive
-                onpointerdown={stop}
-                onwheel={stop}
-                onscroll={syncTrackScroll}
-              >
+            <div
+              bind:this={trackListEl}
+              class="year-tracks"
+              role="region"
+              aria-label={yearDescription}
+              class:fade-top={canScrollUp}
+              class:fade-bottom={canScrollDown}
+              data-interactive
+              onpointerdown={stop}
+              onwheel={stop}
+              onscroll={syncTrackScroll}
+            >
+              <ul>
                 {#each activeBucketTracks as song (song.id)}
                   <li class="year-track">
                     <span class="year-track-rank tabular">#{String(song.rank).padStart(2, '0')}</span>
@@ -1693,20 +1721,28 @@
 
   .year-readout {
     contain: layout style;
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
     gap: 8px;
     padding: 14px 16px;
+    overflow-anchor: none;
   }
 
   .year-top {
     display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px 10px;
+    align-items: start;
+    gap: 10px;
     min-width: 0;
     font-family: var(--font-ui);
     font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .year-top,
+  .year-album {
+    min-height: 0;
+    overflow: clip;
   }
 
   .year-number {
@@ -1730,21 +1766,22 @@
     overflow-wrap: anywhere;
   }
 
-  .year-tracks-wrap {
+  .year-tracks {
     margin-top: 6px;
+    min-height: 0;
+    max-height: 172px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
   }
 
-  .year-tracks {
+  .year-tracks ul {
     display: flex;
     flex-direction: column;
     gap: 8px;
     margin: 0;
     padding: 2px 0 4px;
     list-style: none;
-    max-height: 172px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    touch-action: pan-y;
   }
 
   .year-tracks.fade-top {
@@ -1776,7 +1813,7 @@
 
   .year-track {
     display: flex;
-    align-items: baseline;
+    align-items: start;
     gap: 10px;
     min-width: 0;
     font-family: var(--font-ui);
@@ -1786,8 +1823,10 @@
 
   .year-track-rank {
     flex: none;
+    min-width: var(--rank-width);
     font-family: var(--font-mono);
     font-size: 11px;
+    line-height: 1lh;
     color: var(--text-muted);
   }
 
@@ -1795,6 +1834,12 @@
     min-width: 0;
     color: var(--text-secondary);
     overflow-wrap: anywhere;
+  }
+
+  .year-readout.is-previewing .year-track-title {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   .age-block:lang(zh),
