@@ -15,12 +15,12 @@
   import { measureLensLabels, rasterizeLensLabels } from './liquid-lens-labels';
   import {
     SEGMENT_INSET,
+    advanceDockSimulation,
     fitDockSimulation,
     pressDock,
     pullDock,
     releaseDock,
     segmentCenter,
-    stepDockSimulation,
     targetDock,
   } from './rida-physics';
 
@@ -85,7 +85,7 @@
     return domDock;
   }
 
-  function paintDomFrame(frame: ReturnType<typeof stepDockSimulation>, dock: ReturnType<typeof fitDockSimulation>) {
+  function paintDomFrame(frame: ReturnType<typeof advanceDockSimulation>, dock: ReturnType<typeof fitDockSimulation>) {
     const { width, height } = dock;
     const leftPx = frame.lens.x - (dock.start + thumbIndex * dock.extent);
     const scaleX = frame.lens.width / Math.max(1, dock.extent);
@@ -121,11 +121,7 @@
   function stepDomLoop(seconds: number) {
     const dock = domDock;
     if (active || !dock) return false;
-    const elapsed = Math.max(0.001, seconds);
-    const steps = Math.ceil(elapsed * 120);
-    const dt = elapsed / steps;
-    let frame = stepDockSimulation(dock, dt);
-    for (let i = 1; i < steps; i += 1) frame = stepDockSimulation(dock, dt);
+    const frame = advanceDockSimulation(dock, seconds);
     if (!frame.moving && !dock.pressed) {
       stopDomLoop();
       return false;
