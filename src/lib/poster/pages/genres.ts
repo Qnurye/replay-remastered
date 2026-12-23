@@ -22,9 +22,8 @@ export function genrePoster(page: PosterPage, { genres, total, selectedKey, isla
   const { palette, locale } = page;
   const selection = genres.find(genre => genre.key === selectedKey);
   const percent = (count: number) => formatPercent(count / total, locale);
-  const title = t('chapter.genre-map', undefined, locale);
-  if (selection) page.headline(selection.name, `${title} ${percent(selection.count)}`);
-  else page.headline(title);
+  if (selection) page.headline(selection.name, `${t('chapter.genre-map', undefined, locale)} ${percent(selection.count)}`);
+  else page.headline(t('slide08.kicker', undefined, locale));
 
   const mapHeight = selection ? 710 : 780;
   const mapTop = selection ? 516 : 464;

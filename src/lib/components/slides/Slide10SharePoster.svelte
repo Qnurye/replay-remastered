@@ -341,29 +341,32 @@
     </button>
   {/if}
 
-  {#if nativeShare}
-    <button
-      data-action="poster-share"
-      type="button"
-      class="share"
-      data-interactive
-      disabled={!readyPrint || exporting}
-      onclick={sharePoster}
-    >
-      <GlassLens tone={demo ? 'auto' : 'light'} prominent={!demo} radius={24} />
-      <span>{i18n.t('slide10.share')}</span>
-    </button>
-  {/if}
-
   <p role="status">{statusText}</p>
 
   <div class="navigation" data-interactive>
-    <button data-action="rewatch" type="button" data-interactive onclick={onRestart}>
+    {#if nativeShare}
+      <button
+        data-action="poster-share"
+        type="button"
+        class="share"
+        data-interactive
+        aria-label={i18n.t('slide10.share')}
+        title={i18n.t('slide10.share')}
+        disabled={!readyPrint || exporting}
+        onclick={sharePoster}
+      >
+        <GlassLens />
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 15V2.5m-4 4 4-4 4 4M8 10H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V12a2 2 0 0 0-2-2h-2" />
+        </svg>
+      </button>
+    {/if}
+    <button data-action="rewatch" type="button" data-interactive aria-label={i18n.t('slide10.rewatch')} onclick={onRestart}>
       <GlassLens />
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M3.5 9a8.5 8.5 0 1 1 .5 7M3.5 3.5V9H9" />
       </svg>
-      {i18n.t('slide10.rewatch')}
+      <span class="rewatch-label">{i18n.t('slide10.rewatch')}</span>
     </button>
     {#if !report.tierB && onOpenTierB}
       <button data-action="history-open" type="button" data-interactive aria-haspopup="dialog" onclick={onOpenTierB}>
@@ -606,7 +609,7 @@
     }
   }
 
-  .make-mine, .share {
+  .make-mine {
     position: relative;
     isolation: isolate;
     width: min(100%, 342px);
@@ -617,11 +620,8 @@
     transition: opacity 200ms var(--ease-editorial), transform 200ms var(--ease-tactile), var(--glass-color-transition);
   }
 
-  .make-mine + .share {
-    margin-top: 10px;
-  }
-
   .navigation {
+    container-type: inline-size;
     display: flex;
     justify-content: center;
     width: min(100%, 342px);
@@ -652,8 +652,36 @@
     color: var(--lg-ink);
   }
 
-  .navigation button:first-child {
+  .navigation:has(.share) {
+    gap: 3.5%;
+  }
+
+  .navigation button:first-child,
+  .navigation button > svg {
     flex: none;
+  }
+
+  .share ~ button {
+    padding: 5px 10px;
+    line-height: 16px;
+  }
+
+  .navigation .share {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 50%;
+  }
+
+  @container (max-width: 279px) {
+    .share + button {
+      flex: 0 0 44px;
+      padding: 0;
+    }
+
+    .share + button .rewatch-label {
+      display: none;
+    }
   }
 
   .navigation button:hover {
@@ -680,7 +708,6 @@
       margin-block: 0;
     }
 
-    .make-mine + .share { margin-top: 0; }
     p:empty { display: none; }
   }
 
@@ -693,7 +720,7 @@
 
     .enlarge .zoom-icon, .enlarge:enabled .zoom-icon { display: none; }
     .poster :global(.lens-opt) { padding-inline: 7px; }
-    .make-mine, .share { font-size: 15px; }
+    .make-mine { font-size: 15px; }
 
     .navigation button {
       padding-inline: 10px;

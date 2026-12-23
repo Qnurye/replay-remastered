@@ -83,7 +83,7 @@ it('keeps both covers square and preserves the selected composer and their perfo
   expect(covers).toHaveLength(2);
   expect(covers.every(c => c.width === c.height && c.x >= 72 && c.x + c.width <= 1008)).toBe(true);
   expect(page.blocks.flatMap(b => b.kind === 'text' ? [b.text] : [])).toEqual([
-    '作曲人', 'Jean-Philippe Rameau', '9 首', '演绎艺人', '9 首', '演奏者', '曲目',
+    '最爱作曲人', 'Jean-Philippe Rameau', '9 首', '演绎艺人', '9 首', '演奏者', '曲目',
   ]);
 });
 
@@ -93,6 +93,8 @@ it('prints only the selected genre’s titles with its real share and the full a
     { key: 'first', name: '古典', count: 8, songs: songs.slice(0, 8), color: '#234567' },
     { key: 'last', name: '原声', count: 2, songs: songs.slice(8), color: '#b5c6e7' },
   ];
+  const overview = capturePage(context, writer => genrePoster(writer, { genres: groups, selectedKey: null, total: 10 }));
+  expect(overview.blocks[0]).toMatchObject({ kind: 'text', text: '最爱流派' });
   const page = capturePage(context, writer => genrePoster(writer, { genres: groups, selectedKey: 'last', total: 10 }));
   const labels = page.blocks.flatMap(b => b.kind === 'text' ? [b.text] : []);
   expect(labels).toEqual(expect.arrayContaining(['原声', '音乐流派 20%', songs[8].name, songs[9].name]));

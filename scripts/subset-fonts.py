@@ -95,7 +95,8 @@ def make_cjk(locale, region):
     poster_stats = extract('poster.personalTitle', 'poster.ageValue', 'poster.artistUnit', 'poster.chartSong',
                            'slide01.heroUnit', 'slide01.heroSingleUnit') | cjk(localized['listening-copy'] + ('월' if region == 'kr' else '月'))
     poster_headings = poster_stats | extract('pulse.peak', 'pulse.monthlyTitle', 'clock.peak', 'seasons.',
-                                            'chapter.top-songs', 'chapter.genre-map', 'chapter.listening-clock')
+                                            'chapter.top-songs', 'chapter.composers', 'slide08.kicker',
+                                            'chapter.genre-map', 'chapter.listening-clock')
     titles |= poster_headings
     genres = (root / 'src/lib/i18n/listener-notes.ts').read_text().split('export const genreLabels = {', 1)[1]
     genre_names = genres.split(f'\n  {key}: {{', 1)[1].split('\n  },', 1)[0]

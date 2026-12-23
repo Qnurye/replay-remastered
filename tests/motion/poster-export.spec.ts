@@ -1,16 +1,23 @@
 import type { Locator } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { REPORT_YEAR } from '../../src/lib/season';
 import { action, enter, expect, reportScreens, test, turn } from './report';
 
 test.use({ reducedMotion: 'reduce' });
 
-async function downloadPoster(save: Locator, screen: typeof reportScreens[number]) {
+async function downloadPng(save: Locator, screen: typeof reportScreens[number]) {
   const page = save.page();
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15_000 }), save.click()]);
   expect(download.suggestedFilename()).toBe(`replay-remastered-${REPORT_YEAR}-${screen}.png`);
   const png = await readFile(await download.path());
   expect(png.toString('hex', 0, 8), 'image/png signature').toBe('89504e470d0a1a0a');
+  return png;
+}
+
+async function downloadPoster(save: Locator, screen: typeof reportScreens[number]) {
+  const page = save.page();
+  const png = await downloadPng(save, screen);
   const poster = await page.evaluate(async src => {
     const image = new Image();
     image.src = src;
@@ -39,6 +46,66 @@ async function downloadPoster(save: Locator, screen: typeof reportScreens[number
   expect(poster.address, 'missing URL').toBeGreaterThan(1);
   return poster.thumbnail;
 }
+
+test('the share icon sends the selected poster and respects cancellation', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperties(navigator, {
+      canShare: { value: ({ files }: ShareData) => files?.length === 1 && files[0].type === 'image/png' },
+      share: { value: async ({ files }: ShareData) => {
+        const { dataset } = document.documentElement;
+        if (dataset.shared) {
+          dataset.cancelled = 'true';
+          throw new DOMException('Cancelled', 'AbortError');
+        }
+        const hash = await crypto.subtle.digest('SHA-256', await files![0].arrayBuffer());
+        dataset.shared = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+      } },
+    });
+  });
+  await enter(page, 'classical');
+  await turn(page, 'share-poster');
+  const share = action(page, 'poster-share');
+  await expect(share).toHaveAccessibleName('分享');
+  await expect(share).toHaveText('');
+  await expect(share.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await expect(share).toBeInViewport({ ratio: 1 });
+  expect(await share.boundingBox()).toMatchObject({ width: 44, height: 44 });
+  await page.locator('.poster button[value="b-front"]').click();
+  const png = await downloadPng(action(page, 'poster-save'), 'share-poster');
+  const downloads: string[] = [];
+  page.on('download', download => downloads.push(download.suggestedFilename()));
+  await share.click();
+  await expect(page.locator('html')).toHaveAttribute('data-shared', createHash('sha256').update(png).digest('hex'));
+  await share.press('Enter');
+  await expect(page.locator('html')).toHaveAttribute('data-cancelled', 'true');
+  await expect(share).toBeEnabled();
+  await expect(page.locator('.poster [role="status"]')).toHaveText('');
+  expect(downloads).toEqual([]);
+  await page.setViewportSize({ width: 568, height: 320 });
+  const rewatch = action(page, 'rewatch');
+  await expect(rewatch).toHaveAccessibleName('重看');
+  await expect(share).toBeInViewport({ ratio: 1 });
+  await expect(rewatch).toBeInViewport({ ratio: 1 });
+  await expect(rewatch).toHaveCSS('height', '44px');
+});
+
+test('composer and summary exports survive unavailable web fonts and no file sharing', async ({ page }) => {
+  const blocked = new Set<string>();
+  await page.route('**/*.woff2', route => {
+    blocked.add(route.request().url());
+    return route.abort();
+  });
+  await page.addInitScript(() => Object.defineProperty(navigator, 'canShare', { value: () => false }));
+  await enter(page, 'classical');
+  await turn(page, 'composers');
+  expect(blocked.size).toBeGreaterThan(0);
+  await expect(page.getByRole('heading', { name: '最爱作曲人' })).toBeInViewport();
+  const save = action(page, 'poster-save');
+  await downloadPoster(save, 'composers');
+  await turn(page, 'share-poster');
+  await expect(action(page, 'poster-share')).toHaveCount(0);
+  await downloadPoster(save, 'share-poster');
+});
 
 test('each chapter has one download, preserves selections and keeps facts in the menu', async ({ page }) => {
   await page.addInitScript(() => {

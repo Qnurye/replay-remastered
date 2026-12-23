@@ -63,6 +63,7 @@ it.each([
   const heavyHeading = ranges.get('black-' + code + '-start.woff2')!;
   const display = ['-stats', '-ribbon', ''].map(suffix => ranges.get(`serif-${code}${suffix}.woff2`)!);
   const posterLabels = eastAsian([
+    copy['chapter.composers'], copy['slide08.kicker'],
     copy['poster.artistUnit'], copy['poster.chartSong'], copy['poster.chartSongs'],
     copy['poster.ageValue'], copy['slide01.heroUnit'], copy['slide01.heroSingleUnit'],
     ...Array.from({ length: 24 }, (_, hour) => hourPhrase(hour, locale)),
