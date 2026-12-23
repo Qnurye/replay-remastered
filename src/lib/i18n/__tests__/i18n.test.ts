@@ -57,10 +57,10 @@ it.each(LOCALE_LIST)('keeps play and most played labels independent of counts an
 });
 
 it.each([
-  ['zh', '最常听的 10 首歌里，最长的一首有', '最短的那首能听',
+  ['zh', '最常听的 10 首歌里，最长的一首有', '最短的一首能循环',
     '听得最多的 50 首歌中，来自这张专辑的有', '听得最多的 50 首歌中，来自这位艺人的有',
     '其中听得最多的是来自 2020 年的《Track》', '其中最能代表你音乐年龄的是来自 2020 年的《Track》'],
-  ['zh-TW', '最常聽的 10 首歌裡，最長的一首有', '最短的那首能聽',
+  ['zh-TW', '最常聽的 10 首歌裡，最長的一首有', '最短的一首能循環',
     '聽得最多的 50 首歌中，來自這張專輯的有', '聽得最多的 50 首歌中，來自這位藝人的有',
     '其中聽得最多的是來自 2020 年的《Track》', '其中最能代表你音樂年齡的是來自 2020 年的《Track》'],
 ] as const)('connects song durations, chart counts and listening age in %s', (locale, lead, bridge, album, artist, most, age) => {

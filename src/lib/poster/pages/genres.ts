@@ -33,13 +33,14 @@ export function genrePoster(page: PosterPage, { genres, allGenres = genres, tota
   const chapter = t('chapter.genre-map', undefined, locale);
   if (selection) {
     page.headline(selection.name, `${chapter} ${percent(selection.count)}`);
-  } else if (leaders.length === 1) {
-    page.headline(leaders[0].name, `${t('slide08.kicker', undefined, locale)} ${percent(largest)}`);
-  } else if (leaders.length > 1) {
-    const names = leaders.length === 2
-      ? new Intl.ListFormat(locale).format(leaders.map(genre => genre.name))
-      : t('poster.tiedGenres', { count: leaders.length }, locale);
-    page.headline(names, t('poster.genreShareEach', { share: percent(largest) }, locale));
+  } else if (leaders.length) {
+    const names = leaders.length > 2
+      ? t('poster.tiedGenres', { count: leaders.length }, locale)
+      : new Intl.ListFormat(locale).format(leaders.map(genre => genre.name));
+    page.text(t('slide08.kicker', undefined, locale), 72, 204, 936, 40, {
+      align: 'center', color: palette.textSecondary,
+    });
+    page.text(names, 72, 269, 936, 98, { family: 'display', align: 'center', height: 198, lines: 2, minSize: 44 });
   } else {
     page.headline(chapter);
   }

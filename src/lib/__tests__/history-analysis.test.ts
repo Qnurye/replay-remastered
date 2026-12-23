@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { buildReplayReport } from '../analytics';
 import { chapterFacts } from '../chapter-facts';
 import { formatPercent, t } from '../i18n';
+import { clock } from '../report-tracks';
 import { mockPage } from '../poster/__tests__/mock-page';
 import { topSongsPoster } from '../poster/pages/library';
 import { computePosterLayout, posterSides } from '../poster/render-poster';
@@ -26,7 +27,7 @@ function history(size = 160) {
   return historySources(input);
 }
 
-it('compares the longest and shortest tracks beyond the first hundred while printing the top ten', () => {
+it('appends the longest song without changing the top ten order or total', () => {
   const { imported } = history();
   for (const song of imported.dataset.songs) song.durationInMillis = 180000;
   imported.dataset.songs[100].durationInMillis = 61000;
@@ -36,15 +37,52 @@ it('compares the longest and shortest tracks beyond the first hundred while prin
   const page = mockPage(report, 'zh');
   const songs = report.topSongs;
   expect(report.portrait.mix.totalSeconds).toBe(1800);
-  topSongsPoster(page, { songs, active: songs[1], runtime: '30:00', timedCount: 10, packing: null, seconds: () => '3:00' });
+  topSongsPoster(page, { songs, active: songs[1], runtime: '30:00', timedCount: 10, packing: null, seconds: song => clock(song.durationInMillis / 1000) });
   expect(page.text.mock.calls.map(([text]) => text)).toEqual([
-    '你听过的 160 首歌里，最长的一首有', '10:11', '最短的那首能听 10 次', '前十时长 30:00',
+    '最长的一首', '10:11', '最短的一首能循环 10 次', '前十时长 30:00',
   ]);
-  expect(page.row.mock.calls.map(([row]) => row.title)).toEqual(songs.map(song => song.name));
-  expect(page.row).toHaveBeenCalledTimes(10);
+  const rows = page.row.mock.calls;
+  expect(rows).toHaveLength(11);
+  expect(rows.slice(0, 10).map(([row]) => row.title)).toEqual(songs.map(song => song.name));
+  const [extra, top, height] = rows[10];
+  const song = dataset.songs[159];
+  expect(extra).toMatchObject({
+    title: song.name, detail: song.artistName, artwork: song.artwork, trailingLabel: '第 160 首', trailing: '10:11',
+  });
+  expect(top).toBeGreaterThan(rows[9][1] + rows[9][2]);
+  expect(top + height).toBeLessThan(1808);
 });
 
-it('labels incomplete timing coverage and estimated durations without inventing a top ten total', () => {
+it('includes rank 37 even if the shortest song would only fit once', () => {
+  const { imported } = history(40);
+  for (const song of imported.dataset.songs) song.durationInMillis = 180000;
+  imported.dataset.songs[36].durationInMillis = 200000;
+  const { dataset, tierB } = historySources(imported);
+  const report = buildReplayReport(dataset, tierB, 'zh');
+  const page = mockPage(report, 'zh');
+  const songs = report.topSongs;
+  topSongsPoster(page, {
+    songs, active: songs[0], runtime: '30:00', timedCount: 10, packing: null, seconds: song => clock(song.durationInMillis / 1000),
+  });
+  expect(page.row.mock.calls[10][0]).toMatchObject({ trailingLabel: '第 37 首', trailing: '3:20' });
+  expect(page.text.mock.calls.map(([text]) => text)).toEqual(['最长的一首', '3:20', '前十时长 30:00']);
+});
+
+it('prints the longest imported track only once when it already appears in the top ten', () => {
+  const { imported } = history(37);
+  for (const song of imported.dataset.songs) song.durationInMillis = 180000;
+  imported.dataset.songs[4].durationInMillis = 440000;
+  const { dataset, tierB } = historySources(imported);
+  const report = buildReplayReport(dataset, tierB, 'zh');
+  const page = mockPage(report, 'zh');
+  const songs = report.topSongs;
+  topSongsPoster(page, { songs, active: songs[1], runtime: '34:20', timedCount: 10, packing: null, seconds: song => clock(song.durationInMillis / 1000) });
+  expect(page.row).toHaveBeenCalledTimes(10);
+  expect(page.text.mock.calls.map(([text]) => text)).toContain('7:20');
+  expect(page.row.mock.calls.every(([row]) => !row.trailingLabel)).toBe(true);
+});
+
+it('labels estimated durations without inventing a top ten total or printing the import size', () => {
   const { imported } = history(14);
   const tracks = imported.dataset.songs;
   for (const song of tracks) song.durationInMillis = 0;
@@ -55,9 +93,12 @@ it('labels incomplete timing coverage and estimated durations without inventing 
   const report = buildReplayReport(dataset, tierB, 'zh');
   const page = mockPage(report, 'zh');
   const songs = report.topSongs;
-  topSongsPoster(page, { songs, active: songs[0], runtime: '', timedCount: 0, packing: null, seconds: () => '-' });
+  topSongsPoster(page, {
+    songs, active: songs[0], runtime: '', timedCount: 0, packing: null,
+    seconds: song => song.estimatedDuration ? '≈' + clock(song.durationInMillis / 1000) : '-',
+  });
   expect(page.text.mock.calls.map(([text]) => text)).toEqual([
-    '已知时长的 2 首歌里，最长的一首有', '≈2:05', '最短的那首能听 ≈4 次',
+    '最长的一首', '≈2:05', '最短的一首能循环 ≈4 次',
   ]);
 });
 

@@ -41,8 +41,16 @@ it('compares imported durations after enrichment without including Apple-only so
   official.songs[0].durationInMillis = 1800000;
   const { tierB } = historySources(input, official);
   expect(tierB.chart.durationComparison).toEqual({
-    timed: 3, longestMs: 200000, longestEstimated: false, fits: 2, fitsEstimated: true,
+    longestRank: 2, fits: 2, fitsEstimated: true,
   });
+});
+
+it('uses the appended chart position of a local-only song after merging', () => {
+  const input = imported();
+  input.dataset.songs[2].durationInMillis = 750000;
+  const { dataset, tierB } = historySources(input, live());
+  expect(tierB.chart.durationComparison?.longestRank).toBe(4);
+  expect(dataset.songs[3].id).toBe('333');
 });
 
 it('excludes missing and invalid durations and avoids a one-song comparison', () => {
@@ -52,7 +60,7 @@ it('excludes missing and invalid durations and avoids a one-song comparison', ()
   expect(historySources(input).tierB.chart.durationComparison).toBeUndefined();
   input.dataset.songs[1].durationInMillis = 290000;
   expect(historySources(input).tierB.chart.durationComparison).toEqual({
-    timed: 2, longestMs: 290000, longestEstimated: true, fits: 3, fitsEstimated: true,
+    longestRank: 2, fits: 3, fitsEstimated: true,
   });
 });
 

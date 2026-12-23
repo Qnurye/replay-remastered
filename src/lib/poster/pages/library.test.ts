@@ -56,7 +56,7 @@ it('keeps the full running order, runtime and selected row alongside the longest
   expect(rows.map(row => row.detail)).toEqual(songs.map(song => song.artistName || song.albumName));
   expect(rows.filter(row => row.highlight)).toMatchObject([{ leading: '09', trailing: '≈4:12', artwork: songs[8].artwork }]);
   expect(page.text.mock.calls.map(([text]) => text)).toEqual([
-    '最常听的 10 首歌里，最长的一首有', '≈4:12', '最短的那首能听 3 次', '前十时长 ≈41:32',
+    '最长的一首', '≈4:12', '最短的一首能循环 3 次', '前十时长 ≈41:32',
   ]);
 });
 

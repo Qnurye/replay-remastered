@@ -32,6 +32,7 @@ export interface PageRow {
   title: string;
   detail?: string;
   leading?: string;
+  trailingLabel?: string;
   trailing?: string;
   artwork?: PageArt;
   highlight?: boolean;

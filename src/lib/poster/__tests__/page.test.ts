@@ -109,8 +109,12 @@ it('prints only the selected genre’s titles with its real share and the full a
     { key: 'last', name: '原声', count: 2, songs: songs.slice(8), color: '#b5c6e7' },
   ];
   const overview = capturePage(context, writer => genrePoster(writer, { genres: groups, selectedKey: null, total: 10 }));
-  expect(overview.blocks[0]).toMatchObject({ kind: 'text', text: '古典' });
-  expect(overview.blocks[1]).toMatchObject({ kind: 'text', text: '最爱流派 80%' });
+  const [kicker, value] = overview.blocks.filter(block => block.kind === 'text');
+  expect(kicker.text).toBe('最爱流派');
+  expect(value.text).toBe('古典');
+  expect(kicker.y + kicker.height).toBeLessThan(value.y);
+  expect(kicker.style.size).toBeLessThan(value.style.size);
+  expect(overview.blocks.filter(block => block.kind === 'text' && block.text.includes('80%'))).toHaveLength(1);
   const page = capturePage(context, writer => genrePoster(writer, { genres: groups, selectedKey: 'last', total: 10 }));
   const labels = page.blocks.flatMap(b => b.kind === 'text' ? [b.text] : []);
   expect(labels).toEqual(expect.arrayContaining(['原声', '音乐流派 20%', songs[8].name, songs[9].name]));
@@ -133,10 +137,27 @@ it('ranks named genres before grouping the long tail and shows ties without pick
     const page = capturePage(context, writer => genrePoster(writer, { genres, allGenres: groups, selectedKey: null, total: 10 }));
     return page.blocks.flatMap(block => block.kind === 'text' ? [block.text] : []).slice(0, 2);
   }
-  expect(headings(allGenres)).toEqual(['5 种流派并列第一', '各占 20%']);
-  expect(headings(genres)).toEqual(['古典和原声', '各占 20%']);
-  expect(headings([genres[0], other])).toEqual(['古典', '最爱流派 20%']);
+  expect(headings(allGenres)).toEqual(['最爱流派', '5 种流派并列第一']);
+  expect(headings(genres)).toEqual(['最爱流派', '古典和原声']);
+  expect(headings([genres[0], other])).toEqual(['最爱流派', '古典']);
   expect(headings([other])[0]).toBe('音乐流派');
+});
+
+it('stacks the extra song’s rank over its duration without moving the cover or title', () => {
+  const { blocks } = capturePage(context, page => {
+    const row = { artwork: report.topSong.artwork, title: 'Feather', detail: 'Nujabes', trailing: '2:22' };
+    page.row({ ...row, leading: '10' }, 1470, 107);
+    page.row({ ...row, leading: '…', trailingLabel: '第 37 首', trailing: '8:37' }, 1609, 107);
+  });
+  const covers = blocks.filter(block => block.kind === 'art');
+  expect(covers[1]).toMatchObject({ x: covers[0].x, width: covers[0].width, height: covers[0].height });
+  const texts = blocks.filter(block => block.kind === 'text');
+  const titles = texts.filter(block => block.text === 'Feather');
+  expect(titles[1].x).toBe(titles[0].x);
+  const rank = texts.find(block => block.text === '第 37 首')!;
+  const duration = texts.find(block => block.text === '8:37')!;
+  expect(rank.y + rank.height).toBeLessThanOrEqual(duration.y);
+  expect(rank.x + rank.width).toBe(duration.x + duration.width);
 });
 
 it('keeps catalog words readable without separator marks in headings, details or multiline text', () => {

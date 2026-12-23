@@ -1,5 +1,5 @@
 import { formatNumber, quoteTitle, t } from '../../i18n';
-import { clock } from '../../report-tracks';
+import { trackAt } from '../../report-tracks';
 import type { ColorRibbonStop, RankedSong, ResolvedArtwork } from '../../types';
 import { posterCaption, type PageText, type PosterPage } from '../page';
 
@@ -99,23 +99,13 @@ interface LineupStory {
   seconds: (song: RankedSong) => string;
 }
 
-function durationComparison({ report, locale }: PosterPage, { songs, packing, seconds }: LineupStory) {
-  const chart = report.tierB?.chart;
-  const history = chart?.durationComparison;
-  if (chart && history) {
-    const lead = history.timed === chart.total ? 'poster.historyLongest' : 'poster.timedLongest';
-    return {
-      lead: t(lead, { count: formatNumber(history.timed, locale) }, locale),
-      longest: `${history.longestEstimated ? '≈' : ''}${clock(history.longestMs / 1000)}`,
-      fits: `${history.fitsEstimated ? '≈' : ''}${formatNumber(history.fits, locale)}`,
-    };
-  }
-  if (!packing) return null;
-  return {
-    lead: t('slide03.longestLead', { count: songs.length }, locale),
-    longest: seconds(packing.longest),
-    fits: packing.fits,
-  };
+function durationComparison({ report, locale }: PosterPage, { packing }: LineupStory) {
+  const history = report.tierB?.chart?.durationComparison;
+  if (!history) return packing;
+  const longest = trackAt(report.analysis, history.longestRank);
+  if (!longest) return packing;
+  const fits = history.fits >= 2 ? `${history.fitsEstimated ? '≈' : ''}${formatNumber(history.fits, locale)}` : null;
+  return { longest, fits };
 }
 
 export function topSongsPoster(page: PosterPage, story: LineupStory) {
@@ -124,34 +114,38 @@ export function topSongsPoster(page: PosterPage, story: LineupStory) {
   const count = songs.length;
   const label = count === 10 ? t('chapter.top-songs', undefined, locale) : t('slide05.songsCount', { count }, locale);
   const comparison = durationComparison(page, story);
-  if (comparison) {
-    const { lead, longest, fits } = comparison;
-    centered(page, lead, 188, 42);
-    centered(page, longest, 244, 96, { family: 'display' });
-    centered(page, t('slide03.fitsTimes', { count: fits }, locale), 364, 42);
-    if (runtime) centered(page, `${label} ${runtime}`, 448, 38, { color: palette.textSecondary });
+  const extra = comparison && !songs.some(song => song.id === comparison.longest.id) ? comparison.longest : null;
+  if (comparison && (comparison.fits || extra)) {
+    const { longest, fits } = comparison;
+    centered(page, t('poster.longestSong', undefined, locale), 188, 40, { color: palette.textSecondary });
+    centered(page, seconds(longest), 244, 96, { family: 'display' });
+    if (fits) centered(page, t('slide03.fitsTimes', { count: fits }, locale), 364, 42);
+    if (runtime) centered(page, `${label} ${runtime}`, fits ? 448 : 394, 38, { color: palette.textSecondary });
   } else if (runtime) {
     page.headline(runtime, label);
   } else {
     page.headline(`${timedCount} / ${count}`, t('slide03.timed', undefined, locale));
   }
 
-  const height = Math.min(156, Math.floor(1210 / count));
-  const gap = 1210 - count * height;
+  const rows = extra ? [...songs, extra] : songs;
+  const separation = extra ? 32 : 0;
+  const height = Math.min(156, Math.floor((1210 - separation) / rows.length));
+  const gap = 1210 - rows.length * height - separation;
   const size = Math.min(720, gap - 88);
   const showCover = size >= 240;
   if (showCover) {
     page.cover(active.artwork, 540 - size / 2, 524 + (gap - size) / 2, size, { rank: active.rank, shadow: true });
   }
   const top = 524 + (showCover ? gap : gap / 2);
-  songs.forEach((song, index) => page.row({
-    leading: String(song.rank).padStart(2, '0'),
+  rows.forEach((song, index) => page.row({
+    leading: song === extra ? '…' : String(song.rank).padStart(2, '0'),
     artwork: song.artwork,
     title: song.name,
     detail: song.artistName || song.albumName,
+    trailingLabel: song === extra ? t('poster.trackPosition', { rank: song.rank }, locale) : undefined,
     trailing: seconds(song),
     highlight: song.id === active.id,
-  }, top + index * height, height));
+  }, top + index * height + (song === extra ? separation : 0), height));
 }
 
 interface CollectionStory {
