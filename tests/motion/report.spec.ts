@@ -1,42 +1,6 @@
-import type { Locator, Page } from '@playwright/test';
-import { checkRefraction } from './lens';
-import { writeFile } from 'node:fs/promises';
+import type { Page } from '@playwright/test';
+import { checkPaintedLabels, checkRefraction } from './lens';
 import { action, enter, expect, frames, reportScreens, saveFrames, test, turn, workerWebGL } from './report';
-
-async function checkPaintedLabels(tab: Locator, name: string) {
-  const page = tab.page();
-  await tab.scrollIntoViewIfNeeded();
-  const box = (await tab.boundingBox())!;
-  const png = await page.screenshot({ clip: box });
-  const edges = await tab.evaluate(async (node, src) => {
-    const image = new Image();
-    image.src = src;
-    await image.decode();
-    const canvas = document.createElement('canvas');
-    const w = canvas.width = image.naturalWidth;
-    const h = canvas.height = image.naturalHeight;
-    const ctx = canvas.getContext('2d')!;
-    ctx.drawImage(image, 0, 0);
-    const pixels = ctx.getImageData(0, 0, w, h).data;
-    const buttons = node.querySelectorAll('button');
-    return Array.from(buttons, (_, index) => {
-      const left = Math.ceil(w * (index + 0.15) / buttons.length);
-      const right = w * (index + 0.85) / buttons.length;
-      let strokes = 0;
-      for (let y = Math.ceil(h * 0.3); y < h * 0.7; y++) {
-        for (let x = left; x < right; x++) {
-          const i = (w * y + x) * 4;
-          if (Math.abs(pixels[i + 1] - pixels[i + 5]) > 24) strokes++;
-        }
-      }
-      return strokes;
-    });
-  }, 'data:image/png;base64,' + png.toString('base64'));
-  await writeFile(test.info().outputPath(name + '.png'), png);
-  await saveFrames(name, { box, edges, class: await tab.getAttribute('class') });
-  expect(edges.length).toBeGreaterThan(1);
-  expect(Math.min(...edges), 'missing tab label on ' + name).toBeGreaterThan(15);
-}
 
 const charts: Partial<Record<typeof reportScreens[number], string>> = {
   'genre-seasons': '.band',

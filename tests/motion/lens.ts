@@ -3,6 +3,45 @@ import { writeFile } from 'node:fs/promises';
 import { stretchBar } from '../../src/lib/ui/rida-physics';
 import { expect, saveFrames, test } from './report';
 
+const labelContrast = 24;
+const minLabelPixels = 16;
+const imageSource = (png: Buffer) => 'data:image/png;base64,' + png.toString('base64');
+
+export async function checkPaintedLabels(tab: Locator, name: string) {
+  const page = tab.page();
+  await tab.scrollIntoViewIfNeeded();
+  const box = (await tab.boundingBox())!;
+  const png = await page.screenshot({ clip: box });
+  const edges = await tab.evaluate(async (node, { src, contrast }) => {
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    const w = canvas.width = image.naturalWidth;
+    const h = canvas.height = image.naturalHeight;
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(image, 0, 0);
+    const pixels = ctx.getImageData(0, 0, w, h).data;
+    const buttons = node.querySelectorAll('button');
+    return Array.from(buttons, (_, index) => {
+      const left = Math.ceil(w * (index + 0.15) / buttons.length);
+      const right = w * (index + 0.85) / buttons.length;
+      let strokes = 0;
+      for (let y = Math.ceil(h * 0.3); y < h * 0.7; y++) {
+        for (let x = left; x < right; x++) {
+          const i = (w * y + x) * 4;
+          if (Math.abs(pixels[i + 1] - pixels[i + 5]) > contrast) strokes++;
+        }
+      }
+      return strokes;
+    });
+  }, { src: imageSource(png), contrast: labelContrast });
+  await writeFile(test.info().outputPath(name + '.png'), png);
+  await saveFrames(name, { box, edges, class: await tab.getAttribute('class') });
+  expect(edges.length).toBeGreaterThan(1);
+  expect(Math.min(...edges), 'missing tab label on ' + name).toBeGreaterThanOrEqual(minLabelPixels);
+}
+
 export async function checkRefraction(tab: Locator, name: string) {
   const page = tab.page();
   const choice = tab.locator('button[aria-pressed=true]');
@@ -11,27 +50,21 @@ export async function checkRefraction(tab: Locator, name: string) {
   const box = (await tab.boundingBox())!;
   const held = stretchBar(box.width, box.height, 1, 0, 0);
   const clip = { x: Math.floor(box.x), y: Math.floor(box.y), width: Math.ceil(box.width), height: Math.ceil(box.height) };
-  const capture = async (state: string) => {
+  const capture = async (state: 'rest' | 'pressed', painted?: (src: string) => Promise<boolean>) => {
     let png = await page.screenshot({ clip });
     let stable = 0;
     await expect.poll(async () => {
       const next = await page.screenshot({ clip });
       stable = png.equals(next) ? stable + 1 : 0;
       png = next;
-      return stable;
-    }, { intervals: [100, 120, 150], message: name + ' did not settle while ' + state }).toBeGreaterThanOrEqual(2);
-    await writeFile(test.info().outputPath(name + '-lens-' + state + '.png'), png);
-    return 'data:image/png;base64,' + png.toString('base64');
+      if (stable !== 2) return false;
+      await writeFile(test.info().outputPath(name + '-lens-' + state + '.png'), png);
+      return !painted || painted(imageSource(png));
+    }, { intervals: [100, 120, 150], message: name + ' did not paint and settle while ' + state }).toBe(true);
+    return imageSource(png);
   };
   const rest = await capture('rest');
-  const center = (await choice.boundingBox())!;
-  await page.mouse.move(center.x + center.width / 2, center.y + center.height / 2);
-  await page.mouse.down();
-  await expect(tab).toHaveClass(/is-pressed/);
-  const pressed = await capture('pressed');
-  await page.mouse.up();
-
-  const scores = await tab.evaluate(async (node, { rest, pressed, box, clip, held }) => {
+  const measure = (pressed: string) => tab.evaluate(async (node, { rest, pressed, box, clip, held, contrast }) => {
     async function decode(src: string) {
       const image = new Image();
       image.src = src;
@@ -49,12 +82,15 @@ export async function checkRefraction(tab: Locator, name: string) {
     const buttons = node.querySelectorAll('button');
     return [-1, 1].map((side, index) => {
       const offset = (box.width - 6) / 4 * side * dpr;
+      let changed = 0;
       const samples: { x: number; y: number; ink: number }[] = [];
       for (let y = -6 * dpr; y <= 6 * dpr; y++) {
         for (let x = -14 * dpr; x <= 14 * dpr; x++) {
           const sx = Math.floor(cx + offset + x);
           const sy = Math.floor(cy + y);
-          samples.push({ x: sx + 0.5 - cx - offset, y: sy + 0.5 - cy, ink: original(sx, sy) });
+          const ink = original(sx, sy);
+          if (Math.abs(lifted(sx, sy) - ink) > contrast) changed++;
+          samples.push({ x: sx + 0.5 - cx - offset, y: sy + 0.5 - cy, ink });
         }
       }
       const n = samples.length;
@@ -89,10 +125,24 @@ export async function checkRefraction(tab: Locator, name: string) {
           }
         }
       }
-      return { ...best, ink, background, excess };
+      return { ...best, ink, background, excess, changed };
     });
-  }, { rest, pressed, box, clip, held });
-  await saveFrames(name + '-refraction', { box, selected, scores });
+  }, { rest, pressed, box, clip, held, contrast: labelContrast });
+
+  const center = (await choice.boundingBox())!;
+  await page.mouse.move(center.x + center.width / 2, center.y + center.height / 2);
+  await page.mouse.down();
+  let scores: Awaited<ReturnType<typeof measure>> = [];
+  try {
+    await expect(tab).toHaveClass(/is-pressed/);
+    await capture('pressed', async frame => {
+      scores = await measure(frame);
+      await saveFrames(name + '-refraction', { box, selected, scores });
+      return scores.every(label => label.changed >= minLabelPixels);
+    });
+  } finally {
+    await page.mouse.up();
+  }
   expect(Math.max(...scores.map(s => s.excess)), 'bright outline on translucent glyph edges').toBeLessThan(16);
   expect(Math.min(...scores.map(s => s.correlation))).toBeGreaterThan(0.65);
   expect(scores[selected].zoom - scores[1 - selected].zoom).toBeGreaterThan(0.045);
