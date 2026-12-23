@@ -19,19 +19,12 @@
   import { count, countPage, startVisit } from './lib/count';
   import { interactions, startInteractions } from './lib/interactions';
   import { diagnostics, type ComponentName } from './lib/diagnostics';
+  import { connectionCopy, type ConnectionCopy } from './lib/connection-copy';
   import { loadEdgeStateView, loadTierBModal, loadTierBParser, scheduleWarm, warmLandingOverlays } from './lib/preload';
   import { beginConnection, importContext, importReason, reportCounter, reportResult } from './lib/metrics';
 
   const SESSION_KEY = 'replay-rewritten:apple-music-session:v1';
   const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
-  const ERROR_TITLE_KEYS: Record<ErrorCode, MessageKey> = {
-    'auth-cancelled': 'edge.authCancelled',
-    'auth-unavailable': 'edge.authUnavailable',
-    network: 'edge.networkError',
-    'no-developer-token': 'edge.noToken',
-  };
-
-  type ErrorCode = Extract<ReportState, { kind: 'error' }>['code'];
   type BuildReportStateFn = (dataset: ReplayDataset, tierB?: TierBEnrichment) => ReportState;
 
   const availability = {
@@ -63,7 +56,7 @@
   let reloadNotice: HTMLDialogElement;
   let stopReload: (() => void) | undefined;
   let activeDataset = $state.raw<ReplayDataset | null>(null);
-  let forcedErrorState = $state<Extract<ReportState, { kind: 'error' }> | null>(null);
+  let forcedErrorState = $state<ConnectionCopy | null>(null);
   let sources = $state.raw<ReturnType<typeof historySources> | null>(null);
   const tierB = $derived(sources?.tierB ?? null);
   const initialSample = typeof location === 'undefined' ? undefined : linkedSample(location.search);
@@ -95,10 +88,14 @@
   let player = $state.raw<PreviewPlayerController | null>(null);
 
   let musicKitModPromise: Promise<typeof import('./lib/api/musickit')> | null = null;
+  let musicKitModule: typeof import('./lib/api/musickit') | undefined;
   let reportDepsPromise: Promise<void> | null = null;
 
   function loadMusicKit() {
-    musicKitModPromise ??= import('./lib/api/musickit').catch(error => {
+    musicKitModPromise ??= import('./lib/api/musickit').then(module => {
+      musicKitModule = module;
+      return module;
+    }).catch(error => {
       musicKitModPromise = null;
       throw error;
     });
@@ -233,7 +230,8 @@
   const reportState = $derived.by<ReportState | null>(() => {
     void i18n.locale;
     if (forcedErrorState) {
-      return forcedErrorState;
+      const { code, title, line } = forcedErrorState;
+      return { kind: 'error', code, message: i18n.t(title), detail: line ? i18n.t(line) : '' };
     }
     if (!activeDataset || !buildReportStateFn) {
       return null;
@@ -249,17 +247,8 @@
     else if (reportState.kind === 'empty' || reportState.kind === 'error') timeline.screen({ screen: reportState.kind });
   });
 
-  function errorState(code: ErrorCode): Extract<ReportState, { kind: 'error' }> {
-    return {
-      kind: 'error',
-      code,
-      message: i18n.t(ERROR_TITLE_KEYS[code]),
-      detail: code === 'auth-unavailable' ? i18n.t('edge.popupHint') : '',
-    };
-  }
-
   async function loadLiveDataset(connection: ReturnType<typeof beginConnection>, forceReauth = false): Promise<ReplayDataset | undefined> {
-    const mk = await loadMusicKit().catch(error => showLoadError(error, 'musickit'));
+    const mk = musicKitModule ?? await loadMusicKit().catch(error => showLoadError(error, 'musickit'));
     if (!mk) return;
     launchStage = 'connecting';
     const [session, api] = await Promise.all([
@@ -308,9 +297,9 @@
       if (!availability.configured) {
         launchMode = 'abort';
         if (!(await ensureEdgeStateView())) return finish('load-error');
-        forcedErrorState = errorState('no-developer-token');
+        forcedErrorState = connectionCopy('no-developer-token');
         view = 'report';
-        return finish('no-developer-token');
+        return finish('no-developer-token', { auth_stage: 'developer-token', auth_reason: 'disabled' });
       }
       const [dataset, loaded] = await Promise.all([
         loadLiveDataset(connection),
@@ -341,23 +330,25 @@
       const modules = await Promise.all([loadMusicKit(), import('./lib/api/apple-music')]).catch(showLoadError);
       if (!modules) return finish('load-error');
       const [mk, api] = modules;
-      mk.clearInMemoryMusicTokens();
-      let code: ErrorCode;
-      if (api.isAppleMusicAuthError(error)) {
+      const apiAuthError = api.isAppleMusicAuthError(error);
+      const failure = apiAuthError
+        ? { auth_stage: 'apple-api' as const, auth_reason: mk.httpReason(error.status) }
+        : error instanceof mk.AppleAuthError ? error.failure : undefined;
+      mk.resetAfterConnectionFailure(error);
+      if (apiAuthError) {
         mk.invalidateSavedAppleSession();
         appleConnected = false;
-        code = 'auth-unavailable';
-      } else {
-        code = error instanceof api.AppleMusicHttpError ? 'network' : mk.musicKitFailure(error);
       }
+      const result = apiAuthError ? 'auth-unavailable'
+        : error instanceof api.AppleMusicHttpError ? 'network' : mk.musicKitFailure(error);
       if (!(await ensureEdgeStateView())) return finish('load-error');
       activeDataset = null;
-      forcedErrorState = errorState(code);
+      forcedErrorState = connectionCopy(result, failure);
       view = 'report';
-      finish(error instanceof mk.PopupBlockedError ? 'popup-blocked' : code);
+      finish(result, failure);
     } finally {
       if (sources && launchMode === 'abort') {
-        tierBFailure ??= forcedErrorState ? ERROR_TITLE_KEYS[forcedErrorState.code] : 'edge.emptyTitle';
+        tierBFailure ??= forcedErrorState?.line ?? forcedErrorState?.title ?? 'edge.emptyTitle';
         activeDataset = sources.dataset;
         forcedErrorState = null;
         view = 'report';

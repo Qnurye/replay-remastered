@@ -3,7 +3,7 @@ import { LOCALE_LIST } from './i18n/messages';
 import { interactionBatch } from './interaction-schema';
 import { reportScreens } from './interaction-fields';
 import {
-  apiFailures, apiGroups, appChunks, authMethods, campaigns, channels, components, connectionFailures,
+  apiFailures, apiGroups, appChunks, authMethods, authReasons, authStages, campaigns, channels, components, connectionFailures,
   contents, errorKinds, exportStages, importFailures, issueTypes, mediums, referrals, reportActions, reportDurations,
 } from './metric-fields';
 import { sampleVariants } from './season';
@@ -30,12 +30,17 @@ const connection = {
   event: z.literal('connect_result'),
   demo_variant: z.optional(demo),
   auth_method: z.optional(z.enum(authMethods)),
+  auth_activation: z.optional(z.boolean()),
   authorized: z.optional(z.boolean()),
   retry_result: z.optional(z.enum(['succeeded', 'failed'])),
   report_ms: duration,
   auth_ms: duration,
   fetch_ms: duration,
   render_ms: duration,
+};
+const authFailure = {
+  auth_stage: z.enum(authStages),
+  auth_reason: z.enum(authReasons),
 };
 const position = z.int().check(z.gte(1), z.lte(9999999));
 const diagnostics = {
@@ -64,11 +69,13 @@ export const counterSchema = z.union([
   z.strictObject({ ...context, event: z.literal('demo_end'), demo_variant: demo }),
   z.strictObject({ ...connection, result: z.literal('success'), report_duration: z.enum(reportDurations) }),
   z.strictObject({ ...connection, result: z.enum(connectionFailures) }),
+  z.strictObject({ ...connection, ...authFailure, result: z.enum(connectionFailures) }),
   z.strictObject({ ...context, ...file, event: z.enum(['import_start', 'import_success']) }),
   z.strictObject({ ...context, ...file, event: z.literal('import_error'), reason: z.enum(importFailures) }),
   z.strictObject({ ...context, event: z.literal('api_error'), status: z.enum(apiFailures),
     api_group: z.enum(apiGroups), impact: z.enum(['blocking', 'degraded', 'recovered']) }),
   z.strictObject({ ...context, ...diagnostics, event: z.literal('client_error'), issue: z.enum(issueTypes) }),
+  z.strictObject({ ...context, ...diagnostics, ...authFailure, event: z.literal('client_error'), issue: z.literal('musickit-init') }),
   z.strictObject({ ...context, ...diagnostics, event: z.literal('poster_export_error'), source, stage: z.enum(exportStages) }),
   z.strictObject({ ...context, event: z.enum(['import_start', 'import_error']) }),
   z.strictObject({ ...context, event: z.literal('api_error'), status: z.enum(apiFailures) }),

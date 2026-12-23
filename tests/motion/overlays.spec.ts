@@ -63,6 +63,22 @@ test('an aborted launch leaves a usable landing or error screen', async ({ page 
   await expect(page.locator('.landing[aria-busy=true]')).toHaveCount(0);
 });
 
+test('only a reported popup block shows the popup hint on a manual login retry', async ({ page }) => {
+  await openLogin(page);
+  const fail = (code: string) => page.evaluate(errorCode => {
+    window.dispatchEvent(new CustomEvent('cancel-login', { detail: { errorCode } }));
+  }, code);
+  await fail('ACCESS_DENIED');
+  const feedback = page.locator('.edge [role="status"]');
+  await expect(feedback).toContainText('允许访问');
+  await expect(feedback).not.toContainText('允许弹窗');
+  await action(page, 'retry').click();
+  await expect(page.locator('html')).toHaveAttribute('data-authorizing', 'true');
+  await fail('POPUP_BLOCKED');
+  await expect(feedback).toContainText('允许弹窗');
+  await expect(action(page, 'copy-link')).toBeVisible();
+});
+
 test('launch holds input until the first report is ready', async ({ page }) => {
   await openLogin(page);
   await expect(page.locator('.launch .veil')).toHaveCSS('opacity', '1');

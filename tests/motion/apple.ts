@@ -31,7 +31,10 @@ export async function openLogin(page: Page, chart: 'annual' | 'monthly' = 'annua
         configure: async () => ({
           authorize: () => new Promise((resolve, reject) => {
             window.addEventListener('accept-login', () => resolve('synthetic'), { once: true });
-            window.addEventListener('cancel-login', () => reject(Error('cancelled')), { once: true });
+            window.addEventListener('cancel-login', event => {
+              delete document.documentElement.dataset.authorizing;
+              reject(event instanceof CustomEvent ? event.detail : Error('cancelled'));
+            }, { once: true });
             document.documentElement.dataset.authorizing = 'true';
           }),
         }),

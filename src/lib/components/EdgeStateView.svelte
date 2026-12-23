@@ -2,7 +2,6 @@
   import { fitReading } from '../ui/reading-layout';
   import ReadingText from '../ui/ReadingText.svelte';
   import type { ReportState } from '../types';
-  import type { MessageKey } from '../i18n';
   import { i18n } from '../i18n/store.svelte';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
   import GlassLens from '../ui/GlassLens.svelte';
@@ -10,7 +9,6 @@
 
   type EdgeState = Extract<ReportState, { kind: 'empty' | 'error' }>;
   type ErrorCode = Extract<EdgeState, { kind: 'error' }>['code'];
-  type EdgeCopy = { title: MessageKey; line?: MessageKey; retry: boolean; accent: string };
 
   interface Props {
     state: EdgeState;
@@ -22,28 +20,16 @@
 
   let { state: edgeState, onBackToLanding, onRetry, onOpenSample, onOpenHistory }: Props = $props();
 
-  const EMPTY_COPY: EdgeCopy = {
-    title: 'edge.emptyTitle',
-    line: 'edge.emptyDetail',
-    retry: false,
-    accent: '#8a8178',
+  const accents: Record<ErrorCode, string> = {
+    'auth-cancelled': '#a4492f',
+    'auth-unavailable': '#7e8f99',
+    network: '#5b6b7f',
+    'no-developer-token': '#b8862f',
   };
-
-  const ERROR_COPY: Record<ErrorCode, EdgeCopy> = {
-    'auth-cancelled': { title: 'edge.authCancelled', retry: true, accent: '#a4492f' },
-    'auth-unavailable': {
-      title: 'edge.authUnavailable',
-      line: 'edge.popupHint',
-      retry: true,
-      accent: '#7e8f99',
-    },
-    network: { title: 'edge.networkError', retry: true, accent: '#5b6b7f' },
-    'no-developer-token': { title: 'edge.noToken', retry: false, accent: '#b8862f' },
-  };
-
-  const copy = $derived(edgeState.kind === 'empty' ? EMPTY_COPY : ERROR_COPY[edgeState.code]);
-  const showRetry = $derived(copy.retry && Boolean(onRetry));
-  const palette = $derived(stagePalette(copy.accent));
+  const title = $derived(edgeState.kind === 'empty' ? i18n.t('edge.emptyTitle') : edgeState.message);
+  const line = $derived(edgeState.kind === 'empty' ? i18n.t('edge.emptyDetail') : edgeState.detail);
+  const showRetry = $derived(edgeState.kind === 'error' && edgeState.code !== 'no-developer-token' && Boolean(onRetry));
+  const palette = $derived(stagePalette(edgeState.kind === 'empty' ? '#8a8178' : accents[edgeState.code]));
   let copied = $state(false);
   let manualLink = $state('');
 
@@ -67,9 +53,9 @@
 
   <div class="body" role="status">
     <span class="sleeve" aria-hidden="true"></span>
-    <h1 class="title" {@attach node => fitReading(node, i18n.locale, '', 'title')}>{i18n.t(copy.title)}</h1>
-    {#if copy.line}
-      <p class="line" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={i18n.t(copy.line)} /></p>
+    <h1 class="title" {@attach node => fitReading(node, i18n.locale, '', 'title')}>{title}</h1>
+    {#if line}
+      <p class="line" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={line} /></p>
     {/if}
     {#if edgeState.kind === 'error' && edgeState.code === 'auth-unavailable'}
       {#if manualLink}

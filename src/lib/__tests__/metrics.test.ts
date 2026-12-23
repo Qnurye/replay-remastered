@@ -60,9 +60,9 @@ it.each(connectionFailures)('finishes %s once, without a success bucket or a sta
 
 it.each([
   ['no-developer-token: HTTP 503', 'no-developer-token'],
-  ['auth-unavailable: user denied permission', 'auth-cancelled'],
+  ['auth-unavailable: user denied permission', 'auth-unavailable'],
   ['auth-cancelled: user closed window', 'auth-cancelled'],
-  ['Popup blocked', 'auth-unavailable'],
+  ['Popup blocked', 'popup-blocked'],
   ['MusicKit configuration failed', 'auth-unavailable'],
   ['Failed to fetch', 'network'],
 ])('reduces %s to the same connection result used by the UI', (message, expected) => {
@@ -181,6 +181,7 @@ describe('browser counters', () => {
     await expect(authorizeAppleMusic('/token')).rejects.toThrow('denied');
     expect(requests).toEqual([{
       event: 'client_error', issue: 'musickit-init', ...pageContext,
+      auth_stage: 'sdk-configure', auth_reason: 'unknown',
       component: 'musickit', error_kind: 'Error',
     }]);
   });
