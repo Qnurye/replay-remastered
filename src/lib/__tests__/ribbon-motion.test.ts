@@ -90,6 +90,21 @@ it.each([24, 30, 60, 120])('cruises at the same gentle speed over five seconds a
   expect(motion.coasting).toBe(false);
 });
 
+it('starts before the first touch, pauses under a resting finger and resumes on release', () => {
+  const motion = createRibbonMotion();
+  motion.setCruising(true);
+  settle(motion, 1);
+  const beforeTouch = motion.flow;
+  expect(beforeTouch).toBeGreaterThan(0);
+  motion.grab(1, 0, 1000);
+  settle(motion, 1);
+  expect(motion.flow).toBe(beforeTouch);
+  motion.release(1, 2000);
+  settle(motion, 2);
+  expect(motion.flow).toBeGreaterThan(beforeTouch);
+  expect(motion.cruising).toBe(true);
+});
+
 it('parks when cruise is disabled and resumes without catching up missed frames', () => {
   const motion = createRibbonMotion();
   motion.setCruising(true);

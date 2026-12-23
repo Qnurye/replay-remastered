@@ -387,7 +387,7 @@ export function createRibbonRenderer(
   function receive(message: RibbonMessage) {
     switch (message.type) {
       case 'awake':
-        motion.setCruising(animated && message.cruise);
+        motion.setCruising(animated && message.value);
         last = undefined;
         if (!message.value) {
           motion.stop();

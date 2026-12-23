@@ -72,24 +72,19 @@ export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor,
     let pointer: number | undefined;
     let pageHidden = false;
     let awake = false;
-    let cruise = false;
-    const desktop = matchMedia('(any-hover: hover) and (any-pointer: fine)');
     let visible = typeof IntersectionObserver === 'undefined';
     syncVisibility = () => {
       const next = visible && !covered && !pageHidden && !document.hidden;
-      const drifting = next && animated && desktop.matches;
-      if (awake === next && cruise === drifting) return;
+      if (awake === next) return;
       awake = next;
-      cruise = drifting;
       if (!awake) pointer = undefined;
-      send({ type: 'awake', value: awake, cruise });
+      send({ type: 'awake', value: awake });
     };
     const viewport = visible ? undefined : new IntersectionObserver(entries => {
       visible = entries[entries.length - 1].isIntersecting;
       syncVisibility?.();
     });
     viewport?.observe(host);
-    desktop.addEventListener('change', syncVisibility, passive);
     document.addEventListener('visibilitychange', syncVisibility, passive);
     window.addEventListener('pagehide', () => { pageHidden = true; syncVisibility?.(); }, passive);
     window.addEventListener('pageshow', () => { pageHidden = false; syncVisibility?.(); }, passive);
