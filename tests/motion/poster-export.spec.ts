@@ -1,10 +1,10 @@
-import type { Locator } from '@playwright/test';
+import { devices, type Locator } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { REPORT_YEAR } from '../../src/lib/season';
 import { action, enter, expect, reportScreens, test, turn } from './report';
 
-test.use({ reducedMotion: 'reduce' });
+test.use({ reducedMotion: 'reduce', userAgent: devices['Desktop Chrome'].userAgent, hasTouch: false, isMobile: false });
 
 async function downloadPng(save: Locator, screen: typeof reportScreens[number]) {
   const page = save.page();

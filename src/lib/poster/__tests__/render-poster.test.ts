@@ -12,7 +12,7 @@ import type { ReplayReport } from '../../types';
 import { computePosterLayout, posterSides, posterSilhouette, posterText, renderSharePoster } from '../render-poster';
 import type { PosterEdition } from '../edition';
 import { shelfAlbums, thumbnail } from '../albums';
-import { canNativeShareFiles, canvasToPngBlob, sharePosterBlob } from '../share';
+import { canNativeShareFiles, canvasToPngBlob, prefersPhotoSave, sharePosterBlob } from '../share';
 
 function fixture(scenario: 'curator-2026' | 'edge-sparse' = 'curator-2026') {
   const demo = loadDemoScenario(scenario);
@@ -636,6 +636,25 @@ describe('PNG export', () => {
   } as HTMLCanvasElement;
 
   const png = () => canvasToPngBlob(canvas);
+
+  it.each([
+    ['iPhone', 1, true],
+    ['iPad', 5, true],
+    ['Macintosh', 5, true],
+    ['Android', 5, true],
+    ['Macintosh', 0, false],
+    ['Windows NT 10.0', 10, false],
+  ])('chooses the right Save action for %s with %i touch points', (userAgent, maxTouchPoints, expected) => {
+    vi.stubGlobal('navigator', { userAgent, maxTouchPoints });
+    expect(prefersPhotoSave()).toBe(expected);
+  });
+
+  it('keeps the image for a fresh tap when activation expires during rendering', async () => {
+    const share = vi.fn();
+    vi.stubGlobal('navigator', { share, canShare: () => true, userActivation: { isActive: false } });
+    expect(await sharePosterBlob(await png(), fileName, title, 'preview')).toEqual({ method: 'preview', fileName });
+    expect(share).not.toHaveBeenCalled();
+  });
 
   it('hides the native share action when the browser only shares links or rejects file checks', () => {
     const share = vi.fn();

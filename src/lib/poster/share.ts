@@ -2,8 +2,14 @@ import { diagnostics } from '../diagnostics';
 import { sanitizeDisplayText as posterText } from '../copy/display-text';
 
 export type ShareResult =
-  | { method: 'web-share' | 'download' | 'cancelled'; fileName: string }
+  | { method: 'web-share' | 'download' | 'cancelled' | 'preview'; fileName: string }
   | { method: 'failed'; stage: 'download' | 'share'; details: ReturnType<typeof diagnostics> };
+
+export function prefersPhotoSave() {
+  const { userAgent, maxTouchPoints } = navigator;
+  return /iPhone|iPod|iPad|Android|HarmonyOS/i.test(userAgent)
+    || (maxTouchPoints > 1 && /Macintosh/.test(userAgent));
+}
 
 export async function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => {
@@ -21,9 +27,9 @@ function shareablePng(name: string, blob?: Blob) {
   return navigator.canShare({ files }) ? files : undefined;
 }
 
-export function canNativeShareFiles() {
+export function canNativeShareFiles(blob?: Blob) {
   try {
-    return !!shareablePng('poster.png');
+    return !!shareablePng('poster.png', blob);
   } catch {
     return false;
   }
@@ -52,10 +58,15 @@ export function downloadPosterBlob(blob: Blob, fileName: string): ShareResult {
   }
 }
 
-export async function sharePosterBlob(blob: Blob, name: string, title: string): Promise<ShareResult> {
+export async function sharePosterBlob(
+  blob: Blob, name: string, title: string, fallback: 'download' | 'preview' = 'download',
+): Promise<ShareResult> {
   const fileName = posterText(name);
   try {
     const files = shareablePng(fileName, blob);
+    if (fallback === 'preview' && (!files || navigator.userActivation?.isActive === false)) {
+      return { method: 'preview', fileName };
+    }
     if (!files) return downloadPosterBlob(blob, fileName);
     await navigator.share({ files, title: posterText(title) });
     return { method: 'web-share', fileName };

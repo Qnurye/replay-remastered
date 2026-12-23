@@ -7,7 +7,8 @@
   import GlassLens from '../ui/GlassLens.svelte';
   import { capturePage } from './compose-page';
   import type { PageSource } from './page';
-  import { downloadPosterBlob } from './share';
+  import PosterSavePreview from './PosterSavePreview.svelte';
+  import { downloadPosterBlob, prefersPhotoSave, sharePosterBlob } from './share';
 
   interface Props {
     button?: HTMLButtonElement;
@@ -22,6 +23,7 @@
   }
 
   let { button = $bindable(), source, slide, label, palette, report, heavy, disabled, onReportAction }: Props = $props();
+  let preview = $state.raw<{ blob: Blob; fileName: string; label: string }>();
   let saving = $state(false);
   let failed = $state<SlideId>();
   let reset: ReturnType<typeof setTimeout>;
@@ -29,9 +31,10 @@
   const title = $derived(saving ? i18n.t('slide10.saving') : i18n.t('slide10.save'));
   onDestroy(() => clearTimeout(reset));
 
-  async function download() {
+  async function save() {
     if (!source || !ready || saving || disabled) return;
     const id = slide;
+    const chapter = label;
     const fileName = `replay-remastered-${report.year}-${id}.png`;
     saving = true;
     failed = undefined;
@@ -44,13 +47,20 @@
       } else {
         blob = await source.png();
       }
-      const result = downloadPosterBlob(blob, fileName);
+      if (!button?.isConnected) return;
+      const mobile = prefersPhotoSave();
+      const result = mobile
+        ? await sharePosterBlob(blob, fileName, i18n.t('app.title'), 'preview')
+        : downloadPosterBlob(blob, fileName);
       if (result.method === 'failed') {
         onReportAction({ event: 'poster_export_error', stage: result.stage, ...result.details });
-        failed = id;
-      } else {
-        onReportAction('poster_save');
+        if (!mobile) failed = id;
       }
+      if (result.method === 'preview' || (mobile && result.method === 'failed')) {
+        preview = { blob, fileName, label: chapter };
+      }
+      if (result.method === 'web-share') onReportAction('poster_share');
+      if (result.method === 'download') onReportAction('poster_save');
     } catch (error) {
       onReportAction({ event: 'poster_export_error', stage: 'render', ...diagnostics('poster', error) });
       failed = id;
@@ -73,7 +83,7 @@
   aria-disabled={saving}
   disabled={disabled || !ready}
   data-interactive
-  onclick={download}
+  onclick={save}
 >
   <GlassLens backdrop="floating" />
   <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -82,6 +92,10 @@
   </svg>
   <span role="status">{failed === slide ? i18n.t('common.retry') : ''}</span>
 </button>
+
+{#if preview}
+  <PosterSavePreview {...preview} {onReportAction} onClose={() => (preview = undefined)} />
+{/if}
 
 <style>
   .download {
