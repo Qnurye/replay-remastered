@@ -1,7 +1,7 @@
 <script lang="ts">
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { flushSync, onMount, untrack } from 'svelte';
-  import { slide } from 'svelte/transition';
+  import { fly } from 'svelte/transition';
   import type { ReportAction } from '../../metrics';
   import type { PosterVariant, ReplayReport, SlidePalette } from '../../types';
   import type { Locale } from '../../i18n';
@@ -120,8 +120,10 @@
       close?.();
     };
   });
+  let shareButton: HTMLButtonElement;
   let exporting = $state(false);
   let status = $state<'idle' | 'busy' | 'failed' | 'exported'>('idle');
+  const showInvite = $derived(status === 'exported' && !savePreview);
   const statusText = $derived(
     status === 'busy' ? i18n.t('slide10.saving') : status === 'failed' ? i18n.t('common.retry') : '',
   );
@@ -245,6 +247,11 @@
     };
   }
 
+  function dismissInvite() {
+    status = 'idle';
+    shareButton.focus({ preventScroll: true });
+  }
+
   function reportExport(action: ReportAction) {
     if (action === 'poster_share' || action === 'poster_save') status = 'exported';
     onReportAction(action);
@@ -311,7 +318,7 @@
   <dialog data-surface="dark" bind:this={viewer} aria-label={i18n.t('slide10.enlarge')} oncancel={dismiss} onclose={closed}>
     <button data-action="poster-close" class="dismiss" type="button" aria-label={i18n.t('common.close')} onclick={dismiss}>
       <span class="dismiss-icon">
-        <GlassLens />
+        <GlassLens tone="dark" />
         <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
           <path d="M12 12l12 12m0-12L12 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
         </svg>
@@ -334,27 +341,6 @@
     {/if}
   </dialog>
 
-  <p role="status">
-    {#if status === 'exported' && !savePreview}
-      <span class="invite" data-interactive transition:slide={{ duration: prefersReducedMotion() ? 0 : 210 }}>
-        <span>{i18n.t('github.invite')}</span>
-        <a data-action="github-star" href={GITHUB_REPO} target="_blank" rel="noopener noreferrer">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="m12 2 3 6.4 7 .9-5.1 4.9 1.3 7L12 18l-6.2 3.2 1.3-7L2 9.3l7-.9Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
-          </svg>
-          {i18n.t('github.star')}
-        </a>
-        <button data-action="github-dismiss" type="button" aria-label={i18n.t('common.close')} onclick={() => (status = 'idle')}>
-          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M4 4l8 8m0-8-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-          </svg>
-        </button>
-      </span>
-    {:else}
-      {statusText}
-    {/if}
-  </p>
-
   <div class="navigation" data-interactive>
     <button data-action="rewatch" class="icon" type="button" aria-label={i18n.t('slide10.rewatch')} title={i18n.t('slide10.rewatch')} onclick={onRestart}>
       <GlassLens />
@@ -363,6 +349,7 @@
       </svg>
     </button>
     <button
+      bind:this={shareButton}
       data-action="poster-share"
       type="button"
       class="share"
@@ -376,7 +363,7 @@
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M12 15V2.5m-4 4 4-4 4 4M8 10H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V12a2 2 0 0 0-2-2h-2" />
       </svg>
-      {i18n.t('slide10.share')}
+      {statusText || i18n.t('slide10.share')}
     </button>
     <button data-action="home" class="icon" type="button" aria-label={i18n.t('common.home')} title={i18n.t('common.home')} onclick={onBackToLanding}>
       <GlassLens />
@@ -385,16 +372,38 @@
       </svg>
     </button>
   </div>
-  {#if demo || (!report.tierB && onOpenTierB)}
-    <div class="secondary-actions" data-interactive>
-      {#if demo}
-        <button data-action="poster-connect" type="button" onclick={onConnectAppleMusic}>{i18n.t('landing.connect')}</button>
-      {/if}
-      {#if !report.tierB && onOpenTierB}
-        <button data-action="history-open" type="button" aria-haspopup="dialog" onclick={onOpenTierB}>{i18n.t('slide10.richerReport')}</button>
+  <div class="poster-footer" data-interactive>
+    {#if demo || (!report.tierB && onOpenTierB)}
+      <div class="secondary-actions" inert={showInvite}>
+        {#if demo}
+          <button data-action="poster-connect" type="button" onclick={onConnectAppleMusic}>{i18n.t('landing.connect')}</button>
+        {/if}
+        {#if !report.tierB && onOpenTierB}
+          <button data-action="history-open" type="button" aria-haspopup="dialog" onclick={onOpenTierB}>{i18n.t('slide10.richerReport')}</button>
+        {/if}
+      </div>
+    {/if}
+    <div class="feedback" role="status">
+      {#if showInvite}
+        <div class="invite" in:fly={{ y: 4, duration: prefersReducedMotion() ? 0 : 180 }}>
+          <a data-action="github-star" href={GITHUB_REPO} target="_blank" rel="noopener noreferrer">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="m12 2 3 6.4 7 .9-5.1 4.9 1.3 7L12 18l-6.2 3.2 1.3-7L2 9.3l7-.9Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+            </svg>
+            <span>
+              <span class="invite-prompt">{i18n.t('github.invite')}</span>
+              {i18n.t('github.star')}
+            </span>
+          </a>
+          <button data-action="github-dismiss" type="button" aria-label={i18n.t('common.close')} onclick={dismissInvite}>
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M4 4l8 8m0-8-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
       {/if}
     </div>
-  {/if}
+  </div>
 </section>
 
 {#if savePreview}
@@ -632,36 +641,56 @@
     }
   }
 
-  p {
-    max-width: 100%;
-    margin: 0;
-    font-size: 12px;
-    line-height: 18px;
-    color: var(--text-secondary);
-    text-align: center;
+  .poster-footer {
+    flex: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    width: min(100%, 342px);
+    min-height: 44px;
+  }
+
+  .poster-footer > * {
+    grid-area: 1 / 1;
+  }
+
+  .secondary-actions[inert] {
+    visibility: hidden;
+  }
+
+  .feedback:empty {
+    display: none;
   }
 
   .invite {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
     align-items: center;
-    max-width: 100%;
-    padding-inline-start: 14px;
-    margin-bottom: 8px;
-    border-radius: 22px;
+    border-radius: 18px;
     background: color-mix(in srgb, var(--text-primary) 7%, transparent);
-    color: var(--text-secondary);
-    font: 500 12px/1.3 var(--font-ui);
-    text-wrap: balance;
   }
 
   .invite a {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 10px;
     min-height: 44px;
-    padding: 4px 0 4px 8px;
+    padding: 4px 0 4px 14px;
+    border-radius: 18px;
     color: var(--text-primary);
-    font-weight: 650;
+    font: 600 13px/1.25 var(--font-ui);
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+
+  .invite a svg {
+    flex: none;
+  }
+
+  .invite-prompt {
+    display: block;
+    color: var(--text-secondary);
+    font: 500 12px/1.3 var(--font-ui);
   }
 
   .invite a:hover {
@@ -672,7 +701,6 @@
   .invite button {
     display: grid;
     place-items: center;
-    flex: 0 0 44px;
     padding: 0;
     border-radius: 50%;
   }
@@ -756,9 +784,6 @@
       height: 100%;
       margin-block: 0;
     }
-
-    p:empty { display: none; }
-    .invite { margin-bottom: 0; }
   }
 
   @media (min-width: 425px) and (max-height: 520px) {
@@ -770,8 +795,7 @@
 
     .enlarge .zoom-icon, .enlarge:enabled .zoom-icon { display: none; }
     .poster :global(.lens-opt) { padding-inline: 7px; }
-    .invite > span { display: none; }
-    .invite a { padding-inline-start: 0; }
+    .invite-prompt { display: none; }
     .navigation .share { min-height: 44px; }
   }
 </style>

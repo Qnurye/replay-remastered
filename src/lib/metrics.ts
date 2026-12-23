@@ -1,7 +1,7 @@
 import type { Metric } from './counter-schema';
 import {
   campaigns, channels, contents, mediums,
-  type apiFailures, type apiGroups, type authMethods, type issueTypes, type referrals, type reportActions,
+  type apiFailures, type apiGroups, type AuthFailure, type authMethods, type AuthSignals, type issueTypes, type referrals, type reportActions,
 } from './metric-fields';
 import type { DemoVariant } from './season';
 import type { ReplayDataset } from './types';
@@ -95,6 +95,7 @@ export function beginConnection(send: Send, variant?: DemoVariant) {
   const times: Partial<Record<Phase, number>> = {};
   const failures = new Map<string, { status: ApiFailure; api_group: ApiGroup }>();
   let authMethod: AuthMethod | undefined;
+  let authSignals: AuthSignals | undefined;
   let authorized = false;
   let fetched = false;
   let finished = false;
@@ -112,7 +113,7 @@ export function beginConnection(send: Send, variant?: DemoVariant) {
     }
   }
 
-  function finish(result: ConnectionResult) {
+  function finish(result: ConnectionResult, failure?: AuthFailure) {
     if (finished) return;
     finished = true;
     const ms = performance.now() - start;
@@ -121,18 +122,20 @@ export function beginConnection(send: Send, variant?: DemoVariant) {
       send({ event: 'api_error', ...failure, impact });
     }
     const elapsed = Object.fromEntries(Object.entries(times).map(([key, value]) => [key, rounded(value)]));
-    const outcome = result === 'success' ? { result, report_duration: durationBucket(ms) } as const : { result };
+    const outcome = result === 'success' ? { result, report_duration: durationBucket(ms) } as const : { result, ...failure };
     send({
       event: 'connect_result', ...context, ...outcome, ...elapsed, report_ms: rounded(ms),
       authorized, auth_method: authMethod,
+      ...authSignals,
       retry_result: authMethod === 'reauth' ? (fetched ? 'succeeded' : 'failed') : undefined,
     });
   }
 
   return {
     finish, measure,
-    onAuthMethod(method: AuthMethod) {
+    onAuthMethod(method: AuthMethod, signals?: AuthSignals) {
       authMethod = method;
+      authSignals = signals;
       authorized = false;
     },
     onApiFailure(status: ApiFailure, api_group: ApiGroup) {

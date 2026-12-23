@@ -267,6 +267,7 @@ test('tap, drag past the edge and reverse on each shared tab bar', async ({ page
   await canvases.dispose();
   await action(page, 'poster-enlarge').click();
   await expect(page.locator('dialog[open] .zoomed')).toBeVisible();
+  await expect(action(page, 'poster-close').locator('.dismiss-icon')).toHaveAttribute('data-glass-tone', 'dark');
   await action(page, 'poster-close').locator('.dismiss-icon').click();
   await expect(page.locator('dialog[open]')).toHaveCount(0);
 });

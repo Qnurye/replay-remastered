@@ -56,7 +56,7 @@ export class AppleMusicHttpError extends Error {
   }
 }
 
-export function isAppleMusicAuthError(error: unknown): boolean {
+export function isAppleMusicAuthError(error: unknown): error is AppleMusicHttpError & { status: 401 | 403 } {
   return error instanceof AppleMusicHttpError && (error.status === 401 || error.status === 403);
 }
 

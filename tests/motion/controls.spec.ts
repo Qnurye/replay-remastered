@@ -113,6 +113,70 @@ test('a canceled rail or sleeve drag restores the prior selection', async ({ pag
   }
 });
 
+for (const width of [320, 1100]) {
+  test(`year list stays in place while scrubbing and reversing at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 800 });
+    if (width === 1100) await page.emulateMedia({ reducedMotion: 'reduce' });
+    await enter(page, 'classical');
+    await turn(page, 'release-era');
+    const rail = page.locator('[data-gesture="era-rail"]');
+    const card = page.locator('.year-readout');
+    await rail.press('Home');
+    await rail.evaluate(node => node.scrollIntoView({ block: 'center' }));
+    await frames(page);
+    const cells = await rail.locator('.year-cell').evaluateAll(nodes => nodes.map(node => {
+      const box = node.getBoundingClientRect();
+      return box.left + box.width / 2;
+    }));
+    const box = (await rail.boundingBox())!;
+    const move = (index: number) => page.mouse.move(cells[index], box.y + box.height / 2);
+    const initial = (await card.boundingBox())!;
+    await move(0);
+    await page.mouse.down();
+    const samples = [];
+    for (const index of [0, 1, 2, cells.length - 1, 0, cells.length - 4, 1]) {
+      await move(index);
+      await frames(page, 1);
+      samples.push(await card.evaluate(node => {
+        const bounds = node.getBoundingClientRect();
+        const titles = node.querySelectorAll('.year-track-title');
+        const first = titles[0].getBoundingClientRect();
+        return {
+          year: node.querySelector('.year-number')!.textContent,
+          count: titles.length,
+          top: bounds.top,
+          height: bounds.height,
+          left: first.left,
+          first: first.top,
+          second: titles[1].getBoundingClientRect().top,
+        };
+      }));
+    }
+    const selected = await rail.getAttribute('aria-valuenow');
+    await page.mouse.up();
+    await saveFrames('year-scrub', samples);
+    expect(new Set(samples.map(sample => sample.year)).size).toBeGreaterThan(3);
+    expect(new Set(samples.map(sample => sample.count)).size).toBeGreaterThan(1);
+    expect(Math.abs(samples[0].height - initial.height)).toBeLessThan(1);
+    for (const key of ['top', 'height', 'left', 'first', 'second'] as const) {
+      const positions = samples.map(sample => sample[key]);
+      expect(Math.max(...positions) - Math.min(...positions), key).toBeLessThan(1);
+    }
+    await expect(rail).toHaveAttribute('aria-valuenow', selected!);
+    await card.evaluate(async node => {
+      await Promise.allSettled(node.getAnimations().map(animation => animation.finished));
+    });
+    expect((await card.boundingBox())!.height).toBeLessThan(initial.height);
+    await expect(card.locator('.year-track-title').first()).toHaveCSS('white-space', 'normal');
+    await drag(rail, 0.02, 0.98);
+    await expect(rail).not.toHaveAttribute('aria-valuenow', selected!);
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await page.mouse.up();
+    await expect(rail).toHaveAttribute('aria-valuenow', selected!);
+    await expect(card).not.toHaveClass(/is-previewing/);
+  });
+}
+
 test('losing focus releases both kinds of lenses without a late selection', async ({ page }) => {
   await enter(page);
   await turn(page, 'release-era');

@@ -1,5 +1,6 @@
+import { contrastFromLum, luminanceRgb } from '../../src/lib/color';
 import { openLogin } from './apple';
-import { action, continueFromNotice, enter, expect, frames, saveFrames, test } from './report';
+import { action, continueFromNotice, enter, expect, frames, saveFrames, test, turn } from './report';
 
 for (const width of [390, 1100]) {
   test('menu, facts and import hand off focus and release the page at ' + width, async ({ page }) => {
@@ -10,9 +11,11 @@ for (const width of [390, 1100]) {
     for (const next of ['facts-open', 'history-open'] as const) {
       await trigger.click();
       await expect(sheet).toHaveAttribute('data-screen', 'menu');
+      const menuInk = await sheet.locator('.sheet-title').evaluate(node => getComputedStyle(node).color);
       await expect(sheet.locator('.sheet-handle')).toHaveCount(width < 720 ? 1 : 0);
       await sheet.locator('[data-action="' + next + '"]').click();
       await expect(sheet).toHaveAttribute('data-screen', next === 'facts-open' ? 'facts' : 'import-guide');
+      await expect(sheet.locator('.sheet-title')).toHaveCSS('color', menuInk);
       await expect(page.locator('.sheet[data-screen]')).toHaveCount(1);
       if (next === 'history-open') {
         await action(page, 'import-upload').click();
@@ -29,6 +32,46 @@ for (const width of [390, 1100]) {
     }
   });
 }
+
+test.describe('poster history sheet', () => {
+  test.use({ locale: 'en-US' });
+
+  test('keeps the import title and instructions readable on both poster palettes', async ({ page }) => {
+    await enter(page, 'classical');
+    await turn(page, 'share-poster');
+    const guide = page.locator('.sheet[data-screen="import-guide"]');
+    for (const [cover, tone] of [['a-front', 'light'], ['b-front', 'dark']] as const) {
+      if (cover === 'b-front') await page.locator('.poster button[value="b-front"]').click();
+      await expect(page.locator('.stage')).toHaveAttribute('data-surface', tone);
+      await page.locator('.poster [data-action="history-open"]').click();
+      await expect(guide.locator('.sheet-title')).toHaveText('Import Play History');
+      const colors = await guide.evaluate(node => {
+        const paint = document.createElement('canvas').getContext('2d')!;
+        function rgb(css: string): [number, number, number] {
+          paint.fillStyle = css;
+          paint.fillRect(0, 0, 1, 1);
+          const [r, g, b] = paint.getImageData(0, 0, 1, 1).data;
+          return [r, g, b];
+        }
+        const face = getComputedStyle(node).getPropertyValue('--glass-face').trim();
+        return {
+          tone: node.closest<HTMLElement>('[data-surface]')?.dataset.surface,
+          face: rgb(face),
+          text: ['.sheet-title', '.lead', '.privacy'].map(selector => rgb(getComputedStyle(node.querySelector(selector)!).color)),
+        };
+      });
+      expect(colors.tone).toBe(tone);
+      for (const ink of colors.text) {
+        expect(contrastFromLum(luminanceRgb(...ink), luminanceRgb(...colors.face))).toBeGreaterThanOrEqual(4.5);
+      }
+      await action(page, 'import-upload').click();
+      const upload = page.locator('.sheet[data-screen="import-upload"]');
+      await expect(upload.locator('.sheet-title')).toHaveCSS('color', 'rgb(' + colors.text[0].join(', ') + ')');
+      await action(page, 'sheet-close').click();
+      await expect(upload).toHaveCount(0);
+    }
+  });
+});
 
 test('a short pull returns the mobile sheet and a long pull dismisses it', async ({ page }) => {
   await page.goto('/');
@@ -61,6 +104,22 @@ test('an aborted launch leaves a usable landing or error screen', async ({ page 
   await expect(page.locator('.launch')).toHaveCount(0);
   await expect(page.locator('.landing [data-action="connect"]:enabled, [data-action="try-demo"]').first()).toBeVisible();
   await expect(page.locator('.landing[aria-busy=true]')).toHaveCount(0);
+});
+
+test('only a reported popup block shows the popup hint on a manual login retry', async ({ page }) => {
+  await openLogin(page);
+  const fail = (code: string) => page.evaluate(errorCode => {
+    window.dispatchEvent(new CustomEvent('cancel-login', { detail: { errorCode } }));
+  }, code);
+  await fail('ACCESS_DENIED');
+  const feedback = page.locator('.edge [role="status"]');
+  await expect(feedback).toContainText('允许访问');
+  await expect(feedback).not.toContainText('允许弹窗');
+  await action(page, 'retry').click();
+  await expect(page.locator('html')).toHaveAttribute('data-authorizing', 'true');
+  await fail('POPUP_BLOCKED');
+  await expect(feedback).toContainText('允许弹窗');
+  await expect(action(page, 'copy-link')).toBeVisible();
 });
 
 test('launch holds input until the first report is ready', async ({ page }) => {

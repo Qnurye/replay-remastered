@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { buildSlidePalette, contrastFromLum, luminanceRgb, sheetBackground } from '../../color';
 import { RIM_SAMPLES, sampleRimLighting } from '../glass-lighting';
 import { roundedRectSdf } from '../lens-optics';
 import {
@@ -67,6 +68,27 @@ describe('crystal glass context & spec', () => {
     expect(shouldUseCrystalGlass({ ...base, reducedTransparency: true })).toBe(false);
     expect(shouldUseCrystalGlass({ ...base, highContrast: true })).toBe(false);
   });
+});
+
+describe('report sheet contrast', () => {
+  it.each(['#4d5b3a', '#a82825', '#8855aa', '#d7cfbf', '#dd00dd', '#141414'])(
+    'keeps small text readable after tinting glass with %s artwork',
+    bgColor => {
+      const palette = buildSlidePalette({
+        url: '', bgColor, textColor1: bgColor, textColor2: bgColor,
+        textColor3: '#ffffff', textColor4: '#797979',
+      });
+      const { isDark, accent } = palette;
+      const inkColor = isDark ? '#fcfcfd' : '#101013';
+      const base = parseCssRgb(isDark ? '#111114' : '#ffffff');
+      const face = parseCssRgb(glassFaceColor({ bgColor: sheetBackground(palette), inkColor, accentColor: accent, isDark }));
+      const muted = parseCssRgb(inkColor).map((channel, i) => Math.round(0.8 * channel + 0.2 * base[i]));
+      const backdrop = isDark ? 255 : 0;
+      const surface = face.map(channel => Math.round(0.96 * channel + 0.04 * backdrop));
+      const contrast = contrastFromLum(luminanceRgb(muted[0], muted[1], muted[2]), luminanceRgb(surface[0], surface[1], surface[2]));
+      expect(contrast).toBeGreaterThanOrEqual(4.5);
+    },
+  );
 });
 
 describe('crystal glass config & parsing', () => {

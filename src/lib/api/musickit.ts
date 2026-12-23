@@ -1,7 +1,11 @@
 import { count } from '../count';
 import { diagnostics } from '../diagnostics';
 import type { AuthMethod } from '../metrics';
+import type { AuthSignals } from '../metric-fields';
 import { APP_TITLE } from '../season';
+import { AppleAuthError, httpReason, musicKitReason } from './auth-failure';
+
+export { AppleAuthError, describeMusicKitError, httpReason, musicKitFailure } from './auth-failure';
 
 export interface MusicKitSession {
   musicUserToken: string;
@@ -53,60 +57,35 @@ export function getMusicKitAvailability(): MusicKitAvailability {
   return { configured: import.meta.env.VITE_ENABLE_LIVE_MUSICKIT === 'true', tokenEndpoint };
 }
 
-export function describeMusicKitError(error: unknown): string {
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-  if (typeof error === 'string' && error.trim()) {
-    return error.trim();
-  }
-  if (error && typeof error === 'object') {
-    const record = error as Record<string, unknown>;
-    const parts = [record.errorCode, record.code, record.name, record.description, record.message]
-      .filter((value): value is string => typeof value === 'string' && value.trim().length > 0);
-    if (parts.length > 0) {
-      return [...new Set(parts)].join(': ');
-    }
-  }
-  return 'MusicKit 授权未返回有效结果';
-}
-
-export function musicKitFailure(error: unknown) {
-  const message = describeMusicKitError(error);
-  if (/no-developer-token/i.test(message)) return 'no-developer-token';
-  if (/cancel|abort|denied|closed|拒绝|取消/i.test(message)) return 'auth-cancelled';
-  if (/auth-unavailable|musickit|popup|configure|unavailable|授权失败|不可用/i.test(message)) return 'auth-unavailable';
-  return 'network';
-}
-
 function loadMusicKit(): Promise<MusicKitStatic> {
-  if (typeof document === 'undefined') return Promise.reject(new Error('auth-unavailable'));
+  if (typeof document === 'undefined') return Promise.reject(new AppleAuthError('sdk-load', 'unsupported'));
   const browser = window as Window & { MusicKit?: MusicKitStatic };
   if (browser.MusicKit) return Promise.resolve(browser.MusicKit);
   if (loadingScript) return loadingScript;
   loadingScript = new Promise<MusicKitStatic>((resolve, reject) => {
     const existing = document.querySelector<HTMLScriptElement>(`script[src="${scriptUrl}"]`);
     const script = existing ?? document.createElement('script');
-    const timeout = window.setTimeout(failed, 10000);
+    const timeout = window.setTimeout(() => failed('timeout'), 10000);
+    const onError = () => failed('script-error');
     function cleanup() {
       window.clearTimeout(timeout);
       document.removeEventListener('musickitloaded', ready);
       script.removeEventListener('load', ready);
-      script.removeEventListener('error', failed);
+      script.removeEventListener('error', onError);
     }
     function ready() {
       if (!browser.MusicKit) return;
       cleanup();
       resolve(browser.MusicKit);
     }
-    function failed() {
+    function failed(reason: 'timeout' | 'script-error') {
       cleanup();
       if (!existing) script.remove();
-      reject(new Error('auth-unavailable: 无法加载 Apple MusicKit JS 脚本'));
+      reject(new AppleAuthError('sdk-load', reason));
     }
     document.addEventListener('musickitloaded', ready);
     script.addEventListener('load', ready);
-    script.addEventListener('error', failed);
+    script.addEventListener('error', onError);
     if (!existing) {
       script.src = scriptUrl;
       script.async = true;
@@ -125,7 +104,10 @@ export function fetchDeveloperToken(endpoint: string): Promise<DeveloperToken> {
   if (tokenRequest?.endpoint === endpoint) return tokenRequest.promise;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
-  const promise = requestDeveloperToken(endpoint, controller.signal).finally(() => {
+  const promise = requestDeveloperToken(endpoint, controller.signal).catch(error => {
+    if (error instanceof AppleAuthError) throw error;
+    throw new AppleAuthError('developer-token', controller.signal.aborted ? 'timeout' : 'network', error);
+  }).finally(() => {
     clearTimeout(timeout);
     if (tokenRequest?.promise === promise) tokenRequest = undefined;
   });
@@ -140,14 +122,13 @@ async function requestDeveloperToken(tokenEndpoint: string, signal: AbortSignal)
     credentials: 'omit',
     redirect: 'error',
   });
-  if (!response.ok) {
-    throw new Error(`no-developer-token: /token 返回 HTTP ${response.status}`);
-  }
-  const body = (await response.json().catch(() => ({}))) as { token?: unknown; expiresIn?: unknown };
-  const token = typeof body.token === 'string' ? body.token.trim() : '';
-  if (!token) {
-    throw new Error('no-developer-token: /token 响应缺少 token');
-  }
+  if (!response.ok) throw new AppleAuthError('developer-token', httpReason(response.status));
+  const body = await response.json().catch(error => {
+    if (error instanceof SyntaxError) throw new AppleAuthError('developer-token', 'invalid-response', error);
+    throw error;
+  });
+  const token = typeof body?.token === 'string' ? body.token.trim() : '';
+  if (!token) throw new AppleAuthError('developer-token', 'invalid-response');
   const expiresInSeconds = Number(body.expiresIn);
   const ttlMs = Number.isFinite(expiresInSeconds) && expiresInSeconds > 0
     ? (expiresInSeconds - Math.min(60, expiresInSeconds / 2)) * 1000
@@ -169,14 +150,19 @@ export async function prepareMusicKit(
     });
     const instance = configured ?? kit.getInstance?.();
     if (!instance) {
-      throw new Error('auth-unavailable: MusicKit 初始化失败');
+      throw new AppleAuthError('sdk-configure', 'no-instance');
     }
     const next = { endpoint: tokenEndpoint, ...developer, instance };
     if (preparing?.promise === promise) prepared = next;
     return next;
   }).catch(error => {
-    count({ event: 'client_error', issue: 'musickit-init', ...diagnostics('musickit', error) });
-    throw error;
+    const authError = error instanceof AppleAuthError
+      ? error : new AppleAuthError('sdk-configure', musicKitReason(error), error);
+    count({
+      event: 'client_error', issue: 'musickit-init', ...authError.failure,
+      ...diagnostics('musickit', authError.cause ?? error),
+    });
+    throw authError;
   }).finally(() => {
     if (preparing?.promise === promise) preparing = undefined;
   });
@@ -184,11 +170,29 @@ export async function prepareMusicKit(
   return promise;
 }
 
-export class PopupBlockedError extends Error {}
-
 export interface AuthorizeOptions {
-  onAuthMethod?: (method: AuthMethod) => void;
+  onAuthMethod?: (method: AuthMethod, signals?: AuthSignals) => void;
   forceReauth?: boolean;
+}
+
+function observeAuthorization() {
+  const signals: AuthSignals = {
+    auth_activation: typeof navigator !== 'undefined' ? navigator.userActivation?.isActive : undefined,
+  };
+  if (!window.addEventListener || !document.addEventListener) return () => signals;
+  const controller = new AbortController();
+  const { signal } = controller;
+  signals.auth_page = document.hidden ? 'hidden' : 'unchanged';
+  window.addEventListener('blur', () => {
+    if (signals.auth_page === 'unchanged') signals.auth_page = 'blurred';
+  }, { signal });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) signals.auth_page = 'hidden';
+  }, { signal });
+  return () => {
+    controller.abort();
+    return signals;
+  };
 }
 
 const sessionKey = 'replay-rewritten:apple-music-session:v1';
@@ -256,7 +260,7 @@ function cacheSession(endpoint: string, developer: DeveloperToken, user: SavedSe
 async function restoreSession(endpoint: string, user: SavedSession) {
   const version = sessionVersion;
   const developer = await fetchDeveloperToken(endpoint);
-  if (version !== sessionVersion) throw new Error('auth-cancelled');
+  if (version !== sessionVersion) throw new AppleAuthError('session', 'session-changed');
   return cacheSession(endpoint, developer, user);
 }
 
@@ -318,29 +322,26 @@ export async function authorizeAppleMusic(
       ? prepared
       : await prepareMusicKit(tokenEndpoint);
 
-  if (version !== sessionVersion) throw new Error('auth-cancelled');
+  if (version !== sessionVersion) throw new AppleAuthError('session', 'session-changed');
   let musicUserToken = options.forceReauth ? undefined : authorizedUser(ready.instance)?.musicUserToken;
-  if (!options.forceReauth) options.onAuthMethod?.(musicUserToken ? 'restored' : 'interactive');
-  if (!musicUserToken) {
+  if (musicUserToken) {
+    options.onAuthMethod?.('restored');
+  } else {
+    const finishObservation = options.onAuthMethod && observeAuthorization();
     try {
       musicUserToken = await ready.instance.authorize();
     } catch (error) {
-      const detail = describeMusicKitError(error);
-      if (/cancel|closed|abort|USER_CANCELLED/i.test(detail)) {
-        throw new Error(`auth-cancelled: ${detail}`);
-      }
-      if (/popup|blocked|window/i.test(detail)) {
-        throw new PopupBlockedError(`auth-unavailable: 浏览器拦截了 Apple 授权弹窗，请允许弹出窗口后重试（${detail}）`);
-      }
-      throw new Error(`auth-unavailable: Apple Music 授权失败（${detail}）`);
+      throw new AppleAuthError('authorize', musicKitReason(error), error);
+    } finally {
+      options.onAuthMethod?.(options.forceReauth ? 'reauth' : 'interactive', finishObservation?.());
     }
   }
 
-  if (!musicUserToken) {
-    throw new Error('auth-cancelled: 未获取到 Music User Token，授权窗口可能已关闭');
+  if (typeof musicUserToken !== 'string' || !musicUserToken.trim()) {
+    throw new AppleAuthError('authorize', 'missing-user-token');
   }
 
-  if (version !== sessionVersion) throw new Error('auth-cancelled');
+  if (version !== sessionVersion) throw new AppleAuthError('session', 'session-changed');
   const user = {
     musicUserToken,
     storefront: ready.instance.storefrontId || 'us',
@@ -348,6 +349,12 @@ export async function authorizeAppleMusic(
   };
   writeSession(user);
   return cacheSession(tokenEndpoint, ready, user);
+}
+
+export function resetAfterConnectionFailure(error: unknown) {
+  if (error instanceof AppleAuthError && error.failure.auth_stage === 'authorize'
+    && error.failure.auth_reason !== 'invalid-token' && !prepared?.instance.isAuthorized) return;
+  clearInMemoryMusicTokens();
 }
 
 export function clearInMemoryMusicTokens(): void {

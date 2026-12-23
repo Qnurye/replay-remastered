@@ -137,6 +137,10 @@ function adjustLightness(hex: string, lighter: boolean, againstLum: number, targ
   return '#' + byteHex(bestR) + byteHex(bestG) + byteHex(bestB);
 }
 
+export function sheetBackground({ bg, isDark }: Pick<SlidePalette, 'bg' | 'isDark'>): string {
+  return adjustLightness(bg, !isDark, isDark ? 1 : 0, isDark ? 15 : 9);
+}
+
 export function buildSlidePalette(artwork: ResolvedArtwork): SlidePalette {
   const cacheKey = `${artwork.bgColor}|${artwork.textColor1}|${artwork.textColor2}|${artwork.textColor3}|${artwork.textColor4}`;
   const cached = paletteCache.get(cacheKey);
