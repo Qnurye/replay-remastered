@@ -39,8 +39,6 @@ jobs:
           VITE_TOKEN_ENDPOINT: /token
         run: pnpm run build
 
-      - uses: ./.github/actions/check-motion
-
       - name: Check Cloudflare deployment secrets
         id: cf
         env:

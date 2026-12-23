@@ -3,9 +3,10 @@ name: CI
 on:
   pull_request:
   push:
-    branches-ignore:
-      - main
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -17,14 +18,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: pnpm/action-setup@v4
+      - &pnpm
+        uses: pnpm/action-setup@v4
 
-      - uses: actions/setup-node@v4
+      - &node
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
 
-      - name: Install dependencies
+      - &install
+        name: Install dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Type and Svelte check
@@ -33,7 +37,8 @@ jobs:
       - name: Unit tests
         run: pnpm test
 
-      - name: Production build
+      - &build
+        name: Production build
         env:
           VITE_ENABLE_LIVE_MUSICKIT: "true"
           VITE_TOKEN_ENDPOINT: /token
@@ -42,5 +47,30 @@ jobs:
       - name: Verify Worker bundle and outbound requests
         run: pnpm run test:worker
 
-      - uses: ./.github/actions/check-motion
-        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
+  motion:
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - *pnpm
+      - *node
+      - *install
+      - *build
+
+      - name: Install headless browser
+        run: pnpm exec playwright install --with-deps --only-shell ${{ matrix.browser }}
+
+      - name: Verify animation frames and interrupted gestures
+        run: pnpm test:motion --project=${{ matrix.browser }}
+
+      - name: Save failing frames and screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: motion-failures-${{ matrix.browser }}
+          path: test-results/
+          retention-days: 7

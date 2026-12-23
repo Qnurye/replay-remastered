@@ -194,7 +194,9 @@ pnpm run test:motion
 - 标签栏在支持 WebGL 的渲染线程中对比按住前后的截图。扣除整个控件的伸展后，只有按住的文字应该放大。测试还会模拟渲染线程无法创建 WebGL 上下文时的操作。
 - 逐页检查翻页、手势中断、播放器、图表和海报切换。移动端检查抽屉拖动，桌面端检查弹层切换和键盘焦点。
 
-失败时在本地 `test-results/` 或 CI 的 `motion-failures` 查看截图和采样记录。同仓库 PR 在预览上传前运行门禁，来自 fork 的 PR 和手动检查由 CI 运行，生产部署在上传前再次运行。Linux WebKit 使用 1 倍像素密度。真机刷新率需要单独测量。
+[CI](.github/workflows/ci.yml) 在 PR、`main` 更新和手动运行时并行检查 Chromium 和 WebKit。其他分支的推送只跑类型检查、单元测试、构建和 Worker 验证。失败时可在本地 `test-results/` 或 CI 的 `motion-failures-chromium` 和 `motion-failures-webkit` 查看截图和采样记录。Linux WebKit 使用 1 倍像素密度。真机刷新率需要单独测量。
+
+同仓库 PR 的[预览部署](.github/workflows/preview.yml)和 `main` 的生产部署都独立于 CI。构建完成后直接上传，部署后验证站点和令牌接口。CI 失败会单独显示，不会阻止部署或回滚已发布的版本。
 
 [生产工作流](.github/workflows/deploy.yml) 在 `main` 更新或手动运行时构建。部署需在 GitHub Actions 中配置 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID` 和 Worker 的 `MUSICKIT_PRIVATE_KEY`。自行部署还需替换域名、来源白名单、签名标识、[站点常量](src/lib/season.ts) 与页面元数据。
 
