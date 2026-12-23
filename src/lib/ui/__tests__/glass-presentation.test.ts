@@ -2,8 +2,13 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { onGlassPaint } from '../glass-surface-client';
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+
+function mockRetryClock() {
+  vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+}
 
 function presentation(present = onGlassPaint) {
   const pending: FrameRequestCallback[] = [];
@@ -41,10 +46,11 @@ it('waits for actual ink before replacing the readable label and closes both bit
   expect(pending).toHaveLength(0);
 });
 
-it.each(['top', 'middle', 'bottom'])('waits for the %s strip before revealing a sliced panel', async missing => {
+async function slicedPanel(missing: string) {
   vi.resetModules();
   const renderer = await import('../glass-surface-client');
-  const { show, reveal, flush, bitmap, close, pending, canvas } = presentation(renderer.onGlassPaint);
+  const fixture = presentation(renderer.onGlassPaint);
+  const { bitmap, canvas } = fixture;
   const layers = ['top', 'middle', 'bottom'].map(glassSlice => ({
     ...canvas, dataset: { glassSlice, glassRenderer: 'surface' },
   }));
@@ -59,15 +65,64 @@ it.each(['top', 'middle', 'bottom'])('waits for the %s strip before revealing a 
     expect(args[2] * args[3]).toBeLessThanOrEqual(64);
     return { ...pixel, alpha: ready || layer.dataset.glassSlice !== missing ? 128 : 0 };
   }));
+  return { ...fixture, paint: () => { ready = true; } };
+}
+
+it.each(['top', 'middle', 'bottom'])('waits for the %s strip before revealing a sliced panel', async missing => {
+  const { show, reveal, flush, close, pending, paint } = await slicedPanel(missing);
   reveal(true);
   await flush();
   expect(show).not.toHaveBeenCalled();
-  ready = true;
+  paint();
   await flush();
   expect(show).not.toHaveBeenCalled();
-  expect(close).toHaveBeenCalledTimes(6);
+  expect(close).toHaveBeenCalledTimes(4);
   await flush();
   expect(show.mock.calls).toEqual([[true]]);
+  expect(pending).toHaveLength(0);
+});
+
+it('reveals a slow strip after the first six frames without polling on every refresh', async () => {
+  const { show, reveal, flush, paint, pending, close } = await slicedPanel('bottom');
+  mockRetryClock();
+  reveal(true);
+  for (let frame = 0; frame < 100; frame++) {
+    if (frame === 60) paint();
+    vi.advanceTimersByTime(8);
+    await flush();
+    if (frame < 60) expect(show).not.toHaveBeenCalled();
+  }
+  expect(show.mock.calls).toEqual([[true]]);
+  expect(close.mock.calls.length).toBeLessThan(16);
+  expect(vi.getTimerCount()).toBe(0);
+  expect(pending).toHaveLength(0);
+});
+
+it('stops sampling a permanently blank strip and keeps the CSS rim', async () => {
+  const { show, reveal, flush, pending, close } = await slicedPanel('middle');
+  mockRetryClock();
+  reveal(true);
+  for (let frame = 0; frame < 120; frame++) {
+    vi.advanceTimersByTime(16);
+    await flush();
+  }
+  expect(show.mock.calls).toEqual([[false]]);
+  expect(close.mock.calls.length).toBeLessThan(20);
+  expect(vi.getTimerCount()).toBe(0);
+  expect(pending).toHaveLength(0);
+});
+
+it('cancels the pending strip retry when the renderer is disabled', async () => {
+  const { show, reveal, flush, paint, pending, close } = await slicedPanel('top');
+  mockRetryClock();
+  reveal(true);
+  for (let frame = 0; frame < 3; frame++) await flush();
+  expect(close).toHaveBeenCalledTimes(5);
+  expect(vi.getTimerCount()).toBe(1);
+  reveal(false);
+  paint();
+  expect(vi.getTimerCount()).toBe(0);
+  expect(show.mock.calls).toEqual([[false]]);
   expect(pending).toHaveLength(0);
 });
 
@@ -102,9 +157,14 @@ it('keeps the handle fallback while the first worker frame is waiting for presen
 
 it('keeps the fallback on a rejected canvas without leaving a frame loop running', async () => {
   const { show, reveal, flush, bitmap, pending } = presentation();
+  mockRetryClock();
   bitmap.mockRejectedValue(new Error('Canvas unavailable'));
   reveal(true);
-  for (let i = 0; i < 10; i++) await flush();
+  for (let i = 0; i < 10; i++) {
+    vi.advanceTimersByTime(200);
+    await flush();
+  }
   expect(show.mock.calls).toEqual([[false]]);
+  expect(vi.getTimerCount()).toBe(0);
   expect(pending).toHaveLength(0);
 });

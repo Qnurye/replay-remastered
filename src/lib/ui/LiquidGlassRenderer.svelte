@@ -73,7 +73,7 @@
     return () => {
       surface?.destroy();
       surface = undefined;
-      live = false;
+      reveal(false);
     };
   }
 

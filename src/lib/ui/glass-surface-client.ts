@@ -42,12 +42,15 @@ async function presentLayer(canvas: HTMLCanvasElement) {
 
 export function onGlassPaint(canvas: HTMLCanvasElement, show: (ready: boolean) => void) {
   let revision = 0;
+  let retry: ReturnType<typeof setTimeout> | undefined;
   return (ready: boolean) => {
     const current = ++revision;
+    clearTimeout(retry);
     if (!ready || typeof createImageBitmap !== 'function') return show(ready);
     const mounted = () => current === revision && canvas.isConnected;
     const deadline = performance.now() + 1500;
     let attempts = 0;
+    let pending: HTMLCanvasElement[] | undefined;
     async function reveal() {
       if (!mounted()) return;
       if (canvas.dataset.glassRenderer !== 'surface' && (canvas.width <= 1 || canvas.height <= 1)) {
@@ -55,12 +58,22 @@ export function onGlassPaint(canvas: HTMLCanvasElement, show: (ready: boolean) =
         else show(false);
         return;
       }
-      const layers = await Promise.allSettled(surfaceLayers(canvas).map(presentLayer));
+      const layers = pending ?? surfaceLayers(canvas);
+      const samples = await Promise.allSettled(layers.map(presentLayer));
       if (!mounted()) return;
-      if (layers.every(layer => layer.status === 'fulfilled' && layer.value)) {
+      pending = layers.filter((_, index) => {
+        const sample = samples[index];
+        return sample.status === 'rejected' || !sample.value;
+      });
+      if (!pending.length) {
         requestAnimationFrame(() => { if (mounted()) show(true); });
-      } else if (++attempts < 6) requestAnimationFrame(reveal);
-      else show(false);
+        return;
+      }
+      const remaining = deadline - performance.now();
+      if (remaining <= 0) return show(false);
+      if (++attempts <= 2) return requestAnimationFrame(reveal);
+      const delay = Math.min(16 * 2 ** (attempts - 3), 250, remaining);
+      retry = setTimeout(() => { if (mounted()) requestAnimationFrame(reveal); }, delay);
     }
     requestAnimationFrame(reveal);
   };
