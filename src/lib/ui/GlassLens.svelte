@@ -161,8 +161,8 @@
   }
 
   .refractive {
-    --veil: 22%;
-    --glass-body-opacity: 0.22;
+    --veil: var(--glass-clear-opacity);
+    --glass-body-opacity: 0.10;
     box-shadow: none;
   }
 
@@ -178,9 +178,8 @@
 
   .refractive .lens::after {
     box-shadow:
-      inset 0 0 0 0.65px rgb(255 255 255 / 34%),
-      inset 0 1.5px 1px -1px rgb(255 255 255 / 76%),
-      inset 0 -2px 2px -1.5px rgb(255 255 255 / 52%);
+      inset 0 1px 3px -1px rgb(255 255 255 / 12%),
+      inset 0 -1px 3px -1px rgb(255 255 255 / 10%);
   }
 
   .glass:has(> :global(.glass-material.is-live)) {

@@ -76,7 +76,9 @@ it.each([true, false])('shares the physical finish and tone across both shader p
     expect(panel.slice(optics.length)).toContain(name + '(');
     expect(interactive.slice(optics.length)).toContain(name + '(');
   }
-  expect(panel).toContain('if (within >= band) return face * bodyAlpha;');
+  expect(panel).toContain('vec4 body = face * bodyAlpha;');
+  expect(panel).toContain('if (within >= band) return body;');
+  expect(panel).toContain('over(vec4(lit, 1.0) * rimAlpha, body) * cover');
   expect(panel).not.toContain('if (d <= -band) return vec4(0.0)');
 });
 

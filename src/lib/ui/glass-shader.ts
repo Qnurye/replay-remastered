@@ -186,6 +186,7 @@ vec3 barGround(vec2 p, vec2 extent, float radius, vec2 normal, float within, flo
   vec2 uv = (p + shift) / extent + 0.5;
   vec3 frost = mix(paper, ink, 0.018 + 0.012 * (1.0 - uv.y));
   frost = mix(frost, accent, 0.015 + 0.035 * glow);
+  if (highlightsOnly) frost = mix(paper, frost, glow);
   vec3 tone = bodyTone(frost, 1.0 + mix(0.008, 0.043, dark) * glow);
   vec3 finish = glassFinish(tone, normal, within, 1.0);
   return highlightsOnly ? max(tone, finish) : finish;
@@ -396,7 +397,13 @@ vec4 crystalColor(vec2 p) {
   float glow = barGlow(p.x + halfSize.x, touchX, light);
   vec3 ground = barGround(p, cardSize, radius, normal, within, glow, highlightsOnly);
   vec4 face = over(pillTint(p.y / halfSize.y, max(selection, glow * 0.65)), vec4(ground, 1.0));
-  if (within >= band) return face * bodyAlpha;
+  vec4 body = face * bodyAlpha;
+  if (highlightsOnly) {
+    float y = p.y / cardSize.y + 0.5;
+    float veil = 0.07 * max(0.0, 1.0 - y / 0.55) + 0.04 * max(0.0, (y - 0.55) / 0.45);
+    body = over(vec4(veil), body);
+  }
+  if (within >= band) return body;
   float edge;
   float curve = refractionCurve(within, band, edgeFalloff, edge);
   float basePull = band * (1.0 - edgeScale);
@@ -416,17 +423,11 @@ vec4 crystalColor(vec2 p) {
   float fresnel = pow(edge, 3.8);
   float reflection = (0.18 + 0.38 * (1.0 - smoothstep(0.0, glassBevel, within))) * localLight;
   vec3 finished = clamp(face.rgb + (vec3(reflection) + fringe) * fresnel, 0.0, 1.0);
-  if (highlightsOnly) {
-    vec2 axis = normalize(vec2(-0.48 + light * (touchX / halfSize.x - 0.5), -1.0));
-    float incidence = dot(normal, axis);
-    float flare = pow(abs(incidence), 3.0);
-    vec3 separation = vec3(-1.0, 0.0, 1.0) * chromaticAberration * (1.0 + flare);
-    vec3 lip = 1.0 - smoothstep(vec3(0.0), vec3(1.35), vec3(within) + separation);
-    vec3 lit = mix(max(face.rgb, finished), vec3(1.0), lip);
-    float gleam = lip.g * (0.25 + 0.53 * flare);
-    return over(vec4(gleam), vec4(lit, 1.0) * bodyAlpha) * cover;
-  }
   float rimAlpha = mix(${CRYSTAL_OPTICS_DEFAULTS.rimAlphaLight}, ${CRYSTAL_OPTICS_DEFAULTS.rimAlphaDark}, dark) * fresnel;
+  if (highlightsOnly) {
+    vec3 lit = max(face.rgb, finished);
+    return over(vec4(lit, 1.0) * rimAlpha, body) * cover;
+  }
   float alpha = mix(bodyAlpha, 1.0, rimAlpha);
   vec4 glassLayer = vec4(finished, 1.0) * (alpha * cover);
   vec4 composited = over(glassLayer, baseShadow);
