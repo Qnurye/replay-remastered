@@ -2,64 +2,21 @@
   import { i18n } from '../i18n/store.svelte';
   import type { Locale } from '../i18n';
   import { fontFamilies } from '../styles/font-stacks';
+  import ListExpansion from './ListExpansion.svelte';
 
   const listId = $props.id();
 
   let open = $state(false);
-  let fadeTop = $state(false);
-  let fadeBottom = $state(false);
-  let trigger: HTMLButtonElement | undefined = $state();
-  let list: HTMLUListElement | undefined;
+  let trigger: HTMLButtonElement;
 
-  function toggle() {
-    open = !open;
-    if (open) revealSelected();
+  function setOpen(next: boolean) {
+    trigger.focus({ preventScroll: true });
+    open = next;
   }
 
   function choose(locale: Locale) {
-    const focused = list?.contains(document.activeElement);
     i18n.setLocale(locale);
-    open = false;
-    if (focused) trigger?.focus({ preventScroll: true });
-  }
-
-  function revealSelected() {
-    const item = list?.querySelector<HTMLElement>('[aria-checked="true"]');
-    if (!list || !item) return;
-    const top = item.offsetTop;
-    const bottom = top + item.offsetHeight;
-    if (top >= list.scrollTop && bottom <= list.scrollTop + list.clientHeight) return;
-    list.scrollTop = top - (list.clientHeight - item.offsetHeight) / 2;
-    measureEdges();
-  }
-
-  function measureEdges() {
-    if (!list) return;
-    const end = list.scrollHeight - list.clientHeight;
-    fadeTop = list.scrollTop > 1;
-    fadeBottom = end - list.scrollTop > 1;
-  }
-
-  function containScroll(node: HTMLUListElement) {
-    list = node;
-    const keepInside = (event: Event) => {
-      if (node.scrollHeight > node.clientHeight) event.stopPropagation();
-    };
-    const observer = new ResizeObserver(measureEdges);
-
-    observer.observe(node);
-    node.addEventListener('scroll', measureEdges, { passive: true });
-    node.addEventListener('wheel', keepInside, { passive: true });
-    node.addEventListener('touchstart', keepInside, { passive: true });
-    measureEdges();
-
-    return () => {
-      observer.disconnect();
-      node.removeEventListener('scroll', measureEdges);
-      node.removeEventListener('wheel', keepInside);
-      node.removeEventListener('touchstart', keepInside);
-      if (list === node) list = undefined;
-    };
+    setOpen(false);
   }
 </script>
 
@@ -71,7 +28,7 @@
     aria-expanded={open}
     aria-controls={listId}
     bind:this={trigger}
-    onclick={toggle}
+    onclick={() => setOpen(!open)}
   >
     <span class="lang-title">{i18n.t('common.language')}</span>
     <span class="lang-current">{i18n.meta.label}</span>
@@ -80,41 +37,30 @@
     </svg>
   </button>
 
-  <div class="lang-drawer" class:is-open={open} inert={!open}>
-    <div class="lang-clip">
-      <ul
-        id={listId}
-        class="lang-list"
-        class:fade-top={fadeTop}
-        class:fade-bottom={fadeBottom}
-        role="radiogroup"
-        aria-label={i18n.t('common.language')}
-        {@attach containScroll}
-      >
-        {#each i18n.locales as item (item.value)}
-          {@const selected = i18n.locale === item.value}
-          <li>
-            <button
-              data-action="language-select"
-              type="button"
-              role="radio"
-              class="lang-item"
-              class:is-selected={selected}
-              lang={item.htmlLang}
-              style:font-family={fontFamilies(item.value).ui}
-              aria-checked={selected}
-              onclick={() => choose(item.value)}
-            >
-              <span>{item.label}</span>
-              <svg class="lang-check" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
-                <path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </button>
-          </li>
-        {/each}
-      </ul>
-    </div>
-  </div>
+  <ListExpansion id={listId} {open}>
+    <ul class="lang-list" aria-label={i18n.t('common.language')}>
+      {#each i18n.locales as item (item.value)}
+        {@const selected = i18n.locale === item.value}
+        <li>
+          <button
+            data-action="language-select"
+            type="button"
+            class="lang-item"
+            class:is-selected={selected}
+            lang={item.htmlLang}
+            style:font-family={fontFamilies(item.value).ui}
+            aria-current={selected ? 'true' : undefined}
+            onclick={() => choose(item.value)}
+          >
+            <span>{item.label}</span>
+            <svg class="lang-check" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+              <path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </li>
+      {/each}
+    </ul>
+  </ListExpansion>
 </div>
 
 <style>
@@ -123,7 +69,13 @@
     --drawer-duration: 300ms;
     display: flex;
     flex-direction: column;
-    border-radius: 16px;
+    border-radius: var(--menu-item-radius);
+  }
+
+  .lang-trigger,
+  .lang-item {
+    position: relative;
+    isolation: isolate;
   }
 
   .lang-trigger {
@@ -134,14 +86,13 @@
     min-height: 46px;
     padding: 10px 14px;
     border: 0;
-    border-radius: 14px;
+    border-radius: inherit;
     background: transparent;
     text-align: left;
     font-family: var(--font-ui);
     color: var(--text-primary);
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition: background-color 140ms ease;
   }
 
   .lang-trigger:hover,
@@ -179,70 +130,13 @@
     transform: rotate(90deg);
   }
 
-  .lang-drawer {
-    display: grid;
-    grid-template-rows: 0fr;
-    transition: grid-template-rows var(--drawer-duration) var(--drawer-ease);
-  }
-
-  .lang-drawer.is-open {
-    grid-template-rows: 1fr;
-  }
-
-  .lang-clip {
-    min-height: 0;
-    overflow: hidden;
-  }
-
   .lang-list {
-    --fade-top: 0px;
-    --fade-bottom: 0px;
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    max-height: min(240px, 34dvh);
+    --language-inset: 4px;
+    display: grid;
+    gap: 4px;
+    padding: 8px var(--language-inset) var(--language-inset);
     margin: 0;
-    padding: 4px;
     list-style: none;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
-    touch-action: pan-y;
-    -webkit-mask-image: linear-gradient(
-      to bottom,
-      transparent,
-      #000 var(--fade-top),
-      #000 calc(100% - var(--fade-bottom)),
-      transparent
-    );
-    mask-image: linear-gradient(
-      to bottom,
-      transparent,
-      #000 var(--fade-top),
-      #000 calc(100% - var(--fade-bottom)),
-      transparent
-    );
-    opacity: 0;
-    translate: 0 -8px;
-    transition:
-      opacity 220ms var(--drawer-ease),
-      translate var(--drawer-duration) var(--drawer-ease);
-  }
-
-  .lang-list.fade-top {
-    --fade-top: 20px;
-  }
-
-  .lang-list.fade-bottom {
-    --fade-bottom: 20px;
-  }
-
-  .is-open .lang-list {
-    opacity: 1;
-    translate: none;
-    transition-delay: 40ms, 0ms;
   }
 
   .lang-item {
@@ -253,7 +147,7 @@
     min-height: 44px;
     padding: 10px 12px 10px 14px;
     border: 0;
-    border-radius: 12px;
+    border-radius: max(0px, calc(var(--menu-item-radius) - var(--language-inset)));
     background: transparent;
     font-family: var(--font-ui);
     font-size: 14px;
@@ -261,7 +155,6 @@
     text-align: left;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition: background-color 140ms ease, color 140ms ease;
   }
 
   .lang-item:hover,
@@ -295,27 +188,21 @@
     flex-shrink: 0;
     color: var(--text-primary);
     opacity: 0;
-    scale: 0.6;
+    transform: scale(0.6);
     transition:
       opacity 180ms var(--drawer-ease),
-      scale var(--drawer-duration) var(--drawer-ease);
+      transform var(--drawer-duration) var(--drawer-ease);
   }
 
   .is-selected .lang-check {
     opacity: 1;
-    scale: 1;
+    transform: scale(1);
   }
 
   @media (prefers-reduced-motion: reduce) {
     .lang-chevron,
-    .lang-drawer,
-    .lang-list,
     .lang-check {
       transition: none;
-    }
-
-    .lang-list {
-      translate: none;
     }
   }
 </style>

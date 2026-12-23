@@ -1,5 +1,8 @@
 import { lumaOfRgb, seamLighting } from './glass-lighting';
-import { LENS_BEZEL, LENS_CHROMA, LENS_EDGE_SCALE, LENS_FALLOFF, LENS_SPLIT, lensFit } from './lens-optics';
+import { createGlassProgram } from './glass-shader';
+import { glassContext, type SurfaceMessage } from './glass-surface';
+import { surfaceRenderer } from './surface-renderer';
+import { lensFit } from './lens-optics';
 import { settleOn, type LensInput, type LensLayout as Layout, type LensMessage as Message } from './liquid-lens-client';
 import { fitDockSimulation, pressDock, pullDock, releaseDock, stepDockSimulation, targetDock } from './rida-physics';
 
@@ -73,333 +76,13 @@ export function stepLensMachine(previous: Machine, input: LensInput, reducedMoti
   return state;
 }
 
-const fragment = `
-precision highp float;
-uniform sampler2D labelTexture;
-uniform vec2 viewport, center, size, lensCorner, dockCenter, dockSize, pillCenter, pillSize;
-uniform vec3 paper, ink, accent;
-uniform vec2 lightAxis;
-uniform float pixel, dark, handle, strength, presence, pillAlpha, chroma, light, touchX, fit, leftLuma, rightLuma;
-#define glassLightAxis lightAxis
-#define glassLight vec3(lightAxis, 0.0)
-const float glassShinePower = 3.0, glassBevel = 1.2, glassBevelCurve = 1.0;
-const float glassShadeStart = 0.0, glassShadePeak = 7.0, glassShadeEnd = 18.0;
-const float glassSideShadeStart = 5.0, glassSideShadeEnd = 17.0;
-const float glassSheenFalloff = 1.0;
-const float glassEdge = 0.34, glassEdgeWidth = 0.67, glassEdgeFocus = 1.0;
-const float barEdgeFalloff = float(${LENS_FALLOFF}), barEdgeScale = ${LENS_EDGE_SCALE};
-const float swirlAmount = 0.0, swirlShare = 0.0;
-#define glassShade mix(0.019, 0.017, dark)
-#define glassSideShade glassShade
-#define glassShine (mix(31.0, 44.0, dark) / 255.0)
-#define glassGlint glassShine
-#define glassSheen (mix(10.0, 12.0, dark) / 255.0)
-#define glassExitSheen glassSheen
-#define glassSheenDepth mix(6.0, 5.5, dark)
-#define glassEdgeCap ((24.0 / 78.0) * (1.0 - dark))
-#define barBezel (float(${LENS_BEZEL}) * fit)
-#define shadow (mix(0.06, 0.16, dark) * presence)
-#define shadowOffset (6.0 * fit)
-#define shadowRadius (9.0 * fit)
-#define shadowBand (0.9 * min(lensCorner.x, lensCorner.y))
-
-float capsule(vec2 p, vec2 halfSize, float radius) {
-  vec2 q = abs(p) - (halfSize - radius);
-  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
-}
-
-float scaledCapsule(vec2 p, vec2 halfSize, vec2 corner, out vec2 q) {
-  vec2 cap = max(corner, vec2(0.0001));
-  q = abs(p) - (halfSize - cap);
-  if (q.x > 0.0 && q.y > 0.0) {
-    vec2 along = q / cap;
-    float reach = length(along);
-    return reach * (reach - 1.0) / max(length(along / cap), 0.000001);
-  }
-  if (q.x > 0.0) return q.x - cap.x;
-  if (q.y > 0.0) return q.y - cap.y;
-  return max(q.x - cap.x, q.y - cap.y);
-}
-
-float bevelGleam(vec2 normal, float tilt, vec3 light) {
-  vec3 surface = vec3(normal * sin(tilt), cos(tilt));
-  return pow(max(dot(surface, light), 0.0), glassShinePower);
-}
-
-void glassFinishAffine(vec2 normal, float within, float amount, out float mul, out float add) {
-  mul = 1.0;
-  add = 0.0;
-  if (amount <= 0.0) return;
-  float reach = max(max(glassShadeEnd, glassSideShadeEnd), max(glassBevel, glassSheenDepth));
-  if (within >= reach) {
-    if (glassLight.z > 0.0) {
-      add = (glassShine + glassGlint) * pow(glassLight.z, glassShinePower) * amount;
-    }
-    return;
-  }
-  float facing = dot(normal, glassLightAxis);
-  float darken = 0.0;
-  if (within < glassShadeEnd && facing > 0.0) {
-    float bump = smoothstep(glassShadeStart, glassShadePeak, within) * (1.0 - smoothstep(glassShadePeak, glassShadeEnd, within));
-    darken += glassShade * facing * bump;
-  }
-  if (within < glassSideShadeEnd) {
-    float flank = 1.0 - abs(facing);
-    float flankBand = 1.0 - smoothstep(glassSideShadeStart, glassSideShadeEnd, within);
-    darken += glassSideShade * flank * flankBand;
-  }
-  if (darken > 0.0) {
-    mul *= 1.0 - clamp(amount * darken, 0.0, 1.0);
-  }
-  if (within < glassSheenDepth) {
-    float entry = facing > 0.0 ? pow(facing, glassShinePower) : 0.0;
-    float exit = facing < 0.0 ? pow(-facing, glassShinePower) : 0.0;
-    float carried = pow(1.0 - clamp(within / max(glassSheenDepth, 0.001), 0.0, 1.0), glassSheenFalloff);
-    float sheen = (glassSheen * entry + glassExitSheen * exit) * carried;
-    float s = clamp(sheen * amount, 0.0, 1.0);
-    mul *= (1.0 - s);
-    add = add * (1.0 - s) + s;
-  }
-  float gleam = 0.0;
-  if (within < glassBevel) {
-    float tilt = pow(1.0 - clamp(within / max(glassBevel, 0.001), 0.0, 1.0), glassBevelCurve) * 1.5707963;
-    gleam = glassShine * bevelGleam(normal, tilt, glassLight) + glassGlint * bevelGleam(normal, tilt, vec3(-glassLight.xy, glassLight.z));
-  } else if (glassLight.z > 0.0) {
-    gleam = (glassShine + glassGlint) * pow(glassLight.z, glassShinePower);
-  }
-  add += gleam * amount;
-}
-
-vec3 glassFinish(vec3 seen, vec2 normal, float within, float amount) {
-  if (amount <= 0.0) return seen;
-  float mul;
-  float add;
-  glassFinishAffine(normal, within, amount, mul, add);
-  return min(seen * mul + add, vec3(1.0));
-}
-
-float glassHairline(vec2 normal, float outside) {
-  if (outside <= -0.5 || outside >= max(glassEdgeWidth, 0.001)) return 0.0;
-  float flank = 1.0 - abs(dot(normal, glassLightAxis));
-  float band = clamp(outside + 0.5, 0.0, 1.0) * (1.0 - smoothstep(0.0, max(glassEdgeWidth, 0.001), outside));
-  return clamp(glassEdge * mix(glassEdgeCap, 1.0, pow(flank, glassEdgeFocus)) * band, 0.0, 1.0);
-}
-
-float gaussianEdge(float x) {
-  float a = abs(x) * 0.70710678;
-  float t = 1.0 + a * (0.278393 + a * (0.230389 + a * (0.000972 + a * 0.078108)));
-  float e = 1.0 - 1.0 / (t * t * t * t);
-  return 0.5 * (1.0 + sign(x) * e);
-}
-
-float shapeDistance(vec2 p, vec2 halfSize, float corner, out vec2 normal) {
-  float radius = min(min(halfSize.x, halfSize.y), corner);
-  vec2 q = abs(p) - (halfSize - radius);
-  vec2 spine = max(q, 0.0);
-  normal = vec2(0.0, 1.0);
-  if (length(spine) > 0.0001) {
-    normal = normalize(spine) * sign(p + vec2(0.00001));
-  } else if (q.x > q.y) {
-    normal = vec2(sign(p.x + 0.00001), 0.0);
-  } else {
-    normal = vec2(0.0, sign(p.y + 0.00001));
-  }
-  return length(spine) + min(max(q.x, q.y), 0.0) - radius;
-}
-
-vec3 boundedFringe(vec3 split, vec3 middle, float limit) {
-  return middle + clamp(split - middle, -limit, limit);
-}
-
-void glassRefraction(vec2 p, vec2 normal, float within, float radius, float bend, vec2 lens, out vec2 shiftGreen, out float spread, out float edge) {
-  float band = clamp(barBezel, 1.0, radius);
-  edge = 1.0 - clamp(within / band, 0.0, 1.0);
-  shiftGreen = vec2(0.0);
-  spread = 0.0;
-  if (edge > 0.0 && bend > 0.0) {
-    float curve = pow(edge, barEdgeFalloff);
-    float pull = radius * (lens.x - 1.0) * curve * bend;
-    spread = lens.y * curve * bend;
-    vec2 tangent = vec2(-normal.y, normal.x);
-    float swirl = swirlAmount != 0.0 ? swirlAmount * sin(dot(p, tangent) / max(radius, 1.0) * 3.14159) * curve : 0.0;
-    shiftGreen = normal * pull + tangent * swirl * pull * swirlShare;
-  }
-}
-
-float lensShadowAt(vec2 here) {
-  if (shadow <= 0.0) return 0.0;
-  vec2 halfSize = size * 0.5;
-  vec2 corner = min(lensCorner, halfSize);
-  if (min(corner.x, corner.y) <= 0.0) return 0.0;
-  vec2 p = here - center;
-  vec2 dropped;
-  float dropDistance = scaledCapsule(p - vec2(0.0, shadowOffset), halfSize, corner, dropped);
-  float sigma = max(shadowRadius, 0.001);
-  float ring = gaussianEdge((dropDistance + shadowBand) / sigma) - gaussianEdge(dropDistance / sigma);
-  return shadow * ring;
-}
-
-vec4 over(vec4 topLayer, vec4 base) {
-  return topLayer + base * (1.0 - topLayer.a);
-}
-
-vec4 pillAt(vec2 at) {
-  vec2 halfSize = pillSize * 0.5;
-  vec2 q;
-  float d = scaledCapsule(at - pillCenter, halfSize, vec2(min(halfSize.x, halfSize.y)), q);
-  float lift = 1.0 - 0.17 * clamp((at.y - pillCenter.y) / halfSize.y, -1.0, 1.0);
-  float alpha = mix(0.075, 0.16, dark) * lift * pillAlpha * clamp(0.5 - d, 0.0, 1.0);
-  return vec4(vec3(dark), 1.0) * alpha;
-}
-
-vec3 bodyTone(vec3 seen, float lifted) {
-  vec3 lift = vec3(mix(132.5, 32.0, dark) / 255.0);
-  float gain = mix(0.474, 0.99, dark);
-  float curve = 0.395 * dark;
-  float saturation = mix(0.9, 1.2, dark);
-  vec3 weights = vec3(0.2126, 0.7152, 0.0722);
-  float luma = dot(seen, weights);
-  vec3 toned = seen + lift * lifted + luma * (gain - curve * luma) - luma;
-  float tonedLuma = dot(toned, weights);
-  return clamp(vec3(tonedLuma) + (toned - vec3(tonedLuma)) * saturation, 0.0, 1.0);
-}
-
-float barCast(vec2 at) {
-  float d = capsule(at - dockCenter - vec2(0.0, 7.0), dockSize * 0.5, dockSize.y * 0.5);
-  return 0.012 * (1.0 - gaussianEdge(d / 2.2));
-}
-
-vec4 barGround(vec2 at) {
-  vec2 normal;
-  vec2 p = at - dockCenter;
-  float radius = dockSize.y * 0.5;
-  float d = shapeDistance(p, dockSize * 0.5, radius, normal);
-  float cover = clamp(0.5 - d, 0.0, 1.0);
-  float rim = glassHairline(normal, d);
-  if (cover <= 0.0) return vec4(0.0, 0.0, 0.0, rim);
-  float within = max(-d, 0.0);
-  vec2 shift;
-  float spread, edge;
-  glassRefraction(p, normal, within, radius, 1.0, vec2(barEdgeScale, 0.0), shift, spread, edge);
-  vec2 uv = (p + shift) / dockSize + 0.5;
-  float glow = light * (1.0 - smoothstep(0.0, 130.0, abs(at.x - touchX)));
-  vec3 frost = mix(paper, ink, 0.018 + 0.012 * (1.0 - uv.y));
-  frost = mix(frost, accent, 0.015 + 0.035 * glow);
-  vec3 tone = bodyTone(frost, 1.0 + mix(0.008, 0.043, dark) * glow);
-  vec3 ground = glassFinish(tone, normal, within, 1.0);
-  vec4 base = over(pillAt(at), vec4(ground, 1.0));
-  vec4 label = SAMPLE(labelTexture, p / dockSize + 0.5);
-  return over(vec4(0.0, 0.0, 0.0, rim), over(label, base) * cover);
-}
-
-float sideLuma(vec2 normal) {
-  return mix(leftLuma, rightLuma, smoothstep(-0.55, 0.55, normal.x));
-}
-
-vec3 prismaticRim(vec3 lens, vec2 normal, float within) {
-  float side = sideLuma(normal);
-  float facing = pow(max(dot(normal, lightAxis), 0.0), 1.4);
-  vec3 depth = (vec3(within) - (1.3 + vec3(-0.7, 0.0, 0.7) * chroma)) / 1.1;
-  vec3 fringe = exp(-depth * depth) * facing * side * 0.5;
-  float bloom = exp(-within / 6.0) * facing * max(side - 1.0, 0.0) * 0.4;
-  float recede = (1.0 - smoothstep(0.0, 9.0, within)) * clamp(1.0 - side, 0.0, 1.0) * (1.0 - facing) * 0.3;
-  return min(lens * (1.0 - recede) + fringe + bloom, vec3(1.0));
-}
-
-vec4 lensSource(vec2 at) {
-  if (handle > 0.5) {
-    float seam = at.x - viewport.x * 0.5;
-    float line = 1.0 - smoothstep(0.5 - pixel * 0.5, 0.5 + pixel * 0.5, abs(seam));
-    return vec4(mix(mix(paper, ink, step(0.0, seam)), vec3(1.0), line), line);
-  }
-  vec4 bar = barGround(at);
-  return vec4(bar.rgb + paper * (1.0 - bar.a), 1.0);
-}
-
-vec4 navColor(vec2 here) {
-  vec4 plain = vec4(0.0);
-  if (handle < 0.5) plain = over(barGround(here), vec4(0.0, 0.0, 0.0, barCast(here)));
-  if (presence <= 0.0) return plain;
-  vec2 halfSize = size * 0.5;
-  vec2 p = here - center;
-  vec2 corner = min(lensCorner, halfSize);
-  float radius = min(corner.x, corner.y);
-  vec2 q;
-  float d = scaledCapsule(p, halfSize, corner, q);
-  float coverage = clamp(0.5 - d, 0.0, 1.0);
-  vec4 shaded = over(vec4(0.0, 0.0, 0.0, lensShadowAt(here) * (1.0 - coverage)), plain);
-  if (d >= glassEdgeWidth) return shaded;
-  float bend = mix(strength, 1.0, handle);
-  float within = max(-d, 0.0);
-  vec2 spine = max(q, 0.0);
-  vec2 normal = vec2(0.0, 1.0);
-  if (length(spine) > 0.0001) {
-    normal = normalize(spine * (radius * radius) / max(corner * corner, vec2(0.000001))) * sign(p + vec2(0.00001));
-  } else if (q.x > q.y) {
-    normal = vec2(sign(p.x + 0.00001), 0.0);
-  } else {
-    normal = vec2(0.0, sign(p.y + 0.00001));
-  }
-  float band = clamp(barBezel, 1.0, radius);
-  float edge = 1.0 - clamp(within / band, 0.0, 1.0);
-  float curve = pow(edge, barEdgeFalloff);
-  vec2 inner = p * mix(1.0, 0.903, bend);
-  vec2 shiftGreen = normal * band * (barEdgeScale - 1.0) * curve * bend;
-  float split = chroma * ${LENS_SPLIT} * curve * bend;
-  vec2 shiftRed = shiftGreen - normal * split;
-  vec2 shiftBlue = shiftGreen + normal * split;
-  vec2 base = center + inner;
-  vec4 middle = lensSource(base + shiftGreen);
-  vec3 seen = middle.rgb;
-  if (split > 0.001) {
-    vec3 channels = vec3(lensSource(base + shiftRed).r, middle.g, lensSource(base + shiftBlue).b);
-    seen = boundedFringe(channels, middle.rgb, ${LENS_CHROMA});
-  }
-  float finish = smoothstep(0.0, 0.35, bend);
-  float lineAlpha = (1.0 - smoothstep(0.0, pixel * 0.9, within)) * 0.45 * mix(1.6, 0.4, dark) * finish;
-  vec3 edgeColor = mix(vec3(0.7, 0.7, 0.72), vec3(0.75, 0.75, 0.78), dark);
-  vec3 lens = mix(glassFinish(seen, normal, within, finish), edgeColor, lineAlpha);
-  if (handle > 0.5) lens = prismaticRim(lens, normal, within);
-  float alpha = handle > 0.5 ? min(1.0, 0.08 + middle.a * 0.84 + edge * edge * 0.8) : 1.0;
-  vec4 resultColor = over(vec4(lens, 1.0) * alpha * coverage * presence, shaded);
-  return over(vec4(0.0, 0.0, 0.0, glassHairline(normal, d) * presence), resultColor);
-}
-
-void main() {
-  OUTPUT = navColor(vec2(gl_FragCoord.x * pixel, viewport.y - gl_FragCoord.y * pixel));
-}
-`;
-
 type Frame = ReturnType<typeof stepDockSimulation>;
 type Draw = (layout: Layout, frame: Frame, labels?: ImageBitmap) => void;
 
-function webgl(gl: WebGLRenderingContext | WebGL2RenderingContext, modern: boolean): Draw {
-  const program = gl.createProgram()!;
-  function compile(type: number, source: string) {
-    const shader = gl.createShader(type)!;
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader) ?? 'Shader');
-    gl.attachShader(program, shader);
-    gl.deleteShader(shader);
-  }
-  compile(gl.VERTEX_SHADER, (modern ? '#version 300 es\nin' : 'attribute') +
-    ' vec2 point; void main(){ gl_Position = vec4(point, 0., 1.); }');
-  compile(gl.FRAGMENT_SHADER, (modern ? '#version 300 es\nout highp vec4 result;\n' : '') +
-    fragment.replaceAll('SAMPLE', modern ? 'texture' : 'texture2D').replaceAll('OUTPUT', modern ? 'result' : 'gl_FragColor'));
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program) ?? 'Link');
-  gl.useProgram(program);
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  const point = gl.getAttribLocation(program, 'point');
-  gl.enableVertexAttribArray(point);
-  gl.vertexAttribPointer(point, 2, gl.FLOAT, false, 0, 0);
-  const locations = new Map<string, WebGLUniformLocation | null>();
-  function uniform(name: string) {
-    if (!locations.has(name)) locations.set(name, gl.getUniformLocation(program, name));
-    return locations.get(name)!;
-  }
+function webgl(gl: WebGLRenderingContext | WebGL2RenderingContext, modern: boolean, mode: Layout['mode']): Draw {
+  const uniform = createGlassProgram(gl, modern, mode);
+  const glyphs = mode === 'segmented' ? new OffscreenCanvas(1, 1).getContext('bitmaprenderer') : null;
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
   const parser = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })!;
   function rgbOf(css: string): [number, number, number] {
     parser.fillStyle = css;
@@ -413,13 +96,6 @@ function webgl(gl: WebGLRenderingContext | WebGL2RenderingContext, modern: boole
     const [r, g, b] = parser.getImageData(0, 0, 1, 1).data;
     return [r, g, b];
   }
-  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-  gl.uniform1i(uniform('labelTexture'), 0);
   let palette = '';
   let lumas = [0.5, 0.5];
   return (layout, frame, labels) => {
@@ -441,8 +117,12 @@ function webgl(gl: WebGLRenderingContext | WebGL2RenderingContext, modern: boole
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     if (labels) {
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, labels);
+      if (glyphs) {
+        if (glyphs.canvas.width !== labels.width) glyphs.canvas.width = labels.width;
+        if (glyphs.canvas.height !== labels.height) glyphs.canvas.height = labels.height;
+        glyphs.transferFromImageBitmap(labels);
+      }
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, glyphs?.canvas ?? labels);
       labels.close();
     }
     const handle = layout.mode === 'handle';
@@ -459,7 +139,6 @@ function webgl(gl: WebGLRenderingContext | WebGL2RenderingContext, modern: boole
     gl.uniform2f(uniform('pillSize'), pill.width, pill.height);
     gl.uniform1f(uniform('pixel'), 1 / layout.dpr);
     gl.uniform1f(uniform('fit'), handle ? 1 : lensFit(layout.width - 48));
-    gl.uniform1f(uniform('handle'), Number(handle));
     gl.uniform1f(uniform('dark'), Number(handle || layout.isDark));
     gl.uniform1f(uniform('chroma'), Number(!layout.reducedChroma));
     gl.uniform1f(uniform('strength'), frame.lift);
@@ -471,52 +150,7 @@ function webgl(gl: WebGLRenderingContext | WebGL2RenderingContext, modern: boole
   };
 }
 
-export const LENS_CONTEXT: WebGLContextAttributes = Object.freeze({
-  alpha: true,
-  premultipliedAlpha: true,
-  preserveDrawingBuffer: true,
-  antialias: true,
-  powerPreference: 'high-performance',
-});
-
-function renderer(surface: OffscreenCanvas): Draw {
-  const modern = surface.getContext('webgl2', LENS_CONTEXT);
-  const gl = modern ?? surface.getContext('webgl', LENS_CONTEXT);
-  if (gl) {
-    surface.addEventListener('webglcontextlost', () => self.postMessage('failed'));
-    return webgl(gl, Boolean(modern));
-  }
-  const ctx = surface.getContext('2d');
-  if (!ctx) throw Error('Canvas unavailable');
-  let bitmap: ImageBitmap | undefined;
-  return (layout, frame, labels) => {
-    if (labels) {
-      bitmap?.close();
-      bitmap = labels;
-    }
-    const margin = layout.mode === 'handle' ? 14 : 24;
-    ctx.setTransform(layout.dpr, 0, 0, layout.dpr, 0, 0);
-    ctx.clearRect(0, 0, layout.width, layout.height);
-    ctx.translate(margin, margin);
-    const shape = (box: Frame['bar'], fill: string, alpha: number) => {
-      ctx.beginPath();
-      ctx.roundRect(box.x - box.width / 2, box.y - box.height / 2, box.width, box.height, 100);
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = fill;
-      ctx.fill();
-      ctx.strokeStyle = '#ffffff66';
-      ctx.stroke();
-    };
-    const { bar, pill, lens } = frame;
-    if (layout.mode === 'segmented') {
-      shape(bar, layout.bgColor, 0.92);
-      shape(pill, layout.isDark ? '#ffffff33' : '#00000014', frame.pillAlpha);
-    }
-    shape(lens, '#ffffff22', frame.lensAlpha);
-    ctx.globalAlpha = 1;
-    if (bitmap) ctx.drawImage(bitmap, bar.x - bar.width / 2, bar.y - bar.height / 2, bar.width, bar.height);
-  };
-}
+export { LENS_CONTEXT } from './glass-surface';
 
 function run(scope: DedicatedWorkerGlobalScope) {
   let surface: OffscreenCanvas;
@@ -528,6 +162,7 @@ function run(scope: DedicatedWorkerGlobalScope) {
   let last = 0;
   let deadline = 0;
   let ready = false;
+  let generation = 0;
   let velocityUntil = 0;
   let origin = 0;
   let pressedIndex = 0;
@@ -546,7 +181,7 @@ function run(scope: DedicatedWorkerGlobalScope) {
     labels = undefined;
     if (!ready) {
       ready = true;
-      scope.postMessage('ready');
+      scope.postMessage({ type: 'ready', generation });
     }
     if (frame.moving || dock.velocity) {
       deadline = Math.max(now, deadline + interval);
@@ -563,10 +198,17 @@ function run(scope: DedicatedWorkerGlobalScope) {
 
   function configure(data: Extract<Message, { type: 'layout' }>) {
     const next = data.layout;
+    generation = data.generation;
     layout = next;
     if (data.canvas) {
       surface = data.canvas;
-      draw = renderer(surface);
+      const context = glassContext(surface, () => scope.postMessage('failed'));
+      if (!context) {
+        data.labelBitmap?.close();
+        scope.close();
+        return false;
+      }
+      draw = webgl(context.gl, context.modern, next.mode);
     }
     fit(next);
     adoptLabels(data.labelBitmap);
@@ -581,6 +223,7 @@ function run(scope: DedicatedWorkerGlobalScope) {
     } else {
       settleOn(dock, next.index);
     }
+    return true;
   }
 
   function fit(next: Layout) {
@@ -596,15 +239,28 @@ function run(scope: DedicatedWorkerGlobalScope) {
     labels = bitmap;
   }
 
-  scope.onmessage = ({ data }: MessageEvent<Message>) => {
-    if (data.type === 'pause') {
+  let paintSurface: ReturnType<typeof surfaceRenderer> | undefined;
+  scope.onmessage = ({ data }: MessageEvent<Message | SurfaceMessage>) => {
+    if (data.type === 'visibility' || 'id' in data) {
+      paintSurface ??= surfaceRenderer(scope);
+      paintSurface(data);
+      return;
+    }
+    if (data.type === 'pause' || data.type === 'park') {
       scope.clearTimeout(timer);
       timer = undefined;
       ready = false;
+      labels?.close();
+      labels = undefined;
+      if (data.type === 'park') {
+        surface.width = surface.height = 1;
+        scope.postMessage('parked');
+      }
       return;
     }
-    if (data.type === 'layout') configure(data);
-    else if (data.type === 'labels') {
+    if (data.type === 'layout') {
+      if (!configure(data)) return;
+    } else if (data.type === 'labels') {
       adoptLabels(data.labelBitmap);
       if (!ready) return;
     } else if (!ready || layout.mode !== 'segmented') return;

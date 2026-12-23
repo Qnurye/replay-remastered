@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildReplayReport } from '../../analytics';
 import { buildSlidePalette, contrastRatio } from '../../color';
 import { loadDemoScenario } from '../../demo/datasets';
-import { LOCALE_LIST } from '../../i18n';
+import { formatNumber, LOCALE_LIST } from '../../i18n';
 import { genreLabels, listenerNotes } from '../../i18n/listener-notes';
 import { APP_TITLE, POSTER_ADDRESS } from '../../season';
 import type { DemoScenarioId } from '../../types';
@@ -43,6 +43,19 @@ describe.each([
         expect(palette.contrastPrimary).toBeGreaterThanOrEqual(4.5);
         expect(palette.contrastSecondary).toBeGreaterThanOrEqual(4.5);
       }
+    }
+  });
+
+  it('sets the listening total and age in upright type', () => {
+    const report = buildReplayReport(dataset(id));
+    const { blocks } = computePosterLayout(report);
+    const texts = blocks.filter(block => block.kind === 'text');
+    const numbers = texts.filter(block => [formatNumber(report.insights!.totalMinutes), `${report.analysis.age.listeningAge} 岁`].includes(block.text));
+    expect(numbers).toHaveLength(2);
+    expect(texts.some(block => /^#\d+/.test(block.text))).toBe(false);
+    for (const { style } of numbers) {
+      expect(style.family).not.toContain('Replay Imprint');
+      expect(style.weight).not.toMatch(/italic|oblique/);
     }
   });
 
@@ -126,7 +139,7 @@ it('gives the modern edition a large, tightly tracked headline below the lifted 
   expect(cover.y).toBeLessThan(220);
   expect(inset.y + inset.height).toBeLessThan(title.y);
   expect(title.style.size).toBeGreaterThan(120);
-  for (const label of [labels[0], title, labels.find(block => block.text === '#01')!]) {
+  for (const label of [labels[0], title, labels.find(block => block.text === formatNumber(report.insights!.totalMinutes))!]) {
     expect(label.style.weight).toBe('900');
     expect(label.style.tracking).toBeLessThan(0);
   }
@@ -183,7 +196,7 @@ it('centres a single sleeve when both sides are on the same album', () => {
   expect(covers).toHaveLength(1);
   expect(covers[0].x + covers[0].width / 2).toBe((72 + 824) / 2);
   const labels = blocks.filter(block => block.kind === 'text').map(block => block.text);
-  expect(labels).toEqual(expect.arrayContaining(['#01', '#91']));
+  expect(labels.join(' ')).not.toMatch(/#01|#91/);
   expect(labels).not.toContain('A');
   expect(labels).not.toContain('B');
 });

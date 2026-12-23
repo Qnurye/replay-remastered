@@ -1,0 +1,151 @@
+import { normalizeHex } from '../../color';
+import type { GenreDesign } from '../../genre-design';
+import { t } from '../../i18n';
+import type { RankedSong } from '../../types';
+import { paintDisc } from '../disc';
+import { posterCaption, type PosterPage } from '../page';
+
+type RecordFace = {
+  song: RankedSong;
+  year: number;
+  back?: RankedSong | null;
+};
+
+type Metric = { kicker: string; hero: string; unit: string };
+
+function metric(page: PosterPage, { kicker, hero, unit }: Metric) {
+  const space = page.locale === 'fr' || page.locale === 'es' || (page.locale === 'en' && unit !== '%');
+  page.text(kicker, 72, 192, 936, 46, { align: 'center', color: page.palette.textSecondary });
+  page.text(hero + (space ? '\u00a0' : '') + unit, 72, 252, 936, 178, { family: 'display', align: 'center' });
+}
+
+function sleeve(page: PosterPage, { song, back }: RecordFace, x: number, y: number, size: number, rotation = 0) {
+  if (back && back.id !== song.id) {
+    page.cover(back.artwork, x - size * 0.09, y + size * 0.06, size * 0.91, {
+      rank: back.rank, rotation: rotation - 0.052, shadow: true,
+    });
+  }
+  page.cover(song.artwork, x, y, size, { rank: song.rank, rotation, shadow: true });
+}
+
+function caption(page: PosterPage, { song, year }: RecordFace, y: number, tag = '') {
+  const detail = posterCaption(tag, song.artistName, year > 0 ? year : '');
+  page.text(song.name, 72, y, 936, 57, { family: 'display', align: 'center', lines: 2 });
+  if (detail) page.text(detail, 72, y + 142, 936, 36, { align: 'center', color: page.palette.textSecondary, lines: 2 });
+}
+
+type EraSelection = RecordFace & {
+  tag: string;
+  ageGap: string;
+  activeYear: number;
+  tones: readonly string[];
+};
+
+function timeline(page: PosterPage, { activeYear, tones }: EraSelection) {
+  const { buckets } = page.report.releaseEra;
+  const gap = Math.min(6, 180 / buckets.length);
+  const weighted = 936 + gap - 2 * gap * buckets.length;
+  let x = 72;
+  const bars = buckets.map(({ year, share }, index) => {
+    const width = gap + weighted * share;
+    const bar = { x, width, color: tones[index], year };
+    x += width + gap;
+    return bar;
+  });
+
+  page.text(t('slide05.timelineTitle', undefined, page.locale), 72, 1492, 936, 34, { color: page.palette.textSecondary });
+  page.draw(ctx => {
+    for (const bar of bars) {
+      const height = bar.year === activeYear ? 96 : 68;
+      ctx.fillStyle = bar.color;
+      ctx.fillRect(bar.x, 1656 - height, bar.width, height);
+    }
+  });
+
+  const tick = { family: 'mono', color: page.palette.textSecondary } as const;
+  page.text(String(bars[0].year), 72, 1678, 130, 34, tick);
+  page.text(String(bars[bars.length - 1].year), 878, 1678, 130, 34, { ...tick, align: 'right' });
+  const selected = bars.find(bar => bar.year === activeYear);
+  if (!selected || selected === bars[0] || selected === bars.at(-1)) return;
+  const center = selected.x + selected.width / 2;
+  if (center < 268 || center > 812) return;
+  page.text(String(activeYear), center - 65, 1678, 130, 34, { family: 'mono', align: 'center' });
+}
+
+export function releaseEraPoster(page: PosterPage, selection: EraSelection) {
+  const { listeningAge, birthYear } = page.report.analysis.age;
+  const kicker = t('slide05.kicker', undefined, page.locale);
+  if (listeningAge === null) page.headline(kicker, selection.ageGap);
+  else metric(page, { kicker, hero: String(listeningAge), unit: t('slide05.ageUnit', undefined, page.locale) });
+  if (birthYear !== null) {
+    page.text(t('slide05.avgYear', { year: birthYear }, page.locale), 72, 482, 936, 36, {
+      align: 'center', color: page.palette.textSecondary,
+    });
+  }
+
+  const showTimeline = page.report.releaseEra.buckets.length > 1;
+  const size = showTimeline ? 664 : 808;
+  const x = 540 - size / 2 + (selection.back ? 32 : 0);
+  const y = showTimeline ? 574 : 606;
+  sleeve(page, selection, x, y, size);
+  caption(page, selection, y + size + 12, selection.tag);
+  if (showTimeline) timeline(page, selection);
+}
+
+type Pane = RecordFace & { role: string };
+
+export function newVsOldPoster(page: PosterPage, header: Metric, comparison: [Pane, Pane] | null, seam: number) {
+  metric(page, header);
+  if (!comparison) {
+    const song = page.report.analysis.tracks[0];
+    if (song) {
+      const single = { song, year: song.releaseYear };
+      sleeve(page, single, 120, 548, 840);
+      caption(page, single, 1440);
+    }
+    return;
+  }
+
+  const focus = seam >= 50 ? 0 : 1;
+  for (const index of [1 - focus, focus]) {
+    const left = index === 0;
+    const size = 540 + 1.8 * (left ? seam : 100 - seam);
+    sleeve(page, comparison[index], left ? 72 : 1008 - size, (left ? 844 : 948) - size / 2, size);
+  }
+
+  const muted = { align: 'center', color: page.palette.textSecondary } as const;
+  comparison.forEach(({ song, role, year }, index) => {
+    const x = 72 + index * 486;
+    const color = index === focus ? page.palette.textPrimary : page.palette.textSecondary;
+    const title = { family: 'display', align: 'center', color } as const;
+    page.text(role, x, 1320, 450, 34, { ...muted, lines: 2 });
+    page.text(String(year), x, 1406, 450, 92, title);
+    page.text(song.name, x, 1534, 450, 43, { ...title, lines: 2 });
+    if (song.artistName) page.text(song.artistName, x, 1652, 450, 32, { ...muted, lines: 2 });
+  });
+}
+
+type IdentitySelection = RecordFace & {
+  design: GenreDesign | null;
+  title: string;
+  portraitLine: string;
+};
+
+export function identityPoster(page: PosterPage, selection: IdentitySelection) {
+  const { design, title, portraitLine, song } = selection;
+  const artFirst = design && ['soul', 'pop', 'hipHop'].includes(design.treatment);
+  const tilt = design && ['rock', 'metal'].includes(design.treatment) ? -0.06 : 0;
+  const artY = artFirst ? 204 : design ? 846 : 744;
+  const markY = artFirst ? 868 : 186;
+  const titleY = design ? markY + 244 : 230;
+  const label = normalizeHex(song.artwork.bgColor);
+
+  if (design) page.lettering(design, 72, markY, 936, 218);
+  page.text(title, 72, titleY, 936, design ? 82 : 110, { family: 'display', lines: 2 });
+  page.text(portraitLine, 72, titleY + (design ? 204 : 272), 936, 38, {
+    lines: 4, color: page.palette.textSecondary,
+  });
+  page.draw(ctx => paintDisc(ctx, { x: 716, y: artY + 300, radius: 280, material: 'vinyl', label }));
+  sleeve(page, selection, 166, artY, 600, tilt);
+  caption(page, selection, design ? 1508 : 1412);
+}

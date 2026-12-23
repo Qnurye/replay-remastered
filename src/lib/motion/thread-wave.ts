@@ -15,7 +15,6 @@ export const WAVE_RELEASE_S = 0.14;
 const SPREAD_SHARE = 0.055;
 const SPREAD_MIN_PX = 16;
 const SPREAD_MAX_PX = 26;
-const SAMPLE_STEP_PX = 4;
 
 export interface WaveSample {
   x: number;
@@ -71,12 +70,11 @@ export function waveSpread(width: number) {
   return Math.min(SPREAD_MAX_PX, Math.max(SPREAD_MIN_PX, width * SPREAD_SHARE));
 }
 
-export function waveSamples(width: number): WaveSample[] {
-  const count = Math.max(2, Math.ceil(width / SAMPLE_STEP_PX) + 1);
-  return Array.from({ length: count }, (_, index) => {
-    const x = (index / (count - 1)) * width;
-    return { x, pass: WAVE_ARRIVE_S + cruiseProgress(width > 0 ? x / width : 0) * WAVE_TRAVEL_S };
-  });
+export function waveSamples(width: number, centers: number[]): WaveSample[] {
+  return centers.map(ratio => ({
+    x: ratio * width,
+    pass: WAVE_ARRIVE_S + cruiseProgress(ratio) * WAVE_TRAVEL_S,
+  }));
 }
 
 export function waveHeights(samples: WaveSample[], width: number, elapsed: number, gain = 1) {
@@ -98,13 +96,6 @@ export function waveHeights(samples: WaveSample[], width: number, elapsed: numbe
   });
 }
 
-export function waveOutline(samples: WaveSample[], heights: number[], width: number) {
-  const edge = samples
-    .map((sample, index) => `${sample.x.toFixed(1)}px ${(WAVE_REST_PX + heights[index]).toFixed(2)}px`)
-    .reverse();
-  return `polygon(0px 0px, ${width.toFixed(1)}px 0px, ${edge.join(', ')})`;
-}
-
 export interface ThreadWaveHooks {
   onCrest?: (crest: WaveCrest) => void;
   onEnd?: () => void;
@@ -117,31 +108,37 @@ export interface ThreadWaveHandle {
 
 export function playThreadWave(surface: HTMLElement, hooks: ThreadWaveHooks = {}): ThreadWaveHandle {
   const releaseBoost = acquireProMotionBoost();
-  let width = surface.getBoundingClientRect().width;
-  let samples = waveSamples(width);
+  const playbackRate = 2.5;
+  const bands = Array.from(surface.children) as HTMLElement[];
+  const centers = bands.map(band => Number(band.dataset.center));
+  let width = surface.clientWidth;
+  let samples = waveSamples(width, centers);
+  const observer = new ResizeObserver(([entry]) => {
+    width = entry.contentRect.width;
+    samples = waveSamples(width, centers);
+  });
+  observer.observe(surface);
   let start = 0;
   let releasedAt: number | null = null;
   let frozen = 0;
   let raf = requestAnimationFrame(frame);
   let done = false;
-  surface.style.setProperty('--wave-spread', `${waveSpread(width).toFixed(1)}px`);
+  document.addEventListener('visibilitychange', onVisibility);
+
+  function onVisibility() {
+    if (document.hidden) finish();
+  }
 
   function frame(now: number) {
     start ||= now;
-    const measured = surface.getBoundingClientRect().width;
-    if (Math.abs(measured - width) > 0.5) {
-      width = measured;
-      samples = waveSamples(width);
-      surface.style.setProperty('--wave-spread', `${waveSpread(width).toFixed(1)}px`);
-    }
-    const running = (now - start) / 1000;
+    const running = (now - start) * playbackRate / 1000;
     const elapsed = releasedAt === null ? running : frozen;
     const fade = releasedAt === null ? 1 : 1 - smoothstep(0, WAVE_RELEASE_S, (now - releasedAt) / 1000);
     const heights = waveHeights(samples, width, elapsed, fade);
     const crest = waveCrest(elapsed);
-    surface.style.clipPath = waveOutline(samples, heights, width);
-    surface.style.setProperty('--wave-x', `${(crest.ratio * width).toFixed(1)}px`);
-    surface.style.setProperty('--wave-lift', (crest.strength * fade).toFixed(3));
+    for (let index = 0; index < bands.length; index++) {
+      bands[index].style.transform = `scaleY(${heights[index] / WAVE_REST_PX})`;
+    }
     hooks.onCrest?.({ ratio: crest.ratio, strength: crest.strength * fade });
     if (fade <= 0 || running >= WAVE_END_S + WAVE_SETTLE_S) {
       finish();
@@ -155,10 +152,8 @@ export function playThreadWave(surface: HTMLElement, hooks: ThreadWaveHooks = {}
     done = true;
     cancelAnimationFrame(raf);
     releaseBoost();
-    surface.style.removeProperty('clip-path');
-    surface.style.removeProperty('--wave-x');
-    surface.style.removeProperty('--wave-lift');
-    surface.style.removeProperty('--wave-spread');
+    observer.disconnect();
+    document.removeEventListener('visibilitychange', onVisibility);
     hooks.onEnd?.();
   }
 
@@ -166,7 +161,7 @@ export function playThreadWave(surface: HTMLElement, hooks: ThreadWaveHooks = {}
     release() {
       if (done || releasedAt !== null) return;
       releasedAt = performance.now();
-      frozen = start ? (releasedAt - start) / 1000 : 0;
+      frozen = start ? (releasedAt - start) * playbackRate / 1000 : 0;
     },
     stop: finish,
   };

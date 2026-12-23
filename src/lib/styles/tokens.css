@@ -13,7 +13,7 @@
 @property --lg-tl {
   syntax: '<number>';
   inherits: false;
-  initial-value: 1;
+  initial-value: 0.16;
 }
 
 @property --lg-tr {
@@ -31,13 +31,13 @@
 @property --lg-br {
   syntax: '<number>';
   inherits: false;
-  initial-value: 0.66;
+  initial-value: 0.16;
 }
 
 @property --lg-spec-x {
   syntax: '<percentage>';
   inherits: false;
-  initial-value: 24%;
+  initial-value: 50%;
 }
 
 @property --lg-spec-y {
@@ -49,6 +49,16 @@
 :root {
   --display-weight: 400;
   --display-tracking: -0.01em;
+
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
+  --radius-pill: 999px;
+  --radius-panel: var(--radius-lg);
+  --radius-player: 22px;
+  --rail-thumb-inset: 5px;
 
   --stage-max-width: 430px;
   --stage-min-height: 100dvh;
@@ -81,7 +91,6 @@
   --dur-glass-glow-rise: 70ms;
   --dur-glass-glow-fall: 400ms;
   --lg-filter: blur(22px) saturate(135%);
-  --lg-card-filter: blur(22px) saturate(108%);
   --glass-clear-opacity: 10%;
   --glass-tone-fade: 180ms var(--ease-color);
   --glass-ink-fade: 140ms cubic-bezier(0.32, 0, 0.18, 1);
@@ -170,7 +179,6 @@ body {
   text-rendering: auto;
   text-autospace: no-autospace;
   text-spacing-trim: space-all;
-  letter-spacing: var(--reading-spacing);
 }
 
 :root [data-reading='justify']:lang(zh) {
@@ -247,7 +255,10 @@ a {
   --lg-press-core: rgba(255, 255, 255, 0.28);
   --lg-press-mid: rgba(255, 255, 255, 0.07);
 
-  --lg-card-tone: rgba(26, 26, 28, 0.25);
+  --glass-panel-fill: color-mix(in srgb, var(--lg-base) 18%, transparent);
+  --glass-panel-filter: blur(20px) saturate(130%);
+  --glass-row-hover: color-mix(in srgb, var(--lg-base) 14%, transparent);
+  --glass-row-active: color-mix(in srgb, var(--lg-base) 28%, transparent);
   --lg-card-sheen: linear-gradient(
     180deg,
     rgba(255, 255, 255, 0.065) 0%,
@@ -267,7 +278,7 @@ a {
     0 0 0 0.5px rgba(0, 0, 0, 0.34),
     0 6px 14px -4px rgba(0, 0, 0, 0.20);
 
-  --lg-sheet-tone: rgba(17, 17, 21, 0.67);
+  --lg-sheet-tone: rgba(17, 17, 21, 0.79);
   --lg-sheet-filter: blur(32px) saturate(148%);
   --lg-sheet-rim-gain: 0.34;
   --lg-sheet-rim-floor: 8%;
@@ -302,7 +313,10 @@ a {
   --lg-press-core: rgba(255, 255, 255, 0.68);
   --lg-press-mid: rgba(255, 255, 255, 0.18);
 
-  --lg-card-tone: rgba(255, 255, 255, 0.34);
+  --glass-panel-fill: color-mix(in srgb, var(--lg-base) 18%, transparent);
+  --glass-panel-filter: blur(20px) saturate(130%);
+  --glass-row-hover: color-mix(in srgb, var(--lg-base) 32%, transparent);
+  --glass-row-active: color-mix(in srgb, var(--lg-base) 62%, transparent);
   --lg-card-sheen: linear-gradient(
     180deg,
     rgba(255, 255, 255, 0.32) 0%,
@@ -322,7 +336,7 @@ a {
     0 0 0 0.5px rgba(0, 0, 0, 0.10),
     0 6px 14px -4px rgba(0, 0, 0, 0.06);
 
-  --lg-sheet-tone: rgba(255, 255, 255, 0.72);
+  --lg-sheet-tone: rgba(255, 255, 255, 0.83);
   --lg-sheet-filter: blur(32px) saturate(148%);
   --lg-sheet-rim-gain: 0.64;
   --lg-sheet-rim-floor: 26%;
@@ -352,7 +366,6 @@ a {
 [data-surface],
 .lg-surface,
 .cover-glass,
-.lg-seg,
 .lens-seg {
   --lg-tint-edge: #ffffff;
   --lg-glow-tl: calc(var(--lg-tl) * 44%);
@@ -409,6 +422,18 @@ a {
     );
 }
 
+.cover-glass:has(> .glass-material.is-live) {
+  box-shadow: none;
+}
+
+.cover-glass:has(> .glass-material.is-live)::after {
+  opacity: 0;
+}
+
+.cover-glass > .glass-material {
+  overflow: hidden;
+}
+
 .cover-glass {
   position: absolute;
   inset: 0;
@@ -430,6 +455,7 @@ a {
     border-radius: inherit;
     background: var(--lg-spec), var(--lg-rim);
     opacity: 0.58;
+    transition: opacity var(--glass-tone-fade);
     -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     -webkit-mask-composite: xor;
     mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
@@ -443,11 +469,7 @@ a {
   }
 }
 
-.lg-surface,
-.lg-seg {
-  --glass-paper: var(--bg);
-  --glass-ink: var(--text-primary);
-  --glass-frost-bg: transparent;
+.lg-surface {
   --glass-filter: var(--lg-filter);
   --glass-fill: var(--lg-tone);
   --glass-rim: var(--lg-rim);
@@ -456,17 +478,23 @@ a {
   position: relative;
   isolation: isolate;
   -webkit-tap-highlight-color: transparent;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   box-shadow: var(--glass-shadow);
 }
 
 .lg-card {
-  --glass-filter: var(--lg-card-filter);
-  --glass-fill: color-mix(in srgb, var(--lg-card-tone) 68%, var(--glass-scene, var(--bg)));
+  --glass-filter: var(--glass-panel-filter);
+  --glass-fill: var(--glass-panel-fill);
   --glass-rim: var(--lg-card-rim);
   --glass-shadow: var(--lg-card-shadow);
   --glass-press-scale: 1.03;
-  border-radius: 20px;
+  border-radius: var(--radius-panel);
+}
+
+.lg-card.is-active {
+  --glass-rim:
+    linear-gradient(color-mix(in srgb, var(--lg-tint-edge) 16%, transparent) 0 0),
+    var(--lg-card-rim);
 }
 
 .lg-sheet {
@@ -475,7 +503,7 @@ a {
   --glass-rim: var(--lg-sheet-rim);
   --glass-shadow: var(--lg-sheet-shadow);
   --lg-sheet-sheen: linear-gradient(144deg, rgba(255, 255, 255, 0.11), transparent 38%, rgba(255, 255, 255, 0.025));
-  border-radius: 28px;
+  border-radius: var(--radius-xl);
 }
 
 @media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
@@ -484,8 +512,7 @@ a {
   }
 }
 
-:root .lg-surface:is(.lg-pill, .lg-control, .lg-card, .lg-sheet),
-:root .lg-seg {
+:root .lg-surface:is(.lg-pill, .lg-control, .lg-card, .lg-sheet) {
   background: var(--lg-spec), var(--glass-fill);
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
@@ -499,15 +526,24 @@ a {
   background: var(--lg-spec), var(--lg-card-sheen), var(--glass-fill);
 }
 
-:root .lg-surface:has(> .cg-shell.is-live) {
+:root .lg-surface.lg-card.is-active {
+  background: var(--lg-spec), var(--lg-card-sheen), linear-gradient(var(--glass-row-active) 0 0), var(--glass-fill);
+}
+
+:root .now-playing.lg-surface:has(> .glass-material > canvas) {
   background: color-mix(in srgb, var(--lg-base) var(--glass-clear-opacity), transparent);
   box-shadow: none;
   -webkit-backdrop-filter: blur(20px) saturate(120%);
   backdrop-filter: blur(20px) saturate(120%);
 }
 
-:root .lg-surface:has(> .cg-shell.is-live)::before {
-  display: none;
+:root .lg-surface:has(> .glass-material > canvas)::before {
+  opacity: 0.3;
+  transition: opacity var(--glass-tone-fade);
+}
+
+:root .lg-surface:has(> .glass-material.is-live)::before {
+  opacity: 0;
 }
 
 :root .lens-seg.lg-surface.active {
@@ -522,24 +558,7 @@ a {
   display: none;
 }
 
-.lg-surface:has(> .lg-optics) {
-  --glass-filter: none;
-}
-
-.lg-optics {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  pointer-events: none;
-}
-
-.lg-optics > .ps-glass__rim {
-  display: none;
-}
-
-.lg-surface:not(.play-glyph)::before,
-.lg-seg::before {
+.lg-surface:not(.play-glyph)::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -554,8 +573,7 @@ a {
   z-index: 2;
 }
 
-.lg-surface > :where(:not(.lg-optics, .lg-seg-thumb, .seg-thumb, .cg-shell)),
-.lg-seg > button {
+.lg-surface > :where(:not(.seg-thumb, .glass-material)) {
   position: relative;
   z-index: 1;
 }
@@ -612,36 +630,6 @@ a.lg-surface.lg-pill {
   }
 }
 
-.lg-seg {
-  padding: 3px;
-  display: inline-grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-}
-
-.lg-seg-thumb {
-  position: absolute;
-  inset: 3px auto 3px 3px;
-  width: calc((100% - 6px) / var(--seg-count, 2));
-  z-index: 0;
-  pointer-events: none;
-  border-radius: inherit;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.08)),
-    color-mix(in srgb, var(--bg-elevated, #1c1a18) 52%, transparent);
-  box-shadow:
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.72),
-    inset 0 0 0 0.5px rgba(255, 255, 255, 0.22),
-    0 2px 6px rgba(0, 0, 0, 0.16);
-  transform: translate3d(calc(var(--seg-index, 0) * 100%), 0, 0);
-  transition: transform 340ms cubic-bezier(0.32, 1.15, 0.48, 1);
-}
-
-.lg-seg > button {
-  background: transparent;
-  border: 0;
-  border-radius: inherit;
-}
-
 @media (prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
   :root {
     --glass-tone-fade: 0s;
@@ -652,8 +640,7 @@ a.lg-surface.lg-pill {
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .lg-surface,
   .lg-surface.lg-card,
-  .lg-surface.lg-sheet,
-  .lg-seg {
+  .lg-surface.lg-sheet {
     --glass-fill: var(--bg-elevated, var(--bg));
     --glass-filter: none;
     --glass-rim: none;
@@ -665,38 +652,34 @@ a.lg-surface.lg-pill {
 
   :root .lg-surface:is(.lg-pill, .lg-control, .lg-card, .lg-sheet),
   :root .lg-surface.lg-card,
-  :root .lg-surface:has(> .cg-shell.is-live),
-  :root .lg-seg {
+  :root .lg-surface:has(> .glass-material.is-live) {
     background: var(--glass-fill);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     box-shadow: inset 0 0 0 1px var(--border);
   }
 
-  .cg-shell,
-  .lg-optics,
-  .lg-surface:not(.play-glyph)::before,
-  .lg-surface:is(button.lg-pill, a.lg-pill, button.lg-control, button.lg-card, a.lg-card)::after,
-  .lg-seg::before {
-    display: none;
+  :root .lg-surface.lg-card.is-active {
+    background: color-mix(in srgb, var(--text-primary) 10%, var(--glass-fill));
+    box-shadow: inset 0 0 0 1.5px var(--text-primary);
   }
 
-  .lg-seg-thumb {
-    background: color-mix(in srgb, var(--text-primary) 16%, var(--bg));
-    box-shadow: inset 0 0 0 1px var(--text-primary);
+  .glass-material,
+  .lg-surface:not(.play-glyph)::before,
+  .lg-surface:is(button.lg-pill, a.lg-pill, button.lg-control, button.lg-card, a.lg-card)::after {
+    display: none;
   }
 }
 
 @media (prefers-contrast: more) {
   .lg-surface,
-  .lg-surface.lg-card,
-  .lg-seg {
+  .lg-surface.lg-card {
     --glass-fill: var(--bg);
     color: var(--text-primary);
     outline: 1px solid currentColor;
   }
 
-  :is(.lg-surface, .lg-seg button):focus-visible {
+  .lg-surface:focus-visible {
     outline: 3px solid currentColor;
     outline-offset: 3px;
   }
@@ -720,8 +703,9 @@ a.lg-surface.lg-pill {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }

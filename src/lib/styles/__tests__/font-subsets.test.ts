@@ -1,5 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { clockHeadline, hourPhrase, monthName, pulseHeadline } from '../../i18n/listening-copy';
+import { clockRangeLabel } from '../../i18n/clock';
+import { listeningNotes } from '../../i18n/listening-notes';
+import { genreLabels } from '../../i18n/listener-notes';
 import { listenerTitles } from '../../i18n/listener-titles';
 import { MESSAGES } from '../../i18n/messages';
 import { APP_TITLE } from '../../season';
@@ -54,12 +58,39 @@ it.each([
   const body = ranges.get('sans-' + code + '.woff2')!;
   const eastAsian = (text: string) => [...new Set([...text].filter(c => c.charCodeAt(0) >= 0x3000))];
   const heavy = new Set([...ranges.get('black-' + code + '.woff2')!, ...ranges.get('black-' + code + '-start.woff2')!]);
+  const posterInk = ranges.get('black-' + code + '-poster.woff2')!;
+  expect([...posterInk].filter(c => heavy.has(c))).toEqual([]);
   const heavyHeading = ranges.get('black-' + code + '-start.woff2')!;
   const display = ['-stats', '-ribbon', ''].map(suffix => ranges.get(`serif-${code}${suffix}.woff2`)!);
+  const composerHeading = eastAsian(copy['chapter.composers']);
+  expect(display.some(face => composerHeading.every(c => face.has(c)))).toBe(true);
+  const posterLabels = eastAsian([
+    copy['chapter.composers'], copy['slide08.kicker'],
+    copy['poster.artistUnit'], copy['poster.chartSong'], copy['poster.chartSongs'],
+    copy['poster.ageValue'], copy['slide01.heroUnit'], copy['slide01.heroSingleUnit'],
+    ...Array.from({ length: 24 }, (_, hour) => hourPhrase(hour, locale)),
+    ...Array.from({ length: 12 }, (_, month) => monthName(month, locale)),
+  ].join(''));
+  expect(posterLabels.filter(c => !heavy.has(c) && !posterInk.has(c))).toEqual([]);
+  expect(posterLabels.filter(c => !display.some(face => face.has(c)))).toEqual([]);
+  const headlines = [
+    ...Array.from({ length: 24 }, (_, hour) => clockHeadline(hour, locale)),
+    ...Array.from({ length: 12 }, (_, month) => pulseHeadline(month, locale)),
+    ...Object.values(genreLabels[locale]),
+    locale.startsWith('zh') ? '醉酒' : '',
+  ].join('');
+  expect(eastAsian(headlines).filter(c => !display.some(face => face.has(c)))).toEqual([]);
+  expect([...'0123456789'].filter(c => !ranges.get('instrument-serif-latin-400-normal.woff2')!.has(c))).toEqual([]);
   const titles = eastAsian(Object.values(listenerTitles[locale]).join(''));
   expect(titles.filter(c => !heavy.has(c) || !display.some(face => face.has(c)))).toEqual([]);
   expect(readFileSync(folder + 'black-' + code + '.woff2').length).toBeLessThan(48 * 1024);
   expect([...body].filter(c => start.has(c))).toEqual([]);
   expect(eastAsian(copy['landing.questionFallback']).filter(c => !heavyHeading.has(c))).toEqual([]);
-  expect(eastAsian(Object.values(copy).join('')).filter(c => !start.has(c) && !body.has(c))).toEqual([]);
+  const bodyCopy = [
+    ...Object.values(copy),
+    ...Object.values(listeningNotes[locale]),
+    ...Array.from({ length: 24 }, (_, hour) => clockRangeLabel([hour], locale)),
+    clockRangeLabel([23, 0], locale),
+  ].join('');
+  expect(eastAsian(bodyCopy).filter(c => !start.has(c) && !body.has(c))).toEqual([]);
 });

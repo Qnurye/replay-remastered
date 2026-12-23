@@ -3,44 +3,12 @@ export { observeReducedMotion, prefersReducedMotion, tiltCard, type TiltOptions 
 export interface ScrubHandlers {
   onProgress?: (progress: number) => void;
   onSwipe?: () => void;
-  onCommit: (direction: -1 | 1) => void;
-  onCancel?: () => void;
+  onCommit: (direction: -1 | 1, velocity: number) => void;
+  onCancel?: (velocity: number) => void;
   onTapEdge?: (direction: -1 | 1) => void;
   canStep: (direction: -1 | 1) => boolean;
   isVerticallyScrollable?: () => boolean;
   isBlocked?: () => boolean;
-}
-
-export interface FramePose {
-  x: number;
-  opacity: number;
-}
-
-export const RESTING_POSE: FramePose = { x: 0, opacity: 1 };
-
-function translateX(transform: string) {
-  const values = /^matrix(3d)?\((.+)\)$/.exec(transform)?.[2].split(',').map(Number) ?? [];
-  return (values.length === 16 ? values[12] : values[4]) || 0;
-}
-
-export function framePose(node: HTMLElement): FramePose {
-  const { transform, opacity } = getComputedStyle(node);
-  const width = node.offsetWidth;
-  return { x: width ? (translateX(transform) * 100) / width : 0, opacity: Number(opacity) };
-}
-
-export function seizeFrame(node: HTMLElement): FramePose {
-  const pose = framePose(node);
-  for (const animation of node.getAnimations()) animation.cancel();
-  return pose;
-}
-
-export function blendPose(from: FramePose, to: FramePose, t: number): FramePose {
-  return { x: from.x + (to.x - from.x) * t, opacity: from.opacity + (to.opacity - from.opacity) * t };
-}
-
-export function poseStyle({ x, opacity }: FramePose) {
-  return `transform: translate3d(${x.toFixed(2)}%, 0, 0); opacity: ${opacity.toFixed(3)}`;
 }
 
 export const INTERACTIVE_SELECTOR =
@@ -64,9 +32,6 @@ const EDGE_TAP_SHARE = 0.18;
 const SYSTEM_EDGE = 16;
 const VELOCITY_WINDOW_MS = 90;
 const BLOCKED_RESISTANCE = 0.22;
-
-const FOCUSABLE_SELECTOR =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
@@ -125,7 +90,12 @@ interface GestureTrack {
 export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) {
   let current = handlers;
   let track: GestureTrack | null = null;
+  let stageWidth = 0;
   const activePointers = new Set<number>();
+  const sizes = typeof ResizeObserver === 'undefined'
+    ? null
+    : new ResizeObserver(([entry]) => (stageWidth = entry.contentRect.width));
+  sizes?.observe(node);
 
   const progressFor = (dx: number, width: number) => {
     const raw = clamp(dx / (SCRUB_SPAN * width), -1, 1);
@@ -134,7 +104,8 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
   };
 
   let lastScrollAt = -Infinity;
-  const onScroll = () => {
+  const onScroll = (event: Event) => {
+    if (event.target instanceof Element && !node.contains(event.target)) return;
     lastScrollAt = performance.now();
   };
 
@@ -147,17 +118,18 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
     const previous = track;
     track = null;
     release(previous);
-    if (previous.axis === 'x') {
-      current.onProgress?.(0);
-      current.onCancel?.();
-    }
+    if (previous.axis === 'x') current.onCancel?.(0);
   };
 
-  const releaseVelocity = (samples: GestureTrack['samples']) => {
+  const releaseRates = ({ samples, width }: GestureTrack) => {
     const last = samples[samples.length - 1];
     const first = samples.find((sample) => last.t - sample.t <= VELOCITY_WINDOW_MS) ?? last;
     const elapsed = last.t - first.t;
-    return elapsed > 0 ? (last.dx - first.dx) / elapsed : 0;
+    if (elapsed <= 0) return { pixels: 0, progress: 0 };
+    return {
+      pixels: (last.dx - first.dx) / elapsed,
+      progress: ((progressFor(last.dx, width) - progressFor(first.dx, width)) * 1000) / elapsed,
+    };
   };
 
   let suppressClickUntil = 0;
@@ -179,7 +151,7 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
       touchId,
       startX: point.clientX,
       startY: point.clientY,
-      width: node.getBoundingClientRect().width || window.innerWidth,
+      width: stageWidth || node.getBoundingClientRect().width || window.innerWidth,
       scrollable: (current.isVerticallyScrollable ?? pageScrollsVertically)() || startsInsideScroller(event, node),
       axis: null,
       samples: [{ t: event.timeStamp, dx: 0 }],
@@ -194,18 +166,16 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
       if (gesture.scrollable) {
         if (Math.hypot(dx, dy) < SCROLL_SLOP) return;
         const bias = performance.now() - lastScrollAt < MOMENTUM_MS ? MOMENTUM_BIAS : HORIZONTAL_BIAS;
-        if (Math.abs(dx) <= Math.abs(dy) * bias || (gesture.touchId !== undefined && !event.cancelable)) {
+        if (Math.abs(dx) <= Math.abs(dy) * bias) {
           gesture.axis = 'y';
           return;
         }
       } else if (Math.abs(dx) < CLAIM_DISTANCE) {
-        if (gesture.touchId !== undefined && event.cancelable) event.preventDefault();
         return;
       }
       gesture.axis = 'x';
       if (gesture.pointerId !== undefined) node.setPointerCapture(gesture.pointerId);
     }
-    if (gesture.touchId !== undefined && event.cancelable) event.preventDefault();
     gesture.samples.push({ t: event.timeStamp, dx });
     if (gesture.samples.length > 12) gesture.samples.shift();
     current.onProgress?.(progressFor(dx, gesture.width));
@@ -218,21 +188,16 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
     const dx = point.clientX - finished.startX;
     const dy = point.clientY - finished.startY;
     if (finished.axis === 'x') {
-      if (finished.touchId !== undefined && event.cancelable) event.preventDefault();
       suppressClickUntil = performance.now() + 260;
       finished.samples.push({ t: event.timeStamp, dx });
-      const velocity = releaseVelocity(finished.samples);
+      const { pixels, progress } = releaseRates(finished);
       const direction: -1 | 1 = dx < 0 ? 1 : -1;
-      const flicked = Math.abs(dx) >= FLICK_DISTANCE && Math.abs(velocity) > FLICK_VELOCITY && Math.sign(velocity) === Math.sign(dx);
+      const flicked = Math.abs(dx) >= FLICK_DISTANCE && Math.abs(pixels) > FLICK_VELOCITY && Math.sign(pixels) === Math.sign(dx);
       const threshold = finished.touchId === undefined ? COMMIT_DISTANCE : PHONE_COMMIT_DISTANCE;
       const swiped = Math.abs(dx) >= threshold || flicked;
       if (swiped) current.onSwipe?.();
-      if (swiped && current.canStep(direction)) {
-        current.onCommit(direction);
-      } else {
-        current.onProgress?.(0);
-        current.onCancel?.();
-      }
+      if (swiped && current.canStep(direction)) current.onCommit(direction, progress);
+      else current.onCancel?.(progress);
       return;
     }
 
@@ -303,10 +268,10 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
   };
 
   node.addEventListener('click', onClickCapture, true);
-  node.addEventListener('touchstart', onTouchStart, { passive: false });
-  node.addEventListener('touchmove', onTouchMove, { passive: false });
-  node.addEventListener('touchend', onTouchEnd, { passive: false });
-  node.addEventListener('touchcancel', abandon, { passive: false });
+  node.addEventListener('touchstart', onTouchStart, { passive: true });
+  node.addEventListener('touchmove', onTouchMove, { passive: true });
+  node.addEventListener('touchend', onTouchEnd, { passive: true });
+  node.addEventListener('touchcancel', abandon, { passive: true });
   window.addEventListener('scroll', onScroll, { passive: true, capture: true });
   node.addEventListener('pointerdown', onPointerDown);
   node.addEventListener('pointermove', onPointerMove);
@@ -321,6 +286,7 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
     },
     destroy() {
       abandon();
+      sizes?.disconnect();
       node.removeEventListener('click', onClickCapture, true);
       node.removeEventListener('touchstart', onTouchStart);
       node.removeEventListener('touchmove', onTouchMove);
@@ -334,37 +300,5 @@ export function attachStageGestures(node: HTMLElement, handlers: ScrubHandlers) 
       node.removeEventListener('lostpointercapture', onLostCapture);
       window.removeEventListener('blur', onBlur);
     },
-  };
-}
-
-export function dialogFocus(node: HTMLElement) {
-  const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const focusables = () =>
-    Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((element) => !element.closest('[inert]'));
-
-  queueMicrotask(() => (focusables()[0] ?? node).focus({ preventScroll: true }));
-
-  const onKeydown = (event: KeyboardEvent) => {
-    if (event.key !== 'Tab') return;
-    const items = focusables();
-    if (items.length === 0) {
-      event.preventDefault();
-      return;
-    }
-    const first = items[0];
-    const last = items[items.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  };
-
-  node.addEventListener('keydown', onKeydown);
-  return () => {
-    node.removeEventListener('keydown', onKeydown);
-    if (previous?.isConnected) previous.focus({ preventScroll: true });
   };
 }

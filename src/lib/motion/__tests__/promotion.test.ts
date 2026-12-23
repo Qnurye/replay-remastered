@@ -35,7 +35,7 @@ function browser(reduced = false) {
   const host = new ElementStub();
   const win = Object.assign(new EventTarget(), {
     devicePixelRatio: 4,
-    navigator: { maxTouchPoints: 1 },
+    navigator: { maxTouchPoints: 1, userAgent: 'iPhone' },
     getComputedStyle: () => ({ position: 'static' }),
     matchMedia: (query: string) => ({ matches: reduced && query.includes('reduce') }),
     requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 17),
@@ -43,7 +43,7 @@ function browser(reduced = false) {
     setTimeout, clearTimeout, setInterval, clearInterval,
   });
   vi.stubGlobal('window', win);
-  vi.stubGlobal('document', { body, createElement: () => new ElementStub() });
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { body, createElement: () => new ElementStub() }));
   vi.stubGlobal('MessageChannel', undefined);
   const touch = (type: string, clientX: number, clientY = 0) => {
     host.dispatchEvent(Object.assign(new Event(type), {
@@ -58,7 +58,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.advanceTimersByTime(430);
+  vi.advanceTimersByTime(1010);
   const pending = vi.getTimerCount();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -78,6 +78,16 @@ it('works without a browser and skips boosting with reduced motion', () => {
   expect(body.children).toHaveLength(0);
 });
 
+it('skips desktop and non-Apple touch devices', () => {
+  const { win, body } = browser();
+  win.navigator.maxTouchPoints = 0;
+  acquireProMotionBoost()();
+  win.navigator.maxTouchPoints = 5;
+  win.navigator.userAgent = 'Android';
+  acquireProMotionBoost()();
+  expect(body.children).toHaveLength(0);
+});
+
 it('shares a heartbeat and oscillation across leases and cancels pending shutdown on reuse', () => {
   const { body } = browser();
   expect(isProMotionCapable()).toBe(true);
@@ -90,12 +100,12 @@ it('shares a heartbeat and oscillation across leases and cancels pending shutdow
   expect(body.children).toEqual([box]);
   expect(box.scrollTo.mock.calls.map(([call]) => call.top)).toEqual([64, 0, 64]);
   second();
-  vi.advanceTimersByTime(419);
+  vi.advanceTimersByTime(999);
   const third = acquireProMotionBoost();
   vi.advanceTimersByTime(420);
   expect(body.children[0]).toBe(box);
   third();
-  vi.advanceTimersByTime(419);
+  vi.advanceTimersByTime(999);
   expect(body.children).toHaveLength(1);
   vi.advanceTimersByTime(1);
   expect(body.children).toHaveLength(0);
@@ -163,6 +173,41 @@ it('tracks passive finger deltas, velocity, drag distance and cancelled taps', (
   handle.destroy();
   touch('touchstart', 0);
   expect(handle.getSample().pressed).toBe(false);
+});
+
+it('distinguishes an interrupted drag from a release and ignores the late finger lift', () => {
+  const { node, touch, win } = browser();
+  const onSample = vi.fn();
+  const onTap = vi.fn();
+  const control = attachScrollController(node, { mode: 'trackpad', onSample, onTap });
+  touch('touchstart', 10);
+  touch('touchmove', 55);
+  win.dispatchEvent(new Event('blur'));
+  expect(control.getSample()).toMatchObject({ pressed: false, cancelled: true });
+  onSample.mockClear();
+  touch('touchend', 75);
+  expect(onSample).not.toHaveBeenCalled();
+  expect(onTap).not.toHaveBeenCalled();
+  touch('touchstart', 20);
+  touch('touchend', 20);
+  expect(control.getSample().cancelled).toBe(false);
+  expect(onTap).toHaveBeenCalledOnce();
+  control.destroy();
+});
+
+it('returns the dial to its starting record after a canceled drag', () => {
+  const { host, node, touch } = browser();
+  const settle = vi.fn();
+  const dial = attachScrollController(node, { mode: 'dial', itemCount: 5, itemExtent: 20, onSettle: settle });
+  dial.scrollToIndex(1, false);
+  touch('touchstart', 65);
+  host.children[0].children[0].scrollLeft = 180;
+  vi.advanceTimersByTime(40);
+  expect(dial.getSample().index).toBe(3);
+  touch('touchcancel', 5);
+  vi.advanceTimersByTime(200);
+  expect(settle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ index: 1, pressed: false }));
+  dial.destroy();
 });
 
 it('scales dial geometry, reads fractional motion and settles only after release and rest', () => {

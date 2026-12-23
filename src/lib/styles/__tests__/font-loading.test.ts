@@ -84,6 +84,27 @@ describe('font rendering', () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
+  it.each(['loading', 'error'])('waits for an in-flight face reported as %s when WebKit resolves ready early', async status => {
+    vi.useFakeTimers();
+    const { fonts: face, finish } = pendingFonts();
+    const unused = vi.fn();
+    const fonts = Object.assign([
+      { family: 'Inter', status, loaded: face.ready },
+      { family: 'Inter', status: 'unloaded', get loaded() { return unused(); } },
+    ], { ready: Promise.resolve(), status: 'loading' });
+    vi.stubGlobal('document', { fonts });
+    const ctx = { font: '', measureText: vi.fn() } as unknown as CanvasRenderingContext2D;
+    const paint = vi.fn();
+    const prepared = prepareCanvasFonts(ctx, new Map([['600 42px Inter', 'Variation 5']])).then(paint);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(paint).not.toHaveBeenCalled();
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(paint).toHaveBeenCalledOnce();
+    expect(unused).not.toHaveBeenCalled();
+    await prepared;
+  });
+
   it('keeps export available on a slow connection and requests one repaint once fonts arrive', async () => {
     vi.useFakeTimers();
     const { fonts, finish } = pendingFonts();

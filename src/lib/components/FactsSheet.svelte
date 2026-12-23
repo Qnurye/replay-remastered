@@ -30,42 +30,26 @@
   </button>
 {/snippet}
 
-<div class="facts-sheet">
-  <NativeSheet analysisScreen="facts" {open} title={i18n.t('facts.title')} tint={72} blur={16} {onClose} footer={onOpenTierB ? tierBFooter : undefined}>
-    <div class="facts" {@attach node => fitReading(node, i18n.locale, '.summary p')}>
-      <article class="summary">
-        <h3 class="chapter">{chapter}</h3>
-        {#each summary.paragraphs as paragraph (paragraph)}
-          <p><ReadingText text={paragraph} /></p>
-        {/each}
-        {#if summary.history}
-          <p class="history"><ReadingText text={summary.history} /></p>
-        {/if}
-      </article>
+<NativeSheet analysisScreen="facts" {open} title={i18n.t('facts.title')} {onClose} footer={onOpenTierB ? tierBFooter : undefined}>
+  <div class="facts" {@attach node => fitReading(node, i18n.locale, '.summary p')}>
+    <article class="summary">
+      <h3 class="chapter">{chapter}</h3>
+      {#each summary.paragraphs as paragraph (paragraph)}
+        <p><ReadingText text={paragraph} /></p>
+      {/each}
+      {#if summary.history}
+        <p class="history"><ReadingText text={summary.history} /></p>
+      {/if}
+    </article>
 
-      <section class="privacy">
-        <h3 class="label">{privacyPolicy[i18n.locale].title}</h3>
-        <PrivacyNotice compact />
-      </section>
-    </div>
-  </NativeSheet>
-</div>
+    <section class="privacy">
+      <h3 class="label">{privacyPolicy[i18n.locale].title}</h3>
+      <PrivacyNotice compact />
+    </section>
+  </div>
+</NativeSheet>
 
 <style>
-  .facts-sheet {
-    --text-secondary: color-mix(in srgb, var(--lg-ink) 82%, var(--lg-base));
-    display: contents;
-  }
-
-  .facts-sheet :global(.native-sheet) {
-    --stage-max-width: 37rem;
-    --sheet-limit: min(calc(100dvh - 120px - env(safe-area-inset-top)), 640px);
-  }
-
-  .facts-sheet :global(.sheet) {
-    background-color: color-mix(in srgb, var(--bg-elevated) 84%, transparent);
-  }
-
   .facts {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -121,7 +105,7 @@
     margin: 0;
     padding: 0 16px;
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--sheet-action-radius);
     background: transparent;
     font-family: var(--font-ui);
     font-size: 15px;

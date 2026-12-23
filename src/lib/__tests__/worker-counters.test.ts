@@ -3,6 +3,7 @@ import worker, { type WorkerEnv } from '../../../worker/src/index';
 import { sampleVariants, SITE_ORIGIN } from '../season';
 import { connectionFailures, entryActions, exportStages, reportActions, reportDurations } from '../metrics';
 import { LOCALE_LIST } from '../i18n';
+import { reportScreens } from '../interaction-fields';
 
 const env: WorkerEnv = {
   ALLOWED_ORIGINS: SITE_ORIGIN,
@@ -69,6 +70,19 @@ describe('production counters', () => {
     expect(delivered).toMatchObject([{
       event: 'feature_reveal', properties: { feature: 'year-preview', screen: 'release-era' },
     }]);
+  });
+
+  it('rejects retired contents and play-count controls, overlays and navigation', async () => {
+    const retired = [
+      ...['chapter-select', 'chapters-open', 'analysis-tracks', 'analysis-more'].map(control => ({
+        ...view, event: 'ui_action', control, input_method: 'pointer',
+      })),
+      ...['chapters', 'analysis-tracks'].map(screen => ({ ...view, event: 'screen_view', screen })),
+      { ...view, event: 'screen_navigation', destination: 'top-song', method: 'chapters' },
+    ];
+    for (const item of retired) {
+      expect((await worker.fetch(post({ ...batch, items: [item] }), env, ctx)).status).toBe(400);
+    }
   });
 
   it('delivers one PostHog event per action, preserving relative order and anonymous context', async () => {
@@ -410,7 +424,7 @@ describe('anonymous browser dimensions', () => {
     const imported = { event: 'import_error', import_mode: 'enrich', file_type: 'zip', reason: 'zip-extract' };
     const api = { event: 'api_error', api_group: 'annual', impact: 'blocking', status: '429' };
     for (const metric of [
-      { event: 'chapter_view', chapter: 11, source: 'demo', demo_variant: 'singles' },
+      { event: 'chapter_view', chapter: reportScreens.length, source: 'demo', demo_variant: 'singles' },
       { event: 'chapter_view', chapter: 1, source: 'local' }, { event: 'demo_end', demo_variant: 'crate' },
       { event: 'import_success', import_mode: 'standalone', file_type: 'csv' }, connection, imported, api,
       { ...failure, frames: Array(5).fill(['Slide10SharePoster', 9999999, 9999999]) },
@@ -427,7 +441,7 @@ describe('anonymous browser dimensions', () => {
       { ...connection, auth_ms: 111 }, { ...connection, render_ms: -50 }, { ...connection, report_ms: 3600050 },
       { ...connection, retry_result: 'private' }, { ...connection, auth_method: 'private' },
       { ...api, api_group: '/v1/me/private' }, { ...api, impact: 'private' }, { ...imported, reason: 'private' },
-      { ...imported, file_type: 'private.csv' }, { event: 'chapter_view', source: 'apple-music', chapter: 12 },
+      { ...imported, file_type: 'private.csv' }, { event: 'chapter_view', source: 'apple-music', chapter: reportScreens.length + 1 },
       { event: 'chapter_view', source: 'local', chapter: 1, demo_variant: 'crate' },
     ]) expect((await worker.fetch(post({ ...campaign, event: 'landing_view', ...metric }), env, ctx)).status).toBe(400);
     expect(send).not.toHaveBeenCalled();

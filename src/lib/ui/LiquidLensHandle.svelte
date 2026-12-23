@@ -1,57 +1,58 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { lightingStyle, lumaOfColor, seamLighting } from './glass-lighting';
-  import { connectLens } from './liquid-lens-client';
+  import LiquidGlassRenderer from './LiquidGlassRenderer.svelte';
 
   interface Props {
     leftColor: string;
     rightColor: string;
     dragging?: boolean;
-    velocity?: number;
     seamPercent?: number;
   }
 
-  let { leftColor, rightColor, dragging = false, velocity = 0, seamPercent = 50 }: Props = $props();
+  let { leftColor, rightColor, dragging = false, seamPercent = 50 }: Props = $props();
 
-  let canvas: HTMLCanvasElement;
+  let renderer: ReturnType<typeof LiquidGlassRenderer>;
+  let handle: HTMLSpanElement;
   let active = $state(false);
-  let lens = $state.raw<ReturnType<typeof connectLens>>();
+  let lens = $state.raw<ReturnType<typeof renderer.connect>>();
 
   let pressed = $state(false);
+  let live = { seamPercent: 50, velocity: 0 };
+
+  export function track(percent: number, velocity: number) {
+    live = { seamPercent: percent, velocity };
+    lens?.update();
+  }
 
   const lighting = $derived(
     seamLighting(lumaOfColor(leftColor, 0) ?? 0.5, lumaOfColor(rightColor, 0) ?? 0.5, seamPercent),
   );
 
   onMount(() => {
-    const slider = canvas.closest<HTMLElement>('[role="slider"]');
-    let upgraded = false;
-    function upgrade() {
-      if (upgraded) return;
-      upgraded = true;
-      lens = connectLens(canvas,
-        () => new Worker(new URL('./liquid-lens.worker.ts', import.meta.url), { type: 'module' }),
-        () => ({ mode: 'handle', leftColor, rightColor, dragging: dragging || pressed, velocity, seamPercent }),
-        (ready) => active = ready,
-      );
-    }
+    const slider = handle.closest<HTMLElement>('[role="slider"]');
+    lens = renderer.connect(
+      handle,
+      () => ({ mode: 'handle', leftColor, rightColor, dragging: dragging || pressed, ...live }),
+      (ready) => active = ready,
+    );
     function press(event: PointerEvent) {
       if (event.target instanceof Element && event.target.hasAttribute('data-page-swipe')) return;
-      upgrade();
       if (event.isPrimary && event.button === 0) pressed = true;
     }
-    function release(event: PointerEvent) {
-      if (event.isPrimary) pressed = false;
+    function release(event: PointerEvent | FocusEvent) {
+      if ('isPrimary' in event && !event.isPrimary) return;
+      pressed = false;
     }
-    slider?.addEventListener('pointerenter', upgrade, { once: true, passive: true });
     slider?.addEventListener('pointerdown', press);
     window.addEventListener('pointerup', release, true);
     window.addEventListener('pointercancel', release, true);
+    window.addEventListener('blur', release);
     return () => {
-      slider?.removeEventListener('pointerenter', upgrade);
       slider?.removeEventListener('pointerdown', press);
       window.removeEventListener('pointerup', release, true);
       window.removeEventListener('pointercancel', release, true);
+      window.removeEventListener('blur', release);
       lens?.destroy();
     };
   });
@@ -60,6 +61,7 @@
 </script>
 
 <span
+  bind:this={handle}
   class="lens-handle"
   class:lg-surface={!active}
   class:lg-pill={!active}
@@ -68,7 +70,7 @@
   style={active ? undefined : lightingStyle(lighting.corners)}
   aria-hidden="true"
 >
-  <canvas bind:this={canvas} class="lens-canvas" aria-hidden="true"></canvas>
+  <LiquidGlassRenderer mode="handle" bind:this={renderer} />
   <svg viewBox="0 0 24 24" width="18" height="18">
     <path
       d="M9.5 7.5L5 12l4.5 4.5M14.5 7.5L19 12l-4.5 4.5"
@@ -100,7 +102,7 @@
     pointer-events: none;
   }
 
-  .lens-handle .lens-canvas {
+  .lens-handle :global(.lens-canvas) {
     position: absolute;
     inset: -14px;
     width: 62px;
@@ -115,7 +117,7 @@
     backdrop-filter: none;
   }
 
-  .active .lens-canvas {
+  .active :global(.lens-canvas) {
     opacity: 1;
   }
 

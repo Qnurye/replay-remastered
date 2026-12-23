@@ -1,5 +1,11 @@
 <script lang="ts">
+  import { catalogLabel } from '../../copy/display-text';
+  import RollingNumber from '../../ui/RollingNumber.svelte';
+  import { interruptDrag } from '../../motion/pointer-interruption';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
+  import { annualMinutes } from '../../listening-insights';
+  import { buildColorRibbon, ribbonGradient, ribbonSongStops } from '../../analytics';
+  import { createSpringRig } from '../../motion/spring-rig';
   import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import type { PreviewPlayerSnapshot, RankedSong, ReplayReport, SlidePalette } from '../../types';
@@ -9,36 +15,33 @@
   import { observeReducedMotion } from '../../motion/transition';
   import { heroCover } from '../../motion/ribbon-drop';
   import {
-    acquireProMotionBoost,
     attachScrollController,
     type ScrollControllerHandle,
     type ScrollControllerSample,
   } from '../../motion/promotion';
   import { lumaOfHex } from '../../ui/glass-lighting';
-  import { liquidGlass } from '../../ui/liquid-glass';
-  import GenreMark from '../../ui/GenreMark.svelte';
-  import { genreDesign } from '../../genre-design';
+  import LiquidGlassRenderer from '../../ui/LiquidGlassRenderer.svelte';
   import NowPlayingCard from '../../ui/NowPlayingCard.svelte';
-  import { coverReveal, type RevealItem } from '../../ui/cover-reveal';
   import { i18n } from '../../i18n/store.svelte';
   import type { MessageKey } from '../../i18n';
+  import { usePagePoster } from '../../poster/page';
+  import { colorRibbonPoster } from '../../poster/pages/library';
 
   interface Props {
     report: ReplayReport;
+    entryOpen?: boolean;
     player?: PreviewPlayerController;
     onTintOverride?: (palette: SlidePalette | null) => void;
   }
 
-  let { report, player, onTintOverride }: Props = $props();
+  let { report, player, entryOpen = false, onTintOverride }: Props = $props();
 
   const PX_PER_RECORD = 38;
   const CLAIM_PX = 5;
   const VELOCITY_WINDOW_MS = 90;
   const FRICTION_MS = 220;
   const MAX_FLING = 8;
-  const OMEGA = 0.02;
-  const DAMPING_RATIO = 0.82;
-  const SUBSTEP_MS = 4;
+  const FOLLOW = { dampingRatio: 1, response: 0.13 };
   const EDGE_RESISTANCE = 0.3;
   const coarsePointer = new MediaQuery('(pointer: coarse)');
 
@@ -49,11 +52,7 @@
     hex: string;
   }
 
-  interface PaletteSwatch {
-    index: number;
-    hex: string;
-    song: RankedSong;
-  }
+  type MoveSample = Pick<PointerEvent, 'clientX' | 'clientY' | 'timeStamp' | 'pointerId'>;
 
   interface Drag {
     pointerId: number;
@@ -66,21 +65,22 @@
 
   let crateCtrlEl = $state<HTMLElement>();
   let rail = $state<HTMLElement>();
-  let paletteEl = $state<HTMLElement>();
-  let headingWidth = $state(0);
-  let wordsWidth = $state(0);
-  let swatchWidth = $state(0);
+  let thumb: HTMLElement;
   let viewportWidth = $state(390);
   let stageWidth = $state(390);
   let stageHeight = $state(844);
   const initialIndex = untrack(() => report.ribbonFocusIndex);
-  let displayPos = $state(initialIndex);
+  let displayPos = initialIndex;
+  let windowStart = $state(initialIndex);
+  let windowEnd = $state(initialIndex);
+  let center = $state(initialIndex);
+  const records = new Map<number, HTMLElement>();
   let reducedMotion = $state(false);
+  let visibility = $state<DocumentVisibilityState>('visible');
   let dragging = $state(false);
   let railActive = $state(false);
   let restIndex = $state(initialIndex);
-  let paletteOpen = $state(false);
-  let focusedSwatch = $state<number | null>(null);
+  let tintIndex = $state(initialIndex);
   let snapshot = $state<PreviewPlayerSnapshot>({
     activeSongId: null,
     isPlaying: false,
@@ -93,45 +93,38 @@
   let drag: Drag | null = null;
   let railPointer: number | null = null;
   let destination = $state<number | null>(null);
-  let frame = 0;
-  let velocity = 0;
+  let railBounds: DOMRect | undefined;
   let targetPos = initialIndex;
-  let lastTime = 0;
-  let releaseBoost: (() => void) | null = null;
 
   const sleeve = $derived(sleeveSize(viewportWidth, stageHeight, stageWidth));
   const portrait = $derived(report.portrait);
   const stripes = $derived<Stripe[]>(
-    portrait.tracks.slice(0, 100).map((song) => ({
+    portrait.tracks.map((song) => ({
       song,
       hex: normalizeHex(song.artwork.bgColor),
     })),
   );
   const last = $derived(Math.max(0, stripes.length - 1));
-  const center = $derived(Math.min(last, Math.max(0, Math.round(displayPos))));
   const cursor = $derived(destination ?? (dragging ? center : restIndex));
   const active = $derived<Stripe | undefined>(stripes[center]);
   const visible = $derived.by(() => {
     const list: number[] = [];
-    for (let index = Math.max(0, center - CRATE_RADIUS); index <= Math.min(last, center + CRATE_RADIUS); index += 1) {
+    for (let index = Math.max(0, windowStart - CRATE_RADIUS); index <= Math.min(last, windowEnd + CRATE_RADIUS); index += 1) {
       list.push(index);
     }
     return list;
   });
-  const railGradient = $derived(
-    stripes.length
-      ? `linear-gradient(90deg, ${stripes
-          .map((stripe, index) => `${stripe.hex} ${((index / stripes.length) * 100).toFixed(2)}% ${(((index + 1) / stripes.length) * 100).toFixed(2)}%`)
-          .join(', ')})`
-      : 'none',
-  );
+  const bands = $derived(buildColorRibbon(portrait.tracks));
+  const stops = $derived(ribbonSongStops(bands));
+  const rankIndex = $derived(new Map(stripes.map(({ song }, index) => [song.rank, index])));
+  const railGradient = $derived(ribbonGradient(bands) ?? 'none');
   const thumbLight = $derived(0.6 + 0.4 * (lumaOfHex(active?.hex ?? '') ?? 0));
-  const thumbShare = $derived(stripes.length ? (Math.min(last, Math.max(0, displayPos)) + 0.5) / stripes.length : 0);
-  const stripeCovers = $derived<RevealItem[]>(stripes.map((stripe) => ({ hex: stripe.hex, artwork: stripe.song.artwork.url })));
-
-  const design = $derived(genreDesign(portrait.verdict));
-  const focusedSong = $derived((railActive || dragging ? active : stripes[Math.min(last, Math.max(0, restIndex))])?.song);
+  const selectedStop = $derived(stops.find(stop => stop.rank === active?.song.rank));
+  const focusedSong = $derived(stripes[Math.min(last, Math.max(0, tintIndex))]?.song);
   const palette = $derived(focusedSong ? buildSlidePalette(focusedSong.artwork) : null);
+  const totalMinutes = $derived(annualMinutes(report));
+  const minuteUnit = $derived(i18n.t(totalMinutes === 1 ? 'slide01.heroSingleUnit' : 'slide01.heroUnit'));
+  const minutes = $derived(totalMinutes === undefined ? undefined : i18n.number(totalMinutes));
   const mood = $derived<Mood>(portrait.light.validRanks.length ? portrait.light.paletteMood : 'shelf');
 
   const MOOD_KEYS: Record<Mood, [MessageKey, MessageKey]> = {
@@ -145,40 +138,22 @@
   };
 
   const words = $derived(MOOD_KEYS[mood].map((key) => i18n.t(key)));
-  const paletteSwatches = $derived.by<PaletteSwatch[]>(() => {
-    if (!stripes.length) return [];
-    if (stripes.length <= 5) {
-      return stripes.map((stripe, index) => ({ index, hex: stripe.hex, song: stripe.song }));
-    }
-    const picked: PaletteSwatch[] = [];
-    for (let slot = 0; slot < 5; slot += 1) {
-      const index = Math.round((slot / 4) * (stripes.length - 1));
-      const stripe = stripes[index];
-      picked.push({ index, hex: stripe.hex, song: stripe.song });
-    }
-    return picked;
-  });
-  const swatchCovers = $derived<RevealItem[]>(paletteSwatches.map((swatch) => ({ hex: swatch.hex, artwork: swatch.song.artwork.url })));
-  const compactTitle = $derived(design && ((viewportWidth < 720 && stageHeight <= 776) || stageHeight <= 580));
-  const titleSpace = $derived(headingWidth - (!compactTitle && paletteSwatches.length ? swatchWidth + 12 : 0));
-  const titleScale = $derived(titleSpace > 0 && wordsWidth > titleSpace ? titleSpace / wordsWidth : null);
-  const currentSwatch = $derived(paletteSwatches.findIndex((swatch) => swatch.index === center));
   const canPreview = $derived(canPreviewSong(active?.song));
   const hasPreviews = $derived(stripes.some(({ song }) => canPreviewSong(song)));
+
+  usePagePoster('color-ribbon', page => colorRibbonPoster(page, {
+    tracks: portrait.tracks, center, bands, minutes, minuteUnit, words,
+  }));
 
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
 
   $effect(() => player?.subscribe((next) => (snapshot = next)));
 
-  $effect(() => {
-    if (coarsePointer.current && dragging) return acquireProMotionBoost();
-  });
-
   $effect(() => { onTintOverride?.(palette); });
 
   $effect(() => {
     const surface = crateCtrlEl;
-    if (!surface || coarsePointer.current) return;
+    if (!surface || coarsePointer.current || visibility === 'hidden') return;
     const handle = attachScrollController(surface, {
       mode: 'dial',
       axis: 'x',
@@ -205,7 +180,7 @@
   });
 
   $effect(() => () => {
-    stop();
+    rig.destroy();
     onTintOverride?.(null);
   });
 
@@ -219,60 +194,56 @@
     return value;
   }
 
-  function boost() {
-    releaseBoost ??= acquireProMotionBoost();
-  }
-
-  function unboost() {
-    releaseBoost?.();
-    releaseBoost = null;
-  }
-
-  function stop() {
-    cancelAnimationFrame(frame);
-    frame = 0;
-    unboost();
-  }
-
-  function jump(value: number) {
-    stop();
-    velocity = 0;
-    targetPos = value;
-    displayPos = value;
-  }
-
-  function tick(now: number) {
-    const elapsed = Math.min(48, now - lastTime);
-    lastTime = now;
-    let next = displayPos;
-    for (let step = 0; step < elapsed; step += SUBSTEP_MS) {
-      const dt = Math.min(SUBSTEP_MS, elapsed - step);
-      const pull = OMEGA * OMEGA * (targetPos - next) - 2 * DAMPING_RATIO * OMEGA * velocity;
-      velocity += pull * dt;
-      next += velocity * dt;
+  const rig = createSpringRig({ position: initialIndex, share: 0 }, ({ position, share }) => {
+    if (position !== displayPos) {
+      const first = Math.floor(Math.min(displayPos, position)) - CRATE_RADIUS;
+      const end = Math.ceil(Math.max(displayPos, position)) + CRATE_RADIUS;
+      displayPos = position;
+      for (let index = first; index <= end; index++) {
+        const node = records.get(index);
+        if (node) node.style.cssText = crateSlotStyle(index - position);
+      }
+      if (position === targetPos) {
+        windowStart = center;
+        windowEnd = center;
+        if (!dragging && restIndex === position) tintIndex = restIndex;
+      }
     }
-    if (!drag?.claimed && railPointer === null && Math.abs(next - targetPos) < 0.001 && Math.abs(velocity) < 0.0002) {
-      displayPos = targetPos;
-      velocity = 0;
-      frame = 0;
-      unboost();
-      return;
-    }
-    displayPos = next;
-    frame = requestAnimationFrame(tick);
+    if (thumb) thumb.style.transform = `translate3d(${share * 100}%, 0, 0)`;
+  });
+
+  $effect(() => {
+    if (visibility !== 'hidden') return;
+    untrack(() => {
+      rig.destroy();
+      rig.set('position', rig.target('position'));
+      rig.set('share', rig.target('share'));
+    });
+  });
+
+  function recordNode(node: HTMLElement, index: number) {
+    records.set(index, node);
+    node.style.cssText = crateSlotStyle(index - displayPos);
+    return { destroy() { records.delete(index); } };
   }
 
   function aim(value: number) {
     targetPos = value;
-    if (reducedMotion) {
-      jump(value);
-      return;
-    }
-    if (frame) return;
-    boost();
-    lastTime = performance.now();
-    frame = requestAnimationFrame(tick);
+    center = clamp(Math.round(value));
+    windowStart = Math.min(center, clamp(Math.round(displayPos)));
+    windowEnd = Math.max(center, clamp(Math.round(displayPos)));
+    if (reducedMotion || visibility === 'hidden') rig.set('position', value);
+    else rig.to('position', value, FOLLOW);
   }
+
+  function moveThumb(share: number) {
+    if (reducedMotion || visibility === 'hidden') rig.set('share', share);
+    else rig.to('share', share, FOLLOW);
+  }
+
+  $effect(() => {
+    if (selectedStop && !railActive) moveThumb((selectedStop.start + selectedStop.end) / 2);
+  });
 
   function browse(index: number) {
     const goal = glide(index);
@@ -292,6 +263,7 @@
     destination = null;
     dragging = false;
     aim(restIndex);
+    if (displayPos === restIndex) tintIndex = restIndex;
     carryPlayback(restIndex);
   }
 
@@ -310,11 +282,7 @@
     if (ownsLocalGesture()) return;
     if (sample.pressed) destination = null;
     const live = sample.pressed || sample.coasting;
-    if (live) {
-      jump(sample.index);
-    } else {
-      aim(sample.index);
-    }
+    aim(sample.index);
     dragging = live;
   }
 
@@ -369,7 +337,7 @@
     };
   }
 
-  function surfaceMove(event: PointerEvent) {
+  function surfaceMove(event: MoveSample) {
     if (!drag || event.pointerId !== drag.pointerId) return;
     if (controllerOwnsGesture()) {
       abandonDrag(event.pointerId);
@@ -390,12 +358,11 @@
       dragging = true;
       crateCtrlEl?.setPointerCapture(event.pointerId);
     }
-    event.preventDefault();
     const next = resist(drag.startTarget - (event.clientX - drag.startX) / PX_PER_RECORD);
     drag.samples.push({ t: event.timeStamp, pos: next });
     if (drag.samples.length > 16) drag.samples.shift();
     syncController(next);
-    jump(next);
+    aim(next);
   }
 
   function surfaceUp(event: PointerEvent) {
@@ -412,19 +379,24 @@
     tapAt(event.clientX);
   }
 
-  function surfaceCancel(event: PointerEvent) {
-    if (!drag || event.pointerId !== drag.pointerId) return;
+  function surfaceCancel(pointerId: number) {
+    if (!drag || pointerId !== drag.pointerId) return;
     const claimed = drag.claimed;
-    abandonDrag(event.pointerId);
-    if (claimed && !controllerOwnsGesture()) browse(targetPos);
+    abandonDrag(pointerId);
+    if (claimed && !controllerOwnsGesture()) browse(restIndex);
   }
 
-  function railAt(event: PointerEvent) {
-    if (!rail || !stripes.length) return;
-    const bounds = rail.getBoundingClientRect();
-    const pos = clamp(((event.clientX - bounds.left) / bounds.width) * stripes.length - 0.5);
-    syncController(pos);
-    jump(pos);
+  function railAt(event: MoveSample) {
+    if (!railBounds?.width) return;
+    const share = Math.max(0, Math.min(1, (event.clientX - railBounds.left) / railBounds.width));
+    const stop = stops.find(item => share < item.end) ?? stops.at(-1);
+    const index = stop && rankIndex.get(stop.rank);
+    if (index === undefined) return;
+    moveThumb(share);
+    if (index !== targetPos) {
+      syncController(index);
+      aim(index);
+    }
   }
 
   function railDown(event: PointerEvent) {
@@ -434,18 +406,19 @@
     destination = null;
     railActive = true;
     railPointer = event.pointerId;
+    railBounds = rail?.getBoundingClientRect();
     rail?.setPointerCapture(event.pointerId);
     railAt(event);
   }
 
-  function railMove(event: PointerEvent) {
+  function railMove(event: MoveSample) {
     if (railPointer === event.pointerId) railAt(event);
   }
 
-  function railUp(event: PointerEvent) {
-    if (railPointer !== event.pointerId) return;
-    const landing = Math.round(displayPos);
-    syncController(displayPos);
+  function finishRail(pointerId: number, commit = false) {
+    if (railPointer !== pointerId) return;
+    const landing = commit ? Math.round(targetPos) : restIndex;
+    syncController(landing);
     railPointer = null;
     railActive = false;
     settleAt(landing);
@@ -469,53 +442,34 @@
     else browse(index);
   }
 
-  function stopPointer(event: PointerEvent) {
-    event.stopPropagation();
+  function scrubMoves(move: (sample: MoveSample) => void, pointer: () => number | null) {
+    return (node: HTMLElement) => {
+      let touchId: number | undefined;
+      const start = (event: TouchEvent) => {
+        if (event.touches.length === 1) touchId = event.touches[0].identifier;
+      };
+      const touch = (event: TouchEvent) => {
+        const pointerId = pointer();
+        if (pointerId === null) return;
+        const point = Array.from(event.changedTouches).find(point => point.identifier === touchId);
+        if (point) move({ pointerId, clientX: point.clientX, clientY: point.clientY, timeStamp: event.timeStamp });
+      };
+      const mouseOrPen = (event: PointerEvent) => {
+        if (event.pointerType !== 'touch' || touchId === undefined) move(event);
+      };
+      node.addEventListener('touchstart', start, { passive: true });
+      node.addEventListener('touchmove', touch, { passive: true });
+      node.addEventListener('pointermove', mouseOrPen, { passive: true });
+      return () => {
+        node.removeEventListener('touchstart', start);
+        node.removeEventListener('touchmove', touch);
+        node.removeEventListener('pointermove', mouseOrPen);
+      };
+    };
   }
 
-  function handlePaletteEnter(event: PointerEvent) {
-    if (event.pointerType === 'mouse') paletteOpen = true;
-  }
-
-  function handlePaletteFocusOut(event: FocusEvent) {
-    if (!paletteEl?.contains(event.relatedTarget as Node | null)) paletteOpen = false;
-  }
-
-  function handlePaletteKeydown(event: KeyboardEvent) {
-    if (event.key === 'Escape' && paletteOpen) {
-      event.preventDefault();
-      event.stopPropagation();
-      paletteOpen = false;
-    }
-  }
-
-  function pressPalette(event: PointerEvent) {
-    event.stopPropagation();
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-    paletteOpen = true;
-  }
-
-  function openPalette(event: MouseEvent) {
-    event.stopPropagation();
-    paletteOpen = true;
-    if (event.detail === 0) {
-      queueMicrotask(() => {
-        paletteEl?.querySelector<HTMLButtonElement>('.swatch-dot')?.focus();
-      });
-    }
-  }
-
-  function pickSwatch(slot: number) {
-    const swatch = paletteSwatches[slot];
-    if (!swatch) return;
-    browse(swatch.index);
-    paletteOpen = false;
-  }
-
-  function handleSwatchClick(event: MouseEvent, slot: number) {
-    event.stopPropagation();
-    pickSwatch(slot);
-  }
+  const coverMoves = scrubMoves(surfaceMove, () => drag?.pointerId ?? null);
+  const railMoves = scrubMoves(railMove, () => railPointer);
 
   function canPreviewSong(song: RankedSong | undefined) {
     return Boolean(
@@ -529,85 +483,24 @@
     browse(cursor + delta);
   }
 
-  const pad = (rank: number) => String(rank).padStart(2, '0');
 </script>
 
+<svelte:document bind:visibilityState={visibility} />
 <svelte:window bind:innerHeight={stageHeight} bind:innerWidth={viewportWidth} />
 
 <article class="slide" data-locale={i18n.locale}>
-  <header class="copy" class:styled={!!design}>
-    {#if design && palette}
-      <GenreMark {design} {palette} />
-    {/if}
-    <div class="copy-row" bind:clientWidth={headingWidth}>
-      <h1
-        class="mood"
-        bind:offsetWidth={wordsWidth}
-        style:scale={titleScale}
-        style:--characters={[...words.join('')].length}
-        class:shelf={mood === 'shelf'}
-        aria-label={`${words[0]} ${words[1]}`}
-      >
-        <span class="mood-word">{words[0]}</span>
-        <span class="mood-word is-second">{words[1]}</span>
+  <header class="copy">
+    {#if minutes !== undefined}
+      <h1 class="time">
+        <span class="lead">{i18n.t('slide01.heroLead')}</span>
+        <span class="amount"><strong class="minutes"><RollingNumber value={minutes} from={0} paused={entryOpen} /></strong> <span class="unit">{minuteUnit}</span></span>
       </h1>
-      {#if paletteSwatches.length}
-        <div
-          bind:this={paletteEl}
-          bind:offsetWidth={swatchWidth}
-          class="swatch-strip"
-          class:is-open={paletteOpen}
-          role="toolbar"
-          tabindex="-1"
-          aria-label={i18n.t('slide01.paletteAria')}
-          data-interactive
-          onpointerenter={handlePaletteEnter}
-          onfocusout={handlePaletteFocusOut}
-          onkeydown={handlePaletteKeydown}
-          use:coverReveal={{
-            items: swatchCovers,
-            cells: '.swatch-dot',
-            mode: 'fan',
-            anchor: 'end',
-            size: 38,
-            lift: 10,
-            cellRadius: 99,
-            open: paletteOpen,
-            hot: focusedSwatch,
-            marked: currentSwatch >= 0 ? currentSwatch : null,
-            onSelect: pickSwatch,
-            onDismiss: () => (paletteOpen = false),
-          }}
-        >
-          <button
-            data-action="palette-open"
-            type="button"
-            class="swatch-trigger"
-            aria-label={i18n.t('slide01.paletteAria')}
-            aria-expanded={paletteOpen}
-            data-interactive
-            onpointerdown={pressPalette}
-            onclick={openPalette}
-          ></button>
-          {#each paletteSwatches as swatch, slot (swatch.song.id)}
-            <button
-              data-action="swatch-select"
-              type="button"
-              class="swatch-dot"
-              style={`background: ${swatch.hex}`}
-              tabindex={paletteOpen ? 0 : -1}
-              aria-label={`#${swatch.song.rank} ${swatch.song.name}, ${swatch.song.artistName}`}
-              aria-current={swatch.index === center ? 'true' : undefined}
-              data-interactive
-              onpointerdown={stopPointer}
-              onfocus={() => (focusedSwatch = slot)}
-              onblur={() => (focusedSwatch = null)}
-              onclick={(event) => handleSwatchClick(event, slot)}
-            ></button>
-          {/each}
-        </div>
-      {/if}
-    </div>
+    {:else}
+      <h1 class="mood" style:--characters={Math.max(...words.map(word => [...word].length))}>
+        <span>{words[0]}</span>
+        <span>{words[1]}</span>
+      </h1>
+    {/if}
   </header>
 
   <div
@@ -620,7 +513,7 @@
     aria-valuemin={1}
     aria-valuemax={stripes.length}
     aria-valuenow={active?.song.rank ?? 1}
-    aria-valuetext={active ? `#${active.song.rank} ${active.song.name}, ${active.song.artistName}` : ''}
+    aria-valuetext={active ? `#${active.song.rank} ${catalogLabel(active.song.name)}, ${catalogLabel(active.song.artistName)}` : ''}
     data-interactive
     bind:clientWidth={stageWidth}
     style={`--sleeve: ${sleeve}px; --spotlight: ${active?.hex ?? 'var(--accent)'}`}
@@ -638,7 +531,7 @@
           class="record"
           class:is-center={index === center}
           data-index={index}
-          style={crateSlotStyle(index - displayPos)}
+          use:recordNode={index}
         >
           <span class="disc" style={`--label: ${stripe.hex}`}></span>
           <span class="sleeve-shadow" aria-hidden="true"></span>
@@ -679,10 +572,9 @@
       data-interactive
       data-gesture="ribbon-cover"
       onpointerdown={surfaceDown}
-      onpointermove={surfaceMove}
+      {@attach coverMoves}
       onpointerup={surfaceUp}
-      onpointercancel={surfaceCancel}
-      onlostpointercapture={surfaceCancel}
+      {@attach interruptDrag(surfaceCancel)}
     ></div>
   </div>
 
@@ -700,7 +592,7 @@
     />
   {/if}
 
-  <div class="rail-block" class:is-scrubbing={railActive}>
+  <div class="rail-block">
     <div
       bind:this={rail}
       class="rail"
@@ -709,34 +601,22 @@
       data-interactive
       data-gesture="ribbon-rail"
       onpointerdown={railDown}
-      onpointermove={railMove}
-      onpointerup={railUp}
-      onpointercancel={railUp}
-      onlostpointercapture={railUp}
-      use:coverReveal={{ items: stripeCovers, track: '.rail-strip', size: 46, reach: 4.5, lift: 12, cellRadius: 0 }}
+      {@attach railMoves}
+      onpointerup={(event) => finishRail(event.pointerId, true)}
+      {@attach interruptDrag(finishRail)}
     >
       <span class="rail-strip" style={`background: ${railGradient}`} aria-hidden="true"></span>
-      <span class="thumb-track" style={`transform: translate3d(${(thumbShare * 100).toFixed(3)}%, 0, 0)`}>
-        {#if railActive && active}
-          <span class="thumb-loupe tabular" use:liquidGlass={{ variant: 'pill' }}>
-            <span class="loupe-dot" style={`background: ${active.hex}`}></span>
-            <span>#{pad(active.song.rank)}</span>
-          </span>
-        {/if}
+      <span class="thumb-track" bind:this={thumb} class:unmapped={!selectedStop} aria-hidden="true">
         <span
           class="thumb"
           class:is-pressed={railActive}
           style={`--thumb: ${active?.hex ?? 'transparent'}`}
-          use:liquidGlass={{ variant: 'pill' }}
         >
+          <LiquidGlassRenderer variant="pill" />
           <span class="thumb-core" data-glass-emitter={thumbLight}></span>
         </span>
       </span>
     </div>
-    <p class="rail-scale" aria-hidden="true">
-      <span>{i18n.t('slide01.mostPlayed')}</span>
-      <span>{i18n.t('slide01.leastPlayed')}</span>
-    </p>
   </div>
 </article>
 
@@ -753,152 +633,61 @@
     container-type: inline-size;
   }
 
-  .copy-row {
-    position: relative;
+  .time, .mood {
     display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .mood {
-    display: flex;
-    flex: none;
-    transform-origin: left 70%;
     flex-direction: column;
     margin: 0;
+    color: var(--text-primary);
     font-family: var(--font-display);
     font-weight: 400;
-    font-size: clamp(38px, 11vw, 52px);
-    line-height: 1.04;
-    letter-spacing: 0.02em;
-    color: var(--text-primary);
   }
 
-  .mood-word {
+  .lead, .unit {
+    font: 500 clamp(16px, 5cqi, 23px) / 1.2 var(--font-ui);
+    letter-spacing: normal;
+  }
+
+  .lead {
+    font-size: clamp(18px, calc(5cqi + 2px), 25px);
+  }
+
+  .amount {
+    display: flex;
+    align-items: baseline;
+    gap: 0.45em;
+  }
+
+  .minutes {
+    --roll-column: 0.61em;
+    font: inherit;
+    font-size: min(20cqi, 12svh, 106px);
+    font-variant-numeric: lining-nums tabular-nums;
+    line-height: 1;
+    letter-spacing: -0.055em;
     white-space: nowrap;
   }
 
-  .mood-word.is-second {
-    word-spacing: 0.22em;
-    color: color-mix(in srgb, var(--text-primary) 72%, transparent);
+  .slide:is([data-locale='en'], [data-locale='fr'], [data-locale='es']) .minutes {
+    font-size: min(18cqi, 12svh, 106px);
   }
 
-  .slide[data-locale='en'] .mood,
-  .slide[data-locale='fr'] .mood,
-  .slide[data-locale='es'] .mood {
-    font-size: min(clamp(34px, 10vw, 48px), 13cqi);
-    letter-spacing: -0.005em;
+  .mood {
+    font-size: min(14cqi, 54px, 95cqi / var(--characters));
+    line-height: 1.05;
   }
 
-  .slide[data-locale='en'] .mood-word.is-second {
-    word-spacing: normal;
+  .mood span + span {
+    color: color-mix(in srgb, var(--text-primary) 74%, transparent);
   }
 
-  :global([data-edition='modern']) .slide .mood {
+  :global([data-edition='modern']) .minutes,
+  :global([data-edition='modern']) .mood {
     font-family: var(--font-heavy);
     font-weight: 900;
-    letter-spacing: -0.045em;
-    line-height: 1;
   }
 
   :global([data-edition='modern']) .disc {
     background: var(--disc-finish);
-  }
-
-  :global([data-edition='gatefold']) .slide[data-locale^='zh'] .mood-word.is-second {
-    margin-inline-start: 0.9em;
-  }
-
-  :global([data-edition='programme']) .slide[data-locale^='zh'] .mood,
-  :global([data-edition='modern']) .slide[data-locale^='zh'] .mood {
-    flex-direction: row;
-    align-items: baseline;
-    word-spacing: normal;
-    gap: 0;
-  }
-
-  :global([data-edition='modern']) .slide[data-locale^='zh'] .mood {
-    font-size: min(18cqi, 72px, (100cqi - 72px) / var(--characters));
-    padding-block: 0.1em;
-  }
-
-  :global([data-edition='programme']) .slide[data-locale^='zh'] .mood {
-    font-size: min(12cqi, 50px, (100cqi - 72px) / var(--characters) * 0.86);
-    letter-spacing: 0.1em;
-    padding-block: 0.37em;
-  }
-
-  .swatch-strip {
-    position: absolute;
-    right: 0;
-    bottom: 4px;
-    z-index: 12;
-    display: inline-flex;
-    align-items: center;
-    padding: 6px 8px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 9%, transparent);
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 10%, transparent),
-      0 2px 10px -4px rgba(0, 0, 0, 0.24);
-    backdrop-filter: blur(18px) saturate(160%);
-    -webkit-backdrop-filter: blur(18px) saturate(160%);
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-    transition:
-      background 300ms ease,
-      box-shadow 360ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .swatch-strip.is-open {
-    background: color-mix(in srgb, var(--text-primary) 14%, transparent);
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 18%, transparent),
-      0 2px 10px -4px rgba(0, 0, 0, 0.24);
-  }
-
-  .swatch-trigger {
-    position: absolute;
-    inset: -8px;
-    z-index: 4;
-    padding: 0;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  .swatch-trigger:focus-visible {
-    outline: 1.5px solid var(--accent);
-    outline-offset: -4px;
-  }
-
-  .swatch-dot {
-    position: relative;
-    z-index: 1;
-    flex: none;
-    width: 11px;
-    height: 11px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    margin-left: -3px;
-    cursor: pointer;
-    box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--bg) 78%, transparent);
-    opacity: calc(1 - var(--reveal-open, 0) * 0.7);
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  .swatch-trigger + .swatch-dot {
-    margin-left: 0;
-  }
-
-  .swatch-dot:focus-visible {
-    outline: 1.5px solid var(--accent);
-    outline-offset: 2px;
-    z-index: 5;
   }
 
   .crate {
@@ -937,7 +726,6 @@
     border-radius: 50%;
     background: radial-gradient(closest-side, color-mix(in srgb, var(--spotlight) 36%, transparent), transparent 74%);
     pointer-events: none;
-    transition: background 380ms var(--ease-color);
   }
 
   .bin {
@@ -994,23 +782,24 @@
     cursor: inherit;
   }
 
+  .sleeve,
   .sleeve-shadow {
     position: absolute;
-    inset: 2px;
+    inset: 0;
     border-radius: var(--sleeve-radius);
+  }
+
+  .sleeve-shadow {
     pointer-events: none;
     opacity: var(--lit, 0);
     box-shadow:
-      0 28px 36px -14px rgba(0, 0, 0, 0.72),
-      0 10px 18px -6px rgba(0, 0, 0, 0.42);
+      0 28px 36px -16px rgba(0, 0, 0, 0.72),
+      0 10px 18px -8px rgba(0, 0, 0, 0.42);
     will-change: opacity;
   }
 
   .sleeve {
-    position: absolute;
-    inset: 0;
     overflow: hidden;
-    border-radius: var(--sleeve-radius);
   }
 
   .sleeve img {
@@ -1068,15 +857,12 @@
       inset 0 0 0 1px rgba(255, 255, 255, 0.14),
       0 2px 8px rgba(0, 0, 0, 0.22);
     transform-origin: center;
-    transition: transform 200ms var(--ease-glass-settle), box-shadow 180ms ease;
+    transition: transform 200ms var(--ease-glass-settle);
   }
 
   .rail.is-active .rail-strip {
     transform: scaleY(1.2);
-    box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.34),
-      0 6px 18px -4px rgba(0, 0, 0, 0.34);
-    transition: transform 110ms var(--ease-glass-rise), box-shadow 110ms ease;
+    transition-duration: 110ms;
   }
 
   .thumb-track {
@@ -1084,32 +870,11 @@
     inset: -5px 0;
     pointer-events: none;
     will-change: transform;
+    transition: opacity 140ms ease;
   }
 
-  .thumb-loupe {
-    position: absolute;
-    bottom: calc(100% + 10px);
-    left: 0;
-    transform: translate3d(-50%, calc(var(--reveal-rise, 0px) * -1), 0);
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 28px;
-    padding: 0 10px;
-    border-radius: 999px;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--text-primary);
-    white-space: nowrap;
-    pointer-events: none;
-  }
-
-  .loupe-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.45);
+  .thumb-track.unmapped {
+    opacity: 0;
   }
 
   .thumb {
@@ -1120,24 +885,16 @@
     display: flex;
     box-sizing: border-box;
     width: 22px;
-    padding: 4px 5px;
+    padding: var(--rail-thumb-inset);
     border-radius: 999px;
     pointer-events: none;
     transform-origin: center;
-    transition:
-      transform var(--dur-glass-settle) var(--ease-glass-settle),
-      var(--glass-color-transition);
+    transition: transform var(--dur-glass-settle) var(--ease-glass-settle);
   }
 
   .thumb.is-pressed {
     transform: scale(1.36, 1.24);
-    transition:
-      transform var(--dur-glass-rise) var(--ease-glass-rise),
-      var(--glass-color-transition);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.85),
-      inset 0 0 0 1px rgba(255, 255, 255, 0.4),
-      0 8px 22px -2px rgba(0, 0, 0, 0.42);
+    transition-duration: var(--dur-glass-rise);
   }
 
   .thumb-core {
@@ -1147,19 +904,9 @@
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6);
   }
 
-  .rail-scale {
-    display: flex;
-    justify-content: space-between;
-    margin: 0;
-    font-family: var(--font-ui);
-    font-size: 11px;
-    letter-spacing: 0.04em;
-    color: var(--text-muted);
-  }
-
-  @media (max-height: 700px) {
-    .mood {
-      font-size: clamp(34px, 10vw, 44px);
+  @media (prefers-reduced-motion: reduce) {
+    .thumb-track, .thumb, .rail-strip {
+      transition: none;
     }
   }
 
@@ -1174,26 +921,11 @@
     }
   }
 
-  @media (max-height: 620px) and (max-width: 719px) {
-    .rail-block {
-      gap: 5px;
-    }
-
-    .slide[data-locale] .shelf {
-      flex-direction: row;
-      font-size: clamp(24px, 10cqi, 32px);
-      gap: 0.18em;
-    }
-
-    .slide[data-locale^='zh'] .shelf, .slide[data-locale='ja'] .shelf {
-      gap: 0;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .swatch-strip,
-    .spotlight {
-      transition: none;
+  @media (max-height: 600px) and (max-width: 719px) {
+    .minutes { font-size: min(19cqi, 9svh); }
+    .crate {
+      --record-top: 8px;
+      height: calc(var(--sleeve) + 16px);
     }
   }
 
@@ -1237,60 +969,6 @@
         flex-direction: row;
         font-size: 32px;
       }
-    }
-  }
-  .copy.styled {
-    gap: 12px;
-  }
-
-  .slide[data-locale] .copy.styled .mood {
-    flex-direction: row;
-    gap: 0.2em;
-    font: 500 clamp(18px, 6cqi, 25px) / 1.35 var(--font-body);
-    letter-spacing: -0.02em;
-    padding: 0;
-  }
-
-  .copy.styled .mood .mood-word.is-second {
-    color: inherit;
-    margin: 0;
-  }
-
-  .slide[data-locale^='zh'] .copy.styled .mood,
-  .slide[data-locale='ja'] .copy.styled .mood {
-    gap: 0;
-    letter-spacing: 0.03em;
-  }
-
-  .copy.styled .swatch-strip {
-    bottom: 1px;
-  }
-
-  @media (max-width: 719px) and (max-height: 776px), (max-height: 580px) {
-    .copy.styled {
-      flex-direction: row;
-      align-items: center;
-      gap: 14px;
-    }
-
-    .copy.styled :global(.genre-mark) {
-      width: 46%;
-    }
-
-    .copy.styled .copy-row {
-      flex: 1;
-      min-width: 0;
-      padding-bottom: 29px;
-    }
-
-    .slide[data-locale] .copy.styled .mood {
-      font-size: 16px;
-      transform-origin: left center;
-    }
-
-    .copy.styled .copy-row .swatch-strip {
-      left: 0;
-      right: auto;
     }
   }
 </style>

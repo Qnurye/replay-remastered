@@ -51,7 +51,7 @@ export function watchFontFallbacks(fonts: FontFaceSet) {
 export async function prepareCanvasFonts(ctx: CanvasRenderingContext2D, runs: ReadonlyMap<string, string>, onLate?: () => void) {
   if (typeof document === 'undefined' || !document.fonts) return;
   const fonts = document.fonts;
-  function measure() {
+  async function measureAndWait() {
     const previous = ctx.font;
     try {
       for (const [font, text] of runs) {
@@ -61,15 +61,18 @@ export async function prepareCanvasFonts(ctx: CanvasRenderingContext2D, runs: Re
     } finally {
       ctx.font = previous;
     }
+    await fonts.ready;
+    if (fonts.status === 'loading') {
+      const pending = Array.from(fonts).filter(face => face.status === 'loading' || face.status === 'error');
+      await Promise.allSettled(pending.map(face => face.loaded));
+    }
   }
   async function settle() {
-    measure();
-    await fonts.ready;
+    await measureAndWait();
     const fallback = loadCatalogIfNeeded(fonts);
     if (fallback) {
       await fallback;
-      measure();
-      await fonts.ready;
+      await measureAndWait();
     }
   }
   let timer: ReturnType<typeof setTimeout> | undefined;

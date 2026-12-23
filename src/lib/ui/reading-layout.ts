@@ -10,9 +10,17 @@ interface Plan {
 }
 
 interface Measure {
+  text: string;
+  plans: Map<number, Plan>;
   font: string;
   width: number;
   fit: (width: number) => Plan;
+}
+
+interface Paragraph {
+  originalSpacing: string;
+  baseSpacing?: number;
+  measure?: Measure;
 }
 
 function copyOf(node: HTMLElement) {
@@ -22,65 +30,69 @@ function copyOf(node: HTMLElement) {
 }
 
 export function fitReading(root: HTMLElement, locale: Locale, selector = '', style: Style = 'prose', maxHeight?: number) {
-  if ((!isZhLocale(locale) && !maxHeight) || typeof ResizeObserver === 'undefined') return;
+  const chinese = isZhLocale(locale);
+  if ((!chinese && !maxHeight) || typeof ResizeObserver === 'undefined') return;
   let disposed = false;
-  let disconnect: (() => void) | undefined;
-  void import('./reading-measure').then(metrics => {
-    if (!disposed) disconnect = observeText(root, selector, style, metrics, maxHeight);
-  }, () => undefined);
-  return () => {
-    disposed = true;
-    disconnect?.();
-  };
-}
-
-function observeText(root: HTMLElement, selector: string, style: Style, metrics: typeof import('./reading-measure'), maxHeight?: number) {
-  const measures = new Map<HTMLElement, Measure>();
+  let metrics: typeof import('./reading-measure') | undefined;
   const updates = new Map<HTMLElement, Plan>();
-  const paragraphs = new Set<HTMLElement>();
+  const paragraphs = new Map<HTMLElement, Paragraph>();
   let frame = 0;
 
-  function reset(node: HTMLElement) {
-    node.style.removeProperty('--reading-spacing');
+  function reset(node: HTMLElement, paragraph: Paragraph) {
+    if (chinese) node.style.letterSpacing = paragraph.originalSpacing;
     node.style.removeProperty('--reading-size');
     delete node.dataset.reading;
     updates.delete(node);
-    measures.delete(node);
   }
 
   function apply() {
     frame = 0;
     for (const [node, { spacing, justify, size }] of updates) {
+      const paragraph = paragraphs.get(node);
+      if (!paragraph) continue;
       if (size) node.style.setProperty('--reading-size', size + 'px');
-      node.style.setProperty('--reading-spacing', spacing + 'px');
-      node.dataset.reading = style === 'prose' && justify ? 'justify' : style;
+      if (chinese) {
+        const next = spacing === paragraph.baseSpacing ? paragraph.originalSpacing : spacing + 'px';
+        if (node.style.letterSpacing !== next) node.style.letterSpacing = next;
+      }
+      const reading = style === 'prose' && justify ? 'justify' : style;
+      if (node.dataset.reading !== reading) node.dataset.reading = reading;
     }
     updates.clear();
   }
 
   const observer = new ResizeObserver(entries => {
+    if (!metrics) return;
     for (const { target, contentRect } of entries) {
       const node = target as HTMLElement;
       const width = contentRect.width;
-      if (width <= 0 || !paragraphs.has(node)) continue;
+      const paragraph = paragraphs.get(node);
+      if (width <= 0 || !paragraph) continue;
       const css = getComputedStyle(maxHeight && node.parentElement ? node.parentElement : node);
       const em = parseFloat(css.fontSize);
       const font = [css.fontStyle, css.fontWeight, css.fontSize, css.fontFamily].join(' ');
-      let measure = measures.get(node);
+      let measure = paragraph.measure;
       const overHeight = maxHeight !== undefined && contentRect.height > maxHeight + 0.5;
-      if (measure?.font === font && measure.width === width && !overHeight) continue;
       if (measure?.font !== font) {
         const copy = copyOf(node);
         if (!copy) continue;
-        const baseSpacing = parseFloat(css.letterSpacing) || 0;
+        if (maxHeight || paragraph.baseSpacing === undefined || node.style.letterSpacing === paragraph.originalSpacing) {
+          paragraph.baseSpacing = parseFloat(css.letterSpacing) || 0;
+        }
+        const baseSpacing = paragraph.baseSpacing;
         const fit = maxHeight
           ? metrics.prepareTitle(copy, font, em, baseSpacing, parseFloat(css.lineHeight) || em, maxHeight)
           : metrics.prepareParagraph(copy, font, em, baseSpacing);
-        measure = { width, font, fit };
-        measures.set(node, measure);
-      }
+        measure = { width, font, fit, text: copy, plans: new Map() };
+        paragraph.measure = measure;
+      } else if (measure.width === width && !overHeight) continue;
       measure.width = width;
-      const plan = measure.fit(width);
+      let plan = measure.plans.get(width);
+      if (!plan) {
+        plan = measure.fit(width);
+        if (measure.plans.size >= 8) measure.plans.clear();
+        measure.plans.set(width, plan);
+      }
       if (overHeight && plan.size) {
         const rendered = parseFloat(getComputedStyle(node).fontSize);
         const scale = Math.sqrt(maxHeight / contentRect.height);
@@ -96,30 +108,48 @@ function observeText(root: HTMLElement, selector: string, style: Style, metrics:
   });
 
   function observe() {
-    observer.disconnect();
-    for (const node of paragraphs) reset(node);
-    paragraphs.clear();
-    const nodes = selector ? root.querySelectorAll<HTMLElement>(selector) : [root];
-    for (const node of nodes) {
-      paragraphs.add(node);
-      observer.observe(node);
+    const next = new Set(selector ? root.querySelectorAll<HTMLElement>(selector) : [root]);
+    for (const [node, paragraph] of paragraphs) {
+      const { measure } = paragraph;
+      if (next.has(node) && (!measure || measure.text === copyOf(node))) continue;
+      observer.unobserve(node);
+      reset(node, paragraph);
+      paragraphs.delete(node);
+    }
+    for (const node of next) {
+      if (paragraphs.has(node)) continue;
+      paragraphs.set(node, { originalSpacing: node.style.letterSpacing });
+      node.dataset.reading = style;
+      if (metrics) observer.observe(node);
     }
   }
 
   function onFonts() {
+    if (!metrics) return;
     metrics.clearCache();
-    observe();
+    updates.clear();
+    observer.disconnect();
+    for (const [node, paragraph] of paragraphs) {
+      paragraph.measure = undefined;
+      observer.observe(node);
+    }
   }
 
   const mutations = new MutationObserver(observe);
   mutations.observe(root, { subtree: true, childList: true, characterData: true });
   observe();
+  void import('./reading-measure').then(module => {
+    if (disposed) return;
+    metrics = module;
+    for (const node of paragraphs.keys()) observer.observe(node);
+  }, () => undefined);
   const stopFonts = onFontsReady(onFonts);
   return () => {
+    disposed = true;
     cancelAnimationFrame(frame);
     mutations.disconnect();
     observer.disconnect();
     stopFonts();
-    for (const node of paragraphs) reset(node);
+    for (const [node, paragraph] of paragraphs) reset(node, paragraph);
   };
 }

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { catalogLabel } from '../../copy/display-text';
+  import { fade } from 'svelte/transition';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { fitReading } from '../../ui/reading-layout';
   import ReadingText from '../../ui/ReadingText.svelte';
@@ -7,13 +9,16 @@
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { heroCover } from '../../motion/ribbon-drop';
   import { prefersReducedMotion } from '../../motion/transition';
-  import { liquidGlass } from '../../ui/liquid-glass';
   import GlassLens from '../../ui/GlassLens.svelte';
+  import GlassList from '../../ui/GlassList.svelte';
+  import GlassPanel from '../../ui/GlassPanel.svelte';
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { coverReveal, type RevealItem } from '../../ui/cover-reveal';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { clock } from '../../report-tracks';
+  import { usePagePoster } from '../../poster/page';
+  import { topSongsPoster } from '../../poster/pages/library';
 
   interface Props {
     report: ReplayReport;
@@ -35,13 +40,11 @@
   let strip = $state<HTMLElement>();
   let activeIndex = $state(0);
   let brokenCoverIds = $state<Record<string, boolean>>({});
-  let rowNodes = $state<Record<string, HTMLElement>>({});
   let longestSlotNode = $state<HTMLElement>();
   let shortestSlotNode = $state<HTMLElement>();
   let longLanded = $state(false);
   let shortLanded = $state(false);
   let thud = $state<Slot | null>(null);
-  let launched = $state<Record<string, boolean>>({});
   let packed = $state(0);
   let runId = $state(0);
   let snapshot = $state<PreviewPlayerSnapshot>({
@@ -55,6 +58,7 @@
 
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const clones = new Set<HTMLElement>();
+  const dims = new Set<Animation>();
 
   $effect(() => player?.subscribe((next) => (snapshot = next)));
 
@@ -65,7 +69,6 @@
   const runtime = $derived(totalSeconds === null ? '' : `${songs.some(song => song.estimatedDuration) ? '≈' : ''}${clock(totalSeconds)}`);
   const runtimeLabel = $derived(i18n.t('slide03.runtime', { count: songs.length }));
   const active = $derived(songs[Math.min(activeIndex, songs.length - 1)]);
-  const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
   const seconds = (song: RankedSong) => song.durationInMillis > 0
     ? `${song.estimatedDuration ? '≈' : ''}${clock(song.durationInMillis / 1000)}`
     : '-';
@@ -90,17 +93,18 @@
 
   const packing = $derived(extremes && extremes.fits >= 2 ? extremes : null);
   const blockShare = $derived(packing ? packing.shortest.durationInMillis / packing.longest.durationInMillis : 0);
-  const spareSeconds = $derived(
-    packing ? Math.max(0, Math.round((packing.longest.durationInMillis - packing.fits * packing.shortest.durationInMillis) / 1000)) : 0,
-  );
   const stepMs = $derived(packing ? Math.max(40, Math.min(110, Math.round(1100 / packing.fits))) : 0);
 
   const hasArt = (song: RankedSong) => Boolean(song.artwork.url) && !brokenCoverIds[song.id];
-  const monogram = (song: RankedSong) => (Array.from(song.name.trim())[0] ?? '#').toUpperCase();
+  const monogram = (song: RankedSong) => (Array.from(catalogLabel(song.name).trim())[0] ?? '#').toUpperCase();
   const tone = (song: RankedSong) => normalizeHex(song.artwork.bgColor);
   const songCovers = $derived<RevealItem[]>(songs.map((song) => ({ hex: tone(song), artwork: song.artwork.url })));
   const pad = (rank: number) => String(rank).padStart(2, '0');
   const appleMusic = $derived(i18n.t('common.appleMusic'));
+
+  usePagePoster('top-songs', page => topSongsPoster(page, {
+    songs, active, runtime, timedCount, packing, seconds,
+  }));
 
   function markBroken(id: string) {
     if (!brokenCoverIds[id]) brokenCoverIds = { ...brokenCoverIds, [id]: true };
@@ -140,12 +144,13 @@
       clone.remove();
     }
     clones.clear();
+    for (const fade of dims) fade.cancel();
+    dims.clear();
   }
 
   function choreograph(plan: NonNullable<typeof packing>) {
     clearRun();
     thud = null;
-    launched = {};
     if (prefersReducedMotion() || typeof document === 'undefined') {
       longLanded = true;
       shortLanded = true;
@@ -184,12 +189,20 @@
     if (count < fits) later(stepMs, () => pack(fits, count + 1));
   }
 
-  function release(id: string) {
-    launched = Object.fromEntries(Object.entries(launched).filter(([key]) => key !== id));
+  function dim(row: HTMLElement) {
+    const fade = row.animate([{ opacity: 1 }, { opacity: 0.45 }], { duration: 180, easing: 'ease', fill: 'both' });
+    dims.add(fade);
+    return () => {
+      fade.reverse();
+      fade.onfinish = () => {
+        fade.cancel();
+        dims.delete(fade);
+      };
+    };
   }
 
   function launch(song: RankedSong, target: HTMLElement | undefined, land: () => void) {
-    const source = rowNodes[song.id];
+    const source = slide.querySelector<HTMLElement>(`[data-key="${CSS.escape(song.id)}"]`) ?? undefined;
     const from = source?.getBoundingClientRect();
     const to = target?.getBoundingClientRect();
     if (!source || !from || !to || !from.width || !to.width || typeof document.body.animate !== 'function') {
@@ -197,7 +210,7 @@
       return;
     }
 
-    launched = { ...launched, [song.id]: true };
+    const restore = dim(source);
     const card = flightCard(song, source, to);
     const shadow = card.querySelector<HTMLElement>('.s03-flight-shadow');
     const dx = from.left - to.left;
@@ -233,7 +246,7 @@
         card.remove();
         clones.delete(card);
       };
-      later(LAUNCH_GLOW_MS, () => release(song.id));
+      later(LAUNCH_GLOW_MS, restore);
     };
   }
 
@@ -272,16 +285,16 @@
       face.append(art);
     }
 
-    const rank = document.createElement('span');
-    rank.className = 's03-flight-rank';
-    rank.textContent = `#${pad(song.rank)}`;
     const name = document.createElement('span');
     name.className = 's03-flight-name';
-    name.textContent = song.name;
-    const time = document.createElement('span');
-    time.className = 's03-flight-time';
-    time.textContent = seconds(song);
-    face.append(rank, name, time);
+    name.textContent = catalogLabel(song.name);
+    face.append(name);
+    if (packing?.shortest.id === song.id) {
+      const time = document.createElement('span');
+      time.className = 's03-flight-time';
+      time.textContent = seconds(song);
+      face.append(time);
+    }
 
     slide.append(card);
     clones.add(card);
@@ -354,6 +367,16 @@
   {/if}
 {/snippet}
 
+{#snippet heroArt(song: RankedSong)}
+  <span class="hero-art">
+    {#key song.id}
+      <span class="art-layer" style:background={tone(song)} transition:fade={{ duration: prefersReducedMotion() ? 0 : 180 }}>
+        {@render art(song, 118, 'is-hero')}
+      </span>
+    {/key}
+  </span>
+{/snippet}
+
 <article bind:this={slide} class="slide" data-locale={i18n.locale}>
   <div class="hero">
     {#if active}
@@ -364,7 +387,6 @@
           key: active.artwork.url,
           artworkUrl: active.artwork.url,
           rank: active.rank,
-          total: ribbonTotal,
           hex: active.artwork.bgColor,
         }}
       >
@@ -374,15 +396,15 @@
             type="button"
             class="hero-play-wrap"
             aria-pressed={isActivePlaying}
-            aria-label={`${i18n.t(isActivePlaying ? 'slide02.pause' : 'slide02.play')} ${active.name}`}
+            aria-label={`${i18n.t(isActivePlaying ? 'slide02.pause' : 'slide02.play')} ${catalogLabel(active.name)}`}
             data-interactive
             onclick={() => player?.toggle(active)}
           >
-            {@render art(active, 118, 'is-hero')}
+            {@render heroArt(active)}
             <CoverPlayButton playing={isActivePlaying} size="sm" />
           </button>
         {:else}
-          {@render art(active, 118, 'is-hero')}
+          {@render heroArt(active)}
         {/if}
         <SleeveGlass />
         <span class="hairline" style={`transform: scaleX(${activeProgress})`} aria-hidden="true"></span>
@@ -434,53 +456,45 @@
         </svg>
         <span>{i18n.t('slide03.replay')}</span>
       </button>
-      <section
-        class="pack"
-        data-interactive
-        aria-label={`${i18n.t('slide03.longestSingle')}, ${i18n.t('slide03.shortestSingle')}`}
-        style={`--long: ${tone(longest)}; --short: ${tone(shortest)}; --short-art: ${shortArt}`}
-        use:liquidGlass={{ variant: 'card', radius: 16, tint: 18, blur: 6 }}
-      >
-        <div bind:this={longestSlotNode} class="slot is-long" class:is-filled={longLanded} class:is-thud={thud === 'long'}>
-          {#if longLanded}
-            <button data-action="longest-select" type="button" class="slot-face" onclick={() => focusSong(longest)}>
-              {@render art(longest, 40, 'is-slot')}
-              <span class="lane">
-                <span class="trough" aria-hidden="true">
-                  {#each { length: packed } as _, index (index)}
-                    <span
-                      class="block"
-                      class:is-last={index === fits - 1}
-                      style={`left: ${(index * blockShare * 100).toFixed(3)}%; width: ${(blockShare * 100).toFixed(3)}%`}
-                    ></span>
-                  {/each}
+      <GlassPanel as="section" interactive label={`${i18n.t('slide03.longestSingle')}, ${i18n.t('slide03.shortestSingle')}`}>
+        <div class="pack" style={`--long: ${tone(longest)}; --short: ${tone(shortest)}; --short-art: ${shortArt}`}>
+          <div bind:this={longestSlotNode} class="slot is-long" class:is-filled={longLanded} class:is-thud={thud === 'long'}>
+            {#if longLanded}
+              <button data-action="longest-select" type="button" class="slot-face" onclick={() => focusSong(longest)}>
+                {@render art(longest, 40, 'is-slot')}
+                <span class="lane">
+                  <span class="trough" aria-hidden="true">
+                    <span class="blocks">
+                      {#each { length: packed } as _, index (index)}
+                        <span
+                          class="block"
+                          class:is-last={index === fits - 1}
+                          style={`left: ${(index * blockShare * 100).toFixed(3)}%; width: ${(blockShare * 100).toFixed(3)}%`}
+                        ></span>
+                      {/each}
+                    </span>
+                  </span>
+                  <span class="lane-label">
+                    <span class="slot-name" lang={catalogLang(i18n.locale, longest.name)}>{catalogLabel(longest.name)}</span>
+                  </span>
                 </span>
-                <span class="lane-label">
-                  <span class="tabular">#{pad(longest.rank)}</span>
-                  <span class="slot-name" lang={catalogLang(i18n.locale, longest.name)}>{longest.name}</span>
-                  <span class="slot-time tabular">{seconds(longest)}</span>
-                </span>
-              </span>
-            </button>
-          {/if}
-        </div>
-
-        <div class="foot">
-          <div bind:this={shortestSlotNode} class="slot is-short" class:is-filled={shortLanded} class:is-thud={thud === 'short'}>
-            {#if shortLanded}
-              <button data-action="shortest-select" type="button" class="slot-face is-pill" onclick={() => focusSong(shortest)}>
-                {@render art(shortest, 28, 'is-pill-art')}
-                <span class="tabular">#{pad(shortest.rank)}</span>
-                <span class="slot-name" lang={catalogLang(i18n.locale, shortest.name)}>{shortest.name}</span>
-                <span class="slot-time tabular">{seconds(shortest)}</span>
               </button>
             {/if}
           </div>
-          <span class="counter tabular" class:is-idle={packed === 0} aria-live="polite">
-            ×{packed}{#if packed === fits && spareSeconds > 0}<span class="spare">+{spareSeconds}s</span>{/if}
-          </span>
+
+          <div class="foot">
+            <div bind:this={shortestSlotNode} class="slot is-short" class:is-filled={shortLanded} class:is-thud={thud === 'short'}>
+              {#if shortLanded}
+                <button data-action="shortest-select" type="button" class="slot-face is-pill" onclick={() => focusSong(shortest)}>
+                  {@render art(shortest, 28, 'is-pill-art')}
+                  <span class="slot-name" lang={catalogLang(i18n.locale, shortest.name)}>{catalogLabel(shortest.name)}</span>
+                  <span class="slot-time tabular">{seconds(shortest)}</span>
+                </button>
+              {/if}
+            </div>
+          </div>
         </div>
-      </section>
+      </GlassPanel>
     </div>
   {:else if totalSeconds !== null}
     <div
@@ -493,51 +507,58 @@
       aria-valuemin={1}
       aria-valuemax={songs.length}
       aria-valuenow={activeIndex + 1}
-      aria-valuetext={active ? `#${active.rank} ${active.name}, ${seconds(active)}` : ''}
+      aria-valuetext={active ? `#${active.rank} ${catalogLabel(active.name)}, ${seconds(active)}` : ''}
       data-interactive
       onpointerdown={down}
       onpointermove={move}
       onkeydown={key}
-      use:coverReveal={{ items: songCovers, cells: '.segment', size: 46, reach: 3, lift: 12, cellRadius: 4 }}
+      use:coverReveal={{ items: songCovers, cells: '.segment', size: 46, reach: 3, lift: 12 }}
     >
-      {#each songs as song, index (song.id)}
-        <span class="segment" class:is-active={index === activeIndex} style={`flex-grow: ${song.durationInMillis}; background: ${tone(song)}`}></span>
-      {/each}
+      <div class="segments">
+        {#each songs as song, index (song.id)}
+          <span class="segment" class:is-active={index === activeIndex} style={`flex-grow: ${song.durationInMillis}; background: ${tone(song)}`}></span>
+        {/each}
+      </div>
     </div>
   {/if}
 
-  <section class="lineup" aria-label={runtimeLabel} use:liquidGlass={{ variant: 'card', radius: 20, tint: 18, blur: 8 }}>
-    {#if packing}
-      <header class="lineup-head">
-        <span class="lineup-label">{runtimeLabel}</span>
-        {#if runtime}
-          <span class="lineup-runtime tabular">{runtime}</span>
-        {/if}
-      </header>
-    {/if}
-
-    <ol class="tracks">
-      {#each songs as song, index (song.id)}
-        <li bind:this={rowNodes[song.id]} class:is-active={index === activeIndex} class:is-launched={launched[song.id]}>
-          <button data-action="song-select" type="button" class="row" lang={catalogLang(i18n.locale, song.name, song.artistName)} aria-current={index === activeIndex ? 'true' : undefined} onclick={() => focus(index)}>
-            <span class="rank tabular">{pad(song.rank)}</span>
-            <span class="name" class:is-long={song.name.length > 38}>{song.name}</span>
-            <span class="artist">{song.artistName}</span>
-            <span class="length tabular">{seconds(song)}</span>
-          </button>
-          <a data-action="song-link" class="external" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer" aria-label={`${song.name}, ${appleMusic}`}>
-            <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
-              <path d="M3.5 2.5h6v6M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.1" />
-            </svg>
-          </a>
-        </li>
-      {/each}
-    </ol>
-  </section>
+  <div class="lineup">
+    <GlassList
+      items={songs}
+      key={(song) => song.id}
+      name={(song) => song.name}
+      meta={(song) => song.artistName}
+      lang={(song) => catalogLang(i18n.locale, song.name, song.artistName)}
+      label={runtimeLabel}
+      active={(_, index) => index === activeIndex}
+      action="song-select"
+      onselect={(_, index) => focus(index)}
+      external={{ action: 'song-link', href: (song) => song.appleMusicUrl, label: (song) => `${song.name}, ${appleMusic}` }}
+      header={packing ? lineupHead : undefined}
+    >
+      {#snippet lead(song)}
+        <span class="tabular">{pad(song.rank)}</span>
+      {/snippet}
+      {#snippet trail(song)}
+        <span class="tabular">{seconds(song)}</span>
+      {/snippet}
+    </GlassList>
+  </div>
 </article>
+
+{#snippet lineupHead()}
+  <header class="lineup-head">
+    <span class="lineup-label">{runtimeLabel}</span>
+    {#if runtime}
+      <span class="lineup-runtime tabular">{runtime}</span>
+    {/if}
+  </header>
+{/snippet}
 
 <style>
   .slide {
+    --pack-inset: 14px;
+    --slot-radius: max(0px, calc(var(--radius-panel) - var(--pack-inset)));
     position: relative;
     display: flex;
     flex-direction: column;
@@ -602,6 +623,16 @@
     display: block;
     flex: none;
     object-fit: cover;
+  }
+
+  .hero-art {
+    display: grid;
+    isolation: isolate;
+  }
+
+  .art-layer {
+    grid-area: 1 / 1;
+    mix-blend-mode: plus-lighter;
   }
 
   .art.is-hero {
@@ -696,15 +727,14 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 18px 12px 12px;
-    border-radius: 16px;
+    gap: 12px;
+    padding: var(--pack-inset);
   }
 
   .replay {
     position: absolute;
     top: -13px;
-    right: 12px;
+    right: 48px;
     z-index: 3;
     display: inline-flex;
     align-items: center;
@@ -712,7 +742,7 @@
     min-height: 26px;
     padding: 0 11px;
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: transparent;
     font-family: var(--font-ui);
     font-size: 11px;
@@ -729,7 +759,7 @@
 
   .slot {
     position: relative;
-    border-radius: 5px;
+    border-radius: var(--slot-radius);
   }
 
   .slot.is-long {
@@ -769,6 +799,7 @@
     height: 100%;
     padding: 0;
     border: 0;
+    border-radius: inherit;
     background: none;
     text-align: left;
     color: var(--text-primary);
@@ -780,7 +811,7 @@
     z-index: 1;
     width: 40px;
     height: 40px;
-    border-radius: var(--sleeve-radius);
+    border-radius: inherit;
     box-shadow: 4px 0 10px -4px rgba(0, 0, 0, 0.5);
   }
 
@@ -793,9 +824,10 @@
   }
 
   .trough {
+    --block-inset: 2px;
     position: absolute;
     inset: 0;
-    border-radius: 0 4px 4px 0;
+    border-radius: 0 var(--slot-radius) var(--slot-radius) 0;
     background: color-mix(in srgb, var(--long) 72%, #000);
     box-shadow:
       inset 0 2px 5px rgba(0, 0, 0, 0.55),
@@ -813,11 +845,17 @@
     }
   }
 
+  .blocks {
+    --block-radius: max(0px, calc(var(--slot-radius) - var(--block-inset)));
+    position: absolute;
+    inset: var(--block-inset);
+    border-radius: 0 var(--block-radius) var(--block-radius) 0;
+  }
+
   .block {
     position: absolute;
-    top: 3px;
-    bottom: 3px;
-    border-radius: 2px;
+    inset-block: 0;
+    border-radius: var(--block-radius);
     background:
       linear-gradient(180deg, rgba(255, 255, 255, 0.3), transparent 50%),
       linear-gradient(0deg, color-mix(in srgb, var(--short) 55%, transparent), color-mix(in srgb, var(--short) 55%, transparent)),
@@ -827,6 +865,10 @@
       inset 0 0 0 1px rgba(255, 255, 255, 0.18),
       inset -1px 0 0 rgba(0, 0, 0, 0.4);
     animation: pop 380ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+
+  .block:first-child {
+    border-radius: inherit;
   }
 
   .block.is-last {
@@ -870,16 +912,6 @@
     font-size: 11px;
     color: #fff;
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
-    animation: label-in 360ms 220ms ease both;
-  }
-
-  @keyframes label-in {
-    from {
-      opacity: 0;
-    }
-    to {
-      opacity: 1;
-    }
   }
 
   .slot-name {
@@ -909,70 +941,56 @@
   }
 
   .slot-face.is-pill {
+    --art-inset: 2px;
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 0 8px 0 2px;
+    padding: var(--art-inset) 8px var(--art-inset) var(--art-inset);
     font-size: 11px;
   }
 
   .art.is-pill-art {
     width: 28px;
     height: 28px;
-    border-radius: var(--sleeve-radius);
-  }
-
-  .counter {
-    flex: none;
-    font-family: var(--font-mono);
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--text-primary);
-    transition: opacity 240ms ease;
-  }
-
-  .counter.is-idle {
-    opacity: 0.35;
-  }
-
-  .spare {
-    margin-left: 3px;
-    font-size: 11px;
-    font-weight: 400;
-    color: var(--text-muted);
+    border-radius: max(0px, calc(var(--slot-radius) - var(--art-inset)));
   }
 
   .strip {
-    display: flex;
-    gap: 2px;
+    --strip-inset: 2px;
     height: 24px;
-    padding: 2px;
-    border-radius: 8px;
+    padding: var(--strip-inset);
+    border-radius: calc(var(--rail-cell-radius) + var(--strip-inset));
     background: color-mix(in srgb, var(--text-primary) 10%, transparent);
     cursor: ew-resize;
     touch-action: pan-y;
   }
 
+  .segments {
+    display: flex;
+    align-items: center;
+    gap: var(--strip-inset);
+    height: 100%;
+    overflow: clip;
+    border-radius: var(--rail-cell-radius);
+  }
+
   .segment {
     flex-basis: 0;
-    min-width: 4px;
+    min-width: 0;
     height: 100%;
-    border-radius: 4px;
+    border-radius: inherit;
     opacity: 0.55;
+    transform: scaleY(0.9);
     transition: opacity 160ms ease, transform 160ms ease;
   }
 
   .segment.is-active {
     opacity: 1;
-    transform: scaleY(1.12);
+    transform: scaleY(1);
   }
 
   .lineup {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 8px;
-    border-radius: 20px;
+    min-width: 0;
   }
 
   .lineup-head {
@@ -980,7 +998,7 @@
     align-items: baseline;
     justify-content: space-between;
     gap: 12px;
-    padding: 6px 34px 6px 10px;
+    padding: 14px 52px 2px 16px;
   }
 
   .lineup-label {
@@ -999,122 +1017,18 @@
     color: var(--text-primary);
   }
 
-  .tracks {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .tracks li {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 28px;
-    align-items: center;
-    gap: 4px;
-    border-radius: 12px;
-    transition: background-color var(--dur-micro) ease, opacity var(--dur-micro) ease;
-  }
-
-  .tracks li.is-active {
-    background: color-mix(in srgb, var(--text-primary) 9%, transparent);
-  }
-
-  @media (hover: hover) {
-    .tracks li:not(.is-active):hover {
-      background: color-mix(in srgb, var(--text-primary) 5%, transparent);
-    }
-  }
-
-  .tracks li.is-launched {
-    opacity: 0.45;
-  }
-
-  .row {
-    display: grid;
-    grid-template-columns: 18px minmax(0, 1fr) auto;
-    grid-template-areas: 'rank song time' 'rank artist time';
-    align-items: center;
-    gap: 2px 8px;
-    min-height: 44px;
-    width: 100%;
-    padding: 6px 4px 6px 8px;
-    border: 0;
-    background: none;
-    text-align: left;
-    font-family: var(--font-ui);
-    font-size: 13px;
-    color: var(--text-primary);
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  .rank {
-    grid-area: rank;
-    font-size: 11px;
-    color: var(--text-muted);
-  }
-
-  .tracks li.is-active .rank {
-    color: var(--accent);
-  }
-
-  .name,
-  .artist {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .name {
-    grid-area: song;
-    line-height: 1.3;
-    text-wrap: pretty;
-  }
-
-  .name.is-long {
-    font-size: 12px;
-  }
-
-  .artist {
-    grid-area: artist;
-    line-height: 1.25;
-    font-size: 11px;
-    color: var(--text-muted);
-  }
-
-  .length {
-    grid-area: time;
-    font-size: 11px;
-    color: var(--text-secondary);
-  }
-
-  .external {
-    display: inline-grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
-    color: var(--text-muted);
-  }
-
-  .external:hover,
-  .external:focus-visible {
-    color: var(--text-primary);
-    outline: none;
-  }
-
   :global(.s03-flight) {
     position: absolute;
+    border-radius: var(--slot-radius);
     z-index: 60;
     pointer-events: none;
   }
 
   :global(.s03-flight-shadow) {
     position: absolute;
-    inset: 4px;
-    border-radius: 8px;
-    box-shadow: 0 18px 34px rgba(0, 0, 0, 0.55);
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: 0 18px 34px -4px rgba(0, 0, 0, 0.55);
   }
 
   :global(.s03-flight-face) {
@@ -1125,7 +1039,7 @@
     width: 100%;
     height: 100%;
     padding: 0 8px;
-    border-radius: 8px;
+    border-radius: inherit;
     background: var(--flight-bg);
     color: var(--flight-fg);
     font-size: 11px;
@@ -1140,11 +1054,6 @@
     flex: none;
   }
 
-  :global(.s03-flight-rank) {
-    color: var(--flight-muted);
-    flex: none;
-  }
-
   :global(.s03-flight-name) {
     max-height: 100%;
     overflow: hidden;
@@ -1156,6 +1065,15 @@
     margin-left: auto;
     color: var(--flight-muted);
     flex: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .slot.is-thud,
+    .trough,
+    .block,
+    .block.is-last {
+      animation: none;
+    }
   }
 
   @media (min-width: 720px) {

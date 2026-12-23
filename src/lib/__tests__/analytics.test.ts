@@ -1,7 +1,8 @@
 import { expect, it, vi } from 'vitest';
-import { buildReportState } from '../analytics';
+import { buildColorRibbon, buildReportState, ribbonGradient, ribbonPosition, ribbonSongStops } from '../analytics';
 import { fetchMusicSummaries, normalizeMusicSummaryResponse } from '../api/apple-music';
 import { authorizeAppleMusic, clearInMemoryMusicTokens } from '../api/musickit';
+import { RIBBON_ALBUMS } from '../season';
 import type { MusicSummaryResponse, RankedSong, ReplayDataset } from '../types';
 
 const artwork = {
@@ -31,6 +32,89 @@ function reportFor(data: ReplayDataset) {
   return state.report;
 }
 
+it('gives repeated albums one weighted band at their best rank', () => {
+  const songs = dataset(5).songs;
+  for (const [i, song] of songs.entries()) {
+    song.albumId = i % 2 ? 'second' : 'first';
+    song.artwork = { ...artwork, bgColor: i % 2 ? '#eeeeee' : '#120034' };
+    song.history = { plays: i === 4 ? 50 : 1, ms: 0 };
+  }
+  const bands = buildColorRibbon(songs);
+  expect(bands.map(band => band.ranks)).toEqual([[1, 3, 5], [2, 4]]);
+  expect(bands[0].start).toBe(0);
+  expect(bands[0].end).toBeGreaterThan(0.9);
+  expect(bands[1].start).toBe(bands[0].end);
+  expect(bands[1].end).toBe(1);
+  expect(ribbonPosition(bands, 5)).toBe(ribbonPosition(bands, 1));
+  expect(ribbonPosition(bands, 4)).toBe((1 + bands[1].start) / 2);
+});
+
+it('paints each album band up to its measured edge', () => {
+  const [band] = buildColorRibbon(dataset(1).songs);
+  expect(ribbonGradient([])).toBeNull();
+  expect(ribbonGradient([{ ...band, start: 0, end: 0.75 }, { ...band, hex: '#123456', start: 0.75, end: 1 }]))
+    .toBe('linear-gradient(to right, #101b33 0.000% 75.000%, #123456 75.000% 100.000%)');
+});
+
+it('places every represented rank in a contiguous part of its album band', () => {
+  const songs = dataset(4).songs;
+  for (const [index, song] of songs.entries()) {
+    song.albumId = index % 2 ? 'b' : 'a';
+    song.artwork = { ...artwork, bgColor: index % 2 ? '#eeeeee' : '#222222' };
+  }
+  const bands = buildColorRibbon(songs);
+  const slots = ribbonSongStops(bands);
+  expect(slots.map(slot => slot.rank)).toEqual([1, 3, 2, 4]);
+  expect(slots[0].start).toBe(0);
+  expect(slots[0].end).toBe(bands[0].end / 2);
+  expect(slots[1].end).toBe(bands[0].end);
+  expect(slots.at(-1)?.end).toBe(1);
+  expect(slots.slice(1).map(slot => slot.start)).toEqual(slots.slice(0, -1).map(slot => slot.end));
+  expect(ribbonSongStops([])).toEqual([]);
+});
+
+it('caps singles at the first distinct albums and reserves a visible width for quiet bands', () => {
+  const songs = dataset(RIBBON_ALBUMS + 3).songs;
+  for (const [i, song] of songs.entries()) {
+    song.albumId = '';
+    song.albumName = '';
+    song.artwork = { ...artwork, bgColor: i % 2 ? '#222222' : '#eeeeee' };
+    song.history = { plays: i ? 1 : 99999, ms: 0 };
+  }
+  const bands = buildColorRibbon(songs);
+  expect(bands).toHaveLength(RIBBON_ALBUMS);
+  expect(bands.at(-1)?.rank).toBe(RIBBON_ALBUMS);
+  expect(bands.every(band => (band.end - band.start) * 390 > 7)).toBe(true);
+});
+
+it('keeps generated album colors distinct without treating them as original artwork', () => {
+  const data = dataset(3);
+  const colors = ['#334455', '#ddecff', '#334455'];
+  data.songs.forEach((song, index) => {
+    song.artwork = { ...song.artwork, hasSourceBg: false, bgColor: colors[index] };
+  });
+  const bands = buildColorRibbon(data.songs);
+  expect(bands.map(band => band.hex)).toEqual(colors);
+  expect(bands.every(band => !band.hasSourceBg)).toBe(true);
+  expect(ribbonPosition(bands, 1)).toBeLessThan(ribbonPosition(bands, 3)!);
+});
+
+it('uses available artwork from the same album and coalesces adjacent matching colors', () => {
+  const songs = dataset(4).songs;
+  const [a, b, c, d] = songs;
+  b.albumId = a.albumId;
+  a.artwork = { ...artwork, bgColor: 'invalid' };
+  b.artwork = { ...artwork, bgColor: '#223344', url: 'cover-b' };
+  c.artwork = { ...artwork, bgColor: '#233345' };
+  d.artwork = { ...artwork, isPlaceholder: true };
+  const bands = buildColorRibbon(songs);
+  expect(bands).toHaveLength(2);
+  expect(bands[0]).toMatchObject({ rank: 1, ranks: [1, 2, 3], hex: '#223344', artworkUrl: 'cover-b' });
+  expect(bands[1]).toMatchObject({ ranks: [4], hasSourceBg: false, hex: '#808080' });
+  expect(buildColorRibbon([])).toEqual([]);
+  expect(ribbonPosition([], 1)).toBeNull();
+});
+
 it('uses chart ranks and real denominators for all ten slides', () => {
   const data = dataset(100);
   data.songs.reverse();
@@ -40,7 +124,7 @@ it('uses chart ranks and real denominators for all ten slides', () => {
     'color-ribbon', 'top-song', 'top-songs', 'artists-albums', 'release-era',
     'new-vs-old', 'composers', 'genre-map', 'identity', 'share-poster',
   ]);
-  expect(report.colorRibbon).toHaveLength(100);
+  expect(report.colorRibbon).toHaveLength(1);
   expect(report.colorRibbon[0]).toMatchObject({ songId: '0', rank: 1, hex: artwork.bgColor });
   expect(report.ribbonVerdict).toMatchObject({ temperatureLabel: '冷调', dominantTone: '低明度' });
   expect(report.topSongs).toHaveLength(10);

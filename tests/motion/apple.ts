@@ -1,0 +1,51 @@
+import type { Page } from '@playwright/test';
+import { REPORT_YEAR } from '../../src/lib/season';
+import { action, expect, frames } from './report';
+
+export async function openLogin(page: Page, chart: 'annual' | 'monthly' = 'annual') {
+  await page.route('https://api.music.apple.com/**', route => {
+    const url = new URL(route.request().url());
+    const songs = Array.from({ length: 12 }, (_, index) => ({
+      type: 'songs', id: String(101 + index),
+      attributes: {
+        name: 'Song ' + index, artistName: 'Artist ' + index, albumName: 'Album ' + index,
+        releaseDate: (REPORT_YEAR - index) + '-02-01', genreNames: ['Jazz'],
+        ...(chart === 'monthly' && { durationInMillis: 180000 }),
+      },
+    }));
+    const annual = {
+      id: String(REPORT_YEAR), type: 'music-summaries', attributes: { year: REPORT_YEAR, period: 'year' },
+      views: { 'top-songs': { data: songs } },
+    };
+    const months = chart === 'monthly' ? songs.map((song, index) => ({
+      id: REPORT_YEAR + '-' + (index + 1), type: 'music-summaries',
+      attributes: { year: REPORT_YEAR, period: 'month', month: index + 1 },
+      views: { 'top-songs': { data: [song] } },
+    })) : [];
+    const data = url.searchParams.get('filter[year]') === 'latest' ? [annual, ...months] : [];
+    return route.fulfill({ json: { data }, headers: { 'Access-Control-Allow-Origin': '*' } });
+  });
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      MusicKit: {
+        configure: async () => ({
+          authorize: () => new Promise((resolve, reject) => {
+            window.addEventListener('accept-login', () => resolve('synthetic'), { once: true });
+            window.addEventListener('cancel-login', () => reject(Error('cancelled')), { once: true });
+            document.documentElement.dataset.authorizing = 'true';
+          }),
+        }),
+      },
+    });
+  });
+  await page.route('**/token', route => route.fulfill({ json: { token: 'demo', expiresIn: 120 } }));
+  await page.goto('/');
+  const heading = page.locator('.landing .question');
+  await expect(heading).toBeInViewport();
+  await expect(heading).toHaveCSS('opacity', '1');
+  await expect(heading).not.toHaveCSS('color', 'rgba(0, 0, 0, 0)');
+  await action(page, 'connect').first().click();
+  await expect(page.locator('html')).toHaveAttribute('data-authorizing', 'true');
+  await expect(page.locator('.launch')).toBeVisible();
+  await frames(page, 4);
+}

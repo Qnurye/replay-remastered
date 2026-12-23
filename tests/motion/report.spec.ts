@@ -1,0 +1,323 @@
+import type { Page } from '@playwright/test';
+import { checkPaintedLabels, checkRefraction } from './lens';
+import { action, enter, expect, frames, reportScreens, saveFrames, test, turn, workerWebGL } from './report';
+
+const charts: Partial<Record<typeof reportScreens[number], string>> = {
+  'genre-seasons': '.band',
+  'year-pulse': '.bar',
+  'listening-clock': '.spoke',
+};
+
+async function captureTurn(page: Page, selector?: string) {
+  return page.evaluate(async chart => {
+    const canvas = document.querySelector('main.canvas')!;
+    const before = canvas.querySelector('.slide-frame')!;
+    const dock = document.querySelector('.dock-pill')!;
+    const dockY = dock.getBoundingClientRect().bottom;
+    const y = before.getBoundingClientRect().top;
+    const palette = before.querySelector('.slide-palette')!;
+    const background = getComputedStyle(palette).getPropertyValue('--bg');
+    const samples = [];
+    const start = performance.now();
+    do {
+      await new Promise(requestAnimationFrame);
+      const layers = [...canvas.querySelectorAll<HTMLElement>('.slide-frame')];
+      const visible = layers.reduce((alpha, node) => alpha + Number(getComputedStyle(node).opacity), 0);
+      const active = layers.filter(node => !node.inert);
+      const marks = chart && active[0] && active[0] !== before ? [...active[0].querySelectorAll(chart)] : [];
+      const ink = marks.map(mark => Number(getComputedStyle(mark).opacity));
+      const dy = before.isConnected ? before.getBoundingClientRect().top - y : 0;
+      const dockDrift = dock.getBoundingClientRect().bottom - dockY;
+      const recolored = before.isConnected && getComputedStyle(palette).getPropertyValue('--bg') !== background;
+      samples.push({ visible, active: active.length, layers: layers.length, ink, dy, dockDrift, recolored, ms: performance.now() - start });
+    } while ((before.isConnected || samples.length < 3) && performance.now() - start < 5000);
+    return samples;
+  }, selector);
+}
+
+test('chapters open with their layout while another stylesheet is pending', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await enter(page);
+  const href = '/assets/pending-fonts.css';
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**' + href, async route => {
+    await pending;
+    await route.fulfill({ contentType: 'text/css', body: '' });
+  });
+  try {
+    const requested = page.waitForRequest('**' + href);
+    await page.evaluate(url => {
+      const sheet = document.createElement('link');
+      sheet.rel = 'stylesheet';
+      sheet.href = url;
+      document.head.append(sheet);
+    }, href);
+    await requested;
+    const layouts = [];
+    for (const screen of reportScreens) {
+      if (screen !== reportScreens[0]) await page.keyboard.press('ArrowRight');
+      const root = page.locator(`.slide-frame[data-slide="${screen}"] :is(article.slide, section.poster)`);
+      const layout = await root.evaluate(node => getComputedStyle(node).display);
+      layouts.push({ screen, layout });
+    }
+    await saveFrames('chapter-layouts', layouts);
+    expect(layouts.filter(({ layout }) => !['flex', 'grid'].includes(layout))).toEqual([]);
+  } finally {
+    release();
+  }
+});
+
+test('a late font does not shift text that is already laid out', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await enter(page);
+  await turn(page, 'top-songs');
+  await frames(page, 4);
+  const samples = await page.locator('.story-line, .story-bridge').evaluateAll(async nodes => {
+    const source = performance.getEntriesByType('resource').find(entry => new URL(entry.name).pathname.endsWith('.woff2'));
+    if (!source) throw new Error('Expected a font in the production build');
+    const font = new FontFace('Late test font', `url("${source.name}")`);
+    const read = () => nodes.map(node => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const { x, y, width, height } = range.getBoundingClientRect();
+      return { x, y, width, height, rendering: getComputedStyle(node).textRendering };
+    });
+    const trace = [read()];
+    document.fonts.add(font);
+    try {
+      await font.load();
+      await document.fonts.ready;
+      for (let i = 0; i < 6; i++) {
+        await new Promise(requestAnimationFrame);
+        trace.push(read());
+      }
+      return trace;
+    } finally {
+      document.fonts.delete(font);
+    }
+  });
+  await saveFrames('font-refresh', samples);
+  expect(samples[0]).toHaveLength(2);
+  for (const sample of samples.slice(1)) expect(sample).toEqual(samples[0]);
+});
+
+test('every chapter arrives without an empty frame, stale layer or clipped viewport', async ({ page }) => {
+  await enter(page);
+  for (const screen of reportScreens) {
+    await test.step(screen, async () => {
+      if (screen !== reportScreens[0]) {
+        if (screen === 'artists-albums' || screen === 'new-vs-old') {
+          await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+          await frames(page);
+        }
+        const chart = charts[screen];
+        const [trace] = await Promise.all([captureTurn(page, chart), turn(page, screen)]);
+        await saveFrames(screen, trace);
+        expect(trace.some(frame => frame.layers === 2)).toBe(true);
+        expect(trace.every(frame => frame.active === 1)).toBe(true);
+        expect(Math.min(...trace.map(frame => frame.visible))).toBeGreaterThan(0.55);
+        expect(trace.at(-1)!.layers).toBe(1);
+        expect(Math.max(...trace.map(f => Math.abs(f.dy))), 'leaving page moved vertically').toBeLessThanOrEqual(1);
+        expect(Math.max(...trace.map(f => Math.abs(f.dockDrift))), 'dock shifted').toBeLessThanOrEqual(1);
+        expect(trace.some(f => f.recolored), 'leaving frame changed palette').toBe(false);
+        if (chart) {
+          const marks = page.locator('main.canvas ' + chart);
+          const n = await marks.count();
+          if (screen === 'genre-seasons') expect(n).toBeGreaterThan(1);
+          else expect(n).toBe(screen === 'year-pulse' ? 12 : 24);
+          const entry = trace.map(f => f.ink).filter(values => values.length === n);
+          expect(entry.some(values => values.some(value => value > 0 && value < 1))).toBe(true);
+          expect(entry.every((values, i) => !i || values.every((value, j) => value >= entry[i - 1][j] - 0.01))).toBe(true);
+          const final = await marks.evaluateAll(async nodes => {
+            await Promise.allSettled(nodes.flatMap(node => node.getAnimations().map(a => a.finished)));
+            return nodes.map(node => Number(getComputedStyle(node).opacity));
+          });
+          expect(final.every(value => value === 1)).toBe(true);
+        }
+      }
+      const scene = page.locator('main.canvas > .slide-frame');
+      await expect(scene).toHaveAttribute('data-slide', screen);
+      await expect(scene).toHaveCSS('opacity', '1');
+      const rect = await scene.evaluate(node => ({
+        x: node.getBoundingClientRect().x,
+        h: node.getBoundingClientRect().height,
+        overflow: document.documentElement.scrollWidth - innerWidth,
+      }));
+      expect(rect.h).toBeGreaterThan(100);
+      expect(Math.abs(rect.x)).toBeLessThan(1);
+      expect(rect.overflow).toBeLessThanOrEqual(1);
+      await expect(page.locator('.dock-pill').first()).toBeInViewport();
+    });
+  }
+});
+
+test('a turn can be reversed and immediately retaken', async ({ page }) => {
+  await enter(page);
+  await turn(page, 'composers');
+  const progress = page.locator('.stage [role="progressbar"][aria-valuemax]');
+  const start = Number(await progress.getAttribute('aria-valuenow'));
+  for (const offset of [1, 0, 1]) {
+    await page.keyboard.press(offset ? 'ArrowRight' : 'ArrowLeft');
+    await expect(progress).toHaveAttribute('aria-valuenow', String(start + offset));
+    await frames(page, 3);
+  }
+  await expect(page.locator('.slide-frame')).toHaveCount(1);
+  await expect(page.locator('.slide-frame')).toHaveCSS('opacity', '1');
+  await expect(action(page, 'genre-select').first()).toBeVisible();
+  await expect(page.locator('.ios-promotion-booster')).toHaveCount(0);
+});
+
+test('player, song flights and album stack keep a single selection', async ({ page }) => {
+  await enter(page);
+  const player = page.locator('.now-playing');
+  const dial = page.locator('[data-gesture="ribbon-dial"]');
+  const initial = await dial.getAttribute('aria-valuetext');
+  const before = await player.boundingBox();
+  await action(page, 'player-forward').click();
+  await expect(dial).not.toHaveAttribute('aria-valuetext', initial!);
+  await action(page, 'player-back').click();
+  await expect(dial).toHaveAttribute('aria-valuetext', initial!);
+  const after = await player.boundingBox();
+  expect(Math.abs(after!.height - before!.height)).toBeLessThan(1);
+  await turn(page, 'top-songs');
+  const slotRadius = await page.locator('.slot.is-long').evaluate(el => getComputedStyle(el).borderRadius);
+  await action(page, 'mix-replay').click();
+  await expect(page.locator('.slot:not(.is-filled)').first()).toHaveCSS('border-radius', slotRadius);
+  await expect(page.locator('.s03-flight-face').first()).toHaveCSS('border-radius', slotRadius);
+  await expect(page.locator('.s03-flight-shadow').first()).toHaveCSS('border-radius', slotRadius);
+  await expect(page.locator('.slot.is-filled')).toHaveCount(2);
+  await expect(page.locator('.s03-flight')).toHaveCount(0);
+  await action(page, 'song-select').nth(2).click();
+  await expect(action(page, 'song-select').nth(2)).toHaveAttribute('aria-current', 'true');
+  await turn(page, 'artists-albums');
+  await action(page, 'crate-open').click();
+  await action(page, 'crate-track').nth(1).click();
+  await expect(action(page, 'crate-track').nth(1)).toHaveAttribute('aria-current', 'true');
+  await action(page, 'crate-close').click();
+  await expect(action(page, 'crate-open')).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('tap, drag past the edge and reverse on each shared tab bar', async ({ page, browserName }) => {
+  await enter(page);
+  const webgl = await workerWebGL(page);
+  const canvases = await page.evaluateHandle(() => new Set<Element>());
+  for (const screen of ['release-era', 'composers', 'share-poster'] as const) {
+    await turn(page, screen);
+    const tab = page.locator('.lens-seg');
+    if (browserName === 'chromium' || webgl) await expect(tab).toHaveClass(/active/);
+    else await expect(tab).not.toHaveClass(/active/);
+    if (screen === 'composers') await expect(tab.locator('button[value=credit]')).toHaveAttribute('aria-pressed', 'true');
+    await checkPaintedLabels(tab, screen + '-initial');
+    if (webgl) {
+      await tab.locator('.lens-canvas').evaluate((canvas, seen) => { seen.add(canvas); }, canvases);
+      await checkRefraction(tab, screen);
+    }
+    const choice = tab.locator('button[aria-pressed=true]');
+    const initial = await choice.getAttribute('value');
+    await tab.locator('button[aria-pressed=false]').first().click();
+    await expect(choice).not.toHaveAttribute('value', initial!);
+    await expect(choice).toHaveCount(1);
+    const box = (await tab.boundingBox())!;
+    const start = (await choice.boundingBox())!;
+    const direction = start.x < box.x + box.width / 2 ? 1 : -1;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(start.x + start.width / 2, y);
+    await page.mouse.down();
+    for (const x of [0.9, -0.22, 0.4]) {
+      await page.mouse.move(box.x + box.width * (0.5 + direction * x), y, { steps: 5 });
+    }
+    await checkPaintedLabels(tab, screen + '-pressed');
+    await page.mouse.up();
+    await expect(choice).toHaveAttribute('value', initial!);
+    await expect(choice).toHaveCount(1);
+    await expect(page.locator('.slide-frame')).toHaveCount(1);
+    await checkPaintedLabels(tab, screen + '-reversed');
+  }
+  if (webgl) expect(await canvases.evaluate(seen => seen.size)).toBe(1);
+  await canvases.dispose();
+  await action(page, 'poster-enlarge').click();
+  await expect(page.locator('dialog[open] .zoomed')).toBeVisible();
+  await action(page, 'poster-close').locator('.dismiss-icon').click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+});
+
+test('a worker without WebGL keeps the labels and panel content visible', async ({ page }) => {
+  const scripts = new Set<string>();
+  await page.route(/\/assets\/(liquid-lens|ribbon)\.worker-.*\.js$/, async route => {
+    const url = new URL(route.request().url());
+    const response = await route.fetch();
+    scripts.add(url.pathname.split('/').pop()!.split('.')[0]);
+    const disable = `
+      const getContext = OffscreenCanvas.prototype.getContext;
+      OffscreenCanvas.prototype.getContext = function (type, ...args) {
+        return type.startsWith('webgl') ? null : getContext.call(this, type, ...args);
+      };
+    `;
+    await route.fulfill({ response, body: disable + await response.text() });
+  });
+  await page.goto('/');
+  await expect(page.locator('.landing .question')).toBeVisible();
+  await expect.poll(() => scripts.has('ribbon')).toBe(true);
+  await enter(page);
+  await turn(page, 'artists-albums');
+  await action(page, 'artists-toggle').click();
+  await expect(action(page, 'artist-select').first()).toBeInViewport();
+  await turn(page, 'release-era');
+  const tab = page.locator('.lens-seg');
+  const choice = tab.locator('button[aria-pressed=false]').first();
+  const next = await choice.getAttribute('value');
+  await choice.click();
+  await expect(tab.locator('button[aria-pressed=true]')).toHaveAttribute('value', next!);
+  await expect(tab).not.toHaveClass(/active/);
+  await checkPaintedLabels(tab, 'no-webgl');
+  expect(scripts.has('liquid-lens')).toBe(true);
+});
+
+test('comparison, monthly leaders, clock and vinyl respond without moving their controls', async ({ page }) => {
+  await enter(page);
+  await turn(page, 'new-vs-old');
+  for (const id of ['compare-right', 'compare-left'] as const) {
+    await action(page, id).click();
+    await expect(action(page, id)).toHaveAttribute('aria-pressed', 'true');
+  }
+  await turn(page, 'year-pulse');
+  const months = action(page, 'month-select');
+  const data = await months.evaluateAll(async buttons => {
+    const results = [];
+    for (const month of buttons) {
+      (month as HTMLButtonElement).click();
+      await new Promise(requestAnimationFrame);
+      const box = document.querySelector('.month-result')!.getBoundingClientRect();
+      results.push({ height: box.height, y: box.top + scrollY, active: month.getAttribute('aria-checked') });
+    }
+    return results;
+  });
+  expect(data).toHaveLength(12);
+  expect(data.every(row => row.active === 'true')).toBe(true);
+  for (const key of ['y', 'height'] as const) {
+    const values = data.map(row => row[key]);
+    expect(Math.max(...values) - Math.min(...values)).toBeLessThan(1);
+  }
+  await turn(page, 'listening-clock');
+  const dial = page.locator('[data-gesture="clock-dial"]');
+  await dial.scrollIntoViewIfNeeded();
+  const box = (await dial.boundingBox())!;
+  for (const hour of [23, 0, 1, 0]) {
+    const theta = hour * Math.PI / 12;
+    await page.mouse.move(box.x + box.width * (0.5 + 0.4 * Math.sin(theta)), box.y + box.height * (0.5 - 0.4 * Math.cos(theta)));
+    if (hour === 23) await page.mouse.down();
+    await expect(dial).toHaveAttribute('aria-valuenow', String(hour));
+  }
+  await page.mouse.up();
+  await expect(dial.locator('.spoke.chosen')).toHaveCount(2);
+  await expect(dial.locator('.readout strong')).toHaveText('晚上11点至凌晨1点');
+  await turn(page, 'identity');
+  const flip = action(page, 'identity-flip');
+  await expect(page.locator('.vinyl-disc').first()).toHaveText('');
+  for (const flipped of [true, false]) {
+    await flip.click();
+    await expect(flip).toHaveAttribute('aria-pressed', String(flipped));
+    await expect(page.locator('.readout .face[aria-hidden=false]')).toHaveCount(1);
+  }
+});

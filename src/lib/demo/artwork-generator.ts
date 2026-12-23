@@ -1,3 +1,4 @@
+import { catalogLabel } from '../copy/display-text';
 import { chineseLocale } from '../i18n/chinese';
 import { catalogScript } from '../i18n/catalog-language';
 import { traditionalSystemFonts } from '../styles/font-stacks';
@@ -329,7 +330,7 @@ function textLine(
 ): string {
   const tracking = options.tracking ?? 0;
   const source = options.upper ? value.toUpperCase() : value;
-  const fitted = fitText(source, maxWidth, size, Math.max(9, Math.round(size * 0.55)), tracking);
+  const fitted = fitText(catalogLabel(source), maxWidth, size, Math.max(9, Math.round(size * 0.55)), tracking);
   return `<text x="${n(x)}" y="${n(y)}" fill="${fill}" font-size="${fitted.size}" font-weight="${options.weight ?? 500}" letter-spacing="${n(tracking * fitted.size)}" text-anchor="${options.anchor ?? 'start'}">${escapeXml(fitted.text)}</text>`;
 }
 

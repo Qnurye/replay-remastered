@@ -1,4 +1,4 @@
-import { targetDock, type createDockSimulation } from './rida-physics';
+import { SEGMENT_INSET, segmentWidth, targetDock, type createDockSimulation } from './rida-physics';
 
 export type LensInput =
   | { type: 'down' | 'move'; x: number; y?: number; index?: number; time: number }
@@ -13,9 +13,9 @@ export type LensSettings =
 export type LensLayout = LensSettings & { width: number; height: number; dpr: number; reducedChroma: boolean };
 export type LensMessage =
   | LensInput
-  | { type: 'layout'; layout: LensLayout; canvas?: OffscreenCanvas; labelBitmap?: ImageBitmap }
+  | { type: 'layout'; generation: number; layout: LensLayout; canvas?: OffscreenCanvas; labelBitmap?: ImageBitmap }
   | { type: 'labels'; labelBitmap: ImageBitmap }
-  | { type: 'pause' };
+  | { type: 'pause' | 'park' };
 
 type Dock = ReturnType<typeof createDockSimulation>;
 
@@ -38,13 +38,15 @@ export function segmentPress(
   x: number,
 ) {
   const count = Math.max(1, options.length);
-  const slot = Math.max(1, (width - 6) / count);
+  const slot = Math.max(1, segmentWidth(width, count));
   if (button) {
     const hit = options.findIndex(option => option.value === button.value);
     if (hit >= 0) return { index: hit, extent: button.offsetWidth || slot };
   }
-  return { index: Math.max(0, Math.min(count - 1, Math.floor((x - 3) / slot))), extent: slot };
+  return { index: Math.max(0, Math.min(count - 1, Math.floor((x - SEGMENT_INSET) / slot))), extent: slot };
 }
+
+let nextGeneration = 0;
 
 export function connectLens(
   canvas: HTMLCanvasElement,
@@ -52,12 +54,18 @@ export function connectLens(
   settings: () => LensSettings,
   show: (active: boolean) => void,
   rasterize?: (dpr: number) => ImageBitmap | undefined,
+  reuse?: { worker?: Worker; release: (worker: Worker) => void },
 ) {
-  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const flat = matchMedia('(prefers-reduced-motion: reduce), (prefers-contrast: more), (forced-colors: active)');
   const transparency = matchMedia('(prefers-reduced-transparency: reduce)');
   const scheme = matchMedia('(prefers-color-scheme: dark)');
+  const host = canvas.parentElement;
+  let width = canvas.clientWidth;
+  let height = canvas.clientHeight;
+  let hosted = !host || (host.clientWidth > 0 && host.clientHeight > 0);
   let worker: Worker | undefined;
   let failed = false;
+  let generation = ++nextGeneration;
   let interacting = false;
   let pendingLayout = false;
   function stop() {
@@ -87,16 +95,14 @@ export function connectLens(
   function update() {
     const config = settings();
     if (failed || typeof OffscreenCanvas === 'undefined' || typeof canvas.transferControlToOffscreen !== 'function') return;
-    if (motion.matches) {
+    if (flat.matches) {
+      generation = ++nextGeneration;
       sent = { ...unsent };
       show(false);
       post({ type: 'pause' });
       return;
     }
-    const width = canvas.clientWidth;
-    const height = canvas.clientHeight;
-    const host = canvas.parentElement;
-    if (!width || !height || (host && (!host.clientWidth || !host.clientHeight))) return;
+    if (!width || !height || !hosted) return;
     const minPadding = config.mode === 'handle' ? 28 : 48;
     if (width <= minPadding || height <= minPadding) return;
     try {
@@ -117,27 +123,42 @@ export function connectLens(
       const transfer: Transferable[] = labelBitmap ? [labelBitmap] : [];
       let surface: OffscreenCanvas | undefined;
       if (!worker) {
-        worker = makeWorker();
+        worker = reuse?.worker ?? makeWorker();
         worker.onerror = stop;
         worker.onmessage = ({ data }) => {
-          if (data === 'ready') show(!motion.matches);
+          if (data?.type === 'ready' && data.generation === generation) show(!flat.matches);
           if (data === 'failed') stop();
         };
-        surface = canvas.transferControlToOffscreen();
-        transfer.push(surface);
+        if (!reuse?.worker) {
+          surface = canvas.transferControlToOffscreen();
+          transfer.push(surface);
+        }
       }
-      post({ type: 'layout', layout, canvas: surface, labelBitmap }, transfer);
+      post({ type: 'layout', generation, layout, canvas: surface, labelBitmap }, transfer);
     } catch {
       stop();
     }
   }
-  const resize = new ResizeObserver(update);
+  const resize = new ResizeObserver((entries) => {
+    for (const { target, contentRect } of entries) {
+      if (target === canvas) {
+        width = Math.round(contentRect.width);
+        height = Math.round(contentRect.height);
+      } else {
+        hosted = contentRect.width > 0 && contentRect.height > 0;
+      }
+    }
+    update();
+  });
   resize.observe(canvas);
   const theme = new MutationObserver(update);
-  for (let node = canvas.parentElement; node; node = node.parentElement) {
-    theme.observe(node, { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-surface', 'data-glass-tone'] });
+  const scene = host?.closest('[data-surface]');
+  if (host) {
+    resize.observe(host);
+    theme.observe(host, { attributes: true, attributeFilter: ['data-glass-tone'] });
   }
-  const queries = [motion, transparency, scheme];
+  if (scene) theme.observe(scene, { attributes: true, attributeFilter: ['data-surface', 'style'] });
+  const queries = [flat, transparency, scheme];
   for (const query of queries) query.addEventListener('change', update);
   window.addEventListener('resize', update);
   update();
@@ -151,13 +172,18 @@ export function connectLens(
       }
     },
     input(event: LensInput) {
-      if (!motion.matches) post(event);
+      if (!flat.matches) post(event);
     },
     destroy() {
       resize.disconnect();
       theme.disconnect();
       for (const query of queries) query.removeEventListener('change', update);
       window.removeEventListener('resize', update);
+      if (!failed && reuse) {
+        const retained = worker ?? reuse.worker;
+        if (retained) reuse.release(retained);
+        worker = undefined;
+      }
       stop();
     },
   };

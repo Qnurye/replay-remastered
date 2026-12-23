@@ -70,8 +70,8 @@ class MockElement {
   }
 }
 
-const first = { key: 'first', artworkUrl: 'first.jpg', rank: 2, total: 10, hex: '#421234' };
-const second = { key: 'second', artworkUrl: 'second.jpg', rank: 8, total: 10, hex: '#abcdef' };
+const first = { key: 'first', artworkUrl: 'first.jpg', rank: 2, hex: '#421234' };
+const second = { key: 'second', artworkUrl: 'second.jpg', rank: 8, hex: '#abcdef' };
 const animations: MockAnimation[] = [];
 const pulses: RibbonPulseEvent[] = [];
 const teardown: (() => void)[] = [];
@@ -96,7 +96,7 @@ beforeEach(() => {
   vi.stubGlobal('getComputedStyle', (element: MockElement) => ({ opacity: element.opacity, ...element.style }));
   vi.stubGlobal('requestAnimationFrame', (callback: () => void) => setTimeout(callback, 16));
   vi.stubGlobal('cancelAnimationFrame', clearTimeout);
-  teardown.push(registerRibbonTrack(new MockElement(new Rect(10, 0, 400, 4)).element));
+  teardown.push(registerRibbonTrack(new MockElement(new Rect(10, 0, 400, 4)).element, rank => (rank - 0.5) / 10));
   teardown.push(subscribeRibbonPulse((event) => pulses.push(event)));
 });
 
@@ -248,12 +248,27 @@ describe('ribbon cover transitions', () => {
     expect(drawing.timing.duration).toBe(740);
     expect(drawing.frames[0].transform).toBe('translate3d(190px, -198px, 0) scale(0.04, 0.025) rotate(0deg)');
     expect(drawing.frames.map((frame) => frame.offset)).toEqual([0, 0.26, 0.72, 1]);
-    expect(pulses).toEqual([{ index: 7, total: 10, hex: second.hex }]);
+    expect(pulses).toEqual([{ position: 0.75, hex: second.hex }]);
     returning.onfinish?.();
-    expect(pulses[1]).toEqual({ index: 1, total: 10, hex: first.hex });
+    expect(pulses[1]).toEqual({ position: 0.15, hex: first.hex });
     expect(node.style.visibility).toBe('hidden');
     drawing.onfinish?.();
     expect(node.style.visibility).toBe('');
+    expect(body.children).toHaveLength(0);
+  });
+
+  it('reveals the incoming sleeve if the return finishes before its delayed draw runs', () => {
+    mount(first);
+    const outgoing = captureOutgoingHero();
+    const onLanding = vi.fn();
+    const { node } = mount({ ...second, onLanding });
+    runCoverTransition(outgoing);
+    animations[0].onfinish?.();
+    expect(node.style.visibility).toBe('');
+    expect(node.dataset.coverMoving).toBeUndefined();
+    vi.runAllTimers();
+    expect(animations).toHaveLength(1);
+    expect(onLanding.mock.calls).toEqual([['pending'], ['landed']]);
     expect(body.children).toHaveLength(0);
   });
 
@@ -327,7 +342,7 @@ describe('ribbon cover transitions', () => {
     returning.onfinish?.();
     expect(from.node.style.visibility).toBe('');
     expect(body.children).toHaveLength(0);
-    expect(pulses).toEqual([{ index: 1, total: 10, hex: first.hex }]);
+    expect(pulses).toEqual([{ position: 0.15, hex: first.hex }]);
   });
 
   it('releases a moving cover when a different song gains focus before landing', () => {
@@ -424,7 +439,7 @@ describe('ribbon cover transitions', () => {
     expect(to.node.style.visibility).toBe('hidden');
     homing.onfinish?.();
     expect(to.node.style.visibility).toBe('');
-    expect(pulses).toEqual([{ index: 7, total: 10, hex: second.hex }, { index: 7, total: 10, hex: second.hex }]);
+    expect(pulses).toEqual([{ position: 0.75, hex: second.hex }, { position: 0.75, hex: second.hex }]);
   });
 
   it('turns a homebound cover around when the turn reverses', () => {
@@ -450,7 +465,7 @@ describe('ribbon cover transitions', () => {
     expect(back.node.style.visibility).toBe('hidden');
     glide.onfinish?.();
     expect(back.node.style.visibility).toBe('');
-    expect(pulses).toEqual([{ index: 7, total: 10, hex: second.hex }]);
+    expect(pulses).toEqual([{ position: 0.75, hex: second.hex }]);
   });
 
   it('replaces a mid-draw cover with one glide from where it is when the next page reuses it', () => {
@@ -509,6 +524,6 @@ describe('ribbon cover transitions', () => {
     expect(animations[0].node).toBe(thumbnail);
     expect(animations[0].timing).toMatchObject({ duration: 740, delay: 120 });
     expect(animations[0].frames.map((frame) => frame.offset)).toEqual([0, 0.26, 0.72, 1]);
-    expect(pulses).toEqual([{ index: 7, total: 10, hex: second.hex }]);
+    expect(pulses).toEqual([{ position: 0.75, hex: second.hex }]);
   });
 });

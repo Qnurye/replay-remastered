@@ -1,13 +1,15 @@
 <script lang="ts">
+  import RollingNumber from '../ui/RollingNumber.svelte';
   import { fitReading } from '../ui/reading-layout';
   import ReadingText from '../ui/ReadingText.svelte';
-  import type { TransitionConfig } from 'svelte/transition';
+  import { tick } from 'svelte';
+  import { fly } from 'svelte/transition';
   import type { TierBEnrichment } from '../types';
   import type { CatalogLookup } from '../tier-b';
   import { historyNote, historyStats } from '../history-summary';
   import { i18n } from '../i18n/store.svelte';
   import { prefersReducedMotion } from '../motion/reduced-motion';
-  import { SHEET_RESIZE_MS, sheetEase } from '../motion/sheet-physics';
+  import ListExpansion from '../ui/ListExpansion.svelte';
   import GlassLens from '../ui/GlassLens.svelte';
   import NativeSheet from './NativeSheet.svelte';
 
@@ -40,8 +42,6 @@
   const ACCEPT = '.zip,.csv,application/zip,text/csv';
   const PRIVACY_HOST = 'privacy.apple.com';
   const PRIVACY_URL = 'https://privacy.apple.com';
-  const STEP_EXIT_MS = 180;
-  const STEP_RISE_PX = 10;
 
   let step = $state<Step>('guide');
   let isDragging = $state(false);
@@ -73,33 +73,20 @@
     return { lead: text.slice(0, at), linked: true, tail: text.slice(at + PRIVACY_HOST.length) };
   }
 
-  function goTo(next: Step) {
+  async function goTo(next: Step) {
     step = next;
+    await tick();
     flow?.closest('.sheet-body')?.scrollTo({ top: 0 });
+    const target = next === 'upload' ? 'input[type="file"]' : '[data-action="import-upload"]';
+    flow?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
   }
 
-  function stepIn(_node: HTMLElement): TransitionConfig {
-    return {
-      duration: prefersReducedMotion() ? 0 : SHEET_RESIZE_MS,
-      easing: sheetEase,
-      css: (t, u) => `opacity: ${t}; transform: translate3d(0, ${(u * STEP_RISE_PX).toFixed(2)}px, 0)`,
-    };
-  }
-
-  function stepOut(node: HTMLElement): TransitionConfig {
-    const { offsetTop, offsetLeft, offsetWidth } = node;
-    Object.assign(node.style, {
-      position: 'absolute',
-      top: `${offsetTop}px`,
-      left: `${offsetLeft}px`,
-      width: `${offsetWidth}px`,
-      pointerEvents: 'none',
+  function stepMotion(node: HTMLElement, page: Step) {
+    return fly(node, {
+      x: page === 'guide' ? '-100%' : '100%',
+      opacity: 1,
+      duration: prefersReducedMotion() ? 0 : 300,
     });
-    return {
-      duration: prefersReducedMotion() ? 0 : STEP_EXIT_MS,
-      easing: sheetEase,
-      css: (t) => `opacity: ${t}`,
-    };
   }
 
   function accept(file: File | undefined) {
@@ -136,11 +123,11 @@
   }
 </script>
 
-<div class="tier-b-palette">
-  <NativeSheet analysisScreen={step === 'guide' ? 'import-guide' : 'import-upload'} {open} title={i18n.t(existing ? 'facts.manageAction' : 'tierB.title')} tint={74} blur={16} {onClose}>
-    <div class="tier-b-flow" bind:this={flow}>
+<NativeSheet analysisScreen={step === 'guide' ? 'import-guide' : 'import-upload'} {open} title={i18n.t(existing ? 'facts.manageAction' : 'tierB.title')} {onClose}>
+  <div class="tier-b-flow" bind:this={flow}>
+    <ListExpansion>
       {#if step === 'guide'}
-        <div class="tier-b-step" in:stepIn out:stepOut {@attach node => fitReading(node, i18n.locale, '.lead, .step-text, .privacy')}>
+        <div class="tier-b-step" transition:stepMotion={'guide'} {@attach node => fitReading(node, i18n.locale, '.lead, .step-text, .privacy')}>
           <p class="lead"><ReadingText text={i18n.t('tierB.guideSubtitle')} /></p>
 
           <ol class="steps">
@@ -167,7 +154,7 @@
           </div>
         </div>
       {:else}
-        <div class="tier-b-step" in:stepIn out:stepOut>
+        <div class="tier-b-step" transition:stepMotion={'upload'}>
           {#if errorMessage}
             <p class="error" role="alert" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={errorMessage} /></p>
           {/if}
@@ -180,7 +167,7 @@
                 {#each stats as stat (stat.label)}
                   <div class="stat">
                     <dt>{stat.label}</dt>
-                    <dd>{stat.value}</dd>
+                    <dd><RollingNumber value={stat.value} /></dd>
                   </div>
                 {/each}
               </dl>
@@ -189,17 +176,17 @@
               {/if}
               {#if chart}
                 <div class="chart-summary">
-                  <p class="coverage">{i18n.t('tierB.coverage', {
+                  <p class="coverage"><RollingNumber value={i18n.t('tierB.coverage', {
                     covers: i18n.number(chart.covers), details: i18n.number(chart.details), total: i18n.number(chart.total),
-                  })}</p>
+                  })} /></p>
                   {#if chart.equivalents}
-                    <p>{i18n.t('tierB.equivalents', { n: i18n.number(chart.equivalents) })}</p>
+                    <p><RollingNumber value={i18n.t('tierB.equivalents', { n: i18n.number(chart.equivalents) })} /></p>
                   {/if}
                   {#if chart.searched}
-                    <p>{i18n.t('tierB.searched', { n: i18n.number(chart.searched) })}</p>
+                    <p><RollingNumber value={i18n.t('tierB.searched', { n: i18n.number(chart.searched) })} /></p>
                   {/if}
                   {#if loadingCatalog}
-                    <p class="tabular" role="status">{i18n.t('tierB.loadingCatalog')} {catalogProgress}</p>
+                    <p class="tabular" role="status">{i18n.t('tierB.loadingCatalog')} <RollingNumber value={catalogProgress} /></p>
                   {:else if catalogAvailable}
                     {#if chart.canRetry}
                       <button data-action="import-lookup" type="button" class="lookup" disabled={isParsing}
@@ -218,9 +205,9 @@
                     {/if}
                   {/if}
                   {#if chart.shared !== undefined}
-                    <p class="overlap">{i18n.t('tierB.shared', {
+                    <p class="overlap"><RollingNumber value={i18n.t('tierB.shared', {
                       shared: i18n.number(chart.shared), apple: i18n.number(chart.officialTotal!), local: i18n.number(chart.total),
-                    })}</p>
+                    })} /></p>
                   {:else if catalogAvailable}
                     <button data-action="connect" type="button" class="primary-btn" disabled={isParsing} onclick={onConnectAppleMusic}>
                       <GlassLens tone="light" prominent />
@@ -261,7 +248,7 @@
             </span>
             <span class="drop-title">
               {isParsing ? i18n.t(loadingCatalog ? 'tierB.loadingCatalog' : 'tierB.parsing') : isDragging ? i18n.t('tierB.dropActive') : i18n.t('tierB.dropTitle')}
-              {#if loadingCatalog && catalogProgress}<span class="tabular">{catalogProgress}</span>{/if}
+              {#if loadingCatalog && catalogProgress}<span class="tabular"><RollingNumber value={catalogProgress} /></span>{/if}
             </span>
             <span class="drop-hint" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{i18n.t('tierB.dropHint', { year })}</span>
             <span class="drop-cta"><GlassLens tone="light" prominent />{i18n.t('tierB.chooseFile')}</span>
@@ -280,37 +267,36 @@
             </button>
             {#if existing}
               <button data-action="import-clear" type="button" class="clear" disabled={isParsing} onclick={onClearTierB}>
+                <GlassLens />
                 {i18n.t('tierB.clear')}
               </button>
             {/if}
           </div>
         </div>
       {/if}
-    </div>
-  </NativeSheet>
-</div>
+    </ListExpansion>
+  </div>
+</NativeSheet>
 
 <style>
-  .tier-b-palette {
-    --bg: #161412;
-    --text-primary: #f1ebe2;
-    --text-secondary: #c4baad;
-    --text-muted: #8f867b;
-    --border: rgba(241, 235, 226, 0.14);
-
-    display: contents;
-  }
-
   .tier-b-flow {
     position: relative;
+    overflow: clip;
+    margin: -5px;
     padding-top: 2px;
     font-family: var(--font-ui);
   }
 
   .tier-b-step {
+    padding: 5px;
     display: flex;
     flex-direction: column;
     gap: 14px;
+  }
+
+  .tier-b-step:global([inert]) {
+    position: absolute;
+    inset: 2px 0 auto;
   }
 
   .lead {
@@ -321,12 +307,14 @@
   }
 
   .steps {
+    --step-inset: 16px;
+    --step-size: 22px;
     display: grid;
     gap: 14px;
     list-style: none;
     margin: 0;
-    padding: 16px;
-    border-radius: 16px;
+    padding: var(--step-inset);
+    border-radius: calc(var(--step-inset) + var(--step-size) / 2);
     background: color-mix(in srgb, var(--text-primary) 6%, transparent);
   }
 
@@ -343,9 +331,8 @@
     flex-shrink: 0;
     display: inline-grid;
     place-items: center;
-    width: 22px;
-    height: 22px;
-    margin-top: -1px;
+    width: var(--step-size);
+    height: var(--step-size);
     border-radius: 50%;
     background: color-mix(in srgb, var(--text-primary) 14%, transparent);
     font-size: 12px;
@@ -370,10 +357,6 @@
     text-underline-offset: 3px;
     white-space: nowrap;
     -webkit-tap-highlight-color: transparent;
-    transition:
-      color 180ms var(--ease-color),
-      text-decoration-color 180ms var(--ease-color),
-      background-color 180ms var(--ease-color);
   }
 
   .step-link span {
@@ -406,8 +389,10 @@
   }
 
   .existing {
-    padding: 14px 16px 16px;
-    border-radius: 16px;
+    --summary-inset: 16px;
+    --summary-action-radius: var(--radius-sm);
+    padding: 14px var(--summary-inset) var(--summary-inset);
+    border-radius: calc(var(--summary-inset) + var(--summary-action-radius));
     background: color-mix(in srgb, var(--text-primary) 6%, transparent);
   }
 
@@ -454,6 +439,7 @@
   }
 
   .chart-summary {
+    --number-space: normal;
     display: grid;
     gap: 10px;
     margin-top: 16px;
@@ -477,7 +463,7 @@
     min-height: 40px;
     padding: 6px 12px;
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--summary-action-radius);
     color: var(--text-primary);
     cursor: pointer;
     font: inherit;
@@ -485,6 +471,7 @@
   }
 
   .chart-summary .primary-btn {
+    border-radius: var(--summary-action-radius);
     min-height: 40px;
     font-size: 14px;
   }
@@ -521,10 +508,7 @@
     text-align: center;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition:
-      background-color 180ms ease,
-      border-color 180ms ease,
-      transform 220ms var(--ease-tactile);
+    transition: transform 220ms var(--ease-tactile);
   }
 
   .dropzone input {
@@ -593,10 +577,10 @@
     margin: 0;
     padding: 11px 14px;
     border-radius: 14px;
-    background: rgba(181, 87, 75, 0.16);
+    background: color-mix(in srgb, var(--lg-ink) 8%, transparent);
     font-size: 13px;
     line-height: 1.5;
-    color: #f0b4aa;
+    color: var(--text-primary);
   }
 
   .actions {
@@ -611,7 +595,7 @@
     min-height: 50px;
     padding: 0 18px;
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--sheet-action-radius);
     background: none;
     color: var(--lg-ink);
     font-family: var(--font-ui);
@@ -655,19 +639,22 @@
   }
 
   .clear {
+    position: relative;
+    isolation: isolate;
+    border-radius: var(--radius-pill, 999px);
     min-height: 36px;
     padding: 0 12px;
     border: 0;
     background: none;
     font-family: var(--font-ui);
     font-size: 13px;
-    color: #ff8a7a;
+    color: var(--text-secondary);
     cursor: pointer;
   }
 
   .clear:hover,
   .clear:focus-visible {
-    color: #ffb1a5;
+    color: var(--text-primary);
     outline: none;
   }
 

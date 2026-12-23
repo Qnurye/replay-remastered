@@ -7,7 +7,9 @@ export type SlideId =
   | 'new-vs-old'
   | 'composers'
   | 'genre-map'
+  | 'genre-seasons'
   | 'year-pulse'
+  | 'listening-clock'
   | 'identity'
   | 'share-poster';
 
@@ -133,10 +135,16 @@ export interface ResolvedArtwork {
   textColor4: string;
 }
 
+export interface SongHistory {
+  plays: number;
+  ms: number;
+  months?: number[];
+}
+
 export interface RankedSong {
   catalogMatch?: { id: string; by: 'equivalent' | 'title' };
   importedArtistName?: string;
-  history?: { plays: number; ms: number };
+  history?: SongHistory;
   rank: number;
   id: string;
   name: string;
@@ -258,6 +266,39 @@ export interface ExtendedAppleData {
   recentRotation: RecentRotationItem[];
 }
 
+export interface ClockSong {
+  name: string;
+  artistName: string;
+  albumName: string;
+  hourlyMs: number[];
+}
+
+export interface ListeningInsights {
+  totalMinutes: number;
+  monthlyMs: number[];
+  hourlyMs: number[] | null;
+  clockSongs?: ClockSong[];
+}
+
+export interface GenreSeason {
+  key: string;
+  name: string;
+  share: number[];
+  cover: ResolvedArtwork | null;
+}
+
+export interface GenreSeasons {
+  genres: GenreSeason[];
+  other: number[];
+  covered: number;
+}
+
+export interface GenreShift {
+  month: number;
+  from: GenreSeason;
+  to: GenreSeason;
+}
+
 export interface ReplayDataset {
   year: number;
   expectedYear: number;
@@ -270,6 +311,7 @@ export interface ReplayDataset {
   albums: RankedAlbum[];
   artists: RankedArtist[];
   extended?: ExtendedAppleData;
+  insights?: ListeningInsights;
 }
 
 export interface SlidePalette {
@@ -290,13 +332,12 @@ export interface SlidePalette {
 export interface ColorRibbonStop {
   rank: number;
   songId: string;
-  songName: string;
-  artistName: string;
+  ranks: number[];
+  start: number;
+  end: number;
   hex: string;
-  hue: number;
-  lightness: number;
-  hasSourceBg?: boolean;
-  artworkUrl?: string;
+  hasSourceBg: boolean;
+  artworkUrl: string;
 }
 
 export interface ReleaseYearBucket {
@@ -386,7 +427,6 @@ export interface TierBEnrichment extends HistoryCoverage {
     topTrack: string;
     topArtist: string;
   }>;
-  hourlyDistribution: number[];
   rowCount: number;
   sourceFileName: string;
 }
@@ -684,6 +724,9 @@ export interface ReplayReport {
     palette: SlidePalette;
   };
   sharePalette: SlidePalette;
+  insights?: ListeningInsights;
+  genreSeasons: { bands: GenreSeasons; palette: SlidePalette } | null;
+  listeningClock: { peakHour: number; palette: SlidePalette } | null;
   slides: SlideId[];
   portrait: Portrait;
   tierB?: TierBEnrichment;

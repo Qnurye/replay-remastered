@@ -41,3 +41,6 @@ jobs:
 
       - name: Verify Worker bundle and outbound requests
         run: pnpm run test:worker
+
+      - uses: ./.github/actions/check-motion
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)

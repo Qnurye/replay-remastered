@@ -235,6 +235,7 @@ function mergeHistory(history: ReplayDataset, official: ReplayDataset) {
   };
   const dataset = {
     ...official, songs, extended,
+    ...(history.insights && { insights: history.insights }),
     artists: combineRankings(official.artists, local.artists, artist => canonical(artist.name)),
     albums: combineRankings(official.albums, local.albums,
       album => `${canonical(album.artistName)}\0${canonical(album.name)}`,

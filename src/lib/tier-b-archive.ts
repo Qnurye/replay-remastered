@@ -142,7 +142,7 @@ async function readActivityCoverage(entry: Entry, request: HistoryRequest, activ
 
 async function readTrackIndex(entry: Entry, request: HistoryRequest) {
   const index = new CompletedTracks();
-  const tracks = await parseEntry(entry, { ...request, includeDataset: false }, undefined, new ActivityDetails(index));
+  const tracks = await parseEntry(entry, { ...request, includeDataset: false }, undefined, new ActivityDetails(request.year, index));
   if (!('tierB' in tracks) && tracks.recordKind === 'tracks') return index;
 }
 
@@ -154,7 +154,7 @@ async function readDaily(entry: Entry, entries: Entry[], request: HistoryRequest
   const recent = siblings.find(other => sourceOf(other) === 'recent' && /\.csv$/i.test(other.name));
   const tracks = siblings.find(other => sourceOf(other) === 'tracks' && /\.csv$/i.test(other.name));
   const index = events && tracks && request.includeDataset ? await readTrackIndex(tracks, request).catch(() => undefined) : undefined;
-  const activity = events && request.includeDataset ? new ActivityDetails(index) : undefined;
+  const activity = events && request.includeDataset ? new ActivityDetails(request.year, index) : undefined;
   const coverage = events && await readActivityCoverage(events, request, activity).catch(() => undefined);
   const result = await parseEntry(entry, request, library, coverage ? activity : undefined, recent);
   const stats = 'tierB' in result ? result.tierB : result;

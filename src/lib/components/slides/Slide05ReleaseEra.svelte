@@ -1,5 +1,10 @@
 <script lang="ts">
+  import { catalogLabel } from '../../copy/display-text';
+  import RollingNumber from '../../ui/RollingNumber.svelte';
+  import { interruptDrag } from '../../motion/pointer-interruption';
   import { resolveSides } from '../../report-tracks';
+  import { usePagePoster } from '../../poster/page';
+  import { releaseEraPoster } from '../../poster/pages/records';
   import { observeReveal } from '../../interactions';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { datedMinimum } from '../../eligibility';
@@ -12,7 +17,8 @@
   import { heroCover } from '../../motion/ribbon-drop';
   import { acquireProMotionBoost } from '../../motion/promotion';
   import { fitReading } from '../../ui/reading-layout';
-  import { liquidGlass } from '../../ui/liquid-glass';
+  import LiquidGlassRenderer from '../../ui/LiquidGlassRenderer.svelte';
+  import GlassPanel from '../../ui/GlassPanel.svelte';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { MediaQuery } from 'svelte/reactivity';
@@ -31,7 +37,6 @@
   interface Props {
     report: ReplayReport;
     player?: PreviewPlayerController;
-    onOpenFacts?: () => void;
     onTintOverride?: (palette: SlidePalette | null) => void;
   }
 
@@ -42,11 +47,9 @@
     samples: Array<{ t: number; x: number }>;
   }
 
-  let { report, player, onOpenFacts, onTintOverride }: Props = $props();
+  let { report, player, onTintOverride }: Props = $props();
 
   const START_AGE = 18;
-  const ROLL_MS = 1100;
-  const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
   const ARRIVE_MS = 480;
   const SPLIT_SHIFT = 0.5;
   const SPLIT_MARGIN = 16;
@@ -69,7 +72,6 @@
   let airborne = $state(false);
   let opened = $state(prefersReducedMotion());
   let revealing = $state(false);
-  let shownAge = $state(START_AGE);
   let frontFace = $state<Face>('a');
   let selectedFace = $state<Face>('a');
   let phase = $state<Phase | null>(null);
@@ -140,17 +142,16 @@
   const ageGap = $derived(i18n.t('coverage.ageGap', {
     n: datedMinimum(report.analysis.tracks.length) - report.analysis.age.dated.length,
   }));
-  const ribbonTotal = $derived(report.colorRibbon.length || report.analysis.tracks.length);
   const activeFace = $derived<Face>(frontFace === 'b' && sideB ? 'b' : 'a');
   const chosenFace = $derived<Face>(selectedFace === 'b' && sideB ? 'b' : 'a');
   const tucked = $derived(Boolean(sideB) && !opened);
   const front = $derived(chosenFace === 'b' && sideB ? sideB : sideA);
   const frontLang = $derived(catalogLang(i18n.locale, front.name, front.artistName));
   const tagA = $derived(sideA.rank === 1 ? i18n.t('slide05.topOne') : i18n.t('pulse.annualRank', { rank: sideA.rank }));
-  const tagB = $derived(sideB ? i18n.t('slide05.sideB', { rank: sideB.rank }) : '');
+  const tagB = $derived(sideB ? i18n.t('slide05.sideB') : '');
   const ageUnit = $derived(i18n.t('slide05.ageUnit'));
   const toggleAria = $derived(i18n.t('slide05.toggleAria'));
-  const quote = (song: RankedSong) => i18n.quote(song.name);
+  const quote = (song: RankedSong) => i18n.quote(catalogLabel(song.name));
   const faceOptions = $derived(
     sideB
       ? [
@@ -169,7 +170,7 @@
     const year = effectiveYear(song);
     if (year <= 0) return '';
     const origin = report.analysis.age.effectiveYears[song.rank]?.source === 'composition' ? 'composition' : 'release';
-    const explanation = eraExplain(i18n.locale, face, origin, song.name, year);
+    const explanation = eraExplain(i18n.locale, face, origin, catalogLabel(song.name), year);
     if (!i18n.isZh) return explanation;
     const basis = i18n.t('slide05.avgYear', { year: sides.birthYear });
     return readingUnits(`${basis}，${explanation}。`);
@@ -206,6 +207,16 @@
       : `color-mix(in oklch, ${hex} 62%, ${palette.isDark ? '#ffffff' : '#11100f'})`,
   ));
 
+  usePagePoster('release-era', page => releaseEraPoster(page, {
+    song: focus.song,
+    back: yearSong ? front : chosenFace === 'a' ? sideB : sideA,
+    tag: yearSong ? '' : chosenFace === 'a' ? tagA : tagB,
+    year: yearSong?.releaseYear ?? frontYear,
+    ageGap,
+    activeYear,
+    tones: cellTones,
+  }));
+
   const activeSpan = $derived.by(() => {
     let cursor = 0;
     for (const [index, bucket] of buckets.entries()) {
@@ -237,17 +248,6 @@
     Boolean(player && ((report.source !== 'apple-music' && report.source !== 'local') || Boolean(song.previewUrl)));
 
   const previewProgress = $derived(snapshot.duration > 0 ? Math.min(1, snapshot.currentTime / snapshot.duration) : 0);
-
-  const columnCount = $derived(age === null ? 1 : age >= 100 ? 3 : age >= 10 ? 2 : 1);
-  const digitColumns = $derived.by(() => {
-    const value = Math.max(0, shownAge);
-    return Array.from({ length: columnCount }, (_, index) => {
-      const place = 10 ** (columnCount - 1 - index);
-      if (place === 1) return { position: value % 10, lead: false };
-      const carry = Math.max(0, (value % place) - (place - 1));
-      return { position: (Math.floor(value / place) % 10) + carry, lead: index === 0 && value < place };
-    });
-  });
 
   function clamp(value: number, min: number, max: number) {
     return Math.min(max, Math.max(min, value));
@@ -447,30 +447,12 @@
     }
   }
 
-  function stageCancel(event: PointerEvent) {
-    if (press?.pointerId !== event.pointerId) return;
+  function stageCancel(pointerId: number) {
+    if (press?.pointerId !== pointerId) return;
     press = null;
     dragging = false;
     dragX = 0;
   }
-
-  $effect(() => {
-    const target = age;
-    if (target === null) return;
-    if (reducedMotion) {
-      shownAge = target;
-      return;
-    }
-    const from = Math.min(START_AGE, target);
-    const started = performance.now();
-    let frame = requestAnimationFrame(function roll(now) {
-      const t = Math.min(1, (now - started) / ROLL_MS);
-      shownAge = from + (target - from) * (1 - (1 - t) ** 3);
-      if (t < 1) frame = requestAnimationFrame(roll);
-      else shownAge = target;
-    });
-    return () => cancelAnimationFrame(frame);
-  });
 
   function yearAt(event: PointerEvent) {
     if (!railSpans.length) return;
@@ -539,10 +521,8 @@
 
   function railUp(event: PointerEvent) {
     if (railPointer !== event.pointerId) return;
-    if (event.type === 'pointerup') {
-      yearAt(event);
-      if (peekYear !== null) return pinYear(peekYear);
-    }
+    yearAt(event);
+    if (peekYear !== null) return pinYear(peekYear);
     endScrub();
   }
 
@@ -623,7 +603,7 @@
     <CoverPlayButton
       {playing}
       interactive={true}
-      ariaLabel={`${i18n.t(playing ? 'slide05.pause' : 'slide05.listen')} ${tag} ${quote(song)}, ${song.artistName}`}
+      ariaLabel={`${i18n.t(playing ? 'slide05.pause' : 'slide05.listen')} ${tag} ${quote(song)}, ${catalogLabel(song.artistName)}`}
       onToggle={() => void player?.toggle(song)}
     />
   {/if}
@@ -641,37 +621,21 @@
     style:width={railLayout ? `${railLayout.size}px` : undefined}
     aria-hidden="true"
   >
-    {#key song.id}
-      <img src={song.artwork.url} data-artwork-color={song.artwork.bgColor} alt="" draggable="false" />
-    {/key}
+    <img src={song.artwork.url} data-artwork-color={song.artwork.bgColor} alt="" draggable="false" />
     <SleeveGlass />
   </div>
 {/snippet}
 
 <article class="slide" data-locale={i18n.locale}>
   <header class="age-block">
-    <button
-      data-action="age-facts"
-      type="button"
-      class="age"
-      aria-label={age === null ? ageGap : `${i18n.t('slide05.kicker')} ${age} ${ageUnit}`}
-      onclick={() => onOpenFacts?.()}
-    >
+    <div class="age">
       <span class="kicker">{i18n.t('slide05.kicker')}</span>
       {#if age === null}
         <span class="basis">{ageGap}</span>
       {:else}
         <span class="reading">
-          <span class="numeral tabular" aria-hidden="true">
-            {#each digitColumns as column, index (index)}
-              <span class="digit-window" class:is-lead={column.lead}>
-                <span class="digit-reel" style={`transform: translate3d(0, ${-column.position}em, 0)`}>
-                  {#each DIGITS as digit, slot (slot)}
-                    <span class="digit">{digit}</span>
-                  {/each}
-                </span>
-              </span>
-            {/each}
+          <span class="numeral tabular">
+            <RollingNumber value={age} from={START_AGE} />
           </span>
           <span class="unit">{ageUnit}</span>
         </span>
@@ -679,7 +643,7 @@
       {#if sides.birthYear !== null && (!i18n.isZh || !boards.length)}
         <span class="basis tabular">{i18n.t('slide05.avgYear', { year: sides.birthYear })}</span>
       {/if}
-    </button>
+    </div>
     {#if boards.length}
       <div class="explain-slot">
         <p class="explain-host">
@@ -744,7 +708,7 @@
       onpointerdown={stageDown}
       onpointermove={stageMove}
       onpointerup={stageUp}
-      onpointercancel={stageCancel}
+      {@attach interruptDrag(stageCancel)}
     >
       <div
         class="sleeve"
@@ -766,7 +730,7 @@
               class:is-back={activeFace !== face}
               class:is-playing={foremost && snapshot.activeSongId === song.id && snapshot.isPlaying}
               data-face={face}
-              aria-label={`${tag} ${quote(song)}, ${song.artistName}`}
+              aria-label={`${tag} ${quote(song)}, ${catalogLabel(song.artistName)}`}
               aria-current={foremost}
               aria-hidden={!!yearSong}
               style:transform={faceTransform(face)}
@@ -774,7 +738,6 @@
                 key: song.artwork.url,
                 artworkUrl: song.artwork.url,
                 rank: song.rank,
-                total: ribbonTotal,
                 hex: song.artwork.bgColor,
                 disabled: !foremost,
                 onLanding: trackLanding,
@@ -809,7 +772,7 @@
             data-face="year"
             aria-current={!focus.live}
             aria-hidden={!!focus.live}
-            aria-label={`${quote(song)}, ${song.artistName}, ${song.releaseYear}`}
+            aria-label={`${quote(song)}, ${catalogLabel(song.artistName)}, ${song.releaseYear}`}
             style:background-color={normalizeHex(song.artwork.bgColor)}
             style:transform={dragTransform()}
             use:observeReveal={'year-preview'}
@@ -817,7 +780,6 @@
               key: song.artwork.url,
               artworkUrl: song.artwork.url,
               rank: song.rank,
-              total: ribbonTotal,
               hex: song.artwork.bgColor,
               disabled: !!focus.live,
             }}
@@ -842,24 +804,25 @@
         <p class="readout-tag">{tagA}</p>
       {/if}
       <p class="readout-title" lang={frontLang}>
-        <span class="readout-name" class:is-long={front.name.length > 32}>{front.name}</span>
+        <span class="readout-name" class:is-long={front.name.length > 32}>{catalogLabel(front.name)}</span>
       </p>
       <p class="readout-meta tabular">
-        <span class="readout-artist" lang={frontLang}>{front.artistName}</span>
+        <span class="readout-artist" lang={frontLang}>{catalogLabel(front.artistName)}</span>
         {#if frontYear > 0}
-          <span class="readout-year">{frontYear}</span>
+          <span class="readout-year"><RollingNumber value={frontYear} /></span>
         {/if}
       </p>
       {#if yearSong}
         {@const language = catalogLang(i18n.locale, yearSong.name, yearSong.artistName)}
+        {@const trackTitle = catalogLabel(yearSong.name)}
         <div class="year-caption" class:inline={railLayout?.inline}>
           {#if railLayout?.inline && focus.live}
             {@render previewCover(focus.live)}
           {/if}
-          <span class="readout-name" class:is-long={yearSong.name.length > 32} lang={language} title={yearSong.name}>{yearSong.name}</span>
+          <span class="readout-name" class:is-long={yearSong.name.length > 32} lang={language} title={trackTitle}>{trackTitle}</span>
           <p class="readout-meta tabular">
-            <span class="readout-artist" lang={language}>{yearSong.artistName}</span>
-            <span class="readout-year">{yearSong.releaseYear}</span>
+            <span class="readout-artist" lang={language}>{catalogLabel(yearSong.artistName)}</span>
+            <span class="readout-year"><RollingNumber value={yearSong.releaseYear} /></span>
           </p>
         </div>
       {/if}
@@ -888,20 +851,21 @@
         onpointerdown={railDown}
         onpointermove={railMove}
         onpointerup={railUp}
-        onpointercancel={railUp}
-        onlostpointercapture={railUp}
+        {@attach interruptDrag(endScrub)}
         onkeydown={railKey}
-        use:coverReveal={{ items: yearCovers, cells: '.year-cell', disabled: largePreview, size: 68, reach: 2.6, lift: 12, cellRadius: 4, onSelect: chooseThumbnail }}
+        use:coverReveal={{ items: yearCovers, cells: '.year-cell', disabled: largePreview, size: 68, reach: 2.6, lift: 12, onSelect: chooseThumbnail }}
       >
-        <div class="rail-bars" style={`gap: ${railGap}px; --bar-base: ${barBase}px`}>
-          {#each buckets as bucket, index (bucket.year)}
-            <span
-              class="year-cell"
-              class:is-active={bucket.year === activeYear}
-              class:is-home={bucket.year === homeYear}
-              style={`flex-grow: ${bucket.count}; background: ${cellTones[index]}`}
-            ></span>
-          {/each}
+        <div class="rail-bed">
+          <div class="rail-bars" style={`gap: ${railGap}px; --bar-base: ${barBase}px`}>
+            {#each buckets as bucket, index (bucket.year)}
+              <span
+                class="year-cell"
+                class:is-active={bucket.year === activeYear}
+                class:is-home={bucket.year === homeYear}
+                style={`flex-grow: ${bucket.count}; background: ${cellTones[index]}`}
+              ></span>
+            {/each}
+          </div>
           {#if activeSpan}
             <span
               class="rail-focus"
@@ -915,16 +879,17 @@
           style={`transform: translate3d(${activeSpan ? railOffset(activeSpan.start + activeSpan.size / 2, activeSpan.index, barBase / 2) : '0px'}, 0, 0)`}
         >
           {#if railActive && activeBucket}
-            <span class="thumb-loupe tabular" use:liquidGlass={{ variant: 'pill' }}>
-              <span>{activeBucket.year}</span>
+            <span class="thumb-loupe tabular">
+              <LiquidGlassRenderer variant="pill" />
+              <span><RollingNumber value={activeBucket.year} /></span>
             </span>
           {/if}
           <span
             class="thumb"
             class:is-pressed={railActive}
             style={`--thumb: ${normalizeHex(railActive && activeBucket ? activeBucket.topSong.artwork.bgColor : focus.song.artwork.bgColor)}`}
-            use:liquidGlass={{ variant: 'pill' }}
           >
+            <LiquidGlassRenderer variant="pill" />
             <span class="thumb-core"></span>
           </span>
         </span>
@@ -938,32 +903,34 @@
 
       {#if activeBucket}
         {@const albumTitle = activeBucket.topSong.albumName || activeBucket.topSong.name}
-        <div class="year-readout" use:liquidGlass={{ variant: 'card', radius: 16 }}>
-          <div class="year-top">
-            <span class="year-number tabular">{i18n.t('slide05.yearLabel', { year: activeBucket.year })}</span>
-            <span class="year-artist" lang={catalogLang(i18n.locale, activeBucket.topSong.artistName)}>{activeBucket.topSong.artistName}</span>
+        <GlassPanel>
+          <div class="year-readout">
+            <div class="year-top">
+              <span class="year-number tabular"><RollingNumber value={i18n.t('slide05.yearLabel', { year: activeBucket.year })} /></span>
+              <span class="year-artist" lang={catalogLang(i18n.locale, activeBucket.topSong.artistName)}>{catalogLabel(activeBucket.topSong.artistName)}</span>
+            </div>
+            <p class="year-album" lang={catalogLang(i18n.locale, albumTitle, activeBucket.topSong.artistName)}>{catalogLabel(albumTitle)}</p>
+            <div class="year-tracks-wrap">
+              <ul
+                bind:this={trackListEl}
+                class="year-tracks"
+                class:fade-top={canScrollUp}
+                class:fade-bottom={canScrollDown}
+                data-interactive
+                onpointerdown={stop}
+                onwheel={stop}
+                onscroll={syncTrackScroll}
+              >
+                {#each activeBucketTracks as song (song.id)}
+                  <li class="year-track">
+                    <span class="year-track-rank tabular">#{String(song.rank).padStart(2, '0')}</span>
+                    <span class="year-track-title" lang={catalogLang(i18n.locale, song.name, song.artistName)}>{catalogLabel(song.name)}</span>
+                  </li>
+                {/each}
+              </ul>
+            </div>
           </div>
-          <p class="year-album" lang={catalogLang(i18n.locale, albumTitle, activeBucket.topSong.artistName)}>{albumTitle}</p>
-          <div class="year-tracks-wrap">
-            <ul
-              bind:this={trackListEl}
-              class="year-tracks"
-              class:fade-top={canScrollUp}
-              class:fade-bottom={canScrollDown}
-              data-interactive
-              onpointerdown={stop}
-              onwheel={stop}
-              onscroll={syncTrackScroll}
-            >
-              {#each activeBucketTracks as song (song.id)}
-                <li class="year-track">
-                  <span class="year-track-rank tabular">#{String(song.rank).padStart(2, '0')}</span>
-                  <span class="year-track-title" lang={catalogLang(i18n.locale, song.name, song.artistName)}>{song.name}</span>
-                </li>
-              {/each}
-            </ul>
-          </div>
-        </div>
+        </GlassPanel>
       {/if}
     </section>
   {/if}
@@ -1055,21 +1022,15 @@
   }
 
   .is-live.is-switching .cell.is-flipping {
-    animation: char-flap 220ms cubic-bezier(0.22, 1, 0.36, 1) var(--flap-delay) backwards;
+    animation: char-flap 220ms cubic-bezier(0.22, 1, 0.36, 1) var(--flap-delay);
   }
 
   @keyframes char-flap {
-    0% {
-      opacity: 0;
-      transform: rotateX(78deg) translateY(-2px);
+    30% {
+      transform: rotateX(36deg) translateY(-1px);
     }
-    55% {
-      opacity: 1;
+    70% {
       transform: rotateX(-10deg) translateY(0.5px);
-    }
-    100% {
-      opacity: 1;
-      transform: rotateX(0deg) translateY(0);
     }
   }
 
@@ -1078,16 +1039,7 @@
     flex-direction: column;
     align-items: center;
     gap: 2px;
-    padding: 0;
-    border: 0;
-    background: none;
-    cursor: pointer;
     color: var(--text-primary);
-  }
-
-  .age:focus-visible {
-    outline: 1px solid var(--accent);
-    outline-offset: 6px;
   }
 
   .kicker {
@@ -1155,30 +1107,6 @@
 
   :global([data-genre='electronic']) .numeral {
     text-shadow: 0 0.07em color-mix(in srgb, currentColor 20%, transparent);
-  }
-
-  .digit-window {
-    display: inline-block;
-    height: 1em;
-    overflow: hidden;
-    transition: opacity 240ms ease;
-  }
-
-  .digit-window.is-lead {
-    opacity: 0;
-  }
-
-  .digit-reel {
-    display: flex;
-    flex-direction: column;
-    will-change: transform;
-  }
-
-  .digit {
-    display: block;
-    height: 1em;
-    line-height: 1;
-    text-align: center;
   }
 
   .unit {
@@ -1613,10 +1541,11 @@
   }
 
   .rail {
+    --rail-inset: 3px;
     position: relative;
     height: 30px;
-    padding: 3px;
-    border-radius: 10px;
+    padding: var(--rail-inset);
+    border-radius: calc(var(--rail-cell-radius) + var(--rail-inset));
     background: color-mix(in srgb, var(--text-primary) 10%, var(--bg));
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 22%, transparent);
     cursor: ew-resize;
@@ -1635,8 +1564,14 @@
     outline-offset: 4px;
   }
 
-  .rail-bars {
+  .rail-bed {
     position: relative;
+    height: 100%;
+  }
+
+  .rail-bars {
+    overflow: clip;
+    border-radius: var(--rail-cell-radius);
     display: flex;
     align-items: flex-end;
     gap: 2px;
@@ -1648,7 +1583,7 @@
     flex-basis: var(--bar-base);
     min-width: 0;
     height: 100%;
-    border-radius: 4px;
+    border-radius: var(--rail-cell-radius);
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
     opacity: 0.82;
     filter: saturate(0.88);
@@ -1680,7 +1615,7 @@
     position: absolute;
     top: 0;
     bottom: 0;
-    border-radius: 5px;
+    border-radius: var(--rail-cell-radius);
     box-shadow:
       0 0 0 1.5px var(--text-primary),
       0 0 14px -2px color-mix(in srgb, var(--text-primary) 45%, transparent);
@@ -1692,7 +1627,7 @@
 
   .thumb-track {
     position: absolute;
-    inset: -5px 3px;
+    inset: -5px var(--rail-inset);
     pointer-events: none;
     will-change: transform;
     transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -1712,7 +1647,7 @@
     align-items: center;
     height: 26px;
     padding: 0 10px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     font-family: var(--font-mono);
     font-size: 11px;
     font-weight: 600;
@@ -1728,8 +1663,8 @@
     display: flex;
     box-sizing: border-box;
     width: 20px;
-    padding: 4px 5px;
-    border-radius: 999px;
+    padding: var(--rail-thumb-inset);
+    border-radius: var(--radius-pill);
     pointer-events: none;
     transform-origin: center;
     transition: transform var(--dur-glass-settle) var(--ease-glass-settle), var(--glass-color-transition);
@@ -1742,7 +1677,7 @@
 
   .thumb-core {
     flex: 1;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--thumb);
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6);
   }
@@ -1762,9 +1697,6 @@
     flex-direction: column;
     gap: 8px;
     padding: 14px 16px;
-    border-radius: 16px;
-    --glass-fill: color-mix(in srgb, var(--text-primary) 7%, transparent);
-    --glass-filter: blur(20px) saturate(150%);
   }
 
   .year-top {
@@ -1940,8 +1872,6 @@
     .year-cell,
     .rail-focus,
     .thumb-track,
-    .digit-window,
-    .digit-reel,
     .sleeve-stage.is-split .face,
     .sleeve-stage.is-settle .face,
     .sleeve-stage.is-revealing .face.is-back {

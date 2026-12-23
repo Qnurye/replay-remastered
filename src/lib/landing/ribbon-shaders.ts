@@ -43,7 +43,7 @@ out vec4 outColor;
 float corner(vec2 uv, float radius) {
   vec2 q = abs(uv - 0.5) * 2.0 - (1.0 - radius);
   float d = length(max(q, 0.0)) - radius;
-  float edge = fwidth(d) * 0.75;
+  float edge = max(fwidth(d) * 0.75, 0.00001);
   return 1.0 - smoothstep(-edge, edge, d);
 }
 
@@ -66,30 +66,8 @@ void main() {
   vec2 center = (uShade.xy + uShade.zw) * 0.5;
   vec2 reach = max(abs(vScreen - center) - abs(uShade.zw - uShade.xy) * 0.5, 0.0) * vec2(uShadeStyle.z, 1.0);
   float near = 1.0 - smoothstep(0.0, uShadeStyle.x, length(reach));
-  float behind = 1.0 - smoothstep(-0.12, 0.03, vWorld.z);
-  color *= 1.0 - uShadeStyle.y * near * behind;
+  color *= 1.0 - uShadeStyle.y * near;
   outColor = vec4(color * alpha, alpha);
-}`;
-
-export const headlineVertex = `#version 300 es
-layout(location = 0) in vec3 aPosition;
-layout(location = 1) in vec2 aUv;
-uniform mat4 uProjection;
-out vec2 vUv;
-void main() {
-  vUv = aUv;
-  gl_Position = uProjection * vec4(aPosition, 1.0);
-}`;
-
-export const headlineFragment = `#version 300 es
-precision highp float;
-uniform sampler2D uHeadline;
-in vec2 vUv;
-out vec4 outColor;
-void main() {
-  vec4 color = texture(uHeadline, vUv);
-  if (color.a < 0.004) discard;
-  outColor = color;
 }`;
 
 export const compositeVertex = `#version 300 es

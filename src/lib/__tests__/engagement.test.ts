@@ -72,7 +72,7 @@ describe('screen visits', () => {
   it('records discoveries only in the foreground on their own chapter and once per view', () => {
     const { timeline, select } = setup();
     timeline.screen({ screen: 'color-ribbon' });
-    const close = timeline.overlay('chapters');
+    const close = timeline.overlay('menu');
     timeline.reveal('swipe-hint');
     close();
     timeline.visible(false);

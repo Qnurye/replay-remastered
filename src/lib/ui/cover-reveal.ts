@@ -1,8 +1,11 @@
-import { acquireProMotionBoost } from '../motion/promotion';
+import { RAIL_CELL_RADIUS } from '../cover-geometry';
+import { createSpringLoop } from '../motion/spring-rig';
+import { FRAME_SETTLED } from '../motion/stage-flight';
 import { observeReducedMotion } from '../motion/reduced-motion';
 import { createSpring, retargetSpring, stepSpring } from './rida-physics';
 import { artworkThumb } from '../api/apple-artwork';
 import {
+  cellCorners,
   fitsFan,
   layoutReveal,
   layoutWave,
@@ -11,7 +14,8 @@ import {
   revealRise,
   smoothstep,
   spansOf,
-  uniformCells,
+  waveSlots,
+  revealCells,
   type RevealBox,
   type RevealDirection,
   type RevealFrame,
@@ -21,6 +25,7 @@ import {
 
 export interface RevealItem {
   hex: string;
+  end?: number;
   artwork?: string | null;
 }
 
@@ -54,6 +59,7 @@ type Spring = ReturnType<typeof createSpring>;
 interface Tile {
   root: HTMLDivElement;
   art: HTMLDivElement;
+  swatch: HTMLDivElement;
   image: HTMLImageElement | null;
   source: string;
   shown: boolean;
@@ -71,7 +77,6 @@ const GAP = 6;
 const MARGIN = 10;
 const HOT_LIFT = 0.08;
 const PRESS_SINK = -0.06;
-const IDLE_MS = 240;
 const HOVER_SLOP = 10;
 const SELECTABLE_WEIGHT = 0.5;
 const EXTENT_WEIGHT = 0.25;
@@ -101,7 +106,7 @@ export function revealTileRect(node: HTMLElement, index: number) {
 const toBox = (rect: DOMRect): RevealBox => ({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom });
 
 function sameItems(a: RevealItem[], b: RevealItem[]) {
-  return a === b || (a.length === b.length && a.every((item, index) => item.hex === b[index].hex && item.artwork === b[index].artwork));
+  return a === b || (a.length === b.length && a.every((item, index) => item.end === b[index].end && item.hex === b[index].hex && item.artwork === b[index].artwork));
 }
 
 function settle(spring: Spring, value: number) {
@@ -120,7 +125,6 @@ function createLayer() {
     zIndex: '30',
     pointerEvents: 'none',
     contain: 'strict',
-    display: 'none',
   });
   document.body.append(layer);
   return layer;
@@ -131,11 +135,9 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
   let layer: HTMLDivElement | null = null;
   let tiles = new Map<number, Tile>();
   let poses: RevealPose[] = [];
+  let geometry: RevealFrame | null = null;
   let reduced = false;
-  let raf = 0;
-  let last = 0;
-  let idleSince = 0;
-  let releaseBoost: (() => void) | null = null;
+  const { wake: schedule, stop } = createSpringLoop(frame);
   let hovering = false;
   let pressId: number | null = null;
   let pointerRatio: number | null = null;
@@ -166,7 +168,7 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
     if (!rect.width || !options.items.length) return null;
     const strip = toBox(rect);
     const measured = options.cells ? Array.from(node.querySelectorAll(options.cells), (cell) => toBox(cell.getBoundingClientRect())) : [];
-    const cells = measured.length === options.items.length ? measured : uniformCells(strip, options.items.length);
+    const cells = measured.length === options.items.length ? measured : revealCells(strip, options.items.length, options.items.map(item => item.end));
     const holder = node.closest('[data-reveal-bounds]')?.getBoundingClientRect();
     const bounds = {
       left: Math.max(0, holder?.left ?? 0),
@@ -175,28 +177,19 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
     return { strip, cells, bounds };
   }
 
-  function boost() {
-    releaseBoost ??= acquireProMotionBoost();
-  }
-
-  function unboost() {
-    releaseBoost?.();
-    releaseBoost = null;
-  }
-
-  function schedule() {
-    idleSince = 0;
-    if (raf) return;
-    boost();
-    last = performance.now();
-    raf = requestAnimationFrame(frame);
+  function refreshGeometry() {
+    geometry = measure();
+    if (ghost || open.value > 0 || open.target > 0) schedule();
   }
 
   function setOpen(next: boolean) {
     const target = next && !options.disabled ? 1 : 0;
     cancelLeave();
     if (target === 0) tracking = false;
-    if (target === 1 && open.target !== 1) accent = getComputedStyle(node).getPropertyValue('--accent').trim();
+    if (target === 1 && open.target !== 1) {
+      refreshGeometry();
+      accent = getComputedStyle(node).getPropertyValue('--accent').trim();
+    }
     if (reduced) {
       settle(open, target);
       settle(engage, target);
@@ -228,8 +221,13 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
 
   function haunt(next: RevealGhost | null) {
     if (controlled()) return;
+    const previous = ghost;
     ghost = next && next.strength > 0 && !options.disabled && !reduced ? next : null;
-    schedule();
+    if (!previous && ghost && geometry) {
+      const slots = waveSlots(geometry, { size: size(), gap: GAP, margin: MARGIN });
+      for (const index of slots) tileFor(index, geometry.cells[index]);
+    }
+    if (ghost || previous) render(0);
   }
 
   function extent(): RevealBox | null {
@@ -244,9 +242,10 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
   }
 
   function aim(clientX: number) {
-    const rect = track().getBoundingClientRect();
-    if (!rect.width) return;
-    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    if (!tracking || !geometry) refreshGeometry();
+    if (!geometry) return;
+    const { left, right } = geometry.strip;
+    const ratio = Math.min(1, Math.max(0, (clientX - left) / (right - left)));
     pointerRatio = ratio;
     if (!tracking && open.value > 0.05 && !reduced) {
       retargetSpring(focus, ratio, CATCH_TUNING);
@@ -336,7 +335,7 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
 
   function onGlobalMove(event: PointerEvent) {
     if (event.pointerType !== 'mouse') return;
-    const frame = measure();
+    const frame = geometry;
     if (!frame) return;
     const box = revealBox(frame);
     const inside = event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
@@ -366,8 +365,10 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
     }
   }
 
-  function onScroll() {
-    if (open.value > 0) schedule();
+  function onScroll(event: Event) {
+    if (options.disabled || (!ghost && !open.value && !open.target)) return;
+    if (event.target instanceof Element && !event.target.contains(node)) return;
+    refreshGeometry();
   }
 
   function ensureLayer() {
@@ -375,24 +376,32 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
     return layer;
   }
 
-  function createTile(index: number): Tile {
+  function createTile(index: number, cell: RevealBox): Tile {
     const item = options.items[index];
     const root = document.createElement('div');
     Object.assign(root.style, {
       position: 'absolute',
       left: '0',
       top: '0',
-      overflow: 'hidden',
       boxSizing: 'border-box',
-      background: item.hex,
-      transformOrigin: direction() === 'up' ? '50% 100%' : '50% 0%',
-      willChange: 'transform, width, height',
+      width: `${size()}px`,
+      height: `${size()}px`,
+      transformOrigin: '0 0',
+      willChange: 'transform, opacity',
       pointerEvents: 'none',
       cursor: 'pointer',
-      display: 'none',
+      opacity: '0',
+    });
+    const swatch = document.createElement('div');
+    Object.assign(swatch.style, {
+      position: 'absolute', inset: '0', background: item.hex, willChange: 'opacity',
+      borderRadius: cellCorners(cell, options.cellRadius ?? RAIL_CELL_RADIUS),
     });
     const art = document.createElement('div');
-    Object.assign(art.style, { position: 'absolute', inset: '0', opacity: '0' });
+    Object.assign(art.style, {
+      position: 'absolute', inset: '0', opacity: '0', overflow: 'hidden', willChange: 'opacity',
+      background: item.hex, borderRadius: 'var(--sleeve-radius)', boxShadow: '0 8px 18px -4px rgb(0 0 0 / 36%)',
+    });
     const edge = document.createElement('div');
     Object.assign(edge.style, {
       position: 'absolute',
@@ -401,8 +410,9 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
       boxShadow: 'inset 0 0 0 0.5px rgba(255, 255, 255, 0.2)',
       pointerEvents: 'none',
     });
-    root.append(art, edge);
-    const tile: Tile = { root, art, image: null, source: '', shown: false, emphasis: createSpring(0) };
+    root.append(swatch, art);
+    art.append(edge);
+    const tile: Tile = { root, art, swatch, image: null, source: '', shown: false, emphasis: createSpring(0) };
     if (options.onSelect) {
       root.addEventListener('click', () => options.onSelect?.(index));
       root.addEventListener('pointerenter', (event) => {
@@ -449,12 +459,13 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
       width: '100%',
       height: '100%',
       objectFit: 'cover',
+      isolation: 'isolate',
       opacity: '0',
       transition: reduced ? 'none' : 'opacity 220ms ease',
     });
     image.src = source;
     tile.image = image;
-    tile.art.append(image);
+    tile.art.prepend(image);
     image
       .decode()
       .then(() => {
@@ -468,16 +479,14 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
       });
   }
 
-  function tileFor(index: number) {
+  function tileFor(index: number, cell: RevealBox) {
     let tile = tiles.get(index);
     if (!tile) {
-      tile = createTile(index);
+      tile = createTile(index, cell);
       tiles.set(index, tile);
     }
     if (!tile.shown) {
       tile.shown = true;
-      tile.root.style.display = 'block';
-      tile.root.style.background = options.items[index].hex;
       loadArt(tile, index);
     }
     return tile;
@@ -486,7 +495,7 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
   function hide(tile: Tile) {
     if (!tile.shown) return;
     tile.shown = false;
-    tile.root.style.display = 'none';
+    tile.root.style.opacity = '0';
     tile.root.style.pointerEvents = 'none';
   }
 
@@ -502,20 +511,19 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
     const { root, art, emphasis } = tile;
     const weight = pose.weight;
     const scale = 1 + emphasis.value;
-    root.style.transform = `translate3d(${pose.x.toFixed(2)}px, ${pose.y.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
-    root.style.width = `${pose.width.toFixed(2)}px`;
-    root.style.height = `${pose.height.toFixed(2)}px`;
-    root.style.borderRadius = `${pose.radius.toFixed(2)}px`;
+    const x = pose.x - pose.width * (scale - 1) / 2;
+    const y = pose.y - (direction() === 'up' ? pose.height * (scale - 1) : 0);
+    root.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${scale * pose.width / size()}, ${scale * pose.height / size()})`;
     root.style.opacity = (smoothstep(0, 0.12, weight) * smoothstep(0.15, 0.45, pose.presence)).toFixed(3);
-    art.style.opacity = smoothstep(0.28, 0.85, weight).toFixed(3);
-    const depth = Math.min(1, weight);
-    const shadow = `0 ${(2 + 8 * depth).toFixed(1)}px ${(6 + 16 * depth).toFixed(1)}px -4px rgba(0, 0, 0, ${(0.44 * depth).toFixed(3)})`;
-    root.style.boxShadow = marked && accent ? `0 0 0 2px ${accent}, ${shadow}` : shadow;
+    const artworkOpacity = smoothstep(0.28, 0.85, weight);
+    art.style.opacity = artworkOpacity.toFixed(3);
+    tile.swatch.style.opacity = (1 - artworkOpacity).toFixed(3);
+    art.style.outline = marked && accent ? `2px solid ${accent}` : '';
     root.style.pointerEvents = selectable && weight >= SELECTABLE_WEIGHT ? 'auto' : 'none';
   }
 
   function render(dt: number) {
-    const frame = measure();
+    const frame = geometry;
     if (!frame) {
       poses = [];
       for (const tile of tiles.values()) hide(tile);
@@ -528,7 +536,7 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
     const anchor = ANCHORS[options.anchor ?? 'center'];
     const ratio = mode === 'fan' || controlled() ? anchor : focus.value;
     const width = frame.strip.right - frame.strip.left;
-    const shape = { direction: direction(), lift: options.lift ?? 10, cellRadius: options.cellRadius ?? 3 };
+    const shape = { direction: direction(), lift: options.lift ?? 10 };
     const dock = layoutReveal(frame, {
       ...settings,
       ...shape,
@@ -551,7 +559,7 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
     const live = new Set<number>();
     let moving = false;
     for (const pose of poses) {
-      const tile = tileFor(pose.index);
+      const tile = tileFor(pose.index, frame.cells[pose.index]);
       const target = (pose.index === hot ? HOT_LIFT : 0) + (pose.index === pressedTile ? PRESS_SINK : 0);
       if (reduced) settle(tile.emphasis, target);
       else if (tile.emphasis.target !== target) retargetSpring(tile.emphasis, target, EMPHASIS_TUNING);
@@ -566,16 +574,13 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
         hide(tile);
       }
     }
-    if (layer) layer.style.display = poses.length ? 'block' : 'none';
+    if (!engaged && !open.active && !open.value) return moving;
     node.style.setProperty('--reveal-open', Math.max(0, Math.min(1, open.value)).toFixed(4));
     node.style.setProperty('--reveal-rise', `${revealRise(frame.strip, poses, direction()).toFixed(2)}px`);
     return moving;
   }
 
-  function frame(now: number) {
-    raf = 0;
-    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
-    last = now;
+  function frame(dt: number) {
     stepSpring(open, dt);
     stepSpring(engage, dt);
     if (focus.active) {
@@ -584,18 +589,13 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
     }
     node.style.setProperty('--reveal-engage', engage.value.toFixed(4));
     const moving = render(dt) || open.active || focus.active || engage.active;
-    if (moving) idleSince = 0;
-    else idleSince ||= now;
-    if (moving || (engaged && now - idleSince < IDLE_MS)) {
-      raf = requestAnimationFrame(frame);
-      return;
-    }
-    unboost();
+    if (moving) return true;
     if (!engaged && open.value === 0 && engage.value === 0) {
       node.style.removeProperty('--reveal-open');
       node.style.removeProperty('--reveal-rise');
       node.style.removeProperty('--reveal-engage');
     }
+    return false;
   }
 
   function setReach() {
@@ -612,8 +612,15 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
   node.addEventListener('pointermove', onMove, { passive: true });
   node.addEventListener('pointerdown', onDown, { passive: true });
   window.addEventListener('scroll', onScroll, { capture: true, passive: true });
-  window.addEventListener('resize', onScroll, { passive: true });
+  window.addEventListener('resize', refreshGeometry, { passive: true });
 
+  const observer = new ResizeObserver(refreshGeometry);
+  observer.observe(node);
+  const bounds = node.closest('[data-reveal-bounds]');
+  if (bounds && bounds !== node) observer.observe(bounds);
+  const slideFrame = node.closest('.slide-frame');
+  slideFrame?.addEventListener(FRAME_SETTLED, refreshGeometry);
+  refreshGeometry();
   setReach();
   ghosts.set(node, {
     haunt,
@@ -630,7 +637,8 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
       const previous = options;
       options = next;
       setReach();
-      if (!sameItems(next.items, previous.items)) resetTiles();
+      if (!sameItems(next.items, previous.items) || next.size !== previous.size) resetTiles();
+      if (next.disabled !== previous.disabled || next.items !== previous.items || next.track !== previous.track || next.cells !== previous.cells) refreshGeometry();
       if (next.disabled && !previous.disabled) {
         ghost = null;
         hovering = false;
@@ -644,10 +652,10 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
       }
     },
     destroy() {
-      cancelAnimationFrame(raf);
-      raf = 0;
+      observer.disconnect();
+      slideFrame?.removeEventListener(FRAME_SETTLED, refreshGeometry);
+      stop();
       cancelLeave();
-      unboost();
       endPress();
       stopReduced();
       ghosts.delete(node);
@@ -661,7 +669,7 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
       node.removeEventListener('pointermove', onMove);
       node.removeEventListener('pointerdown', onDown);
       window.removeEventListener('scroll', onScroll, true);
-      window.removeEventListener('resize', onScroll);
+      window.removeEventListener('resize', refreshGeometry);
       node.style.removeProperty('--reveal-open');
       node.style.removeProperty('--reveal-rise');
       node.style.removeProperty('--reveal-engage');

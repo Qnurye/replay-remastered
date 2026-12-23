@@ -3,6 +3,8 @@ import { createPreviewPlayer } from '../../audio/preview-player';
 import type { DemoScenarioId, PreviewPlayerSnapshot, RankedSong, ReplayDataset } from '../../types';
 import { ARTWORK_MOTIFS, derivePalette, generateArtwork, motifForSeed } from '../artwork-generator';
 import { DEMO_SCENARIOS, generateSampleTierBCsv, loadDemoScenario } from '../datasets';
+import { withListening } from '../listening';
+import { genreSeasons, genreShift, peakHour } from '../../listening-insights';
 import { getLandingPreview } from '../meta';
 
 const SVG_PREFIX = 'data:image/svg+xml;charset=utf-8,';
@@ -309,6 +311,57 @@ describe('copy hygiene', () => {
   });
 });
 
+describe('simulated listening', () => {
+  const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+
+  it.each([...PERSONAS, 'edge-sparse', 'edge-outdated-year'] as DemoScenarioId[])('%s carries consistent listening time', id => {
+    const { songs, insights, year } = datasetOf(id);
+    expect(insights).toBeDefined();
+    const { totalMinutes, monthlyMs, hourlyMs, clockSongs } = insights!;
+    expect(monthlyMs).toHaveLength(12);
+    expect(hourlyMs).toHaveLength(24);
+    expect(Math.round(sum(monthlyMs) / 60000)).toBe(totalMinutes);
+    expect(sum(hourlyMs!)).toBe(sum(monthlyMs));
+    expect(clockSongs?.map(song => sum(song.hourlyMs))).toEqual(songs.map(song => song.history!.ms));
+    hourlyMs!.forEach((ms, hour) => {
+      expect(sum(clockSongs!.map(song => song.hourlyMs[hour]))).toBeLessThanOrEqual(ms);
+    });
+    expect(totalMinutes).toBeGreaterThan(id === 'edge-sparse' ? 1000 : 15000);
+    expect(totalMinutes).toBeLessThan(60000);
+    expect(Math.min(...monthlyMs)).toBeGreaterThan(0);
+    expect(hourlyMs![4]).toBeLessThan(Math.max(...hourlyMs!) / 4);
+    for (let month = 0; month < 12; month++) {
+      expect(sum(songs.map(song => song.history!.months![month]))).toBeLessThanOrEqual(monthlyMs[month]);
+    }
+    let previous = Infinity;
+    for (const song of songs) {
+      const { plays, ms, months } = song.history!;
+      expect(plays).toBeLessThanOrEqual(previous);
+      previous = plays;
+      expect(sum(months!)).toBe(ms);
+      if (song.releaseDate.startsWith(`${year}-`)) {
+        expect(sum(months!.slice(0, Number(song.releaseDate.slice(5, 7)) - 1))).toBe(0);
+      }
+    }
+  });
+
+  it('is deterministic and gives each listener a different day', () => {
+    const { songs } = datasetOf('curator-2026');
+    const first = withListening(songs, 2026, { minutes: 30000, day: 'night', year: 'winter' }, 'seed');
+    expect(withListening(songs, 2026, { minutes: 30000, day: 'night', year: 'winter' }, 'seed')).toEqual(first);
+    expect(peakHour(first.insights)).toBeGreaterThanOrEqual(22);
+    expect(peakHour(datasetOf('classical-archivist').insights!)).toBeLessThan(12);
+    expect(datasetOf('edge-empty').insights).toBeUndefined();
+  });
+
+  it('lets the crate sample show a genre season that changes hands', () => {
+    const seasons = genreSeasons(datasetOf('curator-2026').songs);
+    expect(seasons.covered).toBe(1);
+    expect(seasons.genres.length).toBeGreaterThanOrEqual(4);
+    expect(genreShift(seasons)).not.toBeNull();
+  });
+});
+
 describe('sample Tier B CSV', () => {
   const header =
     'Country,Track Identifier,Media type,Date Played,Hours,Play Duration Milliseconds,Source Type,Play Count,Skip Count,Ignore For Recommendations,Track Reference,Track Description';
@@ -339,6 +392,13 @@ describe('sample Tier B CSV', () => {
 
 describe('artwork generator', () => {
   const palette = derivePalette('#262b4f');
+
+  it('keeps imported separators off the generated sleeves', () => {
+    ARTWORK_MOTIFS.forEach((_, seed) => {
+      const labeled = generateArtwork(seed, 'A\u00b7B', 'C \u00b7 D', palette);
+      expect(labeled).toBe(generateArtwork(seed, 'A B', 'C D', palette));
+    });
+  });
 
   it('is deterministic per seed and varies across motifs', () => {
     expect(generateArtwork(7, 'Title', 'Artist', palette)).toBe(generateArtwork(7, 'Title', 'Artist', palette));

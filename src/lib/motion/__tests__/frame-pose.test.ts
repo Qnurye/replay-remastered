@@ -1,37 +1,88 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { blendPose, framePose, poseStyle, RESTING_POSE, seizeFrame } from '../transition';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  flightKeyframes, flightPose, flightVelocity, flyFrame, framePose, frameVelocity, holdFrame, isFlying,
+  pinExitingFrames, planFlight, RESTING_POSE,
+} from '../stage-flight';
 
-function frame(transform: string, opacity: string, width = 400) {
-  const animations = [{ cancel: vi.fn() }, { cancel: vi.fn() }];
-  const node = { offsetWidth: width, style: { transform, opacity }, getAnimations: () => animations };
-  vi.stubGlobal('getComputedStyle', (element: typeof node) => element.style);
+const entering = { x: 14, opacity: 0 };
+const leaving = { x: -40, opacity: 0 };
+
+function surface(offsetTop = 0) {
+  const animations: Animation[] = [];
+  const node = Object.assign(new EventTarget(), {
+    offsetTop,
+    style: { removeProperty: vi.fn() },
+    animate: vi.fn(() => {
+      const animation = { currentTime: 0, cancel: vi.fn() } as unknown as Animation;
+      animations.push(animation);
+      return animation;
+    }),
+  });
   return { node: node as unknown as HTMLElement, animations };
 }
 
-afterEach(() => {
-  vi.unstubAllGlobals();
+describe('overlapping slides', () => {
+  it('keeps the scrolled list in place while its replacement starts at the top', () => {
+    const { node } = surface();
+    const scroll = pinExitingFrames([node], node, undefined, 102);
+    expect(scroll).toBe(0);
+    expect(node.style.top).toBe('-102px');
+  });
+
+  it('restores a reversed slide and keeps both other exits at their viewport positions', () => {
+    const list = surface().node;
+    const centered = surface(65).node;
+    const latest = surface(12).node;
+    pinExitingFrames([list], list, undefined, 102);
+    pinExitingFrames([list, centered], centered, undefined, 0);
+    expect(centered.style.top).toBe('65px');
+    const scroll = pinExitingFrames([list, centered, latest], latest, list, 0);
+    expect(scroll).toBe(102);
+    expect(list.style.removeProperty).toHaveBeenCalledWith('top');
+    expect(parseFloat(centered.style.top) - scroll).toBe(65);
+    expect(parseFloat(latest.style.top) - scroll).toBe(12);
+  });
 });
 
-describe('frame pose', () => {
-  it.each([
-    ['matrix(1, 0, 0, 1, 56, 0)', 14],
-    ['matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -160, 0, 0, 1)', -40],
-    ['none', 0],
-  ])('reads %s as a share of the frame width', (transform, x) => {
-    expect(framePose(frame(transform, '0.35').node)).toEqual({ x, opacity: 0.35 });
+describe('compositor flights', () => {
+  it('samples the same piecewise linear motion as the keyframes, including both endpoints', () => {
+    const plan = planFlight(entering, RESTING_POSE);
+    expect(flightPose(plan, -1)).toEqual(entering);
+    expect(flightPose(plan, plan.duration + 1)).toEqual(RESTING_POSE);
+    expect(flightVelocity(plan, plan.duration)).toEqual({ x: 0, opacity: 0 });
+    const keys = flightKeyframes(plan);
+    expect(keys.every(key => Object.keys(key).join() === 'transform,opacity')).toBe(true);
+    expect(flightPose(plan, 1000 / 120).x).toBeCloseTo((plan.xs[0] + plan.xs[1]) / 2);
   });
 
-  it('holds a frame where it is and stops whatever was moving it', () => {
-    const { node, animations } = frame('matrix(1, 0, 0, 1, 20, 0)', '0.6');
-    expect(seizeFrame(node)).toEqual({ x: 5, opacity: 0.6 });
-    for (const animation of animations) expect(animation.cancel).toHaveBeenCalledOnce();
+  it('retargets from the visible position and velocity without completing the cancelled exit', () => {
+    const { node, animations } = surface();
+    const retire = vi.fn();
+    flyFrame(node, leaving, { onSettle: retire });
+    animations[0].currentTime = 38;
+    const pose = framePose(node);
+    const velocity = frameVelocity(node);
+    expect(velocity.x).toBeLessThan(0);
+    flyFrame(node, RESTING_POSE);
+    expect(animations[0].cancel).toHaveBeenCalledOnce();
+    expect(animations[0].onfinish).toBeNull();
+    expect(framePose(node)).toEqual(pose);
+    animations[1].currentTime = 10;
+    expect(framePose(node).x).toBeLessThan(pose.x);
+    expect(retire).not.toHaveBeenCalled();
   });
 
-  it('starts an interrupted frame from its live pose and ends at the target', () => {
-    const live = { x: 9.8, opacity: 0.3 };
-    const exit = { x: -40, opacity: 0 };
-    expect(poseStyle(blendPose(exit, live, 1))).toBe('transform: translate3d(9.80%, 0, 0); opacity: 0.300');
-    expect(poseStyle(blendPose(exit, live, 0))).toBe('transform: translate3d(-40.00%, 0, 0); opacity: 0.000');
-    expect(poseStyle(blendPose(live, RESTING_POSE, 0.5))).toBe('transform: translate3d(4.90%, 0, 0); opacity: 0.650');
+  it('holds the exact sampled pose until a new settle finishes', () => {
+    const { node, animations } = surface();
+    flyFrame(node, RESTING_POSE, { from: entering });
+    animations[0].currentTime = 80;
+    const pose = framePose(node);
+    holdFrame(node);
+    expect(isFlying(node)).toBe(false);
+    expect(framePose(node)).toEqual(pose);
+    flyFrame(node, RESTING_POSE);
+    animations[1].onfinish?.({} as AnimationPlaybackEvent);
+    expect(framePose(node)).toEqual(RESTING_POSE);
+    expect(isFlying(node)).toBe(false);
   });
 });

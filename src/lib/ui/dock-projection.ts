@@ -1,37 +1,10 @@
 import { onFontsReady } from '../styles/font-loading';
-import { DOCK_HEIGHT, DOCK_SCALE, type DockBackground } from './dock-optics';
+import { FRAME_SETTLED, framePose, isFlying } from '../motion/stage-flight';
+import { GLASS_SCALE } from './glass-optics';
 
 type Context = CanvasRenderingContext2D;
 
-interface SlideLayer {
-  paint: Context;
-  top: number;
-  height: number;
-  dirty: boolean;
-  contents: WeakSet<Node>;
-}
-
-interface Projection {
-  canvas: HTMLCanvasElement;
-  left: number;
-  top: number;
-  opacity: number;
-}
-
-interface Backdrop {
-  base: string;
-  top: string;
-  opacity: number;
-}
-
-const MAX_LAYER_PIXELS = 1024 * 768;
-
-function createLayer(): SlideLayer | undefined {
-  const paint = document.createElement('canvas').getContext('2d');
-  if (paint) return { paint, top: 0, height: 0, dirty: true, contents: new WeakSet() };
-}
-
-export function drawText(ctx: Context, node: Text, style: CSSStyleDeclaration) {
+function drawText(ctx: Context, node: Text, style: CSSStyleDeclaration) {
   if (!node.data.trim()) return;
   const range = document.createRange();
   range.selectNodeContents(node);
@@ -82,35 +55,17 @@ function drawIcon(ctx: Context, icon: SVGSVGElement, rect: DOMRect) {
   }
 }
 
-function paintLayer(layer: SlideLayer, root: Element, rect: DOMRect, from: number, to: number, moving: boolean) {
-  const { paint: ctx } = layer;
-  const { left, right, height } = rect;
-  const w = Math.round(rect.width * DOCK_SCALE);
-  const frameHeight = Math.round(height * DOCK_SCALE);
-  const start = Math.max(0, from - rect.top);
-  const end = Math.min(height, to - rect.top);
-  const cached = w === ctx.canvas.width && start >= layer.top && end <= layer.top + ctx.canvas.height / DOCK_SCALE;
-  if (cached && (root.hasAttribute('inert') || (!layer.dirty && layer.height === frameHeight))) return;
-
-  const span = moving ? DOCK_HEIGHT : Math.floor(MAX_LAYER_PIXELS / w / DOCK_SCALE);
-  const overscan = moving ? 0 : Math.min(Math.max(0, window.scrollY), span / 4);
-  layer.top = Math.max(0, Math.floor(start - overscan));
-  layer.height = frameHeight;
-  layer.contents = new WeakSet();
-  layer.dirty = false;
-  const top = rect.top + layer.top;
-  const bottom = Math.min(rect.bottom, Math.max(top + span, to));
-  const h = Math.ceil((bottom - top) * DOCK_SCALE);
-  if (ctx.canvas.width !== w) ctx.canvas.width = w;
-  if (ctx.canvas.height !== h) ctx.canvas.height = h;
+function snapshot(ctx: Context, root: Element, left: number, top: number, background: string) {
+  const bottom = top + ctx.canvas.height / GLASS_SCALE;
+  const right = left + ctx.canvas.width / GLASS_SCALE;
   ctx.resetTransform();
-  ctx.clearRect(0, 0, w, h);
-  ctx.setTransform(DOCK_SCALE, 0, 0, DOCK_SCALE, -left * DOCK_SCALE, -top * DOCK_SCALE);
-
+  ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.fillStyle = background;
+  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.setTransform(GLASS_SCALE, 0, 0, GLASS_SCALE, -left * GLASS_SCALE, -top * GLASS_SCALE);
   function visit(element: Element) {
     const rect = element.getBoundingClientRect();
     if (rect.width && (rect.right <= left || rect.left >= right || rect.bottom <= top || rect.top >= bottom)) return;
-    layer.contents.add(element);
     const css = getComputedStyle(element);
     if (css.display === 'none' || css.visibility !== 'visible' || css.opacity === '0') return;
     ctx.save();
@@ -142,148 +97,129 @@ function paintLayer(layer: SlideLayer, root: Element, rect: DOMRect, from: numbe
   for (const child of root.children) visit(child);
 }
 
-function drawLens(ctx: Context, rect: DOMRect, layers: Projection[], background: Backdrop | null) {
-  const { width, height } = ctx.canvas;
-  ctx.globalAlpha = 1;
-  if (!background) {
-    ctx.clearRect(0, 0, width, height);
-    return;
-  }
-  ctx.fillStyle = background.opacity === 1 ? background.top : background.base;
-  ctx.fillRect(0, 0, width, height);
-  if (background.opacity > 0 && background.opacity < 1) {
-    ctx.globalAlpha = background.opacity;
-    ctx.fillStyle = background.top;
-    ctx.fillRect(0, 0, width, height);
-  }
-  for (const layer of layers) {
-    if (layer.opacity <= 0) continue;
-    const x = Math.round((layer.left - rect.left) * DOCK_SCALE);
-    const y = Math.round((layer.top - rect.top) * DOCK_SCALE);
-    const left = Math.max(0, x);
-    const top = Math.max(0, y);
-    const w = Math.min(width, layer.canvas.width + x) - left;
-    const h = Math.min(height, layer.canvas.height + y) - top;
-    if (w <= 0 || h <= 0) continue;
-    ctx.globalAlpha = layer.opacity;
-    ctx.drawImage(layer.canvas, left - x, top - y, w, h, left, top, w, h);
-  }
+function capture(cache: Context, slide: HTMLElement, outputs: Context[]) {
+  const bounds = slide.getBoundingClientRect();
+  const lenses = outputs.map(output => ({ output, box: output.canvas.getBoundingClientRect() }));
+  const top = Math.min(...lenses.map(({ box }) => box.top));
+  const bottom = Math.max(...lenses.map(({ box }) => box.bottom));
+  if (!bounds.width || top >= bounds.bottom || bottom <= bounds.top) return;
+
+  const overscan = 160;
+  const origin = window.scrollY;
+  const width = Math.ceil(bounds.width * GLASS_SCALE);
+  const height = Math.ceil((bottom - top + 2 * overscan) * GLASS_SCALE);
+  if (cache.canvas.width !== width) cache.canvas.width = width;
+  if (cache.canvas.height !== height) cache.canvas.height = height;
+  const background = getComputedStyle(slide).getPropertyValue('--bg').trim();
+  snapshot(cache, slide, bounds.left, top - overscan, background);
+
+  return (scroll: number) => {
+    const pose = framePose(slide);
+    const left = bounds.left + bounds.width * pose.x / 100;
+    const dy = scroll - origin;
+    for (const { output, box } of lenses) {
+      const { canvas } = output;
+      const x = Math.round((left - box.left) * GLASS_SCALE);
+      const y = Math.round((box.top - top + overscan + dy) * GLASS_SCALE);
+      const outside = box.top + dy >= bounds.bottom || box.bottom + dy <= bounds.top;
+      if (!box.width || !box.height || outside || y < 0 || y + canvas.height > height) {
+        delete canvas.dataset.painted;
+        continue;
+      }
+      output.globalAlpha = 1;
+      output.fillStyle = background;
+      output.fillRect(0, 0, canvas.width, canvas.height);
+      output.globalAlpha = pose.opacity;
+      output.drawImage(cache.canvas, x, -y);
+      if (canvas.dataset.painted === undefined) canvas.dataset.painted = '';
+    }
+  };
 }
 
-function inMotion(node: Element) {
-  return node.getAnimations().some(animation => animation.playState === 'running' || animation.pending);
-}
-
-export function projectDock(nav: HTMLElement, source: HTMLElement, [base, tint]: DockBackground) {
-  const canvases = nav.querySelectorAll<HTMLCanvasElement>('canvas[data-refraction]');
-  const outputs = Array.from(canvases, canvas => canvas.getContext('2d')).filter(ctx => ctx !== null);
-  if (!outputs.length || !outputs[0].roundRect) return;
+export function projectDock(nav: HTMLElement, source: HTMLElement) {
+  const cache = document.createElement('canvas').getContext('2d');
+  if (!cache?.roundRect) return () => {};
   const events = new AbortController();
-  const { signal } = events;
-  const layers = new Map<Element, SlideLayer>();
+  const listen = { passive: true, capture: true, signal: events.signal };
+  let outputs: Context[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let paint: ReturnType<typeof capture>;
+  let scroll = window.scrollY;
   let frame = 0;
 
-  function paint() {
-    frame = 0;
-    for (const [node, layer] of layers) {
-      if (node.parentElement === source) continue;
-      layer.paint.canvas.width = 0;
-      layers.delete(node);
-    }
-    const lenses = outputs.map(ctx => ({ ctx, rect: ctx.canvas.getBoundingClientRect() }));
-    const top = Math.min(...lenses.map(lens => lens.rect.top));
-    const bottom = Math.max(...lenses.map(lens => lens.rect.bottom));
-    const visible: Projection[] = [];
-    for (const node of source.children) {
-      const rect = node.getBoundingClientRect();
-      if (!rect.width || rect.bottom <= top || rect.top >= bottom) continue;
-      let layer = layers.get(node);
-      if (!layer) {
-        layer = createLayer();
-        if (!layer) continue;
-        layers.set(node, layer);
-        changes.observe(node, { attributeFilter: ['style'] });
-      }
-      const moving = inMotion(node);
-      paintLayer(layer, node, rect, top, bottom, moving);
-      visible.push({
-        canvas: layer.paint.canvas,
-        left: rect.left,
-        top: rect.top + layer.top,
-        opacity: Number(getComputedStyle(node).opacity),
-      });
-      if (moving) schedule();
-    }
+  const movement = new MutationObserver(([record]) => {
+    const slide = record.target as HTMLElement;
+    const follow = () => {
+      paint?.(scroll);
+      if (isFlying(slide)) frame = requestAnimationFrame(follow);
+    };
+    cancelAnimationFrame(frame);
+    follow();
+  });
 
-    const background = visible.length ? {
-      base: base.style.backgroundColor,
-      top: tint.style.backgroundColor,
-      opacity: Number(getComputedStyle(tint).opacity),
-    } : null;
-    if (background && inMotion(tint)) schedule();
-    for (const { ctx, rect } of lenses) drawLens(ctx, rect, visible, background);
+  function clear() {
+    movement.disconnect();
+    cancelAnimationFrame(frame);
+    paint = undefined;
+    for (const { canvas } of outputs) delete canvas.dataset.painted;
   }
 
-  function schedule() {
-    if (!frame) frame = requestAnimationFrame(paint);
+  function invalidate() {
+    clear();
+    refresh();
   }
 
-  function refresh() {
-    for (const layer of layers.values()) layer.dirty = true;
-    schedule();
-  }
+  const refresh = () => {
+    clearTimeout(timer);
+    if (document.hidden || !outputs.length) return;
+    timer = setTimeout(() => {
+      const slide = source.querySelector<HTMLElement>('.slide-frame:only-child:not([inert])');
+      if (!slide || isFlying(slide)) return;
+      const pose = framePose(slide);
+      if (pose.x !== 0 || pose.opacity !== 1) return;
+      paint = capture(cache, slide, outputs);
+      if (!paint) return clear();
+      movement.observe(slide, { attributeFilter: ['style'] });
+      scroll = window.scrollY;
+      paint(scroll);
+    }, 110);
+  };
 
-  function invalidate(target: Node, onlyPainted = false) {
-    if (target === source) return schedule();
-    for (const [slide, layer] of layers) {
-      if (onlyPainted ? layer.contents.has(target) : slide.contains(target)) {
-        layer.dirty = true;
-        schedule();
-      }
-    }
+  function sync() {
+    const canvases = nav.querySelectorAll<HTMLCanvasElement>('canvas[data-refraction]');
+    if (canvases.length === outputs.length && outputs.every(({ canvas }, i) => canvas === canvases[i])) return;
+    clear();
+    outputs = Array.from(canvases, canvas => canvas.getContext('2d')).filter(output => output !== null);
+    refresh();
   }
 
   const changes = new MutationObserver(records => {
-    for (const { target, attributeName } of records) {
-      if (target === source.parentElement) refresh();
-      else if (attributeName === 'style') schedule();
-      else invalidate(target);
-    }
+    if (records.some(record => record.target === source || record.attributeName === 'inert')) invalidate();
+    else refresh();
   });
-  changes.observe(source, {
-    childList: true,
-    subtree: true,
-    characterData: true,
-    attributeFilter: ['class', 'src', 'hidden', 'open'],
-  });
-  if (source.parentElement) changes.observe(source.parentElement, { attributeFilter: ['style'] });
-  const sizes = new ResizeObserver(schedule);
+  changes.observe(source, { childList: true, subtree: true, characterData: true, attributeFilter: ['inert', 'src', 'aria-expanded', 'aria-current'] });
+  const controls = new MutationObserver(sync);
+  controls.observe(nav, { childList: true, subtree: true });
+  const sizes = new ResizeObserver(invalidate);
   sizes.observe(source);
   sizes.observe(nav);
-  const listen = { capture: true, passive: true, signal };
-  for (const type of ['introstart', 'outrostart', 'transitionrun']) {
-    source.addEventListener(type, ({ target }) => {
-      if (target instanceof Node && target.parentElement === source) schedule();
-    }, listen);
-  }
-  for (const type of ['load', 'scroll', 'transitionend', 'transitioncancel', 'animationend', 'introend']) {
-    source.addEventListener(type, ({ target }) => {
-      if (!(target instanceof Node)) return;
-      if (target.parentElement === source && type !== 'introend') schedule();
-      else invalidate(target, type !== 'scroll' && type !== 'introend');
-    }, listen);
-  }
   const stopFonts = onFontsReady(refresh);
-  window.addEventListener('resize', refresh, { signal });
-  window.addEventListener('scroll', schedule, { passive: true, signal });
-  schedule();
+  for (const event of [FRAME_SETTLED, 'load', 'transitionend', 'animationend', 'scroll']) source.addEventListener(event, refresh, listen);
+  window.addEventListener('scroll', () => {
+    scroll = window.scrollY;
+    paint?.(scroll);
+    refresh();
+  }, { signal: events.signal, passive: true });
+  window.addEventListener('resize', invalidate, listen);
+  document.addEventListener('visibilitychange', invalidate, listen);
+  sync();
   return () => {
+    clearTimeout(timer);
     stopFonts();
-    events.abort();
+    clear();
     changes.disconnect();
+    controls.disconnect();
     sizes.disconnect();
-    cancelAnimationFrame(frame);
-    for (const layer of layers.values()) layer.paint.canvas.width = 0;
-    layers.clear();
+    events.abort();
   };
 }

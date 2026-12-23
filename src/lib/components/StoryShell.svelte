@@ -1,19 +1,19 @@
 <script lang="ts">
-  import { filterCharts, playThresholds } from '../analytics';
+  import RollingNumber from '../ui/RollingNumber.svelte';
+  import { nativeGlassOptics } from '../ui/glass-optics';
+  import { ribbonGradient, ribbonPosition } from '../analytics';
   import { analysisSlides } from '../portrait';
-  import PlayCountFilter from './PlayCountFilter.svelte';
-  import AnalysisTracks from './AnalysisTracks.svelte';
+  import { resolveSides } from '../report-tracks';
   import { fitReading } from '../ui/reading-layout';
   import ReadingText from '../ui/ReadingText.svelte';
   import { onMount, tick, untrack, type Component } from 'svelte';
   import '../styles/fonts-mono.css';
   import '../styles/liquid-lens-segmented.css';
-  import { cubicOut, expoOut } from 'svelte/easing';
+  import { cubicOut } from 'svelte/easing';
   import { fade } from 'svelte/transition';
-  import type { TransitionConfig } from 'svelte/transition';
   import type { ReplayReport, SlideId, SlidePalette } from '../types';
   import type { ReportAction } from '../metrics';
-  import { OVERVIEW_TRACKS, type DemoVariant } from '../season';
+  import type { DemoVariant } from '../season';
   import type { Navigation } from '../engagement';
   import { interactions, observeReveal } from '../interactions';
   import { watchSwipeHint } from '../motion/swipe-hint';
@@ -23,20 +23,21 @@
   import { buildSlidePalette, paletteToCssVars, plainSleeve } from '../color';
   import { acquireProMotionBoost } from '../motion/promotion';
   import { loadFactsSheet, warmReportOverlays } from '../preload';
-  import { genreDesign, usesHeavyType } from '../genre-design';
-  import { posterEdition } from '../poster/edition';
+  import { createPagePosters } from '../poster/page';
+  import PosterDownload from '../poster/PosterDownload.svelte';
+  import { posterTheme } from '../poster/edition';
   import { DEFAULT_THEME_COLOR, syncThemeColor } from '../theme-color';
+  import { attachStageGestures, observeReducedMotion, pageScrollsVertically } from '../motion/transition';
+  import { createSpringRig } from '../motion/spring-rig';
   import {
-    attachStageGestures,
-    blendPose,
+    flyFrame,
     framePose,
-    observeReducedMotion,
-    pageScrollsVertically,
-    poseStyle,
+    holdFrame,
+    isFlying,
+    pinExitingFrames,
     RESTING_POSE,
-    seizeFrame,
     type FramePose,
-  } from '../motion/transition';
+  } from '../motion/stage-flight';
   import {
     captureOutgoingHero,
     carryCoverWithFrame,
@@ -49,11 +50,12 @@
   import NativeSheet, { trackPress } from './NativeSheet.svelte';
   import ReportEntryNotice, { entryNoticeDue } from './ReportEntryNotice.svelte';
   import GlassLens from '../ui/GlassLens.svelte';
-  import { DOCK_HEIGHT, DOCK_PROGRESS_WIDTH, trackDock } from '../ui/dock-optics';
-  import { liquidGlass, prioritizeFloatingGlass } from '../ui/liquid-glass';
+  import { provideLensPool } from '../ui/lens-pool';
+  import { DOCK_HEIGHT, DOCK_PROGRESS_WIDTH } from '../ui/dock-optics';
+  import { prioritizeFloatingGlass } from '../ui/liquid-glass';
   import { coverReveal, ghostReveal, revealExtent, type RevealItem } from '../ui/cover-reveal';
   import { playThreadWave, type ThreadWaveHandle, type WaveCrest } from '../motion/thread-wave';
-  import LanguagePicker from '../ui/LanguagePicker.svelte';
+  import SheetMenu from '../ui/SheetMenu.svelte';
   import Wordmark from '../ui/Wordmark.svelte';
   import Slide01ColorRibbon from './slides/Slide01ColorRibbon.svelte';
 
@@ -61,7 +63,6 @@
     report: ReplayReport;
     demoVariant?: DemoVariant;
     warning?: { kind: 'outdated-year'; reportedYear: number; expectedYear: number; message: string };
-    sparseNotice?: string;
     player: PreviewPlayerController;
     onBackToLanding: () => void;
     onOpenTierB: () => void;
@@ -92,7 +93,9 @@
     'new-vs-old': () => import('./slides/Slide06NewVsOld.svelte'),
     composers: () => import('./slides/Slide07Composers.svelte'),
     'genre-map': () => import('./slides/Slide08GenreMap.svelte'),
+    'genre-seasons': () => import('./slides/SlideGenreSeasons.svelte'),
     'year-pulse': () => import('./slides/SlideYearPulse.svelte'),
+    'listening-clock': () => import('./slides/SlideListeningClock.svelte'),
     identity: () => import('./slides/Slide09Identity.svelte'),
     'share-poster': () => import('./slides/Slide10SharePoster.svelte'),
   };
@@ -108,7 +111,7 @@
     const loader = SLIDE_LOADERS[slide];
     if (!loader) return;
     pendingSlides.add(slide);
-    void loader().then((mod) => {
+    return loader().then((mod) => {
       pendingSlides.delete(slide);
       slideComponents[slide] = mod.default;
     }).catch(error => {
@@ -133,7 +136,6 @@
     report,
     demoVariant,
     warning,
-    sparseNotice,
     player,
     onBackToLanding,
     onOpenTierB,
@@ -146,6 +148,8 @@
     onDisconnectAppleMusic,
   }: Props = $props();
 
+  provideLensPool();
+  const posters = createPagePosters();
   onMount(() => onReportAction('report_ready'));
 
   onMount(() => {
@@ -155,43 +159,38 @@
   });
 
   const PLAYER_SLIDES: SlideId[] = ['color-ribbon', 'top-song', 'top-songs', 'artists-albums', 'release-era'];
-  const COMMIT_MS = 440;
   const SCRUB_TRAVEL = 68;
+  const SCRUB_FADE = 0.4;
   const EXIT_TRAVEL = 40;
   const ENTER_TRAVEL = 14;
+  const CATCH_TUNING = { dampingRatio: 1, response: 0.14 };
+  const PRELOAD_GAP_MS = 240;
   const PULSE_MS = 900;
-  const BOOST_TAIL_MS = 120;
   const WAVE_DELAY_MS = 900;
   const WAVE_PULSE_GAP_MS = 400;
   const YIELD_MARGIN_PX = 8;
 
   let activeIndex = $state(0);
   let pendingNavigation = $state.raw<{ index: number; slide: SlideId; method?: Navigation } | null>(null);
-  let direction = $state<-1 | 1>(1);
-  let dragProgress = $state(0);
+  let deck = $state.raw<SlideId[]>([]);
   let slideFitsViewport = $state(false);
+  let destinationScroll = 0;
   let dragging = $state(false);
-  let grip = $state.raw<FramePose>(RESTING_POSE);
-  const leavingFrames = new WeakSet<Element>();
+  let direction: -1 | 1 = 1;
+  let dragProgress = 0;
+  let grip: FramePose = RESTING_POSE;
+  let catchDeficit = 0;
+  let turned = false;
+  let motionHold: (() => void) | null = null;
+  const frameNodes = new Map<SlideId, HTMLElement>();
   const slideTints = $state<Partial<Record<SlideId, { identity: string; palette: SlidePalette }>>>({});
   let factsOpen = $state(false);
   let entryOpen = $state(entryNoticeDue());
   let menuOpen = $state(false);
-  let chaptersOpen = $state(false);
-  let tracksOpen = $state(false);
-  let minimum = $state(1);
-  const thresholds = $derived(report.tierB ? playThresholds(report.analysis.tracks) : []);
-  const filtered = $derived(filterCharts(report, minimum, i18n.locale));
-
-  function changeMinimum(value: number) {
-    if (activeSlide === 'release-era') player.stop();
-    minimum = value;
-  }
   let reducedMotion = $state(false);
   let pulses = $state<(RibbonPulseEvent & { id: number })[]>([]);
   let navigation = 0;
   let lastPulseAt = -Infinity;
-  let turnBoost: { release: () => void; timer: ReturnType<typeof setTimeout> } | null = null;
 
   $effect(() => observeReducedMotion((value) => (reducedMotion = value)));
 
@@ -219,13 +218,13 @@
   const lastIndex = $derived(slides.length - 1);
   const currentIndex = $derived(Math.min(activeIndex, lastIndex));
   const activeSlide = $derived(slides[currentIndex]);
-  const showFilter = $derived(analysisSlides.includes(activeSlide) &&
-    (thresholds.length > 0 || report.analysis.tracks.length > OVERVIEW_TRACKS));
-  const missingDetails = $derived(
-    (activeSlide === 'new-vs-old' && !filtered.analysis.split.current.length && filtered.analysis.age.dated.length < 2) ||
-    (activeSlide === 'composers' && !filtered.composers.coveredCount) ||
-    (activeSlide === 'genre-map' && !filtered.analysis.territories.groups.length)
-  );
+  const stageDeck = $derived(deck.includes(activeSlide) ? deck.filter(slide => slides.includes(slide)) : [activeSlide]);
+
+  function detailsMissing(slide: SlideId) {
+    return (slide === 'new-vs-old' && !report.analysis.split.current.length && report.analysis.age.dated.length < 2) ||
+      (slide === 'composers' && !report.composers.coveredCount) ||
+      (slide === 'genre-map' && !report.analysis.territories.groups.length);
+  }
   const requestedIndex = $derived(pendingNavigation?.index ?? currentIndex);
   const measureReport = reportTracker();
   $effect(() => {
@@ -236,13 +235,10 @@
   $effect(() => {
     if (report.source === 'demo' && activeSlide === 'share-poster') onPrepareAppleMusic();
   });
-  const notice = $derived(warning?.message ?? sparseNotice);
-  const overlayOpen = $derived(factsOpen || menuOpen || chaptersOpen || tracksOpen || entryOpen);
+  const overlayOpen = $derived(factsOpen || menuOpen || entryOpen);
   const reportIdentity = $derived(`${report.source}:${report.year}:${report.summaryCounts.songs}`);
   const activeLabel = $derived(chapterLabel(activeSlide));
-  const edition = $derived(posterEdition(report));
-  const design = $derived(genreDesign(report.portrait.verdict));
-  const heavy = $derived(design ? usesHeavyType(design) : edition === 'modern');
+  const { edition, design, heavy } = $derived(posterTheme(report));
 
   function chapterLabel(slide: SlideId) {
     return i18n.t(`chapter.${slide}`);
@@ -260,14 +256,20 @@
         return report.topSongs[0]?.palette ?? report.masterPalette;
       case 'artists-albums':
         return report.artistsAndAlbums.palette;
-      case 'release-era':
-        return filtered.releaseEra.palette;
+      case 'release-era': {
+        const artwork = resolveSides(report.analysis).a?.artwork;
+        return artwork ? buildSlidePalette(artwork) : report.releaseEra.palette;
+      }
       case 'new-vs-old':
-        return filtered.newVsOld.palette;
+        return report.newVsOld.palette;
       case 'composers':
-        return filtered.composers.palette;
+        return report.composers.palette;
       case 'genre-map':
-        return filtered.genreMap.palette;
+        return report.genreMap.palette;
+      case 'genre-seasons':
+        return report.genreSeasons?.palette ?? report.masterPalette;
+      case 'listening-clock':
+        return report.listeningClock?.palette ?? report.masterPalette;
       case 'year-pulse': {
         const artwork = report.portrait.pulse.monthly[0]?.topSong?.artwork;
         return artwork ? buildSlidePalette(artwork) : report.masterPalette;
@@ -279,29 +281,27 @@
     }
   }
 
-  const activeTint = $derived(slideTints[activeSlide]);
-  const effectivePalette = $derived(activeTint?.identity === reportIdentity ? activeTint.palette : paletteFor(activeSlide));
-  const cssVars = $derived(`${paletteToCssVars(effectivePalette)}; --glass-scene: ${effectivePalette.bg}`);
+  function tintedPalette(slide: SlideId) {
+    const tint = slideTints[slide];
+    return tint?.identity === reportIdentity ? tint.palette : paletteFor(slide);
+  }
 
-  const threadGradient = $derived.by(() => {
-    const stops = report.colorRibbon;
-    if (stops.length === 0) return null;
-    const step = 100 / stops.length;
-    return `linear-gradient(to right, ${stops
-      .map((stop, index) => `${stop.hex} ${(index * step).toFixed(3)}% ${((index + 1) * step).toFixed(3)}%`)
-      .join(', ')})`;
-  });
+  function paletteStyle(palette: SlidePalette) {
+    return `${paletteToCssVars(palette)}; --glass-scene: ${palette.bg}`;
+  }
+
+  const effectivePalette = $derived(tintedPalette(activeSlide));
+  const cssVars = $derived(paletteStyle(effectivePalette));
+
+  const threadGradient = $derived(ribbonGradient(report.colorRibbon));
   const threadProgress = $derived(lastIndex > 0 ? currentIndex / lastIndex : 1);
   const showChromaticThread = $derived(activeSlide !== 'color-ribbon' && threadGradient !== null);
-  const threadCovers = $derived<RevealItem[]>(report.colorRibbon.map((stop) => ({ hex: stop.hex, artwork: stop.artworkUrl })));
+  const threadCovers = $derived<RevealItem[]>(report.colorRibbon.map((stop) => ({ hex: stop.hex, artwork: stop.artworkUrl, end: stop.end })));
   let threadEngaged = $state(false);
-  let content = $state<HTMLElement>();
-  let mesh = $state<ReturnType<typeof AmbientMesh>>();
   let threadNode = $state<HTMLElement | null>(null);
   let waving = $state(false);
   let chromeLeft = $state<HTMLElement | null>(null);
-  let chromeYield = $state(false);
-  let helpButton = $state<HTMLButtonElement>();
+  let downloadButton = $state<HTMLButtonElement>();
   let hintLearned = $state(false);
   let hintReady = $state(false);
   const hintVisible = $derived(hintReady && !hintLearned && activeSlide === 'color-ribbon' && !overlayOpen && !pendingNavigation);
@@ -316,27 +316,37 @@
     waveHandle?.release();
   }
 
-  function yieldChrome(covers: { left: number; right: number; bottom: number } | null) {
-    const intersects = (element?: HTMLElement | null) => {
-      if (!element || !covers) return false;
-      const bounds = element.getBoundingClientRect();
-      return covers.bottom > bounds.top && covers.right > bounds.left - YIELD_MARGIN_PX
-        && covers.left < bounds.right + YIELD_MARGIN_PX;
-    };
-    chromeYield = intersects(chromeLeft);
-    if (intersects(helpButton)) waveHandle?.release();
-  }
-
   function runWave(surface: HTMLElement) {
+    const wordmark = chromeLeft;
+    const download = downloadButton;
+    let wordmarkBounds: DOMRect | undefined;
+    let downloadBounds: DOMRect | undefined;
+    const measure = () => {
+      wordmarkBounds = wordmark?.getBoundingClientRect();
+      downloadBounds = download?.getBoundingClientRect();
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    window.addEventListener('resize', measure);
+    if (wordmark) observer.observe(wordmark);
+    if (download) observer.observe(download);
+    window.addEventListener('scroll', measure, { passive: true });
     const peek = (crest: WaveCrest | null) => {
       if (!threadNode) return;
       const live = crest && crest.strength > 0 ? crest : null;
       ghostReveal(threadNode, live);
-      yieldChrome(live && !threadEngaged ? revealExtent(threadNode) : null);
+      const covers = live && !threadEngaged ? revealExtent(threadNode) : null;
+      const overlaps = (bounds?: DOMRect) => Boolean(bounds && covers && covers.bottom > bounds.top
+        && covers.right > bounds.left - YIELD_MARGIN_PX && covers.left < bounds.right + YIELD_MARGIN_PX);
+      wordmark?.classList.toggle('is-yielding', overlaps(wordmarkBounds));
+      if (overlaps(downloadBounds)) waveHandle?.release();
     };
     const handle = playThreadWave(surface, { onCrest: peek, onEnd: () => (waving = false) });
     waveHandle = handle;
     return () => {
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('scroll', measure);
+      observer.disconnect();
       handle.stop();
       peek(null);
       if (waveHandle === handle) waveHandle = null;
@@ -344,7 +354,7 @@
   }
 
   $effect(() => {
-    if (currentIndex !== 1 || !showChromaticThread || reducedMotion || threadEngaged || wavePlayed || overlayOpen || dragging || pendingNavigation) return;
+    if (activeSlide !== 'top-song' || !showChromaticThread || reducedMotion || threadEngaged || wavePlayed || overlayOpen || dragging || pendingNavigation) return;
     let timer = setTimeout(function begin() {
       const quiet = performance.now() - lastPulseAt;
       if (quiet < WAVE_PULSE_GAP_MS) {
@@ -359,25 +369,47 @@
 
   $effect(() => {
     if (!showChromaticThread || reducedMotion) waving = false;
-    else if (dragging || overlayOpen || currentIndex !== 1) waveHandle?.release();
+    else if (dragging || overlayOpen || activeSlide !== 'top-song') waveHandle?.release();
   });
 
-  const frameStyle = $derived(
-    dragging
-      ? `${poseStyle({ x: grip.x + dragProgress * SCRUB_TRAVEL, opacity: 1 - Math.abs(dragProgress) * 0.4 })}; transition: none; --caught-opacity: ${grip.opacity};`
-      : '',
-  );
+  const catchRig = createSpringRig({ deficit: 0 }, ({ deficit }) => {
+    catchDeficit = deficit;
+    if (dragging) paintDrag();
+  });
 
   $effect(() => {
-    preloadSlide(slides[currentIndex]);
-    preloadSlide(slides[currentIndex + 1]);
-    preloadSlide(slides[currentIndex - 1]);
-    for (const slide of slides) preloadSlide(slide);
+    void preloadSlide(slides[currentIndex]);
+    void preloadSlide(slides[currentIndex + 1]);
+    void preloadSlide(slides[currentIndex - 1]);
+  });
+
+  $effect(() => {
+    const queue = [...slides];
+    let timer: ReturnType<typeof setTimeout>;
+    let stopped = false;
+    const later = () => {
+      if (!stopped) timer = setTimeout(next, PRELOAD_GAP_MS);
+    };
+    const next = () => {
+      if (dragging || motionHold) return later();
+      const slide = queue.find(candidate => !slideComponents[candidate] && !pendingSlides.has(candidate));
+      if (!slide) return;
+      queue.splice(queue.indexOf(slide), 1);
+      void (preloadSlide(slide) ?? Promise.resolve()).then(later);
+    };
+    later();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
   });
 
   $effect(() => {
     void reportIdentity;
     activeIndex = 0;
+    destinationScroll = 0;
+    deck = [];
+    turned = false;
     pendingNavigation = null;
     wavePlayed = false;
     hintLearned = false;
@@ -389,7 +421,8 @@
     navigation += 1;
     pendingNavigation = null;
     player.stop();
-    releaseTurnBoost();
+    catchRig.destroy();
+    releaseMotion();
   });
 
   $effect(() => {
@@ -400,30 +433,51 @@
 
   $effect(() => () => syncThemeColor(DEFAULT_THEME_COLOR, true));
 
-  $effect(() => {
-    if (dragging && !reducedMotion) return boostSlideMotion();
-  });
-
-  function boostSlideMotion() {
+  function holdMotion() {
+    if (motionHold || reducedMotion) return;
     const release = acquireProMotionBoost();
     const restoreLighting = prioritizeFloatingGlass();
-    return () => {
+    motionHold = () => {
       release();
       restoreLighting();
     };
   }
 
-  function releaseTurnBoost() {
-    if (!turnBoost) return;
-    clearTimeout(turnBoost.timer);
-    turnBoost.release();
-    turnBoost = null;
+  function releaseMotion() {
+    motionHold?.();
+    motionHold = null;
   }
 
-  function boostTurn() {
-    releaseTurnBoost();
-    if (reducedMotion) return;
-    turnBoost = { release: boostSlideMotion(), timer: setTimeout(releaseTurnBoost, COMMIT_MS + BOOST_TAIL_MS) };
+  function motionSettled() {
+    if (dragging || !motionHold) return;
+    for (const node of frameNodes.values()) if (isFlying(node)) return;
+    releaseMotion();
+    void tick().then(measureSlide);
+  }
+
+  function exitPose(from: FramePose): FramePose {
+    return { x: -direction * Math.max(EXIT_TRAVEL, -direction * from.x + ENTER_TRAVEL), opacity: 0 };
+  }
+
+  function retire(slide: SlideId) {
+    if (slide !== activeSlide) deck = stageDeck.filter(candidate => candidate !== slide);
+    motionSettled();
+  }
+
+  function mountFrame(slide: SlideId) {
+    return (node: HTMLElement) => {
+      frameNodes.set(slide, node);
+      if (turned) {
+        untrack(() => flyFrame(node, RESTING_POSE, {
+          from: { x: direction * ENTER_TRAVEL, opacity: 0 },
+          onSettle: motionSettled,
+        }));
+      }
+      return () => {
+        if (frameNodes.get(slide) === node) frameNodes.delete(slide);
+        motionSettled();
+      };
+    };
   }
 
   $effect(() => {
@@ -432,13 +486,11 @@
     untrack(() => goTo(next.index, next.method));
   });
 
-  function goTo(index: number, method?: Navigation) {
+  function goTo(index: number, method?: Navigation, velocity?: FramePose) {
     const target = Math.max(0, Math.min(lastIndex, index));
     const slide = slides[target];
-    chaptersOpen = false;
-    dragging = false;
-    dragProgress = 0;
-    if (currentIndex > 0 || target !== 1) {
+    if (dragging) restFrame(releaseFrame(0));
+    if (activeSlide !== 'color-ribbon' || slide !== 'top-song') {
       wavePlayed = true;
       waveHandle?.release();
     }
@@ -451,66 +503,118 @@
     if (target === currentIndex) return;
     if (method) interactions()?.navigate(slide, method);
     if (PLAYER_SLIDES.includes(activeSlide)) player.stop();
-    boostTurn();
+    holdMotion();
+    const leaving = activeSlide;
+    const leavingNode = frameNodes.get(leaving);
+    const returningNode = frameNodes.get(slide);
     direction = target > currentIndex ? 1 : -1;
+    turned = true;
     const outgoing = captureOutgoingHero();
     const turn = ++navigation;
+    destinationScroll = pinExitingFrames(frameNodes.values(), leavingNode, returningNode, window.scrollY);
+    slideFitsViewport = false;
+    deck = stageDeck.includes(slide) ? stageDeck : [...stageDeck, slide];
     activeIndex = target;
-    void tick().then(() =>
-      requestAnimationFrame(() => {
-        if (turn !== navigation) return;
-        runCoverTransition(outgoing);
-        if (dragging) carryCoverWithFrame();
-      }),
-    );
+    if (leavingNode) flyFrame(leavingNode, exitPose(framePose(leavingNode)), { velocity, onSettle: () => retire(leaving) });
+    else retire(leaving);
+    if (returningNode) flyFrame(returningNode, RESTING_POSE, { onSettle: motionSettled });
+    void tick().then(() => {
+      if (turn !== navigation) return;
+      measureSlide();
+      runCoverTransition(outgoing);
+      if (dragging) carryCoverWithFrame();
+    });
   }
 
   function measureSlide() {
-    slideFitsViewport = !pageScrollsVertically();
+    if (!dragging && frameNodes.size) slideFitsViewport = !pageScrollsVertically();
   }
 
   $effect(() => {
     void activeSlide;
-    if (window.scrollY !== 0) window.scrollTo({ top: 0, behavior: 'instant' });
-    const frame = requestAnimationFrame(measureSlide);
-    return () => cancelAnimationFrame(frame);
+    if (window.scrollY !== destinationScroll) window.scrollTo({ top: destinationScroll, behavior: 'instant' });
   });
 
-  const step = (delta: -1 | 1, method: Navigation) => goTo(requestedIndex + delta, method);
+  const step = (delta: -1 | 1, method: Navigation, velocity?: FramePose) => goTo(requestedIndex + delta, method, velocity);
   const canStep = (delta: -1 | 1) => (delta === 1 ? requestedIndex < lastIndex : requestedIndex > 0);
 
+  function paintDrag() {
+    const node = frameNodes.get(activeSlide);
+    if (!node) return;
+    holdFrame(node, {
+      x: grip.x + dragProgress * SCRUB_TRAVEL,
+      opacity: Math.max(0, 1 - Math.abs(dragProgress) * SCRUB_FADE - catchDeficit),
+    });
+  }
+
+  function grabFrame() {
+    const node = frameNodes.get(activeSlide);
+    carryCoverWithFrame();
+    grip = node ? holdFrame(node) : RESTING_POSE;
+    holdMotion();
+    catchRig.set('deficit', 1 - grip.opacity);
+    catchRig.to('deficit', 0, CATCH_TUNING);
+    dragging = true;
+  }
+
+  function releaseFrame(spin: number): FramePose {
+    const velocity = { x: spin * SCRUB_TRAVEL, opacity: -Math.sign(dragProgress) * spin * SCRUB_FADE };
+    dragging = false;
+    dragProgress = 0;
+    catchRig.set('deficit', 0);
+    return velocity;
+  }
+
+  function restFrame(velocity: FramePose) {
+    const node = frameNodes.get(activeSlide);
+    if (node) flyFrame(node, RESTING_POSE, { velocity, onSettle: motionSettled });
+    else motionSettled();
+  }
+
   function stageGestures(node: HTMLElement) {
-    const observer = new ResizeObserver(measureSlide);
+    const observer = new ResizeObserver(() => measureSlide());
+    window.addEventListener('resize', measureSlide);
     observer.observe(node);
     const gesture = attachStageGestures(node, {
       isVerticallyScrollable: () => !slideFitsViewport,
       canStep,
       isBlocked: () => overlayOpen,
       onProgress: (progress) => {
-        if (!dragging && progress !== 0) {
-          grip = holdActiveFrame();
-          dragging = true;
-        }
+        if (!dragging) grabFrame();
         dragProgress = progress;
+        paintDrag();
       },
       onSwipe: () => (hintLearned = true),
-      onCommit: (delta) => step(delta, 'swipe'),
-      onCancel: () => {
-        dragging = false;
-        dragProgress = 0;
+      onCommit: (delta, spin) => {
+        const held = activeSlide;
+        const velocity = releaseFrame(spin);
+        step(delta, 'swipe', velocity);
+        if (activeSlide === held) restFrame(velocity);
+      },
+      onCancel: (spin) => {
+        if (dragging) restFrame(releaseFrame(spin));
       },
       onTapEdge: (delta) => step(delta, 'edge'),
     });
     return () => {
       observer.disconnect();
+      window.removeEventListener('resize', measureSlide);
       gesture.destroy();
     };
   }
 
-  function holdActiveFrame() {
-    const frame = content?.querySelector<HTMLElement>(':scope > .slide-frame:not([inert])');
-    carryCoverWithFrame();
-    return frame && !reducedMotion ? seizeFrame(frame) : RESTING_POSE;
+  function dockOptics(node: HTMLElement) {
+    const source = node.parentElement?.querySelector<HTMLElement>('main.canvas');
+    if (!source || nativeGlassOptics()) return;
+    let live = true;
+    let stop: (() => void) | undefined;
+    void import('../ui/dock-projection').then(({ projectDock }) => {
+      if (live) stop = projectDock(node, source);
+    }).catch(() => {});
+    return () => {
+      live = false;
+      stop?.();
+    };
   }
 
   function primeGlass(node: HTMLElement) {
@@ -518,23 +622,6 @@
       frame = requestAnimationFrame(() => delete node.dataset.priming);
     });
     return () => cancelAnimationFrame(frame);
-  }
-
-  function enterSlide(node: HTMLElement): TransitionConfig {
-    const resumed = leavingFrames.delete(node);
-    if (reducedMotion) return { duration: 0 };
-    const from = resumed ? framePose(node) : { x: direction * ENTER_TRAVEL, opacity: 0 };
-    return { duration: COMMIT_MS, easing: expoOut, css: (t) => poseStyle(blendPose(from, RESTING_POSE, t)) };
-  }
-
-  function exitSlide(node: HTMLElement) {
-    leavingFrames.add(node);
-    return (): TransitionConfig => {
-      if (reducedMotion) return { duration: 0 };
-      const from = framePose(node);
-      const to = { x: -direction * Math.max(EXIT_TRAVEL, -direction * from.x + ENTER_TRAVEL), opacity: 0 };
-      return { duration: COMMIT_MS, easing: expoOut, css: (t) => poseStyle(blendPose(to, from, t)) };
-    };
   }
 
   function isEditableTarget(target: EventTarget | null) {
@@ -578,11 +665,6 @@
     onBackToLanding();
   }
 
-  function selectChapter(index: number) {
-    chaptersOpen = false;
-    goTo(index, 'chapters');
-  }
-
   function setTintFor(slide: SlideId): TintHandler {
     const identity = reportIdentity;
     return (palette) => {
@@ -591,13 +673,11 @@
       else delete slideTints[slide];
     };
   }
-  const openFacts = () => void showFacts();
-  const pad = (value: number) => String(value).padStart(2, '0');
 </script>
 
-<svelte:window onresize={measureSlide} onkeydown={handleKeydown} />
+<svelte:window onkeydown={handleKeydown} />
 
-<AmbientMesh bind:this={mesh} palette={effectivePalette} {reducedMotion} />
+<AmbientMesh palette={effectivePalette} {reducedMotion} />
 
 <div class="stage" data-scroll-lock={slideFitsViewport && !overlayOpen} data-surface={effectivePalette.isDark ? 'dark' : 'light'} data-edition={edition} data-genre={design?.treatment} data-heavy={heavy || undefined} data-reveal-bounds style={cssVars} {@attach trackPress} {@attach stageGestures}>
   <div
@@ -605,12 +685,8 @@
     data-gesture="thread"
     class:is-revealable={showChromaticThread}
     class:is-engaged={threadEngaged}
-    role="progressbar"
-    aria-label={i18n.t('common.chapters')}
-    aria-valuemin={1}
-    aria-valuemax={slides.length}
-    aria-valuenow={currentIndex + 1}
-    {@attach registerRibbonTrack}
+    aria-hidden="true"
+    {@attach node => registerRibbonTrack(node, rank => ribbonPosition(report.colorRibbon, rank))}
     use:coverReveal={{
       items: threadCovers,
       direction: 'down',
@@ -623,150 +699,132 @@
     }}
     bind:this={threadNode}
   >
-    {#snippet threadFill()}
-      <span class="thread-ribbon" style={`background: ${threadGradient}`}></span>
-      <span class="thread-veil" style={`left: ${(threadProgress * 100).toFixed(2)}%`}></span>
-      <span class="thread-marker" style={`left: clamp(5px, ${(threadProgress * 100).toFixed(2)}%, calc(100% - 5px))`}></span>
-    {/snippet}
     <span class="thread-bar">
       {#if showChromaticThread}
-        {@render threadFill()}
+        <span class="thread-ribbon" style={`background: ${threadGradient}`}></span>
+        <span class="thread-veil" style:transform={`scaleX(${1 - threadProgress})`}></span>
+        <span class="thread-marker" style:transform={`translateX(clamp(0px, calc(${threadProgress * 100}% - 5px), calc(100% - 10px)))`}></span>
       {:else}
         <span class="thread-line" style={`transform: scaleX(${((currentIndex + 1) / slides.length).toFixed(4)})`}></span>
       {/if}
     </span>
     {#if waving && showChromaticThread}
       <span class="thread-wave" aria-hidden="true" {@attach runWave}>
-        {@render threadFill()}
+        {#each report.colorRibbon as stop (stop.rank)}
+          <span data-center={(stop.start + stop.end) / 2} style:width={`${100 * (stop.end - stop.start)}%`} style:background={stop.hex}></span>
+        {/each}
       </span>
     {/if}
     {#each pulses as pulse (pulse.id)}
       <span
         class="thread-pulse"
-        style={`left: ${(((pulse.index + 0.5) / pulse.total) * 100).toFixed(3)}%; background: ${pulse.hex ?? 'var(--text-primary)'}`}
+        style={`left: ${(pulse.position * 100).toFixed(3)}%; background: ${pulse.hex ?? 'var(--text-primary)'}`}
         aria-hidden="true"
       ></span>
     {/each}
   </div>
 
   <header class="chrome">
-    <div class="chrome-left" class:with-filter={showFilter} class:is-yielding={chromeYield} bind:this={chromeLeft}>
-      {#if showFilter}
-        <PlayCountFilter
-          history={report.tierB} options={thresholds} {minimum} count={filtered.analysis.tracks.length}
-          onChange={changeMinimum} onOpen={() => (tracksOpen = true)}
-        />
-      {:else}
-        <span class="wordmark"><Wordmark /></span>
-      {/if}
+    <div class="chrome-left" bind:this={chromeLeft}>
+      <span class="wordmark"><Wordmark /></span>
     </div>
-    <button
-      data-action="facts-open"
-      type="button"
-      class="method"
-      bind:this={helpButton}
-      aria-label={`${i18n.t('coverage.button')}, ${activeLabel}`}
-      aria-haspopup="dialog"
-      data-interactive
-      onclick={openFacts}
-    >
-      <GlassLens backdrop="floating" />
-      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-        <path d="M6.5 6.7a3.5 3.5 0 1 1 5.3 3c-1.2.7-1.8 1.2-1.8 2.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-        <circle cx="10" cy="15.8" r="1.1" fill="currentColor" />
-      </svg>
-    </button>
+    <PosterDownload
+      bind:button={downloadButton}
+      source={posters.get(activeSlide)}
+      slide={activeSlide}
+      label={activeLabel}
+      palette={effectivePalette}
+      disabled={overlayOpen || !!pendingNavigation || dragging}
+      {heavy}
+      {report}
+      {onReportAction}
+    />
   </header>
 
-  {#if notice && currentIndex === 0}
-    <p class="notice" role="status" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={notice} /></p>
+  {#if warning && currentIndex === 0}
+    <p class="notice" role="status" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={warning.message} /></p>
   {/if}
 
-  <main bind:this={content} class="canvas" aria-label={activeLabel} aria-busy={!!pendingNavigation} onerrorcapture={replaceUnavailableCover}>
-    {#key activeSlide}
-      {@const slideId = untrack(() => activeSlide)}
+  <main class="canvas" aria-label={activeLabel} aria-busy={!!pendingNavigation} onerrorcapture={replaceUnavailableCover}>
+    {#each stageDeck as slideId (slideId)}
       {@const ActiveSlideComponent = slideComponents[slideId]}
-      <div class="slide-frame" data-priming {@attach primeGlass} class:catching={dragging && grip.opacity < 1} class:has-era={slideId === 'release-era'} style={frameStyle} in:enterSlide out:exitSlide onintroend={measureSlide}>
-        {#if ActiveSlideComponent}
-          {@const onTintOverride = setTintFor(slideId)}
-          {#if slideId === 'color-ribbon' || slideId === 'top-song' || slideId === 'top-songs' || slideId === 'artists-albums'}
-            <ActiveSlideComponent {report} {player} {onTintOverride} />
-          {:else if analysisSlides.includes(slideId)}
-            {#key minimum}
-              {#if missingDetails}
+      {@const palette = tintedPalette(slideId)}
+      <div class="slide-frame" data-slide={slideId} data-priming {@attach primeGlass} {@attach mountFrame(slideId)} class:has-era={slideId === 'release-era'} inert={slideId !== activeSlide}>
+        <div class="slide-palette" data-surface={palette.isDark ? 'dark' : 'light'} style={paletteStyle(palette)}>
+          {#if ActiveSlideComponent}
+            {@const onTintOverride = setTintFor(slideId)}
+            {#if slideId === 'color-ribbon'}
+              <ActiveSlideComponent {report} {player} {onTintOverride} {entryOpen} />
+            {:else if slideId === 'top-song' || slideId === 'top-songs' || slideId === 'artists-albums'}
+              <ActiveSlideComponent {report} {player} {onTintOverride} />
+            {:else if analysisSlides.includes(slideId)}
+              {#if detailsMissing(slideId)}
                 <section class="missing-details">
                   <h1>{i18n.t(`chapter.${slideId}`)}</h1>
                   <p>{i18n.t('analysis.missing')}</p>
                 </section>
               {:else if slideId === 'release-era'}
-                <ActiveSlideComponent report={filtered} {player} onOpenFacts={openFacts} {onTintOverride} />
+                <ActiveSlideComponent {report} {player} {onTintOverride} />
               {:else}
-                <ActiveSlideComponent report={filtered} {onTintOverride} />
+                <ActiveSlideComponent {report} {onTintOverride} />
               {/if}
-            {/key}
-          {:else if slideId === 'identity'}
-            <ActiveSlideComponent report={filtered} onOpenFacts={openFacts} {onTintOverride} />
-          {:else if slideId === 'share-poster'}
-            <ActiveSlideComponent
-              report={filtered}
-              onRestart={() => goTo(0, 'restart')}
-              {onBackToLanding}
-              {onConnectAppleMusic}
-              {onReportAction}
-              onOpenTierB={openTierB}
-              {onTintOverride}
-            />
-          {:else}
-            <ActiveSlideComponent {report} {onTintOverride} />
+            {:else if slideId === 'share-poster'}
+              <ActiveSlideComponent
+                {report}
+                onRestart={() => goTo(0, 'restart')}
+                {onBackToLanding}
+                {onConnectAppleMusic}
+                {onReportAction}
+                onOpenTierB={openTierB}
+                {onTintOverride}
+              />
+            {:else}
+              <ActiveSlideComponent {report} {onTintOverride} />
+            {/if}
           {/if}
-        {/if}
+        </div>
       </div>
-    {/key}
+    {/each}
   </main>
 
-  <nav
-    class="dock-bar"
-    aria-label={i18n.t('common.chapters')}
-    {@attach node => content && mesh && !overlayOpen ? trackDock(node, content, mesh.backgroundLayers()) : undefined}
-  >
+  <nav class="dock-bar" {@attach dockOptics} aria-label={i18n.t('common.reportControls')}>
     {#if hintVisible}
       <div
         class="swipe-hint"
         role="status"
         out:fade={{ duration: reducedMotion ? 0 : 160, easing: cubicOut }}
-        use:liquidGlass={{ variant: 'pill' }}
         use:observeReveal={'swipe-hint'}
       >
+        <GlassLens backdrop="floating" />
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="m10 5-7 7 7 7M3 12h18" />
         </svg>
         {i18n.t('slide01.nextHint')}
       </div>
     {/if}
-    <button
-      data-action="chapters-open"
-      type="button"
-      class="dock-pill tabular"
+    <div
+      class="dock-pill"
+      data-interactive
+      dir="ltr"
+      role="progressbar"
+      aria-label={i18n.t('common.readingProgress')}
+      aria-valuemin={1}
+      aria-valuemax={slides.length}
+      aria-valuenow={currentIndex + 1}
+      aria-valuetext={`${currentIndex + 1} / ${slides.length}, ${activeLabel}`}
       style:--dock-width="{DOCK_PROGRESS_WIDTH}px"
       style:--dock-height="{DOCK_HEIGHT}px"
-      aria-haspopup="dialog"
-      aria-expanded={chaptersOpen}
-      aria-label={`${i18n.t('common.chapters')}, ${currentIndex + 1} / ${slides.length}, ${activeLabel}`}
-      onclick={() => (chaptersOpen = true)}
     >
-      <GlassLens backdrop="floating" />
-      <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
-          <path d="M2 4h.25M6 4h10M2 9h.25M6 9h10M2 14h.25M6 14h10" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
-      </svg>
-      <span class="dock-track" class:is-loading={!!pendingNavigation} aria-hidden="true">
-        <span style:width={`${100 * (requestedIndex + 1) / slides.length}%`}></span>
-      </span>
+      <GlassLens backdrop="floating" refractive />
       <span class="dock-count">
-        <span class="dock-current">{pad(currentIndex + 1)}</span>
-        <span class="dock-slash" aria-hidden="true">/</span>
-        <span class="dock-total">{pad(slides.length)}</span>
+        <span class="dock-current"><RollingNumber value={currentIndex + 1} columns={String(slides.length).length} /></span>
+        <span class="dock-slash">/</span>
+        <span class="dock-total"><RollingNumber value={slides.length} /></span>
       </span>
-    </button>
+      <span class="dock-track" class:is-loading={!!pendingNavigation} aria-hidden="true">
+        <span style:transform={`scaleX(${(requestedIndex + 1) / slides.length})`}></span>
+      </span>
+    </div>
     <button
       data-action="menu-open"
       type="button"
@@ -778,7 +836,7 @@
       aria-expanded={menuOpen}
       onclick={() => (menuOpen = true)}
     >
-      <GlassLens backdrop="floating" />
+      <GlassLens backdrop="floating" refractive />
       <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
         <path d="M4 9h16M4 15h16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" />
       </svg>
@@ -786,88 +844,22 @@
   </nav>
 </div>
 
-{#snippet checkmark()}
-  <svg class="check" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-    <path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-  </svg>
-{/snippet}
-
 <div class="sheet-palette" data-surface={effectivePalette.isDark ? 'dark' : 'light'} style={cssVars}>
-  {#if showFilter}
-    <AnalysisTracks open={tracksOpen} report={filtered} slide={activeSlide} {minimum} onClose={() => (tracksOpen = false)} />
-  {/if}
-
-  <NativeSheet analysisScreen="chapters" open={chaptersOpen} title={i18n.t('common.chapters')} tint={62} blur={14} onClose={() => (chaptersOpen = false)}>
-    <ol class="group">
-      {#each slides as slide, index (slide)}
-        <li>
-          <button
-            data-action="chapter-select"
-            type="button"
-            class="option"
-            aria-current={index === currentIndex ? 'step' : undefined}
-            onclick={() => selectChapter(index)}
-          >
-            <span class="option-index tabular">{pad(index + 1)}</span>
-            <span class="option-title">{chapterLabel(slide)}</span>
-            {#if index === currentIndex}
-              {@render checkmark()}
-            {/if}
-          </button>
-        </li>
-      {/each}
-    </ol>
-  </NativeSheet>
-
-  <NativeSheet analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} tint={62} blur={14} onClose={() => (menuOpen = false)}>
-    <div class="group">
-      <LanguagePicker />
-    </div>
-
-    <ul class="group group-spaced">
-      <li>
-        <button data-action="facts-open" type="button" class="option" aria-haspopup="dialog" onclick={openFactsFromMenu}>
-          <span class="option-title">{i18n.t('common.howItWorks')}</span>
-          {@render chevron()}
-        </button>
-      </li>
-      <li>
-        <button data-action="history-open" type="button" class="option" aria-haspopup="dialog" onclick={openTierB}>
-          <span class="option-title">{i18n.t(report.tierB ? 'facts.manageAction' : 'tierB.title')}</span>
-          {@render chevron()}
-        </button>
-      </li>
-    </ul>
-
-    <ul class="group group-spaced">
-      <li>
-        <button data-action="home" type="button" class="option" onclick={backHome}>
-          <span class="option-title">{i18n.t('common.home')}</span>
-          {@render chevron()}
-        </button>
-      </li>
-      {#if canConnectHistory}
-        <li>
-          <button data-action="connect" type="button" class="option" onclick={onConnectAppleMusic}>
-            <span class="option-title">{i18n.t('tierB.connect')}</span>
-            {@render chevron()}
-          </button>
-        </li>
-      {/if}
-      {#if appleConnected && onDisconnectAppleMusic}
-        <li>
-          <button data-action="sign-out" type="button" class="option option-destructive" onclick={disconnectApple}>
-            <span class="option-title">{i18n.t('common.signOut')}</span>
-          </button>
-        </li>
-      {/if}
-    </ul>
+  <NativeSheet analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} onClose={() => (menuOpen = false)}>
+    <SheetMenu
+      onFacts={openFactsFromMenu}
+      onHistory={openTierB}
+      hasHistory={!!report.tierB}
+      onHome={backHome}
+      onConnect={canConnectHistory ? onConnectAppleMusic : undefined}
+      onSignOut={appleConnected && onDisconnectAppleMusic ? disconnectApple : undefined}
+    />
   </NativeSheet>
 
   {#if FactsSheetComponent}
     <FactsSheetComponent
       open={factsOpen}
-      report={filtered}
+      {report}
       slide={activeSlide}
       onClose={() => (factsOpen = false)}
       onOpenTierB={openTierB}
@@ -877,12 +869,6 @@
   <ReportEntryNotice open={entryOpen} onDismiss={() => (entryOpen = false)} />
 </div>
 
-{#snippet chevron()}
-  <svg class="chevron" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-    <path d="M9 5.5l6.5 6.5L9 18.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
-  </svg>
-{/snippet}
-
 <style>
   .stage {
     position: relative;
@@ -890,6 +876,7 @@
     max-width: var(--stage-max-width);
     touch-action: pan-y pinch-zoom;
     min-height: 100dvh;
+    overflow-y: clip;
     margin: 0 auto;
     display: flex;
     flex-direction: column;
@@ -920,6 +907,7 @@
   }
 
   .thread-bar {
+    overflow: hidden;
     position: absolute;
     inset: 0;
     background: color-mix(in srgb, var(--text-primary) 10%, transparent);
@@ -930,31 +918,15 @@
 
   .thread-wave {
     position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    z-index: 1;
-    height: 12px;
-    clip-path: inset(0 0 calc(100% - 3px) 0);
+    inset: 100% 0 auto;
+    height: 3px;
+    display: flex;
     pointer-events: none;
   }
 
-  .thread-wave::after {
-    --glint: calc(var(--wave-lift, 0) * 0.26);
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(
-      to right,
-      transparent calc(var(--wave-x, -200px) - var(--wave-spread, 20px) * 3),
-      rgb(255 255 255 / calc(var(--glint) * 0.135)) calc(var(--wave-x, -200px) - var(--wave-spread, 20px) * 2),
-      rgb(255 255 255 / calc(var(--glint) * 0.607)) calc(var(--wave-x, -200px) - var(--wave-spread, 20px)),
-      rgb(255 255 255 / var(--glint)) var(--wave-x, -200px),
-      rgb(255 255 255 / calc(var(--glint) * 0.607)) calc(var(--wave-x, -200px) + var(--wave-spread, 20px)),
-      rgb(255 255 255 / calc(var(--glint) * 0.135)) calc(var(--wave-x, -200px) + var(--wave-spread, 20px) * 2),
-      transparent calc(var(--wave-x, -200px) + var(--wave-spread, 20px) * 3)
-    );
-    mix-blend-mode: screen;
+  .thread-wave > span {
+    transform: scaleY(0);
+    transform-origin: center top;
   }
 
   .thread.is-revealable {
@@ -1035,27 +1007,36 @@
   .thread-veil {
     position: absolute;
     top: 0;
+    left: 0;
     right: 0;
     bottom: 0;
+    transform-origin: right center;
     background: color-mix(in srgb, var(--bg) 55%, transparent);
-    transition: left var(--dur-chapter) var(--ease-stage);
+    transition: transform var(--dur-chapter) var(--ease-stage);
   }
 
   .thread-marker {
     position: absolute;
     top: 0;
     bottom: 0;
+    left: 0;
+    width: 100%;
+    transition: transform var(--dur-chapter) var(--ease-stage);
+  }
+
+  .thread-marker::before {
+    content: '';
+    display: block;
     width: 10px;
-    margin-left: -5px;
+    height: 100%;
     background: var(--text-primary);
     box-shadow: 0 0 8px color-mix(in srgb, var(--text-primary) 70%, transparent);
-    transition: left var(--dur-chapter) var(--ease-stage);
   }
 
   .chrome {
     --chrome-gutter: clamp(16px, 5vw, 24px);
     --chrome-inset: max(3px, env(safe-area-inset-top));
-    --help-size: 38px;
+    --chrome-size: 38px;
     display: contents;
   }
 
@@ -1066,64 +1047,23 @@
     z-index: 5;
     display: flex;
     align-items: center;
-    height: var(--help-size);
-    max-width: calc(100% - 2 * var(--chrome-gutter) - var(--help-size) - 8px);
+    height: var(--chrome-size);
+    max-width: calc(100% - 2 * var(--chrome-gutter) - var(--chrome-size) - 8px);
     pointer-events: none;
     transition: opacity 240ms ease;
-  }
-
-  .chrome-left.with-filter {
-    z-index: 10;
-    pointer-events: auto;
-    right: calc(var(--chrome-gutter) + var(--help-size) + 8px);
   }
 
   .wordmark {
     overflow: hidden;
     font-size: 18px;
     line-height: 1.2;
-    color: var(--text-primary);
+    color: var(--lg-ink);
     white-space: nowrap;
     text-overflow: ellipsis;
+    transition: color var(--glass-ink-fade);
   }
 
-  .method {
-    --glass-press-scale: 1.1;
-    position: sticky;
-    top: calc(3px + var(--chrome-inset));
-    z-index: 10;
-    display: inline-flex;
-    justify-content: center;
-    align-items: center;
-    flex: none;
-    width: var(--help-size);
-    height: var(--help-size);
-    margin: var(--chrome-inset) var(--chrome-gutter) 3px auto;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: none;
-    color: var(--text-secondary);
-    cursor: pointer;
-    pointer-events: auto;
-    -webkit-tap-highlight-color: transparent;
-    transition:
-      opacity 240ms ease,
-      var(--glass-color-transition),
-      transform var(--dur-glass-settle) var(--ease-glass-settle);
-  }
-
-  .method:hover,
-  .method:focus-visible {
-    color: var(--text-primary);
-  }
-
-  .method:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
-    outline-offset: 2px;
-  }
-
-  .is-yielding {
+  .chrome-left:global(.is-yielding) {
     opacity: 0;
   }
 
@@ -1173,10 +1113,18 @@
     grid-area: 1 / 1;
     min-width: 0;
     padding: 2px clamp(16px, 5vw, 24px) 12px;
-    transition:
-      transform 160ms var(--ease-tactile),
-      opacity 160ms var(--ease-tactile);
     will-change: transform;
+    transition-property: none;
+  }
+
+  .slide-frame[inert] {
+    position: absolute;
+    inset-inline: 0;
+  }
+
+  .slide-palette {
+    display: contents;
+    color: var(--text-primary);
   }
 
   @media (min-width: 720px) {
@@ -1203,6 +1151,8 @@
   }
 
   .swipe-hint {
+    isolation: isolate;
+    border-radius: var(--radius-pill, 999px);
     position: absolute;
     inset-inline-start: 50%;
     bottom: calc(100% + 2px);
@@ -1222,12 +1172,29 @@
     flex: none;
   }
 
-  @media (max-width: 359px), (max-height: 700px) {
-    .swipe-hint {
-      gap: 6px;
-      padding: 5px 12px;
-      font-size: 12px;
+  @media (max-height: 800px), (max-width: 359px) {
+    .dock-pill {
+      order: -1;
     }
+
+    .swipe-hint {
+      position: relative;
+      inset: auto;
+      translate: none;
+      justify-content: center;
+      min-width: 0;
+      margin-inline: 6px;
+      gap: 5px;
+      padding: 5px 8px;
+      font-size: 12px;
+      line-height: 15px;
+      text-align: center;
+      text-wrap: balance;
+    }
+  }
+
+  .stage:has(:global([data-action="player-expand"][aria-expanded="true"])) .swipe-hint {
+    visibility: hidden;
   }
 
   @media (prefers-reduced-motion: no-preference) {
@@ -1236,7 +1203,7 @@
     }
 
     .swipe-hint svg {
-      animation: hint-left 1.5s cubic-bezier(.32, .72, 0, 1) 3;
+      animation: hint-left 1.5s cubic-bezier(.32, .72, 0, 1) infinite;
     }
   }
 
@@ -1268,6 +1235,7 @@
     align-items: center;
     justify-content: center;
     gap: 9px;
+    flex: none;
     width: var(--dock-width);
     height: var(--dock-height);
     padding: 0;
@@ -1279,18 +1247,13 @@
     cursor: pointer;
     pointer-events: auto;
     touch-action: manipulation;
-    transition: transform var(--dur-glass-settle) var(--ease-glass-settle);
+    transition: transform var(--dur-glass-settle) var(--ease-glass-settle), color var(--glass-ink-fade);
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .dock-pill:active,
     .dock-menu:active {
       transform: scale(1.055);
       transition: transform var(--dur-glass-rise) var(--ease-glass-rise);
-    }
-
-    .slide-frame.catching {
-      animation: restore-opacity 140ms var(--ease-tactile);
     }
 
     .dock-track.is-loading span {
@@ -1298,12 +1261,8 @@
     }
 
     .dock-track span {
-      transition: width var(--dur-chapter) var(--ease-stage);
+      transition: transform var(--dur-chapter) var(--ease-stage);
     }
-  }
-
-  @keyframes restore-opacity {
-    from { opacity: var(--caught-opacity); }
   }
 
   @keyframes loading {
@@ -1321,11 +1280,18 @@
     display: block;
     height: 100%;
     border-radius: inherit;
-    min-width: 5px;
+    transform-origin: left center;
     background: currentColor;
   }
 
+  .dock-pill {
+    cursor: default;
+  }
+
   .dock-count {
+    min-width: 3.5em;
+    justify-content: flex-end;
+    font-family: var(--font-ui);
     display: inline-flex;
     align-items: baseline;
     gap: 3px;
@@ -1342,7 +1308,6 @@
     opacity: 0.78;
   }
 
-  .dock-pill:focus-visible,
   .dock-menu:focus-visible {
     outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
     outline-offset: 2px;
@@ -1350,88 +1315,5 @@
 
   .sheet-palette {
     display: contents;
-  }
-
-  .group {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    overflow: hidden;
-    border-radius: 16px;
-    background: color-mix(in srgb, var(--text-primary) 7%, transparent);
-  }
-
-  [data-surface='light'] .group {
-    background: rgba(255, 255, 255, 0.58);
-  }
-
-  .group-spaced {
-    margin-top: 16px;
-  }
-
-  .option {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    min-height: 48px;
-    padding: 10px 16px;
-    border: 0;
-    background: transparent;
-    text-align: left;
-    font-family: var(--font-ui);
-    font-size: 15px;
-    color: var(--text-primary);
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-    transition: background-color 120ms ease;
-  }
-
-  .option:hover,
-  .option:focus-visible {
-    background-color: color-mix(in srgb, var(--text-primary) 6%, transparent);
-    outline: none;
-  }
-
-  .option:active {
-    background-color: color-mix(in srgb, var(--text-primary) 12%, transparent);
-    transition-duration: 0ms;
-  }
-
-  .option[aria-current] {
-    font-weight: 600;
-  }
-
-  .option-index {
-    width: 22px;
-    font-size: 12px;
-    font-weight: 400;
-    color: var(--text-muted);
-  }
-
-  .option-title {
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .option-destructive .option-title {
-    text-align: center;
-    color: #e0503f;
-  }
-
-  [data-surface='dark'] .option-destructive .option-title {
-    color: #ff8a7a;
-  }
-
-  .check {
-    flex-shrink: 0;
-    color: var(--text-primary);
-  }
-
-  .chevron {
-    flex-shrink: 0;
-    margin-left: -4px;
-    color: color-mix(in srgb, var(--text-primary) 36%, transparent);
   }
 </style>

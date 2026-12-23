@@ -71,34 +71,43 @@
 
   const stops = $derived(gradientStops(palette));
   let base = $state.raw<Stops>(untrack(() => stops));
-  let top = $state.raw<Stops>(untrack(() => stops));
-  let baseLayer: HTMLDivElement;
+  let top = $state.raw<Stops | null>(null);
   let topLayer: HTMLDivElement;
   let fade: Animation | undefined;
 
-  export function backgroundLayers() {
-    return [baseLayer, topLayer] as const;
+  function settle(next: Stops) {
+    fade?.cancel();
+    fade = undefined;
+    base = next;
+    top = null;
   }
 
   function transitionTo(next: Stops, instant: boolean) {
-    if (instant || !topLayer?.animate) {
-      fade?.cancel();
-      fade = undefined;
-      base = top = next;
-      return;
-    }
-    if (top.every((value, i) => value === next[i])) return;
-    const progress = fade && fade.playState !== 'finished' ? Number(getComputedStyle(topLayer).opacity) : 1;
-    const inFlight = progress < 1;
-    const blend = (i: number) => mixHex(top[i], base[i], progress);
-    base = inFlight ? [blend(0), blend(1), blend(2), blend(3)] : top;
+    if (instant || !topLayer?.animate) return settle(next);
+    const atBase = base.every((value, i) => value === next[i]);
+    if (fade && top) {
+      const progress = fade.effect?.getComputedTiming().progress ?? 0;
+      const atTop = top.every((value, i) => value === next[i]);
+      if (atBase || atTop) {
+        if (atBase ? progress <= 0 : progress >= 1) return settle(next);
+        fade.updatePlaybackRate(atBase ? -1 : 1);
+        return;
+      }
+      const source = top;
+      const blend = (i: number) => mixHex(source[i], base[i], progress);
+      base = [blend(0), blend(1), blend(2), blend(3)];
+      fade.cancel();
+    } else if (atBase) return;
     top = next;
-    fade?.cancel();
-    fade = topLayer.animate([{ opacity: 0 }, { opacity: 1 }], {
-      duration: inFlight ? 300 : 520,
-      easing: inFlight ? 'cubic-bezier(0.22, 0.61, 0.36, 1)' : 'cubic-bezier(0.4, 0, 0.2, 1)',
-      fill: 'backwards',
+    const motion = topLayer.animate([{ opacity: 0 }, { opacity: 1 }], {
+      duration: 420,
+      easing: 'cubic-bezier(0.32, 0, 0.24, 1)',
+      fill: 'both',
     });
+    fade = motion;
+    motion.onfinish = () => {
+      if (fade === motion) settle(stops);
+    };
   }
 
   $effect.pre(() => {
@@ -111,8 +120,8 @@
 </script>
 
 <div class="ambient-mesh" aria-hidden="true">
-  <div bind:this={baseLayer} class="mesh-layer" style={buildGradientStyle(base)}></div>
-  <div bind:this={topLayer} class="mesh-layer mesh-top" style={buildGradientStyle(top)}></div>
+  <div class="mesh-layer" style={buildGradientStyle(base)}></div>
+  <div bind:this={topLayer} class="mesh-layer mesh-top" style={top ? buildGradientStyle(top) : undefined}></div>
 </div>
 <div class="theme-edge top" aria-hidden="true"></div>
 <div class="theme-edge bottom" aria-hidden="true"></div>
@@ -128,8 +137,9 @@
 
   .mesh-layer {
     position: absolute;
-    inset: -120px;
+    inset: 0;
     will-change: opacity;
+    transition-property: none;
   }
 
   .theme-edge {

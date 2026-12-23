@@ -1,0 +1,120 @@
+import { describe, expect, it, vi } from 'vitest';
+import { buildReplayReport } from '../../analytics';
+import { loadDemoScenario } from '../../demo/datasets';
+import { genreDesign } from '../../genre-design';
+import { LOCALE_LIST, t, type Locale } from '../../i18n';
+import { comparisonRole } from '../../i18n/comparison';
+import { eraFocus } from '../../motion/era-focus';
+import { mockPage } from '../__tests__/mock-page';
+import { identityPoster, newVsOldPoster, releaseEraPoster } from './records';
+
+function fixture(locale: Locale = 'en') {
+  const demo = loadDemoScenario('jazz');
+  if (demo.kind !== 'dataset') throw new Error('Missing jazz chart');
+  const report = buildReplayReport(demo.dataset, undefined, locale);
+  return mockPage(report, locale);
+}
+
+describe('listening age poster', () => {
+  it('keeps a pinned release above the chosen sleeve and highlights its year in the distribution', () => {
+    const page = fixture();
+    const { buckets } = page.report.releaseEra;
+    const front = page.report.topSong;
+    const pick = buckets.findIndex(bucket => bucket.year !== front.releaseYear);
+    const activeYear = buckets[pick].year;
+    const { song } = eraFocus(buckets, front, activeYear, null, false);
+    const tones = buckets.map(bucket => bucket.topSong.artwork.bgColor);
+    releaseEraPoster(page, { song, back: front, tag: '', year: activeYear, activeYear, ageGap: '', tones });
+
+    expect(page.cover.mock.calls.map(([art]) => art)).toEqual([front.artwork, song.artwork]);
+    const copy = page.text.mock.calls.map(([text]) => text);
+    expect(copy).toContain(song.name);
+    expect(copy).toContain(t('slide05.timelineTitle', undefined, page.locale));
+    expect(copy.join(' ')).toContain(String(page.report.analysis.age.listeningAge));
+    const fillRect = vi.fn<CanvasRenderingContext2D['fillRect']>();
+    page.draw.mock.calls[0][0]({ fillRect } as unknown as CanvasRenderingContext2D);
+    const bars = fillRect.mock.calls;
+    expect(bars).toHaveLength(buckets.length);
+    expect(bars[pick][3]).toBeGreaterThan(bars[(pick + 1) % bars.length][3]);
+    expect(bars.at(-1)![0] + bars.at(-1)![2]).toBeCloseTo(1008);
+  });
+
+  it('keeps an undated solo sleeve without inventing an age, year or chart', () => {
+    const page = fixture('fr');
+    const song = page.report.topSong;
+    page.report.analysis.age.listeningAge = null;
+    page.report.analysis.age.birthYear = null;
+    page.report.releaseEra.buckets = [];
+    const ageGap = t('coverage.ageGap', { n: 2 }, page.locale);
+    releaseEraPoster(page, { song, tag: '', year: 0, activeYear: 0, ageGap, tones: [] });
+    expect(page.headline).toHaveBeenCalledWith(t('slide05.kicker', undefined, page.locale), ageGap);
+    expect(page.text.mock.calls.map(([text]) => text)).toEqual([song.name, song.artistName]);
+    expect(page.draw).not.toHaveBeenCalled();
+  });
+});
+
+describe('new and older tracks', () => {
+  it.each([88, 50, 12])('preserves the focus at %i percent without swapping the roles', seam => {
+    const page = fixture('es');
+    const [before, after] = page.report.analysis.tracks;
+    const left = { song: before, role: comparisonRole(page.locale, 'oldest'), year: 1810 };
+    const right = { song: after, role: comparisonRole(page.locale, 'newest'), year: 2010 };
+    const header = { kicker: t('slide06.kickerSpan', undefined, page.locale), hero: '200', unit: t('slide06.unitYears', undefined, page.locale) };
+    newVsOldPoster(page, header, [left, right], seam);
+    const [back, front] = page.cover.mock.calls;
+    expect(front[0]).toBe(seam >= 50 ? before.artwork : after.artwork);
+    expect(front[3]).toBeGreaterThanOrEqual(back[3]);
+    expect(page.text.mock.calls.map(([text]) => text)).toEqual([
+      header.kicker, '200\u00a0años', left.role, '1810', before.name, before.artistName,
+      right.role, '2010', after.name, after.artistName,
+    ]);
+  });
+
+  it('shows only one sleeve when there is no comparison', () => {
+    const page = fixture();
+    const header = { kicker: t('slide06.kickerCurrent', undefined, page.locale), hero: '100', unit: '%' };
+    newVsOldPoster(page, header, null, 88);
+    expect(page.text.mock.calls[1][0]).toBe('100%');
+    expect(page.cover).toHaveBeenCalledTimes(1);
+    expect(page.cover.mock.calls[0][0]).toBe(page.report.analysis.tracks[0].artwork);
+  });
+});
+
+it.each(LOCALE_LIST)('prints the flipped identity, lettering and reading without side marks in $value', ({ value }) => {
+  const page = fixture(value);
+  const { verdict, tracks } = page.report.portrait;
+  const [back, song] = tracks;
+  const design = genreDesign(verdict);
+  identityPoster(page, {
+    title: verdict.title, portraitLine: verdict.aside, design, song, back, year: song.releaseYear,
+  });
+
+  expect(page.lettering.mock.calls[0][0]).toEqual(design);
+  expect(page.cover.mock.calls.map(([art]) => art)).toEqual([back.artwork, song.artwork]);
+  expect(page.text.mock.calls.map(([text]) => text)).toEqual([
+    verdict.title, verdict.aside, song.name, `${song.artistName}\u2003${song.releaseYear}`,
+  ]);
+  expect(page.draw).toHaveBeenCalledTimes(1);
+});
+
+it('paints the solo black record with the captured sleeve color and no invented genre', () => {
+  const page = fixture();
+  const song = { ...page.report.topSong, artwork: { ...page.report.topSong.artwork, bgColor: 'f2a810' } };
+  const { title, evidence } = page.report.portrait.verdict;
+  identityPoster(page, { title, portraitLine: evidence, design: null, song, year: 0 });
+
+  song.artwork.bgColor = 'aa0000';
+  const fills: string[] = [];
+  const ctx = {
+    fillStyle: '',
+    fill() { fills.push(this.fillStyle); },
+    save: vi.fn(), restore: vi.fn(), arc: vi.fn(), beginPath: vi.fn(), stroke: vi.fn(),
+    createConicGradient: () => ({ addColorStop: vi.fn() }),
+  };
+  page.draw.mock.calls[0][0](ctx as unknown as CanvasRenderingContext2D);
+  expect(fills[0]).toBe('#111114');
+  expect(fills).toContain('#f2a810');
+  expect(page.lettering).not.toHaveBeenCalled();
+  expect(page.cover).toHaveBeenCalledTimes(1);
+  expect(page.text.mock.calls.map(([text]) => text)).toEqual([title, evidence, song.name, song.artistName]);
+});

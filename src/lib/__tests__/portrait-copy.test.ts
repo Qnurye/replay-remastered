@@ -70,19 +70,13 @@ it('keeps the three personas distinct in every shared chapter', () => {
     expect(new Set(lines).size, slide).toBe(lines.length);
   }
   for (const { slides, portrait } of reports) {
-    expect(slides.slice(-4)).toEqual(['genre-map', 'year-pulse', 'identity', 'share-poster']);
+    expect(slides.slice(-6)).toEqual(['genre-map', 'genre-seasons', 'year-pulse', 'listening-clock', 'identity', 'share-poster']);
     expect(portrait.cues['year-pulse']).toBeDefined();
   }
   const [curator, classical, singles] = reports;
-  expect(curator.portrait.cues['year-pulse']).toMatchObject({
-    line: '对比 2025 年，前十艺人里有 4 位今年还在榜上。', proof: '另有 18 首单曲连续两年上榜',
-  });
-  expect(classical.portrait.cues['year-pulse']).toMatchObject({
-    line: '榜首这首歌，你还没给它点过喜欢。', proof: '前 100 首里共 11 首点了喜欢',
-  });
-  expect(singles.portrait.cues['year-pulse']).toMatchObject({
-    line: '有数据的 12 个月里，一共换了 10 位月度第一。', proof: '涵盖 1 月到 12 月',
-  });
+  expect(curator.portrait.cues['year-pulse']?.line).toBe('你在 7 月听歌最久');
+  expect(classical.portrait.cues['year-pulse']?.line).toBe('你在 1 月听歌最久');
+  expect(singles.portrait.cues['year-pulse']?.line).toBe('你在 11 月听歌最久');
   expect(curator.portrait.facts.find(section => section.title === '延伸官方接口')?.rows).toEqual([
     { label: '月度汇总', value: '12 个月' },
     { label: '上年榜单对比', value: '4 位艺人、18 首单曲连续两年上榜' },
@@ -91,7 +85,7 @@ it('keeps the three personas distinct in every shared chapter', () => {
     { label: '近期常听', value: '4 首' },
   ]);
   expect(curator.identity.subtitle).toBe('第一名是 2005 年的《Feather》，第二名是今年的新歌。');
-  expect(classical.identity.subtitle).toBe('和朋友聊到巴赫，你可能会问你听的哪个版本');
+  expect(classical.identity.subtitle).toBe('和朋友聊到巴赫，你可能会问：「你听的是哪个版本？」');
   expect(singles.identity.subtitle).toBe('年榜里有 52 首新歌，榜首是《Northbound》。');
   expect(curator.portrait.cues.identity?.proof).toBe('榜单里有 13 种曲风，最多的一种也只有 16 首。');
   expect(classical.portrait.cues.identity?.proof).toBe('你最常听的 100 首歌里，有 83 首是古典音乐。');
@@ -171,7 +165,7 @@ it('finds different details for two listeners with the same title', () => {
     song.composerName = song.composerName === 'Johann Sebastian Bach' ? 'Claude Debussy' : undefined;
   }
   expect(reportFor(other).identity.label).toBe(classical.identity.label);
-  expect(reportFor(other).identity.subtitle).toBe('和朋友聊到德彪西，你可能会问你听的哪个版本');
+  expect(reportFor(other).identity.subtitle).toBe('和朋友聊到德彪西，你可能会问：「你听的是哪个版本？」');
   for (const song of other.songs) {
     if (song.artistName !== 'Glenn Gould') song.composerName = undefined;
   }
@@ -319,30 +313,19 @@ function removeCatalogSignals(data: ReplayDataset) {
 }
 
 describe('year pulse', () => {
-  it('shows a single-track pulse for each independent catalog signal without implying account activity', () => {
+  it('shows listening history on a single track and never opens a page just for catalog metadata', () => {
     const data = dataset('edge-sparse');
     data.songs = data.songs.slice(0, 1);
-    removeCatalogSignals(data);
-    const [track] = data.songs;
-    const pulse = () => reportFor(data).portrait.cues['year-pulse']?.line;
-    expect(pulse()).toBeUndefined();
-    track.audioTraits = ['hi-res-lossless'];
-    expect(pulse()).toContain('1 首支持无损音频');
-    delete track.audioTraits;
-    track.isrc = 'JPABC2600001';
-    expect(pulse()).toContain('JP');
-    delete track.isrc;
+    expect(reportFor(data).slides).toEqual(['top-song', 'year-pulse', 'listening-clock', 'share-poster']);
+    delete data.insights;
+    data.songs[0].audioTraits = ['hi-res-lossless'];
+    data.songs[0].isrc = 'JPABC2600001';
     data.albums[0].recordLabel = '4AD';
-    expect(pulse()).toContain('4AD');
-    delete data.albums[0].recordLabel;
     data.extended = {
-      monthly: [], recentRotation: [], songSignals: {}, libraryAvailable: false, ratingsAvailable: false,
-      multiYear: [{ year: 2026, songCount: 1, averageYear: null }],
+      monthly: [], recentRotation: [], songSignals: {}, libraryAvailable: true, ratingsAvailable: true,
+      multiYear: [{ year: 2026, songCount: 1, averageYear: null }, { year: 2023, songCount: 5, averageYear: 2010 }],
     };
-    expect(pulse()).toBeUndefined();
-    data.extended.multiYear!.push({ year: 2023, songCount: 5, averageYear: 2010 });
-    expect(pulse()).toContain('从 2023 到 2026 年');
-    expect(reportFor(data).slides).toEqual(['top-song', 'year-pulse', 'share-poster']);
+    expect(reportFor(data).slides).toEqual(['top-song', 'share-poster']);
   });
 
   it.each(['edge-empty', 'edge-sparse', 'edge-outdated-year'] as const)('omits unsupported data in %s', id => {
@@ -357,7 +340,7 @@ describe('year pulse', () => {
     });
     expect(portrait.facts.some(section => section.title === '延伸官方接口')).toBe(false);
     if (data.songs.length) expect(reportFor(data).slides).toContain('year-pulse');
-    removeCatalogSignals(data);
+    delete data.insights;
     expect(buildPortrait(data).cues['year-pulse']).toBeUndefined();
     if (data.songs.length) expect(reportFor(data).slides).not.toContain('year-pulse');
   });
@@ -391,7 +374,7 @@ describe('year pulse', () => {
 
   it('sorts usable months without mutating the source and needs two for a standalone slide', () => {
     const data = dataset('classical-archivist');
-    removeCatalogSignals(data);
+    delete data.insights;
     const { monthly } = data.extended!;
     data.extended = {
       monthly: [{ month: 13, topSong: monthly[0].topSong }, { month: 2 }, { month: 8, topArtist: monthly[7].topArtist }],
@@ -399,19 +382,22 @@ describe('year pulse', () => {
     };
     expect(buildPortrait(data).cues['year-pulse']).toBeUndefined();
     data.extended.monthly.push({ month: 1, topSong: monthly[0].topSong });
+    expect(buildPortrait(data).cues['year-pulse']).toBeUndefined();
+    data.extended.monthly.push({ month: 3, topSong: monthly[2].topSong });
     const { pulse, cues, facts } = buildPortrait(data);
-    expect(pulse.monthly.map(item => item.month)).toEqual([1, 8]);
-    expect(data.extended.monthly.map(item => item.month)).toEqual([13, 2, 8, 1]);
-    expect(cues['year-pulse']?.line).toBe('从月度榜单到最近常听，这是你这一年的延伸记录。');
-    expect(facts.at(-1)?.rows).toEqual([{ label: '月度汇总', value: '2 个月' }]);
+    expect(pulse.monthly.map(item => item.month)).toEqual([1, 3, 8]);
+    expect(data.extended.monthly.map(item => item.month)).toEqual([13, 2, 8, 1, 3]);
+    expect(cues['year-pulse']?.line).toBe('每月榜首');
+    expect(facts.at(-1)?.rows).toEqual([{ label: '月度汇总', value: '3 个月' }]);
     data.extended.monthly = monthly;
-    expect(buildPortrait(data).cues['year-pulse']?.line).toBe('一年 12 个月里，月度第一几乎都在少数几张唱片之间打转。');
+    expect(buildPortrait(data).cues['year-pulse']?.line).toBe('每月榜首');
   });
 
-  it('distinguishes missing and negative ratings, the 30 percent cutoff and full library coverage', () => {
+  it('keeps ratings and library coverage independent from monthly listening', () => {
     const data = dataset();
     data.songs = data.songs.slice(0, 10);
-    const [first, second, third, fourth] = data.songs;
+    delete data.insights;
+    const [first, second, third] = data.songs;
     const extended = data.extended!;
     extended.songSignals = {
       [first.id]: { rating: -1, inLibrary: true },
@@ -425,20 +411,17 @@ describe('year pulse', () => {
       ratingsAvailable: true, libraryAvailable: true, lovedRanks: [2, 3], dislikedRanks: [1], inLibraryRanks: [1, 2],
       highestUnlovedRank: 1, highestOutsideLibraryRank: 3,
     });
-    expect(cues['year-pulse']?.line).toBe('《Feather》排在第一，你还没给它点过喜欢。');
-    extended.songSignals[fourth.id] = { rating: 1 };
-    expect(buildPortrait(data).cues['year-pulse']).toMatchObject({
-      line: '前 10 首单曲里，有 2 首收进了资料库（20%）。', proof: '第 3 名还没加入资料库',
-    });
+    expect(cues['year-pulse']).toBeUndefined();
     extended.ratingsAvailable = false;
     extended.songSignals = Object.fromEntries(data.songs.map(song => [song.id, { inLibrary: true }]));
     const full = buildPortrait(data);
     expect(full.pulse.signals).toMatchObject({ highestUnlovedRank: null, highestOutsideLibraryRank: null });
-    expect(full.cues['year-pulse']?.proof).toBe('全部已加入资料库');
+    expect(full.cues['year-pulse']).toBeUndefined();
   });
 
-  it('caps recent rotation at six and distinguishes chart entries from new singles', () => {
+  it('keeps recent rotation outside the year pulse', () => {
     const data = dataset('singles-chaser');
+    delete data.insights;
     const recent = data.extended!.recentRotation;
     data.extended = {
       monthly: [], songSignals: {}, ratingsAvailable: false, libraryAvailable: false,
@@ -446,13 +429,7 @@ describe('year pulse', () => {
     };
     const { pulse, cues } = buildPortrait(data);
     expect(pulse.recentRotation).toEqual(data.extended.recentRotation.slice(0, 6));
-    expect(cues['year-pulse']).toMatchObject({
-      line: '最近常听的《Last Call》，还没来得及挤进今年前 100。', proof: '近期常听 6 首',
-    });
-    data.extended.recentRotation = recent.slice(1);
-    expect(buildPortrait(data).cues['year-pulse']).toMatchObject({
-      line: '最近还在循环的《Ceiling Stars》，排在单曲榜第 18 名。', proof: '近期常听 3 首', ranks: [18],
-    });
+    expect(cues['year-pulse']).toBeUndefined();
   });
 });
 
@@ -645,7 +622,7 @@ it('removes whole emoji sequences while preserving ordinary text, digits and pro
     firstPlayDate: '2026-05-01', lastPlayDate: '2026-05-31', activeDays: 21, recordKind: 'plays',
     timedPlays: 36, playsWithSkipData: 36,
     rowCount: 31, sourceFileName: `plays${decoration}.csv`, totalPlays: 36, totalMinutes: 50, skipRate: 0.25,
-    longestStreakDays: 6, busiestDay: { date: '2026-05-01', minutes: 20, plays: 10 }, monthlyTop: [], hourlyDistribution: [],
+    longestStreakDays: 6, busiestDay: { date: '2026-05-01', minutes: 20, plays: 10 }, monthlyTop: [],
   });
   expect(portrait.tracks[0].name).toEqual(data.songs[0].name);
   expect(JSON.stringify([portrait.cues, portrait.facts, portrait.verdict.title])).not.toMatch(pictographs);
@@ -666,7 +643,7 @@ it('keeps rank order, skips duplicate ranks and ids, and never bridges missing c
   data.songs = [e, c, a, d, b, { ...b, id: 'duplicate-rank' }, { ...a, rank: 6 }];
   const { portrait, colorRibbon, summaryCounts } = reportFor(data);
   expect(summaryCounts.songs).toBe(5);
-  expect(colorRibbon[1]).toMatchObject({ hasSourceBg: false, artworkUrl: b.artwork.url });
+  expect(colorRibbon.find(stop => stop.ranks.includes(b.rank))?.hasSourceBg).toBe(true);
   expect(portrait.tracks.map(song => song.rank)).toEqual([1, 2, 3, 4, 7]);
   expect(portrait.light).toMatchObject({ validRanks: [1, 3, 4, 7], cut: [3, 4], uniqueDarkest: null, uniqueLightest: 3 });
   expect(portrait.light.signedDelta).toBeCloseTo(-127 / 255);
@@ -771,6 +748,7 @@ it('uses the first concrete genre and counts exactly forty percent as classical'
 it('omits unsupported chapters, uses actual ranks and lets callers request individual cues', () => {
   const data = dataset('edge-sparse');
   removeCatalogSignals(data);
+  delete data.insights;
   data.albums = [];
   data.songs.forEach(song => {
     song.composerName = '未知';

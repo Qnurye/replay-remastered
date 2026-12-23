@@ -1,0 +1,135 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { RIM_SAMPLES } from '../glass-lighting';
+import { buildGlassShaderSources } from '../glass-shader';
+import { CRYSTAL_MARGIN, normalizeCrystalConfig } from '../glass-surface';
+import { surfaceRenderer } from '../surface-renderer';
+
+vi.mock('../glass-shader', async importOriginal => ({
+  ...await importOriginal<typeof import('../glass-shader')>(),
+  createGlassProgram: () => (key: string) => key,
+}));
+
+function renderer(available = true) {
+  vi.useFakeTimers();
+  const gl = {
+    drawArrays: vi.fn(), viewport: vi.fn(), texSubImage2D: vi.fn(),
+    uniform1f: vi.fn(), uniform2f: vi.fn(), uniform3f: vi.fn(),
+  };
+  const postMessage = vi.fn();
+  const context = vi.fn(() => available ? gl : null);
+  const release = vi.fn();
+  class Scratch extends EventTarget {
+    width = 1;
+    height = 1;
+    getContext = context;
+    transferToImageBitmap() {
+      return { width: this.width, height: this.height, close: release };
+    }
+  }
+  vi.stubGlobal('OffscreenCanvas', Scratch);
+  const send = surfaceRenderer({ postMessage, setTimeout } as unknown as DedicatedWorkerGlobalScope);
+  function attach(id: number, width: number, bitmap = true) {
+    const present = vi.fn();
+    const canvas = {
+      getContext: (type: string) => type === '2d'
+        ? { drawImage: present }
+        : bitmap ? { transferFromImageBitmap: present } : null,
+    } as unknown as OffscreenCanvas;
+    send({ type: 'surface', id, canvas, config: normalizeCrystalConfig({ width, height: 40 }) });
+    return present;
+  }
+  return { send, attach, context, postMessage, gl, release };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+it('leaves the CSS surface in place when workers cannot create a WebGL context', () => {
+  const { context, postMessage, attach, gl } = renderer(false);
+  attach(1, 48);
+  attach(2, 128);
+  expect(context).toHaveBeenCalledTimes(2);
+  expect(postMessage.mock.calls).toEqual([['failed']]);
+  expect(vi.getTimerCount()).toBe(0);
+  expect(gl.drawArrays).not.toHaveBeenCalled();
+});
+
+it.each([true, false])('shares the physical finish and tone across both shader paths (WebGL2 %s)', modern => {
+  const interactive = buildGlassShaderSources(modern, 'segmented').fragment;
+  const handle = buildGlassShaderSources(modern, 'handle').fragment;
+  expect(handle).toBe(interactive.replace('float handle = 0.0;', 'float handle = 1.0;'));
+  expect(handle).toContain('float handle = 1.0;');
+  const panel = buildGlassShaderSources(modern, 'surface').fragment;
+  const optics = interactive.split('uniform sampler2D')[0];
+  expect(panel.split('uniform sampler2D')[0]).toBe(optics);
+  for (const name of ['glassFinish', 'glassHairline', 'shapeDistance', 'bodyTone', 'refractionCurve']) {
+    expect(optics).toContain(name + '(');
+    expect(panel.slice(optics.length)).toContain(name + '(');
+    expect(interactive.slice(optics.length)).toContain(name + '(');
+  }
+});
+
+it('updates both edge radii when a drawer becomes a centered dialog', () => {
+  const { attach, send, gl } = renderer();
+  attach(1, 360);
+  for (const [radius, bottomRadius] of [[23, 0], [38, 38]]) {
+    send({ type: 'surface', id: 1, config: normalizeCrystalConfig({ width: 360, height: 420, radius, bottomRadius }) });
+    vi.runOnlyPendingTimers();
+    expect(gl.uniform2f).toHaveBeenCalledWith('radii', radius, bottomRadius);
+  }
+});
+
+it('maps each axis of the rounded bitmap back to the entire CSS surface', () => {
+  const { attach, send, gl } = renderer();
+  attach(1, 414.5);
+  const config = normalizeCrystalConfig({ width: 414.5, height: 202.25, dpr: 1.25 });
+  send({ type: 'surface', id: 1, config });
+  vi.runOnlyPendingTimers();
+  const width = config.width + 2 * CRYSTAL_MARGIN;
+  const height = config.height + 2 * CRYSTAL_MARGIN;
+  const w = Math.round(width * config.dpr);
+  const h = Math.round(height * config.dpr);
+  expect(gl.viewport).toHaveBeenCalledWith(0, 0, w, h);
+  expect(gl.uniform2f).toHaveBeenCalledWith('pixelSize', width / w, height / h);
+});
+
+it('shares one WebGL context, presents the right sizes and stops after the first frame', () => {
+  const { attach, context, postMessage, gl, send } = renderer();
+  const small = attach(1, 48);
+  const wide = attach(2, 240);
+  vi.runOnlyPendingTimers();
+  expect(context).toHaveBeenCalledTimes(1);
+  expect(gl.drawArrays).toHaveBeenCalledTimes(2);
+  expect(small).toHaveBeenCalledWith(expect.objectContaining({ width: 48 + 2 * CRYSTAL_MARGIN }));
+  expect(wide).toHaveBeenCalledWith(expect.objectContaining({ width: 240 + 2 * CRYSTAL_MARGIN }));
+  expect(postMessage.mock.calls).toEqual([[{ id: 1, type: 'ready' }], [{ id: 2, type: 'ready' }]]);
+  send({ type: 'surface', id: 1, config: normalizeCrystalConfig({ width: 82, height: 40 }) });
+  vi.runOnlyPendingTimers();
+  expect(small).toHaveBeenCalledTimes(2);
+  expect(wide).toHaveBeenCalledTimes(1);
+  expect(postMessage).toHaveBeenCalledTimes(2);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('pauses in the background, coalesces light changes and ignores released canvases', () => {
+  const { attach, send, gl, release } = renderer();
+  send({ type: 'visibility', hidden: true });
+  const removed = attach(1, 48);
+  const kept = attach(2, 128, false);
+  send({ type: 'dispose', id: 1 });
+  const rim = new Uint8Array(RIM_SAMPLES * 4).fill(173);
+  send({ type: 'light', id: 1, rim });
+  send({ type: 'light', id: 2, rim });
+  expect(vi.getTimerCount()).toBe(0);
+  send({ type: 'visibility', hidden: false });
+  send({ type: 'light', id: 2, rim });
+  expect(vi.getTimerCount()).toBe(1);
+  vi.runAllTimers();
+  expect(removed).not.toHaveBeenCalled();
+  expect(kept.mock.calls.length).toBeGreaterThan(1);
+  expect(gl.texSubImage2D.mock.calls.at(-1)?.at(-1)).toEqual(rim);
+  expect(release.mock.calls.length).toBe(kept.mock.calls.length);
+  expect(vi.getTimerCount()).toBe(0);
+});

@@ -1,26 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { RIM_SAMPLES, sampleRimLighting } from '../glass-lighting';
+import { roundedRectSdf } from '../lens-optics';
 import {
-  CRYSTAL_CONTEXT,
+  LENS_CONTEXT,
   CRYSTAL_DARK_SPEC,
   CRYSTAL_LIGHT_SPEC,
   CRYSTAL_MARGIN,
   CRYSTAL_OPTICS_DEFAULTS,
   applyBodyTone,
   boundedFringeChannel,
-  buildCrystalShaderSources,
   computeHairlineAlpha,
   computeRefraction,
   easeRim,
   normalizeCrystalConfig,
   parseCssRgb,
-  roundedRectSdf,
+  surfaceRadius,
   shouldUseCrystalGlass,
-} from '../crystal-glass.worker';
+} from '../glass-surface';
+import { buildGlassShaderSources } from '../glass-shader';
 
 describe('crystal glass context & spec', () => {
   it('enforces transparent premultiplied preserveDrawingBuffer context for WebKit safety', () => {
-    expect(CRYSTAL_CONTEXT).toMatchObject({
+    expect(LENS_CONTEXT).toMatchObject({
       alpha: true,
       premultipliedAlpha: true,
       antialias: true,
@@ -68,6 +69,24 @@ describe('crystal glass context & spec', () => {
 });
 
 describe('crystal glass config & parsing', () => {
+  it.each([
+    ['4.5%', 118, 118, 5.31],
+    ['4.5%', 300, 300, 13.5],
+    ['50%', 44, 44, 22],
+    ['999px', 20, 40, 10],
+    ['18px', 351, 240, 18],
+    ['0px', 390, 762, 0],
+  ] as const)('resolves %s against the rendered surface at %i by %i', (value, width, height, radius) => {
+    expect(surfaceRadius(value, width, height)).toBeCloseTo(radius);
+  });
+
+  it('keeps square drawer bottoms and clamps both ends of a resized surface', () => {
+    const shape = { width: 388, height: 300, radius: 23 };
+    expect(normalizeCrystalConfig({ ...shape, bottomRadius: 0 })).toMatchObject({ radius: 23, bottomRadius: 0 });
+    expect(normalizeCrystalConfig(shape)).toMatchObject({ radius: 23, bottomRadius: 23 });
+    expect(normalizeCrystalConfig({ ...shape, height: 34, bottomRadius: 21 })).toMatchObject({ radius: 17, bottomRadius: 17 });
+  });
+
   it('normalizes dimensions, radius, bezel, and reduced chroma bounds', () => {
     const config = normalizeCrystalConfig({
       width: 360,
@@ -193,14 +212,14 @@ describe('crystal glass optical math', () => {
   });
 
   it('emits valid WebGL2 and WebGL1 shader variants', () => {
-    const gl2 = buildCrystalShaderSources(true);
+    const gl2 = buildGlassShaderSources(true, 'surface');
     expect(gl2.vertex).toContain('#version 300 es');
     expect(gl2.fragment).toContain('#version 300 es');
     expect(gl2.fragment).toContain('out highp vec4 result;');
     expect(gl2.fragment).toContain('texture(backdropTexture');
     expect(gl2.fragment).not.toContain('texture2D');
 
-    const gl1 = buildCrystalShaderSources(false);
+    const gl1 = buildGlassShaderSources(false, 'surface');
     expect(gl1.vertex).not.toContain('#version 300 es');
     expect(gl1.vertex).toContain('attribute vec2 point;');
     expect(gl1.fragment).not.toContain('#version 300 es');

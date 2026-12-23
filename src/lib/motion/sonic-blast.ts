@@ -2,6 +2,7 @@ export const VEIL_MARGIN_PX = 24;
 export const VEIL_DURATION_MS = 380;
 export const MIN_HOLD_MS = 260;
 export const REVEAL_MS = 320;
+export const REVEAL_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
 export const ABORT_MS = 200;
 export const CALM_FADE_MS = 220;
 export const HAIRLINE_MAX_OPACITY = 0.14;
@@ -93,4 +94,56 @@ export function calmShimmerOpacity(elapsedMs: number, periodMs = SHIMMER_PERIOD_
   const phase = (((elapsedMs % periodMs) + periodMs) % periodMs) / periodMs;
   const wave = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
   return SHIMMER_BASE_OPACITY + (SHIMMER_PEAK_OPACITY - SHIMMER_BASE_OPACITY) * wave;
+}
+
+function alignLaunchParts(node: HTMLElement) {
+  const report = document.querySelector('main.canvas');
+  if (!report) return [];
+  const offsets = ['.crate', '.now-playing', '.rail-block'].flatMap(selector => {
+    const source = node.querySelector<HTMLElement>(selector + '.is-in');
+    const target = report.querySelector<HTMLElement>(selector);
+    if (!source || !target) return [];
+    for (const entry of source.getAnimations()) entry.pause();
+    const dy = target.getBoundingClientRect().top - source.getBoundingClientRect().top;
+    return Math.abs(dy) < 0.5 ? [] : [{ source, dy }];
+  });
+  return offsets.map(({ source, dy }) => source.animate([
+    { transform: 'translateY(0)' },
+    { transform: `translateY(${dy}px)` },
+  ], { duration: REVEAL_MS / 2, easing: REVEAL_EASING, fill: 'forwards' }));
+}
+
+export function releaseLaunch(
+  node: HTMLElement,
+  mode: 'reveal' | 'abort',
+  run: { startedAt: number; calm: boolean },
+  finish: () => void,
+) {
+  if (typeof node.animate !== 'function') {
+    finish();
+    return;
+  }
+  const reveal = mode === 'reveal';
+  if (!reveal) {
+    for (const animation of node.getAnimations({ subtree: true })) animation.pause();
+  }
+  const opacity = getComputedStyle(node).opacity;
+  const alignment = reveal && !run.calm ? alignLaunchParts(node) : [];
+  const fade = node.animate([
+    { opacity, pointerEvents: 'auto' },
+    { opacity: 0, pointerEvents: 'none' },
+  ], {
+    delay: reveal ? revealHoldDelay(performance.now() - run.startedAt, run.calm) : 0,
+    duration: reveal ? REVEAL_MS : ABORT_MS,
+    easing: reveal ? REVEAL_EASING : 'cubic-bezier(0.4, 0, 0.2, 1)',
+    fill: 'both',
+  });
+  fade.onfinish = finish;
+  fade.oncancel = finish;
+  return () => {
+    fade.onfinish = null;
+    fade.oncancel = null;
+    fade.cancel();
+    for (const animation of alignment) animation.cancel();
+  };
 }

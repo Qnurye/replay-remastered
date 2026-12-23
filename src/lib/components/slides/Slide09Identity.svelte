@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { catalogLabel } from '../../copy/display-text';
+  import { interruptDrag } from '../../motion/pointer-interruption';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import GenreMark from '../../ui/GenreMark.svelte';
   import { genreDesign } from '../../genre-design';
@@ -9,15 +11,16 @@
   import { heroCover } from '../../motion/ribbon-drop';
   import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
   import { fitReading } from '../../ui/reading-layout';
-  import { liquidGlass } from '../../ui/liquid-glass';
+  import LiquidGlassRenderer from '../../ui/LiquidGlassRenderer.svelte';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { formatRecordSpan } from '../../i18n/record-span';
   import { featuredTracks } from '../../report-tracks';
+  import { usePagePoster } from '../../poster/page';
+  import { identityPoster } from '../../poster/pages/records';
 
   interface Props {
     report: ReplayReport;
-    onOpenFacts?: () => void;
     onTintOverride?: (palette: SlidePalette | null) => void;
   }
 
@@ -98,10 +101,16 @@
     return { yearA, yearB, gap: Math.abs(yearA - yearB) };
   });
   const spanNote = $derived(span ? formatRecordSpan(i18n.locale, span.yearA, span.yearB, span.gap) : null);
-  const markA = $derived(i18n.t('slide09.sideAMark', { rank: sideA.rank }));
-  const markB = $derived(sideB ? i18n.t('slide09.sideBMark', { rank: sideB.rank }) : null);
-  const activeLabel = $derived(flipped && markB ? markB : markA);
-  const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
+  const activeLabel = $derived(i18n.t(flipped && sideB ? 'slide09.sideBMark' : 'slide09.sideAMark'));
+
+  usePagePoster('identity', page => identityPoster(page, {
+    design,
+    title,
+    portraitLine,
+    song: shown,
+    back: flipped && sideB ? sideA : sideB,
+    year: yearOf(shown),
+  }));
 
   function openRecord() {
     airborne = false;
@@ -196,8 +205,8 @@
     dragX = 0;
   }
 
-  function recordCancel(event: PointerEvent) {
-    if (press?.pointerId !== event.pointerId) return;
+  function recordCancel(pointerId: number) {
+    if (press?.pointerId !== pointerId) return;
     press = null;
     held = undefined;
     dragX = 0;
@@ -212,10 +221,6 @@
   <span class="vinyl-shadow" style={`transform: ${vinylShift}`} aria-hidden="true"></span>
   <span class="vinyl-disc" style={`transform: ${vinylTransform}`} aria-hidden="true">
     <span class="vinyl-label" style={`background-color: ${normalizeHex(labelHex)}`}></span>
-    <span class="engraving tabular" class:is-shown={!flipped || !markB}>{markA}</span>
-    {#if markB}
-      <span class="engraving tabular" class:is-shown={flipped}>{markB}</span>
-    {/if}
   </span>
   <span class="vinyl-sheen" style={`transform: ${vinylShift}`} aria-hidden="true"></span>
 {/snippet}
@@ -224,8 +229,6 @@
   <header class="persona">
     {#if design}
       <GenreMark {design} {palette} />
-    {:else}
-      <p class="kicker">{i18n.t('slide09.kicker')}</p>
     {/if}
     <h1 class="title" style:--characters={[...title].length} {@attach node => fitReading(node, i18n.locale, '', 'title')}>{title}</h1>
     <p class="portrait" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={portraitLine} /></p>
@@ -247,14 +250,13 @@
           class:is-settle={phase === 'settle'}
           style:--phase-duration={phase ? `${PHASE_MS[phase]}ms` : null}
           aria-pressed={flipped}
-          aria-label={`${activeLabel}: ${shown.name}, ${i18n.t('slide09.flip')}`}
+          aria-label={`${activeLabel}: ${catalogLabel(shown.name)}, ${i18n.t('slide09.flip')}`}
           data-interactive
           data-local-drag
           onpointerdown={recordDown}
           onpointermove={recordMove}
           onpointerup={recordUp}
-          onpointercancel={recordCancel}
-          onlostpointercapture={recordCancel}
+          {@attach interruptDrag(recordCancel)}
           onclick={recordKey}
         >
           {@render vinyl(shown.artwork.bgColor)}
@@ -267,13 +269,12 @@
               key: sideA.artwork.url,
               artworkUrl: sideA.artwork.url,
               rank: sideA.rank,
-              total: ribbonTotal,
               hex: sideA.artwork.bgColor,
               disabled: flipped,
               onLanding: trackLanding,
             }}
           >
-            <img src={sideA.artwork.url} alt="" width="212" height="212" decoding="async" draggable="false" />
+            <img data-artwork-color={sideA.artwork.bgColor} src={sideA.artwork.url} alt="" width="212" height="212" decoding="async" draggable="false" />
             <SleeveGlass active={shown === sideA} />
             <span class="dim" aria-hidden="true"></span>
           </span>
@@ -286,13 +287,12 @@
               key: sideB.artwork.url,
               artworkUrl: sideB.artwork.url,
               rank: sideB.rank,
-              total: ribbonTotal,
               hex: sideB.artwork.bgColor,
               disabled: !flipped,
               onLanding: trackLanding,
             }}
           >
-            <img src={sideB.artwork.url} alt="" width="212" height="212" decoding="async" draggable="false" />
+            <img data-artwork-color={sideB.artwork.bgColor} src={sideB.artwork.url} alt="" width="212" height="212" decoding="async" draggable="false" />
             <SleeveGlass active={shown === sideB} />
             <span class="dim" aria-hidden="true"></span>
           </span>
@@ -311,26 +311,26 @@
               key: sideA.artwork.url,
               artworkUrl: sideA.artwork.url,
               rank: sideA.rank,
-              total: ribbonTotal,
               hex: sideA.artwork.bgColor,
               onLanding: trackLanding,
             }}
           >
-            <img src={sideA.artwork.url} alt={sideA.name} width="212" height="212" decoding="async" />
+            <img data-artwork-color={sideA.artwork.bgColor} src={sideA.artwork.url} alt={catalogLabel(sideA.name)} width="212" height="212" decoding="async" />
             <SleeveGlass active={shown === sideA} />
           </span>
         </span>
       {/if}
     </div>
 
-    <div class="readout" aria-live="polite" use:liquidGlass={{ variant: 'card', radius: 18 }}>
+    <div class="readout" aria-live="polite">
+      <LiquidGlassRenderer variant="card" />
       {#each faces as face}
         {@const year = yearOf(face)}
         <div class="face" class:is-shown={face === shown} lang={catalogLang(i18n.locale, face.name, face.artistName)} aria-hidden={face !== shown}>
-          <p class="readout-name">{face.name}</p>
+          <p class="readout-name">{catalogLabel(face.name)}</p>
           <p class="readout-meta tabular">
-            <span class="readout-artist">{face.artistName}</span>
-            {#if year > 0}
+            <span class="readout-artist">{catalogLabel(face.artistName)}</span>
+            {#if year > 0 && !spanNote}
               <span class="readout-year">{year}</span>
             {/if}
           </p>
@@ -356,14 +356,6 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-  }
-
-  .kicker {
-    margin: 0;
-    font-family: var(--font-ui);
-    font-size: 12px;
-    letter-spacing: 0.08em;
-    color: var(--text-secondary);
   }
 
   .title {
@@ -494,39 +486,6 @@
     transition: background-color 420ms var(--ease-color);
   }
 
-  .engraving {
-    position: absolute;
-    top: 50%;
-    left: 88%;
-    writing-mode: vertical-rl;
-    transform: translate(-50%, -50%);
-    font-family: var(--font-ui);
-    font-size: 9.5px;
-    font-weight: 600;
-    line-height: 1;
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    color: #f0e6ce;
-    text-shadow:
-      0 -0.5px 0 rgba(0, 0, 0, 0.75),
-      0 0.5px 0 rgba(255, 255, 255, 0.16);
-    opacity: 0;
-    transition: opacity 220ms ease;
-  }
-
-  .engraving.is-shown {
-    opacity: 0.92;
-  }
-
-  .deck.is-tucked .engraving {
-    opacity: 0;
-  }
-
-  .deck.is-revealing .engraving {
-    transition: opacity 360ms ease 420ms;
-  }
-
   .deck.is-airborne .vinyl-shadow,
   .deck.is-airborne .vinyl-disc,
   .deck.is-airborne .vinyl-sheen,
@@ -622,15 +581,14 @@
     flex-direction: column;
     gap: 3px;
     min-width: 0;
-    opacity: 0;
+    opacity: 0.68;
     visibility: hidden;
-    transition: opacity 120ms ease, visibility 0s linear 120ms;
   }
 
   .face.is-shown {
     opacity: 1;
     visibility: visible;
-    transition: opacity 220ms ease 60ms, visibility 0s;
+    transition: opacity 220ms var(--ease-editorial);
   }
 
   .readout-name,
@@ -707,11 +665,6 @@
   :global([data-edition='modern']) .vinyl-disc {
     background: var(--disc-finish);
     box-shadow: inset 0 0 0 1px #fff8;
-  }
-
-  :global([data-edition='modern']) .engraving {
-    color: #17191f;
-    text-shadow: 0 1px 1px #fffa;
   }
 
   :global([data-edition='modern']) .readout-name {
@@ -803,13 +756,11 @@
     .vinyl-shadow,
     .vinyl-disc,
     .vinyl-sheen,
-    .engraving,
     .face,
     .face.is-shown,
     .deck.is-revealing .vinyl-shadow,
     .deck.is-revealing .vinyl-disc,
     .deck.is-revealing .vinyl-sheen,
-    .deck.is-revealing .engraving,
     .deck.is-revealing .sleeve-card.is-back {
       transition: none;
     }
@@ -831,10 +782,6 @@
   }
 
   @media (max-width: 719px) and (max-height: 630px), (max-height: 480px) {
-    .kicker {
-      display: none;
-    }
-
     :global([data-edition='vinyl']) .sleeve-row {
       padding-block: 4px 0;
     }

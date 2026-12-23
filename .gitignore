@@ -10,3 +10,5 @@ dist/
 *.p8
 .dev.vars
 .dev.vars.*
+
+test-results/

@@ -1,4 +1,5 @@
 import { hexToRgb } from '../color';
+import { genreDesign, usesHeavyType } from '../genre-design';
 import { datedMinimum } from '../eligibility';
 import type { ReplayReport, SlidePalette } from '../types';
 
@@ -29,4 +30,11 @@ export function posterEdition({ portrait }: ReplayReport): PosterEdition {
   if (repertoire === 'recent-pop' || (split.stance === 'fresh' && dated >= datedMinimum(tracks.length))) return 'modern';
   if (verdict.archetypeKey && split.stance === 'balanced') return 'gatefold';
   return 'vinyl';
+}
+
+export function posterTheme(report: ReplayReport) {
+  const edition = posterEdition(report);
+  const design = genreDesign(report.portrait.verdict);
+  const heavy = design ? usesHeavyType(design) : edition === 'modern';
+  return { edition, design, heavy };
 }

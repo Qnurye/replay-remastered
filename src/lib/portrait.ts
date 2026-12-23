@@ -5,13 +5,15 @@ import { genreNotes } from './i18n/genre-notes';
 import { genreLabels, listenerNotes } from './i18n/listener-notes';
 import { genreReading, rankedPair, shortLabel } from './genre-reading';
 import { listenerTitle } from './i18n/listener-titles';
-import { classifyGenre, definingStyle, isListeningGenre, listeningPreference, olderReleaseAge, type GenreGroup } from './listening-preference';
+import { classifyGenre, definingStyle, isListeningGenre, listeningPreference, olderReleaseAge, primaryGenre, type GenreGroup } from './listening-preference';
+import { listeningChapters } from './i18n/listening-copy';
+import { genreBands, genreSeasons, hasClock, hasGenreSeasons, hasYearShape } from './listening-insights';
 import { buildPortraitCopyEn } from './copy/en';
 import { hexToRgb, rgbToHsl } from './color';
 import { chineseComposerName, resolveEffectiveYear } from './composition-era';
 import { buildPortraitCopy, sanitizeDisplayText } from './copy/zh';
 import type {
-  ExtendedAppleData, ListeningPreference, Portrait, PortraitAxisValue, PortraitComposerAlbum, PortraitCraft, PortraitEffectiveYear,
+  ExtendedAppleData, GenreSeasons, ListeningInsights, ListeningPreference, Portrait, PortraitAxisValue, PortraitComposerAlbum, PortraitCraft, PortraitEffectiveYear,
   PortraitFocusPole, PortraitFormatPole, PortraitPulse, RankedAlbum, RankedArtist, RankedSong, ReplayDataset, SlideId,
   TierBEnrichment,
 } from './types';
@@ -298,7 +300,7 @@ function genreProfile(
   const unknown: number[] = [];
   let classicalAndScores = 0;
   for (const song of tracks) {
-    const name = song.genreNames.find(value => nameKey(value) && !/^(music|音乐|音樂|其他|其它|other|ミュージック|음악|musique|música|その他|기타|autre|otro)$/u.test(canonical(value)));
+    const name = primaryGenre(song.genreNames);
     if (!name) {
       unknown.push(song.rank);
       continue;
@@ -631,11 +633,22 @@ export function composerCoverage(credits: Portrait['credits']) {
   return new Set(credits.flatMap(entry => entry.ranks)).size;
 }
 
-export function visibleSlides(portrait: Portrait, hasAlbums: boolean): SlideId[] {
-  const { tracks, credits, territories, age, split, craft } = portrait;
-  const showPulse = portrait.pulse.available || craft.labels.length > 0 || craft.origins.length > 0
-    || craft.multiYear.length >= 2 || craft.audioQuality.trackedCount > 0;
-  if (tracks.length === 1) return showPulse ? ['top-song', 'year-pulse', 'share-poster'] : ['top-song', 'share-poster'];
+interface ListeningSignals {
+  insights?: ListeningInsights;
+  seasons?: GenreSeasons | null;
+}
+
+export function visibleSlides(portrait: Portrait, hasAlbums: boolean, { insights, seasons }: ListeningSignals = {}): SlideId[] {
+  const { tracks, credits, territories, age, split } = portrait;
+  const showPulse = hasYearShape(insights) || new Set(portrait.pulse.monthly.filter(entry => entry.topSong).map(entry => entry.month)).size >= 2;
+  const showClock = hasClock(insights);
+  if (tracks.length === 1) {
+    const slides: SlideId[] = ['top-song'];
+    if (showPulse) slides.push('year-pulse');
+    if (showClock) slides.push('listening-clock');
+    slides.push('share-poster');
+    return slides;
+  }
   const slides: SlideId[] = ['color-ribbon', 'top-song', 'top-songs'];
   if (hasAlbums) slides.push('artists-albums');
   if (age.birthYear !== null || portrait.sides.b !== null) slides.push('release-era');
@@ -644,7 +657,9 @@ export function visibleSlides(portrait: Portrait, hasAlbums: boolean): SlideId[]
   }
   if (credits.length >= 3 && composerCoverage(credits) >= 0.3 * tracks.length) slides.push('composers');
   if (territories.groups.length >= 2) slides.push('genre-map');
+  if (hasGenreSeasons(seasons)) slides.push('genre-seasons');
   if (showPulse) slides.push('year-pulse');
+  if (showClock) slides.push('listening-clock');
   slides.push('identity', 'share-poster');
   return slides;
 }
@@ -673,8 +688,10 @@ export function buildPortrait(
   slides?: SlideId[],
   tierB?: TierBEnrichment,
   locale: Locale = getLocale(),
+  seasons?: GenreSeasons,
 ): Portrait {
-  const { families, profile } = songProfile(rankedTracks(dataset), dataset.year, locale);
+  const ranked = rankedTracks(dataset);
+  const { families, profile } = songProfile(ranked, dataset.year, locale);
   const { tracks } = profile;
   const rankedAlbums = [...dataset.albums].sort(byRank);
   const albums = rankedAlbums.slice(0, 10);
@@ -693,6 +710,8 @@ export function buildPortrait(
   };
   if (!tracks.length) return portrait;
   const copy = locale === 'zh' || locale === 'zh-TW' ? buildPortraitCopy : buildPortraitCopyEn;
-  const { cues, facts } = copy(portrait, dataset.year, slides ?? visibleSlides(portrait, !!albums.length), tierB);
+  const bands = seasons ?? genreBands(genreSeasons(ranked));
+  const ids = slides ?? visibleSlides(portrait, !!albums.length, { insights: dataset.insights, seasons: bands });
+  const { cues, facts } = copy(portrait, dataset.year, ids, tierB, listeningChapters(locale, dataset.insights, bands));
   return { ...portrait, cues, facts };
 }

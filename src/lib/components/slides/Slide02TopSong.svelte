@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { catalogLabel } from '../../copy/display-text';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { fitReading } from '../../ui/reading-layout';
   import type { PreviewPlayerSnapshot, ReplayReport, SlidePalette } from '../../types';
@@ -10,6 +11,8 @@
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { resolveSides } from '../../report-tracks';
+  import { usePagePoster } from '../../poster/page';
+  import { topSongPoster } from '../../poster/pages/library';
 
   interface Props {
     report: ReplayReport;
@@ -31,14 +34,14 @@
   $effect(() => player.subscribe((next) => (snapshot = next)));
 
   const song = $derived(resolveSides(report.portrait).a);
+  const songTitle = $derived(catalogLabel(song.name));
+  const artistName = $derived(catalogLabel(song.artistName));
   const songLang = $derived(catalogLang(i18n.locale, song.name, song.artistName));
   const canPreview = $derived((report.source !== 'apple-music' && report.source !== 'local') || Boolean(song.previewUrl));
   const isActive = $derived(snapshot.activeSongId === song.id);
   const isPlaying = $derived(isActive && snapshot.isPlaying);
   const progress = $derived(isActive && snapshot.duration > 0 ? Math.min(1, snapshot.currentTime / snapshot.duration) : 0);
   const halo = $derived(isPlaying ? Math.min(1, Math.max(0, snapshot.amplitude)) : 0);
-
-  const ribbonTotal = $derived(report.colorRibbon.length || report.portrait.tracks.length);
 
   $effect(() => {
     onTintOverride?.(buildSlidePalette(song.artwork));
@@ -70,7 +73,9 @@
           : i18n.t('slide02.nthSong', { rank: song.rank }),
   );
   const openAppleMusic = $derived(i18n.t('slide02.openAppleMusic'));
-  const quoted = $derived(i18n.quote(song.name));
+  const quoted = $derived(i18n.quote(songTitle));
+
+  usePagePoster('top-song', page => topSongPoster(page, song, rankLabel, tripleFirst));
 </script>
 
 {#snippet external()}
@@ -89,7 +94,6 @@
         key: song.artwork.url,
         artworkUrl: song.artwork.url,
         rank: song.rank,
-        total: ribbonTotal,
         hex: song.artwork.bgColor,
       }}
     >
@@ -99,7 +103,7 @@
           type="button"
           class="cover"
           aria-pressed={isPlaying}
-          aria-label={`${i18n.t(isPlaying ? 'slide02.pause' : 'slide02.play')} ${song.name}`}
+          aria-label={`${i18n.t(isPlaying ? 'slide02.pause' : 'slide02.play')} ${songTitle}`}
           data-interactive
           onclick={() => player.toggle(song)}
         >
@@ -110,7 +114,7 @@
         </button>
       {:else}
         <span class="cover">
-          <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt={song.albumName} width="340" height="340" decoding="async" />
+          <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt={catalogLabel(song.albumName)} width="340" height="340" decoding="async" />
           <SleeveGlass />
           <span class="hairline" style={`transform: scaleX(${progress})`} aria-hidden="true"></span>
         </span>
@@ -120,7 +124,7 @@
 
   {#if tripleFirst}
     <header class="title-block" {@attach node => fitReading(node, i18n.locale, '.title, .credit-title, .artist', 'title')}>
-      <h1 class="title is-artist" lang={songLang}>{song.artistName}</h1>
+      <h1 class="title is-artist" lang={songLang}>{artistName}</h1>
       <ul class="pills">
         <li class="pill is-solid">{i18n.t('slide02.tripleSong')}</li>
         <li class="pill">{i18n.t('slide02.tripleAlbum')}</li>
@@ -131,8 +135,8 @@
   {:else}
     <header class="title-block" {@attach node => fitReading(node, i18n.locale, '.title, .credit-title, .artist', 'title')}>
       <p class="rank-kicker">{rankLabel}</p>
-      <h1 class="title is-song" lang={songLang}>{song.name}</h1>
-      <p class="artist" lang={songLang}>{song.artistName}</p>
+      <h1 class="title is-song" lang={songLang}>{songTitle}</h1>
+      <p class="artist" lang={songLang}>{artistName}</p>
     </header>
   {/if}
 
@@ -143,7 +147,7 @@
       href={song.appleMusicUrl}
       target="_blank"
       rel="noopener noreferrer"
-      aria-label={`${song.name}, ${openAppleMusic}`}
+      aria-label={`${songTitle}, ${openAppleMusic}`}
     >
       <GlassLens />
       {@render external()}

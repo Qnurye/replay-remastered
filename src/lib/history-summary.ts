@@ -12,10 +12,6 @@ export function historyCountLabel(history: TierBEnrichment, locale: Locale) {
   return t(countLabels[history.recordKind], undefined, locale);
 }
 
-export function playFilterLabel(history: TierBEnrichment | undefined, locale: Locale) {
-  return history && history.recordKind !== 'plays' ? historyCountLabel(history, locale) : t('analysis.plays', undefined, locale);
-}
-
 function dayCount(value: number, locale: Locale) {
   if (locale === 'en' || locale === 'es' || locale === 'fr') {
     return new Intl.NumberFormat(getLocaleMeta(locale).intl, { style: 'unit', unit: 'day', unitDisplay: 'long' }).format(value);

@@ -19,19 +19,18 @@
     type LaunchProgress,
     type LaunchStage,
   } from '../motion/launch-progress';
-  import { acquireProMotionBoost } from '../motion/promotion';
   import { prefersReducedMotion } from '../motion/reduced-motion';
   import {
-    ABORT_MS,
     CALM_FADE_MS,
-    REVEAL_MS,
+    REVEAL_EASING,
     SHIMMER_PERIOD_MS,
     VEIL_DURATION_MS,
     hairlineRingOpacity,
-    revealHoldDelay,
+    releaseLaunch,
     veilRadius,
     veilReach,
   } from '../motion/sonic-blast';
+  import { DOCK_HEIGHT, DOCK_PROGRESS_WIDTH } from '../ui/dock-optics';
   import { PLAY_PAUSE_VIEWBOX, SKIP_VIEWBOX, playPausePath, skipPath } from '../ui/transport-glyphs';
 
   interface Props {
@@ -56,8 +55,6 @@
 
   let { active, origin = null, label, reducedMotion, mode = 'reveal', stage = 'opening', hasPreviews = false }: Props = $props();
 
-  const EASE_EDITORIAL = 'cubic-bezier(0.22, 1, 0.36, 1)';
-  const EASE_ABORT = 'cubic-bezier(0.4, 0, 0.2, 1)';
   const SWATCHES = ['#3a3a3c', '#2e2e30', '#48484a', '#262628', '#525254'];
   const SLEEVE_TONES = ['#1c1c1e', '#222224', '#262629', '#18181a', '#202022', '#1a1a1c', '#242426'];
   const RAIL_TONES = [
@@ -74,15 +71,13 @@
   }));
   const SKIP_GLYPH = skipPath(0);
   const PLAY_GLYPH = playPausePath(0);
-  const LAUNCH_STYLE = `--shimmer-period: ${SHIMMER_PERIOD_MS}ms; --part-enter: ${PART_ENTER_MS}ms ${EASE_EDITORIAL}; --calm-fade: ${CALM_FADE_MS}ms ease-out`;
+  const LAUNCH_STYLE = `--dock-height: ${DOCK_HEIGHT}px; --progress-width: ${DOCK_PROGRESS_WIDTH}px; --shimmer-period: ${SHIMMER_PERIOD_MS}ms; --part-enter: ${PART_ENTER_MS}ms ${REVEAL_EASING}; --calm-fade: ${CALM_FADE_MS}ms ease-out`;
 
   let run = $state.raw<Run | null>(null);
   let exit = $state<Exit | null>(null);
-  let released = $state(false);
   let entered = $state(0);
   let serial = 0;
   let progress: LaunchProgress | null = null;
-  const timers = new Set<ReturnType<typeof setTimeout>>();
 
   $effect(() => {
     if (active) untrack(ignite);
@@ -95,31 +90,15 @@
   });
 
   $effect(() => () => {
-    clearTimers();
     progress?.stop();
   });
 
   const shows = (part: LaunchPart) => entered > partIndex(part);
 
-  function later(delay: number, task: () => void) {
-    const timer = setTimeout(() => {
-      timers.delete(timer);
-      task();
-    }, delay);
-    timers.add(timer);
-  }
-
-  function clearTimers() {
-    for (const timer of timers) clearTimeout(timer);
-    timers.clear();
-  }
-
   function ignite() {
-    clearTimers();
     progress?.stop();
     const point = origin ?? { x: window.innerWidth / 2, y: window.innerHeight * 0.78 };
     exit = null;
-    released = false;
     entered = 0;
     run = {
       id: ++serial,
@@ -132,20 +111,9 @@
   }
 
   function settle() {
-    const current = run;
-    if (!current || released) return;
-    released = true;
+    if (!run || exit) return;
     progress?.stop();
-    const style: Exit = mode === 'abort' ? 'abort' : 'reveal';
-    const hold = style === 'reveal' ? revealHoldDelay(performance.now() - current.startedAt, current.calm) : 0;
-    later(hold, () => {
-      exit = style;
-      later(style === 'abort' ? ABORT_MS : REVEAL_MS, () => {
-        run = null;
-        exit = null;
-        released = false;
-      });
-    });
+    exit = mode;
   }
 
   function launch(node: HTMLElement) {
@@ -155,8 +123,9 @@
     const fit = () => {
       if (crate) crate.style.setProperty('--sleeve', `${sleeveSize(window.innerWidth, window.innerHeight, crate.clientWidth)}px`);
     };
+    if (!current.calm && typeof node.animate === 'function') return unfold(node, current, fit);
     fit();
-    return current.calm ? fadeIn(node, fit) : unfold(node, current, fit);
+    return fadeIn(node, fit);
   }
 
   function fadeIn(node: HTMLElement, fit: () => void) {
@@ -171,64 +140,37 @@
   }
 
   function unfold(node: HTMLElement, current: Run, fit: () => void) {
-    const veil = node.querySelector<HTMLElement>('.veil');
-    const hairline = node.querySelector<SVGSVGElement>('.hairline');
-    const ring = hairline?.querySelector<SVGCircleElement>('circle') ?? null;
-    let maxRadius = veilReach(current.x, current.y, window.innerWidth, window.innerHeight);
-    const at = `${current.x.toFixed(1)}px ${current.y.toFixed(1)}px`;
-
-    if (veil) veil.style.clipPath = `circle(0px at ${at})`;
-
-    let releaseBoost: (() => void) | null = acquireProMotionBoost();
-    let frame = 0;
-
-    function finish() {
-      veil?.style.removeProperty('clip-path');
-      if (hairline) hairline.style.display = 'none';
-      releaseBoost?.();
-      releaseBoost = null;
-      frame = 0;
-    }
-
-    function step(now: number) {
-      const elapsed = now - current.startedAt;
-      if (elapsed >= VEIL_DURATION_MS) {
-        finish();
-        return;
-      }
-      const radius = veilRadius(elapsed, maxRadius);
-      if (veil) veil.style.clipPath = `circle(${radius.toFixed(1)}px at ${at})`;
-      if (ring) {
-        ring.setAttribute('r', radius.toFixed(1));
-        ring.setAttribute('stroke-opacity', hairlineRingOpacity(elapsed).toFixed(4));
-      }
-      frame = requestAnimationFrame(step);
-    }
-
-    function resize() {
+    const disc = node.querySelector<HTMLElement>('.blast')!;
+    const rim = node.querySelector<HTMLElement>('.hairline')!;
+    const veil = node.querySelector<HTMLElement>('.veil')!;
+    const resize = () => {
       fit();
-      maxRadius = veilReach(current.x, current.y, window.innerWidth, window.innerHeight);
-    }
-
-    frame = requestAnimationFrame(step);
+      const radius = veilReach(current.x, current.y, window.innerWidth, window.innerHeight);
+      disc.style.width = disc.style.height = `${radius * 2}px`;
+      disc.style.left = `${current.x - radius}px`;
+      disc.style.top = `${current.y - radius}px`;
+    };
+    resize();
+    const samples = Array.from({ length: 33 }, (_, i) => VEIL_DURATION_MS * i / 32);
+    const grow = disc.animate(samples.map(t => ({ transform: `scale(${veilRadius(t, 1)})` })), VEIL_DURATION_MS);
+    const edge = rim.animate(samples.map(t => ({ opacity: hairlineRingOpacity(t) })), VEIL_DURATION_MS);
+    const enter = veil.animate([{ opacity: 0 }, { opacity: 0, offset: 0.35 }, { opacity: 1 }], VEIL_DURATION_MS);
+    grow.onfinish = () => { disc.hidden = true; };
     window.addEventListener('resize', resize);
     return () => {
-      if (frame) cancelAnimationFrame(frame);
+      grow.cancel();
+      edge.cancel();
+      enter.cancel();
       window.removeEventListener('resize', resize);
-      releaseBoost?.();
-      releaseBoost = null;
     };
   }
 
   function depart(node: HTMLElement, style: Exit | null) {
-    if (!style || typeof node.animate !== 'function') return;
-    const reveal = style === 'reveal';
-    const motion = node.animate([{ opacity: getComputedStyle(node).opacity }, { opacity: 0 }], {
-      duration: reveal ? REVEAL_MS : ABORT_MS,
-      easing: reveal ? EASE_EDITORIAL : EASE_ABORT,
-      fill: 'forwards',
+    const current = untrack(() => run);
+    if (!style || !current) return;
+    return releaseLaunch(node, style, current, () => {
+      if (run === current) run = null;
     });
-    return () => motion.cancel();
   }
 </script>
 
@@ -237,13 +179,16 @@
     <div
       class="launch"
       class:is-calm={run.calm}
-      class:is-released={released}
+      class:is-released={!!exit}
       data-surface="dark"
       data-locale={i18n.locale}
       style={LAUNCH_STYLE}
       {@attach launch}
       {@attach (node) => depart(node, exit)}
     >
+      {#if !run.calm}
+        <div class="blast" aria-hidden="true"><span class="hairline"></span></div>
+      {/if}
       <div class="veil" aria-hidden="true">
         <div class="stage">
           <div class="thread part" class:is-in={shows('chrome')}>
@@ -341,15 +286,12 @@
 
           <div class="dock-bar part" class:is-in={shows('dock')}>
             <div class="dock-pill">
-              <svg class="dock-icon" viewBox="0 0 18 18" width="18" height="18">
-                <path d="M2 4h.25M6 4h10M2 9h.25M6 9h10M2 14h.25M6 14h10" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
-              </svg>
-              <span class="bone dock-track"></span>
               <span class="dock-count">
-                <span class="dock-current">01</span>
+                <span class="dock-current">1</span>
                 <span class="dock-slash">/</span>
                 <span class="bone dock-total"></span>
               </span>
+              <span class="bone dock-track"></span>
             </div>
             <div class="dock-menu">
               <svg viewBox="0 0 24 24" width="23" height="23">
@@ -359,12 +301,6 @@
           </div>
         </div>
       </div>
-
-      {#if !run.calm}
-        <svg class="hairline" aria-hidden="true">
-          <circle cx={run.x} cy={run.y} r="0" fill="none" stroke="rgb(255, 255, 255)" stroke-width="1" stroke-opacity="0" />
-        </svg>
-      {/if}
 
       <span class="status" role="status" aria-live="polite">{label ?? ''}</span>
     </div>
@@ -383,14 +319,11 @@
     contain: strict;
     color: rgba(255, 255, 255, 0.72);
     font-family: var(--font-ui);
+    pointer-events: auto;
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
-  }
-
-  .launch.is-released {
-    pointer-events: none;
   }
 
   .veil {
@@ -399,14 +332,19 @@
     background-color: var(--veil-bg);
   }
 
+  .blast {
+    position: absolute;
+    border-radius: 50%;
+    background: var(--veil-bg);
+    pointer-events: none;
+  }
+
   .hairline {
     position: absolute;
     inset: 0;
-    z-index: 2;
-    width: 100%;
-    height: 100%;
-    overflow: visible;
-    pointer-events: none;
+    border: 1px solid white;
+    border-radius: inherit;
+    opacity: 0;
   }
 
   .status {
@@ -682,21 +620,22 @@
     transform-style: preserve-3d;
   }
 
+  .sleeve,
   .sleeve-shadow {
     position: absolute;
-    inset: 2px;
+    inset: 0;
     border-radius: var(--sleeve-radius);
+  }
+
+  .sleeve-shadow {
     opacity: var(--lit, 0);
     box-shadow:
-      0 28px 36px -14px rgba(0, 0, 0, 0.65),
-      0 10px 18px -6px rgba(0, 0, 0, 0.36);
+      0 28px 36px -16px rgba(0, 0, 0, 0.65),
+      0 10px 18px -8px rgba(0, 0, 0, 0.36);
   }
 
   .sleeve {
-    position: absolute;
-    inset: 0;
     overflow: hidden;
-    border-radius: var(--sleeve-radius);
     background: var(--tone);
     border: 1px solid rgba(255, 255, 255, 0.06);
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.34);
@@ -740,7 +679,7 @@
     flex-direction: column;
     min-width: 0;
     padding: 16px 18px 6px;
-    border-radius: 22px;
+    border-radius: var(--radius-player);
     background: rgba(255, 255, 255, 0.045);
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
   }
@@ -771,14 +710,13 @@
   }
 
   .seek-slot {
-    display: grid;
-    grid-template-rows: 0fr;
     opacity: 0;
-    transition: grid-template-rows 280ms var(--ease-editorial), opacity var(--part-enter);
+    transform: translateY(-4px);
+    transition: transform var(--part-enter), opacity var(--part-enter);
   }
 
   .seek-slot.available {
-    grid-template-rows: 1fr;
+    transform: none;
     opacity: 1;
   }
 
@@ -907,7 +845,7 @@
     left: -11px;
     display: flex;
     width: 22px;
-    padding: 4px 5px;
+    padding: calc(var(--rail-thumb-inset) - 1px);
     border-radius: 999px;
     background: rgba(28, 28, 30, 0.9);
     border: 1px solid rgba(255, 255, 255, 0.14);
@@ -949,7 +887,7 @@
   .dock-pill,
   .dock-menu {
     display: inline-flex;
-    height: 48px;
+    height: var(--dock-height);
     align-items: center;
     justify-content: center;
     color: rgba(255, 255, 255, 0.36);
@@ -959,15 +897,11 @@
 
   .dock-pill {
     gap: 9px;
-    width: 148px;
+    width: var(--progress-width);
     border-radius: 999px;
     font-family: var(--font-mono);
     font-size: 12px;
     font-variant-numeric: tabular-nums;
-  }
-
-  .dock-icon {
-    flex-shrink: 0;
   }
 
   .dock-track {
@@ -996,7 +930,7 @@
   }
 
   .dock-menu {
-    width: 48px;
+    width: var(--dock-height);
     border-radius: 50%;
   }
 

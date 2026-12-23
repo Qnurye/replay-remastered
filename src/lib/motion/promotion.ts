@@ -1,3 +1,5 @@
+import { prefersReducedMotion } from './reduced-motion';
+
 export type ScrollControllerMode = 'trackpad' | 'trackball' | 'dial';
 
 export interface ScrollControllerSample {
@@ -10,6 +12,7 @@ export interface ScrollControllerSample {
   index: number;
   pressed: boolean;
   coasting: boolean;
+  cancelled: boolean;
   timestamp: number;
 }
 
@@ -41,15 +44,11 @@ export interface HighRatePollerHandle {
   isRunning: () => boolean;
 }
 
-function reducedMotion() {
-  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-}
-
 export function isProMotionCapable(): boolean {
-  return typeof window !== 'undefined' && !reducedMotion() && (
-    'ontouchstart' in window || window.navigator?.maxTouchPoints > 0 ||
-    window.matchMedia?.('(update: fast)').matches === true
-  );
+  return typeof window !== 'undefined' && !prefersReducedMotion()
+    && window.navigator?.maxTouchPoints > 0
+    && /iPhone|iPad|Macintosh/.test(window.navigator.userAgent)
+    && !window.matchMedia?.('(update: slow)').matches;
 }
 
 let activeCount = 0;
@@ -69,24 +68,35 @@ function startBoost() {
   function heartbeat() {
     frame = window.requestAnimationFrame(heartbeat);
   }
-  heartbeat();
   let top = 0;
   function oscillate() {
     top = top ? 0 : 64;
     box.scrollTo?.({ top, behavior: 'smooth' });
   }
-  oscillate();
-  const timer = window.setInterval(oscillate, 240);
-  return () => {
+  let timer: number;
+  function pause() {
     window.cancelAnimationFrame(frame);
     window.clearInterval(timer);
+  }
+  function sync() {
+    pause();
+    if (document.hidden) return;
+    heartbeat();
+    oscillate();
+    timer = window.setInterval(oscillate, 250);
+  }
+  sync();
+  document.addEventListener('visibilitychange', sync);
+  return () => {
+    document.removeEventListener('visibilitychange', sync);
+    pause();
     box.remove();
   };
 }
 
 export function acquireProMotionBoost(): () => void {
   if (typeof window === 'undefined' || typeof document === 'undefined' ||
-      !document.body || !window.requestAnimationFrame || reducedMotion()) return () => {};
+      !document.body || !window.requestAnimationFrame || document.hidden || !isProMotionCapable()) return () => {};
 
   if (activeCount++ === 0) {
     window.clearTimeout(shutdown);
@@ -101,7 +111,7 @@ export function acquireProMotionBoost(): () => void {
         stopBoost?.();
         stopBoost = undefined;
         shutdown = undefined;
-      }, 420);
+      }, 1000);
     }
   };
 }
@@ -201,7 +211,7 @@ export function attachScrollController(
     wheelTimer = undefined;
     if (scroller) scroller.style.scrollSnapType = snapType();
   }
-  let gesture: { id: number; touch: boolean; x: number; y: number; startX: number; startY: number; dragged: boolean } | undefined;
+  let gesture: { id: number; touch: boolean; x: number; y: number; startX: number; startY: number; startIndex: number; dragged: boolean } | undefined;
   const history: Point[] = [];
   const poller = createHighRatePoller(read);
   const vertical = () => options.axis === 'y';
@@ -234,14 +244,14 @@ export function attachScrollController(
   let current: ScrollControllerSample = {
     ...initial, dx: 0, dy: 0, vx: 0, vy: 0,
     index: (vertical() ? initial.y : initial.x) / extent(),
-    pressed: false, coasting: false, timestamp: 0,
+    pressed: false, coasting: false, cancelled: false, timestamp: 0,
   };
 
-  function sample(x: number, y: number, timestamp: number, settled = false) {
+  function sample(x: number, y: number, timestamp: number, phase: 'moving' | 'settled' | 'cancelled' = 'moving') {
     const dx = x - current.x;
     const dy = y - current.y;
     if (dx || dy) changedAt = timestamp;
-    if (settled) history.length = 0;
+    if (phase !== 'moving') history.length = 0;
     while (history.length && (history.length >= 8 || timestamp - history[0].timestamp > 90)) history.shift();
     history.push({ x, y, timestamp });
     const first = history[0];
@@ -252,7 +262,8 @@ export function attachScrollController(
       vy: elapsed > 0 ? (y - first.y) / elapsed : 0,
       index: (vertical() ? y : x) / extent(),
       pressed: !!gesture,
-      coasting: !gesture && !settled && !!scroller,
+      coasting: !gesture && phase === 'moving' && !!scroller,
+      cancelled: phase === 'cancelled',
     };
     options.onSample?.(current);
   }
@@ -284,7 +295,7 @@ export function attachScrollController(
       destination = undefined;
       idle();
     }
-    sample(x, y, now, settled);
+    sample(x, y, now, settled ? 'settled' : 'moving');
     if (settled && !destroyed) options.onSettle?.(current);
   }
 
@@ -292,7 +303,7 @@ export function attachScrollController(
     if (!scroller) return;
     const left = vertical() ? 0 : (origin() + x) * dpr;
     const top = horizontalOnly() ? 0 : (origin() + y) * dpr;
-    if (smooth && !reducedMotion() && scroller.scrollTo) {
+    if (smooth && !prefersReducedMotion() && scroller.scrollTo) {
       scroller.scrollTo({ left, top, behavior: 'smooth' });
     } else {
       scroller.scrollLeft = left;
@@ -308,7 +319,7 @@ export function attachScrollController(
       write(x, y, smooth);
       read(performance.now());
     } else {
-      sample(x, y, performance.now(), !gesture);
+      sample(x, y, performance.now(), gesture ? 'moving' : 'settled');
       if (!gesture && !destroyed) options.onSettle?.(current);
     }
   }
@@ -321,7 +332,7 @@ export function attachScrollController(
   function begin(id: number, touch: boolean, x: number, y: number) {
     if (gesture || destroyed) return;
     finishWheel();
-    gesture = { id, touch, x, y, startX: x, startY: y, dragged: false };
+    gesture = { id, touch, x, y, startX: x, startY: y, startIndex: current.index, dragged: false };
     destination = undefined;
     history.length = 0;
     activate();
@@ -352,15 +363,17 @@ export function attachScrollController(
     if (!gesture) return;
     const tap = !cancelled && !gesture.dragged;
     const mouseDrag = !gesture.touch && gesture.dragged;
+    const { startIndex } = gesture;
     gesture = undefined;
     changedAt = performance.now();
     if (scroller) {
       scroller.style.scrollSnapType = snapType();
-      if (mouseDrag && snapType() !== 'none') scrollToIndex(Math.round(current.index));
+      if (cancelled && options.mode === 'dial') scrollToIndex(snaps() ? Math.round(startIndex) : startIndex, false);
+      else if (mouseDrag && snapType() !== 'none') scrollToIndex(Math.round(current.index));
       else read(changedAt);
     } else {
       idle();
-      sample(current.x, current.y, changedAt);
+      sample(current.x, current.y, changedAt, cancelled ? 'cancelled' : 'moving');
       if (!destroyed) options.onSettle?.(current);
     }
     if (tap && !destroyed) options.onTap?.(x, y);
@@ -479,6 +492,10 @@ export function attachScrollController(
     if (gesture) end(gesture.x, gesture.y, true);
   }
 
+  function visibility() {
+    if (document.hidden) cancel();
+  }
+
   const touchEvents = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
   const pointers = browser && 'PointerEvent' in window;
   const down = pointers ? 'pointerdown' : 'mousedown';
@@ -490,6 +507,7 @@ export function attachScrollController(
     node.addEventListener(down, pointer);
     for (const name of moves) window.addEventListener(name, pointer);
     window.addEventListener('blur', cancel);
+    document.addEventListener('visibilitychange', visibility);
   }
 
   return {
@@ -526,6 +544,7 @@ export function attachScrollController(
       node.removeEventListener(down, pointer);
       for (const name of moves) window.removeEventListener(name, pointer);
       window.removeEventListener('blur', cancel);
+      document.removeEventListener('visibilitychange', visibility);
     },
   };
 }

@@ -1,5 +1,6 @@
+import { listeningChapters } from '../i18n/listening-copy';
 import { historyCountLabel, historyNote } from '../history-summary';
-import { formatMonth, formatPercent } from '../i18n';
+import { formatPercent } from '../i18n';
 import type { FactsSheetSection, Portrait, PortraitCue, SlideId, TierBEnrichment } from '../types';
 import { sanitizeDisplayText } from './zh';
 
@@ -111,34 +112,6 @@ function genreCue({ territories, tracks }: Portrait) {
   return cue(`${first.name} takes ${percent(first.ranks.length / tracks.length)} of your chart.`, count(first.ranks.length, 'track'), first.ranks);
 }
 
-function pulseCue({ tracks, pulse, craft }: Portrait) {
-  const { signals, previousYear, monthly, recentRotation } = pulse;
-  if (signals.ratingsAvailable && signals.highestUnlovedRank === 1 && signals.lovedRanks.length < tracks.length * 0.3) {
-    return cue('Your #1 still has no star.', `${signals.lovedRanks.length} of ${tracks.length} marked as favorites`, [1]);
-  }
-  if (previousYear && previousYear.returningArtists.length >= 3) {
-    return cue(`${previousYear.returningArtists.length} of your top artists from ${previousYear.year} made it back.`,
-      `${count(previousYear.returningSongRanks.length, 'returning song')}`, previousYear.returningSongRanks);
-  }
-  if (monthly.length >= 2) {
-    const names = monthly.map(month => month.topArtist?.name ?? month.topSong?.artistName).filter(Boolean);
-    return cue(names.length ? `${count(new Set(names).size, 'artist')} took the monthly top spot.` : `${monthly.length} months on record.`,
-      `${formatMonth(monthly[0].month, 'en')}–${formatMonth(monthly.at(-1)!.month, 'en')}`, []);
-  }
-  if (signals.libraryAvailable) return cue(`You saved ${signals.inLibraryRanks.length} of your top ${tracks.length} to your library.`,
-    signals.highestOutsideLibraryRank ? `#${signals.highestOutsideLibraryRank} is still missing` : null, signals.inLibraryRanks);
-  const recent = recentRotation[0];
-  if (recent) return cue(`“${recent.name}” is in rotation now.`, recent.inAnnualRank ? `#${recent.inAnnualRank} this year` : 'Off the annual chart',
-    recent.inAnnualRank ? [recent.inAnnualRank] : []);
-  if (signals.ratingsAvailable) return cue(`You starred ${count(signals.lovedRanks.length, 'track')} on this chart.`, null, signals.lovedRanks);
-  const { multiYear, origins: [origin], labels: [label], audioQuality } = craft;
-  if (multiYear.length >= 2) return cue(`Your Replay goes back to ${multiYear[0].year}.`, count(multiYear.length, 'annual chart'), []);
-  if (origin) return cue(`${count(origin.count, 'recording')} registered under ${origin.code}.`, origin.name, []);
-  if (label) return cue(`${label.name} appears on your chart ${count(label.count, 'time')}.`, null, []);
-  if (audioQuality.trackedCount) return cue(`${audioQuality.losslessCount} of ${audioQuality.trackedCount} tagged tracks offer lossless audio.`, null, []);
-  return cue('A look back at your listening history.', count(tracks.length, 'track'), []);
-}
-
 function factsFor({ tracks, verdict, age, sides, light, credits, craft, pulse }: Portrait, year: number, tierB?: TierBEnrichment) {
   const { format, recency, focus, focusNames } = verdict;
   const share = (hits: number, base: number) => base ? `${hits}/${base} (${percent(hits / base)})` : 'Unavailable';
@@ -224,7 +197,7 @@ function factsFor({ tracks, verdict, age, sides, light, credits, craft, pulse }:
   return sections;
 }
 
-export function buildPortraitCopyEn(portrait: Portrait, year: number, slides: SlideId[], tierB?: TierBEnrichment) {
+export function buildPortraitCopyEn(portrait: Portrait, year: number, slides: SlideId[], tierB?: TierBEnrichment, listening = listeningChapters('en')) {
   const { tracks, sides, verdict } = portrait;
   const index = new Map(tracks.map(track => [track.rank, track]));
   const song: SongAt = rank => index.get(rank)!;
@@ -241,7 +214,7 @@ export function buildPortraitCopyEn(portrait: Portrait, year: number, slides: Sl
     'new-vs-old': () => splitCue(portrait, song, year),
     composers: () => creditCue(portrait),
     'genre-map': () => genreCue(portrait),
-    'year-pulse': () => pulseCue(portrait),
+    ...listening,
     identity: () => cue(title, verdict.evidence || aside, ranks),
     'share-poster': () => cue(b ? `Flip your #1 over for #${b.rank}.` : 'Your #1 gets the whole poster.', title, ranks),
   };
