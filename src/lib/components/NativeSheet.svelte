@@ -185,6 +185,10 @@
   }
 
   .sheet-host :global(.sheet) {
+    --sheet-border: 1px;
+    --sheet-inner-radius: max(0px, calc(var(--sheet-radius) - var(--sheet-border)));
+    --sheet-inner-corners: var(--sheet-inner-radius) var(--sheet-inner-radius) 0 0;
+    --sheet-action-radius: var(--radius-pill);
     --sheet-exit: translate3d(0, 100%, 0);
     --text-primary: var(--lg-ink);
     --text-secondary: color-mix(in srgb, var(--lg-ink) 82%, var(--lg-base));
@@ -198,7 +202,7 @@
     min-height: 0;
     overflow: hidden;
     isolation: isolate;
-    border: 1px solid color-mix(in srgb, var(--lg-ink) 15%, transparent);
+    border: var(--sheet-border) solid color-mix(in srgb, var(--lg-ink) 15%, transparent);
     border-bottom-width: 0;
     border-radius: var(--sheet-radius) var(--sheet-radius) 0 0;
     box-shadow: var(--glass-shadow), var(--lg-sheet-elevation);
@@ -209,6 +213,11 @@
     transition:
       transform calc(300ms * var(--drawer-swipe-strength, 1)) var(--sheet-ease),
       opacity 260ms var(--sheet-ease);
+  }
+
+  .sheet-host :global(.sheet)::before,
+  .sheet-host :global(.sheet > .glass-material) {
+    border-radius: var(--sheet-inner-corners);
   }
 
   @starting-style {
@@ -282,7 +291,7 @@
     height: 44px;
     padding: 0;
     border: none;
-    border-radius: 50%;
+    border-radius: var(--sheet-action-radius);
     background: transparent;
     color: inherit;
     cursor: pointer;
@@ -316,16 +325,21 @@
 
     .sheet-host :global(.sheet) {
       --sheet-exit: translate3d(0, 12px, 0) scale(0.98);
+      --sheet-gutter: 20px;
+      --sheet-action-radius: var(--radius-panel);
+      --sheet-radius: calc(var(--radius-panel) + var(--sheet-gutter) + var(--sheet-border));
+      --sheet-inner-corners: var(--sheet-inner-radius);
       width: min(100%, 40rem);
       max-height: min(100%, 48rem);
-      border-width: 1px;
+      border-width: var(--sheet-border);
       border-radius: var(--sheet-radius);
     }
 
     .sheet-host :global(.sheet[data-screen='menu']),
     .sheet-host :global(.sheet[data-screen='entry-notice']) { width: min(100%, 32rem); }
 
-    .sheet-head { padding-top: 18px; }
+    .sheet-head { padding-top: var(--sheet-gutter); }
+    .sheet-body, .sheet-footer { padding-bottom: var(--sheet-gutter); }
   }
 
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {

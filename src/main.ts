@@ -3,7 +3,7 @@ import './lib/styles/tokens.css';
 
 import { mount } from 'svelte';
 import App from './App.svelte';
-import { COVER_RADIUS_PERCENT } from './lib/cover-geometry';
+import { COVER_RADIUS_PERCENT, RAIL_CELL_RADIUS } from './lib/cover-geometry';
 import { watchFontFallbacks } from './lib/styles/font-loading';
 
 const target = document.getElementById('app');
@@ -18,4 +18,5 @@ if (document.fonts) {
 }
 
 document.documentElement.style.setProperty('--sleeve-radius', `${COVER_RADIUS_PERCENT}%`);
+document.documentElement.style.setProperty('--rail-cell-radius', `${RAIL_CELL_RADIUS}px`);
 mount(App, { target });

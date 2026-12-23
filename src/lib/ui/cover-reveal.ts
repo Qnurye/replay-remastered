@@ -1,3 +1,4 @@
+import { RAIL_CELL_RADIUS } from '../cover-geometry';
 import { createSpringLoop } from '../motion/spring-rig';
 import { FRAME_SETTLED } from '../motion/stage-flight';
 import { observeReducedMotion } from '../motion/reduced-motion';
@@ -394,7 +395,7 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
     const swatch = document.createElement('div');
     Object.assign(swatch.style, {
       position: 'absolute', inset: '0', background: item.hex, willChange: 'opacity',
-      borderRadius: cellCorners(cell, options.cellRadius ?? 3),
+      borderRadius: cellCorners(cell, options.cellRadius ?? RAIL_CELL_RADIUS),
     });
     const art = document.createElement('div');
     Object.assign(art.style, {

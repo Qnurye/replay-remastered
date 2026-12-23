@@ -14,6 +14,7 @@ import {
   easeRim,
   normalizeCrystalConfig,
   parseCssRgb,
+  surfaceRadius,
   shouldUseCrystalGlass,
 } from '../glass-surface';
 import { buildGlassShaderSources } from '../glass-shader';
@@ -68,6 +69,24 @@ describe('crystal glass context & spec', () => {
 });
 
 describe('crystal glass config & parsing', () => {
+  it.each([
+    ['4.5%', 118, 118, 5.31],
+    ['4.5%', 300, 300, 13.5],
+    ['50%', 44, 44, 22],
+    ['999px', 20, 40, 10],
+    ['18px', 351, 240, 18],
+    ['0px', 390, 762, 0],
+  ] as const)('resolves %s against the rendered surface at %i by %i', (value, width, height, radius) => {
+    expect(surfaceRadius(value, width, height)).toBeCloseTo(radius);
+  });
+
+  it('keeps square drawer bottoms and clamps both ends of a resized surface', () => {
+    const shape = { width: 388, height: 300, radius: 23 };
+    expect(normalizeCrystalConfig({ ...shape, bottomRadius: 0 })).toMatchObject({ radius: 23, bottomRadius: 0 });
+    expect(normalizeCrystalConfig(shape)).toMatchObject({ radius: 23, bottomRadius: 23 });
+    expect(normalizeCrystalConfig({ ...shape, height: 34, bottomRadius: 21 })).toMatchObject({ radius: 17, bottomRadius: 17 });
+  });
+
   it('normalizes dimensions, radius, bezel, and reduced chroma bounds', () => {
     const config = normalizeCrystalConfig({
       width: 360,

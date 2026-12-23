@@ -24,7 +24,7 @@ function presenter(canvas: SurfaceTarget) {
   if (Array.isArray(canvas)) {
     const [top, middle, bottom] = canvas.map(slicePainter);
     return (frame: ImageBitmap, config: CrystalGlassConfig) => {
-      const depth = CRYSTAL_MARGIN + Math.max(config.radius, config.bezel);
+      const depth = CRYSTAL_MARGIN + Math.max(config.radius, config.bottomRadius, config.bezel);
       const cap = Math.min(Math.ceil(depth * config.dpr), Math.floor((frame.height - 1) / 2));
       top(frame, 0, cap);
       middle(frame, cap, frame.height - 2 * cap);
@@ -87,7 +87,7 @@ function surfacePainter(fail: () => void) {
     gl.uniform2f(uniform('cardSize'), config.width, config.height);
     gl.uniform3f(uniform('bgColor'), bg[0] / 255, bg[1] / 255, bg[2] / 255);
     gl.uniform1f(uniform('pixel'), 1 / config.dpr);
-    gl.uniform1f(uniform('radius'), config.radius);
+    gl.uniform2f(uniform('radii'), config.radius, config.bottomRadius);
     gl.uniform1f(uniform('bezel'), config.bezel);
     gl.uniform1f(uniform('edgeScale'), config.edgeScale);
     gl.uniform1f(uniform('edgeFalloff'), config.edgeFalloff);

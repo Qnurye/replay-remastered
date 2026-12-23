@@ -782,23 +782,24 @@
     cursor: inherit;
   }
 
+  .sleeve,
   .sleeve-shadow {
     position: absolute;
-    inset: 2px;
+    inset: 0;
     border-radius: var(--sleeve-radius);
+  }
+
+  .sleeve-shadow {
     pointer-events: none;
     opacity: var(--lit, 0);
     box-shadow:
-      0 28px 36px -14px rgba(0, 0, 0, 0.72),
-      0 10px 18px -6px rgba(0, 0, 0, 0.42);
+      0 28px 36px -16px rgba(0, 0, 0, 0.72),
+      0 10px 18px -8px rgba(0, 0, 0, 0.42);
     will-change: opacity;
   }
 
   .sleeve {
-    position: absolute;
-    inset: 0;
     overflow: hidden;
-    border-radius: var(--sleeve-radius);
   }
 
   .sleeve img {
@@ -884,7 +885,7 @@
     display: flex;
     box-sizing: border-box;
     width: 22px;
-    padding: 4px 5px;
+    padding: var(--rail-thumb-inset);
     border-radius: 999px;
     pointer-events: none;
     transform-origin: center;

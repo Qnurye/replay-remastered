@@ -1,6 +1,7 @@
 import { genreTreemap } from '../../genre-treemap';
 import { formatPercent, t } from '../../i18n';
 import type { RankedSong } from '../../types';
+import { POSTER_WIDTH } from '../layout';
 import { posterCaption, type PosterPage } from '../page';
 
 interface Genre {
@@ -27,22 +28,31 @@ export function genrePoster(page: PosterPage, { genres, total, selectedKey, isla
 
   const mapHeight = selection ? 710 : 780;
   const mapTop = selection ? 516 : 464;
-  const map = genreTreemap(genres, { width: 952, height: mapHeight, trackTotal: total, minTileSide: 134, inset: 14 });
+  const mapLeft = 64;
+  const frameRadius = 20;
+  const frameGap = 10;
+  const padding = 9;
+  const tileGap = 6;
+  const tileRadius = Math.max(0, frameRadius - padding - tileGap / 2);
+  const map = genreTreemap(genres, {
+    width: POSTER_WIDTH - mapLeft * 2, height: mapHeight, trackTotal: total, minTileSide: 134, inset: frameGap / 2 + padding,
+  });
   for (const { key, rect, tiles } of map) {
     const color = genres.find(genre => genre.key === key)!.color;
     const place = (ctx: CanvasRenderingContext2D) => {
-      ctx.roundRect(69 + rect.x, mapTop + 5 + rect.y, rect.width - 10, rect.height - 10, 20);
+      ctx.roundRect(mapLeft + rect.x + frameGap / 2, mapTop + rect.y + frameGap / 2,
+        rect.width - frameGap, rect.height - frameGap, frameRadius);
       ctx.fill();
     };
-    if (rect.width <= 10 || rect.height <= 10) continue;
+    if (rect.width <= frameGap || rect.height <= frameGap) continue;
     page.draw(ctx => {
       ctx.fillStyle = color;
       place(ctx);
     });
     for (const { song, rect: box } of tiles) {
-      if (box.width <= 6 || box.height <= 6) continue;
-      page.cover(song.artwork, 67 + box.x, mapTop + box.y + 3, box.width - 6, {
-        height: box.height - 6, radius: 9, shadow: false, rank: song.rank,
+      if (box.width <= tileGap || box.height <= tileGap) continue;
+      page.cover(song.artwork, mapLeft + box.x + tileGap / 2, mapTop + box.y + tileGap / 2, box.width - tileGap, {
+        height: box.height - tileGap, radius: tileRadius, shadow: false, rank: song.rank,
       });
     }
     if (selection && selection.key !== key) {

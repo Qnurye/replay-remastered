@@ -464,13 +464,15 @@
                 {@render art(longest, 40, 'is-slot')}
                 <span class="lane">
                   <span class="trough" aria-hidden="true">
-                    {#each { length: packed } as _, index (index)}
-                      <span
-                        class="block"
-                        class:is-last={index === fits - 1}
-                        style={`left: ${(index * blockShare * 100).toFixed(3)}%; width: ${(blockShare * 100).toFixed(3)}%`}
-                      ></span>
-                    {/each}
+                    <span class="blocks">
+                      {#each { length: packed } as _, index (index)}
+                        <span
+                          class="block"
+                          class:is-last={index === fits - 1}
+                          style={`left: ${(index * blockShare * 100).toFixed(3)}%; width: ${(blockShare * 100).toFixed(3)}%`}
+                        ></span>
+                      {/each}
+                    </span>
                   </span>
                   <span class="lane-label">
                     <span class="slot-name" lang={catalogLang(i18n.locale, longest.name)}>{catalogLabel(longest.name)}</span>
@@ -510,11 +512,13 @@
       onpointerdown={down}
       onpointermove={move}
       onkeydown={key}
-      use:coverReveal={{ items: songCovers, cells: '.segment', size: 46, reach: 3, lift: 12, cellRadius: 4 }}
+      use:coverReveal={{ items: songCovers, cells: '.segment', size: 46, reach: 3, lift: 12 }}
     >
-      {#each songs as song, index (song.id)}
-        <span class="segment" class:is-active={index === activeIndex} style={`flex-grow: ${song.durationInMillis}; background: ${tone(song)}`}></span>
-      {/each}
+      <div class="segments">
+        {#each songs as song, index (song.id)}
+          <span class="segment" class:is-active={index === activeIndex} style={`flex-grow: ${song.durationInMillis}; background: ${tone(song)}`}></span>
+        {/each}
+      </div>
     </div>
   {/if}
 
@@ -553,6 +557,8 @@
 
 <style>
   .slide {
+    --pack-inset: 14px;
+    --slot-radius: max(0px, calc(var(--radius-panel) - var(--pack-inset)));
     position: relative;
     display: flex;
     flex-direction: column;
@@ -721,8 +727,8 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 18px 12px 12px;
+    gap: 12px;
+    padding: var(--pack-inset);
   }
 
   .replay {
@@ -753,7 +759,7 @@
 
   .slot {
     position: relative;
-    border-radius: 5px;
+    border-radius: var(--slot-radius);
   }
 
   .slot.is-long {
@@ -793,6 +799,7 @@
     height: 100%;
     padding: 0;
     border: 0;
+    border-radius: inherit;
     background: none;
     text-align: left;
     color: var(--text-primary);
@@ -804,7 +811,7 @@
     z-index: 1;
     width: 40px;
     height: 40px;
-    border-radius: var(--sleeve-radius);
+    border-radius: inherit;
     box-shadow: 4px 0 10px -4px rgba(0, 0, 0, 0.5);
   }
 
@@ -817,9 +824,10 @@
   }
 
   .trough {
+    --block-inset: 2px;
     position: absolute;
     inset: 0;
-    border-radius: 0 4px 4px 0;
+    border-radius: 0 var(--slot-radius) var(--slot-radius) 0;
     background: color-mix(in srgb, var(--long) 72%, #000);
     box-shadow:
       inset 0 2px 5px rgba(0, 0, 0, 0.55),
@@ -837,11 +845,17 @@
     }
   }
 
+  .blocks {
+    --block-radius: max(0px, calc(var(--slot-radius) - var(--block-inset)));
+    position: absolute;
+    inset: var(--block-inset);
+    border-radius: 0 var(--block-radius) var(--block-radius) 0;
+  }
+
   .block {
     position: absolute;
-    top: 3px;
-    bottom: 3px;
-    border-radius: 2px;
+    inset-block: 0;
+    border-radius: var(--block-radius);
     background:
       linear-gradient(180deg, rgba(255, 255, 255, 0.3), transparent 50%),
       linear-gradient(0deg, color-mix(in srgb, var(--short) 55%, transparent), color-mix(in srgb, var(--short) 55%, transparent)),
@@ -851,6 +865,10 @@
       inset 0 0 0 1px rgba(255, 255, 255, 0.18),
       inset -1px 0 0 rgba(0, 0, 0, 0.4);
     animation: pop 380ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+
+  .block:first-child {
+    border-radius: inherit;
   }
 
   .block.is-last {
@@ -923,42 +941,52 @@
   }
 
   .slot-face.is-pill {
+    --art-inset: 2px;
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 0 8px 0 2px;
+    padding: var(--art-inset) 8px var(--art-inset) var(--art-inset);
     font-size: 11px;
   }
 
   .art.is-pill-art {
     width: 28px;
     height: 28px;
-    border-radius: var(--sleeve-radius);
+    border-radius: max(0px, calc(var(--slot-radius) - var(--art-inset)));
   }
 
   .strip {
-    display: flex;
-    gap: 2px;
+    --strip-inset: 2px;
     height: 24px;
-    padding: 2px;
-    border-radius: 8px;
+    padding: var(--strip-inset);
+    border-radius: calc(var(--rail-cell-radius) + var(--strip-inset));
     background: color-mix(in srgb, var(--text-primary) 10%, transparent);
     cursor: ew-resize;
     touch-action: pan-y;
   }
 
+  .segments {
+    display: flex;
+    align-items: center;
+    gap: var(--strip-inset);
+    height: 100%;
+    overflow: clip;
+    border-radius: var(--rail-cell-radius);
+  }
+
   .segment {
     flex-basis: 0;
-    min-width: 4px;
+    min-width: 0;
     height: 100%;
-    border-radius: 4px;
+    border-radius: inherit;
     opacity: 0.55;
+    transform: scaleY(0.9);
     transition: opacity 160ms ease, transform 160ms ease;
   }
 
   .segment.is-active {
     opacity: 1;
-    transform: scaleY(1.12);
+    transform: scaleY(1);
   }
 
   .lineup {
@@ -991,15 +1019,16 @@
 
   :global(.s03-flight) {
     position: absolute;
+    border-radius: var(--slot-radius);
     z-index: 60;
     pointer-events: none;
   }
 
   :global(.s03-flight-shadow) {
     position: absolute;
-    inset: 4px;
-    border-radius: var(--radius-sm);
-    box-shadow: 0 18px 34px rgba(0, 0, 0, 0.55);
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: 0 18px 34px -4px rgba(0, 0, 0, 0.55);
   }
 
   :global(.s03-flight-face) {
@@ -1010,7 +1039,7 @@
     width: 100%;
     height: 100%;
     padding: 0 8px;
-    border-radius: var(--radius-sm);
+    border-radius: inherit;
     background: var(--flight-bg);
     color: var(--flight-fg);
     font-size: 11px;
@@ -1036,6 +1065,15 @@
     margin-left: auto;
     color: var(--flight-muted);
     flex: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .slot.is-thud,
+    .trough,
+    .block,
+    .block.is-last {
+      animation: none;
+    }
   }
 
   @media (min-width: 720px) {

@@ -1,4 +1,4 @@
-import { streamBands, streamLayout } from '../../genre-stream';
+import { STICKER_FRAME, streamBands, streamLayout } from '../../genre-stream';
 import { formatMonth, quoteTitle, t } from '../../i18n';
 import { monthName } from '../../i18n/listening-copy';
 import type { monthlySongs } from '../../listening-insights';
@@ -80,7 +80,7 @@ export function genreSeasonsPoster(page: PosterPage, headline: string, series: G
       ctx.translate(x, y);
       ctx.rotate(tilt * Math.PI / 180);
       ctx.beginPath();
-      ctx.roundRect(-side / 2, -side / 2, side, side, 4);
+      ctx.roundRect(-side / 2, -side / 2, side, side, STICKER_FRAME.radius);
       ctx.fill();
       ctx.restore();
     }
@@ -94,9 +94,10 @@ export function genreSeasonsPoster(page: PosterPage, headline: string, series: G
         { align: 'center', weight: '600', color: tone?.ink ?? textPrimary, height: height * scale });
     }
     for (const { x, y, side, tilt, url } of stickers[index]) {
-      const size = (side - 4) * scale;
+      const size = (side - 2 * STICKER_FRAME.inset) * scale;
+      const radius = (STICKER_FRAME.radius - STICKER_FRAME.inset) * scale;
       page.cover({ url, bgColor: tone?.fill ?? bg }, LEFT + x * scale - size / 2, top + y * scale - size / 2,
-        size, { rotation: tilt * Math.PI / 180, radius: 7, rank: index + 1 });
+        size, { rotation: tilt * Math.PI / 180, radius, rank: index + 1 });
     }
   });
   monthTicks(page, top + height * scale + 24);
@@ -132,6 +133,8 @@ function monthlyBars(page: PosterPage, { levels, month, peak }: PulsePoster, bot
 }
 
 function monthlyCovers(page: PosterPage, { selectable, month, highlights }: PulsePoster, bottom: number) {
+  const radius = 10;
+  const outlineOffset = 8;
   const rows = Math.ceil(selectable.length / 6);
   const columns = Math.ceil(selectable.length / rows);
   const side = Math.min(276, WIDTH / columns - 30);
@@ -149,11 +152,12 @@ function monthlyCovers(page: PosterPage, { selectable, month, highlights }: Puls
         ctx.strokeStyle = ink;
         ctx.lineWidth = 5;
         ctx.beginPath();
-        ctx.roundRect(x - 8, y - 8, side + 16, side + 16, 17);
+        const span = side + 2 * outlineOffset;
+        ctx.roundRect(x - outlineOffset, y - outlineOffset, span, span, radius + outlineOffset);
         ctx.stroke();
       });
     }
-    page.cover(highlights.get(index)!.artwork, x, y, side, { radius: 10, rank: index + 1 });
+    page.cover(highlights.get(index)!.artwork, x, y, side, { radius, rank: index + 1 });
     page.text(formatMonth(index + 1, page.locale), x, y + side + 14, side, 32, {
       align: 'center', weight: active ? '600' : '400', color: active ? page.palette.textPrimary : page.palette.textSecondary,
     });

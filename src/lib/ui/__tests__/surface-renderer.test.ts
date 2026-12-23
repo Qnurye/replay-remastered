@@ -71,6 +71,16 @@ it.each([true, false])('shares the physical finish and tone across both shader p
   }
 });
 
+it('updates both edge radii when a drawer becomes a centered dialog', () => {
+  const { attach, send, gl } = renderer();
+  attach(1, 360);
+  for (const [radius, bottomRadius] of [[23, 0], [38, 38]]) {
+    send({ type: 'surface', id: 1, config: normalizeCrystalConfig({ width: 360, height: 420, radius, bottomRadius }) });
+    vi.runOnlyPendingTimers();
+    expect(gl.uniform2f).toHaveBeenCalledWith('radii', radius, bottomRadius);
+  }
+});
+
 it('shares one WebGL context, presents the right sizes and stops after the first frame', () => {
   const { attach, context, postMessage, gl, send } = renderer();
   const small = attach(1, 48);

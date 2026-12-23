@@ -13,10 +13,12 @@
   import { segmentPress, settleOn } from './liquid-lens-client';
   import { measureLensLabels, rasterizeLensLabels } from './liquid-lens-labels';
   import {
+    SEGMENT_INSET,
     fitDockSimulation,
     pressDock,
     pullDock,
     releaseDock,
+    segmentCenter,
     stepDockSimulation,
     targetDock,
   } from './rida-physics';
@@ -65,6 +67,8 @@
   $effect(() => (isPressed ? acquireProMotionBoost() : undefined));
 
   let domDock: ReturnType<typeof fitDockSimulation> | null = null;
+  let anchor = $state<number>();
+  const thumbIndex = $derived(anchor ?? highlighted);
   let thumb: HTMLElement;
   let glow: HTMLElement;
   let bounds: DOMRect;
@@ -80,12 +84,11 @@
     return domDock;
   }
 
-  function paintDomFrame(frame: ReturnType<typeof stepDockSimulation>, width: number, height: number) {
-    const baseExtent = (width - 6) / count;
-    const baseHeight = Math.max(1, height - 6);
-    const leftPx = frame.lens.x - baseExtent / 2 - 3;
-    const scaleX = frame.lens.width / Math.max(1, baseExtent);
-    const scaleY = frame.lens.height / baseHeight;
+  function paintDomFrame(frame: ReturnType<typeof stepDockSimulation>, dock: ReturnType<typeof fitDockSimulation>) {
+    const { width, height } = dock;
+    const leftPx = frame.lens.x - (dock.start + thumbIndex * dock.extent);
+    const scaleX = frame.lens.width / Math.max(1, dock.extent);
+    const scaleY = frame.lens.height / Math.max(1, dock.faceHeight);
     thumb.style.transform = `translate3d(${leftPx.toFixed(2)}px, 0, 0) scale(${scaleX.toFixed(4)}, ${scaleY.toFixed(4)})`;
     const barScaleX = frame.bar.width / Math.max(1, width);
     const barScaleY = frame.bar.height / Math.max(1, height);
@@ -101,6 +104,7 @@
 
   function stopDomLoop() {
     loop.stop();
+    anchor = undefined;
     thumb.style.removeProperty('transform');
     track.style.removeProperty('transform');
     glow.style.removeProperty('opacity');
@@ -108,8 +112,9 @@
   }
 
   function startDomLoop() {
-    if (active || prefersReducedMotion()) stopDomLoop();
-    else loop.wake();
+    if (active || prefersReducedMotion()) return stopDomLoop();
+    anchor ??= activeIndex;
+    loop.wake();
   }
 
   function stepDomLoop(seconds: number) {
@@ -120,7 +125,11 @@
     const dt = elapsed / steps;
     let frame = stepDockSimulation(dock, dt);
     for (let i = 1; i < steps; i += 1) frame = stepDockSimulation(dock, dt);
-    paintDomFrame(frame, dock.width, dock.height);
+    if (!frame.moving && !dock.pressed) {
+      stopDomLoop();
+      return false;
+    }
+    paintDomFrame(frame, dock);
     return frame.moving;
   }
 
@@ -134,7 +143,7 @@
 
   function choose(index: number, event: MouseEvent | KeyboardEvent) {
     if (!options[index]) return;
-    const cx = 3 + ((index + 0.5) * (width - 6)) / count;
+    const cx = segmentCenter(width, count, index);
     lens?.input({ type: 'down', x: cx, index, time: performance.now() });
     lens?.input({ type: 'up', index, time: performance.now() });
     const dock = ensureDomDock();
@@ -294,9 +303,10 @@
     });
     const detachInput = attachLensInput(track, { down, move, finish });
     track.addEventListener('focusin', settleTouchFocus);
-    const resize = new ResizeObserver(() => {
-      width = track.clientWidth;
-      height = track.clientHeight;
+    const resize = new ResizeObserver(([entry]) => {
+      const box = entry.borderBoxSize?.[0];
+      width = box?.inlineSize ?? track.clientWidth;
+      height = box?.blockSize ?? track.clientHeight;
       lens?.update();
       if (!active && domDock && !domDock.pressed) {
         domDock = null;
@@ -350,6 +360,7 @@
   aria-label={ariaLabel}
   data-interactive
   style:--seg-count={count}
+  style:--seg-inset="{SEGMENT_INSET}px"
 >
   <LiquidGlassRenderer mode="segmented" bind:this={renderer} />
   <span bind:this={glow} class="seg-glow" aria-hidden="true"></span>
@@ -358,7 +369,7 @@
     class="seg-thumb"
     class:is-lifted={isPressed}
     aria-hidden="true"
-    style:--thumb-x={`${highlighted * 100}%`}
+    style:--thumb-index={active ? 0 : thumbIndex}
   ></span>
   {#each options as option, index (option.value)}
     <button
@@ -381,9 +392,3 @@
     </button>
   {/each}
 </div>
-
-<style>
-  .seg-thumb {
-    transform: translate3d(var(--thumb-x), 0, 0);
-  }
-</style>

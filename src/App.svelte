@@ -608,12 +608,15 @@
   }
 
   .reload {
+    --dialog-border: 1px;
+    --dialog-inset: 15px;
+    --button-radius: var(--radius-md);
     width: min(340px, calc(100% - 40px));
-    padding: 24px 20px 18px;
+    padding: 24px var(--dialog-inset) var(--dialog-inset);
     background: #24211e;
     color: #f4efe8;
-    border: 1px solid #ffffff24;
-    border-radius: 24px;
+    border: var(--dialog-border) solid #ffffff24;
+    border-radius: calc(var(--button-radius) + var(--dialog-inset) + var(--dialog-border));
     font-family: var(--font-ui);
   }
 
@@ -636,7 +639,7 @@
   button {
     flex: 1;
     min-height: 44px;
-    border-radius: 24px;
+    border-radius: var(--button-radius);
     border: 1px solid #ffffff40;
     background: transparent;
     color: inherit;

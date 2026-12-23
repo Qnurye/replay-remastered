@@ -9,6 +9,8 @@ export interface StreamBand {
   label: { month: number; x: number; y: number; room: number };
 }
 
+export const STICKER_FRAME = { radius: 4, inset: 2 } as const;
+
 const MONTHS = 12;
 const SAMPLE_INTERVALS = (MONTHS - 1) * 4;
 const LABEL_HEIGHT = 20;

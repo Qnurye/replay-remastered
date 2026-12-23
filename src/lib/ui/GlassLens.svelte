@@ -2,19 +2,19 @@
   import type { BackdropKind } from './glass-backdrop';
   import { glassDisplacement, glassSource, watchNativeGlass, GLASS_SCALE, type GlassShape } from './glass-optics';
   import { LENS_CHROMA } from './lens-optics';
+  import { surfaceRadius } from './glass-surface';
   import LiquidGlassRenderer from './LiquidGlassRenderer.svelte';
   import { glassLighting } from './liquid-glass';
 
   interface Props {
     backdrop?: BackdropKind;
-    radius?: number;
     tone?: 'auto' | 'light' | 'dark';
     veil?: number;
     prominent?: boolean;
     refractive?: boolean;
   }
 
-  let { backdrop = 'surface', radius = 999, tone = 'auto', veil, prominent = false, refractive = false }: Props = $props();
+  let { backdrop = 'surface', tone = 'auto', veil, prominent = false, refractive = false }: Props = $props();
 
   const id = $props.id();
   const neutral = 1 - LENS_CHROMA;
@@ -23,10 +23,9 @@
   let enabled = $state(false);
   let rim = $state.raw<Uint8Array>();
   const project = $derived(refractive && enabled && !native);
-  let width = $state(0);
-  let height = $state(0);
+  let bounds = $state.raw<GlassShape | null>(null);
 
-  const shape = $derived<GlassShape | null>((native || project) && width && height ? { width, height, radius } : null);
+  const shape = $derived(native || project ? bounds : null);
   const map = $derived(shape && glassSource(shape));
   const displacement = $derived(shape && glassDisplacement(shape));
 
@@ -38,8 +37,16 @@
   $effect(() => {
     if ((!native && !project) || !host) return;
     const sizes = new ResizeObserver(([entry]) => {
-      width = Math.round(entry.contentRect.width);
-      height = Math.round(entry.contentRect.height);
+      const width = Math.round(entry.contentRect.width);
+      const height = Math.round(entry.contentRect.height);
+      if (!width || !height) {
+        bounds = null;
+        return;
+      }
+      const radius = surfaceRadius(getComputedStyle(entry.target).borderTopLeftRadius, width, height);
+      if (bounds?.width !== width || bounds.height !== height || bounds.radius !== radius) {
+        bounds = { width, height, radius };
+      }
     });
     sizes.observe(host);
     return () => sizes.disconnect();
@@ -98,7 +105,7 @@
     {/if}
   </span>
   {#if enabled}
-    <LiquidGlassRenderer {rim} {radius} bezel={12} />
+    <LiquidGlassRenderer {rim} bezel={12} />
   {/if}
 </span>
 

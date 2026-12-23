@@ -33,6 +33,7 @@ export interface CrystalGlassInput {
   height: number;
   dpr?: number;
   radius?: number;
+  bottomRadius?: number;
   bezel?: number;
   edgeScale?: number;
   edgeFalloff?: number;
@@ -48,6 +49,7 @@ export interface CrystalGlassConfig {
   height: number;
   dpr: number;
   radius: number;
+  bottomRadius: number;
   bezel: number;
   edgeScale: number;
   edgeFalloff: number;
@@ -171,6 +173,13 @@ export function shouldUseCrystalGlass(env: CrystalCapabilityEnv): boolean {
     && !env.highContrast;
 }
 
+export function surfaceRadius(value: string, width: number, height: number) {
+  const length = parseFloat(value);
+  const side = Math.min(width, height);
+  if (!Number.isFinite(length)) return 0;
+  return clamp(value.endsWith('%') ? side * length / 100 : length, 0, side / 2);
+}
+
 export function normalizeCrystalConfig(input: CrystalGlassInput): CrystalGlassConfig {
   const width = Math.max(1, Number.isFinite(input.width) ? input.width : 1);
   const height = Math.max(1, Number.isFinite(input.height) ? input.height : 1);
@@ -183,6 +192,7 @@ export function normalizeCrystalConfig(input: CrystalGlassInput): CrystalGlassCo
     height,
     dpr: clamp(input.dpr ?? 1, 1, 3),
     radius,
+    bottomRadius: clamp(input.bottomRadius ?? radius, 0, maxRadius),
     bezel,
     edgeScale: clamp(input.edgeScale ?? CRYSTAL_OPTICS_DEFAULTS.edgeScale, 0.4, 0.95),
     edgeFalloff: clamp(input.edgeFalloff ?? CRYSTAL_OPTICS_DEFAULTS.edgeFalloff, 1, 6),

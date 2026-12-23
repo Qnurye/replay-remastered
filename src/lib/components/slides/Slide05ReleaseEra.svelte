@@ -853,17 +853,19 @@
         onpointerup={railUp}
         {@attach interruptDrag(endScrub)}
         onkeydown={railKey}
-        use:coverReveal={{ items: yearCovers, cells: '.year-cell', disabled: largePreview, size: 68, reach: 2.6, lift: 12, cellRadius: 4, onSelect: chooseThumbnail }}
+        use:coverReveal={{ items: yearCovers, cells: '.year-cell', disabled: largePreview, size: 68, reach: 2.6, lift: 12, onSelect: chooseThumbnail }}
       >
-        <div class="rail-bars" style={`gap: ${railGap}px; --bar-base: ${barBase}px`}>
-          {#each buckets as bucket, index (bucket.year)}
-            <span
-              class="year-cell"
-              class:is-active={bucket.year === activeYear}
-              class:is-home={bucket.year === homeYear}
-              style={`flex-grow: ${bucket.count}; background: ${cellTones[index]}`}
-            ></span>
-          {/each}
+        <div class="rail-bed">
+          <div class="rail-bars" style={`gap: ${railGap}px; --bar-base: ${barBase}px`}>
+            {#each buckets as bucket, index (bucket.year)}
+              <span
+                class="year-cell"
+                class:is-active={bucket.year === activeYear}
+                class:is-home={bucket.year === homeYear}
+                style={`flex-grow: ${bucket.count}; background: ${cellTones[index]}`}
+              ></span>
+            {/each}
+          </div>
           {#if activeSpan}
             <span
               class="rail-focus"
@@ -1539,10 +1541,11 @@
   }
 
   .rail {
+    --rail-inset: 3px;
     position: relative;
     height: 30px;
-    padding: 3px;
-    border-radius: 10px;
+    padding: var(--rail-inset);
+    border-radius: calc(var(--rail-cell-radius) + var(--rail-inset));
     background: color-mix(in srgb, var(--text-primary) 10%, var(--bg));
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 22%, transparent);
     cursor: ew-resize;
@@ -1561,8 +1564,14 @@
     outline-offset: 4px;
   }
 
-  .rail-bars {
+  .rail-bed {
     position: relative;
+    height: 100%;
+  }
+
+  .rail-bars {
+    overflow: clip;
+    border-radius: var(--rail-cell-radius);
     display: flex;
     align-items: flex-end;
     gap: 2px;
@@ -1574,7 +1583,7 @@
     flex-basis: var(--bar-base);
     min-width: 0;
     height: 100%;
-    border-radius: 4px;
+    border-radius: var(--rail-cell-radius);
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
     opacity: 0.82;
     filter: saturate(0.88);
@@ -1606,7 +1615,7 @@
     position: absolute;
     top: 0;
     bottom: 0;
-    border-radius: 5px;
+    border-radius: var(--rail-cell-radius);
     box-shadow:
       0 0 0 1.5px var(--text-primary),
       0 0 14px -2px color-mix(in srgb, var(--text-primary) 45%, transparent);
@@ -1618,7 +1627,7 @@
 
   .thumb-track {
     position: absolute;
-    inset: -5px 3px;
+    inset: -5px var(--rail-inset);
     pointer-events: none;
     will-change: transform;
     transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -1654,7 +1663,7 @@
     display: flex;
     box-sizing: border-box;
     width: 20px;
-    padding: 4px 5px;
+    padding: var(--rail-thumb-inset);
     border-radius: var(--radius-pill);
     pointer-events: none;
     transform-origin: center;

@@ -204,6 +204,7 @@
 
 <style>
   .disclosure {
+    border-radius: inherit;
     --fold: calc(1 - var(--progress));
     --summary-font: 500 15px/1.4 var(--font-ui);
     --summary-inset: 13px;
@@ -251,7 +252,9 @@
   }
 
   .rows {
-    padding: 6px;
+    --row-inset: 6px;
+    --row-radius: max(0px, calc(var(--radius-panel) - var(--row-inset)));
+    padding: var(--row-inset);
   }
 
   .list {
@@ -281,7 +284,7 @@
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     min-width: 0;
-    border-radius: var(--radius-sm);
+    border-radius: var(--row-radius);
   }
 
   .glass-row::before,

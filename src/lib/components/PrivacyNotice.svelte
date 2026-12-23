@@ -70,8 +70,10 @@
   }
 
   .card {
-    padding: 14px 16px 15px;
-    border-radius: 18px;
+    --card-radius: var(--radius-panel);
+    --card-inset: 12px;
+    padding: 14px var(--card-inset) var(--card-inset);
+    border-radius: var(--card-radius);
     background: color-mix(in srgb, var(--text-primary) 6%, transparent);
     box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--text-primary) 9%, transparent);
   }
@@ -136,7 +138,7 @@
   .card .note {
     margin-top: 12px;
     padding: 9px 12px;
-    border-radius: 12px;
+    border-radius: max(0px, calc(var(--card-radius) - var(--card-inset)));
     background: color-mix(in srgb, var(--text-primary) 5%, transparent);
     font-size: 12.5px;
     line-height: 1.55;
@@ -149,6 +151,8 @@
   }
 
   .compact .card {
+    --card-radius: var(--radius-sm);
+    --card-inset: 0px;
     padding: 0;
     background: transparent;
     box-shadow: none;

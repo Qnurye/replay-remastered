@@ -497,7 +497,8 @@
     inset: var(--plate-pad);
     contain: paint;
     --edge: calc(var(--tile-gap) / 2);
-    clip-path: inset(var(--edge) round calc(var(--plate-radius) - var(--plate-pad) - var(--edge)));
+    --tile-limit: max(0px, calc(var(--plate-radius) - var(--plate-pad) - var(--edge)));
+    clip-path: inset(var(--edge) round var(--tile-limit));
   }
 
   @media (prefers-reduced-motion: no-preference) {
@@ -519,7 +520,7 @@
     position: absolute;
     inset: calc(var(--tile-gap) / 2);
     display: block;
-    border-radius: max(3px, var(--sleeve-radius));
+    border-radius: min(var(--tile-limit), max(3px, var(--sleeve-radius)));
   }
 
   .tile::before {

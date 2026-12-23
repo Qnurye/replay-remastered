@@ -8,7 +8,7 @@
   import CoverRibbon from './CoverRibbon.svelte';
   import type { BlastOrigin } from './ReportLaunchStage.svelte';
   import { trackPress } from '../ui/track-press';
-  import LanguagePicker from '../ui/LanguagePicker.svelte';
+  import SheetMenu from '../ui/SheetMenu.svelte';
   import PrivacyNotice from './PrivacyNotice.svelte';
   import Wordmark from '../ui/Wordmark.svelte';
   import GlassLens from '../ui/GlassLens.svelte';
@@ -264,12 +264,6 @@
   </svg>
 {/snippet}
 
-{#snippet chevron()}
-  <svg class="chevron" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-    <path d="M9 5.5l6.5 6.5L9 18.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
-  </svg>
-{/snippet}
-
 {#if SheetComponent}
 <div class="sheet-palette" data-surface="dark">
   <SheetComponent analysisScreen="privacy" open={privacyOpen} title={privacyPolicy[i18n.locale].title} onClose={() => (privacyOpen = false)}>
@@ -277,28 +271,11 @@
   </SheetComponent>
 
   <SheetComponent analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} onClose={() => (menuOpen = false)}>
-    <div class="group group-picker">
-      <LanguagePicker />
-    </div>
-
-    <ul class="group group-spaced">
-      <li>
-        <button data-action="history-open" type="button" class="option" aria-haspopup="dialog" disabled={isLoading} onclick={openTierB}>
-          <span class="option-title">{i18n.t('tierB.title')}</span>
-          {@render chevron()}
-        </button>
-      </li>
-    </ul>
-
-    {#if appleConnected && onDisconnectAppleMusic}
-      <ul class="group group-spaced">
-        <li>
-          <button data-action="sign-out" type="button" class="option option-destructive" disabled={isLoading} onclick={disconnectApple}>
-            <span class="option-title">{i18n.t('common.signOut')}</span>
-          </button>
-        </li>
-      </ul>
-    {/if}
+    <SheetMenu
+      onHistory={openTierB}
+      onSignOut={appleConnected && onDisconnectAppleMusic ? disconnectApple : undefined}
+      disabled={isLoading}
+    />
   </SheetComponent>
 </div>
 {/if}
@@ -695,79 +672,6 @@
     .session-label {
       translate: none;
     }
-  }
-
-  .group {
-    list-style: none;
-    margin: 0;
-    padding: 6px;
-    overflow: hidden;
-    border-radius: 20px;
-    background: color-mix(in srgb, var(--text-primary) 5.5%, transparent);
-    box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--text-primary) 10%, transparent);
-  }
-
-  .group-picker {
-    padding: 4px;
-  }
-
-  .group-spaced {
-    margin-top: 12px;
-  }
-
-  .group li {
-    position: relative;
-  }
-
-  .option {
-    position: relative;
-    isolation: isolate;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    min-height: 46px;
-    padding: 10px 14px;
-    border: 0;
-    border-radius: 14px;
-    background: transparent;
-    text-align: left;
-    font-family: var(--font-ui);
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  .option:hover,
-  .option:focus-visible {
-    background-color: color-mix(in srgb, var(--text-primary) 8%, transparent);
-    outline: none;
-  }
-
-  .option:active:not(:disabled) {
-    background-color: color-mix(in srgb, var(--text-primary) 14%, transparent);
-  }
-
-  .option:disabled {
-    opacity: 0.55;
-    cursor: progress;
-  }
-
-  .option-title {
-    flex: 1;
-    min-width: 0;
-    font-size: 15px;
-    color: var(--text-primary);
-    overflow-wrap: anywhere;
-  }
-
-  .option-destructive .option-title {
-    text-align: center;
-  }
-
-  .chevron {
-    flex-shrink: 0;
-    margin-left: -4px;
-    color: color-mix(in srgb, var(--text-primary) 36%, transparent);
   }
 
   @media (min-width: 440px) {

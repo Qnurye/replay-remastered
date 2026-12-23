@@ -1,3 +1,5 @@
+import { segmentCenter } from './rida-physics';
+
 export function measureLensLabels(track: HTMLElement, options: readonly { label: string }[]) {
   const width = track.clientWidth;
   const height = track.clientHeight;
@@ -39,7 +41,7 @@ export function rasterizeLensLabels(
         ctx.letterSpacing = spacing;
       } catch {}
     }
-    const center = 3 + ((index + 0.5) * (width - 6)) / items.length;
+    const center = segmentCenter(width, items.length, index);
     const shift = dot ? (dot.width + dot.gap) / 2 : 0;
     if (dot) {
       ctx.fillStyle = dot.color;

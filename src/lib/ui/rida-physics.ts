@@ -156,9 +156,19 @@ function departure(t: number) {
   return low * low * (3 - 2 * low);
 }
 
+export const SEGMENT_INSET = 3;
+
+export function segmentWidth(width: number, count: number) {
+  return (width - 2 * SEGMENT_INSET) / count;
+}
+
+export function segmentCenter(width: number, count: number, index: number) {
+  return SEGMENT_INSET + (index + 0.5) * segmentWidth(width, count);
+}
+
 export function createDockSimulation(width: number, height: number, count: number, index: number, handle = false) {
-  const padding = handle ? 0 : 3;
-  const extent = (width - padding * 2) / count;
+  const padding = handle ? 0 : SEGMENT_INSET;
+  const extent = handle ? width / count : segmentWidth(width, count);
   const start = padding + extent / 2;
   const x = start + index * extent;
   return {

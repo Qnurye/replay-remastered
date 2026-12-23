@@ -9,7 +9,7 @@ export const test = base.extend({
   page: async ({ page, baseURL }, use) => {
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.route('**/*', route => {
+    await page.route(/^https?:\/\//, route => {
       const request = route.request();
       const url = new URL(request.url());
       const asset = url.origin === new URL(baseURL!).origin && request.method() === 'GET' &&
@@ -72,10 +72,10 @@ export async function enter(page: Page, demo: 'crate' | 'classical' = 'crate') {
   await frames(page);
 }
 
-export async function turn(page: Page, screen: typeof reportScreens[number]) {
+export async function turn(page: Page, screen: typeof reportScreens[number] | number) {
   const progress = page.locator('.stage [role="progressbar"][aria-valuemax]');
   const current = Number(await progress.getAttribute('aria-valuenow'));
-  const target = reportScreens.indexOf(screen) + 1;
+  const target = typeof screen === 'number' ? screen : reportScreens.indexOf(screen) + 1;
   await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
   const step = Math.sign(target - current);
   for (let index = current; index !== target; index += step) {

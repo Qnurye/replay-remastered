@@ -1,6 +1,6 @@
 <script lang="ts">
   import InsightSlide from '../../ui/InsightSlide.svelte';
-  import { streamAlbums, streamBands, streamLayout } from '../../genre-stream';
+  import { STICKER_FRAME, streamAlbums, streamBands, streamLayout } from '../../genre-stream';
   import { coverColor } from '../../listening-insights';
   import { genreLabel } from '../../i18n/listening-copy';
   import { i18n } from '../../i18n/store.svelte';
@@ -59,7 +59,13 @@
   {#snippet children(headingId)}
     {#if bands}
       <figure class="chart">
-        <div class="plot" bind:clientWidth={width} bind:clientHeight={height}>
+        <div
+          class="plot"
+          bind:clientWidth={width}
+          bind:clientHeight={height}
+          style:--sticker-radius="{STICKER_FRAME.radius}px"
+          style:--sticker-border="{STICKER_FRAME.inset}px"
+        >
           <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-labelledby={headingId}>
             {#each layers as layer, index (layer.key)}
               <path class="band" d={layer.path} style:--fill={layer.fill} style:--delay={`${index * 90}ms`} />
@@ -135,8 +141,8 @@
     position: absolute;
     box-sizing: border-box;
     object-fit: cover;
-    border: 2px solid #fffaf1;
-    border-radius: 4px;
+    border: var(--sticker-border) solid #fffaf1;
+    border-radius: var(--sticker-radius);
     box-shadow: 0 2px 5px rgb(0 0 0 / 24%);
     transform: translate(-50%, -50%) rotate(var(--tilt));
     pointer-events: none;

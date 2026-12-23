@@ -1,4 +1,5 @@
 export const COVER_RADIUS_PERCENT = 4.5;
+export const RAIL_CELL_RADIUS = 4;
 export const SLEEVE_REFERENCE_PX = 212;
 export const CRATE_RADIUS = 6;
 

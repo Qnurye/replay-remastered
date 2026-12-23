@@ -56,6 +56,9 @@
   --radius-lg: 18px;
   --radius-xl: 24px;
   --radius-pill: 999px;
+  --radius-panel: var(--radius-lg);
+  --radius-player: 22px;
+  --rail-thumb-inset: 5px;
 
   --stage-max-width: 430px;
   --stage-min-height: 100dvh;
@@ -485,7 +488,7 @@ a {
   --glass-rim: var(--lg-card-rim);
   --glass-shadow: var(--lg-card-shadow);
   --glass-press-scale: 1.03;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
 }
 
 .lg-card.is-active {

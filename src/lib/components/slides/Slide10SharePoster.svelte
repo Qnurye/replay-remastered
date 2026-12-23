@@ -336,7 +336,7 @@
 
   {#if demo}
     <button data-action="poster-connect" type="button" class="make-mine" data-interactive onclick={onConnectAppleMusic}>
-      <GlassLens tone="light" prominent radius={24} />
+      <GlassLens tone="light" prominent />
       {i18n.t('landing.connect')}
     </button>
   {/if}
@@ -427,7 +427,7 @@
     width: min(100cqw, 56.25cqh);
     aspect-ratio: 9 / 16;
     border: 0;
-    border-radius: 14px;
+    border-radius: var(--radius-md);
     box-shadow: 0 22px 54px -18px rgba(0, 0, 0, 0.34), 0 4px 14px -4px rgba(0, 0, 0, 0.14);
     transition: transform var(--dur-micro) var(--ease-tactile);
   }
@@ -548,7 +548,7 @@
   .print {
     position: absolute;
     inset: 0;
-    clip-path: inset(0 round 14px);
+    clip-path: inset(0 round var(--radius-md));
   }
 
   .sheet {
@@ -613,7 +613,7 @@
     position: relative;
     isolation: isolate;
     width: min(100%, 342px);
-    border-radius: 24px;
+    border-radius: var(--radius-pill);
     color: var(--lg-ink);
     font-weight: 500;
     font-size: 16px;

@@ -323,9 +323,9 @@ void main() {
 
 const surface = `
 uniform sampler2D backdropTexture;
-uniform vec2 cardCenter, cardSize;
+uniform vec2 cardCenter, cardSize, radii;
 uniform vec3 bgColor;
-uniform float radius, bezel, edgeScale, edgeFalloff, chromaticAberration, fringeReach;
+uniform float bezel, edgeScale, edgeFalloff, chromaticAberration, fringeReach;
 const float shadowOpacity = 0.012;
 const float shadowSigma = 2.2;
 const float shadowOffset = 7.0;
@@ -349,6 +349,7 @@ float incident(vec2 pos, vec2 normal) {
 vec4 crystalColor(vec2 here) {
   vec2 halfSize = cardSize * 0.5;
   vec2 p = here - cardCenter;
+  float radius = p.y < 0.0 ? radii.x : radii.y;
   vec2 normal;
   float d = shapeDistance(p, halfSize, radius, normal);
   float band = clamp(bezel, 1.0, min(halfSize.x, halfSize.y));

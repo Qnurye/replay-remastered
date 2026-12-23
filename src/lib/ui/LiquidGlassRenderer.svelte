@@ -11,12 +11,11 @@
     mode?: 'segmented' | 'handle' | 'surface';
     variant?: LiquidGlassVariant;
     rim?: Uint8Array;
-    radius?: number;
     bezel?: number;
     reducedMotion?: boolean;
   }
 
-  let { mode = 'surface', variant, rim, radius, bezel, reducedMotion = false }: Props = $props();
+  let { mode = 'surface', variant, rim, bezel, reducedMotion = false }: Props = $props();
   const pool = reportLensPool();
   let material = $state<HTMLSpanElement>()!;
   let allowed = $state(false);
@@ -70,7 +69,7 @@
 
   function renderSurface(node: HTMLCanvasElement) {
     const reveal = onGlassPaint(node, ready => live = ready);
-    surface = connectSurface(node, reveal, { radius, bezel, rim: untrack(() => rim) ?? lighting });
+    surface = connectSurface(node, reveal, { bezel, rim: untrack(() => rim) ?? lighting });
     return () => {
       surface?.destroy();
       surface = undefined;

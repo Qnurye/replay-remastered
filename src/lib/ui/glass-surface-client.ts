@@ -1,4 +1,4 @@
-import { CRYSTAL_MARGIN, normalizeCrystalConfig, type SurfaceMessage, type SurfaceTarget } from './glass-surface';
+import { CRYSTAL_MARGIN, normalizeCrystalConfig, surfaceRadius, type SurfaceMessage, type SurfaceTarget } from './glass-surface';
 
 export function createGlassWorker() {
   return new Worker(new URL('./liquid-lens.worker.ts', import.meta.url), { type: 'module' });
@@ -113,7 +113,7 @@ function startWorker() {
 export function connectSurface(
   canvas: HTMLCanvasElement,
   show: (ready: boolean) => void,
-  options: { radius?: number; bezel?: number; rim?: Uint8Array },
+  options: { bezel?: number; rim?: Uint8Array },
 ) {
   const id = ++serial;
   const host = canvas.parentElement!;
@@ -129,11 +129,12 @@ export function connectSurface(
 
   function update() {
     if (!visible || failed || width < 2 || height < 2) return;
-    const style = getComputedStyle(owner);
+    const style = getComputedStyle(host);
     const tone = source.dataset.glassTone;
     const config = normalizeCrystalConfig({
       width, height,
-      radius: options.radius ?? parseFloat(style.borderTopLeftRadius),
+      radius: surfaceRadius(style.borderTopLeftRadius, width, height),
+      bottomRadius: surfaceRadius(style.borderBottomLeftRadius, width, height),
       bezel: options.bezel,
       dpr: Math.min(window.devicePixelRatio || 1, Math.sqrt(960000 / (width * height))),
       bgColor: style.getPropertyValue('--bg').trim(),

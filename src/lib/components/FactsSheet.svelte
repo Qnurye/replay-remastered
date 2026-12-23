@@ -105,7 +105,7 @@
     margin: 0;
     padding: 0 16px;
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--sheet-action-radius);
     background: transparent;
     font-family: var(--font-ui);
     font-size: 15px;

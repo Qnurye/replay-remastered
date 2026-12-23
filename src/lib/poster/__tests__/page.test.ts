@@ -87,6 +87,21 @@ it('keeps both covers square and preserves the selected composer and their perfo
   ]);
 });
 
+it.each([null, 'solo'])('centers all four corners of a single genre cover inside its frame, selected=%s', selectedKey => {
+  const genres = [{ key: 'solo', name: '古典', count: 1, songs: [report.topSongs[0]], color: '#234567' }];
+  const { blocks } = capturePage(context, writer => genrePoster(writer, { genres, selectedKey, total: 1 }));
+  const art = blocks.find(block => block.kind === 'art')!;
+  const ctx = { roundRect: vi.fn(), fill: vi.fn() };
+  blocks.find(block => block.kind === 'drawing')!.paint(ctx as unknown as CanvasRenderingContext2D);
+  const [x, y, width, height, radius] = ctx.roundRect.mock.calls[0];
+  const inset = art.x - x;
+  expect(inset).toBeGreaterThan(0);
+  expect(art.y - y).toBeCloseTo(inset);
+  expect(width - art.width).toBeCloseTo(2 * inset);
+  expect(height - art.height).toBeCloseTo(2 * inset);
+  expect(art.options?.radius).toBeCloseTo(radius - inset);
+});
+
 it('prints only the selected genre’s titles with its real share and the full album map', () => {
   const songs = report.topSongs;
   const groups = [

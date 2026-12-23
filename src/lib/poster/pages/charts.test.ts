@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { buildReplayReport } from '../../analytics';
 import { loadDemoScenario } from '../../demo/datasets';
 import { streamAlbums } from '../../genre-stream';
@@ -31,6 +31,25 @@ it('lays out stream labels and distinct album covers even before the viewer meas
   const covers = page.cover.mock.calls.map(([art]) => art.url);
   expect(covers.length).toBeGreaterThan(0);
   expect(new Set(covers).size).toEqual(covers.length);
+
+  const ctx = {
+    translate: vi.fn(), scale: vi.fn(), fill: vi.fn(), stroke: vi.fn(), beginPath: vi.fn(),
+    save: vi.fn(), restore: vi.fn(), rotate: vi.fn(), roundRect: vi.fn(),
+  };
+  vi.stubGlobal('Path2D', class {});
+  try {
+    for (const [draw] of page.draw.mock.calls) draw(ctx as unknown as CanvasRenderingContext2D);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  const [[scale]] = ctx.scale.mock.calls;
+  const frames = ctx.roundRect.mock.calls.slice(-covers.length);
+  page.cover.mock.calls.forEach(([, , , size, style], index) => {
+    const [, , side, , radius] = frames[index];
+    const gap = (side * scale - size) / 2;
+    expect(style?.radius).toBeCloseTo(radius * scale - gap);
+    expect(style?.rotation).toBeCloseTo(ctx.rotate.mock.calls[index][0]);
+  });
 });
 
 const pulse = {
@@ -56,6 +75,25 @@ it('uses only reported months without inventing times or albums for Apple charts
   const text = page.text.mock.calls.map(([value]) => value);
   expect(text).toEqual(expect.arrayContaining(['Jan', 'Apr', 'April #1', 'April artist']));
   expect(text.join(' ')).not.toMatch(/\d min|Albums|undefined/);
+});
+
+it.each([1, 2, 7, 12])('keeps the selection outline concentric with the artwork for %i months', count => {
+  const page = poster();
+  const selectable = Array.from({ length: count }, (_, index) => index);
+  const month = count - 1;
+  const highlights = new Map(selectable.map(index => [index, first]));
+  yearPulsePoster(page, { ...pulse, month, selectable, highlights, levels: [], peak: null });
+  const ctx = { roundRect: vi.fn(), beginPath: vi.fn(), stroke: vi.fn() };
+  for (const [draw] of page.draw.mock.calls) draw(ctx as unknown as CanvasRenderingContext2D);
+  expect(ctx.roundRect).toHaveBeenCalledTimes(1);
+  const [left, top, width, height, radius] = ctx.roundRect.mock.calls[0];
+  const [, x, y, size, options] = page.cover.mock.calls[month];
+  const inset = x - left;
+  expect(inset).toBeGreaterThan(0);
+  expect(y - top).toBeCloseTo(inset);
+  expect(width - size).toBeCloseTo(2 * inset);
+  expect(height - size).toBeCloseTo(2 * inset);
+  expect(options?.radius).toBeCloseTo(radius - inset);
 });
 
 it('keeps the busiest month and duration when no songs are identified', () => {

@@ -307,12 +307,14 @@
   }
 
   .steps {
+    --step-inset: 16px;
+    --step-size: 22px;
     display: grid;
     gap: 14px;
     list-style: none;
     margin: 0;
-    padding: 16px;
-    border-radius: 16px;
+    padding: var(--step-inset);
+    border-radius: calc(var(--step-inset) + var(--step-size) / 2);
     background: color-mix(in srgb, var(--text-primary) 6%, transparent);
   }
 
@@ -329,9 +331,8 @@
     flex-shrink: 0;
     display: inline-grid;
     place-items: center;
-    width: 22px;
-    height: 22px;
-    margin-top: -1px;
+    width: var(--step-size);
+    height: var(--step-size);
     border-radius: 50%;
     background: color-mix(in srgb, var(--text-primary) 14%, transparent);
     font-size: 12px;
@@ -388,8 +389,10 @@
   }
 
   .existing {
-    padding: 14px 16px 16px;
-    border-radius: 16px;
+    --summary-inset: 16px;
+    --summary-action-radius: var(--radius-sm);
+    padding: 14px var(--summary-inset) var(--summary-inset);
+    border-radius: calc(var(--summary-inset) + var(--summary-action-radius));
     background: color-mix(in srgb, var(--text-primary) 6%, transparent);
   }
 
@@ -460,7 +463,7 @@
     min-height: 40px;
     padding: 6px 12px;
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--summary-action-radius);
     color: var(--text-primary);
     cursor: pointer;
     font: inherit;
@@ -468,6 +471,7 @@
   }
 
   .chart-summary .primary-btn {
+    border-radius: var(--summary-action-radius);
     min-height: 40px;
     font-size: 14px;
   }
@@ -591,7 +595,7 @@
     min-height: 50px;
     padding: 0 18px;
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--sheet-action-radius);
     background: none;
     color: var(--lg-ink);
     font-family: var(--font-ui);

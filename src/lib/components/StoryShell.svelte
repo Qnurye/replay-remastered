@@ -55,7 +55,7 @@
   import { prioritizeFloatingGlass } from '../ui/liquid-glass';
   import { coverReveal, ghostReveal, revealExtent, type RevealItem } from '../ui/cover-reveal';
   import { playThreadWave, type ThreadWaveHandle, type WaveCrest } from '../motion/thread-wave';
-  import LanguagePicker from '../ui/LanguagePicker.svelte';
+  import SheetMenu from '../ui/SheetMenu.svelte';
   import Wordmark from '../ui/Wordmark.svelte';
   import Slide01ColorRibbon from './slides/Slide01ColorRibbon.svelte';
 
@@ -846,48 +846,14 @@
 
 <div class="sheet-palette" data-surface={effectivePalette.isDark ? 'dark' : 'light'} style={cssVars}>
   <NativeSheet analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} onClose={() => (menuOpen = false)}>
-    <div class="group">
-      <LanguagePicker />
-    </div>
-
-    <ul class="group group-spaced">
-      <li>
-        <button data-action="facts-open" type="button" class="option" aria-haspopup="dialog" onclick={openFactsFromMenu}>
-          <span class="option-title">{i18n.t('common.howItWorks')}</span>
-          {@render chevron()}
-        </button>
-      </li>
-      <li>
-        <button data-action="history-open" type="button" class="option" aria-haspopup="dialog" onclick={openTierB}>
-          <span class="option-title">{i18n.t(report.tierB ? 'facts.manageAction' : 'tierB.title')}</span>
-          {@render chevron()}
-        </button>
-      </li>
-    </ul>
-
-    <ul class="group group-spaced">
-      <li>
-        <button data-action="home" type="button" class="option" onclick={backHome}>
-          <span class="option-title">{i18n.t('common.home')}</span>
-          {@render chevron()}
-        </button>
-      </li>
-      {#if canConnectHistory}
-        <li>
-          <button data-action="connect" type="button" class="option" onclick={onConnectAppleMusic}>
-            <span class="option-title">{i18n.t('tierB.connect')}</span>
-            {@render chevron()}
-          </button>
-        </li>
-      {/if}
-      {#if appleConnected && onDisconnectAppleMusic}
-        <li>
-          <button data-action="sign-out" type="button" class="option option-destructive" onclick={disconnectApple}>
-            <span class="option-title">{i18n.t('common.signOut')}</span>
-          </button>
-        </li>
-      {/if}
-    </ul>
+    <SheetMenu
+      onFacts={openFactsFromMenu}
+      onHistory={openTierB}
+      hasHistory={!!report.tierB}
+      onHome={backHome}
+      onConnect={canConnectHistory ? onConnectAppleMusic : undefined}
+      onSignOut={appleConnected && onDisconnectAppleMusic ? disconnectApple : undefined}
+    />
   </NativeSheet>
 
   {#if FactsSheetComponent}
@@ -902,12 +868,6 @@
 
   <ReportEntryNotice open={entryOpen} onDismiss={() => (entryOpen = false)} />
 </div>
-
-{#snippet chevron()}
-  <svg class="chevron" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-    <path d="M9 5.5l6.5 6.5L9 18.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
-  </svg>
-{/snippet}
 
 <style>
   .stage {
@@ -1355,69 +1315,5 @@
 
   .sheet-palette {
     display: contents;
-  }
-
-  .group {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    overflow: hidden;
-    border-radius: 16px;
-    background: color-mix(in srgb, var(--text-primary) 7%, transparent);
-  }
-
-  [data-surface='light'] .group {
-    background: rgba(255, 255, 255, 0.32);
-  }
-
-  .group-spaced {
-    margin-top: 16px;
-  }
-
-  .option {
-    position: relative;
-    isolation: isolate;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    min-height: 48px;
-    padding: 10px 16px;
-    border: 0;
-    background: transparent;
-    text-align: left;
-    font-family: var(--font-ui);
-    font-size: 15px;
-    color: var(--lg-ink);
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-    transition: background-color 120ms ease;
-  }
-
-  .option:hover,
-  .option:focus-visible {
-    background-color: color-mix(in srgb, var(--text-primary) 6%, transparent);
-    outline: none;
-  }
-
-  .option:active {
-    background-color: color-mix(in srgb, var(--text-primary) 12%, transparent);
-    transition-duration: 0ms;
-  }
-
-  .option-title {
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .option-destructive .option-title {
-    text-align: center;
-  }
-
-  .chevron {
-    flex-shrink: 0;
-    margin-left: -4px;
-    color: color-mix(in srgb, currentColor 55%, transparent);
   }
 </style>

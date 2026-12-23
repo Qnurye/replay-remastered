@@ -1,4 +1,4 @@
-import { targetDock, type createDockSimulation } from './rida-physics';
+import { SEGMENT_INSET, segmentWidth, targetDock, type createDockSimulation } from './rida-physics';
 
 export type LensInput =
   | { type: 'down' | 'move'; x: number; y?: number; index?: number; time: number }
@@ -38,12 +38,12 @@ export function segmentPress(
   x: number,
 ) {
   const count = Math.max(1, options.length);
-  const slot = Math.max(1, (width - 6) / count);
+  const slot = Math.max(1, segmentWidth(width, count));
   if (button) {
     const hit = options.findIndex(option => option.value === button.value);
     if (hit >= 0) return { index: hit, extent: button.offsetWidth || slot };
   }
-  return { index: Math.max(0, Math.min(count - 1, Math.floor((x - 3) / slot))), extent: slot };
+  return { index: Math.max(0, Math.min(count - 1, Math.floor((x - SEGMENT_INSET) / slot))), extent: slot };
 }
 
 let nextGeneration = 0;

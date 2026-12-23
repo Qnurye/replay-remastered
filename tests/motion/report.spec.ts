@@ -181,7 +181,11 @@ test('player, song flights and album stack keep a single selection', async ({ pa
   const after = await player.boundingBox();
   expect(Math.abs(after!.height - before!.height)).toBeLessThan(1);
   await turn(page, 'top-songs');
+  const slotRadius = await page.locator('.slot.is-long').evaluate(el => getComputedStyle(el).borderRadius);
   await action(page, 'mix-replay').click();
+  await expect(page.locator('.slot:not(.is-filled)').first()).toHaveCSS('border-radius', slotRadius);
+  await expect(page.locator('.s03-flight-face').first()).toHaveCSS('border-radius', slotRadius);
+  await expect(page.locator('.s03-flight-shadow').first()).toHaveCSS('border-radius', slotRadius);
   await expect(page.locator('.slot.is-filled')).toHaveCount(2);
   await expect(page.locator('.s03-flight')).toHaveCount(0);
   await action(page, 'song-select').nth(2).click();

@@ -382,7 +382,7 @@
 <svelte:document bind:visibilityState={visibility} />
 
 <div class="now-playing">
-  <LiquidGlassRenderer variant="card" radius={22} {reducedMotion} />
+  <LiquidGlassRenderer variant="card" {reducedMotion} />
   <div class="meta-stack" class:is-expanded={expanded} lang={catalogLang(i18n.locale, song.name, song.artistName)}>
     <div class="meta" aria-hidden={expandable}>
       {#each LINES as line (line)}
@@ -510,7 +510,7 @@
     flex-direction: column;
     min-width: 0;
     padding: 16px var(--np-inset) 6px;
-    border-radius: 22px;
+    border-radius: var(--radius-player);
     font-family: var(--np-font);
     color: var(--text-primary);
   }

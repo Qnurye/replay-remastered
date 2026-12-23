@@ -274,6 +274,14 @@
     margin: 0;
   }
 
+  .column,
+  .month {
+    --month-radius: var(--radius-sm);
+    --month-inset: clamp(4px, 1.7cqi, 7px);
+    --mark-radius: max(0px, calc(var(--month-radius) - var(--month-inset)));
+    border-radius: var(--month-radius);
+  }
+
   .bars {
     display: grid;
     grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -293,7 +301,6 @@
     height: 100%;
     padding: 0;
     border: 0;
-    border-radius: var(--radius-sm);
     background: none;
     color: inherit;
     cursor: pointer;
@@ -322,10 +329,10 @@
 
   .bar {
     position: absolute;
-    inset-inline: 22%;
-    bottom: 6px;
-    height: calc((100% - 12px) * var(--level));
-    border-radius: var(--radius-xs);
+    inset-inline: var(--month-inset);
+    bottom: var(--month-inset);
+    height: calc((100% - 2 * var(--month-inset)) * var(--level));
+    border-radius: var(--mark-radius);
     background: color-mix(in srgb, var(--text-primary) 30%, transparent);
     transform-origin: 50% 100%;
     animation: bar-in 640ms var(--ease-editorial) var(--delay) both;
@@ -358,9 +365,8 @@
     align-items: center;
     gap: 5px;
     min-width: 0;
-    padding: 6px 5px;
+    padding: var(--month-inset);
     border: 0;
-    border-radius: var(--radius-sm);
     background: none;
     color: inherit;
     cursor: pointer;
@@ -372,7 +378,7 @@
     width: 100%;
     height: auto;
     aspect-ratio: 1;
-    border-radius: var(--sleeve-radius);
+    border-radius: var(--mark-radius);
     object-fit: cover;
     pointer-events: none;
   }

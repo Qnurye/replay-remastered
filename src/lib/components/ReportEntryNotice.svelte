@@ -151,7 +151,7 @@
     min-height: 48px;
     padding: 0 20px;
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--sheet-action-radius);
     background: none;
     color: var(--lg-ink);
     font-family: var(--font-ui);

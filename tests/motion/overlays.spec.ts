@@ -1,5 +1,4 @@
-import type { Page } from '@playwright/test';
-import { REPORT_YEAR } from '../../src/lib/season';
+import { openLogin } from './apple';
 import { action, continueFromNotice, enter, expect, frames, saveFrames, test } from './report';
 
 for (const width of [390, 1100]) {
@@ -56,32 +55,6 @@ test('a short pull returns the mobile sheet and a long pull dismisses it', async
   await expect(action(page, 'privacy-open')).toBeEnabled();
 });
 
-async function openLogin(page: Page) {
-  await page.addInitScript(() => {
-    Object.assign(window, {
-      MusicKit: {
-        configure: async () => ({
-          authorize: () => new Promise((resolve, reject) => {
-            window.addEventListener('accept-login', () => resolve('synthetic'), { once: true });
-            window.addEventListener('cancel-login', () => reject(Error('cancelled')), { once: true });
-            document.documentElement.dataset.authorizing = 'true';
-          }),
-        }),
-      },
-    });
-  });
-  await page.route('**/token', route => route.fulfill({ json: { token: 'demo', expiresIn: 120 } }));
-  await page.goto('/');
-  const heading = page.locator('.landing .question');
-  await expect(heading).toBeInViewport();
-  await expect(heading).toHaveCSS('opacity', '1');
-  await expect(heading).not.toHaveCSS('color', 'rgba(0, 0, 0, 0)');
-  await action(page, 'connect').first().click();
-  await expect(page.locator('html')).toHaveAttribute('data-authorizing', 'true');
-  await expect(page.locator('.launch')).toBeVisible();
-  await frames(page, 4);
-}
-
 test('an aborted launch leaves a usable landing or error screen', async ({ page }) => {
   await openLogin(page);
   await page.evaluate(() => window.dispatchEvent(new Event('cancel-login')));
@@ -91,21 +64,6 @@ test('an aborted launch leaves a usable landing or error screen', async ({ page 
 });
 
 test('launch holds input until the first report is ready', async ({ page }) => {
-  await page.route('https://api.music.apple.com/**', route => {
-    const url = new URL(route.request().url());
-    const songs = Array.from({ length: 12 }, (_, index) => ({
-      type: 'songs', id: String(101 + index),
-      attributes: {
-        name: 'Song ' + index, artistName: 'Artist ' + index, albumName: 'Album ' + index,
-        releaseDate: (REPORT_YEAR - index) + '-02-01', genreNames: ['Jazz'],
-      },
-    }));
-    const data = url.searchParams.get('filter[year]') === 'latest' ? [{
-      id: String(REPORT_YEAR), type: 'music-summaries', attributes: { year: REPORT_YEAR, period: 'year' },
-      views: { 'top-songs': { data: songs } },
-    }] : [];
-    return route.fulfill({ json: { data }, headers: { 'Access-Control-Allow-Origin': '*' } });
-  });
   await openLogin(page);
   await expect(page.locator('.launch .veil')).toHaveCSS('opacity', '1');
   const samples = await page.evaluate(async () => {

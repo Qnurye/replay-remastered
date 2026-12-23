@@ -69,7 +69,7 @@
     --drawer-duration: 300ms;
     display: flex;
     flex-direction: column;
-    border-radius: var(--radius-lg, 18px);
+    border-radius: var(--menu-item-radius);
   }
 
   .lang-trigger,
@@ -86,7 +86,7 @@
     min-height: 46px;
     padding: 10px 14px;
     border: 0;
-    border-radius: var(--radius-md, 14px);
+    border-radius: inherit;
     background: transparent;
     text-align: left;
     font-family: var(--font-ui);
@@ -131,9 +131,10 @@
   }
 
   .lang-list {
+    --language-inset: 4px;
     display: grid;
     gap: 4px;
-    padding: 8px 4px 4px;
+    padding: 8px var(--language-inset) var(--language-inset);
     margin: 0;
     list-style: none;
   }
@@ -146,7 +147,7 @@
     min-height: 44px;
     padding: 10px 12px 10px 14px;
     border: 0;
-    border-radius: var(--radius-sm, 10px);
+    border-radius: max(0px, calc(var(--menu-item-radius) - var(--language-inset)));
     background: transparent;
     font-family: var(--font-ui);
     font-size: 14px;
