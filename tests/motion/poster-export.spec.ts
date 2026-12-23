@@ -89,6 +89,22 @@ test('the share icon sends the selected poster and respects cancellation', async
   await expect(rewatch).toHaveCSS('height', '44px');
 });
 
+test('the first composer export after a screenshot matches a repeat with warm fonts', async ({ page }) => {
+  await enter(page, 'classical');
+  const save = action(page, 'poster-save');
+  await downloadPng(save, 'color-ribbon');
+  await turn(page, 'composers');
+  await page.route('**/inter-latin-600-normal-*.woff2', async route => {
+    await new Promise(resolve => setTimeout(resolve, 250));
+    await route.continue();
+  });
+  await page.screenshot({ path: test.info().outputPath('composers-before-export.png') });
+  const first = await downloadPng(save, 'composers');
+  await page.evaluate(async () => { await document.fonts.load('600 32px Inter', 'Replay'); });
+  const second = await downloadPng(save, 'composers');
+  expect(first.equals(second), 'the first export used different lettering').toBe(true);
+});
+
 test('composer and summary exports survive unavailable web fonts and no file sharing', async ({ page }) => {
   const blocked = new Set<string>();
   await page.route('**/*.woff2', route => {
