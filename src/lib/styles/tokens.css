@@ -537,7 +537,15 @@ a {
   z-index: -1;
 }
 
+:root .now-playing.lg-surface:has(> .glass-material:not(.is-live) > canvas) {
+  background: color-mix(in srgb, var(--lg-base) var(--glass-clear-opacity), transparent);
+  box-shadow: none;
+  -webkit-backdrop-filter: blur(20px) saturate(120%);
+  backdrop-filter: blur(20px) saturate(120%);
+}
+
 :root .lg-surface:has(> .glass-material > canvas)::before {
+  opacity: 0.3;
   transition: opacity var(--glass-tone-fade);
 }
 

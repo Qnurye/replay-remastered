@@ -140,6 +140,7 @@ export function connectSurface(
   show: (ready: boolean) => void,
   options: { bezel?: number; rim?: Uint8Array },
 ) {
+  if (failed) return;
   const id = ++serial;
   const host = canvas.parentElement!;
   const owner = host.parentElement!;
@@ -151,6 +152,17 @@ export function connectSurface(
   let rim = options.rim;
   let timer: number | undefined;
   let previous = '';
+  let stopPress: (() => void) | undefined;
+
+  function present(ready: boolean) {
+    if (ready) {
+      stopPress ??= trackGlassPress(source, x => post({ type: 'press', id, x }));
+    } else {
+      stopPress?.();
+      stopPress = undefined;
+    }
+    show(ready);
+  }
 
   function update() {
     if (!visible || failed || width < 2 || height < 2) return;
@@ -170,13 +182,13 @@ export function connectSurface(
     try {
       startWorker();
       const surface = previous ? undefined : transferSurface(canvas);
-      clients.set(id, show);
+      clients.set(id, present);
       post({ type: 'surface', id, canvas: surface, config, rim });
       previous = signature;
     } catch {
       clients.delete(id);
       if (!clients.size) releaseWorker();
-      show(false);
+      present(false);
     }
   }
 
@@ -201,9 +213,6 @@ export function connectSurface(
   if (scene) theme.observe(scene, { attributes: true, attributeFilter: ['style', 'data-surface'] });
   theme.observe(source, { attributes: true, attributeFilter: ['data-glass-tone', 'data-glass-mixed', 'class'] });
   if (owner !== source) theme.observe(owner, { attributes: true, attributeFilter: ['class', 'style'] });
-  const stopPress = trackGlassPress(source, x => {
-    if (previous && !failed) post({ type: 'press', id, x });
-  });
 
   return {
     light(next: Uint8Array) {
