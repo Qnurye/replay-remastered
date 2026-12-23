@@ -117,7 +117,7 @@
     for (const [kind, button] of buttons) {
       const press = values[`press-${kind}`];
       button.style.setProperty('--halo', String(Math.max(0, press, values[`hover-${kind}`] * HOVER_HALO)));
-      button.style.setProperty('--shrink', String(1 - press * 0.16));
+      button.style.setProperty('--press-scale', String(reducedMotion ? 1 : 1 + Math.max(0, press) * 0.1));
     }
     zoneEl?.style.setProperty('--grow', String(Math.min(1, grow)));
   }
@@ -382,7 +382,7 @@
 <svelte:document bind:visibilityState={visibility} />
 
 <div class="now-playing">
-  <LiquidGlassRenderer variant="card" {reducedMotion} />
+  <LiquidGlassRenderer variant="card" {reducedMotion} stretch />
   <div class="meta-stack" class:is-expanded={expanded} lang={catalogLang(i18n.locale, song.name, song.artistName)}>
     <div class="meta" aria-hidden={expandable}>
       {#each LINES as line (line)}
@@ -763,7 +763,7 @@
   .control {
     isolation: isolate;
     --direction: 1;
-    --shrink: 1;
+    --press-scale: 1;
     --halo: 0;
     position: relative;
     display: inline-flex;
@@ -803,7 +803,7 @@
     width: 32px;
     height: 20px;
     overflow: visible;
-    transform: scale(calc(var(--direction) * var(--shrink)), var(--shrink));
+    transform: scale(calc(var(--direction) * var(--press-scale)), var(--press-scale));
   }
 
   .is-play .glyph {

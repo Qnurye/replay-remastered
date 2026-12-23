@@ -1,7 +1,19 @@
-import { CRYSTAL_MARGIN, normalizeCrystalConfig, surfaceRadius, type SurfaceMessage, type SurfaceTarget } from './glass-surface';
+import { CRYSTAL_MARGIN, normalizeCrystalConfig, surfaceRadius, type GlassPalette, type SurfaceMessage, type SurfaceTarget } from './glass-surface';
+import { trackGlassPress } from './track-press';
 
 export function createGlassWorker() {
   return new Worker(new URL('./liquid-lens.worker.ts', import.meta.url), { type: 'module' });
+}
+
+export function glassPalette(source: HTMLElement, style = getComputedStyle(source)): GlassPalette {
+  const tone = source.dataset.glassTone;
+  const isDark = (tone ?? source.closest<HTMLElement>('[data-surface]')?.dataset.surface) !== 'light';
+  return {
+    isDark,
+    bgColor: style.getPropertyValue(tone ? '--lg-base' : '--bg').trim() || (isDark ? '#11100f' : '#ffffff'),
+    inkColor: style.getPropertyValue(tone ? '--lg-ink' : '--text-primary').trim() || (isDark ? '#f4efe8' : '#101013'),
+    accentColor: style.getPropertyValue('--accent').trim() || '#d9a066',
+  };
 }
 
 function surfaceLayers(canvas: HTMLCanvasElement) {
@@ -34,7 +46,7 @@ async function presentLayer(canvas: HTMLCanvasElement) {
   const y = glassSlice === 'bottom' ? canvas.height - height : glassSlice === 'top' ? 0 : Math.floor(canvas.height / 2);
   const strip = await createImageBitmap(canvas, x, y, width, height);
   try {
-    return (!glassSlice && glassRenderer !== 'segmented') || painted(strip, width, height);
+    return glassRenderer === 'handle' || painted(strip, width, height);
   } finally {
     strip.close();
   }
@@ -128,6 +140,7 @@ export function connectSurface(
   show: (ready: boolean) => void,
   options: { bezel?: number; rim?: Uint8Array },
 ) {
+  if (failed) return;
   const id = ++serial;
   const host = canvas.parentElement!;
   const owner = host.parentElement!;
@@ -139,32 +152,44 @@ export function connectSurface(
   let rim = options.rim;
   let timer: number | undefined;
   let previous = '';
+  let stopPress: (() => void) | undefined;
+
+  function present(ready: boolean) {
+    if (ready) {
+      stopPress ??= trackGlassPress(source, x => post({ type: 'press', id, x }));
+    } else {
+      stopPress?.();
+      stopPress = undefined;
+    }
+    show(ready);
+  }
 
   function update() {
     if (!visible || failed || width < 2 || height < 2) return;
     const style = getComputedStyle(host);
-    const tone = source.dataset.glassTone;
     const config = normalizeCrystalConfig({
+      ...glassPalette(source, style),
       width, height,
       radius: surfaceRadius(style.borderTopLeftRadius, width, height),
       bottomRadius: surfaceRadius(style.borderBottomLeftRadius, width, height),
       bezel: options.bezel,
       dpr: Math.min(window.devicePixelRatio || 1, Math.sqrt(960000 / (width * height))),
-      bgColor: style.getPropertyValue('--bg').trim(),
-      isDark: (tone ?? scene?.dataset.surface) !== 'light',
+      bodyAlpha: Number(style.getPropertyValue('--glass-body-opacity').trim() || 1),
+      refractive: owner.classList.contains('refractive'),
+      selected: source.classList.contains('is-active'),
     });
     const signature = JSON.stringify(config);
     if (signature === previous) return;
     try {
       startWorker();
       const surface = previous ? undefined : transferSurface(canvas);
-      clients.set(id, show);
+      clients.set(id, present);
       post({ type: 'surface', id, canvas: surface, config, rim });
       previous = signature;
     } catch {
       clients.delete(id);
       if (!clients.size) releaseWorker();
-      show(false);
+      present(false);
     }
   }
 
@@ -187,7 +212,8 @@ export function connectSurface(
   observer.observe(host);
   const theme = new MutationObserver(scheduleUpdate);
   if (scene) theme.observe(scene, { attributes: true, attributeFilter: ['style', 'data-surface'] });
-  theme.observe(source, { attributes: true, attributeFilter: ['data-glass-tone'] });
+  theme.observe(source, { attributes: true, attributeFilter: ['data-glass-tone', 'data-glass-mixed', 'class'] });
+  if (owner !== source) theme.observe(owner, { attributes: true, attributeFilter: ['class', 'style'] });
 
   return {
     light(next: Uint8Array) {
@@ -200,6 +226,7 @@ export function connectSurface(
       observer.disconnect();
       resize.disconnect();
       theme.disconnect();
+      stopPress?.();
       if (clients.delete(id)) post({ type: 'dispose', id });
       if (!clients.size) releaseWorker();
     },

@@ -243,6 +243,19 @@ function stepPresence(p: Dock['presence'], dt: number, lift: number, falling: bo
   }
 }
 
+export function isPassiveSelection(dock: Dock) {
+  return !dock.handle && !dock.pressed && dock.lift.phase === 'resting';
+}
+
+export function advanceDockSimulation(dock: Dock, elapsed: number) {
+  const seconds = Math.max(0.001, Math.min(elapsed, isPassiveSelection(dock) ? 0.5 : 0.05));
+  const steps = Math.ceil(seconds * 120);
+  const dt = seconds / steps;
+  let frame = stepDockSimulation(dock, dt);
+  for (let i = 1; i < steps; i++) frame = stepDockSimulation(dock, dt);
+  return frame;
+}
+
 export function stepDockSimulation(d: Dock, dt: number) {
   const { bar, width, height, flex, presence, handle, extent, faceHeight } = d;
   stepLift(d.lift, dt);

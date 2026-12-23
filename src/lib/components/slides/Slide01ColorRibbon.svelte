@@ -493,7 +493,10 @@
     {#if minutes !== undefined}
       <h1 class="time">
         <span class="lead">{i18n.t('slide01.heroLead')}</span>
-        <span class="amount"><strong class="minutes"><RollingNumber value={minutes} from={0} paused={entryOpen} /></strong> <span class="unit">{minuteUnit}</span></span>
+        <span class="amount">
+          <strong class="minutes"><RollingNumber value={minutes} from={0} paused={entryOpen} proportional /></strong>
+          <span class="unit">{minuteUnit}</span>
+        </span>
       </h1>
     {:else}
       <h1 class="mood" style:--characters={Math.max(...words.map(word => [...word].length))}>
@@ -658,13 +661,16 @@
   }
 
   .minutes {
-    --roll-column: 0.61em;
     font: inherit;
     font-size: min(20cqi, 12svh, 106px);
-    font-variant-numeric: lining-nums tabular-nums;
     line-height: 1;
-    letter-spacing: -0.055em;
+    letter-spacing: normal;
     white-space: nowrap;
+  }
+
+  :global([data-heavy]) .minutes,
+  :global([data-edition='modern']) .minutes {
+    letter-spacing: -0.045em;
   }
 
   .slide:is([data-locale='en'], [data-locale='fr'], [data-locale='es']) .minutes {

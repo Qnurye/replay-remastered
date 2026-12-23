@@ -178,7 +178,11 @@
   </div>
 {/snippet}
 
-<GlassPanel interactive={Boolean(scroll)} header={disclosureProgress === undefined ? header : undefined}>
+<GlassPanel
+  interactive={Boolean(scroll)}
+  stretch={expands || collapsed !== undefined}
+  header={disclosureProgress === undefined ? header : undefined}
+>
   {#if disclosureProgress !== undefined}
     <div
       class="disclosure"

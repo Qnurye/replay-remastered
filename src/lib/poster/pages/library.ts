@@ -1,4 +1,5 @@
-import { quoteTitle, t } from '../../i18n';
+import { formatNumber, isZhLocale, quoteTitle, t, type Locale } from '../../i18n';
+import { trackAt } from '../../report-tracks';
 import type { ColorRibbonStop, RankedSong, ResolvedArtwork } from '../../types';
 import { posterCaption, type PageText, type PosterPage } from '../page';
 
@@ -45,7 +46,7 @@ interface RibbonStory {
 export function colorRibbonPoster(page: PosterPage, { tracks, center, bands, minutes, minuteUnit, words }: RibbonStory) {
   const secondary = page.palette.textSecondary;
   if (minutes !== undefined) {
-    centered(page, t('slide01.heroLead', undefined, page.locale), 210, 52, { color: secondary });
+    centered(page, t('poster.totalTime', undefined, page.locale), 210, 52, { color: secondary });
     centered(page, minutes, 280, 182, { family: 'display' });
     centered(page, minuteUnit, 500, 54, { color: secondary });
   } else {
@@ -55,7 +56,9 @@ export function colorRibbonPoster(page: PosterPage, { tracks, center, bands, min
 
   coverFan(page, tracks, center);
   const active = tracks[center];
-  caption(page, active.name, active.artistName, 1314);
+  page.text(t('poster.songRank', { rank: active.rank }, page.locale), 72, 1286, 936, 36, { color: secondary });
+  page.text(active.name, 72, 1342, 936, 74, { family: 'display', lines: 2, height: 176 });
+  if (active.artistName) page.text(active.artistName, 72, 1532, 936, 46, { color: secondary });
 
   const stripes = bands.map(({ hex, start, end }) => ({
     hex, left: Math.round(start * 936), right: Math.round(end * 936),
@@ -90,43 +93,65 @@ export function topSongPoster(page: PosterPage, song: RankedSong, rankLabel: str
 interface LineupStory {
   songs: RankedSong[];
   active: RankedSong;
-  runtime: string;
   timedCount: number;
-  packing: { longest: RankedSong; fits: number } | null;
+  extremes: { longest: RankedSong; shortest: RankedSong } | null;
   seconds: (song: RankedSong) => string;
 }
 
-export function topSongsPoster(page: PosterPage, { songs, active, runtime, timedCount, packing, seconds }: LineupStory) {
+function durationComparison({ report }: PosterPage, { extremes }: LineupStory) {
+  const history = report.tierB?.chart?.durationComparison;
+  if (!history) return extremes;
+  const longest = trackAt(report.analysis, history.longestRank);
+  const shortest = trackAt(report.analysis, history.shortestRank);
+  return longest && shortest ? { longest, shortest } : extremes;
+}
+
+function songLength(song: RankedSong, locale: Locale, seconds: LineupStory['seconds']) {
+  if (!isZhLocale(locale)) return seconds(song);
+  const total = Math.round(song.durationInMillis / 1000);
+  const minutes = Math.floor(total / 60);
+  const rest = total % 60;
+  const length = !minutes ? `${rest} 秒` : rest ? `${minutes} 分 ${rest} 秒` : `${minutes} ${t('slide01.heroUnit', undefined, locale)}`;
+  return (song.estimatedDuration ? '≈' : '') + length;
+}
+
+export function topSongsPoster(page: PosterPage, story: LineupStory) {
+  const { songs, active, timedCount, seconds } = story;
   const { locale, palette } = page;
-  const count = songs.length;
-  const label = count === 10 ? t('chapter.top-songs', undefined, locale) : t('slide05.songsCount', { count }, locale);
-  if (packing) {
-    centered(page, t('slide03.longestLead', { count }, locale), 188, 42);
-    centered(page, seconds(packing.longest), 244, 96, { family: 'display' });
-    centered(page, t('slide03.fitsTimes', { count: packing.fits }, locale), 364, 42);
-    centered(page, `${label} ${runtime}`, 448, 38, { color: palette.textSecondary });
-  } else if (runtime) {
-    page.headline(runtime, label);
+  const comparison = durationComparison(page, story);
+  const extra = comparison && !songs.some(song => song.id === comparison.longest.id) ? comparison.longest : null;
+  if (comparison) {
+    const { longest, shortest } = comparison;
+    const fits = Math.floor(longest.durationInMillis / shortest.durationInMillis);
+    centered(page, t('poster.longestSong', undefined, locale), 194, 40, { color: palette.textSecondary });
+    centered(page, songLength(longest, locale, seconds), 260, 96, { family: 'display' });
+    if (fits >= 2) {
+      const duration = songLength(shortest, locale, seconds);
+      const count = (longest.estimatedDuration || shortest.estimatedDuration ? '≈' : '') + formatNumber(fits, locale);
+      centered(page, t('slide03.fitsTimes', { duration, count }, locale), 410, 42);
+    }
   } else {
-    page.headline(`${timedCount} / ${count}`, t('slide03.timed', undefined, locale));
+    page.headline(`${timedCount} / ${songs.length}`, t('slide03.timed', undefined, locale));
   }
 
-  const height = Math.min(156, Math.floor(1210 / count));
-  const gap = 1210 - count * height;
+  const rows = extra ? [...songs, extra] : songs;
+  const separation = extra ? 32 : 0;
+  const height = Math.min(156, Math.floor((1210 - separation) / rows.length));
+  const gap = 1210 - rows.length * height - separation;
   const size = Math.min(720, gap - 88);
   const showCover = size >= 240;
   if (showCover) {
     page.cover(active.artwork, 540 - size / 2, 524 + (gap - size) / 2, size, { rank: active.rank, shadow: true });
   }
   const top = 524 + (showCover ? gap : gap / 2);
-  songs.forEach((song, index) => page.row({
+  rows.forEach((song, index) => page.row({
     leading: String(song.rank).padStart(2, '0'),
     artwork: song.artwork,
     title: song.name,
     detail: song.artistName || song.albumName,
     trailing: seconds(song),
     highlight: song.id === active.id,
-  }, top + index * height, height));
+  }, top + index * height + (song === extra ? separation : 0), height));
 }
 
 interface CollectionStory {

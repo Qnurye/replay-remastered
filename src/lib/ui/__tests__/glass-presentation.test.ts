@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { onGlassPaint } from '../glass-surface-client';
+import { glassPalette, onGlassPaint } from '../glass-surface-client';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -25,8 +25,26 @@ function presentation(present = onGlassPaint) {
   return { canvas, show, reveal, flush, bitmap, close, pending };
 }
 
-it('waits for actual ink before replacing the readable label and closes both bitmaps', async () => {
-  const firstFrame = presentation();
+it('uses the page colors for glass and respects an explicit light button on a dark scene', () => {
+  const tokens: Record<string, string> = {
+    '--bg': '#11100f', '--text-primary': '#f4efe8', '--accent': '#d9a066',
+    '--lg-base': '#ffffff', '--lg-ink': '#101013',
+  };
+  const style = { getPropertyValue: (name: string) => tokens[name] ?? '' } as CSSStyleDeclaration;
+  const owner = { dataset: {}, closest: () => ({ dataset: { surface: 'dark' } }) } as unknown as HTMLElement;
+  expect(glassPalette(owner, style)).toEqual({
+    isDark: true, bgColor: '#11100f', inkColor: '#f4efe8', accentColor: '#d9a066',
+  });
+  owner.dataset.glassTone = 'light';
+  expect(glassPalette(owner, style)).toEqual({
+    isDark: false, bgColor: '#ffffff', inkColor: '#101013', accentColor: '#d9a066',
+  });
+});
+
+it.each(['segmented', 'surface'])('waits for actual %s pixels before replacing the fallback', async mode => {
+  vi.resetModules();
+  const firstFrame = presentation((await import('../glass-surface-client')).onGlassPaint);
+  firstFrame.canvas.dataset.glassRenderer = mode;
   const alpha = vi.fn().mockReturnValueOnce(0).mockReturnValue(255);
   vi.stubGlobal('document', {
     createElement: () => ({

@@ -121,7 +121,7 @@
             aria-describedby={describedBy}
             {@attach boostDrag}
           >
-            <LiquidGlassRenderer variant="sheet" />
+            <LiquidGlassRenderer variant="sheet" stretch />
             {#if !desktop.current}
               <Drawer.Grabber class="sheet-handle"><span class="grabber"></span></Drawer.Grabber>
             {/if}
@@ -326,7 +326,6 @@
   .sheet-footer {
     flex: none;
     padding: 12px var(--sheet-gutter) max(16px, env(safe-area-inset-bottom));
-    border-top: 1px solid color-mix(in srgb, var(--lg-ink) 10%, transparent);
   }
 
   @media (min-width: 720px) {

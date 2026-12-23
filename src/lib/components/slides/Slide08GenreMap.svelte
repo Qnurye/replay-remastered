@@ -6,13 +6,12 @@
   import { buildSlidePalette, hexToRgb, hslToHex, normalizeHex, relativeLuminance, rgbToHsl } from '../../color';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
   import GlassList from '../../ui/GlassList.svelte';
-  import GlassPanel from '../../ui/GlassPanel.svelte';
   import { genreTreemap, type CoverTile, type Rect } from '../../genre-treemap';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { trackAt } from '../../report-tracks';
   import { usePagePoster } from '../../poster/page';
-  import { genrePoster } from '../../poster/pages/genres';
+  import { genrePoster, OTHER_KEY } from '../../poster/pages/genres';
   import { countLabel } from '../../i18n/count-label';
 
   interface Props {
@@ -23,7 +22,6 @@
   let { report, onTintOverride }: Props = $props();
 
   const CARD_LIMIT = 6;
-  const OTHER_KEY = '__other__';
   const MAP_WIDTH = 400;
   const MAP_HEIGHT = 300;
   const CLUSTER_GAP = 6;
@@ -104,7 +102,6 @@
   });
   const islandTrack = $derived(island ? trackAt(report.analysis, island.rank) : null);
 
-  const songTitle = (name: string) => i18n.quote(catalogLabel(name));
   const share = (value: number, span: number) => `${((value / span) * 100).toFixed(3)}%`;
   const placeIn = (rect: Rect, frame: Rect) =>
     `left: ${share(rect.x - frame.x, frame.width)}; top: ${share(rect.y - frame.y, frame.height)}; width: ${share(rect.width, frame.width)}; height: ${share(rect.height, frame.height)}`;
@@ -171,6 +168,7 @@
 
   usePagePoster('genre-map', page => genrePoster(page, {
     genres: genres.map(genre => ({ ...genre, color: normalizeHex(toneOf(genre).fill, page.palette.textMuted) })),
+    allGenres,
     total,
     selectedKey,
     island: island && islandTrack
@@ -178,6 +176,10 @@
       : undefined,
   }));
 </script>
+
+{#snippet marker(tone: Tone)}
+  <span class="dot" class:is-ringed={tone.ringed} style:--tone={tone.fill} aria-hidden="true"></span>
+{/snippet}
 
 {#snippet linkIcon()}
   <svg class="link-icon" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
@@ -271,7 +273,7 @@
         onselect={choose}
       >
         {#snippet lead(genre)}
-          <span class="dot" class:is-ringed={toneOf(genre).ringed} style={`--tone: ${toneOf(genre).fill}`} aria-hidden="true"></span>
+          {@render marker(toneOf(genre))}
         {/snippet}
         {#snippet trail(genre)}
           {@const covers = coversOf(genre)}
@@ -310,34 +312,29 @@
   {/if}
 
   {#if island && islandTrack}
-    <GlassPanel as="section" label={i18n.t('slide08.loneTrack', { genre: island.name })}>
-      <div class="island">
-        <p class="island-label" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{i18n.t('slide08.loneTrack', { genre: island.name })}</p>
-        <a data-action="song-link" class="island-body" href={islandTrack.appleMusicUrl} target="_blank" rel="noopener noreferrer">
-          <img
-            class="island-cover"
-            data-artwork-color={islandTrack.artwork.bgColor}
-            src={islandTrack.artwork.url}
-            alt={catalogLabel(islandTrack.name)}
-            width="48"
-            height="48"
-            decoding="async"
-            use:dropFromRibbon={{ rank: island.rank, hex: islandTrack.artwork.bgColor, delay: 120 }}
-          />
-          <span class="track" lang={catalogLang(i18n.locale, islandTrack.name, islandTrack.artistName)}>
-            <span class="island-name">{songTitle(islandTrack.name)}</span>
-            <span class="track-meta track-meta-row">
-              <span class="tabular">{i18n.t('pulse.annualRank', { rank: island.rank })}</span>
-              <span class="track-artist">{catalogLabel(islandTrack.artistName)}</span>
-            </span>
+    {@const title = i18n.t('slide08.loneTrack', { genre: island.name })}
+    {@const genre = allGenres.find(item => item.key === island.name)}
+    <GlassList
+      items={[islandTrack]}
+      ordered={false}
+      label={title}
+      key={song => song.id}
+      name={() => title}
+      meta={song => `#${song.rank} ${i18n.quote(catalogLabel(song.name))} ${catalogLabel(song.artistName)}`}
+      action="song-link"
+      href={song => song.appleMusicUrl}
+    >
+      {#snippet lead(song)}
+        {@render marker(toneFor(genre?.color ?? song.artwork.bgColor, palette))}
+      {/snippet}
+      {#snippet trail(song)}
+        <span class="stack" aria-hidden="true">
+          <span class="sleeve" style:--i={0} use:dropFromRibbon={{ rank: song.rank, hex: song.artwork.bgColor, delay: 120 }}>
+            <img data-artwork-color={song.artwork.bgColor} src={artworkThumb(song.artwork.url)} alt="" width="34" height="34" decoding="async" />
           </span>
-          <span class="track-link">
-            {@render linkIcon()}
-            <span>{i18n.t('common.appleMusic')}</span>
-          </span>
-        </a>
-      </div>
-    </GlassPanel>
+        </span>
+      {/snippet}
+    </GlassList>
   {/if}
 </article>
 
@@ -620,8 +617,7 @@
     padding: 0 0 8px;
   }
 
-  .strip a,
-  .island-body {
+  .strip a {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 12px;
@@ -630,15 +626,12 @@
   }
 
   .strip a:hover .track-name,
-  .strip a:focus-visible .track-name,
-  .island-body:hover .island-name,
-  .island-body:focus-visible .island-name {
+  .strip a:focus-visible .track-name {
     text-decoration: underline;
     text-underline-offset: 3px;
   }
 
-  .strip a:focus-visible,
-  .island-body:focus-visible {
+  .strip a:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
     border-radius: var(--radius-xs);
@@ -663,11 +656,6 @@
     overflow-wrap: anywhere;
   }
 
-  .island-name {
-    overflow-wrap: anywhere;
-    line-height: 1.35;
-  }
-
   .track-meta-row {
     display: flex;
     gap: 8px;
@@ -679,8 +667,7 @@
     overflow-wrap: anywhere;
   }
 
-  .track-name,
-  .island-name {
+  .track-name {
     font-size: 14px;
   }
 
@@ -703,30 +690,6 @@
   .link-icon {
     flex: none;
     display: block;
-  }
-
-  .island {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 12px 12px 6px 16px;
-  }
-
-  .island-label {
-    margin: 0;
-    font-family: var(--font-ui);
-    font-size: 11px;
-    letter-spacing: 0.1em;
-    color: var(--text-secondary);
-  }
-
-  .island-cover {
-    width: 48px;
-    height: 48px;
-    object-fit: cover;
-    border: 0;
-    border-radius: max(3px, var(--sleeve-radius));
-    box-shadow: 0 6px 14px -4px rgba(0, 0, 0, 0.36);
   }
 
   @media (prefers-reduced-motion: reduce) {

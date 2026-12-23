@@ -50,24 +50,26 @@ it('matches all translation keys, values and placeholders across every locale', 
   }
 });
 
-it.each(LOCALE_LIST)('keeps play and most played labels independent of counts and ranks in $value', ({ value: locale }) => {
-  expect(t('slide03.runtime', undefined, locale)).not.toMatch(/[{}]/);
+it.each(LOCALE_LIST)('keeps the top songs heading and most played labels independent of runtime parameters and ranks in $value', ({ value: locale }) => {
+  expect(t('chapter.top-songs', undefined, locale)).not.toMatch(/[{}]/);
   expect(t('slide05.topOne', undefined, locale)).not.toMatch(/[0-9#]/);
   expect(t('slide05.avgYear', { year: 1992 }, locale)).toContain('1992');
 });
 
 it.each([
-  ['zh', '听得最多的 10 首歌中，最长一首的时长', '可以循环播放最短这首',
+  ['zh', '最常听的 10 首歌里，最长的一首有', '最短的一首能循环',
     '听得最多的 50 首歌中，来自这张专辑的有', '听得最多的 50 首歌中，来自这位艺人的有',
     '其中听得最多的是来自 2020 年的《Track》', '其中最能代表你音乐年龄的是来自 2020 年的《Track》'],
-  ['zh-TW', '聽得最多的 10 首歌中，最長一首的時長', '可以循環播放最短這首',
+  ['zh-TW', '最常聽的 10 首歌裡，最長的一首有', '最短的一首能循環',
     '聽得最多的 50 首歌中，來自這張專輯的有', '聽得最多的 50 首歌中，來自這位藝人的有',
     '其中聽得最多的是來自 2020 年的《Track》', '其中最能代表你音樂年齡的是來自 2020 年的《Track》'],
 ] as const)('connects song durations, chart counts and listening age in %s', (locale, lead, bridge, album, artist, most, age) => {
   expect(t('slide03.longestLead', { count: 10 }, locale)).toBe(lead);
   expect(t('slide03.shortestBridge', undefined, locale)).toBe(bridge);
   expect(t('slide03.loopUnit', undefined, locale)).toBe('次');
-  expect(t('slide03.fitsTimes', { count: 3 }, locale)).toBe(`${bridge} 3 次`);
+  expect(t('slide03.fitsTimes', { duration: '2 分 22 秒', count: 3 }, locale)).toBe(
+    locale === 'zh' ? '最短的一首 2 分 22 秒，可以循环 3 次' : '最短的一首 2 分 22 秒，可以循環 3 次',
+  );
   expect(t('slide04.kicker', { base: 50 }, locale)).toBe(album);
   expect(t('slide04.artistKicker', { base: 50 }, locale)).toBe(artist);
   expect(eraExplain(locale, 'a', 'release', 'Track', 2020)).toBe(most);
@@ -218,9 +220,9 @@ it('uses an explicit locale without changing the active locale', () => {
   expect(state.message).not.toMatch(cjk);
   const report = buildReplayReport(dataset, undefined, 'en');
   expect(report.identity).toEqual(state.report.identity);
-  expect(computePosterLayout(report, 'a-front', 'zh').blocks).toContainEqual(expect.objectContaining({ text: '听歌最多的月份' }));
+  expect(computePosterLayout(report, 'a-front', 'zh').blocks).toContainEqual(expect.objectContaining({ text: '听歌高峰' }));
   report.source = 'apple-music';
-  expect(computePosterLayout(report, 'a-front', 'en').blocks).toContainEqual(expect.objectContaining({ text: 'Peak month' }));
+  expect(computePosterLayout(report, 'a-front', 'en').blocks).toContainEqual(expect.objectContaining({ text: 'Listening peaks' }));
   expect(getLocale()).toBe('zh');
   setLocale('en');
   const old = buildReportState(datasetFor('edge-outdated-year'));

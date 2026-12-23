@@ -15,7 +15,7 @@ import { LENS_CONTEXT, createLensMachine, stepLensMachine } from '../liquid-lens
 import { connectLens, segmentPress, settleOn, type LensMessage, type LensSettings } from '../liquid-lens-client';
 
 import {
-  createDockSimulation, createFlex, createLift, createSpring, fitDockSimulation, pressDock, pullDock,
+  advanceDockSimulation, createDockSimulation, createFlex, createLift, createSpring, fitDockSimulation, pressDock, pullDock,
   releaseDock, retargetSpring, rubberBand, setLift, stepDockSimulation, stepFlex,
   stepLift, stepSpring, stretchBar, targetDock,
 } from '../rida-physics';
@@ -96,6 +96,25 @@ describe('liquid lens', () => {
 
 describe('dock motion', () => {
   const dt = 1 / 120;
+
+  it('catches up a passive selection after a delayed paint without skipping a new press', () => {
+    const dock = createDockSimulation(140, 42, 2, 0);
+    settleOn(dock, 1);
+    const interrupted = advanceDockSimulation(dock, 0.1);
+    expect(interrupted.pill.x).toBeGreaterThan(dock.start);
+    expect(interrupted.pill.x).toBeLessThan(dock.start + dock.extent);
+    const caughtUp = advanceDockSimulation(dock, 0.4);
+    const reference = createDockSimulation(140, 42, 2, 0);
+    settleOn(reference, 1);
+    for (let i = 1; i < 60; i++) stepDockSimulation(reference, dt);
+    expect(caughtUp.pill).toEqual(stepDockSimulation(reference, dt).pill);
+    expect(Math.abs(dock.x.value - dock.x.target)).toBeLessThan(0.5);
+    pressDock(dock, 0);
+    const held = advanceDockSimulation(dock, 0.5);
+    expect(held.lift).toBeGreaterThan(0);
+    expect(held.lift).toBeLessThan(1);
+    expect(dock.x.value).toBeGreaterThan(dock.width / 2);
+  });
 
   it.each([0.75, 1, 1.4])('integrates damping ratio %s independently of frame rate', dampingRatio => {
     const spring = createSpring(0);
@@ -413,7 +432,17 @@ describe('lens connection', () => {
     second.lens.destroy();
   });
 
-  it('turns a pure tab change into a label refresh plus select without resizing the canvas', () => {
+  it('sends the highlighted labels with their new selection in a single frame', () => {
+    const { lens, posted, state, rasterize } = harness();
+    posted.length = 0;
+    state.highlight = state.index = 1;
+    lens.update();
+    lens.update();
+    expect(posted).toEqual([{ type: 'select', index: 1, labelBitmap: rasterize.mock.results.at(-1)?.value }]);
+    expect(rasterize).toHaveBeenCalledTimes(2);
+  });
+
+  it('reuses preview labels when their tab is selected without resizing the canvas', () => {
     const { lens, posted, transfer, state, rasterize } = harness();
     posted.length = 0;
     state.highlight = 2;

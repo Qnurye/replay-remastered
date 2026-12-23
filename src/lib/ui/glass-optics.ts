@@ -79,13 +79,15 @@ export function glassSource(shape: GlassShape) {
 
 const FLAT_GLASS = '(prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)';
 
-export function nativeGlassOptics() {
-  return typeof window !== 'undefined' && 'chrome' in window && CSS.supports('backdrop-filter', 'url("#lens")');
+export function nativeGlassOptics(floating = false) {
+  return typeof window !== 'undefined' && 'chrome' in window
+    && !(floating && window.matchMedia('(pointer: coarse)').matches)
+    && CSS.supports('backdrop-filter', 'url("#lens")');
 }
 
-export function watchNativeGlass(update: (native: boolean, allowed: boolean) => void) {
+export function watchNativeGlass(update: (native: boolean, allowed: boolean) => void, floating = false) {
   const flat = matchMedia(FLAT_GLASS);
-  const native = nativeGlassOptics();
+  const native = nativeGlassOptics(floating);
   const apply = () => update(native && !flat.matches, !flat.matches);
   flat.addEventListener('change', apply);
   apply();

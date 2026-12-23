@@ -3,6 +3,7 @@ import { GLASS_SCALE, glassBand, glassDisplacement, glassMap } from '../glass-op
 
 describe.each([
   { width: 320, height: 52, radius: 999 },
+  { width: 38, height: 38, radius: 19 },
   { width: 40, height: 40, radius: 999 },
   { width: 180, height: 44, radius: 12 },
 ])('glass for a $width by $height button', (shape) => {

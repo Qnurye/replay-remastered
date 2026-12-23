@@ -1,13 +1,14 @@
 import { SEGMENT_INSET, segmentWidth, targetDock, type createDockSimulation } from './rida-physics';
+import type { GlassPalette } from './glass-surface';
 
 export type LensInput =
   | { type: 'down' | 'move'; x: number; y?: number; index?: number; time: number }
   | { type: 'up'; x?: number; y?: number; dragged?: boolean; time: number; index?: number }
-  | { type: 'select'; index: number }
+  | { type: 'select'; index: number; labelBitmap?: ImageBitmap }
   | { type: 'tick'; seconds: number };
 
 export type LensSettings =
-  | { mode: 'segmented'; count: number; index: number; bgColor: string; inkColor: string; accentColor: string; isDark: boolean; labels: string }
+  | (GlassPalette & { mode: 'segmented'; count: number; index: number; labels: string })
   | { mode: 'handle'; leftColor: string; rightColor: string; dragging: boolean; velocity: number; seamPercent: number };
 
 export type LensLayout = LensSettings & { width: number; height: number; dpr: number; reducedChroma: boolean };
@@ -80,16 +81,13 @@ export function connectLens(
     worker?.postMessage(message, transfer);
   }
   function refresh(next: typeof sent, dpr: number) {
-    if (next.labels !== sent.labels) {
-      const labelBitmap = rasterize?.(dpr);
-      if (labelBitmap) {
-        sent.labels = next.labels;
-        post({ type: 'labels', labelBitmap }, [labelBitmap]);
-      }
-    }
+    const labelBitmap = next.labels !== sent.labels ? rasterize?.(dpr) : undefined;
+    if (labelBitmap) sent.labels = next.labels;
     if (!interacting && next.index !== undefined && next.index !== sent.index) {
       sent.index = next.index;
-      post({ type: 'select', index: next.index });
+      post({ type: 'select', index: next.index, labelBitmap }, labelBitmap ? [labelBitmap] : []);
+    } else if (labelBitmap) {
+      post({ type: 'labels', labelBitmap }, [labelBitmap]);
     }
   }
   function update() {

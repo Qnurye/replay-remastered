@@ -1,5 +1,6 @@
 import { RIM_SAMPLES } from './glass-lighting';
 import { createGlassProgram } from './glass-shader';
+import { lensFit } from './lens-optics';
 import {
   CRYSTAL_MARGIN, easeRim, glassContext, parseCssRgb,
   type CrystalGlassConfig, type SurfaceMessage, type SurfaceTarget,
@@ -44,28 +45,47 @@ function presenter(canvas: SurfaceTarget) {
   };
 }
 
+const colors = ['paper', 'ink', 'accent'] as const;
+const levels = ['dark', 'bodyAlpha', 'selection', 'light'] as const;
+
+function material(config: CrystalGlassConfig) {
+  return {
+    paper: parseCssRgb(config.bgColor),
+    ink: parseCssRgb(config.inkColor),
+    accent: parseCssRgb(config.accentColor),
+    dark: Number(config.isDark),
+    bodyAlpha: config.bodyAlpha,
+    selection: Number(config.selected),
+    light: 0,
+  };
+}
+
 function surfaceState(canvas: SurfaceTarget, config: CrystalGlassConfig) {
-  const bg = parseCssRgb(config.bgColor);
   const rim: Uint8Array = new Uint8Array(RIM_SAMPLES * 4).fill(128);
   return {
-    config, present: presenter(canvas), ready: false, bg, targetBg: bg,
-    dark: Number(config.isDark), rim, targetRim: rim, dirty: true,
+    config, present: presenter(canvas), ready: false,
+    current: material(config), target: material(config), touchX: 0.5,
+    rim, targetRim: rim, dirty: true,
   };
 }
 
 type Surface = ReturnType<typeof surfaceState>;
 
 function advance(layer: Surface, amount: number) {
-  let pending = easeRim(layer.rim, layer.targetRim, amount);
-  for (let i = 0; i < 3; i++) {
-    const delta = layer.targetBg[i] - layer.bg[i];
-    layer.bg[i] += Math.abs(delta) < 0.5 ? delta : delta * amount;
-    pending ||= layer.bg[i] !== layer.targetBg[i];
+  const { current, target } = layer;
+  layer.dirty = easeRim(layer.rim, layer.targetRim, amount);
+  for (const name of colors) {
+    for (let i = 0; i < 3; i++) {
+      const delta = target[name][i] - current[name][i];
+      current[name][i] += Math.abs(delta) < 0.5 ? delta : delta * amount;
+      layer.dirty ||= current[name][i] !== target[name][i];
+    }
   }
-  const dark = Number(layer.config.isDark);
-  const change = dark - layer.dark;
-  layer.dark += Math.abs(change) < 0.004 ? change : change * amount;
-  layer.dirty = pending || dark !== layer.dark;
+  for (const name of levels) {
+    const delta = target[name] - current[name];
+    current[name] = Math.abs(delta) < 0.004 ? target[name] : current[name] + delta * amount;
+    layer.dirty ||= current[name] !== target[name];
+  }
 }
 
 function surfacePainter(fail: () => void) {
@@ -74,7 +94,7 @@ function surfacePainter(fail: () => void) {
   if (!context) return;
   const { gl, modern } = context;
   const uniform = createGlassProgram(gl, modern, 'surface');
-  return ({ config, present, bg, dark, rim }: Surface) => {
+  return ({ config, present, current, touchX, rim }: Surface) => {
     const width = config.width + CRYSTAL_MARGIN * 2;
     const height = config.height + CRYSTAL_MARGIN * 2;
     const w = Math.round(width * config.dpr);
@@ -85,14 +105,20 @@ function surfacePainter(fail: () => void) {
     gl.uniform2f(uniform('viewport'), width, height);
     gl.uniform2f(uniform('pixelSize'), width / w, height / h);
     gl.uniform2f(uniform('cardSize'), config.width, config.height);
-    gl.uniform3f(uniform('bgColor'), bg[0] / 255, bg[1] / 255, bg[2] / 255);
+    for (const name of colors) {
+      const [r, g, b] = current[name];
+      gl.uniform3f(uniform(name), r / 255, g / 255, b / 255);
+    }
+    for (const name of levels) gl.uniform1f(uniform(name), current[name]);
+    gl.uniform1f(uniform('fit'), lensFit(config.width));
+    gl.uniform1f(uniform('refractive'), Number(config.refractive));
+    gl.uniform1f(uniform('touchX'), config.width * touchX);
     gl.uniform2f(uniform('radii'), config.radius, config.bottomRadius);
     gl.uniform1f(uniform('bezel'), config.bezel);
     gl.uniform1f(uniform('edgeScale'), config.edgeScale);
     gl.uniform1f(uniform('edgeFalloff'), config.edgeFalloff);
     gl.uniform1f(uniform('chromaticAberration'), config.chromaticAberration);
     gl.uniform1f(uniform('fringeReach'), config.fringeReach);
-    gl.uniform1f(uniform('dark'), dark);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     present(surface.transferToImageBitmap(), config);
   };
@@ -141,9 +167,14 @@ export function surfaceRenderer(scope: DedicatedWorkerGlobalScope) {
       if (!layer) return;
       if (data.type === 'surface') {
         layer.config = data.config;
-        layer.targetBg = parseCssRgb(data.config.bgColor);
+        if (!data.canvas) layer.target = { ...material(data.config), light: layer.target.light };
       }
-      if (data.rim) layer.targetRim = data.rim;
+      if (data.type === 'press') {
+        if (data.x !== null) layer.touchX = data.x;
+        layer.target.light = Number(data.x !== null);
+      } else if (data.rim) {
+        layer.targetRim = data.rim;
+      }
       layer.dirty = true;
       layers.set(data.id, layer);
     }

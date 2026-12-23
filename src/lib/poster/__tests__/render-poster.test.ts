@@ -12,7 +12,7 @@ import type { ReplayReport } from '../../types';
 import { computePosterLayout, posterSides, posterSilhouette, posterText, renderSharePoster } from '../render-poster';
 import type { PosterEdition } from '../edition';
 import { shelfAlbums, thumbnail } from '../albums';
-import { canNativeShareFiles, canvasToPngBlob, sharePosterBlob } from '../share';
+import { canNativeShareFiles, canvasToPngBlob, exportPoster, prefersPhotoSave, sharePosterBlob } from '../share';
 
 function fixture(scenario: 'curator-2026' | 'edge-sparse' = 'curator-2026') {
   const demo = loadDemoScenario(scenario);
@@ -138,7 +138,7 @@ describe.each(['a-front', 'b-front'] as const)('%s poster', variant => {
     const text = blocks.filter(block => block.kind === 'text').map(block => block.text);
     expect(text.filter(label => label.startsWith('#'))).toEqual([]);
     expect(text).toEqual(expect.arrayContaining([
-      APP_TITLE, '什么都听', '示例', '37,895', '分钟', '听歌最多的月份', '7 月', '最爱听歌的时段', '下午两点',
+      APP_TITLE, '什么都听', '示例', '37,895', '分钟', '听歌高峰', '7 月\u20032 PM',
       '音乐年龄', '30 岁', 'replay.qnury.es/26',
     ]));
     expect(text).not.toContain('2026');
@@ -224,7 +224,7 @@ describe.each(['a-front', 'b-front'] as const)('%s poster', variant => {
       expect(posterSilhouette(report, variant, locale, ctx).description).not.toContain('Private');
       const { sign } = await renderSharePoster(canvas, report, variant, locale);
       const printed = ctx.fillText.mock.calls.map(([value]) => value);
-      expect(printed).toContain(t('poster.peakHour', undefined, locale));
+      expect(printed).toContain(t('poster.peaks', undefined, locale));
       expect(printed.join(' ')).not.toMatch(/#\d+|2005|2014/);
       for (const value of brand) expect(printed).not.toContain(value);
       sign();
@@ -271,6 +271,8 @@ it.each(LOCALE_LIST)('prints only listener and listening stats on both sides in 
     monthlyMs: Array.from({ length: 12 }, (_, i) => i === 8 ? 9 : 1),
     hourlyMs: Array.from({ length: 24 }, (_, i) => i === 0 ? 9 : 1),
   };
+  const midnight = ['zh', 'zh-TW', 'en'].includes(locale) ? '12 AM'
+    : ['es', 'fr'].includes(locale) ? clockRangeLabel([0], locale) : hourPhrase(0, locale);
   report.portrait.sides.match = 'rank';
   expect(posterSides(report).canFlip).toBe(true);
   for (const source of ['apple-music', 'local', 'demo'] as const) {
@@ -282,9 +284,7 @@ it.each(LOCALE_LIST)('prints only listener and listening stats on both sides in 
         APP_TITLE, ...(source === 'demo' ? [t('poster.demoTag', undefined, locale)] : []),
         titles.listenerTitles[locale].mixed,
         formatNumber(12345, locale), t('slide01.heroUnit', undefined, locale),
-        t('poster.peakMonth', undefined, locale), monthName(8, locale),
-        t('poster.peakHour', undefined, locale),
-        ['en', 'es', 'fr'].includes(locale) ? clockRangeLabel([0], locale) : hourPhrase(0, locale),
+        t('poster.peaks', undefined, locale), `${monthName(8, locale)}\u2003${midnight}`,
         t('poster.ageLabel', undefined, locale), t('poster.ageValue', { age: 30 }, locale),
         'https://', POSTER_ADDRESS,
       ]);
@@ -316,7 +316,7 @@ it('keeps real minutes and month with no clock, skipping ties and empty distribu
   report.analysis.age.listeningAge = null;
   const copy = labels(report, 'en');
   expect(copy).toEqual(expect.arrayContaining(['1', 'minute', 'Peak month', 'January', 'Chart artists']));
-  expect(copy.join(' ')).not.toMatch(/Favorite hour|Listening Age|minutes|undefined/);
+  expect(copy.join(' ')).not.toMatch(/Peak hour|Listening Age|minutes|undefined/);
   report.insights.monthlyMs[1] = 2;
   report.insights.hourlyMs = Array(24).fill(0);
   expect(labels(report, 'en')).toEqual([
@@ -324,9 +324,17 @@ it('keeps real minutes and month with no clock, skipping ties and empty distribu
     'https://', POSTER_ADDRESS,
   ]);
   report.insights.hourlyMs[0] = report.insights.hourlyMs[23] = 7;
-  expect(labels(report, 'en')).not.toContain('Favorite hour');
+  expect(labels(report, 'en')).not.toContain('Peak hour');
   report.insights.hourlyMs[0] = 1;
-  expect(labels(report, 'zh')).toEqual(expect.arrayContaining(['最爱听歌的时段', '晚上十一点', '上榜艺人']));
+  expect(labels(report, 'zh')).toEqual(expect.arrayContaining(['听歌最多的时段', '11 PM', '上榜艺人']));
+});
+
+it.each([[0, '12 AM'], [12, '12 PM'], [15, '3 PM']] as const)('uses the same compact peak hour at %i in Chinese and English', (hour, time) => {
+  const report = fixture();
+  report.insights!.hourlyMs = Array.from({ length: 24 }, (_, i) => i === hour ? 2 : 1);
+  for (const locale of ['zh', 'zh-TW', 'en'] as const) {
+    expect(labels(report, locale)).toContain(`${monthName(6, locale)}\u2003${time}`);
+  }
 });
 
 it('uses a measured history total when it is the only time statistic', () => {
@@ -376,7 +384,7 @@ it.each(editions)('prints %s artwork edge to edge on the front record theme', as
   }
 });
 
-it.each(editions)('fits a six-digit total and three aligned details above the footer in %s', async edition => {
+it.each(editions)('fits a six-digit total and two aligned details above the footer in %s', async edition => {
   const report = editionFixture(edition);
   report.analysis.age.listeningAge = 208;
   report.insights = {
@@ -390,16 +398,16 @@ it.each(editions)('fits a six-digit total and three aligned details above the fo
     const layout = computePosterLayout(report, 'a-front', locale, ctx);
     expect(layout.edition).toBe(edition);
     const texts = layout.blocks.filter(block => block.kind === 'text').filter(block => block.y > 1200 && !block.brand);
-    const [number, unit, month, monthValue, hour, hourValue, age, ageValue] = texts;
+    const [number, unit, peaks, peaksValue, age, ageValue] = texts;
     expect(number.text).toBe(formatNumber(523456, locale));
     expect(unit.x - number.x - number.width).toBeGreaterThanOrEqual(16);
     expect(number.fittedSize!).toBeGreaterThan(unit.fittedSize!);
     expect(ageValue.text).toBe(t('poster.ageValue', { age: 208 }, locale));
-    expect(age.y).toBe(month.y);
-    expect(hour.y).toBe(month.y);
-    expect(hour.x - month.x - month.width).toBeGreaterThanOrEqual(16);
-    expect(age.x - hour.x - hour.width).toBeGreaterThanOrEqual(16);
-    for (const stat of [monthValue, hourValue, ageValue]) {
+    expect(texts).toHaveLength(6);
+    expect(peaks.text).toBe(t('poster.peaks', undefined, locale));
+    expect(age.y).toBe(peaks.y);
+    expect(age.x - peaks.x - peaks.width).toBeGreaterThanOrEqual(16);
+    for (const stat of [peaksValue, ageValue]) {
       expect(stat.fittedSize).toBe(ageValue.fittedSize);
       expect(stat.style).toEqual(ageValue.style);
       expect(stat.y).toBe(ageValue.y);
@@ -418,10 +426,10 @@ it.each(LOCALE_LIST)('reclaims the missing age column in $value', ({ value: loca
   const report = fixture();
   const { ctx } = mockCanvas();
   const stats = () => computePosterLayout(report, 'a-front', locale, ctx).blocks.filter(block => block.kind === 'text');
-  const hourLabel = t('poster.peakHour', undefined, locale);
-  const before = stats().find(block => block.text === hourLabel)!;
+  const peaksLabel = t('poster.peaks', undefined, locale);
+  const before = stats().find(block => block.text === peaksLabel)!;
   report.analysis.age.listeningAge = null;
-  const after = stats().find(block => block.text === hourLabel)!;
+  const after = stats().find(block => block.text === peaksLabel)!;
   expect(after.x + after.width).toBeGreaterThan(before.x + before.width);
   expect(after.x + after.width).toBeGreaterThanOrEqual(823);
   expect(labels(report, locale)).not.toContain(t('poster.ageLabel', undefined, locale));
@@ -436,7 +444,7 @@ it('paints the programme figures with the regular display serif', async () => {
   });
   mockImages();
   await renderSharePoster(canvas, report, 'a-front', 'zh');
-  expect([...numericRuns.keys()]).toEqual(['37,895', '7 月', '30 岁']);
+  expect([...numericRuns.keys()]).toEqual(['37,895', '7 月\u20032 PM', '30 岁']);
   for (const font of numericRuns.values()) expect(font).toMatch(/^\d+px Ogg, "Instrument Serif"/);
 });
 
@@ -541,7 +549,7 @@ it('traces a skeleton silhouette from the same layout as the drawn poster', () =
   }
   const caption = shapes.find(shape => shape.y > 1588 && shape.y < 1620 && shape.x === 72)!;
   ctx.font = '500 29px sans-serif';
-  expect(caption.width).toBe(ctx.measureText('听歌最多的月份').width);
+  expect(caption.width).toBe(ctx.measureText('听歌高峰').width);
   expect(Math.max(...shapes.map(shape => shape.y + shape.height))).toBeLessThan(1808);
   expect(shapes.some(shape => shape.x === 72 && shape.y < 150)).toBe(false);
   const artwork = blocks.filter(block => block.kind !== 'text' || !block.brand);
@@ -562,7 +570,7 @@ it('uses the requested script for stats and supplies the canvas language', async
   mockImages();
   await renderSharePoster(canvas, report, 'a-front', 'zh-TW');
   expect(canvas.lang).toBe('zh-TW');
-  expect(ctx.fillText.mock.calls.map(([value]) => value)).toEqual(expect.arrayContaining(['分鐘', '下午兩點']));
+  expect(ctx.fillText.mock.calls.map(([value]) => value)).toEqual(expect.arrayContaining(['分鐘', '7 月\u20032 PM']));
 });
 
 it('measures summary text before printing without requesting fonts for private credits', async () => {
@@ -579,7 +587,7 @@ it('measures summary text before printing without requesting fonts for private c
   const render = renderSharePoster(canvas, report);
   const measured = measure.mock.calls.map(([value]) => value);
   expect(measured.join(' ')).toContain('37,895');
-  expect(measured.join(' ')).toContain('下午两点');
+  expect(measured.join(' ')).toContain('7 月\u20032 PM');
   expect(measured.join(' ')).not.toMatch(/Étude|降 E|髙橋/);
   expect(ctx.fillText).not.toHaveBeenCalled();
   await render;
@@ -636,6 +644,57 @@ describe('PNG export', () => {
   } as HTMLCanvasElement;
 
   const png = () => canvasToPngBlob(canvas);
+
+  it('shares the selected summary on desktop and downloads chapter saves', async () => {
+    vi.useFakeTimers();
+    const report = vi.fn();
+    const click = vi.fn();
+    const share = vi.fn();
+    vi.stubGlobal('navigator', { userAgent: 'Macintosh', maxTouchPoints: 0, share, canShare: () => true });
+    vi.stubGlobal('document', { createElement: () => ({ click, remove: vi.fn() }), body: { appendChild: vi.fn() } });
+    const blob = await png();
+    expect(await exportPoster('share', blob, fileName, title, report)).toBe('web-share');
+    expect(await share.mock.calls[0][0].files[0].text()).toBe(await blob.text());
+    expect(await exportPoster('save', blob, fileName, title, report)).toBe('download');
+    expect(share).toHaveBeenCalledOnce();
+    expect(click).toHaveBeenCalledOnce();
+    expect(report.mock.calls).toEqual([['poster_share'], ['poster_save']]);
+    vi.runAllTimers();
+  });
+
+  it.each(['save', 'share'] as const)('keeps the mobile PNG available after blocked %s and respects cancellation', async intent => {
+    const report = vi.fn();
+    const share = vi.fn().mockRejectedValueOnce(new DOMException('', 'AbortError'))
+      .mockRejectedValueOnce(new DOMException('', 'NotAllowedError'));
+    vi.stubGlobal('navigator', { userAgent: 'iPhone', share, canShare: () => true });
+    const blob = await png();
+    expect(await exportPoster(intent, blob, fileName, title, report)).toBe('cancelled');
+    expect(report).not.toHaveBeenCalled();
+    expect(await exportPoster(intent, blob, fileName, title, report)).toBe('preview');
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ event: 'poster_export_error', stage: 'share' }));
+    vi.stubGlobal('navigator', { userAgent: 'Android' });
+    expect(await exportPoster(intent, blob, fileName, title, report)).toBe('preview');
+    expect(report).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['iPhone', 1, true],
+    ['iPad', 5, true],
+    ['Macintosh', 5, true],
+    ['Android', 5, true],
+    ['Macintosh', 0, false],
+    ['Windows NT 10.0', 10, false],
+  ])('chooses the right Save action for %s with %i touch points', (userAgent, maxTouchPoints, expected) => {
+    vi.stubGlobal('navigator', { userAgent, maxTouchPoints });
+    expect(prefersPhotoSave()).toBe(expected);
+  });
+
+  it('keeps the image for a fresh tap when activation expires during rendering', async () => {
+    const share = vi.fn();
+    vi.stubGlobal('navigator', { share, canShare: () => true, userActivation: { isActive: false } });
+    expect(await sharePosterBlob(await png(), fileName, title, 'preview')).toEqual({ method: 'preview', fileName });
+    expect(share).not.toHaveBeenCalled();
+  });
 
   it('hides the native share action when the browser only shares links or rejects file checks', () => {
     const share = vi.fn();

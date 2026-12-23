@@ -4,7 +4,7 @@ import { glassContext, type SurfaceMessage } from './glass-surface';
 import { surfaceRenderer } from './surface-renderer';
 import { lensFit } from './lens-optics';
 import { settleOn, type LensInput, type LensLayout as Layout, type LensMessage as Message } from './liquid-lens-client';
-import { fitDockSimulation, pressDock, pullDock, releaseDock, stepDockSimulation, targetDock } from './rida-physics';
+import { advanceDockSimulation, fitDockSimulation, isPassiveSelection, pressDock, pullDock, releaseDock, targetDock } from './rida-physics';
 
 export type { LensInput } from './liquid-lens-client';
 
@@ -76,7 +76,7 @@ export function stepLensMachine(previous: Machine, input: LensInput, reducedMoti
   return state;
 }
 
-type Frame = ReturnType<typeof stepDockSimulation>;
+type Frame = ReturnType<typeof advanceDockSimulation>;
 type Draw = (layout: Layout, frame: Frame, labels?: ImageBitmap) => void;
 
 function webgl(gl: WebGLRenderingContext | WebGL2RenderingContext, modern: boolean, mode: Layout['mode']): Draw {
@@ -159,6 +159,7 @@ function run(scope: DedicatedWorkerGlobalScope) {
   let dock: ReturnType<typeof fitDockSimulation>;
   let labels: ImageBitmap | undefined;
   let timer: number | undefined;
+  let animation: number | undefined;
   let last = 0;
   let deadline = 0;
   let ready = false;
@@ -167,16 +168,17 @@ function run(scope: DedicatedWorkerGlobalScope) {
   let origin = 0;
   let pressedIndex = 0;
 
+  function cancelAnimation() {
+    if (animation !== undefined) scope.cancelAnimationFrame(animation);
+    animation = undefined;
+  }
+
   function render() {
-    timer = undefined;
+    timer = animation = undefined;
     const now = performance.now();
     if (now > velocityUntil) dock.velocity = 0;
-    let seconds = clamp((now - last) / 1000, 0.001, 0.05);
+    const frame = advanceDockSimulation(dock, (now - last) / 1000);
     last = now;
-    const steps = Math.ceil(seconds * 120);
-    seconds /= steps;
-    let frame = stepDockSimulation(dock, seconds);
-    for (let i = 1; i < steps; i++) frame = stepDockSimulation(dock, seconds);
     draw(layout, frame, labels);
     labels = undefined;
     if (!ready) {
@@ -184,6 +186,10 @@ function run(scope: DedicatedWorkerGlobalScope) {
       scope.postMessage({ type: 'ready', generation });
     }
     if (frame.moving || dock.velocity) {
+      if (isPassiveSelection(dock) && typeof scope.requestAnimationFrame === 'function') {
+        animation = scope.requestAnimationFrame(render);
+        return;
+      }
       deadline = Math.max(now, deadline + interval);
       timer = scope.setTimeout(render, Math.max(0, deadline - performance.now()));
     }
@@ -249,6 +255,7 @@ function run(scope: DedicatedWorkerGlobalScope) {
     if (data.type === 'pause' || data.type === 'park') {
       scope.clearTimeout(timer);
       timer = undefined;
+      cancelAnimation();
       ready = false;
       labels?.close();
       labels = undefined;
@@ -260,11 +267,17 @@ function run(scope: DedicatedWorkerGlobalScope) {
     }
     if (data.type === 'layout') {
       if (!configure(data)) return;
+    } else if (!ready || layout.mode !== 'segmented') {
+      if (data.type === 'labels' || data.type === 'select') data.labelBitmap?.close();
+      return;
     } else if (data.type === 'labels') {
       adoptLabels(data.labelBitmap);
-      if (!ready) return;
-    } else if (!ready || layout.mode !== 'segmented') return;
-    else if (data.type === 'down') {
+    } else if (data.type === 'select') {
+      adoptLabels(data.labelBitmap);
+      layout = { ...layout, index: data.index };
+      settleOn(dock, data.index);
+    } else if (data.type === 'down') {
+      cancelAnimation();
       origin = data.x;
       pressedIndex = data.index ?? layout.index;
       pressDock(dock, pressedIndex);
@@ -276,11 +289,8 @@ function run(scope: DedicatedWorkerGlobalScope) {
       const index = clamp(data.index ?? layout.index, 0, layout.count - 1);
       releaseDock(dock, index, data.dragged);
       fitDock(layout, index);
-    } else if (data.type === 'select') {
-      layout = { ...layout, index: data.index };
-      settleOn(dock, data.index);
     }
-    if (timer === undefined) {
+    if (timer === undefined && animation === undefined) {
       deadline = performance.now();
       last = deadline - interval;
       render();
