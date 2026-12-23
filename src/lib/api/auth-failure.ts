@@ -16,7 +16,7 @@ export function describeMusicKitError(error: unknown): string {
   if (typeof error === 'string') return error;
   if (!error || typeof error !== 'object') return '';
   const record = error as Record<string, unknown>;
-  const parts = [record.errorCode, record.code, record.name, record.description, record.message]
+  const parts = [record.errorCode, record.reason, record.code, record.name, record.description, record.message]
     .filter((value): value is string => typeof value === 'string' && value !== 'Error' && value.trim().length > 0);
   return [...new Set(parts)].join(': ');
 }
@@ -45,7 +45,7 @@ export function musicKitReason(error: unknown): AuthReason {
   if (/invalid (developer |music user )?token|token (?:has )?expired/.test(text)) return 'invalid-token';
   if (error && typeof error === 'object' && 'status' in error && typeof error.status === 'number'
     && error.status >= 400 && error.status < 600) return httpReason(error.status);
-  if (/unauthori[sz]ed/.test(text)) return 'unauthorized';
+  if (/unauthori[sz]ed|not authori[sz]ed/.test(text)) return 'unauthorized';
   if (/authorization error|authorization failed|failed to authori[sz]e/.test(text)) return 'authorization-error';
   return 'unknown';
 }

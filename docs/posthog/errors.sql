@@ -6,6 +6,7 @@ SELECT
     properties.auth_stage AS auth_stage,
     properties.auth_reason AS auth_reason,
     properties.auth_activation AS auth_activation,
+    properties.auth_page AS auth_page,
     properties.$device_type AS device_type,
     properties.$browser AS browser,
     properties.build AS build,
@@ -15,6 +16,6 @@ FROM events
 WHERE {filters}
     AND properties.visitor_scope IN ('browser', 'page')
     AND (event IN ('api_error', 'import_error', '$exception') OR (event = 'connect_result' AND properties.result != 'success'))
-GROUP BY signal, stage, cause, detail, auth_stage, auth_reason, auth_activation, device_type, browser, build
+GROUP BY signal, stage, cause, detail, auth_stage, auth_reason, auth_activation, auth_page, device_type, browser, build
 ORDER BY occurrences DESC
 LIMIT 500

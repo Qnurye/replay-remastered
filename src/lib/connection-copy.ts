@@ -21,7 +21,7 @@ export function connectionCopy(result: ErrorCode | 'popup-blocked', failure?: Au
   if (result === 'popup-blocked') return { code, title, line: 'edge.popupHint' };
   if (failure?.auth_reason === 'timeout') return { code, title, line: 'edge.timeoutHint' };
   if (failure?.auth_stage === 'apple-api' || (failure?.auth_stage === 'authorize'
-    && ['unauthorized', 'http-401', 'http-403'].includes(failure.auth_reason))) {
+    && ['http-401', 'http-403'].includes(failure.auth_reason))) {
     return { code, title, line: 'edge.sessionHint' };
   }
   if (failure?.auth_reason === 'unsupported' || failure?.auth_reason === 'security') {

@@ -238,14 +238,14 @@ describe('production counters', () => {
     const context = { locale: 'zh', ref: 'poster' };
     const connection = {
       ...context, event: 'connect_result', result: 'auth-unavailable', auth_method: 'interactive',
-      auth_stage: 'authorize', auth_reason: 'authorization-error', auth_activation: false,
+      auth_stage: 'authorize', auth_reason: 'authorization-error', auth_activation: false, auth_page: 'hidden',
     };
     const init = { ...context, event: 'client_error', issue: 'musickit-init', auth_stage: 'developer-token', auth_reason: 'timeout' };
     for (const input of [connection, init]) {
       expect((await worker.fetch(post(input), env, ctx)).status).toBe(204);
     }
     expect(payload()).toMatchObject({
-      event: 'connect_result', properties: { auth_stage: 'authorize', auth_reason: 'authorization-error', auth_activation: false },
+      event: 'connect_result', properties: { auth_stage: 'authorize', auth_reason: 'authorization-error', auth_activation: false, auth_page: 'hidden' },
     });
     expect(payload(1)).toMatchObject({
       event: '$exception', properties: { auth_stage: 'developer-token', auth_reason: 'timeout' },
@@ -253,7 +253,7 @@ describe('production counters', () => {
     send.mockClear();
     for (const invalid of [
       { ...connection, auth_stage: 'https://private' }, { ...connection, auth_reason: 'raw message' },
-      { ...connection, auth_stage: undefined }, { ...connection, auth_activation: 'unknown' },
+      { ...connection, auth_stage: undefined }, { ...connection, auth_activation: 'unknown' }, { ...connection, auth_page: 'private' },
       { ...connection, result: 'success', report_duration: 'under-2s' }, { ...connection, message: 'private' },
       { ...init, auth_reason: 'secret' }, { ...init, issue: 'module-load' }, { ...init, token: 'private' },
     ]) expect((await worker.fetch(post(invalid), env, ctx)).status).toBe(400);

@@ -3,7 +3,7 @@ import { LOCALE_LIST } from './i18n/messages';
 import { interactionBatch } from './interaction-schema';
 import { reportScreens } from './interaction-fields';
 import {
-  apiFailures, apiGroups, appChunks, authMethods, authReasons, authStages, campaigns, channels, components, connectionFailures,
+  apiFailures, apiGroups, appChunks, authMethods, authPageStates, authReasons, authStages, campaigns, channels, components, connectionFailures,
   contents, errorKinds, exportStages, importFailures, issueTypes, mediums, referrals, reportActions, reportDurations,
 } from './metric-fields';
 import { sampleVariants } from './season';
@@ -31,6 +31,7 @@ const connection = {
   demo_variant: z.optional(demo),
   auth_method: z.optional(z.enum(authMethods)),
   auth_activation: z.optional(z.boolean()),
+  auth_page: z.optional(z.enum(authPageStates)),
   authorized: z.optional(z.boolean()),
   retry_result: z.optional(z.enum(['succeeded', 'failed'])),
   report_ms: duration,

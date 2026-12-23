@@ -119,7 +119,9 @@
 | `authorize` | 弹窗被拦截或关闭、明确取消、拒绝访问、中断、Apple 未授权或缺少用户令牌 |
 | `session` / `apple-api` | 等待授权时会话已切换，或重试后 Apple Music 接口仍返回 401 或 403 |
 
-`auth_activation` 记录调用 MusicKit 授权时浏览器是否仍有临时用户激活。复用会话、未调用授权或浏览器不支持时留空。`false` 不能单独证明弹窗被拦截。只有明确的拦截信号才记作 `popup-blocked`。无法识别的原因记作 `unknown`，具体分类见[枚举](../src/lib/metric-fields.ts)。不上传 Apple 返回的错误原文、账号或令牌。
+`auth_activation` 记录调用 MusicKit 授权时浏览器是否仍有临时用户激活。`auth_page` 只记录这次授权期间本站页面是否曾隐藏（`hidden`）、仅失焦（`blurred`）或未观察到变化（`unchanged`）。复用会话、未调用授权或浏览器不支持时相应字段留空。
+
+仅凭用户激活、页面状态或 MusicKit 的通用 `Unauthorized` 错误无法判定弹窗是否被拦截。只有明确的拦截信号才记作 `popup-blocked`。无法识别的原因记作 `unknown`，具体分类见[枚举](../src/lib/metric-fields.ts)。不上传外部页面、Apple 返回的错误原文、账号或令牌。
 
 `report_ms` 为点击至本次操作结束的总时间。`auth_ms`、`fetch_ms` 和 `render_ms` 分别记录授权、请求数据、首次挂载所用时间。自动重试耗时累加，未执行的阶段留空。毫秒数取整到最接近的 50 毫秒，上限一小时。成功时保留原有 `report_duration` 分档。页面提前关闭时可能没有最终结果。
 

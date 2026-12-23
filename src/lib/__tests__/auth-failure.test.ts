@@ -31,7 +31,8 @@ it.each([
   [new DOMException('Cross origin window', 'SecurityError'), 'security', 'auth-unavailable', 'edge.browserHint'],
   [new DOMException('Offline', 'NetworkError'), 'network', 'network', 'edge.networkHint'],
   [new Error('Apple authorization timed out'), 'timeout', 'auth-unavailable', 'edge.timeoutHint'],
-  [Object.assign(new Error('Unauthorized'), { name: 'AUTHORIZATION_ERROR' }), 'unauthorized', 'auth-unavailable', 'edge.sessionHint'],
+  [Object.assign(new Error('Unauthorized'), { name: 'AUTHORIZATION_ERROR' }), 'unauthorized', 'auth-unavailable', 'edge.authHint'],
+  [{ reason: 'UNAUTHORIZED_ERROR' }, 'unauthorized', 'auth-unavailable', 'edge.authHint'],
   [{ status: 403, message: 'Unauthorized' }, 'http-403', 'auth-unavailable', 'edge.sessionHint'],
   [{ status: 503 }, 'http-5xx', 'auth-unavailable', 'edge.serviceHint'],
   [{ errorCode: 'INVALID_DEVELOPER_TOKEN' }, 'invalid-token', 'auth-unavailable', 'edge.serviceHint'],
@@ -78,7 +79,36 @@ it('distinguishes an empty token from cancellation and records lack of activatio
   await expect(authorizeAppleMusic('/token', { onAuthMethod })).rejects.toMatchObject({
     failure: { auth_stage: 'authorize', auth_reason: 'missing-user-token' },
   });
-  expect(onAuthMethod).toHaveBeenCalledWith('interactive', false);
+  expect(onAuthMethod).toHaveBeenCalledWith('interactive', { auth_activation: false });
+});
+
+it.each(['unchanged', 'blurred', 'hidden'] as const)('separates page state (%s) from a generic authorization error', async state => {
+  const { authorize, configure } = setup();
+  const browser = Object.assign(new EventTarget(), { MusicKit: { configure } });
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  vi.stubGlobal('window', browser);
+  vi.stubGlobal('document', page);
+  authorize.mockImplementationOnce(async () => {
+    if (state !== 'unchanged') browser.dispatchEvent(new Event('blur'));
+    if (state === 'hidden') {
+      page.hidden = true;
+      page.dispatchEvent(new Event('visibilitychange'));
+      page.hidden = false;
+      browser.dispatchEvent(new Event('blur'));
+    }
+    throw Object.assign(new Error('Unauthorized'), { name: 'AUTHORIZATION_ERROR' });
+  });
+  const send = vi.fn();
+  const attempt = beginConnection(send);
+  const error = await authorizeAppleMusic('/token', { onAuthMethod: attempt.onAuthMethod }).catch((error: unknown) => error);
+  if (!(error instanceof AppleAuthError)) throw new Error('Expected an authorization failure');
+  page.hidden = true;
+  page.dispatchEvent(new Event('visibilitychange'));
+  attempt.finish(musicKitFailure(error), error.failure);
+  expect(send.mock.calls[1][0]).toMatchObject({
+    result: 'auth-unavailable', auth_method: 'interactive', auth_stage: 'authorize',
+    auth_reason: 'unauthorized', auth_page: state, auth_activation: true,
+  });
 });
 
 it.each([

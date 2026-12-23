@@ -1,7 +1,7 @@
 import type { Metric } from './counter-schema';
 import {
   campaigns, channels, contents, mediums,
-  type apiFailures, type apiGroups, type AuthFailure, type authMethods, type issueTypes, type referrals, type reportActions,
+  type apiFailures, type apiGroups, type AuthFailure, type authMethods, type AuthSignals, type issueTypes, type referrals, type reportActions,
 } from './metric-fields';
 import type { DemoVariant } from './season';
 import type { ReplayDataset } from './types';
@@ -95,7 +95,7 @@ export function beginConnection(send: Send, variant?: DemoVariant) {
   const times: Partial<Record<Phase, number>> = {};
   const failures = new Map<string, { status: ApiFailure; api_group: ApiGroup }>();
   let authMethod: AuthMethod | undefined;
-  let activation: boolean | undefined;
+  let authSignals: AuthSignals | undefined;
   let authorized = false;
   let fetched = false;
   let finished = false;
@@ -126,16 +126,16 @@ export function beginConnection(send: Send, variant?: DemoVariant) {
     send({
       event: 'connect_result', ...context, ...outcome, ...elapsed, report_ms: rounded(ms),
       authorized, auth_method: authMethod,
-      auth_activation: activation,
+      ...authSignals,
       retry_result: authMethod === 'reauth' ? (fetched ? 'succeeded' : 'failed') : undefined,
     });
   }
 
   return {
     finish, measure,
-    onAuthMethod(method: AuthMethod, hasActivation?: boolean) {
+    onAuthMethod(method: AuthMethod, signals?: AuthSignals) {
       authMethod = method;
-      activation = hasActivation;
+      authSignals = signals;
       authorized = false;
     },
     onApiFailure(status: ApiFailure, api_group: ApiGroup) {

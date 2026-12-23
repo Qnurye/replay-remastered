@@ -1,6 +1,7 @@
 import { count } from '../count';
 import { diagnostics } from '../diagnostics';
 import type { AuthMethod } from '../metrics';
+import type { AuthSignals } from '../metric-fields';
 import { APP_TITLE } from '../season';
 import { AppleAuthError, httpReason, musicKitReason } from './auth-failure';
 
@@ -170,8 +171,28 @@ export async function prepareMusicKit(
 }
 
 export interface AuthorizeOptions {
-  onAuthMethod?: (method: AuthMethod, hasActivation?: boolean) => void;
+  onAuthMethod?: (method: AuthMethod, signals?: AuthSignals) => void;
   forceReauth?: boolean;
+}
+
+function observeAuthorization() {
+  const signals: AuthSignals = {
+    auth_activation: typeof navigator !== 'undefined' ? navigator.userActivation?.isActive : undefined,
+  };
+  if (!window.addEventListener || !document.addEventListener) return () => signals;
+  const controller = new AbortController();
+  const { signal } = controller;
+  signals.auth_page = document.hidden ? 'hidden' : 'unchanged';
+  window.addEventListener('blur', () => {
+    if (signals.auth_page === 'unchanged') signals.auth_page = 'blurred';
+  }, { signal });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) signals.auth_page = 'hidden';
+  }, { signal });
+  return () => {
+    controller.abort();
+    return signals;
+  };
 }
 
 const sessionKey = 'replay-rewritten:apple-music-session:v1';
@@ -306,12 +327,13 @@ export async function authorizeAppleMusic(
   if (musicUserToken) {
     options.onAuthMethod?.('restored');
   } else {
-    const active = typeof navigator !== 'undefined' ? navigator.userActivation?.isActive : undefined;
-    options.onAuthMethod?.(options.forceReauth ? 'reauth' : 'interactive', active);
+    const finishObservation = options.onAuthMethod && observeAuthorization();
     try {
       musicUserToken = await ready.instance.authorize();
     } catch (error) {
       throw new AppleAuthError('authorize', musicKitReason(error), error);
+    } finally {
+      options.onAuthMethod?.(options.forceReauth ? 'reauth' : 'interactive', finishObservation?.());
     }
   }
 
