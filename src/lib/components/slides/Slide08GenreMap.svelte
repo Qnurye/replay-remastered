@@ -12,7 +12,7 @@
   import { catalogLang } from '../../i18n/catalog-language';
   import { trackAt } from '../../report-tracks';
   import { usePagePoster } from '../../poster/page';
-  import { genrePoster } from '../../poster/pages/genres';
+  import { genrePoster, OTHER_KEY } from '../../poster/pages/genres';
   import { countLabel } from '../../i18n/count-label';
 
   interface Props {
@@ -23,7 +23,6 @@
   let { report, onTintOverride }: Props = $props();
 
   const CARD_LIMIT = 6;
-  const OTHER_KEY = '__other__';
   const MAP_WIDTH = 400;
   const MAP_HEIGHT = 300;
   const CLUSTER_GAP = 6;
@@ -171,6 +170,7 @@
 
   usePagePoster('genre-map', page => genrePoster(page, {
     genres: genres.map(genre => ({ ...genre, color: normalizeHex(toneOf(genre).fill, page.palette.textMuted) })),
+    allGenres,
     total,
     selectedKey,
     island: island && islandTrack

@@ -1,5 +1,5 @@
 import { catalogImage } from './api/apple-artwork';
-import { canonical, creditAliases, nameKey } from './catalog-name';
+import { canonical, creditAliases, nameKey, validDuration } from './catalog-name';
 import { historyCollections, isCatalogId } from './history-collections';
 import type { PlayHistoryImportResult } from './tier-b-csv';
 import type { MonthlyHighlight, RankedArtist, RankedSong, ReplayDataset } from './types';
@@ -18,7 +18,15 @@ function historyCoverage({ songs }: ReplayDataset) {
   let equivalents = 0;
   let canSearch = false;
   let canRetry = false;
+  let timed = 0;
+  let shortest: RankedSong | undefined;
+  let longest: RankedSong | undefined;
   for (const song of songs) {
+    if (validDuration(song)) {
+      timed++;
+      if (!shortest || song.durationInMillis < shortest.durationInMillis) shortest = song;
+      if (!longest || song.durationInMillis > longest.durationInMillis) longest = song;
+    }
     if (song.name.trim() && song.name !== '未命名曲目' && nameKey(song.artistName) && nameKey(song.albumName)
       && song.genreNames.some(nameKey) && song.releaseYear && song.durationInMillis > 0 && !song.estimatedDuration) details++;
     if (!originalCover(song)) {
@@ -29,7 +37,14 @@ function historyCoverage({ songs }: ReplayDataset) {
     else if (song.catalogMatch?.by === 'title') searched++;
   }
   const total = songs.length;
-  const coverage = { total, covers: total - missingArtwork.size, details, searched, equivalents, canSearch, canRetry };
+  const durationComparison = shortest && longest && longest.durationInMillis >= 2 * shortest.durationInMillis ? {
+    timed,
+    longestMs: longest.durationInMillis,
+    longestEstimated: !!longest.estimatedDuration,
+    fits: Math.floor(longest.durationInMillis / shortest.durationInMillis),
+    fitsEstimated: !!(shortest.estimatedDuration || longest.estimatedDuration),
+  } : undefined;
+  const coverage = { total, covers: total - missingArtwork.size, details, searched, equivalents, canSearch, canRetry, durationComparison };
   return { coverage, missingArtwork };
 }
 

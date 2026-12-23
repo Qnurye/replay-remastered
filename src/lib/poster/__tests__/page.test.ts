@@ -109,7 +109,8 @@ it('prints only the selected genre’s titles with its real share and the full a
     { key: 'last', name: '原声', count: 2, songs: songs.slice(8), color: '#b5c6e7' },
   ];
   const overview = capturePage(context, writer => genrePoster(writer, { genres: groups, selectedKey: null, total: 10 }));
-  expect(overview.blocks[0]).toMatchObject({ kind: 'text', text: '最爱流派' });
+  expect(overview.blocks[0]).toMatchObject({ kind: 'text', text: '古典' });
+  expect(overview.blocks[1]).toMatchObject({ kind: 'text', text: '最爱流派 80%' });
   const page = capturePage(context, writer => genrePoster(writer, { genres: groups, selectedKey: 'last', total: 10 }));
   const labels = page.blocks.flatMap(b => b.kind === 'text' ? [b.text] : []);
   expect(labels).toEqual(expect.arrayContaining(['原声', '音乐流派 20%', songs[8].name, songs[9].name]));
@@ -120,6 +121,22 @@ it('prints only the selected genre’s titles with its real share and the full a
     if (layer.kind === 'drawing') layer.paint(ctx as unknown as CanvasRenderingContext2D);
   }
   expect(colors.has(groups[0].color) && colors.has(groups[1].color)).toBe(true);
+});
+
+it('ranks named genres before grouping the long tail and shows ties without picking a winner', () => {
+  const allGenres = ['古典', '原声', '爵士', '摇滚', '金属'].map((name, index) => ({
+    key: name, name, count: 2, songs: report.topSongs.slice(index * 2, index * 2 + 2), color: '#123456',
+  }));
+  const other = { key: '__other__', name: '其他', count: 6, songs: report.topSongs.slice(4), color: '#456789' };
+  const genres = [...allGenres.slice(0, 2), other];
+  function headings(groups: typeof genres) {
+    const page = capturePage(context, writer => genrePoster(writer, { genres, allGenres: groups, selectedKey: null, total: 10 }));
+    return page.blocks.flatMap(block => block.kind === 'text' ? [block.text] : []).slice(0, 2);
+  }
+  expect(headings(allGenres)).toEqual(['5 种流派并列第一', '各占 20%']);
+  expect(headings(genres)).toEqual(['古典和原声', '各占 20%']);
+  expect(headings([genres[0], other])).toEqual(['古典', '最爱流派 20%']);
+  expect(headings([other])[0]).toBe('音乐流派');
 });
 
 it('keeps catalog words readable without separator marks in headings, details or multiline text', () => {

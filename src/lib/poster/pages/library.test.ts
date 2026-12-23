@@ -23,7 +23,7 @@ it('centers the selected sleeve and freezes the original ribbon weights with or 
   colorRibbonPoster(page, { ...story, minutes: '32,100' });
   expect(page.cover.mock.calls.at(-1)?.[0]).toBe(songs[7].artwork);
   expect(page.text.mock.calls.map(([text]) => text)).toEqual([
-    '今年你听了', '32,100', '分钟', songs[7].name, songs[7].artistName,
+    '全年听歌总时长', '32,100', '分钟', '年度单曲榜第 8 名', songs[7].name, songs[7].artistName,
   ]);
   const fallback = canvas();
   colorRibbonPoster(fallback, story);
@@ -55,7 +55,9 @@ it('keeps the full running order, runtime and selected row alongside the longest
   expect(rows.map(row => row.title)).toEqual(songs.map(song => song.name));
   expect(rows.map(row => row.detail)).toEqual(songs.map(song => song.artistName || song.albumName));
   expect(rows.filter(row => row.highlight)).toMatchObject([{ leading: '09', trailing: '≈4:12', artwork: songs[8].artwork }]);
-  expect(page.text.mock.calls.map(([text]) => text)).toContain('前十时长 ≈41:32');
+  expect(page.text.mock.calls.map(([text]) => text)).toEqual([
+    '最常听的 10 首歌里，最长的一首有', '≈4:12', '最短的那首能听 3 次', '前十时长 ≈41:32',
+  ]);
 });
 
 it('reports duration coverage instead of inventing a runtime for partial charts', () => {

@@ -210,7 +210,7 @@
   usePagePoster('release-era', page => releaseEraPoster(page, {
     song: focus.song,
     back: yearSong ? front : chosenFace === 'a' ? sideB : sideA,
-    tag: yearSong ? '' : chosenFace === 'a' ? tagA : tagB,
+    face: yearSong ? 'year' : chosenFace,
     year: yearSong?.releaseYear ?? frontYear,
     ageGap,
     activeYear,

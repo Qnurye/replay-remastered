@@ -4,6 +4,8 @@ import type { RankedSong } from '../../types';
 import { POSTER_WIDTH } from '../layout';
 import { posterCaption, type PosterPage } from '../page';
 
+export const OTHER_KEY = '__other__';
+
 interface Genre {
   key: string;
   name: string;
@@ -14,20 +16,36 @@ interface Genre {
 
 interface GenreStory {
   genres: Genre[];
+  allGenres?: Genre[];
   total: number;
   selectedKey: string | null;
   island?: { title: string; song: RankedSong };
 }
 
-export function genrePoster(page: PosterPage, { genres, total, selectedKey, island }: GenreStory) {
+export function genrePoster(page: PosterPage, { genres, allGenres = genres, total, selectedKey, island }: GenreStory) {
   const { palette, locale } = page;
   const selection = genres.find(genre => genre.key === selectedKey);
   const percent = (count: number) => formatPercent(count / total, locale);
-  if (selection) page.headline(selection.name, `${t('chapter.genre-map', undefined, locale)} ${percent(selection.count)}`);
-  else page.headline(t('slide08.kicker', undefined, locale));
+  const named = allGenres.filter(genre => genre.key !== OTHER_KEY);
+  const largest = named.reduce((max, genre) => Math.max(max, genre.count), 0);
+  const leaders = named.filter(genre => genre.count === largest);
+  const focus = selection ?? (leaders.length === 1 ? leaders[0] : undefined);
+  const chapter = t('chapter.genre-map', undefined, locale);
+  if (selection) {
+    page.headline(selection.name, `${chapter} ${percent(selection.count)}`);
+  } else if (leaders.length === 1) {
+    page.headline(leaders[0].name, `${t('slide08.kicker', undefined, locale)} ${percent(largest)}`);
+  } else if (leaders.length > 1) {
+    const names = leaders.length === 2
+      ? new Intl.ListFormat(locale).format(leaders.map(genre => genre.name))
+      : t('poster.tiedGenres', { count: leaders.length }, locale);
+    page.headline(names, t('poster.genreShareEach', { share: percent(largest) }, locale));
+  } else {
+    page.headline(chapter);
+  }
 
-  const mapHeight = selection ? 710 : 780;
-  const mapTop = selection ? 516 : 464;
+  const mapHeight = 710;
+  const mapTop = 516;
   const mapLeft = 64;
   const frameRadius = 20;
   const frameGap = 10;
@@ -55,10 +73,10 @@ export function genrePoster(page: PosterPage, { genres, total, selectedKey, isla
         height: box.height - tileGap, radius: tileRadius, shadow: false, rank: song.rank,
       });
     }
-    if (selection && selection.key !== key) {
+    if (focus && focus.key !== key) {
       page.draw(ctx => {
         ctx.fillStyle = palette.bg;
-        ctx.globalAlpha = 0.68;
+        ctx.globalAlpha = selection ? 0.68 : 0.28;
         place(ctx);
       });
     }

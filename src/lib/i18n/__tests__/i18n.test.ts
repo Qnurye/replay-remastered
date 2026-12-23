@@ -57,10 +57,10 @@ it.each(LOCALE_LIST)('keeps play and most played labels independent of counts an
 });
 
 it.each([
-  ['zh', '听得最多的 10 首歌中，最长一首的时长', '可以循环播放最短这首',
+  ['zh', '最常听的 10 首歌里，最长的一首有', '最短的那首能听',
     '听得最多的 50 首歌中，来自这张专辑的有', '听得最多的 50 首歌中，来自这位艺人的有',
     '其中听得最多的是来自 2020 年的《Track》', '其中最能代表你音乐年龄的是来自 2020 年的《Track》'],
-  ['zh-TW', '聽得最多的 10 首歌中，最長一首的時長', '可以循環播放最短這首',
+  ['zh-TW', '最常聽的 10 首歌裡，最長的一首有', '最短的那首能聽',
     '聽得最多的 50 首歌中，來自這張專輯的有', '聽得最多的 50 首歌中，來自這位藝人的有',
     '其中聽得最多的是來自 2020 年的《Track》', '其中最能代表你音樂年齡的是來自 2020 年的《Track》'],
 ] as const)('connects song durations, chart counts and listening age in %s', (locale, lead, bridge, album, artist, most, age) => {
@@ -218,9 +218,9 @@ it('uses an explicit locale without changing the active locale', () => {
   expect(state.message).not.toMatch(cjk);
   const report = buildReplayReport(dataset, undefined, 'en');
   expect(report.identity).toEqual(state.report.identity);
-  expect(computePosterLayout(report, 'a-front', 'zh').blocks).toContainEqual(expect.objectContaining({ text: '听歌最多的月份' }));
+  expect(computePosterLayout(report, 'a-front', 'zh').blocks).toContainEqual(expect.objectContaining({ text: '听歌高峰' }));
   report.source = 'apple-music';
-  expect(computePosterLayout(report, 'a-front', 'en').blocks).toContainEqual(expect.objectContaining({ text: 'Peak month' }));
+  expect(computePosterLayout(report, 'a-front', 'en').blocks).toContainEqual(expect.objectContaining({ text: 'Listening peaks' }));
   expect(getLocale()).toBe('zh');
   setLocale('en');
   const old = buildReportState(datasetFor('edge-outdated-year'));

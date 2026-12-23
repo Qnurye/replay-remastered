@@ -2,6 +2,8 @@ import { expect, it } from 'vitest';
 import { buildReplayReport } from '../analytics';
 import { chapterFacts } from '../chapter-facts';
 import { formatPercent, t } from '../i18n';
+import { mockPage } from '../poster/__tests__/mock-page';
+import { topSongsPoster } from '../poster/pages/library';
 import { computePosterLayout, posterSides } from '../poster/render-poster';
 import { historySources, parsePlayHistoryCsvText } from '../tier-b';
 
@@ -23,6 +25,41 @@ function history(size = 160) {
   }
   return historySources(input);
 }
+
+it('compares the longest and shortest tracks beyond the first hundred while printing the top ten', () => {
+  const { imported } = history();
+  for (const song of imported.dataset.songs) song.durationInMillis = 180000;
+  imported.dataset.songs[100].durationInMillis = 61000;
+  imported.dataset.songs[159].durationInMillis = 610999;
+  const { dataset, tierB } = historySources(imported);
+  const report = buildReplayReport(dataset, tierB, 'zh');
+  const page = mockPage(report, 'zh');
+  const songs = report.topSongs;
+  expect(report.portrait.mix.totalSeconds).toBe(1800);
+  topSongsPoster(page, { songs, active: songs[1], runtime: '30:00', timedCount: 10, packing: null, seconds: () => '3:00' });
+  expect(page.text.mock.calls.map(([text]) => text)).toEqual([
+    '你听过的 160 首歌里，最长的一首有', '10:11', '最短的那首能听 10 次', '前十时长 30:00',
+  ]);
+  expect(page.row.mock.calls.map(([row]) => row.title)).toEqual(songs.map(song => song.name));
+  expect(page.row).toHaveBeenCalledTimes(10);
+});
+
+it('labels incomplete timing coverage and estimated durations without inventing a top ten total', () => {
+  const { imported } = history(14);
+  const tracks = imported.dataset.songs;
+  for (const song of tracks) song.durationInMillis = 0;
+  tracks[10].durationInMillis = 30000;
+  tracks[13].durationInMillis = 125000;
+  tracks[13].estimatedDuration = true;
+  const { dataset, tierB } = historySources(imported);
+  const report = buildReplayReport(dataset, tierB, 'zh');
+  const page = mockPage(report, 'zh');
+  const songs = report.topSongs;
+  topSongsPoster(page, { songs, active: songs[0], runtime: '', timedCount: 0, packing: null, seconds: () => '-' });
+  expect(page.text.mock.calls.map(([text]) => text)).toEqual([
+    '已知时长的 2 首歌里，最长的一首有', '≈2:05', '最短的那首能听 ≈4 次',
+  ]);
+});
 
 it('uses every imported song once across year, recency, composer and genre charts', () => {
   const { dataset, tierB } = history();

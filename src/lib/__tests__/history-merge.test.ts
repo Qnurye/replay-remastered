@@ -35,6 +35,27 @@ function live(songs = [track('444', 1), track('111', 2, 'Renamed')]): ReplayData
   };
 }
 
+it('compares imported durations after enrichment without including Apple-only songs', () => {
+  const input = imported();
+  const official = live();
+  official.songs[0].durationInMillis = 1800000;
+  const { tierB } = historySources(input, official);
+  expect(tierB.chart.durationComparison).toEqual({
+    timed: 3, longestMs: 200000, longestEstimated: false, fits: 2, fitsEstimated: true,
+  });
+});
+
+it('excludes missing and invalid durations and avoids a one-song comparison', () => {
+  const input = imported();
+  input.dataset.songs[0].durationInMillis = Number.POSITIVE_INFINITY;
+  input.dataset.songs[1].durationInMillis = 0;
+  expect(historySources(input).tierB.chart.durationComparison).toBeUndefined();
+  input.dataset.songs[1].durationInMillis = 290000;
+  expect(historySources(input).tierB.chart.durationComparison).toEqual({
+    timed: 2, longestMs: 290000, longestEstimated: true, fits: 3, fitsEstimated: true,
+  });
+});
+
 it('combines both charts by ID and keeps pristine originals for clear and sign out', () => {
   const input = imported();
   const official = live();

@@ -400,6 +400,13 @@ export interface TierBEnrichment extends HistoryCoverage {
   recentExtension?: { dailyEnd: string; plays: number };
   chart?: {
     total: number;
+    durationComparison?: {
+      timed: number;
+      longestMs: number;
+      longestEstimated: boolean;
+      fits: number;
+      fitsEstimated: boolean;
+    };
     covers: number;
     details: number;
     shared?: number;

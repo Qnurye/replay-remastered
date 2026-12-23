@@ -1,6 +1,8 @@
+import { nameKey } from '../../catalog-name';
 import { normalizeHex } from '../../color';
 import type { GenreDesign } from '../../genre-design';
 import { t } from '../../i18n';
+import { eraPosterLine, type EraFace } from '../../i18n/era-explain';
 import type { RankedSong } from '../../types';
 import { paintDisc } from '../disc';
 import { posterCaption, type PosterPage } from '../page';
@@ -28,14 +30,14 @@ function sleeve(page: PosterPage, { song, back }: RecordFace, x: number, y: numb
   page.cover(song.artwork, x, y, size, { rank: song.rank, rotation, shadow: true });
 }
 
-function caption(page: PosterPage, { song, year }: RecordFace, y: number, tag = '') {
-  const detail = posterCaption(tag, song.artistName, year > 0 ? year : '');
+function caption(page: PosterPage, { song, year }: RecordFace, y: number) {
+  const detail = posterCaption(song.artistName, year > 0 ? year : '');
   page.text(song.name, 72, y, 936, 57, { family: 'display', align: 'center', lines: 2 });
   if (detail) page.text(detail, 72, y + 142, 936, 36, { align: 'center', color: page.palette.textSecondary, lines: 2 });
 }
 
 type EraSelection = RecordFace & {
-  tag: string;
+  face: EraFace | 'year';
   ageGap: string;
   activeYear: number;
   tones: readonly string[];
@@ -73,12 +75,16 @@ function timeline(page: PosterPage, { activeYear, tones }: EraSelection) {
 }
 
 export function releaseEraPoster(page: PosterPage, selection: EraSelection) {
-  const { listeningAge, birthYear } = page.report.analysis.age;
+  const { age, sides } = page.report.analysis;
+  const { listeningAge, birthYear, recordingAge } = age;
   const kicker = t('slide05.kicker', undefined, page.locale);
   if (listeningAge === null) page.headline(kicker, selection.ageGap);
   else metric(page, { kicker, hero: String(listeningAge), unit: t('slide05.ageUnit', undefined, page.locale) });
-  if (birthYear !== null) {
-    page.text(t('slide05.avgYear', { year: birthYear }, page.locale), 72, 482, 936, 36, {
+  if (birthYear !== null && recordingAge !== null) {
+    const years = ['en', 'fr', 'es'].includes(page.locale)
+      ? new Intl.NumberFormat(page.locale, { style: 'unit', unit: 'year', unitDisplay: 'long' }).format(recordingAge)
+      : recordingAge;
+    page.text(t('poster.averageAge', { age: years }, page.locale), 72, 482, 936, 36, {
       align: 'center', color: page.palette.textSecondary,
     });
   }
@@ -88,7 +94,15 @@ export function releaseEraPoster(page: PosterPage, selection: EraSelection) {
   const x = 540 - size / 2 + (selection.back ? 32 : 0);
   const y = showTimeline ? 574 : 606;
   sleeve(page, selection, x, y, size);
-  caption(page, selection, y + size + 12, selection.tag);
+  const { song, year, face } = selection;
+  const role = face === 'year' ? 'year'
+    : face === 'a' && song.rank === 1 ? 'top'
+    : face === 'b' && (sides.match === 'same' || sides.match === 'nearest') ? 'representative' : 'rank';
+  const line = eraPosterLine(page.locale, {
+    role, year, rank: song.rank, title: song.name, artist: nameKey(song.artistName) ? song.artistName : '',
+    origin: age.effectiveYears[song.rank]?.source ?? 'release',
+  });
+  page.text(line, 72, y + size + 12, 936, 48, { lines: 3, height: 204, minSize: 30 });
   if (showTimeline) timeline(page, selection);
 }
 

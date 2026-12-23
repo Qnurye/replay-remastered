@@ -1,4 +1,5 @@
-import { quoteTitle, t } from '../../i18n';
+import { formatNumber, quoteTitle, t } from '../../i18n';
+import { clock } from '../../report-tracks';
 import type { ColorRibbonStop, RankedSong, ResolvedArtwork } from '../../types';
 import { posterCaption, type PageText, type PosterPage } from '../page';
 
@@ -45,7 +46,7 @@ interface RibbonStory {
 export function colorRibbonPoster(page: PosterPage, { tracks, center, bands, minutes, minuteUnit, words }: RibbonStory) {
   const secondary = page.palette.textSecondary;
   if (minutes !== undefined) {
-    centered(page, t('slide01.heroLead', undefined, page.locale), 210, 52, { color: secondary });
+    centered(page, t('poster.totalTime', undefined, page.locale), 210, 52, { color: secondary });
     centered(page, minutes, 280, 182, { family: 'display' });
     centered(page, minuteUnit, 500, 54, { color: secondary });
   } else {
@@ -55,7 +56,9 @@ export function colorRibbonPoster(page: PosterPage, { tracks, center, bands, min
 
   coverFan(page, tracks, center);
   const active = tracks[center];
-  caption(page, active.name, active.artistName, 1314);
+  page.text(t('poster.songRank', { rank: active.rank }, page.locale), 72, 1286, 936, 36, { color: secondary });
+  page.text(active.name, 72, 1342, 936, 74, { family: 'display', lines: 2, height: 176 });
+  if (active.artistName) page.text(active.artistName, 72, 1532, 936, 46, { color: secondary });
 
   const stripes = bands.map(({ hex, start, end }) => ({
     hex, left: Math.round(start * 936), right: Math.round(end * 936),
@@ -96,15 +99,37 @@ interface LineupStory {
   seconds: (song: RankedSong) => string;
 }
 
-export function topSongsPoster(page: PosterPage, { songs, active, runtime, timedCount, packing, seconds }: LineupStory) {
+function durationComparison({ report, locale }: PosterPage, { songs, packing, seconds }: LineupStory) {
+  const chart = report.tierB?.chart;
+  const history = chart?.durationComparison;
+  if (chart && history) {
+    const lead = history.timed === chart.total ? 'poster.historyLongest' : 'poster.timedLongest';
+    return {
+      lead: t(lead, { count: formatNumber(history.timed, locale) }, locale),
+      longest: `${history.longestEstimated ? '≈' : ''}${clock(history.longestMs / 1000)}`,
+      fits: `${history.fitsEstimated ? '≈' : ''}${formatNumber(history.fits, locale)}`,
+    };
+  }
+  if (!packing) return null;
+  return {
+    lead: t('slide03.longestLead', { count: songs.length }, locale),
+    longest: seconds(packing.longest),
+    fits: packing.fits,
+  };
+}
+
+export function topSongsPoster(page: PosterPage, story: LineupStory) {
+  const { songs, active, runtime, timedCount, seconds } = story;
   const { locale, palette } = page;
   const count = songs.length;
   const label = count === 10 ? t('chapter.top-songs', undefined, locale) : t('slide05.songsCount', { count }, locale);
-  if (packing) {
-    centered(page, t('slide03.longestLead', { count }, locale), 188, 42);
-    centered(page, seconds(packing.longest), 244, 96, { family: 'display' });
-    centered(page, t('slide03.fitsTimes', { count: packing.fits }, locale), 364, 42);
-    centered(page, `${label} ${runtime}`, 448, 38, { color: palette.textSecondary });
+  const comparison = durationComparison(page, story);
+  if (comparison) {
+    const { lead, longest, fits } = comparison;
+    centered(page, lead, 188, 42);
+    centered(page, longest, 244, 96, { family: 'display' });
+    centered(page, t('slide03.fitsTimes', { count: fits }, locale), 364, 42);
+    if (runtime) centered(page, `${label} ${runtime}`, 448, 38, { color: palette.textSecondary });
   } else if (runtime) {
     page.headline(runtime, label);
   } else {

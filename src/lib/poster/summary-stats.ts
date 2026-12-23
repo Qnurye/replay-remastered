@@ -1,9 +1,10 @@
 import { nameKey } from '../catalog-name';
-import { formatNumber, t, type Locale } from '../i18n';
+import { formatNumber, isZhLocale, t, type Locale } from '../i18n';
 import { clockRangeLabel } from '../i18n/clock';
 import { hourPhrase, monthName } from '../i18n/listening-copy';
 import { annualMinutes, peakHour, peakMonth } from '../listening-insights';
 import type { ReplayReport } from '../types';
+import { posterCaption } from './page';
 
 interface Stat {
   label: string;
@@ -12,6 +13,11 @@ interface Stat {
 
 function uniquePeak(values: number[], index: number | null): index is number {
   return index !== null && values.every((ms, i) => Number.isFinite(ms) && ms >= 0 && (index === i || ms < values[index]));
+}
+
+function peakTime(hour: number, locale: Locale) {
+  if (isZhLocale(locale) || locale === 'en') return `${hour % 12 || 12} ${hour < 12 ? 'AM' : 'PM'}`;
+  return locale === 'fr' || locale === 'es' ? clockRangeLabel([hour], locale) : hourPhrase(hour, locale);
 }
 
 function chartCounts({ tracks }: ReplayReport['analysis']) {
@@ -45,11 +51,11 @@ export function summaryStats({ insights, tierB, analysis, newVsOld }: ReplayRepo
   if (insights?.hourlyMs?.length === 24) {
     const hour = peakHour(insights);
     if (uniquePeak(insights.hourlyMs, hour)) {
-      const value = ['en', 'es', 'fr'].includes(locale) ? clockRangeLabel([hour], locale) : hourPhrase(hour, locale);
-      stats.push({ label: label('poster.peakHour'), value });
+      stats.push({ label: label('poster.peakHour'), value: peakTime(hour, locale) });
     }
   }
-  if (!lead || stats.length < 2) {
+  const bothPeaks = stats.length === 2;
+  if (!lead || !bothPeaks) {
     const { artists, albums, songs } = chartCounts(analysis);
     if (!lead && artists > 1) {
       lead = { value: count(artists), label: label('poster.artistUnit') };
@@ -62,7 +68,9 @@ export function summaryStats({ insights, tierB, analysis, newVsOld }: ReplayRepo
     if (lead) stats.push({ label: label('poster.chartTracks'), value: count(songs) });
     else lead = { value: count(songs), label: label(songs === 1 ? 'poster.chartSong' : 'poster.chartSongs') };
   }
-  const details = stats.slice(0, 2);
+  const details = bothPeaks
+    ? [{ label: label('poster.peaks'), value: posterCaption(stats[0].value, stats[1].value) }]
+    : stats.slice(0, 2);
   const age = analysis.age.listeningAge;
   if (age !== null && age > 0 && Number.isFinite(age)) {
     details.push({ label: label('poster.ageLabel'), value: t('poster.ageValue', { age }, locale) });
