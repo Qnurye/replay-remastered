@@ -8,9 +8,10 @@
     order?: number;
     paused?: boolean;
     columns?: number;
+    proportional?: boolean;
   }
 
-  let { value, from, order, paused = false, columns }: Props = $props();
+  let { value, from, order, paused = false, columns, proportional = false }: Props = $props();
   const parts = $derived(numberParts(value, columns));
   const reduced = new MediaQuery('(prefers-reduced-motion: reduce)');
 
@@ -69,7 +70,7 @@
   }
 </script>
 
-<span class="rolling-number">
+<span class="rolling-number" class:proportional>
   {#each parts as part (part.key)}
     {#if 'place' in part}
       <span class="roll-cell" class:empty={!part.text}>
@@ -89,10 +90,13 @@
     white-space: var(--number-space, nowrap);
   }
 
+  .proportional .roll-cell {
+    font-variant-numeric: lining-nums proportional-nums;
+  }
+
   .roll-cell {
     position: relative;
     display: inline-block;
-    min-inline-size: var(--roll-column, 0);
     text-align: center;
     text-indent: 0;
   }
@@ -118,6 +122,14 @@
     position: absolute;
     inset: 0;
     text-align: center;
+  }
+
+  .proportional .roll-window {
+    inset-inline: -0.02em;
+  }
+
+  .proportional .roll-strip {
+    inset-inline: -0.16em;
   }
 
   .roll-strip:global([data-reel])::before {
