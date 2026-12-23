@@ -50,8 +50,8 @@ it('matches all translation keys, values and placeholders across every locale', 
   }
 });
 
-it.each(LOCALE_LIST)('keeps play and most played labels independent of counts and ranks in $value', ({ value: locale }) => {
-  expect(t('slide03.runtime', undefined, locale)).not.toMatch(/[{}]/);
+it.each(LOCALE_LIST)('keeps the top songs heading and most played labels independent of runtime parameters and ranks in $value', ({ value: locale }) => {
+  expect(t('chapter.top-songs', undefined, locale)).not.toMatch(/[{}]/);
   expect(t('slide05.topOne', undefined, locale)).not.toMatch(/[0-9#]/);
   expect(t('slide05.avgYear', { year: 1992 }, locale)).toContain('1992');
 });

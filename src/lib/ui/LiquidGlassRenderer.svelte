@@ -13,9 +13,10 @@
     rim?: Uint8Array;
     bezel?: number;
     reducedMotion?: boolean;
+    stretch?: boolean;
   }
 
-  let { mode = 'surface', variant, rim, bezel, reducedMotion = false }: Props = $props();
+  let { mode = 'surface', variant, rim, bezel, reducedMotion = false, stretch = false }: Props = $props();
   const pool = reportLensPool();
   let material = $state<HTMLSpanElement>()!;
   let allowed = $state(false);
@@ -85,11 +86,13 @@
 {#if mode === 'surface'}
   <span class="glass-material" bind:this={material} class:is-live={live} aria-hidden="true" style:--margin="{CRYSTAL_MARGIN}px">
     {#if allowed && !reducedMotion}
-      <canvas data-glass-renderer={mode} data-glass-slice={variant && 'top'} {@attach renderSurface}></canvas>
-      {#if variant}
-        <canvas data-glass-slice="middle"></canvas>
-        <canvas data-glass-slice="bottom"></canvas>
-      {/if}
+      {#key stretch}
+        <canvas data-glass-renderer={mode} data-glass-slice={stretch ? 'top' : undefined} {@attach renderSurface}></canvas>
+        {#if stretch}
+          <canvas data-glass-slice="middle"></canvas>
+          <canvas data-glass-slice="bottom"></canvas>
+        {/if}
+      {/key}
     {/if}
   </span>
 {/if}

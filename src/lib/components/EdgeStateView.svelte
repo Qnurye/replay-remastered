@@ -190,16 +190,6 @@
     letter-spacing: 0.02em;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
-  }
-
-  .secondary {
-    --glass-press-scale: 1.047, 1.073;
-  }
-
-  .primary:active {
-    transform: scale(0.97);
-    transition-duration: 90ms;
   }
 
   .primary:focus-visible,

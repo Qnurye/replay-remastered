@@ -444,7 +444,6 @@
     gap: 10px;
     margin-top: 16px;
     padding-top: 14px;
-    border-top: 1px solid var(--border);
   }
 
   .chart-summary p,
@@ -603,12 +602,6 @@
     font-weight: 500;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
-  }
-
-  .primary-btn:active {
-    transform: scale(0.97);
-    transition-duration: 90ms;
   }
 
   .primary-btn:focus-visible {

@@ -484,6 +484,11 @@ a {
   box-shadow: var(--glass-shadow);
 }
 
+.lg-surface:is(button, a):is(.lg-pill, .lg-control) {
+  --glass-body-opacity: 0.42;
+  --glass-filter: blur(3px) saturate(125%);
+}
+
 .lg-card {
   --glass-filter: var(--glass-panel-filter);
   --glass-fill: var(--glass-panel-fill);
@@ -635,12 +640,23 @@ a.lg-surface.lg-pill {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :where(:is(button, a):has(> [data-glass-lens])) {
-    --glass-press-scale: 1.06;
+  :where(:is(button, a)[data-action], .zoom-icon, .dismiss-icon, .drop-cta) {
+    --glass-press-scale: 1.025;
     transition: transform var(--dur-glass-settle) var(--ease-glass-settle);
   }
 
-  :where(:is(button, a):has(> [data-glass-lens]):active:not(:disabled)) {
+  :where(:is(button, a, span):has(> [data-glass-lens])) {
+    --glass-press-scale: 1.06;
+  }
+
+  :where(:is(button, a)[data-action]:active:not(
+    :disabled,
+    [aria-disabled='true'],
+    [data-action^='player-'],
+    [data-action='preview-toggle'],
+    :has(> .zoom-icon, > .dismiss-icon)
+  )),
+  :where(button:enabled:active > :is(.zoom-icon, .dismiss-icon), .dropzone:not(.is-busy):active .drop-cta) {
     transform: scale(var(--glass-press-scale));
     transition: transform var(--dur-glass-rise) var(--ease-glass-rise);
   }

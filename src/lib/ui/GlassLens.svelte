@@ -113,7 +113,7 @@
 <style>
   .glass {
     --veil: var(--glass-clear-opacity);
-    --glass-body-opacity: 0.78;
+    --glass-body-opacity: 0.42;
     position: absolute;
     inset: 0;
     z-index: -1;
@@ -128,7 +128,7 @@
 
   :global([data-glass-mixed]) .glass {
     --veil: 46%;
-    --glass-body-opacity: 0.9;
+    --glass-body-opacity: 0.54;
   }
 
   .optics,
@@ -161,10 +161,22 @@
   }
 
   .refractive {
+    --veil: 22%;
+    --glass-body-opacity: 0.22;
     box-shadow:
       0 0 0 0.5px rgb(0 0 0 / 13%),
       0 3px 8px -2px rgb(0 0 0 / 13%),
       0 9px 22px -7px rgb(0 0 0 / 16%);
+  }
+
+  :global([data-glass-mixed]) .glass.refractive {
+    --veil: 36%;
+    --glass-body-opacity: 0.36;
+  }
+
+  .refractive .lens {
+    -webkit-backdrop-filter: blur(1.25px);
+    backdrop-filter: blur(1.25px);
   }
 
   .refractive .lens::after {
@@ -214,7 +226,8 @@
     background: transparent;
   }
 
-  :global([data-optics='backdrop']) .ready {
+  .glass:global([data-optics='backdrop']) .ready {
+    -webkit-backdrop-filter: var(--lens);
     backdrop-filter: var(--lens);
   }
 
@@ -225,7 +238,7 @@
   }
 
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
-    .lens {
+    .glass .lens {
       -webkit-backdrop-filter: none;
       backdrop-filter: none;
       background: var(--lg-base);

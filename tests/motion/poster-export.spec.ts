@@ -47,10 +47,10 @@ async function downloadPoster(save: Locator, screen: typeof reportScreens[number
   return poster.thumbnail;
 }
 
-test('the share icon sends the selected poster and respects cancellation', async ({ page }) => {
+test('the primary share button sends the selected poster and respects cancellation', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperties(navigator, {
-      canShare: { value: ({ files }: ShareData) => files?.length === 1 && files[0].type === 'image/png' },
+      canShare: { value: ({ files }: ShareData) => !document.documentElement.dataset.download && files?.length === 1 && files[0].type === 'image/png' },
       share: { value: async ({ files }: ShareData) => {
         const { dataset } = document.documentElement;
         if (dataset.shared) {
@@ -64,14 +64,18 @@ test('the share icon sends the selected poster and respects cancellation', async
   });
   await enter(page, 'classical');
   await turn(page, 'share-poster');
+  await expect(action(page, 'poster-save')).toHaveCount(0);
   const share = action(page, 'poster-share');
   await expect(share).toHaveAccessibleName('分享');
-  await expect(share).toHaveText('');
+  await expect(share).toHaveText('分享');
   await expect(share.locator('svg[aria-hidden="true"]')).toBeVisible();
   await expect(share).toBeInViewport({ ratio: 1 });
-  expect(await share.boundingBox()).toMatchObject({ width: 44, height: 44 });
+  expect((await share.boundingBox())!.width).toBeGreaterThan(88);
+  await expect(share).toHaveCSS('height', '50px');
   await page.locator('.poster button[value="b-front"]').click();
-  const png = await downloadPng(action(page, 'poster-save'), 'share-poster');
+  await page.evaluate(() => document.documentElement.dataset.download = 'true');
+  const png = await downloadPng(share, 'share-poster');
+  await page.evaluate(() => delete document.documentElement.dataset.download);
   const downloads: string[] = [];
   page.on('download', download => downloads.push(download.suggestedFilename()));
   await share.click();
@@ -82,11 +86,15 @@ test('the share icon sends the selected poster and respects cancellation', async
   await expect(page.locator('.poster [role="status"]')).toHaveText('');
   expect(downloads).toEqual([]);
   await page.setViewportSize({ width: 568, height: 320 });
-  const rewatch = action(page, 'rewatch');
-  await expect(rewatch).toHaveAccessibleName('重看');
   await expect(share).toBeInViewport({ ratio: 1 });
-  await expect(rewatch).toBeInViewport({ ratio: 1 });
-  await expect(rewatch).toHaveCSS('height', '44px');
+  for (const [control, label] of [['rewatch', '重看'], ['home', '回到首页']] as const) {
+    const button = page.locator('.poster').locator(`[data-action="${control}"]`);
+    await expect(button).toHaveAccessibleName(label);
+    await expect(button).toHaveText('');
+    await expect(button.locator('svg[aria-hidden="true"]')).toBeVisible();
+    await expect(button).toBeInViewport({ ratio: 1 });
+    expect(await button.boundingBox()).toMatchObject({ width: 44, height: 44 });
+  }
 });
 
 test('the first composer export after a screenshot matches a repeat with warm fonts', async ({ page }) => {
@@ -119,12 +127,13 @@ test('composer and summary exports survive unavailable web fonts and no file sha
   const save = action(page, 'poster-save');
   await downloadPoster(save, 'composers');
   await turn(page, 'share-poster');
-  await expect(action(page, 'poster-share')).toHaveCount(0);
-  await downloadPoster(save, 'share-poster');
+  await expect(save).toHaveCount(0);
+  await downloadPoster(action(page, 'poster-share'), 'share-poster');
 });
 
-test('each chapter has one download, preserves selections and keeps facts in the menu', async ({ page }) => {
+test('each chapter has one export, preserves selections and keeps facts in the menu', async ({ page }) => {
   await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'canShare', { value: () => false });
     const paint = CanvasRenderingContext2D.prototype.fillText;
     CanvasRenderingContext2D.prototype.fillText = function (value, x, y, ...width) {
       if (this.canvas.width === 1080 && this.canvas.height === 1920 && value.includes('\u00b7')) {
@@ -134,14 +143,16 @@ test('each chapter has one download, preserves selections and keeps facts in the
     };
   });
   await enter(page);
-  const save = action(page, 'poster-save').filter({ visible: true });
   const facts = action(page, 'facts-open').filter({ visible: true });
   const seen = new Set<string>();
   for (const screen of reportScreens) {
     await test.step(screen, async () => {
       await turn(page, screen);
+      const summary = screen === 'share-poster';
+      const save = action(page, summary ? 'poster-share' : 'poster-save');
+      await expect(action(page, summary ? 'poster-save' : 'poster-share')).toHaveCount(0);
       await expect(save).toHaveCount(1);
-      await expect(save.and(page.locator('header button'))).toBeInViewport();
+      await expect(save.and(page.locator(summary ? '.navigation button' : 'header button'))).toBeInViewport();
       await expect(save).toBeEnabled();
       await expect(facts).toHaveCount(0);
       await expect(page.locator('.slide-frame')).not.toContainText('\u00b7');

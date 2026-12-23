@@ -160,7 +160,7 @@
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     transition:
-      transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      transform var(--dur-glass-settle) var(--ease-glass-settle),
       opacity 180ms ease;
   }
 
@@ -170,12 +170,6 @@
 
   .entry-secondary {
     min-height: 44px;
-  }
-
-  .entry-primary:active,
-  .entry-secondary:active {
-    transform: scale(0.97);
-    transition-duration: 90ms;
   }
 
   .entry-primary:focus-visible,

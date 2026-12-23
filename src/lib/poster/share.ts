@@ -1,4 +1,5 @@
 import { diagnostics } from '../diagnostics';
+import type { ReportAction } from '../metrics';
 import { sanitizeDisplayText as posterText } from '../copy/display-text';
 
 export type ShareResult =
@@ -76,4 +77,20 @@ export async function sharePosterBlob(
     }
     return { method: 'failed', stage: 'share', details: diagnostics('poster', error) };
   }
+}
+
+export async function exportPoster(
+  intent: 'save' | 'share', blob: Blob, fileName: string, title: string, report: (action: ReportAction) => void,
+) {
+  const mobile = prefersPhotoSave();
+  const result = !mobile && intent === 'save'
+    ? downloadPosterBlob(blob, fileName)
+    : await sharePosterBlob(blob, fileName, title, mobile ? 'preview' : 'download');
+  if (result.method === 'failed') {
+    report({ event: 'poster_export_error', stage: result.stage, ...result.details });
+    return mobile ? 'preview' : 'failed';
+  }
+  if (result.method === 'web-share') report('poster_share');
+  if (result.method === 'download') report('poster_save');
+  return result.method;
 }

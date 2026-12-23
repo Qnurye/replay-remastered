@@ -236,15 +236,6 @@
     object-fit: cover;
   }
 
-  .cover:hover :global(.play-glyph),
-  .cover:focus-visible :global(.play-glyph) {
-    transform: scale(1.06);
-  }
-
-  .cover:active :global(.play-glyph) {
-    transform: scale(0.94);
-  }
-
   .hairline {
     position: absolute;
     left: 0;

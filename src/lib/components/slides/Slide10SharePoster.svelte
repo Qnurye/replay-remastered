@@ -16,8 +16,8 @@
   } from '../../poster/render-poster';
   import PosterSkeleton from '../../poster/PosterSkeleton.svelte';
   import { diagnostics } from '../../diagnostics';
-  import { useSummaryPoster } from '../../poster/page';
-  import { canvasToPngBlob, canNativeShareFiles, sharePosterBlob } from '../../poster/share';
+  import PosterSavePreview from '../../poster/PosterSavePreview.svelte';
+  import { canvasToPngBlob, exportPoster } from '../../poster/share';
   import GlassLens from '../../ui/GlassLens.svelte';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
   import { interactions } from '../../interactions';
@@ -74,7 +74,7 @@
 
   let variant = $state<PosterVariant>('a-front');
   const preview = $derived({ report, variant: sides.canFlip ? variant : 'a-front' } as const);
-  const nativeShare = canNativeShareFiles();
+  let savePreview = $state.raw<{ blob: Blob; fileName: string }>();
 
   let prints = $state.raw<PosterPrint[]>([]);
   let current = $state.raw<PosterPrint>();
@@ -239,13 +239,6 @@
     };
   }
 
-  async function signedPng() {
-    if (!readyPrint) throw new Error('Poster is not ready');
-    return readyPrint.png ?? canvasToPngBlob(readyPrint.sign());
-  }
-
-  useSummaryPoster(() => !!readyPrint && !exporting, signedPng);
-
   async function sharePoster() {
     if (!readyPrint || exporting) return;
     const print = readyPrint;
@@ -257,16 +250,12 @@
     status = 'idle';
     const slow = setTimeout(() => (status = 'busy'), REVEAL_DELAY);
     try {
-      const blob = print.png ?? await signedPng();
+      const blob = print.png ?? await canvasToPngBlob(print.sign());
       clearTimeout(slow);
       status = 'idle';
-      const result = await sharePosterBlob(blob, fileName, shareTitle);
-      if (result.method === 'web-share') onReportAction('poster_share');
-      if (result.method === 'download') onReportAction('poster_save');
-      if (result.method === 'failed') {
-        onReportAction({ event: 'poster_export_error', stage: result.stage, ...result.details });
-        if (print === readyPrint) status = 'failed';
-      }
+      const result = await exportPoster('share', blob, fileName, shareTitle, onReportAction);
+      if (result === 'preview') savePreview = { blob, fileName };
+      if (result === 'failed' && print === readyPrint) status = 'failed';
     } catch (error) {
       clearTimeout(slow);
       onReportAction({ event: 'poster_export_error', stage: 'render', ...diagnostics('poster', error) });
@@ -334,50 +323,51 @@
     {/if}
   </dialog>
 
-  {#if demo}
-    <button data-action="poster-connect" type="button" class="make-mine" data-interactive onclick={onConnectAppleMusic}>
-      <GlassLens tone="light" prominent />
-      {i18n.t('landing.connect')}
-    </button>
-  {/if}
-
   <p role="status">{statusText}</p>
 
   <div class="navigation" data-interactive>
-    {#if nativeShare}
-      <button
-        data-action="poster-share"
-        type="button"
-        class="share"
-        data-interactive
-        aria-label={i18n.t('slide10.share')}
-        title={i18n.t('slide10.share')}
-        disabled={!readyPrint || exporting}
-        onclick={sharePoster}
-      >
-        <GlassLens />
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M12 15V2.5m-4 4 4-4 4 4M8 10H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V12a2 2 0 0 0-2-2h-2" />
-        </svg>
-      </button>
-    {/if}
-    <button data-action="rewatch" type="button" data-interactive aria-label={i18n.t('slide10.rewatch')} onclick={onRestart}>
+    <button data-action="rewatch" class="icon" type="button" aria-label={i18n.t('slide10.rewatch')} title={i18n.t('slide10.rewatch')} onclick={onRestart}>
       <GlassLens />
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M3.5 9a8.5 8.5 0 1 1 .5 7M3.5 3.5V9H9" />
       </svg>
-      <span class="rewatch-label">{i18n.t('slide10.rewatch')}</span>
     </button>
-    {#if !report.tierB && onOpenTierB}
-      <button data-action="history-open" type="button" data-interactive aria-haspopup="dialog" onclick={onOpenTierB}>
-        <GlassLens />
-        {i18n.t('slide10.richerReport')}
-      </button>
-    {:else}
-      <button data-action="home" type="button" data-interactive onclick={onBackToLanding}><GlassLens />{i18n.t('common.home')}</button>
-    {/if}
+    <button
+      data-action="poster-share"
+      type="button"
+      class="share"
+      aria-busy={exporting}
+      disabled={!readyPrint || exporting}
+      onclick={sharePoster}
+    >
+      <GlassLens tone={current?.layout.palette.isDark === false ? 'dark' : 'light'} prominent />
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 15V2.5m-4 4 4-4 4 4M8 10H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V12a2 2 0 0 0-2-2h-2" />
+      </svg>
+      {i18n.t('slide10.share')}
+    </button>
+    <button data-action="home" class="icon" type="button" aria-label={i18n.t('common.home')} title={i18n.t('common.home')} onclick={onBackToLanding}>
+      <GlassLens />
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="m2.5 11 8.2-7.1a2 2 0 0 1 2.6 0l8.2 7.1M5 9v10a1.5 1.5 0 0 0 1.5 1.5H10v-6h4v6h3.5A1.5 1.5 0 0 0 19 19V9" />
+      </svg>
+    </button>
   </div>
+  {#if demo || (!report.tierB && onOpenTierB)}
+    <div class="secondary-actions" data-interactive>
+      {#if demo}
+        <button data-action="poster-connect" type="button" onclick={onConnectAppleMusic}>{i18n.t('landing.connect')}</button>
+      {/if}
+      {#if !report.tierB && onOpenTierB}
+        <button data-action="history-open" type="button" aria-haspopup="dialog" onclick={onOpenTierB}>{i18n.t('slide10.richerReport')}</button>
+      {/if}
+    </div>
+  {/if}
 </section>
+
+{#if savePreview}
+  <PosterSavePreview {...savePreview} label={i18n.t('chapter.share-poster')} {onReportAction} onClose={() => (savePreview = undefined)} />
+{/if}
 
 <style>
   .poster {
@@ -609,33 +599,20 @@
     }
   }
 
-  .make-mine {
-    position: relative;
-    isolation: isolate;
-    width: min(100%, 342px);
-    border-radius: var(--radius-pill);
-    color: var(--lg-ink);
-    font-weight: 500;
-    font-size: 16px;
-    transition: opacity 200ms var(--ease-editorial), transform 200ms var(--ease-tactile), var(--glass-color-transition);
-  }
-
-  .navigation {
-    container-type: inline-size;
-    display: flex;
-    justify-content: center;
-    width: min(100%, 342px);
-    align-items: center;
-    gap: clamp(14px, 5vw, 24px);
-    margin-top: 8px;
-  }
-
   p {
-    margin: 6px 0 0;
+    margin: 0;
     font-size: 12px;
     line-height: 18px;
     color: var(--text-secondary);
     text-align: center;
+  }
+
+  .navigation {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    align-items: center;
+    width: min(100%, 342px);
+    gap: clamp(10px, 3.5vw, 14px);
   }
 
   .navigation button {
@@ -644,50 +621,42 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    padding: 6px 14px;
-    font-size: 13px;
-    text-wrap: balance;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     color: var(--lg-ink);
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
   }
 
-  .navigation:has(.share) {
-    gap: 3.5%;
-  }
-
-  .navigation button:first-child,
-  .navigation button > svg {
-    flex: none;
-  }
-
-  .share ~ button {
-    padding: 5px 10px;
-    line-height: 16px;
+  .navigation .icon {
+    width: 44px;
+    height: 44px;
   }
 
   .navigation .share {
-    width: 44px;
-    height: 44px;
-    padding: 0;
-    border-radius: 50%;
+    min-height: 50px;
+    gap: 8px;
+    font-size: 16px;
+    font-weight: 600;
   }
 
-  @container (max-width: 279px) {
-    .share + button {
-      flex: 0 0 44px;
-      padding: 0;
-    }
-
-    .share + button .rewatch-label {
-      display: none;
-    }
+  .secondary-actions {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    width: min(100%, 342px);
+    gap: 12px;
   }
 
-  .navigation button:hover {
+  .secondary-actions button {
+    min-width: 0;
+    padding: 4px 0;
+    font: 500 13px/1.3 var(--font-ui);
+    text-wrap: balance;
+  }
+
+  .secondary-actions button:hover {
     text-decoration: underline;
     text-underline-offset: 4px;
-    text-decoration-color: var(--border);
   }
 
   @media (min-width: 720px), (min-width: 425px) and (max-height: 520px) {
@@ -720,11 +689,6 @@
 
     .enlarge .zoom-icon, .enlarge:enabled .zoom-icon { display: none; }
     .poster :global(.lens-opt) { padding-inline: 7px; }
-    .make-mine { font-size: 15px; }
-
-    .navigation button {
-      padding-inline: 10px;
-      font-size: 12px;
-    }
+    .navigation .share { min-height: 44px; }
   }
 </style>

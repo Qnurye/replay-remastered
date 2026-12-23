@@ -51,29 +51,20 @@ export interface PosterPage {
 
 export type ComposePage = (page: PosterPage) => void;
 
-export type PageSource = { compose: ComposePage } | { ready: () => boolean; png: () => Promise<Blob> };
 const registry = Symbol('page posters');
 
 export function createPagePosters() {
-  const print = new SvelteMap<SlideId, PageSource>();
+  const print = new SvelteMap<SlideId, ComposePage>();
   return setContext(registry, print);
 }
 
-function register(id: SlideId, source: PageSource) {
-  const print = getContext<SvelteMap<SlideId, PageSource> | undefined>(registry);
+export function usePagePoster(id: Exclude<SlideId, 'share-poster'>, compose: ComposePage) {
+  const print = getContext<SvelteMap<SlideId, ComposePage> | undefined>(registry);
   if (!print) return;
   onMount(() => {
-    print.set(id, source);
+    print.set(id, compose);
     return () => {
-      if (print.get(id) === source) print.delete(id);
+      if (print.get(id) === compose) print.delete(id);
     };
   });
-}
-
-export function usePagePoster(id: Exclude<SlideId, 'share-poster'>, compose: ComposePage) {
-  register(id, { compose });
-}
-
-export function useSummaryPoster(ready: () => boolean, png: () => Promise<Blob>) {
-  register('share-poster', { ready, png });
 }

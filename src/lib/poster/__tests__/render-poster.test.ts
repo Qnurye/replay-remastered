@@ -12,7 +12,7 @@ import type { ReplayReport } from '../../types';
 import { computePosterLayout, posterSides, posterSilhouette, posterText, renderSharePoster } from '../render-poster';
 import type { PosterEdition } from '../edition';
 import { shelfAlbums, thumbnail } from '../albums';
-import { canNativeShareFiles, canvasToPngBlob, prefersPhotoSave, sharePosterBlob } from '../share';
+import { canNativeShareFiles, canvasToPngBlob, exportPoster, prefersPhotoSave, sharePosterBlob } from '../share';
 
 function fixture(scenario: 'curator-2026' | 'edge-sparse' = 'curator-2026') {
   const demo = loadDemoScenario(scenario);
@@ -644,6 +644,38 @@ describe('PNG export', () => {
   } as HTMLCanvasElement;
 
   const png = () => canvasToPngBlob(canvas);
+
+  it('shares the selected summary on desktop and downloads chapter saves', async () => {
+    vi.useFakeTimers();
+    const report = vi.fn();
+    const click = vi.fn();
+    const share = vi.fn();
+    vi.stubGlobal('navigator', { userAgent: 'Macintosh', maxTouchPoints: 0, share, canShare: () => true });
+    vi.stubGlobal('document', { createElement: () => ({ click, remove: vi.fn() }), body: { appendChild: vi.fn() } });
+    const blob = await png();
+    expect(await exportPoster('share', blob, fileName, title, report)).toBe('web-share');
+    expect(await share.mock.calls[0][0].files[0].text()).toBe(await blob.text());
+    expect(await exportPoster('save', blob, fileName, title, report)).toBe('download');
+    expect(share).toHaveBeenCalledOnce();
+    expect(click).toHaveBeenCalledOnce();
+    expect(report.mock.calls).toEqual([['poster_share'], ['poster_save']]);
+    vi.runAllTimers();
+  });
+
+  it.each(['save', 'share'] as const)('keeps the mobile PNG available after blocked %s and respects cancellation', async intent => {
+    const report = vi.fn();
+    const share = vi.fn().mockRejectedValueOnce(new DOMException('', 'AbortError'))
+      .mockRejectedValueOnce(new DOMException('', 'NotAllowedError'));
+    vi.stubGlobal('navigator', { userAgent: 'iPhone', share, canShare: () => true });
+    const blob = await png();
+    expect(await exportPoster(intent, blob, fileName, title, report)).toBe('cancelled');
+    expect(report).not.toHaveBeenCalled();
+    expect(await exportPoster(intent, blob, fileName, title, report)).toBe('preview');
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ event: 'poster_export_error', stage: 'share' }));
+    vi.stubGlobal('navigator', { userAgent: 'Android' });
+    expect(await exportPoster(intent, blob, fileName, title, report)).toBe('preview');
+    expect(report).toHaveBeenCalledOnce();
+  });
 
   it.each([
     ['iPhone', 1, true],

@@ -7,11 +7,12 @@
     label?: string;
     active?: boolean;
     interactive?: boolean;
+    stretch?: boolean;
     header?: Snippet;
     children?: Snippet;
   }
 
-  let { as = 'div', label, active = false, interactive = false, header, children }: Props = $props();
+  let { as = 'div', label, active = false, interactive = false, stretch = false, header, children }: Props = $props();
 </script>
 
 <svelte:element
@@ -21,7 +22,7 @@
   aria-label={label}
   data-interactive={interactive ? '' : undefined}
 >
-  <LiquidGlassRenderer variant="card" />
+  <LiquidGlassRenderer variant="card" {stretch} />
   {@render header?.()}
   {@render children?.()}
 </svelte:element>

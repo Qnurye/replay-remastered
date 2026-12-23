@@ -404,7 +404,6 @@
     gap: 6px 16px;
     margin: 0;
     padding: 10px 0 12px;
-    border-top: 0.5px solid color-mix(in srgb, currentColor 16%, transparent);
     font-size: 13px;
     line-height: 20px;
   }

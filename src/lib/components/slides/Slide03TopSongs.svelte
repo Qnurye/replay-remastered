@@ -67,7 +67,7 @@
   const totalSeconds = $derived(report.portrait.mix.totalSeconds);
   const timedCount = $derived(songs.filter(song => song.durationInMillis > 0).length);
   const runtime = $derived(totalSeconds === null ? '' : `${songs.some(song => song.estimatedDuration) ? '≈' : ''}${clock(totalSeconds)}`);
-  const runtimeLabel = $derived(i18n.t('slide03.runtime', { count: songs.length }));
+  const runtimeLabel = $derived(i18n.t('chapter.top-songs'));
   const active = $derived(songs[Math.min(activeIndex, songs.length - 1)]);
   const seconds = (song: RankedSong) => song.durationInMillis > 0
     ? `${song.estimatedDuration ? '≈' : ''}${clock(song.durationInMillis / 1000)}`
@@ -534,7 +534,6 @@
       action="song-select"
       onselect={(_, index) => focus(index)}
       external={{ action: 'song-link', href: (song) => song.appleMusicUrl, label: (song) => `${song.name}, ${appleMusic}` }}
-      header={packing ? lineupHead : undefined}
     >
       {#snippet lead(song)}
         <span class="tabular">{pad(song.rank)}</span>
@@ -545,15 +544,6 @@
     </GlassList>
   </div>
 </article>
-
-{#snippet lineupHead()}
-  <header class="lineup-head">
-    <span class="lineup-label">{runtimeLabel}</span>
-    {#if runtime}
-      <span class="lineup-runtime tabular">{runtime}</span>
-    {/if}
-  </header>
-{/snippet}
 
 <style>
   .slide {
@@ -597,14 +587,6 @@
   .hero-play-wrap:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
-  }
-
-  .hero-play-wrap:hover :global(.play-glyph) {
-    transform: scale(1.06);
-  }
-
-  .hero-play-wrap:active :global(.play-glyph) {
-    transform: scale(0.94);
   }
 
   .hairline {
@@ -991,30 +973,6 @@
 
   .lineup {
     min-width: 0;
-  }
-
-  .lineup-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 14px 52px 2px 16px;
-  }
-
-  .lineup-label {
-    font-family: var(--font-ui);
-    font-size: 11px;
-    font-weight: 500;
-    letter-spacing: 0.08em;
-    color: var(--text-muted);
-  }
-
-  .lineup-runtime {
-    font-family: var(--font-ui);
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    color: var(--text-primary);
   }
 
   :global(.s03-flight) {

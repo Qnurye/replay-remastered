@@ -6,13 +6,13 @@
   import type { ReplayReport, SlideId, SlidePalette } from '../types';
   import GlassLens from '../ui/GlassLens.svelte';
   import { capturePage } from './compose-page';
-  import type { PageSource } from './page';
+  import type { ComposePage } from './page';
   import PosterSavePreview from './PosterSavePreview.svelte';
-  import { downloadPosterBlob, prefersPhotoSave, sharePosterBlob } from './share';
+  import { exportPoster } from './share';
 
   interface Props {
     button?: HTMLButtonElement;
-    source?: PageSource;
+    source?: ComposePage;
     slide: SlideId;
     label: string;
     palette: SlidePalette;
@@ -27,79 +27,75 @@
   let saving = $state(false);
   let failed = $state<SlideId>();
   let reset: ReturnType<typeof setTimeout>;
-  const ready = $derived(source && ('compose' in source || source.ready()));
+  let disposed = false;
   const title = $derived(saving ? i18n.t('slide10.saving') : i18n.t('slide10.save'));
-  onDestroy(() => clearTimeout(reset));
+  onDestroy(() => {
+    disposed = true;
+    clearTimeout(reset);
+  });
 
   async function save() {
-    if (!source || !ready || saving || disabled) return;
+    if (!source || saving || disabled) return;
     const id = slide;
     const chapter = label;
     const fileName = `replay-remastered-${report.year}-${id}.png`;
     saving = true;
     failed = undefined;
     try {
-      let blob: Blob;
-      if ('compose' in source) {
-        const page = capturePage({ report, palette, locale: i18n.locale, heavy }, source.compose);
-        const { pagePng } = await import('./render-page');
-        blob = await pagePng(page);
-      } else {
-        blob = await source.png();
-      }
-      if (!button?.isConnected) return;
-      const mobile = prefersPhotoSave();
-      const result = mobile
-        ? await sharePosterBlob(blob, fileName, i18n.t('app.title'), 'preview')
-        : downloadPosterBlob(blob, fileName);
-      if (result.method === 'failed') {
-        onReportAction({ event: 'poster_export_error', stage: result.stage, ...result.details });
-        if (!mobile) failed = id;
-      }
-      if (result.method === 'preview' || (mobile && result.method === 'failed')) {
-        preview = { blob, fileName, label: chapter };
-      }
-      if (result.method === 'web-share') onReportAction('poster_share');
-      if (result.method === 'download') onReportAction('poster_save');
+      const page = capturePage({ report, palette, locale: i18n.locale, heavy }, source);
+      const { pagePng } = await import('./render-page');
+      const blob = await pagePng(page);
+      if (disposed) return;
+      const result = await exportPoster('save', blob, fileName, i18n.t('app.title'), onReportAction);
+      if (result === 'failed') failed = id;
+      if (result === 'preview') preview = { blob, fileName, label: chapter };
     } catch (error) {
       onReportAction({ event: 'poster_export_error', stage: 'render', ...diagnostics('poster', error) });
       failed = id;
     } finally {
       saving = false;
       clearTimeout(reset);
-      if (failed) reset = setTimeout(() => (failed = undefined), 3000);
+      if (failed && !disposed) reset = setTimeout(() => (failed = undefined), 3000);
     }
   }
 </script>
 
-<button
-  data-action="poster-save"
-  type="button"
-  class="download"
-  bind:this={button}
-  {title}
-  aria-label={`${title}, ${label}`}
-  aria-busy={saving}
-  aria-disabled={saving}
-  disabled={disabled || !ready}
-  data-interactive
-  onclick={save}
->
-  <GlassLens backdrop="floating" />
-  <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-    <path class="arrow" d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15" />
-    <path class="spinner" d="M21 12a9 9 0 1 1-9-9" />
-  </svg>
-  <span role="status">{failed === slide ? i18n.t('common.retry') : ''}</span>
-</button>
+{#if slide === 'share-poster'}
+  <span class="reserve" aria-hidden="true"></span>
+{:else}
+  <button
+    data-action="poster-save"
+    type="button"
+    class="download"
+    bind:this={button}
+    {title}
+    aria-label={`${title}, ${label}`}
+    aria-busy={saving}
+    aria-disabled={saving}
+    disabled={disabled || !source}
+    data-interactive
+    onclick={save}
+  >
+    <GlassLens backdrop="floating" refractive />
+    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path class="arrow" d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15" />
+      <path class="spinner" d="M21 12a9 9 0 1 1-9-9" />
+    </svg>
+    <span role="status">{failed === slide ? i18n.t('common.retry') : ''}</span>
+  </button>
+{/if}
 
 {#if preview}
   <PosterSavePreview {...preview} {onReportAction} onClose={() => (preview = undefined)} />
 {/if}
 
 <style>
+  .reserve {
+    flex: none;
+    height: calc(var(--chrome-size) + var(--chrome-inset) + 3px);
+  }
+
   .download {
-    --glass-press-scale: 1.1;
     position: sticky;
     top: calc(3px + var(--chrome-inset));
     z-index: 10;

@@ -139,6 +139,15 @@ test('every chapter arrives without an empty frame, stale layer or clipped viewp
       const scene = page.locator('main.canvas > .slide-frame');
       await expect(scene).toHaveAttribute('data-slide', screen);
       await expect(scene).toHaveCSS('opacity', '1');
+      if (screen === 'top-songs') {
+        await expect(scene.locator('.lineup header')).toHaveCount(0);
+        await expect(action(page, 'song-select')).toHaveCount(10);
+      }
+      if (screen === 'top-songs' || screen === 'new-vs-old') {
+        const cards = scene.locator(screen === 'top-songs' ? '.glass-panel' : '.cards .card');
+        await expect(cards).toHaveCount(2);
+        await expect(cards.locator(':scope > .glass-material > canvas:not(:only-child)')).toHaveCount(0);
+      }
       const rect = await scene.evaluate(node => ({
         x: node.getBoundingClientRect().x,
         h: node.getBoundingClientRect().height,

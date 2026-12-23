@@ -724,7 +724,7 @@
     {/each}
   </div>
 
-  <header class="chrome">
+  <header class="chrome" {@attach dockOptics}>
     <div class="chrome-left" bind:this={chromeLeft}>
       <span class="wordmark"><Wordmark /></span>
     </div>
@@ -1251,11 +1251,6 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .dock-menu:active {
-      transform: scale(1.055);
-      transition: transform var(--dur-glass-rise) var(--ease-glass-rise);
-    }
-
     .dock-track.is-loading span {
       animation: loading 740ms ease-in-out 150ms alternate infinite;
     }

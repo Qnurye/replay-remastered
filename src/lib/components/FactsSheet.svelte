@@ -113,12 +113,6 @@
     color: var(--text-primary);
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
-  }
-
-  .tier-b:active {
-    transform: scale(0.97);
-    transition-duration: 90ms;
   }
 
   .tier-b:focus-visible {

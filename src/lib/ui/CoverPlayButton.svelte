@@ -81,13 +81,19 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  .play-glyph.is-button:hover,
-  .play-glyph.is-button:focus-visible {
-    transform: scale(1.06);
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .play-glyph.is-button:hover,
+    :global(button:hover) > .play-glyph {
+      transform: scale(1.04);
+    }
   }
 
-  .play-glyph.is-button:active {
-    transform: scale(0.94);
+  @media (prefers-reduced-motion: no-preference) {
+    .play-glyph.is-button:active,
+    :global(button:active) > .play-glyph {
+      transform: scale(1.1);
+      transition: transform var(--dur-glass-rise) var(--ease-glass-rise);
+    }
   }
 
   .play-glyph.is-button:focus-visible {

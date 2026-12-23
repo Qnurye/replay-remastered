@@ -337,7 +337,6 @@
     align-items: center;
     text-align: start;
     height: var(--row);
-    border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent);
     font-size: 13px;
   }
 
