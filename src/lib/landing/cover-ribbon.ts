@@ -26,6 +26,12 @@ const SHADE = { reach: 0.42, strength: 0.62 };
 
 type GL = WebGL2RenderingContext;
 
+interface RibbonCanvas {
+  width: number;
+  height: number;
+  getContext(type: 'webgl2', options: WebGLContextAttributes): GL | null;
+}
+
 function compile(gl: GL, type: number, source: string) {
   const shader = gl.createShader(type)!;
   gl.shaderSource(shader, source);
@@ -122,7 +128,7 @@ function createTarget(gl: GL) {
 }
 
 export function createRibbonRenderer(
-  canvas: OffscreenCanvas | HTMLCanvasElement,
+  canvas: RibbonCanvas,
   artwork: readonly LandingCover[],
   animated: boolean,
   onFirstFrame: () => void,

@@ -28,7 +28,14 @@ export interface CrystalOpticsSpec {
   readonly rimAlphaLight: number;
 }
 
-export interface CrystalGlassInput {
+export interface GlassPalette {
+  isDark: boolean;
+  bgColor: string;
+  inkColor: string;
+  accentColor: string;
+}
+
+export interface CrystalGlassInput extends Partial<GlassPalette> {
   width: number;
   height: number;
   dpr?: number;
@@ -39,12 +46,12 @@ export interface CrystalGlassInput {
   edgeFalloff?: number;
   chromaticAberration?: number;
   fringeReach?: number;
-  isDark?: boolean;
-  bgColor?: string;
+  bodyAlpha?: number;
+  selected?: boolean;
   reducedChroma?: boolean;
 }
 
-export interface CrystalGlassConfig {
+export interface CrystalGlassConfig extends GlassPalette {
   width: number;
   height: number;
   dpr: number;
@@ -55,8 +62,8 @@ export interface CrystalGlassConfig {
   edgeFalloff: number;
   chromaticAberration: number;
   fringeReach: number;
-  isDark: boolean;
-  bgColor: string;
+  bodyAlpha: number;
+  selected: boolean;
   reducedChroma: boolean;
 }
 
@@ -65,6 +72,7 @@ export type SurfaceTarget = OffscreenCanvas | [top: OffscreenCanvas, middle: Off
 export type SurfaceMessage =
   | { type: 'surface'; id: number; canvas?: SurfaceTarget; config: CrystalGlassConfig; rim?: Uint8Array }
   | { type: 'light'; id: number; rim: Uint8Array }
+  | { type: 'press'; id: number; x: number | null }
   | { type: 'dispose'; id: number }
   | { type: 'visibility'; hidden: boolean };
 
@@ -202,6 +210,10 @@ export function normalizeCrystalConfig(input: CrystalGlassInput): CrystalGlassCo
     fringeReach: clamp(input.fringeReach ?? CRYSTAL_OPTICS_DEFAULTS.fringeReach, 0, 12),
     isDark,
     bgColor: input.bgColor || (isDark ? '#141416' : '#f4f4f6'),
+    inkColor: input.inkColor || (isDark ? '#fcfcfd' : '#101013'),
+    accentColor: input.accentColor || '#d9a066',
+    bodyAlpha: clamp(input.bodyAlpha ?? 1, 0, 1),
+    selected: Boolean(input.selected),
     reducedChroma: Boolean(input.reducedChroma),
   };
 }

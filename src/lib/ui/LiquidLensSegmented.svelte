@@ -9,6 +9,7 @@
   import { onFontsReady } from '../styles/font-loading';
   import { attachLensInput, type LensSample } from './lens-input';
   import { glassLighting } from './liquid-glass';
+  import { glassPalette } from './glass-surface-client';
   import LiquidGlassRenderer from './LiquidGlassRenderer.svelte';
   import { segmentPress, settleOn } from './liquid-lens-client';
   import { measureLensLabels, rasterizeLensLabels } from './liquid-lens-labels';
@@ -254,17 +255,11 @@
   }
 
   function readAppearance(fontRevision: number) {
-    const style = getComputedStyle(track);
     const labels = measureLensLabels(track, options);
     return {
       labels,
       key: JSON.stringify([fontRevision, labels]),
-      palette: {
-        isDark: (track.dataset.glassTone ?? track.closest('[data-surface]')?.getAttribute('data-surface')) !== 'light',
-        bgColor: style.getPropertyValue('--bg').trim() || '#11100f',
-        inkColor: style.getPropertyValue('--text-primary').trim() || '#f4efe8',
-        accentColor: style.getPropertyValue('--accent').trim() || '#d9a066',
-      },
+      palette: glassPalette(track),
     };
   }
 

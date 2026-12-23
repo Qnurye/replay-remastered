@@ -435,6 +435,7 @@ a {
 }
 
 .cover-glass {
+  --glass-body-opacity: 0.015;
   position: absolute;
   inset: 0;
   display: block;
@@ -470,6 +471,7 @@ a {
 }
 
 .lg-surface {
+  --glass-body-opacity: 0.82;
   --glass-filter: var(--lg-filter);
   --glass-fill: var(--lg-tone);
   --glass-rim: var(--lg-rim);
@@ -498,6 +500,7 @@ a {
 }
 
 .lg-sheet {
+  --glass-body-opacity: 0.96;
   --glass-filter: var(--lg-sheet-filter);
   --glass-fill: color-mix(in srgb, var(--lg-sheet-tone) 84%, var(--glass-scene, var(--bg)));
   --glass-rim: var(--lg-sheet-rim);
@@ -530,16 +533,21 @@ a {
   background: var(--lg-spec), var(--lg-card-sheen), linear-gradient(var(--glass-row-active) 0 0), var(--glass-fill);
 }
 
-:root .now-playing.lg-surface:has(> .glass-material > canvas) {
-  background: color-mix(in srgb, var(--lg-base) var(--glass-clear-opacity), transparent);
-  box-shadow: none;
-  -webkit-backdrop-filter: blur(20px) saturate(120%);
-  backdrop-filter: blur(20px) saturate(120%);
+.lg-surface > .glass-material {
+  z-index: -1;
 }
 
 :root .lg-surface:has(> .glass-material > canvas)::before {
-  opacity: 0.3;
   transition: opacity var(--glass-tone-fade);
+}
+
+:root .lg-surface:has(> .glass-material.is-live) {
+  background: transparent;
+  box-shadow: none;
+}
+
+:root .lg-surface:is(button, a):has(> .glass-material.is-live)::after {
+  display: none;
 }
 
 :root .lg-surface:has(> .glass-material.is-live)::before {

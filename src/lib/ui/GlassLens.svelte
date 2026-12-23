@@ -75,6 +75,7 @@
   data-optics={native ? 'backdrop' : project ? 'projection' : undefined}
   style:--lens={native || project ? `url(#${id})` : undefined}
   style:--veil={veil === undefined ? undefined : `${veil}%`}
+  style:--glass-body-opacity={veil === undefined ? undefined : veil / 100}
   aria-hidden="true"
 >
   {#if shape && map && displacement}
@@ -112,6 +113,7 @@
 <style>
   .glass {
     --veil: var(--glass-clear-opacity);
+    --glass-body-opacity: 0.78;
     position: absolute;
     inset: 0;
     z-index: -1;
@@ -126,6 +128,7 @@
 
   :global([data-glass-mixed]) .glass {
     --veil: 46%;
+    --glass-body-opacity: 0.9;
   }
 
   .optics,
@@ -148,7 +151,7 @@
     content: '';
     border-radius: inherit;
     color: color-mix(in srgb, var(--lg-base) var(--veil), transparent);
-    transition: color var(--glass-tone-fade), box-shadow var(--glass-tone-fade);
+    transition: color var(--glass-tone-fade), opacity var(--glass-tone-fade);
     background: linear-gradient(180deg, rgb(255 255 255 / 7%), transparent 55%, rgb(255 255 255 / 4%)) currentColor;
     box-shadow:
       inset 0 1px 0 rgb(255 255 255 / 46%),
@@ -171,8 +174,16 @@
       inset 0 -2px 2px -1.5px rgb(255 255 255 / 52%);
   }
 
-  .glass:has(> :global(.glass-material.is-live)) .lens::after {
+  .glass:has(> :global(.glass-material.is-live)) {
     box-shadow: none;
+  }
+
+  .glass:has(> :global(.glass-material.is-live)) .lens {
+    background-color: transparent;
+  }
+
+  .glass:has(> :global(.glass-material.is-live)) .lens::after {
+    opacity: 0;
   }
 
   canvas {
@@ -190,6 +201,7 @@
 
   .prominent {
     --veil: 86%;
+    --glass-body-opacity: 0.86;
   }
 
   .prominent .lens::after {

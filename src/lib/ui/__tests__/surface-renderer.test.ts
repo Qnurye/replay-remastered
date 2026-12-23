@@ -64,11 +64,57 @@ it.each([true, false])('shares the physical finish and tone across both shader p
   const panel = buildGlassShaderSources(modern, 'surface').fragment;
   const optics = interactive.split('uniform sampler2D')[0];
   expect(panel.split('uniform sampler2D')[0]).toBe(optics);
-  for (const name of ['glassFinish', 'glassHairline', 'shapeDistance', 'bodyTone', 'refractionCurve']) {
+  const ground = optics.slice(optics.indexOf('vec3 barGround('), optics.indexOf('vec4 pillTint('));
+  for (const name of ['glassRefraction', 'bodyTone', 'glassFinish']) expect(ground).toContain(name + '(');
+  for (const name of ['barGround', 'barGlow', 'pillTint', 'barCast', 'glassHairline', 'shapeDistance', 'refractionCurve']) {
     expect(optics).toContain(name + '(');
     expect(panel.slice(optics.length)).toContain(name + '(');
     expect(interactive.slice(optics.length)).toContain(name + '(');
   }
+  expect(panel).toContain('if (within >= band) return face * bodyAlpha;');
+  expect(panel).not.toContain('if (d <= -band) return vec4(0.0)');
+});
+
+it('updates the full material in place without leaking the previous palette or selection', () => {
+  const { attach, send, gl, context } = renderer();
+  attach(1, 120);
+  attach(2, 48);
+  vi.runAllTimers();
+  const config = normalizeCrystalConfig({
+    width: 120, height: 48, bgColor: '#ffffff', inkColor: '#000000', accentColor: '#0088ff',
+    isDark: false, bodyAlpha: 0.78, selected: true,
+  });
+  send({ type: 'surface', id: 1, config });
+  vi.runAllTimers();
+  expect(context).toHaveBeenCalledTimes(1);
+  expect(gl.uniform3f.mock.calls.slice(-3)).toEqual([
+    ['paper', 1, 1, 1], ['ink', 0, 0, 0], ['accent', 0, 136 / 255, 1],
+  ]);
+  expect(gl.uniform1f).toHaveBeenCalledWith('bodyAlpha', 0.78);
+  expect(gl.uniform1f).toHaveBeenCalledWith('selection', 1);
+  gl.uniform1f.mockClear();
+  send({ type: 'press', id: 2, x: 0.25 });
+  vi.runAllTimers();
+  expect(gl.uniform1f).toHaveBeenCalledWith('bodyAlpha', 1);
+  expect(gl.uniform1f).toHaveBeenCalledWith('selection', 0);
+  expect(gl.uniform1f).toHaveBeenCalledWith('light', 1);
+  expect(gl.uniform1f).toHaveBeenCalledWith('touchX', 12);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('tracks an uninterrupted press across a resize and eases back to rest on release', () => {
+  const { attach, send, gl } = renderer();
+  attach(1, 120);
+  send({ type: 'press', id: 1, x: 0.8 });
+  send({ type: 'surface', id: 1, config: normalizeCrystalConfig({ width: 240, height: 48 }) });
+  vi.runAllTimers();
+  expect(gl.uniform1f).toHaveBeenCalledWith('touchX', 192);
+  expect(gl.uniform1f).toHaveBeenCalledWith('light', 1);
+  gl.uniform1f.mockClear();
+  send({ type: 'press', id: 1, x: null });
+  vi.runAllTimers();
+  expect(gl.uniform1f).toHaveBeenCalledWith('light', 0);
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 it('updates both edge radii when a drawer becomes a centered dialog', () => {

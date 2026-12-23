@@ -1,4 +1,5 @@
 import { SEGMENT_INSET, segmentWidth, targetDock, type createDockSimulation } from './rida-physics';
+import type { GlassPalette } from './glass-surface';
 
 export type LensInput =
   | { type: 'down' | 'move'; x: number; y?: number; index?: number; time: number }
@@ -7,7 +8,7 @@ export type LensInput =
   | { type: 'tick'; seconds: number };
 
 export type LensSettings =
-  | { mode: 'segmented'; count: number; index: number; bgColor: string; inkColor: string; accentColor: string; isDark: boolean; labels: string }
+  | (GlassPalette & { mode: 'segmented'; count: number; index: number; labels: string })
   | { mode: 'handle'; leftColor: string; rightColor: string; dragging: boolean; velocity: number; seamPercent: number };
 
 export type LensLayout = LensSettings & { width: number; height: number; dpr: number; reducedChroma: boolean };

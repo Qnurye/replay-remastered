@@ -7,6 +7,7 @@ type GlassMode = 'segmented' | 'handle' | 'surface';
 const optics = `
 precision highp float;
 uniform vec2 viewport, lightAxis;
+uniform vec3 paper, ink, accent;
 uniform float pixel, dark, fit;
 #define glassLightAxis lightAxis
 #define glassLight vec3(lightAxis, 0.0)
@@ -168,12 +169,36 @@ vec3 bodyTone(vec3 seen, float lifted) {
   float tonedLuma = dot(toned, weights);
   return clamp(vec3(tonedLuma) + (toned - vec3(tonedLuma)) * saturation, 0.0, 1.0);
 }
+
+float barGlow(float x, float touchX, float light) {
+  return light * (1.0 - smoothstep(0.0, 130.0, abs(x - touchX)));
+}
+
+vec3 barGround(vec2 p, vec2 extent, float radius, vec2 normal, float within, float glow) {
+  vec2 shift;
+  float spread, edge;
+  glassRefraction(p, normal, within, max(1.0, radius), 1.0, vec2(barEdgeScale, 0.0), shift, spread, edge);
+  vec2 uv = (p + shift) / extent + 0.5;
+  vec3 frost = mix(paper, ink, 0.018 + 0.012 * (1.0 - uv.y));
+  frost = mix(frost, accent, 0.015 + 0.035 * glow);
+  vec3 tone = bodyTone(frost, 1.0 + mix(0.008, 0.043, dark) * glow);
+  return glassFinish(tone, normal, within, 1.0);
+}
+
+vec4 pillTint(float y, float amount) {
+  float lift = 1.0 - 0.17 * clamp(y, -1.0, 1.0);
+  return vec4(vec3(dark), 1.0) * (mix(0.075, 0.16, dark) * lift * amount);
+}
+
+float barCast(vec2 p, vec2 halfSize, float radius) {
+  float d = capsule(p - vec2(0.0, 7.0), halfSize, radius);
+  return 0.012 * (1.0 - gaussianEdge(d / 2.2));
+}
 `;
 
 const interactive = (mode: Exclude<GlassMode, 'surface'>) => `
 uniform sampler2D labelTexture;
 uniform vec2 center, size, lensCorner, dockCenter, dockSize, pillCenter, pillSize;
-uniform vec3 paper, ink, accent;
 const float handle = ${mode === 'handle' ? '1.0' : '0.0'};
 uniform float strength, presence, pillAlpha, chroma, light, touchX, leftLuma, rightLuma;
 #define shadow (mix(0.06, 0.16, dark) * presence)
@@ -198,17 +223,10 @@ vec4 pillAt(vec2 at) {
   vec2 halfSize = pillSize * 0.5;
   vec2 q;
   float d = scaledCapsule(at - pillCenter, halfSize, vec2(min(halfSize.x, halfSize.y)), q);
-  float lift = 1.0 - 0.17 * clamp((at.y - pillCenter.y) / halfSize.y, -1.0, 1.0);
-  float alpha = mix(0.075, 0.16, dark) * lift * pillAlpha * clamp(0.5 - d, 0.0, 1.0);
-  return vec4(vec3(dark), 1.0) * alpha;
+  return pillTint((at.y - pillCenter.y) / halfSize.y, pillAlpha * clamp(0.5 - d, 0.0, 1.0));
 }
 
-float barCast(vec2 at) {
-  float d = capsule(at - dockCenter - vec2(0.0, 7.0), dockSize * 0.5, dockSize.y * 0.5);
-  return 0.012 * (1.0 - gaussianEdge(d / 2.2));
-}
-
-vec4 barGround(vec2 at) {
+vec4 barContent(vec2 at) {
   vec2 normal;
   vec2 p = at - dockCenter;
   float radius = dockSize.y * 0.5;
@@ -217,15 +235,7 @@ vec4 barGround(vec2 at) {
   float rim = glassHairline(normal, d);
   if (cover <= 0.0) return vec4(0.0, 0.0, 0.0, rim);
   float within = max(-d, 0.0);
-  vec2 shift;
-  float spread, edge;
-  glassRefraction(p, normal, within, radius, 1.0, vec2(barEdgeScale, 0.0), shift, spread, edge);
-  vec2 uv = (p + shift) / dockSize + 0.5;
-  float glow = light * (1.0 - smoothstep(0.0, 130.0, abs(at.x - touchX)));
-  vec3 frost = mix(paper, ink, 0.018 + 0.012 * (1.0 - uv.y));
-  frost = mix(frost, accent, 0.015 + 0.035 * glow);
-  vec3 tone = bodyTone(frost, 1.0 + mix(0.008, 0.043, dark) * glow);
-  vec3 ground = glassFinish(tone, normal, within, 1.0);
+  vec3 ground = barGround(p, dockSize, radius, normal, within, barGlow(at.x, touchX, light));
   vec4 base = over(pillAt(at), vec4(ground, 1.0));
   vec4 label = SAMPLE(labelTexture, p / dockSize + 0.5);
   return over(vec4(0.0, 0.0, 0.0, rim), over(label, base) * cover);
@@ -251,7 +261,7 @@ vec4 lensSource(vec2 at) {
     float line = 1.0 - smoothstep(0.5 - pixel * 0.5, 0.5 + pixel * 0.5, abs(seam));
     return vec4(mix(mix(paper, ink, step(0.0, seam)), vec3(1.0), line), line);
   }
-  return barGround(at);
+  return barContent(at);
 }
 
 vec4 navColor(vec2 here) {
@@ -291,7 +301,7 @@ vec4 navColor(vec2 here) {
     vec2 shift = tap == 1 ? shiftGreen : tap == 2 ? shiftRed : shiftBlue;
     vec4 color = lensSource(tap == 0 ? here : base + shift);
     if (tap == 0) {
-      if (handle < 0.5) plain = over(color, vec4(0.0, 0.0, 0.0, barCast(here)));
+      if (handle < 0.5) plain = over(color, vec4(0.0, 0.0, 0.0, barCast(here - dockCenter, dockSize * 0.5, dockSize.y * 0.5)));
       continue;
     }
     if (handle < 0.5) color = vec4(color.rgb + paper * (1.0 - color.a), 1.0);
@@ -324,17 +334,8 @@ void main() {
 const surface = `
 uniform sampler2D backdropTexture;
 uniform vec2 pixelSize, cardSize, radii;
-uniform vec3 bgColor;
+uniform float bodyAlpha, selection, light, touchX;
 uniform float bezel, edgeScale, edgeFalloff, chromaticAberration, fringeReach;
-const float shadowOpacity = 0.012;
-const float shadowSigma = 2.2;
-const float shadowOffset = 7.0;
-
-float cardShadow(vec2 p, vec2 halfSize, float corner) {
-  vec2 unusedNormal;
-  float d = shapeDistance(p - vec2(0.0, shadowOffset), halfSize, corner, unusedNormal);
-  return shadowOpacity * (1.0 - gaussianEdge(d / shadowSigma));
-}
 
 float incident(vec2 pos, vec2 normal) {
   vec2 uv = clamp(pos / cardSize + 0.5, 0.0, 1.0);
@@ -352,14 +353,17 @@ vec4 crystalColor(vec2 p) {
   vec2 normal;
   float d = shapeDistance(p, halfSize, radius, normal);
   float band = clamp(bezel, 1.0, min(halfSize.x, halfSize.y));
-  if (d <= -band) return vec4(0.0);
   float cover = clamp(0.5 - d, 0.0, 1.0);
   float hairline = glassHairline(normal, d);
-  vec4 baseShadow = vec4(0.0, 0.0, 0.0, cardShadow(p, halfSize, radius) * (1.0 - cover));
+  vec4 baseShadow = vec4(0.0, 0.0, 0.0, barCast(p, halfSize, radius) * (1.0 - cover));
   if (cover <= 0.0) {
     return over(vec4(0.0, 0.0, 0.0, hairline), baseShadow);
   }
   float within = max(-d, 0.0);
+  float glow = barGlow(p.x + halfSize.x, touchX, light);
+  vec3 ground = barGround(p, cardSize, radius, normal, within, glow);
+  vec4 face = over(pillTint(p.y / halfSize.y, max(selection, glow * 0.65)), vec4(ground, 1.0));
+  if (within >= band) return face * bodyAlpha;
   float edge;
   float curve = refractionCurve(within, band, edgeFalloff, edge);
   float basePull = band * (1.0 - edgeScale);
@@ -369,21 +373,19 @@ vec4 crystalColor(vec2 p) {
   vec2 tangent = vec2(-normal.y, normal.x);
   vec2 ray = -normal - tangent * dot(p / halfSize, tangent) * 0.42;
   vec2 shift = ray * pull * curve;
-  float light = incident(p + shift, normal);
+  float localLight = incident(p + shift, normal);
   float spread = chromaticAberration * curve;
   vec3 fringe = vec3(0.0);
   if (spread > 0.01) {
-    vec3 split = vec3(incident(p + shift * (1.0 - spread), normal), light, incident(p + shift * (1.0 + spread), normal));
-    fringe = boundedFringe(split, vec3(light), 0.035) - vec3(light);
+    vec3 split = vec3(incident(p + shift * (1.0 - spread), normal), localLight, incident(p + shift * (1.0 + spread), normal));
+    fringe = boundedFringe(split, vec3(localLight), 0.035) - vec3(localLight);
   }
   float fresnel = pow(edge, 3.8);
-  vec3 toned = bodyTone(bgColor, 1.0);
-  vec3 finished = glassFinish(toned, normal, within, 1.0) + fringe;
-  float reflection = (0.18 + 0.38 * (1.0 - smoothstep(0.0, glassBevel, within))) * light;
-  finished += vec3(reflection);
-  finished = clamp(finished, 0.0, 1.0);
+  float reflection = (0.18 + 0.38 * (1.0 - smoothstep(0.0, glassBevel, within))) * localLight;
   float rimAlpha = mix(${CRYSTAL_OPTICS_DEFAULTS.rimAlphaLight}, ${CRYSTAL_OPTICS_DEFAULTS.rimAlphaDark}, dark) * fresnel;
-  vec4 glassLayer = vec4(finished * rimAlpha, rimAlpha) * cover;
+  float alpha = mix(bodyAlpha, 1.0, rimAlpha);
+  vec3 finished = clamp(face.rgb + (vec3(reflection) + fringe) * fresnel, 0.0, 1.0);
+  vec4 glassLayer = vec4(finished, 1.0) * (alpha * cover);
   vec4 composited = over(glassLayer, baseShadow);
   return over(vec4(0.0, 0.0, 0.0, hairline), composited);
 }
