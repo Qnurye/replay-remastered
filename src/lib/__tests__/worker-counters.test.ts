@@ -260,6 +260,37 @@ describe('production counters', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it('limits MusicKit status to known values and credential comparisons to reauthorization', async () => {
+    const context = { locale: 'en', ref: 'direct', event: 'connect_result' };
+    const failure = {
+      ...context, result: 'auth-unavailable', auth_method: 'interactive', auth_stage: 'authorize',
+      auth_reason: 'unavailable', auth_status: 'unavailable',
+    };
+    const success = {
+      ...context, result: 'success', report_duration: 'under-2s', auth_method: 'reauth', auth_status: 'authorized',
+    };
+    for (const input of [
+      failure, { ...failure, auth_reason: 'denied', auth_status: 'denied' },
+      { ...failure, auth_reason: 'not-allowed', auth_status: 'restricted' },
+      { ...failure, auth_reason: 'unknown', auth_status: 'undetermined' },
+      { ...success, auth_credential: 'same' }, { ...success, auth_credential: 'different' },
+      { ...success, auth_method: 'restored', asset_resume: true },
+    ]) {
+      expect((await worker.fetch(post(input), env, ctx)).status).toBe(204);
+      const { event, ...properties } = input;
+      expect(payload(send.mock.calls.length - 1)).toMatchObject({ event, properties });
+    }
+    send.mockClear();
+    for (const invalid of [
+      { ...failure, auth_status: 1 }, { ...failure, auth_status: 'cancelled' }, { ...success, auth_status: 'private' },
+      { ...failure, auth_credential: 'same' }, { ...success, auth_credential: 'private' },
+      { ...success, asset_resume: 'private' },
+      { ...success, auth_method: 'restored', auth_credential: 'different' },
+      { ...success, auth_method: undefined, auth_credential: 'same' }, { ...success, musicUserToken: 'private' },
+    ]) expect((await worker.fetch(post(invalid), env, ctx)).status).toBe(400);
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it.each(['module-load', 'musickit-init', 'poster-render', 'poster-share', 'poster-download'])(
     'turns %s into a fixed, stackless issue without forwarding request metadata', async issue => {
       const input = { event: 'client_error', issue, locale: 'fr', ref: 'direct' };

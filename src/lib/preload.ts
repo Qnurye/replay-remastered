@@ -15,6 +15,23 @@ export const loadFactsSheet = createModuleLoader(() => import('./components/Fact
 export const loadEdgeStateView = createModuleLoader(() => import('./components/EdgeStateView.svelte'));
 export const loadTierBParser = createModuleLoader(() => import('./tier-b'));
 
+export class ReportModuleError extends Error {
+  constructor(readonly component: 'musickit' | 'apple-api' | 'report', cause: unknown) {
+    super(component, { cause });
+  }
+}
+
+export async function prepareLiveReport<Session, Api>(
+  authorization: Promise<Session>,
+  appleApi: Promise<Api>,
+  report: Promise<void>,
+) {
+  const [session, [api, shell]] = await Promise.all([authorization, Promise.allSettled([appleApi, report])]);
+  if (api.status === 'rejected') throw new ReportModuleError('apple-api', api.reason);
+  if (shell.status === 'rejected') throw new ReportModuleError('report', shell.reason);
+  return { session, api: api.value };
+}
+
 export function scheduleWarm(task: () => void): () => void {
   const frame = requestAnimationFrame(() => {
     if (typeof requestIdleCallback === 'function') {

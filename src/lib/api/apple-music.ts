@@ -23,6 +23,7 @@ import type {
   ResolvedArtwork,
 } from '../types';
 import type { MusicKitSession } from './musickit';
+import { AppleAuthError, httpReason } from './auth-failure';
 
 type Resource = NonNullable<MusicSummaryResponse['included']>[number];
 type ResourceType = Resource['type'];
@@ -58,6 +59,28 @@ export class AppleMusicHttpError extends Error {
 
 export function isAppleMusicAuthError(error: unknown): error is AppleMusicHttpError & { status: 401 | 403 } {
   return error instanceof AppleMusicHttpError && (error.status === 401 || error.status === 403);
+}
+
+export async function withSessionRecovery<T>(
+  session: MusicKitSession,
+  request: (session: MusicKitSession) => Promise<T>,
+  rejectSession: (session: MusicKitSession) => MusicKitSession | null,
+  onReplacement: () => void,
+): Promise<T> {
+  let current = session;
+  for (;;) {
+    try {
+      return await request(current);
+    } catch (error) {
+      if (!isAppleMusicAuthError(error)) throw error;
+      const replacement = rejectSession(current);
+      if (current !== session || !replacement || replacement.musicUserToken === current.musicUserToken) {
+        throw new AppleAuthError('apple-api', httpReason(error.status), error);
+      }
+      current = replacement;
+      onReplacement();
+    }
+  }
 }
 
 function annualSummary(response: MusicSummaryResponse) {

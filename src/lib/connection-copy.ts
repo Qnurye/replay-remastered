@@ -20,8 +20,9 @@ export function connectionCopy(result: ErrorCode | 'popup-blocked', failure?: Au
   const title = 'edge.authUnavailable';
   if (result === 'popup-blocked') return { code, title, line: 'edge.popupHint' };
   if (failure?.auth_reason === 'timeout') return { code, title, line: 'edge.timeoutHint' };
-  if (failure?.auth_stage === 'apple-api' || (failure?.auth_stage === 'authorize'
-    && ['http-401', 'http-403'].includes(failure.auth_reason))) {
+  if (failure?.auth_reason === 'unavailable') return { code, title, line: 'edge.unavailableHint' };
+  if ((failure?.auth_stage === 'apple-api' || failure?.auth_stage === 'authorize')
+    && (failure.auth_reason === 'http-401' || failure.auth_reason === 'http-403')) {
     return { code, title, line: 'edge.sessionHint' };
   }
   if (failure?.auth_reason === 'unsupported' || failure?.auth_reason === 'security') {
@@ -29,6 +30,9 @@ export function connectionCopy(result: ErrorCode | 'popup-blocked', failure?: Au
   }
   if (failure && (failure.auth_stage !== 'authorize' || failure.auth_reason.startsWith('http-')
     || failure.auth_reason === 'invalid-token')) return { code, title, line: 'edge.serviceHint' };
+  if (failure?.auth_reason === 'unauthorized' || failure?.auth_reason === 'authorization-error') {
+    return { code, title, line: 'edge.confirmationHint' };
+  }
   if (failure?.auth_reason === 'denied') return { code, title, line: 'edge.deniedHint' };
   return { code, title, line: 'edge.authHint' };
 }

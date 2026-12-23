@@ -47,6 +47,25 @@ it.each(LOCALE_LIST)('distinguishes the fallback cover, listening stats and GitH
   expect(copy['github.invite']).toMatch(/[?？]$/);
 });
 
+it.each([
+  ['zh', '网站文件', '刷新', '关闭当前报告'],
+  ['zh-TW', '網站檔案', '重新載入', '關閉目前的報告'],
+  ['en', 'site files', 'Reload', 'close the current report'],
+  ['ja', 'ファイル', '再読み込み', 'レポートは閉じます'],
+  ['ko', '사이트 파일', '새로고침', '리포트가 닫혀요'],
+  ['fr', 'fichiers du site', 'Actualisez', 'fermera ce bilan'],
+  ['es', 'archivos del sitio', 'Recarga', 'cerrará este informe'],
+] as const)('explains page reloads and warns only about an open report in %s', (locale, files, reload, warning) => {
+  const copy = MESSAGES[locale];
+  for (const message of [copy['common.loadFailed'], copy['common.reportLoadFailed']]) {
+    expect(message).toContain(files);
+    expect(message).toContain(reload);
+    expect(message).not.toContain('Apple Music');
+  }
+  expect(copy['common.loadFailed']).not.toContain(warning);
+  expect(copy['common.reportLoadFailed']).toContain(warning);
+});
+
 it('matches all translation keys, values and placeholders across every locale', () => {
   const keys = Object.keys(MESSAGES.zh) as MessageKey[];
   const placeholders = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();

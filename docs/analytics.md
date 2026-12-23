@@ -108,7 +108,7 @@
 
 ### 排查连接与导入
 
-`connect_result.result` 取 `success`（当年非空报告）、`empty`、`outdated-year`、`auth-cancelled`、`popup-blocked`、`auth-unavailable`、`no-developer-token`、`network` 或 `load-error`。`auth_method` 标记复用授权 `restored`、交互授权 `interactive` 或重新授权 `reauth`。`authorized` 表示最后一次授权步骤是否取得会话。自动重授权后的接口拉取结果见 `retry_result`。
+`connect_result.result` 取 `success`（当年非空报告）、`empty`、`outdated-year`、`auth-cancelled`、`popup-blocked`、`auth-unavailable`、`no-developer-token`、`network` 或 `load-error`。`auth_method` 标记复用授权 `restored`、交互授权 `interactive` 或重新授权 `reauth`。`authorized` 表示最后一次授权步骤是否取得会话。重新授权后的接口拉取结果见 `retry_result`。
 
 在[连接、接口、导入与前端异常](https://us.posthog.com/project/831593/insights/YtxNL7Yo)里筛选 `signal = connect_result`，按 `auth_stage` 和 `auth_reason` 查看授权失败的分布。[查询](posthog/errors.sql)保留看板的日期筛选。旧版本和非授权故障留空。MusicKit 预热也可能产生 `$exception`，不要把它和连接结果相加。
 
@@ -117,9 +117,15 @@
 | `developer-token` | 未启用、请求超时、HTTP 状态分组或响应无效 |
 | `sdk-load` / `sdk-configure` | 脚本加载失败、初始化失败或没有可用实例 |
 | `authorize` | 弹窗被拦截或关闭、明确取消、拒绝访问、中断、Apple 未授权或缺少用户令牌 |
-| `session` / `apple-api` | 等待授权时会话已切换，或重试后 Apple Music 接口仍返回 401 或 403 |
+| `session` / `apple-api` | 等待授权时会话已切换，或年报接口返回 401 或 403 且没有成功恢复 |
 
 `auth_activation` 记录调用 MusicKit 授权时浏览器是否仍有临时用户激活。`auth_page` 只记录这次授权期间本站页面是否曾隐藏（`hidden`）、仅失焦（`blurred`）或未观察到变化（`unchanged`）。复用会话、未调用授权或浏览器不支持时相应字段留空。
+
+`auth_status` 保留本次授权期间最近一次明确的 MusicKit 状态。即使 SDK 随后重置，仍可区分拒绝访问（`denied`）、服务不可用（`unavailable`）、访问受限（`restricted`）和已授权（`authorized`）。只有未确定状态时记为 `undetermined`，无法读取时留空。未确定不能说明用户关闭了窗口。
+
+年报接口拒绝凭证后，只有 MusicKit 已有不同的授权凭证时才会自动重试一次。手动重新连接时也会检查凭证。`auth_credential` 只记录比较结果。相同（`same`）的凭证会被拦下，不同（`different`）的凭证可以继续请求。
+
+打开报告时若网站文件加载失败，`connect_result` 记录 `load-error`。检测到新版且能安全刷新时，同一标签页五分钟内最多自动刷新一次。刷新后恢复已保存会话的结果带 `asset_resume = true`，不重复记 `connect_click`。
 
 仅凭用户激活、页面状态或 MusicKit 的通用 `Unauthorized` 错误无法判定弹窗是否被拦截。只有明确的拦截信号才记作 `popup-blocked`。无法识别的原因记作 `unknown`，具体分类见[枚举](../src/lib/metric-fields.ts)。不上传外部页面、Apple 返回的错误原文、账号或令牌。
 

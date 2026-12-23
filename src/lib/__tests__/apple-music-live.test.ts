@@ -5,7 +5,9 @@ import {
   fetchMusicSummaries,
   isAppleMusicAuthError,
   normalizeMusicSummaryResponse,
+  withSessionRecovery,
 } from '../api/apple-music';
+import { beginConnection } from '../metrics';
 import {
   authorizeAppleMusic,
   clearInMemoryMusicTokens,
@@ -14,6 +16,8 @@ import {
   hasSavedAppleSession,
   invalidateSavedAppleSession,
   prepareMusicKit,
+  rejectAppleSession,
+  resetAfterConnectionFailure,
   tryRestoreAppleSession,
 } from '../api/musickit';
 import type { MusicSummaryResponse } from '../types';
@@ -204,7 +208,7 @@ describe('apple music live adapter resilience', () => {
 const key = 'replay-rewritten:apple-music-session:v1';
 const session = { developerToken: 'dev', musicUserToken: 'user', storefront: 'cn' };
 
-function musicKitBrowser() {
+function musicKitBrowser(musicUserToken = '') {
   const storage = new Map<string, string>();
   const localStorage = {
     getItem: (name: string) => storage.get(name) ?? null,
@@ -212,11 +216,19 @@ function musicKitBrowser() {
     removeItem: (name: string) => storage.delete(name),
   };
   const instance = {
-    authorize: vi.fn(async () => 'user'),
-    unauthorize: vi.fn(async () => {}),
+    authorize: vi.fn(async (): Promise<string> => {
+      if (instance.musicUserToken) return instance.musicUserToken;
+      instance.isAuthorized = true;
+      instance.musicUserToken = 'user';
+      return instance.musicUserToken;
+    }),
+    unauthorize: vi.fn(async (): Promise<void> => {
+      instance.musicUserToken = '';
+      instance.isAuthorized = false;
+    }),
     storefrontId: 'cn',
-    musicUserToken: 'kit-user',
-    isAuthorized: false,
+    musicUserToken,
+    isAuthorized: Boolean(musicUserToken),
   };
   const configure = vi.fn(() => instance);
   vi.stubGlobal('window', { localStorage, MusicKit: { configure } });
@@ -331,8 +343,7 @@ describe('Apple Music session persistence', () => {
   });
 
   it('shares the developer token request during startup and honors source precedence', async () => {
-    const { instance, localStorage, fetchToken } = musicKitBrowser();
-    instance.isAuthorized = true;
+    const { instance, localStorage, fetchToken } = musicKitBrowser('kit-user');
     localStorage.setItem(key, JSON.stringify({ musicUserToken: 'user', storefront: 'cn', savedAt: Date.now() }));
     const [, restored] = await Promise.all([prepareMusicKit(), tryRestoreAppleSession()]);
     expect(restored).toEqual(session);
@@ -348,13 +359,13 @@ describe('Apple Music session persistence', () => {
     expect(instance.authorize).not.toHaveBeenCalled();
   });
 
-  it('uses an authorized instance without prompting and forces a new popup on demand', async () => {
-    const { instance, configure, localStorage } = musicKitBrowser();
-    instance.isAuthorized = true;
+  it('uses an authorized instance without prompting and honors a changed SDK token on demand', async () => {
+    const { instance, configure, localStorage } = musicKitBrowser('kit-user');
     await prepareMusicKit();
     expect(hasSavedAppleSession()).toBe(true);
     expect(await authorizeAppleMusic()).toEqual({ ...session, musicUserToken: 'kit-user' });
     expect(instance.authorize).not.toHaveBeenCalled();
+    instance.musicUserToken = 'user';
     const login = authorizeAppleMusic('/token', { forceReauth: true });
     expect(instance.authorize).toHaveBeenCalledTimes(1);
     expect(await login).toEqual(session);
@@ -362,22 +373,156 @@ describe('Apple Music session persistence', () => {
     expect(configure).toHaveBeenCalledTimes(1);
   });
 
-  it('invalidates the cache and storage but keeps MusicKit ready for immediate authorization', async () => {
-    const { instance, configure, localStorage } = musicKitBrowser();
+  it('drops only the rejected saved session during an optional history lookup without prompting', async () => {
+    const { instance } = musicKitBrowser('stale');
     await authorizeAppleMusic();
-    invalidateSavedAppleSession();
+    const request = vi.fn(async () => new Response(null, { status: 403 }));
+    vi.stubGlobal('fetch', request);
+    const { signal } = new AbortController();
+    await expect(savedReplayForImport(2026, '/token', signal)).resolves.toBeUndefined();
+    await expect(savedReplayForImport(2026, '/token', signal)).resolves.toBeUndefined();
+    expect(request).toHaveBeenCalledOnce();
+    expect(hasSavedAppleSession()).toBe(false);
+    expect(instance.unauthorize).not.toHaveBeenCalled();
+    expect(instance.authorize).not.toHaveBeenCalled();
+  });
+
+  it('never starts interactive sign-in on a reload if the saved session disappeared', async () => {
+    const { instance, configure } = musicKitBrowser();
+    await expect(authorizeAppleMusic('/token', { restoreOnly: true })).rejects.toThrow('session-changed');
+    expect(configure).not.toHaveBeenCalled();
+    expect(instance.authorize).not.toHaveBeenCalled();
+    expect(instance.unauthorize).not.toHaveBeenCalled();
+  });
+
+  it.each([401, 403])('does not resend the same credential after a %i and reconnects on a user gesture', async status => {
+    const { instance } = musicKitBrowser('rejected-secret');
+    const stale = await authorizeAppleMusic();
+    const request = vi.fn().mockRejectedValue(new AppleMusicHttpError(status, ''));
+    const retry = vi.fn();
+    await expect(withSessionRecovery(stale, request, rejectAppleSession, retry)).rejects.toMatchObject({
+      failure: { auth_stage: 'apple-api', auth_reason: 'http-' + status },
+    });
+    expect(request).toHaveBeenCalledOnce();
+    expect(retry).not.toHaveBeenCalled();
+    expect(instance.unauthorize).not.toHaveBeenCalled();
+    const send = vi.fn();
+    const connection = beginConnection(send);
+    const renewed = await connection.measure('auth_ms', () =>
+      authorizeAppleMusic('/token', { onAuthMethod: connection.onAuthMethod }));
+    expect(renewed.musicUserToken).not.toBe(stale.musicUserToken);
+    expect(instance.unauthorize).toHaveBeenCalledOnce();
+    expect(instance.authorize).toHaveBeenCalledOnce();
+    await connection.measure('fetch_ms', async () => true);
+    connection.finish('success');
+    expect(send.mock.calls[1][0]).toMatchObject({ auth_method: 'reauth', auth_credential: 'different', retry_result: 'succeeded' });
+    expect(JSON.stringify(send.mock.calls)).not.toContain('secret');
+  });
+
+  it.each([true, false])('retries once with a different session and stops even if the replacement fails (success %s)', async success => {
+    const { instance, localStorage } = musicKitBrowser('new');
+    localStorage.setItem(key, JSON.stringify({ musicUserToken: 'old', storefront: 'cn', savedAt: Date.now() }));
+    await prepareMusicKit();
+    const original = await authorizeAppleMusic();
+    const request = vi.fn(async ({ musicUserToken }: typeof original) => {
+      if (musicUserToken === 'old' || !success) throw new AppleMusicHttpError(403, '');
+      return 'report';
+    });
+    const send = vi.fn();
+    const connection = beginConnection(send);
+    const loading = withSessionRecovery(original, request, rejectAppleSession, connection.onReplacement);
+    if (success) await expect(loading).resolves.toBe('report');
+    else await expect(loading).rejects.toThrow('http-403');
+    expect(request.mock.calls.map(([value]) => value.musicUserToken)).toEqual(['old', 'new']);
+    expect(instance.authorize).not.toHaveBeenCalled();
+    expect(hasSavedAppleSession()).toBe(success);
+    connection.finish(success ? 'success' : 'auth-unavailable');
+    expect(send.mock.calls[1][0]).toMatchObject({ auth_credential: 'different', auth_method: 'reauth' });
+  });
+
+  it.each([true, false])('blocks a rejected SDK token until explicit reconnect (isAuthorized %s)', async authorized => {
+    const { instance, configure, localStorage } = musicKitBrowser('stale');
+    const rejected = await authorizeAppleMusic();
+    instance.isAuthorized = authorized;
+    expect(rejectAppleSession(rejected)).toBeNull();
     expect(localStorage.getItem(key)).toBeNull();
     expect(hasSavedAppleSession()).toBe(false);
     expect(await tryRestoreAppleSession()).toBeNull();
-    const login = authorizeAppleMusic('/token', { forceReauth: true });
-    expect(instance.authorize).toHaveBeenCalledTimes(2);
-    await login;
+    expect(instance.unauthorize).not.toHaveBeenCalled();
+    expect(instance.authorize).not.toHaveBeenCalled();
+    const login = authorizeAppleMusic();
+    expect(instance.unauthorize).toHaveBeenCalledOnce();
+    await expect(login).resolves.toEqual(session);
+    expect(instance.authorize).toHaveBeenCalledOnce();
+    expect(await tryRestoreAppleSession()).toEqual(session);
     expect(configure).toHaveBeenCalledTimes(1);
   });
 
-  it.each([true, false])('disconnects and clears credentials even when unauthorize fails (%s)', async fails => {
-    const { instance, localStorage } = musicKitBrowser();
+  it('offers only a different authorized SDK session for a silent retry', async () => {
+    const { instance, localStorage } = musicKitBrowser('kit-user');
+    localStorage.setItem(key, JSON.stringify({ musicUserToken: 'old', storefront: 'cn', savedAt: Date.now() }));
+    await prepareMusicKit();
+    const original = await authorizeAppleMusic();
+    const replacement = rejectAppleSession(original);
+    expect(replacement).toEqual({ ...session, musicUserToken: 'kit-user' });
+    expect(rejectAppleSession(original)).toBeNull();
+    expect(await tryRestoreAppleSession()).toBe(replacement);
+    expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ musicUserToken: 'kit-user' });
+    instance.musicUserToken = 'old';
+    expect(rejectAppleSession(replacement!)).toBeNull();
+    resetAfterConnectionFailure(new AppleMusicHttpError(403, ''));
+    await prepareMusicKit();
+    expect(await tryRestoreAppleSession()).toBeNull();
+    expect(instance.authorize).not.toHaveBeenCalled();
+    expect(instance.unauthorize).not.toHaveBeenCalled();
+  });
+
+  it('does not reuse a rejected token if MusicKit keeps it or issues it again', async () => {
+    const { instance, localStorage } = musicKitBrowser('user');
+    rejectAppleSession(await authorizeAppleMusic());
+    instance.unauthorize.mockResolvedValueOnce(undefined);
+    await expect(authorizeAppleMusic()).rejects.toThrow('invalid-token');
+    expect(instance.authorize).not.toHaveBeenCalled();
+    await expect(authorizeAppleMusic()).rejects.toThrow('invalid-token');
+    expect(instance.authorize).toHaveBeenCalledOnce();
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(await tryRestoreAppleSession()).toBeNull();
+  });
+
+  it('preserves a newer saved token when an earlier request fails', async () => {
+    const { instance, localStorage } = musicKitBrowser('stale');
+    const rejected = await authorizeAppleMusic();
+    localStorage.setItem(key, JSON.stringify({ musicUserToken: 'new', storefront: 'cn', savedAt: Date.now() }));
+    expect(rejectAppleSession(rejected)).toBeNull();
+    expect(await tryRestoreAppleSession()).toMatchObject({ musicUserToken: 'new' });
+    expect(instance.unauthorize).not.toHaveBeenCalled();
+  });
+
+  it('does not open a popup if another session connects during SDK cleanup', async () => {
+    const { instance } = musicKitBrowser('stale');
+    rejectAppleSession(await authorizeAppleMusic());
+    const reconnect = authorizeAppleMusic();
+    instance.musicUserToken = 'new';
     instance.isAuthorized = true;
+    const newer = await authorizeAppleMusic();
+    await expect(reconnect).rejects.toThrow('session-changed');
+    expect(await tryRestoreAppleSession()).toBe(newer);
+    expect(instance.authorize).not.toHaveBeenCalled();
+  });
+
+  it('stops a pending reconnect as soon as disconnect starts', async () => {
+    const { instance } = musicKitBrowser('stale');
+    rejectAppleSession(await authorizeAppleMusic());
+    const reconnect = authorizeAppleMusic();
+    const disconnect = disconnectAppleMusic();
+    await expect(reconnect).rejects.toThrow('session-changed');
+    await disconnect;
+    expect(instance.authorize).not.toHaveBeenCalled();
+    expect(hasSavedAppleSession()).toBe(false);
+  });
+
+  it.each([true, false])('disconnects and clears credentials even when unauthorize fails (%s)', async fails => {
+    const { instance, localStorage } = musicKitBrowser('kit-user');
     if (fails) instance.unauthorize.mockRejectedValueOnce(new Error('offline'));
     await authorizeAppleMusic();
     await disconnectAppleMusic();

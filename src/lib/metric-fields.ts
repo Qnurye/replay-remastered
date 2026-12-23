@@ -9,12 +9,19 @@ export const apiFailures = ['401', '403', '429', '5xx'] as const;
 export const apiGroups = ['annual', 'pagination', 'catalog', 'monthly', 'history', 'ratings', 'library', 'rotation'] as const;
 export const authMethods = ['restored', 'interactive', 'reauth'] as const;
 export const authPageStates = ['unchanged', 'blurred', 'hidden'] as const;
-export type AuthSignals = { auth_activation?: boolean; auth_page?: typeof authPageStates[number] };
+export const authStatuses = ['unavailable', 'undetermined', 'denied', 'restricted', 'authorized'] as const;
+export const authCredentials = ['same', 'different'] as const;
+export type AuthSignals = {
+  auth_activation?: boolean;
+  auth_page?: typeof authPageStates[number];
+  auth_status?: typeof authStatuses[number];
+  auth_credential?: typeof authCredentials[number];
+};
 export const authStages = ['developer-token', 'sdk-load', 'sdk-configure', 'authorize', 'session', 'apple-api'] as const;
 export const authReasons = [
   'disabled', 'http-401', 'http-403', 'http-429', 'http-4xx', 'http-5xx', 'invalid-response',
   'script-error', 'no-instance', 'invalid-token', 'popup-blocked', 'popup-closed', 'cancelled',
-  'denied', 'not-allowed', 'aborted', 'timeout', 'network', 'unsupported', 'security',
+  'denied', 'unavailable', 'not-allowed', 'aborted', 'timeout', 'network', 'unsupported', 'security',
   'unauthorized', 'authorization-error', 'missing-user-token', 'session-changed', 'unknown',
 ] as const;
 export type AuthFailure = { auth_stage: typeof authStages[number]; auth_reason: typeof authReasons[number] };
