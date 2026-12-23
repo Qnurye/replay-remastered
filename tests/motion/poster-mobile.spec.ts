@@ -116,7 +116,7 @@ test.describe('Android without file sharing', () => {
     const files = downloads(page);
     await page.addInitScript(() => Object.defineProperty(navigator, 'canShare', { value: () => false }));
     await enter(page);
-    const save = action(page, 'poster-save');
+    const save = action(page, 'poster-save').and(page.getByRole('button'));
     await save.click();
     const preview = page.getByRole('dialog', { name: '保存图片' });
     const image = preview.getByRole('img', { name: '唱片架' });

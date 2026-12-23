@@ -122,6 +122,10 @@ for (const width of [320, 1100]) {
     const rail = page.locator('[data-gesture="era-rail"]');
     const card = page.locator('.year-readout');
     await rail.press('Home');
+    await page.locator('.slide-frame').evaluate(async node => {
+      const entering = node.getAnimations({ subtree: true }).filter(animation => Number.isFinite(animation.effect?.getComputedTiming().endTime));
+      await Promise.allSettled(entering.map(animation => animation.finished));
+    });
     await rail.evaluate(node => node.scrollIntoView({ block: 'center' }));
     await frames(page);
     const cells = await rail.locator('.year-cell').evaluateAll(nodes => nodes.map(node => {
