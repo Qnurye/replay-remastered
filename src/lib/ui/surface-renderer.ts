@@ -178,6 +178,9 @@ export function surfaceRenderer(scope: DedicatedWorkerGlobalScope) {
       layer.dirty = true;
       layers.set(data.id, layer);
     }
-    if (!hidden && timer === undefined) timer = scope.setTimeout(render, 0);
+    if (!hidden && timer === undefined) {
+      last = performance.now();
+      timer = scope.setTimeout(render, 0);
+    }
   };
 }

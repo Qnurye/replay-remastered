@@ -97,6 +97,7 @@ export interface RefractionSample {
 }
 
 export const CRYSTAL_MARGIN = 16;
+export const GLASS_FROST = { ink: 0.024, accent: 0.015 } as const;
 
 export const LENS_CONTEXT: WebGLContextAttributes = Object.freeze({
   alpha: true,
@@ -290,6 +291,18 @@ export function applyBodyTone(rgb: [number, number, number], isDark: boolean): [
     clamp(tonedLuma + (tg - tonedLuma) * spec.saturation, 0, 1),
     clamp(tonedLuma + (tb - tonedLuma) * spec.saturation, 0, 1),
   ];
+}
+
+export function glassFaceColor({ bgColor, inkColor, accentColor, isDark }: GlassPalette) {
+  const paper = parseCssRgb(bgColor);
+  const ink = parseCssRgb(inkColor);
+  const accent = parseCssRgb(accentColor);
+  const channel = (i: number) => {
+    const frost = paper[i] + (ink[i] - paper[i]) * GLASS_FROST.ink;
+    return (frost + (accent[i] - frost) * GLASS_FROST.accent) / 255;
+  };
+  const face = applyBodyTone([channel(0), channel(1), channel(2)], isDark);
+  return `rgb(${face.map(value => Math.round(value * 255)).join(' ')})`;
 }
 
 export function computeHairlineAlpha(nx: number, ny: number, outside: number, isDark: boolean): number {

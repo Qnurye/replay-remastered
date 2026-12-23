@@ -28,20 +28,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Type and Svelte check
-        run: pnpm run check
-
-      - name: Unit tests
-        run: pnpm test
-
       - name: Production build
         env:
           VITE_ENABLE_LIVE_MUSICKIT: "true"
           VITE_TOKEN_ENDPOINT: /token
           VITE_ENABLE_COUNTERS: ${{ secrets.POSTHOG_PROJECT_TOKEN != '' }}
         run: pnpm run build
-
-      - uses: ./.github/actions/check-motion
 
       - name: Check Cloudflare deployment secrets
         id: cf

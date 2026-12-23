@@ -1,6 +1,7 @@
 <script lang="ts">
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { flushSync, onMount, untrack } from 'svelte';
+  import { slide } from 'svelte/transition';
   import type { ReportAction } from '../../metrics';
   import type { PosterVariant, ReplayReport, SlidePalette } from '../../types';
   import type { Locale } from '../../i18n';
@@ -22,7 +23,7 @@
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
   import { interactions } from '../../interactions';
   import { i18n } from '../../i18n/store.svelte';
-  import { REPORT_YEAR } from '../../season';
+  import { GITHUB_REPO, REPORT_YEAR } from '../../season';
 
   interface Props {
     report: ReplayReport;
@@ -73,7 +74,7 @@
   onMount(() => onReportAction('report_end'));
   const editions = $derived<Array<{ value: PosterVariant; label: string }>>([
     { value: 'a-front', label: i18n.t('slide10.coverOne') },
-    { value: 'b-front', label: i18n.t('slide10.coverTwo') },
+    { value: 'b-front', label: i18n.t(report.analysis.sides.match === 'rank' ? 'slide10.alternateCover' : 'slide10.coverTwo') },
   ]);
 
   let variant = $state<PosterVariant>('a-front');
@@ -120,7 +121,7 @@
     };
   });
   let exporting = $state(false);
-  let status = $state<'idle' | 'busy' | 'failed'>('idle');
+  let status = $state<'idle' | 'busy' | 'failed' | 'exported'>('idle');
   const statusText = $derived(
     status === 'busy' ? i18n.t('slide10.saving') : status === 'failed' ? i18n.t('common.retry') : '',
   );
@@ -244,6 +245,11 @@
     };
   }
 
+  function reportExport(action: ReportAction) {
+    if (action === 'poster_share' || action === 'poster_save') status = 'exported';
+    onReportAction(action);
+  }
+
   async function sharePoster() {
     if (!readyPrint || exporting) return;
     const print = readyPrint;
@@ -258,7 +264,7 @@
       const blob = print.png ?? await canvasToPngBlob(print.sign());
       clearTimeout(slow);
       status = 'idle';
-      const result = await exportPoster('share', blob, fileName, shareTitle, onReportAction);
+      const result = await exportPoster('share', blob, fileName, shareTitle, reportExport);
       if (result === 'preview') savePreview = { blob, fileName };
       if (result === 'failed' && print === readyPrint) status = 'failed';
     } catch (error) {
@@ -328,7 +334,26 @@
     {/if}
   </dialog>
 
-  <p role="status">{statusText}</p>
+  <p role="status">
+    {#if status === 'exported' && !savePreview}
+      <span class="invite" data-interactive transition:slide={{ duration: prefersReducedMotion() ? 0 : 210 }}>
+        <span>{i18n.t('github.invite')}</span>
+        <a data-action="github-star" href={GITHUB_REPO} target="_blank" rel="noopener noreferrer">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="m12 2 3 6.4 7 .9-5.1 4.9 1.3 7L12 18l-6.2 3.2 1.3-7L2 9.3l7-.9Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+          </svg>
+          {i18n.t('github.star')}
+        </a>
+        <button data-action="github-dismiss" type="button" aria-label={i18n.t('common.close')} onclick={() => (status = 'idle')}>
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M4 4l8 8m0-8-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+          </svg>
+        </button>
+      </span>
+    {:else}
+      {statusText}
+    {/if}
+  </p>
 
   <div class="navigation" data-interactive>
     <button data-action="rewatch" class="icon" type="button" aria-label={i18n.t('slide10.rewatch')} title={i18n.t('slide10.rewatch')} onclick={onRestart}>
@@ -373,7 +398,7 @@
 </section>
 
 {#if savePreview}
-  <PosterSavePreview {...savePreview} label={i18n.t('chapter.share-poster')} {onReportAction} onClose={() => (savePreview = undefined)} />
+  <PosterSavePreview {...savePreview} label={i18n.t('chapter.share-poster')} onReportAction={reportExport} onClose={() => (savePreview = undefined)} />
 {/if}
 
 <style>
@@ -400,7 +425,8 @@
     cursor: pointer;
   }
 
-  button:focus-visible {
+  button:focus-visible,
+  .invite a:focus-visible {
     outline: 2px solid currentColor;
     outline-offset: 3px;
   }
@@ -607,11 +633,48 @@
   }
 
   p {
+    max-width: 100%;
     margin: 0;
     font-size: 12px;
     line-height: 18px;
     color: var(--text-secondary);
     text-align: center;
+  }
+
+  .invite {
+    display: flex;
+    align-items: center;
+    max-width: 100%;
+    padding-inline-start: 14px;
+    margin-bottom: 8px;
+    border-radius: 22px;
+    background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+    color: var(--text-secondary);
+    font: 500 12px/1.3 var(--font-ui);
+    text-wrap: balance;
+  }
+
+  .invite a {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 44px;
+    padding: 4px 0 4px 8px;
+    color: var(--text-primary);
+    font-weight: 650;
+  }
+
+  .invite a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .invite button {
+    display: grid;
+    place-items: center;
+    flex: 0 0 44px;
+    padding: 0;
+    border-radius: 50%;
   }
 
   .navigation {
@@ -695,6 +758,7 @@
     }
 
     p:empty { display: none; }
+    .invite { margin-bottom: 0; }
   }
 
   @media (min-width: 425px) and (max-height: 520px) {
@@ -706,6 +770,8 @@
 
     .enlarge .zoom-icon, .enlarge:enabled .zoom-icon { display: none; }
     .poster :global(.lens-opt) { padding-inline: 7px; }
+    .invite > span { display: none; }
+    .invite a { padding-inline-start: 0; }
     .navigation .share { min-height: 44px; }
   }
 </style>

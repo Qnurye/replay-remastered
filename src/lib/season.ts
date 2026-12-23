@@ -7,6 +7,7 @@ export const APP_NAME = `Replay ’${String(REPORT_YEAR).slice(-2)}`;
 export const APP_EDITION = 'Remastered';
 export const APP_TITLE = `${APP_NAME} ${APP_EDITION}`;
 export const SITE_ORIGIN = 'https://replay.qnury.es';
+export const GITHUB_REPO = 'https://github.com/Qnurye/replay-remastered';
 export const POSTER_PATH = '/26';
 export const POSTER_ADDRESS = new URL(SITE_ORIGIN).host + POSTER_PATH;
 

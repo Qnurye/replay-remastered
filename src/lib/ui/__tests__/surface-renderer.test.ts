@@ -76,7 +76,9 @@ it.each([true, false])('shares the physical finish and tone across both shader p
     expect(panel.slice(optics.length)).toContain(name + '(');
     expect(interactive.slice(optics.length)).toContain(name + '(');
   }
-  expect(panel).toContain('if (within >= band) return face * bodyAlpha;');
+  expect(panel).toContain('vec4 body = face * bodyAlpha;');
+  expect(panel).toContain('if (within >= band) return body;');
+  expect(panel).toContain('over(vec4(lit, 1.0) * rimAlpha, body) * cover');
   expect(panel).not.toContain('if (d <= -band) return vec4(0.0)');
 });
 
@@ -116,6 +118,21 @@ it('updates the full material in place without leaking the previous palette or s
   expect(gl.uniform1f).toHaveBeenCalledWith('light', 1);
   expect(gl.uniform1f).toHaveBeenCalledWith('touchX', 12);
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('starts a new reflection gently even after the renderer was idle for a slide turn', () => {
+  const { attach, send, gl } = renderer();
+  attach(1, 360);
+  vi.runAllTimers();
+  vi.advanceTimersByTime(800);
+  const light: number[] = [];
+  gl.texSubImage2D.mockImplementation((...args) => light.push(args.at(-1)[0]));
+  send({ type: 'light', id: 1, rim: new Uint8Array(RIM_SAMPLES * 4).fill(255) });
+  vi.runAllTimers();
+  expect(light[0]).toBeGreaterThan(128);
+  expect(light[0]).toBeLessThan(150);
+  expect(light.at(-1)).toBe(255);
+  expect(light).toEqual([...light].sort((a, b) => a - b));
 });
 
 it('tracks an uninterrupted press across a resize and eases back to rest on release', () => {

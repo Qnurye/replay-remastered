@@ -91,8 +91,10 @@
   --dur-glass-glow-rise: 70ms;
   --dur-glass-glow-fall: 400ms;
   --lg-filter: blur(22px) saturate(135%);
-  --glass-clear-opacity: 10%;
   --glass-tone-fade: 180ms var(--ease-color);
+  --glass-soft-edge:
+    inset 0 1px 3px -1px rgb(255 255 255 / 12%),
+    inset 0 -1px 3px -1px rgb(255 255 255 / 10%);
   --glass-ink-fade: 140ms cubic-bezier(0.32, 0, 0.18, 1);
   --glass-color-transition:
     background-color var(--glass-tone-fade),
@@ -441,10 +443,8 @@ a {
   display: block;
   pointer-events: none;
   border-radius: inherit;
-  box-shadow:
-    inset 0 0.65px 0 rgba(255, 255, 255, 0.32),
-    inset 0 -0.8px 1px rgba(0, 0, 0, 0.12),
-    inset 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+  box-shadow: var(--glass-soft-edge);
+  transition: box-shadow var(--glass-tone-fade);
 }
 
 @supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
@@ -455,7 +455,7 @@ a {
     padding: 0.9px;
     border-radius: inherit;
     background: var(--lg-spec), var(--lg-rim);
-    opacity: 0.58;
+    opacity: 0.18;
     transition: opacity var(--glass-tone-fade);
     -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     -webkit-mask-composite: xor;
@@ -534,36 +534,43 @@ a {
   background: var(--lg-spec), var(--lg-card-sheen), var(--glass-fill);
 }
 
-:root .lg-surface.lg-card.is-active {
+:root .lg-surface.lg-card:where(.is-active) {
   background: var(--lg-spec), var(--lg-card-sheen), linear-gradient(var(--glass-row-active) 0 0), var(--glass-fill);
 }
 
-.lg-surface > .glass-material {
-  z-index: -1;
-}
-
-:root .now-playing.lg-surface:has(> .glass-material:not(.is-live) > canvas) {
-  background: color-mix(in srgb, var(--lg-base) var(--glass-clear-opacity), transparent);
-  box-shadow: none;
-  -webkit-backdrop-filter: blur(20px) saturate(120%);
-  backdrop-filter: blur(20px) saturate(120%);
-}
-
-:root .lg-surface:has(> .glass-material > canvas)::before {
-  opacity: 0.3;
-  transition: opacity var(--glass-tone-fade);
-}
-
-:root .lg-surface:has(> .glass-material.is-live) {
+:root .lg-surface:has(> .glass-material) {
   background: transparent;
   box-shadow: none;
 }
 
-:root .lg-surface:is(button, a):has(> .glass-material.is-live)::after {
-  display: none;
+:root .lg-surface:has(> .glass-material)::before {
+  background: none;
+  opacity: 0;
 }
 
-:root .lg-surface:has(> .glass-material.is-live)::before {
+.lg-surface > .glass-material {
+  --face: var(--glass-face, var(--lg-base));
+  isolation: isolate;
+  z-index: -1;
+}
+
+.lg-card.is-active > .glass-material {
+  --face: color-mix(in srgb, var(--glass-face, var(--lg-base)), var(--lg-ink) 16%);
+}
+
+.lg-surface > .glass-material::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  background-color: color-mix(in srgb, var(--face) calc(100% * var(--glass-body-opacity)), transparent);
+  box-shadow: var(--glass-soft-edge);
+  mix-blend-mode: plus-lighter;
+  transition: opacity var(--glass-tone-fade), background-color var(--glass-tone-fade);
+}
+
+.lg-surface > .glass-material.is-live::after {
   opacity: 0;
 }
 
@@ -634,7 +641,7 @@ a.lg-surface.lg-pill {
   transition: transform var(--dur-glass-rise) var(--ease-glass-rise), var(--glass-color-transition);
 }
 
-.lg-surface:is(button.lg-pill, a.lg-pill, button.lg-control, button.lg-card, a.lg-card):active:not(:disabled)::after {
+.lg-surface:is(button.lg-pill, a.lg-pill, button.lg-control, button.lg-card, a.lg-card):active:not(:disabled, :has(> .glass-material.is-live))::after {
   opacity: 1;
   transition-duration: var(--dur-glass-glow-rise);
 }

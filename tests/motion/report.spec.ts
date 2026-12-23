@@ -17,6 +17,15 @@ async function captureTurn(page: Page, selector?: string) {
     const y = before.getBoundingClientRect().top;
     const palette = before.querySelector('.slide-palette')!;
     const background = getComputedStyle(palette).getPropertyValue('--bg');
+    function glassAt(frame: HTMLElement) {
+      const layer = frame.querySelector('.lg-card > .glass-material');
+      if (!layer) return null;
+      const box = getComputedStyle(layer.parentElement!);
+      const fallback = getComputedStyle(layer, '::after');
+      const bitmap = layer.querySelector('canvas');
+      const coverage = Number(fallback.opacity) + (bitmap ? Number(getComputedStyle(bitmap).opacity) : 0);
+      return { coverage, background: box.backgroundImage, shadow: box.boxShadow, fallback: fallback.content };
+    }
     const samples = [];
     const start = performance.now();
     do {
@@ -26,10 +35,11 @@ async function captureTurn(page: Page, selector?: string) {
       const active = layers.filter(node => !node.inert);
       const marks = chart && active[0] && active[0] !== before ? [...active[0].querySelectorAll(chart)] : [];
       const ink = marks.map(mark => Number(getComputedStyle(mark).opacity));
+      const glass = active[0] && active[0] !== before ? glassAt(active[0]) : null;
       const dy = before.isConnected ? before.getBoundingClientRect().top - y : 0;
       const dockDrift = dock.getBoundingClientRect().bottom - dockY;
       const recolored = before.isConnected && getComputedStyle(palette).getPropertyValue('--bg') !== background;
-      samples.push({ visible, active: active.length, layers: layers.length, ink, dy, dockDrift, recolored, ms: performance.now() - start });
+      samples.push({ visible, active: active.length, layers: layers.length, ink, glass, dy, dockDrift, recolored, ms: performance.now() - start });
     } while ((before.isConnected || samples.length < 3) && performance.now() - start < 5000);
     return samples;
   }, selector);
@@ -121,6 +131,16 @@ test('every chapter arrives without an empty frame, stale layer or clipped viewp
         expect(Math.max(...trace.map(f => Math.abs(f.dy))), 'leaving page moved vertically').toBeLessThanOrEqual(1);
         expect(Math.max(...trace.map(f => Math.abs(f.dockDrift))), 'dock shifted').toBeLessThanOrEqual(1);
         expect(trace.some(f => f.recolored), 'leaving frame changed palette').toBe(false);
+        if (screen === 'genre-map' || screen === 'year-pulse' || screen === 'identity') {
+          const cards = trace.flatMap(frame => frame.glass ? [frame.glass] : []);
+          expect(cards.length).toBeGreaterThan(0);
+          for (const card of cards) {
+            expect(card.background).toBe('none');
+            expect(card.shadow).toBe('none');
+            expect(card.fallback).not.toBe('none');
+            expect(card.coverage).toBeCloseTo(1, 1);
+          }
+        }
         if (chart) {
           const marks = page.locator('main.canvas ' + chart);
           const n = await marks.count();
@@ -267,6 +287,10 @@ test('a worker without WebGL keeps the labels and panel content visible', async 
   });
   await page.goto('/');
   await expect(page.locator('.landing .question')).toBeVisible();
+  const repo = page.getByRole('link', { name: /GitHub/ });
+  await expect(repo).toHaveAttribute('href', 'https://github.com/Qnurye/replay-remastered');
+  await expect(repo).toHaveAttribute('target', '_blank');
+  await expect(repo.locator('svg[aria-hidden="true"]')).toBeInViewport();
   await expect.poll(() => scripts.has('ribbon')).toBe(true);
   await enter(page);
   await turn(page, 'artists-albums');

@@ -26,11 +26,25 @@ function datasetFor(id: Parameters<typeof loadDemoScenario>[0]) {
   return demo.dataset;
 }
 
-it('uses distinct poster cover names and listening stats across locales', () => {
-  for (const copy of Object.values(MESSAGES)) {
-    expect(copy['slide10.coverOne']).not.toBe(copy['slide10.coverTwo']);
-    expect(new Set([copy['poster.peakMonth'], copy['poster.peakHour'], copy['poster.ageLabel']]).size).toBe(3);
-  }
+it('names the poster choices and GitHub actions in Chinese', () => {
+  expect(t('slide10.coverOne')).toBe('最多播放');
+  expect(t('slide10.coverTwo')).toBe('年龄代表');
+  expect(t('slide10.alternateCover')).toBe('另一首');
+  expect(t('github.open')).toBe('在 GitHub 上查看项目');
+  expect(t('github.invite')).toBe('喜欢这份年报吗？');
+  expect(t('github.star')).toBe('去 GitHub 点个 Star');
+});
+
+it.each(LOCALE_LIST)('distinguishes the fallback cover, listening stats and GitHub actions in $value', ({ value: locale }) => {
+  const copy = MESSAGES[locale];
+  const covers = [copy['slide10.coverOne'], copy['slide10.coverTwo'], copy['slide10.alternateCover']];
+  expect(new Set(covers).size).toBe(3);
+  expect(covers.join('')).not.toMatch(/[0-9{}]/);
+  expect(new Set([copy['poster.peakMonth'], copy['poster.peakHour'], copy['poster.ageLabel']]).size).toBe(3);
+  expect(copy['github.open']).toContain('GitHub');
+  expect(copy['github.star']).toContain('GitHub');
+  expect(copy['github.star']).not.toBe(copy['github.open']);
+  expect(copy['github.invite']).toMatch(/[?？]$/);
 });
 
 it('matches all translation keys, values and placeholders across every locale', () => {

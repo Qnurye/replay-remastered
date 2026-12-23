@@ -40,6 +40,7 @@ export const actions = [
   'credit-tracks', 'credit-performers', 'credit-select', 'genre-select', 'genre-key', 'month-select',
   'identity-flip', 'poster-enlarge', 'poster-close', 'poster-connect', 'poster-save',
   'poster-share', 'entry-fullscreen', 'entry-continue',
+  'github-open', 'github-star', 'github-dismiss',
 ] as const;
 export const surfaces = [
   'background', 'tab-bar', 'thread', 'player-seek', 'ribbon-dial', 'ribbon-cover', 'ribbon-rail',
