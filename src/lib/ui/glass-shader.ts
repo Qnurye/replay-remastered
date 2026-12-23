@@ -1,8 +1,8 @@
 import { RIM_SAMPLES } from './glass-lighting';
 import { CRYSTAL_OPTICS_DEFAULTS } from './glass-surface';
-import { LENS_BEZEL, LENS_CHROMA, LENS_EDGE_SCALE, LENS_FALLOFF, LENS_SPLIT } from './lens-optics';
+import { LENS_BEZEL, LENS_CHROMA, LENS_EDGE_SCALE, LENS_FALLOFF, LENS_INNER_SCALE, LENS_SPLIT } from './lens-optics';
 
-type GlassMode = 'segmented' | 'handle' | 'surface';
+type GlassMode = 'segmented' | 'handle' | 'surface' | 'projection';
 
 const optics = `
 precision highp float;
@@ -140,6 +140,11 @@ float refractionCurve(float within, float band, float falloff, out float edge) {
   return pow(edge, falloff);
 }
 
+vec2 lensSample(vec2 p, vec2 normal, float band, float curve, float bend, float chroma, out float split) {
+  split = chroma * ${LENS_SPLIT} * curve * bend;
+  return p * mix(1.0, ${LENS_INNER_SCALE}, bend) + normal * band * (barEdgeScale - 1.0) * curve * bend;
+}
+
 void glassRefraction(vec2 p, vec2 normal, float within, float radius, float bend, vec2 lens, out vec2 shiftGreen, out float spread, out float edge) {
   float band = clamp(barBezel, 1.0, radius);
   float curve = refractionCurve(within, band, barEdgeFalloff, edge);
@@ -196,7 +201,7 @@ float barCast(vec2 p, vec2 halfSize, float radius) {
 }
 `;
 
-const interactive = (mode: Exclude<GlassMode, 'surface'>) => `
+const interactive = (mode: 'segmented' | 'handle') => `
 uniform sampler2D labelTexture;
 uniform vec2 center, size, lensCorner, dockCenter, dockSize, pillCenter, pillSize;
 const float handle = ${mode === 'handle' ? '1.0' : '0.0'};
@@ -286,19 +291,15 @@ vec4 navColor(vec2 here) {
   float band = clamp(barBezel, 1.0, radius);
   float edge;
   float curve = refractionCurve(within, band, barEdgeFalloff, edge);
-  vec2 inner = p * mix(1.0, 0.903, bend);
-  vec2 shiftGreen = normal * band * (barEdgeScale - 1.0) * curve * bend;
-  float split = chroma * ${LENS_SPLIT} * curve * bend;
-  vec2 shiftRed = shiftGreen - normal * split;
-  vec2 shiftBlue = shiftGreen + normal * split;
-  vec2 base = center + inner;
+  float split;
+  vec2 base = center + lensSample(p, normal, band, curve, bend, chroma, split);
   vec4 plain = vec4(0.0);
   vec4 middle = vec4(0.0);
   vec3 channels = vec3(0.0);
   for (int tap = 0; tap < 4; tap++) {
     if (tap == 1 && (presence <= 0.0 || d >= glassEdgeWidth)) break;
     if (tap == 2 && split <= 0.001) break;
-    vec2 shift = tap == 1 ? shiftGreen : tap == 2 ? shiftRed : shiftBlue;
+    vec2 shift = normal * (tap == 2 ? -split : tap == 3 ? split : 0.0);
     vec4 color = lensSource(tap == 0 ? here : base + shift);
     if (tap == 0) {
       if (handle < 0.5) plain = over(color, vec4(0.0, 0.0, 0.0, barCast(here - dockCenter, dockSize * 0.5, dockSize.y * 0.5)));
@@ -331,10 +332,36 @@ void main() {
 }
 `;
 
+const projection = `
+uniform sampler2D labelTexture;
+
+void main() {
+  vec2 halfSize = viewport * 0.5;
+  vec2 p = vec2(gl_FragCoord.x * pixel, viewport.y - gl_FragCoord.y * pixel) - halfSize;
+  vec2 normal;
+  float radius = min(halfSize.x, halfSize.y);
+  float within = -shapeDistance(p, halfSize, radius, normal);
+  float band = min(radius, barBezel);
+  float alpha = smoothstep(-pixel, pixel, within) * (1.0 - smoothstep(1.0, band * 0.85, within));
+  if (alpha <= 0.0) {
+    OUTPUT = vec4(0.0);
+    return;
+  }
+  float edge, split;
+  float curve = refractionCurve(max(within, 0.0), band, barEdgeFalloff, edge);
+  vec2 uv = lensSample(p, normal, band, curve, 1.0, 1.0, split) / viewport + 0.5;
+  vec2 spread = normal * split / viewport;
+  vec4 mid = SAMPLE(labelTexture, uv);
+  vec3 channels = vec3(SAMPLE(labelTexture, uv - spread).r, mid.g, SAMPLE(labelTexture, uv + spread).b);
+  vec3 seen = boundedFringe(channels, mid.rgb, ${LENS_CHROMA});
+  OUTPUT = vec4(seen, 1.0) * (mid.a * alpha);
+}
+`;
+
 const surface = `
 uniform sampler2D backdropTexture;
 uniform vec2 pixelSize, cardSize, radii;
-uniform float bodyAlpha, selection, light, touchX;
+uniform float bodyAlpha, selection, light, touchX, refractive;
 uniform float bezel, edgeScale, edgeFalloff, chromaticAberration, fringeReach;
 
 float incident(vec2 pos, vec2 normal) {
@@ -385,6 +412,20 @@ vec4 crystalColor(vec2 p) {
   float rimAlpha = mix(${CRYSTAL_OPTICS_DEFAULTS.rimAlphaLight}, ${CRYSTAL_OPTICS_DEFAULTS.rimAlphaDark}, dark) * fresnel;
   float alpha = mix(bodyAlpha, 1.0, rimAlpha);
   vec3 finished = clamp(face.rgb + (vec3(reflection) + fringe) * fresnel, 0.0, 1.0);
+  if (refractive > 0.5) {
+    vec2 axis = normalize(vec2(-0.48 + light * (touchX / halfSize.x - 0.5), -1.0));
+    float incidence = dot(normal, axis);
+    float flare = pow(abs(incidence), 3.0);
+    vec3 separation = vec3(-1.0, 0.0, 1.0) * chromaticAberration * (1.0 + flare);
+    vec3 lip = 1.0 - smoothstep(vec3(0.0), vec3(1.35), vec3(within) + separation);
+    float thickness = 1.0 - smoothstep(1.0, 5.5, within);
+    float bounce = clamp(0.5 + 0.5 * incidence + localLight * 0.4, 0.0, 1.0);
+    vec3 reflected = mix(ink, vec3(1.0), bounce);
+    vec3 shade = mix(vec3(0.0), reflected, 0.15 + 0.48 * flare);
+    vec3 gleam = mix(vec3(0.4), vec3(1.0), 0.32 + 0.68 * flare);
+    finished = mix(finished, mix(shade, gleam, lip), thickness * (0.48 + 0.38 * lip.g));
+    alpha = mix(bodyAlpha, 1.0, thickness * (0.18 + 0.5 * lip.g));
+  }
   vec4 glassLayer = vec4(finished, 1.0) * (alpha * cover);
   vec4 composited = over(glassLayer, baseShadow);
   return over(vec4(0.0, 0.0, 0.0, hairline), composited);
@@ -400,7 +441,7 @@ export function buildGlassShaderSources(modern: boolean, mode: GlassMode) {
   const vertex = (modern ? '#version 300 es\nin' : 'attribute') +
     ' vec2 point; void main() { gl_Position = vec4(point, 0., 1.); }';
   const fragment = (modern ? '#version 300 es\nout highp vec4 result;\n' : '') +
-    (optics + (mode === 'surface' ? surface : interactive(mode)))
+    (optics + (mode === 'surface' ? surface : mode === 'projection' ? projection : interactive(mode)))
       .replaceAll('SAMPLE', modern ? 'texture' : 'texture2D')
       .replaceAll('OUTPUT', modern ? 'result' : 'gl_FragColor');
   return { vertex, fragment };

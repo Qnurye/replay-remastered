@@ -26,13 +26,13 @@
   let bounds = $state.raw<GlassShape | null>(null);
 
   const shape = $derived(native || project ? bounds : null);
-  const map = $derived(shape && glassSource(shape));
-  const displacement = $derived(shape && glassDisplacement(shape));
+  const map = $derived(shape && native ? glassSource(shape) : null);
+  const displacement = $derived(shape && native ? glassDisplacement(shape) : null);
 
   $effect(() => watchNativeGlass((value, allowed) => {
     native = value;
     enabled = allowed;
-  }));
+  }, refractive));
 
   $effect(() => {
     if ((!native && !project) || !host) return;
@@ -73,7 +73,7 @@
   class:refractive
   data-glass-lens
   data-optics={native ? 'backdrop' : project ? 'projection' : undefined}
-  style:--lens={native || project ? `url(#${id})` : undefined}
+  style:--lens={native ? `url(#${id})` : undefined}
   style:--veil={veil === undefined ? undefined : `${veil}%`}
   style:--glass-body-opacity={veil === undefined ? undefined : veil / 100}
   aria-hidden="true"
@@ -101,7 +101,7 @@
     </svg>
   {/if}
   <span class="lens" class:ready={!!map}>
-    {#if project && shape && map}
+    {#if project && shape}
       <canvas data-refraction width={shape.width * GLASS_SCALE} height={shape.height * GLASS_SCALE}></canvas>
     {/if}
   </span>
@@ -175,8 +175,8 @@
   }
 
   .refractive .lens {
-    -webkit-backdrop-filter: blur(1.25px);
-    backdrop-filter: blur(1.25px);
+    -webkit-backdrop-filter: blur(2.6px) saturate(135%);
+    backdrop-filter: blur(2.6px) saturate(135%);
   }
 
   .refractive .lens::after {
@@ -202,13 +202,12 @@
     width: 100%;
     height: 100%;
     display: block;
-    filter: var(--lens);
     opacity: 0;
+    transition: opacity 160ms ease;
   }
 
   canvas:global([data-painted]) {
     opacity: 1;
-    transition: opacity 140ms ease;
   }
 
   .prominent {

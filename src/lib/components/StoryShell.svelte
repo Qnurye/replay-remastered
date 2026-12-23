@@ -605,7 +605,7 @@
 
   function dockOptics(node: HTMLElement) {
     const source = node.parentElement?.querySelector<HTMLElement>('main.canvas');
-    if (!source || nativeGlassOptics()) return;
+    if (!source || nativeGlassOptics(true)) return;
     let live = true;
     let stop: (() => void) | undefined;
     void import('../ui/dock-projection').then(({ projectDock }) => {

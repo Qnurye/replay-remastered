@@ -72,6 +72,16 @@ test('the primary share button sends the selected poster and respects cancellati
   await expect(share).toBeInViewport({ ratio: 1 });
   expect((await share.boundingBox())!.width).toBeGreaterThan(88);
   await expect(share).toHaveCSS('height', '50px');
+  await expect(share).toBeEnabled();
+  const paint = await share.evaluate(node => ({
+    surface: node.closest<HTMLElement>('[data-surface]')!.dataset.surface,
+    ink: getComputedStyle(node).color,
+    fill: getComputedStyle(node, '::after').backgroundColor,
+  }));
+  const [black, white] = ['rgb(0, 0, 0)', 'rgb(255, 255, 255)'];
+  expect(paint).toEqual(paint.surface === 'light'
+    ? { surface: 'light', ink: white, fill: black }
+    : { surface: 'dark', ink: black, fill: white });
   await page.locator('.poster button[value="b-front"]').click();
   await page.evaluate(() => document.documentElement.dataset.download = 'true');
   const png = await downloadPng(share, 'share-poster');

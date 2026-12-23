@@ -60,6 +60,10 @@
     }
   }
 
+  const SHARE_PAINT = {
+    dark: { fill: '#000', ink: '#fff' },
+    light: { fill: '#fff', ink: '#000' },
+  } as const;
   const REVEAL_DELAY = 150;
   const wipe = springValue();
 
@@ -79,6 +83,7 @@
   let prints = $state.raw<PosterPrint[]>([]);
   let current = $state.raw<PosterPrint>();
   const loadImage = createImageLoader();
+  const shareTone = $derived((current?.layout.palette ?? report.sharePalette).isDark ? 'light' : 'dark');
   const drawn = $derived(current?.phase === 'quick' || current?.phase === 'drawn');
   const readyPrint = $derived(
     current?.report === report && current.variant === preview.variant && current.locale === i18n.locale
@@ -336,11 +341,13 @@
       data-action="poster-share"
       type="button"
       class="share"
+      style:--lg-base={SHARE_PAINT[shareTone].fill}
+      style:--lg-ink={SHARE_PAINT[shareTone].ink}
       aria-busy={exporting}
       disabled={!readyPrint || exporting}
       onclick={sharePoster}
     >
-      <GlassLens tone={current?.layout.palette.isDark === false ? 'dark' : 'light'} prominent />
+      <GlassLens tone={shareTone} prominent />
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M12 15V2.5m-4 4 4-4 4 4M8 10H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V12a2 2 0 0 0-2-2h-2" />
       </svg>
@@ -637,6 +644,16 @@
     gap: 8px;
     font-size: 16px;
     font-weight: 600;
+  }
+
+  .navigation .share::after {
+    content: '';
+    position: absolute;
+    inset: 1px;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--lg-base);
+    pointer-events: none;
   }
 
   .secondary-actions {

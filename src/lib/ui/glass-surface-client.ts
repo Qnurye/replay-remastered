@@ -175,6 +175,7 @@ export function connectSurface(
       bezel: options.bezel,
       dpr: Math.min(window.devicePixelRatio || 1, Math.sqrt(960000 / (width * height))),
       bodyAlpha: Number(style.getPropertyValue('--glass-body-opacity').trim() || 1),
+      refractive: owner.classList.contains('refractive'),
       selected: source.classList.contains('is-active'),
     });
     const signature = JSON.stringify(config);

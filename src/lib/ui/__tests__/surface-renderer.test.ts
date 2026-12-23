@@ -62,8 +62,13 @@ it.each([true, false])('shares the physical finish and tone across both shader p
   expect(handle).toBe(interactive.replace('float handle = 0.0;', 'float handle = 1.0;'));
   expect(handle).toContain('float handle = 1.0;');
   const panel = buildGlassShaderSources(modern, 'surface').fragment;
+  const projected = buildGlassShaderSources(modern, 'projection').fragment;
   const optics = interactive.split('uniform sampler2D')[0];
   expect(panel.split('uniform sampler2D')[0]).toBe(optics);
+  expect(projected.split('uniform sampler2D')[0]).toBe(optics);
+  for (const source of [interactive, projected]) {
+    expect(source.slice(optics.length)).toContain('lensSample(p, normal, band, curve,');
+  }
   const ground = optics.slice(optics.indexOf('vec3 barGround('), optics.indexOf('vec4 pillTint('));
   for (const name of ['glassRefraction', 'bodyTone', 'glassFinish']) expect(ground).toContain(name + '(');
   for (const name of ['barGround', 'barGlow', 'pillTint', 'barCast', 'glassHairline', 'shapeDistance', 'refractionCurve']) {
@@ -73,6 +78,17 @@ it.each([true, false])('shares the physical finish and tone across both shader p
   }
   expect(panel).toContain('if (within >= band) return face * bodyAlpha;');
   expect(panel).not.toContain('if (d <= -band) return vec4(0.0)');
+});
+
+it('reserves the refractive finish for floating controls on a shared context', () => {
+  const { attach, gl, send } = renderer();
+  attach(1, 38);
+  attach(2, 360);
+  send({ type: 'surface', id: 1, config: normalizeCrystalConfig({ width: 38, height: 38, refractive: true }) });
+  vi.runAllTimers();
+  expect(gl.uniform1f.mock.calls.filter(([name]) => name === 'refractive')).toEqual([
+    ['refractive', 1], ['refractive', 0],
+  ]);
 });
 
 it('updates the full material in place without leaking the previous palette or selection', () => {

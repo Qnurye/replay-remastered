@@ -47,6 +47,7 @@ export interface CrystalGlassInput extends Partial<GlassPalette> {
   chromaticAberration?: number;
   fringeReach?: number;
   bodyAlpha?: number;
+  refractive?: boolean;
   selected?: boolean;
   reducedChroma?: boolean;
 }
@@ -63,6 +64,7 @@ export interface CrystalGlassConfig extends GlassPalette {
   chromaticAberration: number;
   fringeReach: number;
   bodyAlpha: number;
+  refractive: boolean;
   selected: boolean;
   reducedChroma: boolean;
 }
@@ -213,6 +215,7 @@ export function normalizeCrystalConfig(input: CrystalGlassInput): CrystalGlassCo
     inkColor: input.inkColor || (isDark ? '#fcfcfd' : '#101013'),
     accentColor: input.accentColor || '#d9a066',
     bodyAlpha: clamp(input.bodyAlpha ?? 1, 0, 1),
+    refractive: Boolean(input.refractive),
     selected: Boolean(input.selected),
     reducedChroma: Boolean(input.reducedChroma),
   };

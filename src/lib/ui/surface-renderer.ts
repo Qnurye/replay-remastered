@@ -111,6 +111,7 @@ function surfacePainter(fail: () => void) {
     }
     for (const name of levels) gl.uniform1f(uniform(name), current[name]);
     gl.uniform1f(uniform('fit'), lensFit(config.width));
+    gl.uniform1f(uniform('refractive'), Number(config.refractive));
     gl.uniform1f(uniform('touchX'), config.width * touchX);
     gl.uniform2f(uniform('radii'), config.radius, config.bottomRadius);
     gl.uniform1f(uniform('bezel'), config.bezel);

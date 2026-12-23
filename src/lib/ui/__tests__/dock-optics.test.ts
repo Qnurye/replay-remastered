@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flyFrame, framePose, holdFrame, isFlying, RESTING_POSE } from '../../motion/stage-flight';
 import { DOCK_HEIGHT, DOCK_PROGRESS_WIDTH } from '../dock-optics';
+import { projectDock } from '../dock-projection';
 import { GLASS_SCALE, glassBand, glassDisplacement, glassMap } from '../glass-optics';
 import { LENS_EDGE_SCALE, LENS_FALLOFF, LENS_SPLIT } from '../lens-optics';
+
+vi.mock('../dock-refraction', () => ({ refractDock: vi.fn() }));
 
 describe.each([DOCK_PROGRESS_WIDTH, DOCK_HEIGHT])('floating glass at %i CSS pixels', (width) => {
   const shape = { width, height: DOCK_HEIGHT, radius: DOCK_HEIGHT / 2 };
@@ -62,5 +66,238 @@ describe.each([DOCK_PROGRESS_WIDTH, DOCK_HEIGHT])('floating glass at %i CSS pixe
       expect(sample(12).defocus).toBeCloseTo(0.5, 1);
       expect(sample(18).defocus).toBeCloseTo(0.84, 1);
     }
+  });
+});
+
+describe('projection across slide turns', () => {
+  const WIDTH = 390;
+  const LEFT = 20;
+  const exit = { x: -40, opacity: 0 };
+  const entry = { x: 14, opacity: 0 };
+  const box = (left: number, top: number, width: number, height: number) =>
+    ({ left, top, width, height, right: left + width, bottom: top + height }) as DOMRect;
+
+  class Surface {
+    canvas = { width: 0, height: 0, dataset: {} as DOMStringMap, getBoundingClientRect: () => box(LEFT, 700, 200, 56), getContext: () => this };
+    globalAlpha = 1;
+    fillStyle = '';
+    snapshots = 0;
+    frames: { source: unknown; x: number; y: number; alpha: number }[][] = [];
+    fills: { color: string; alpha: number }[] = [];
+    roundRect() {}
+    resetTransform() {}
+    setTransform() {}
+    clearRect() { this.snapshots += 1; }
+    fillRect() {
+      if (this.globalAlpha === 1) {
+        this.frames.push([]);
+        this.fills = [];
+      }
+      this.fills.push({ color: this.fillStyle, alpha: this.globalAlpha });
+    }
+    drawImage(source: unknown, x: number, y: number) {
+      this.frames.at(-1)!.push({ source, x, y, alpha: this.globalAlpha });
+    }
+  }
+
+  let observers: { notify: MutationCallback; watched: Map<unknown, MutationObserverInit> }[];
+  let caches: Surface[];
+  let slides: HTMLElement[];
+  let output: Surface;
+  let view: Window & { scrollY: number };
+  let source: HTMLElement;
+  let stop: () => void;
+
+  function slide(background: string) {
+    const attributes = new Set<string>();
+    const node = Object.assign(new EventTarget(), {
+      background,
+      firstElementChild: null,
+      children: [],
+      bottom: 900,
+      style: { removeProperty: vi.fn() },
+      hasAttribute: (name: string) => attributes.has(name),
+      toggleAttribute: (name: string, on: boolean) => on ? attributes.add(name) : attributes.delete(name),
+      getBoundingClientRect: () => box(WIDTH * framePose(node).x / 100, -view.scrollY, WIDTH, node.bottom),
+      animate: (_: Keyframe[], { duration }: { duration: number }) => {
+        const start = performance.now();
+        const animation = {
+          onfinish: null as (() => void) | null,
+          cancel: vi.fn(),
+          get currentTime() { return Math.min(duration, performance.now() - start); },
+        };
+        setTimeout(() => animation.onfinish?.(), duration);
+        return animation;
+      },
+    }) as unknown as HTMLElement & { bottom: number };
+    return node;
+  }
+
+  function mutate(target: unknown, attributeName: string | null) {
+    for (const { notify, watched } of observers) {
+      const options = watched.get(target) ?? (slides.includes(target as HTMLElement) ? watched.get(source) : undefined);
+      if (!options || attributeName && !options.attributeFilter?.includes(attributeName)) continue;
+      notify([{ target, attributeName } as MutationRecord], {} as MutationObserver);
+    }
+  }
+
+  function turn(leaving: HTMLElement, arriving: HTMLElement) {
+    leaving.toggleAttribute('inert', true);
+    arriving.toggleAttribute('inert', false);
+    flyFrame(leaving, exit, {
+      onSettle: () => {
+        slides = slides.filter(candidate => candidate !== leaving);
+        mutate(source, null);
+      },
+    });
+    const mounted = !slides.includes(arriving);
+    if (mounted) slides = [...slides, arriving];
+    flyFrame(arriving, RESTING_POSE, mounted ? { from: entry } : {});
+    mutate(source, null);
+  }
+
+  const layerOf = (color: string) => output.fills.find(fill => fill.color === color);
+  const snapshots = () => caches.reduce((total, cache) => total + cache.snapshots, 0);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    observers = [];
+    caches = [];
+    output = new Surface();
+    output.canvas.width = 400;
+    output.canvas.height = 112;
+    slides = [slide('red')];
+    view = Object.assign(new EventTarget(), { scrollY: 0, matchMedia: () => ({ matches: false }) }) as never;
+    vi.stubGlobal('window', view);
+    vi.stubGlobal('document', Object.assign(new EventTarget(), {
+      hidden: false,
+      createElement: () => {
+        const cache = new Surface();
+        caches.push(cache);
+        return cache.canvas;
+      },
+    }));
+    vi.stubGlobal('getComputedStyle', (node: { background: string }) => ({ getPropertyValue: () => node.background }));
+    vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => setTimeout(run, 16));
+    vi.stubGlobal('cancelAnimationFrame', clearTimeout);
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    vi.stubGlobal('MutationObserver', class {
+      watched = new Map<unknown, MutationObserverInit>();
+      constructor(public notify: MutationCallback) { observers.push(this); }
+      observe(node: unknown, options: MutationObserverInit) { this.watched.set(node, options); }
+      disconnect() { this.watched.clear(); }
+    });
+    source = Object.assign(new EventTarget(), { querySelectorAll: () => slides }) as never;
+    const nav = Object.assign(new EventTarget(), { querySelectorAll: () => [output.canvas] }) as never;
+    stop = projectDock(nav, source);
+    vi.advanceTimersByTime(200);
+  });
+
+  afterEach(() => {
+    stop();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('stays painted from the first frame of a turn until well after it settles', () => {
+    const [leaving] = slides;
+    const arriving = slide('blue');
+    expect(output.canvas.dataset.painted).toBe('');
+    turn(leaving, arriving);
+    let overlaps = 0;
+    for (let elapsed = 0; elapsed < 1200; elapsed += 8) {
+      vi.advanceTimersByTime(8);
+      expect(output.canvas.dataset.painted).toBe('');
+      expect(output.frames.at(-1)!.length).toBeGreaterThan(0);
+      if (output.frames.at(-1)!.length === 2) overlaps += 1;
+    }
+    expect(overlaps).toBeGreaterThan(10);
+    expect(slides).toEqual([arriving]);
+    expect(output.fills).toEqual([{ color: 'blue', alpha: 1 }]);
+    expect(output.frames.at(-1)).toMatchObject([{ x: -LEFT * GLASS_SCALE, alpha: 1 }]);
+  });
+
+  it('draws both cached slides at their live poses without a snapshot per frame', () => {
+    const [leaving] = slides;
+    const arriving = slide('blue');
+    turn(leaving, arriving);
+    vi.advanceTimersByTime(48);
+    const before = snapshots();
+    const frames = output.frames.length;
+    vi.advanceTimersByTime(48);
+    expect(output.frames.length).toBeGreaterThan(frames + 1);
+    expect(snapshots()).toBe(before);
+    mutate(arriving, 'style');
+    const poses = [framePose(leaving), framePose(arriving)];
+    const drawn = output.frames.at(-1)!;
+    expect(drawn).toHaveLength(2);
+    for (const [index, pose] of poses.entries()) {
+      expect(drawn[index].alpha).toBeCloseTo(pose.opacity);
+      expect(drawn[index].x).toBe(Math.round((WIDTH * pose.x / 100 - LEFT) * GLASS_SCALE));
+    }
+    expect(layerOf('blue')!.alpha).toBeCloseTo(poses[1].opacity / (poses[0].opacity + poses[1].opacity));
+  });
+
+  it('reverses from the visible blend and keeps the returning layer', () => {
+    const [first] = slides;
+    const second = slide('blue');
+    turn(first, second);
+    vi.advanceTimersByTime(96);
+    mutate(first, 'style');
+    const before = output.frames.at(-1)!;
+    const fills = output.fills;
+    turn(second, first);
+    expect(output.frames.at(-1)).toEqual(before);
+    expect(output.fills).toEqual(fills);
+    vi.advanceTimersByTime(1200);
+    expect(isFlying(first)).toBe(false);
+    expect(slides).toEqual([first]);
+    expect(output.canvas.dataset.painted).toBe('');
+    expect(output.fills).toEqual([{ color: 'red', alpha: 1 }]);
+  });
+
+  it('follows a dragged slide without capturing it again', () => {
+    const [held] = slides;
+    const before = snapshots();
+    holdFrame(held, { x: -10, opacity: 0.8 });
+    mutate(held, 'style');
+    expect(output.frames.at(-1)).toMatchObject([{ x: (-39 - LEFT) * GLASS_SCALE, alpha: 0.8 }]);
+    vi.advanceTimersByTime(400);
+    expect(snapshots()).toBe(before);
+    holdFrame(held, RESTING_POSE);
+  });
+
+  it('holds the last image while an instant turn waits for its first capture', () => {
+    const arriving = slide('blue');
+    slides = [arriving];
+    mutate(source, null);
+    expect(output.canvas.dataset.painted).toBe('');
+    vi.advanceTimersByTime(32);
+    expect(output.canvas.dataset.painted).toBe('');
+    expect(output.fills).toEqual([{ color: 'blue', alpha: 1 }]);
+  });
+
+  it('keeps capturing through continuous updates and scrolling', () => {
+    const before = snapshots();
+    for (let elapsed = 0; elapsed < 700; elapsed += 20) {
+      source.dispatchEvent(new Event('transitionend'));
+      vi.advanceTimersByTime(20);
+    }
+    expect(snapshots()).toBeGreaterThanOrEqual(before + 2);
+    const settled = snapshots();
+    for (let y = 0; y <= 140; y += 20) {
+      view.scrollY = y;
+      view.dispatchEvent(new Event('scroll'));
+    }
+    vi.advanceTimersByTime(48);
+    expect(snapshots()).toBe(settled + 1);
+    expect(output.canvas.dataset.painted).toBe('');
+  });
+
+  it('releases the output when nothing lies beneath the lens', () => {
+    (slides[0] as HTMLElement & { bottom: number }).bottom = 300;
+    source.dispatchEvent(new Event('load'));
+    vi.advanceTimersByTime(400);
+    expect(output.canvas.dataset.painted).toBeUndefined();
   });
 });
