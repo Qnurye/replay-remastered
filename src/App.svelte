@@ -610,7 +610,7 @@
 {#if TierBModalComponent}
   <div class="sheet-palette" {...(storyShell?.getSheetPalette() ?? { 'data-surface': 'dark' })}>
     <TierBModalComponent
-      open={tierBOpen}
+      open={tierBOpen && !browserGuide}
       existing={tierB}
       catalogAvailable={availability.configured}
       {loadingCatalog}

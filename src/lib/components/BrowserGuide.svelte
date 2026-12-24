@@ -56,6 +56,7 @@
     width: min(356px, calc(100% - 32px));
     max-height: calc(100dvh - 32px);
     overflow: auto;
+    pointer-events: auto;
     padding: 16px 22px 12px;
     border: 0;
     border-radius: 32px;

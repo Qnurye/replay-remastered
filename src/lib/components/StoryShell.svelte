@@ -666,6 +666,11 @@
     onOpenTierB();
   }
 
+  function connectApple() {
+    menuOpen = false;
+    onConnectAppleMusic();
+  }
+
   function disconnectApple() {
     menuOpen = false;
     onDisconnectAppleMusic?.();
@@ -867,7 +872,7 @@
       onHistory={openTierB}
       hasHistory={!!report.tierB}
       onHome={backHome}
-      onConnect={canConnectHistory ? onConnectAppleMusic : undefined}
+      onConnect={canConnectHistory ? connectApple : undefined}
       onSignOut={appleConnected && onDisconnectAppleMusic ? disconnectApple : undefined}
     />
   </NativeSheet>

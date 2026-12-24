@@ -1,5 +1,5 @@
 import { contrastFromLum, luminanceRgb } from '../../src/lib/color';
-import { openLogin, prepareLogin } from './apple';
+import { importOfflineHistory, openLogin, prepareLogin } from './apple';
 import { action, continueFromNotice, enter, expect, frames, saveFrames, test, turn } from './report';
 
 for (const width of [390, 1100]) {
@@ -124,6 +124,32 @@ test('WeChat offers the browser menu and a selectable clean homepage before open
   await guide.locator('[data-action="sheet-close"]').click();
   await expect(guide).toHaveCount(0);
   await expect(action(page, 'connect').first()).toBeEnabled();
+});
+
+test('the browser guide releases the menu and restores an imported report without starting a login', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: navigator.userAgent + ' MicroMessenger/8.0' });
+  });
+  await prepareLogin(page);
+  await importOfflineHistory(page);
+  await continueFromNotice(page);
+  const guide = page.locator('dialog[data-screen="browser-guide"]');
+  const sheet = page.locator('.sheet[data-state="open"]');
+  await action(page, 'menu-open').click();
+  await sheet.locator('[data-action="connect"]').click();
+  await expect(guide).toBeVisible();
+  await expect(sheet).toHaveCount(0);
+  await guide.locator('[data-action="sheet-close"]').click();
+  await action(page, 'menu-open').click();
+  await sheet.locator('[data-action="history-open"]').click();
+  const connect = page.locator('.chart-summary [data-action="connect"]');
+  await connect.click();
+  await expect(guide).toBeVisible();
+  await expect(sheet).toHaveCount(0);
+  await guide.locator('[data-action="sheet-close"]').click();
+  await expect(connect).toBeVisible();
+  await expect(page.locator('html')).not.toHaveAttribute('data-authorizing', 'true');
 });
 
 test('a stalled in-app login offers a browser link and a retry without reloading', async ({ page }) => {

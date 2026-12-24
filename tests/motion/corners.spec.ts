@@ -1,8 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
-import JSZip from 'jszip';
 import { RAIL_CELL_RADIUS } from '../../src/lib/cover-geometry';
-import { REPORT_YEAR } from '../../src/lib/season';
-import { openLogin } from './apple';
+import { importOfflineHistory, openLogin } from './apple';
 import { action, continueFromNotice, enter, expect, frames, test, turn, workerWebGL } from './report';
 
 type Edges = 'all' | 'top' | 'bottom' | 'inline' | 'endcap' | 'bottom-end' | 'top-end';
@@ -160,17 +158,7 @@ test('imported history fits the catalog actions to the summary card', async ({ p
   await page.setViewportSize({ width: 1100, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
-  await action(page, 'history-open').click();
-  await action(page, 'import-upload').click();
-  await page.locator('.catalog input').first().uncheck();
-  const csv = [
-    'Date Played,Play Duration Milliseconds,Track Description,Play Count',
-    ...Array.from({ length: 12 }, (_, i) => [REPORT_YEAR * 10000 + (i + 1) * 100 + 15, 240000, `Artist ${i} - Song ${i}`, 2].join(',')),
-  ].join('\n');
-  const zip = new JSZip().file('Apple Music - Play History Daily Tracks.csv', csv);
-  await page.locator('input[type=file]').setInputFiles({
-    name: 'history.zip', mimeType: 'application/zip', buffer: await zip.generateAsync({ type: 'nodebuffer' }),
-  });
+  await importOfflineHistory(page);
   await expect(action(page, 'entry-continue')).toBeVisible();
   await concentric(action(page, 'entry-continue'), '.sheet', 'bottom');
   await continueFromNotice(page);
