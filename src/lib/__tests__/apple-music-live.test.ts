@@ -395,6 +395,26 @@ describe('Apple Music session persistence', () => {
     expect(instance.unauthorize).not.toHaveBeenCalled();
   });
 
+  it('stops a stalled annual request without rejecting a valid session', async () => {
+    vi.useFakeTimers();
+    const rejectSession = vi.fn();
+    const replace = vi.fn();
+    const request = vi.fn<typeof fetch>((_, options) => new Promise((_, reject) => {
+      options?.signal?.addEventListener('abort', () => reject(options.signal?.reason));
+    }));
+    vi.stubGlobal('fetch', request);
+    const result = withSessionRecovery(session,
+      (current, signal) => fetchMusicSummaries(current, 2026, undefined, undefined, signal),
+      rejectSession, replace);
+    const failure = expect(result).rejects.toMatchObject({ failure: { auth_stage: 'apple-api', auth_reason: 'timeout' } });
+    await vi.advanceTimersByTimeAsync(45_000);
+    await failure;
+    expect(request).toHaveBeenCalledOnce();
+    expect(rejectSession).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it.each([401, 403])('does not resend the same credential after a %i and reconnects on a user gesture', async status => {
     const { instance } = musicKitBrowser('rejected-secret');
     const stale = await authorizeAppleMusic();

@@ -63,15 +63,18 @@ export function isAppleMusicAuthError(error: unknown): error is AppleMusicHttpEr
 
 export async function withSessionRecovery<T>(
   session: MusicKitSession,
-  request: (session: MusicKitSession) => Promise<T>,
+  request: (session: MusicKitSession, signal: AbortSignal) => Promise<T>,
   rejectSession: (session: MusicKitSession) => MusicKitSession | null,
   onReplacement: () => void,
 ): Promise<T> {
   let current = session;
   for (;;) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 45_000);
     try {
-      return await request(current);
+      return await request(current, controller.signal);
     } catch (error) {
+      if (controller.signal.aborted) throw new AppleAuthError('apple-api', 'timeout', error);
       if (!isAppleMusicAuthError(error)) throw error;
       const replacement = rejectSession(current);
       if (current !== session || !replacement || replacement.musicUserToken === current.musicUserToken) {
@@ -79,6 +82,8 @@ export async function withSessionRecovery<T>(
       }
       current = replacement;
       onReplacement();
+    } finally {
+      clearTimeout(timeout);
     }
   }
 }

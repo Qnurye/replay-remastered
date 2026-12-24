@@ -19,7 +19,9 @@ export function connectionCopy(result: ErrorCode | 'popup-blocked', failure?: Au
   const code = 'auth-unavailable';
   const title = 'edge.authUnavailable';
   if (result === 'popup-blocked') return { code, title, line: 'edge.popupHint' };
-  if (failure?.auth_reason === 'timeout') return { code, title, line: 'edge.timeoutHint' };
+  if (failure?.auth_reason === 'timeout') {
+    return { code, title, line: failure.auth_stage === 'authorize' ? 'edge.confirmationHint' : 'edge.timeoutHint' };
+  }
   if (failure?.auth_reason === 'unavailable') return { code, title, line: 'edge.unavailableHint' };
   if ((failure?.auth_stage === 'apple-api' || failure?.auth_stage === 'authorize')
     && (failure.auth_reason === 'http-401' || failure.auth_reason === 'http-403')) {

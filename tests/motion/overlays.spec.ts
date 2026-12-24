@@ -106,6 +106,30 @@ test('an aborted launch leaves a usable landing or error screen', async ({ page 
   await expect(page.locator('.landing[aria-busy=true]')).toHaveCount(0);
 });
 
+test('a stalled in-app login offers a browser link and a retry without reloading', async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: navigator.userAgent + ' XiaoHongShu/9' });
+  });
+  await openLogin(page);
+  await expect(page.locator('.browser-hint')).toContainText('Safari');
+  const cancel = action(page, 'connect-cancel');
+  await expect(cancel).toHaveCount(0);
+  await page.clock.fastForward(16_000);
+  await expect(cancel).toHaveAccessibleName('取消本次连接');
+  await cancel.click();
+  await expect(page.locator('.launch')).toHaveCount(0);
+  await expect(action(page, 'copy-link')).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('cancel-login')));
+  await action(page, 'retry').click();
+  await expect(page.locator('html')).toHaveAttribute('data-authorizing', 'true');
+  await page.evaluate(() => window.dispatchEvent(new Event('accept-login')));
+  await expect(page.locator('.launch')).toHaveCount(0);
+  await continueFromNotice(page);
+  await expect(page.locator('main.canvas .slide-frame')).toHaveAttribute('data-slide', 'color-ribbon');
+  await expect(cancel).toHaveCount(0);
+});
+
 test('only a reported popup block shows the popup hint on a manual login retry', async ({ page }) => {
   await openLogin(page);
   const fail = (code: string) => page.evaluate(errorCode => {

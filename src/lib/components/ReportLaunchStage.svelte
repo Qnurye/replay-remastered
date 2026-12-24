@@ -31,6 +31,7 @@
     veilReach,
   } from '../motion/sonic-blast';
   import { DOCK_HEIGHT, DOCK_PROGRESS_WIDTH } from '../ui/dock-optics';
+  import GlassLens from '../ui/GlassLens.svelte';
   import { PLAY_PAUSE_VIEWBOX, SKIP_VIEWBOX, playPausePath, skipPath } from '../ui/transport-glyphs';
 
   interface Props {
@@ -41,6 +42,7 @@
     mode?: 'reveal' | 'abort';
     stage?: LaunchStage;
     hasPreviews?: boolean;
+    onStopWaiting?: () => void;
   }
 
   interface Run {
@@ -53,7 +55,9 @@
 
   type Exit = 'reveal' | 'abort';
 
-  let { active, origin = null, label, reducedMotion, mode = 'reveal', stage = 'opening', hasPreviews = false }: Props = $props();
+  let {
+    active, origin = null, label, reducedMotion, mode = 'reveal', stage = 'opening', hasPreviews = false, onStopWaiting,
+  }: Props = $props();
 
   const SWATCHES = ['#3a3a3c', '#2e2e30', '#48484a', '#262628', '#525254'];
   const SLEEVE_TONES = ['#1c1c1e', '#222224', '#262629', '#18181a', '#202022', '#1a1a1c', '#242426'];
@@ -302,7 +306,17 @@
         </div>
       </div>
 
-      <span class="status" role="status" aria-live="polite">{label ?? ''}</span>
+      {#if active && onStopWaiting}
+        <div class="waiting">
+          <p role="status">{i18n.t('landing.awaitingApple')}</p>
+          <button type="button" data-action="connect-cancel" onclick={onStopWaiting}>
+            <GlassLens />
+            {i18n.t('landing.stopWaiting')}
+          </button>
+        </div>
+      {:else}
+        <span class="status" role="status" aria-live="polite">{label ?? ''}</span>
+      {/if}
     </div>
   {/key}
 {/if}
@@ -355,6 +369,52 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+
+  .waiting {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    padding: var(--gutter);
+    text-align: center;
+    transition: opacity 180ms ease-out;
+  }
+
+  @starting-style {
+    .waiting {
+      opacity: 0;
+    }
+  }
+
+  .waiting p {
+    margin: 0;
+    max-width: 22em;
+    font-size: 16px;
+    line-height: 1.5;
+    text-wrap: balance;
+  }
+
+  .waiting button {
+    position: relative;
+    isolation: isolate;
+    min-height: 48px;
+    padding: 0 24px;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--lg-ink, white);
+    font: inherit;
+    cursor: pointer;
+    transition: transform 160ms ease;
+  }
+
+  .launch:not(.is-calm) .waiting button:active {
+    transform: scale(1.05);
   }
 
   .stage {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { fitReading } from '../ui/reading-layout';
+  import { inApp } from '../attribution';
   import ReadingText from '../ui/ReadingText.svelte';
   import type { ReportState } from '../types';
   import { i18n } from '../i18n/store.svelte';
@@ -27,7 +28,9 @@
     'no-developer-token': '#b8862f',
   };
   const title = $derived(edgeState.kind === 'empty' ? i18n.t('edge.emptyTitle') : edgeState.message);
-  const line = $derived(edgeState.kind === 'empty' ? i18n.t('edge.emptyDetail') : edgeState.detail);
+  const cancelledInApp = $derived(edgeState.kind === 'error' && edgeState.code === 'auth-cancelled' && inApp(navigator.userAgent));
+  const line = $derived(edgeState.kind === 'empty' ? i18n.t('edge.emptyDetail')
+    : cancelledInApp ? i18n.t('edge.browserHint') : edgeState.detail);
   const showRetry = $derived(edgeState.kind === 'error' && edgeState.code !== 'no-developer-token' && Boolean(onRetry));
   const palette = $derived(stagePalette(edgeState.kind === 'empty' ? '#8a8178' : accents[edgeState.code]));
   let copied = $state(false);
@@ -57,7 +60,7 @@
     {#if line}
       <p class="line" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={line} /></p>
     {/if}
-    {#if edgeState.kind === 'error' && edgeState.code === 'auth-unavailable'}
+    {#if cancelledInApp || (edgeState.kind === 'error' && edgeState.code === 'auth-unavailable')}
       {#if manualLink}
         <label class="manual">
           {i18n.t('edge.copyManually')}
