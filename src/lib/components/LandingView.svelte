@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, type Component } from 'svelte';
   import { GITHUB_REPO } from '../season';
+  import { inApp } from '../attribution';
   import { i18n } from '../i18n/store.svelte';
   import { privacyPolicy } from '../i18n/privacy-policy';
   import { observeReducedMotion, prefersReducedMotion } from '../motion/reduced-motion';
@@ -37,6 +38,7 @@
   }: Props = $props();
 
   const ACCENT = '#8f8a84';
+  const embedded = inApp(navigator.userAgent);
 
   let menuOpen = $state(false);
   let privacyOpen = $state(false);
@@ -142,7 +144,7 @@
 
 <AmbientMesh palette={meshPalette} {reducedMotion} />
 
-<section bind:this={landingEl} class="landing" class:fits data-surface="dark" aria-busy={isLoading} {@attach trackPress}>
+<section bind:this={landingEl} class="landing" class:fits data-surface="dark" aria-busy={isLoading} inert={isLoading} {@attach trackPress}>
   <header class="masthead">
     <p class="wordmark"><Wordmark /></p>
     <a
@@ -183,12 +185,16 @@
   </div>
 
   <div class="controls">
+    {#if embedded && !appleConnected}
+      <p class="browser-hint" id="browser-hint">{i18n.t('landing.browserHint')}</p>
+    {/if}
     <div class="actions">
       <button
         data-action={appleConnected ? 'reconnect' : 'connect'}
         type="button"
         class="primary"
         disabled={isLoading}
+        aria-describedby={embedded && !appleConnected ? 'browser-hint' : undefined}
         aria-label={isLoading ? i18n.t(appleConnected ? 'landing.loading' : 'landing.connecting') : primaryLabel}
         onpointerenter={() => onWarmReport?.()}
         onfocus={() => onWarmReport?.()}
@@ -512,6 +518,16 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+  }
+
+  .browser-hint {
+    margin: 0 0 6px;
+    font-size: 13px;
+    line-height: 1.4;
+    text-align: center;
+    text-wrap: balance;
+    color: rgba(255, 255, 255, 0.9);
+    text-shadow: 0 1px 5px rgba(0, 0, 0, 0.65);
   }
 
   .actions {

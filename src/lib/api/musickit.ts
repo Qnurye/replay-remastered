@@ -3,8 +3,10 @@ import { diagnostics } from '../diagnostics';
 import type { AuthMethod } from '../metrics';
 import type { AuthSignals } from '../metric-fields';
 import { APP_TITLE } from '../season';
+import { withTimeout } from '../timeout';
 import { AppleAuthError, httpReason, musicKitReason } from './auth-failure';
-import { observeAuthorization, type AuthorizationInstance } from './authorization-observer';
+import type { AuthorizationInstance } from './authorization-observer';
+import { waitForAuthorization } from './authorization-wait';
 
 export { AppleAuthError, describeMusicKitError, httpReason, musicKitFailure } from './auth-failure';
 
@@ -146,10 +148,10 @@ export async function prepareMusicKit(
   }
   if (preparing?.endpoint === tokenEndpoint) return preparing.promise;
   const promise = Promise.all([fetchDeveloperToken(tokenEndpoint), loadMusicKit()]).then(async ([developer, kit]) => {
-    const configured = await kit.configure({
+    const configured = await withTimeout(kit.configure({
       developerToken: developer.developerToken,
       app: { name: APP_TITLE, build: '1' },
-    });
+    }), 10_000, () => new AppleAuthError('sdk-configure', 'timeout'));
     const instance = configured ?? kit.getInstance?.();
     if (!instance) {
       throw new AppleAuthError('sdk-configure', 'no-instance');
@@ -174,6 +176,8 @@ export async function prepareMusicKit(
 
 export interface AuthorizeOptions {
   onAuthMethod?: (method: AuthMethod, signals?: AuthSignals) => void;
+  signal?: AbortSignal;
+  onWaiting?: (waiting: boolean) => void;
   forceReauth?: boolean;
   restoreOnly?: boolean;
 }
@@ -311,6 +315,7 @@ export async function authorizeAppleMusic(
   tokenEndpoint = getMusicKitAvailability().tokenEndpoint,
   options: AuthorizeOptions = {},
 ): Promise<MusicKitSession> {
+  if (options.signal?.aborted) throw new AppleAuthError('authorize', 'cancelled');
   if (options.restoreOnly || !options.forceReauth) {
     const cached = freshSession(tokenEndpoint);
     const saved = cached ? undefined : readSession();
@@ -329,13 +334,15 @@ export async function authorizeAppleMusic(
       : await prepareMusicKit(tokenEndpoint);
 
   if (version !== sessionVersion) throw new AppleAuthError('session', 'session-changed');
+  if (options.signal?.aborted) throw new AppleAuthError('authorize', 'cancelled');
   const { instance } = ready;
   const reconnect = !!instance.musicUserToken && rejectedUserTokens.has(instance.musicUserToken);
   if (reconnect) {
     options.onAuthMethod?.('reauth');
     try {
-      await instance.unauthorize?.();
+      await withTimeout(instance.unauthorize?.(), 10_000, () => new AppleAuthError('authorize', 'timeout'));
     } catch (error) {
+      if (error instanceof AppleAuthError) throw error;
       throw new AppleAuthError('authorize', musicKitReason(error), error);
     }
     if (version !== sessionVersion) throw new AppleAuthError('session', 'session-changed');
@@ -348,14 +355,20 @@ export async function authorizeAppleMusic(
   if (musicUserToken) {
     options.onAuthMethod?.('restored');
   } else {
-    const finishObservation = observeAuthorization(instance);
+    const previous = options.forceReauth ? instance.musicUserToken : undefined;
     const reauth = options.forceReauth || reconnect || rejectedUserTokens.size > 0;
+    let signals: AuthSignals = {};
     try {
-      musicUserToken = await instance.authorize();
-    } catch (error) {
-      throw new AppleAuthError('authorize', musicKitReason(error, finishObservation().auth_status), error);
+      musicUserToken = await waitForAuthorization(instance, {
+        signal: options.signal,
+        onWaiting: options.onWaiting,
+        onObserved: value => { signals = value; },
+        readToken: () => {
+          const token = authorizedUser(instance)?.musicUserToken;
+          return token !== previous ? token : undefined;
+        },
+      });
     } finally {
-      const signals = finishObservation();
       if (reauth && rejectedUserTokens.size && musicUserToken) {
         signals.auth_credential = rejectedUserTokens.has(musicUserToken) ? 'same' : 'different';
       }
@@ -363,6 +376,7 @@ export async function authorizeAppleMusic(
     }
   }
 
+  if (options.signal?.aborted) throw new AppleAuthError('authorize', 'cancelled');
   if (typeof musicUserToken !== 'string' || !musicUserToken.trim()) {
     throw new AppleAuthError('authorize', 'missing-user-token');
   }

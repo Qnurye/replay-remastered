@@ -85,7 +85,7 @@ export function attribution(search: string, referrer: string, poster: boolean): 
   return entryAttribution(search, referrer, poster, '').touch;
 }
 
-function inApp(ua: string): Channel | undefined {
+export function inApp(ua: string): Channel | undefined {
   if (/MicroMessenger/i.test(ua)) return 'wechat';
   if (/XiaoHongShu|RedApp/i.test(ua)) return 'xhs';
   if (/Weibo/i.test(ua)) return 'weibo';

@@ -2,6 +2,29 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createModuleLoader, prepareLiveReport, scheduleWarm } from '../preload';
 
 describe('prepareLiveReport', () => {
+  it('bounds a stuck report import only after the user finishes signing in', async () => {
+    vi.useFakeTimers();
+    try {
+      let allow!: () => void;
+      const authorization = new Promise<void>(resolve => { allow = resolve; });
+      const failed = vi.fn();
+      const ready = prepareLiveReport(authorization, Promise.resolve({}), new Promise<void>(() => {})).catch(failed);
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(failed).not.toHaveBeenCalled();
+      allow();
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(failed).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await ready;
+      expect(failed).toHaveBeenCalledWith(expect.objectContaining({
+        component: 'report', cause: expect.objectContaining({ name: 'TimeoutError' }),
+      }));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('waits for authorization before reporting a failed module', async () => {
     let allow!: () => void;
     const authorization = new Promise<void>(resolve => { allow = resolve; });

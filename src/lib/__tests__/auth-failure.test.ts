@@ -30,7 +30,7 @@ it.each([
   [new DOMException('Not allowed', 'NotAllowedError'), 'not-allowed', 'auth-unavailable', 'edge.authHint'],
   [new DOMException('Cross origin window', 'SecurityError'), 'security', 'auth-unavailable', 'edge.browserHint'],
   [new DOMException('Offline', 'NetworkError'), 'network', 'network', 'edge.networkHint'],
-  [new Error('Apple authorization timed out'), 'timeout', 'auth-unavailable', 'edge.timeoutHint'],
+  [new Error('Apple authorization timed out'), 'timeout', 'auth-unavailable', 'edge.confirmationHint'],
   [Object.assign(new Error('Unauthorized'), { name: 'AUTHORIZATION_ERROR' }), 'unauthorized', 'auth-unavailable', 'edge.confirmationHint'],
   [{ reason: 'UNAUTHORIZED_ERROR' }, 'unauthorized', 'auth-unavailable', 'edge.confirmationHint'],
   [{ status: 403, message: 'Unauthorized' }, 'http-403', 'auth-unavailable', 'edge.sessionHint'],
@@ -151,6 +151,21 @@ it.each([
   expect(connectionCopy('no-developer-token', failure)).toMatchObject({ code: 'auth-unavailable', line: 'edge.serviceHint' });
   expect(authorize).not.toHaveBeenCalled();
   await expect(authorizeAppleMusic()).resolves.toBeDefined();
+});
+
+it('releases a stalled SDK setup for a manual retry without misreporting it as a popup failure', async () => {
+  vi.useFakeTimers();
+  const { configure, authorize } = setup();
+  vi.stubGlobal('window', { MusicKit: { configure: vi.fn().mockReturnValueOnce(new Promise(() => {})).mockImplementation(configure) } });
+  const error = authorizeAppleMusic().catch((failure: unknown) => failure);
+  await vi.advanceTimersByTimeAsync(10_000);
+  const failure = await error;
+  if (!(failure instanceof AppleAuthError)) throw new Error('Expected an SDK timeout');
+  expect(failure.failure).toEqual({ auth_stage: 'sdk-configure', auth_reason: 'timeout' });
+  expect(connectionCopy(musicKitFailure(failure), failure.failure).line).toBe('edge.timeoutHint');
+  expect(authorize).not.toHaveBeenCalled();
+  await expect(authorizeAppleMusic()).resolves.toMatchObject({ musicUserToken: 'user-secret' });
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 it('distinguishes the token timeout from cancellation in the authorization window', async () => {

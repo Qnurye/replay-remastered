@@ -35,7 +35,7 @@ function tryObservation<T>(observe: () => T) {
   }
 }
 
-export function observeAuthorization(instance: AuthorizationInstance): () => AuthSignals {
+export function observeAuthorization(instance: AuthorizationInstance, onAuthorized?: () => void): () => AuthSignals {
   const signals: AuthSignals = {};
   const activation = typeof navigator !== 'undefined' ? navigator.userActivation?.isActive : undefined;
   if (typeof activation === 'boolean') signals.auth_activation = activation;
@@ -57,6 +57,7 @@ export function observeAuthorization(instance: AuthorizationInstance): () => Aut
     if (signal.aborted) return;
     const status = tryObservation(() => eventStatus(event)) ?? tryObservation(() => statusName(instance.authorizationStatus));
     if (status && (status !== 'undetermined' || !signals.auth_status)) signals.auth_status = status;
+    if (status === 'authorized') onAuthorized?.();
   }
 
   let removeListener: (() => void) | undefined;
@@ -69,7 +70,10 @@ export function observeAuthorization(instance: AuthorizationInstance): () => Aut
 
   return () => {
     if (signal.aborted) return signals;
-    if (!signals.auth_status || signals.auth_status === 'undetermined') recordStatus();
+    if (!signals.auth_status || signals.auth_status === 'undetermined') {
+      const status = tryObservation(() => statusName(instance.authorizationStatus));
+      if (status) signals.auth_status = status;
+    }
     controller.abort();
     if (removeListener) tryObservation(removeListener);
     return signals;

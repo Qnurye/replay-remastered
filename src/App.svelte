@@ -20,6 +20,7 @@
   import { startWebSignals } from './lib/web-signals';
   import { interactions, startInteractions } from './lib/interactions';
   import { diagnostics, type ComponentName } from './lib/diagnostics';
+  import { withTimeout } from './lib/timeout';
   import { connectionCopy, type ConnectionCopy } from './lib/connection-copy';
   import { loadEdgeStateView, loadTierBModal, loadTierBParser, prepareLiveReport, ReportModuleError, scheduleWarm, warmLandingOverlays } from './lib/preload';
   import { consumeAppleResume, recoverReportAssets } from './lib/asset-recovery';
@@ -68,6 +69,8 @@
   let launchMode = $state<'reveal' | 'abort'>('reveal');
   let launchStage = $state<LaunchStage>('opening');
   let launchHasPreviews = $state(false);
+  let authorization: AbortController | undefined;
+  let waitingForApple = $state(false);
   let appleConnected = $state(hasStoredAppleSession());
   let currentSample = $state<DemoVariant>();
   const launchLabel = $derived(i18n.t(appleConnected ? 'landing.loading' : 'landing.connecting'));
@@ -145,7 +148,7 @@
 
   async function ensureEdgeStateView(onError: typeof recordLoadError = showLoadError) {
     if (EdgeStateViewComponent) return true;
-    const module = await loadEdgeStateView().catch(error => onError(error, 'error-page'));
+    const module = await withTimeout(loadEdgeStateView(), 10_000).catch(error => onError(error, 'error-page'));
     if (!module) return false;
     EdgeStateViewComponent = module.default;
     return true;
@@ -260,11 +263,17 @@
   });
 
   async function loadLiveDataset(connection: ReturnType<typeof beginConnection>, restoreOnly: boolean) {
-    const mk = musicKitModule ?? await loadMusicKit().catch(error => { throw new ReportModuleError('musickit', error); });
+    const mk = musicKitModule ?? await withTimeout(loadMusicKit(), 10_000).catch(error => {
+      throw new ReportModuleError('musickit', error);
+    });
     launchStage = 'connecting';
+    const controller = new AbortController();
+    authorization = controller;
     const { session, api } = await prepareLiveReport(
       connection.measure('auth_ms', () => mk.authorizeAppleMusic(availability.tokenEndpoint, {
         restoreOnly, onAuthMethod: connection.onAuthMethod,
+        signal: controller.signal,
+        onWaiting: waiting => { waitingForApple = waiting; },
       })),
       import('./lib/api/apple-music'),
       ensureReportDeps(),
@@ -273,11 +282,11 @@
     launchStage = 'fetching';
     return api.withSessionRecovery(
       session,
-      current => connection.measure('fetch_ms', () =>
+      (current, signal) => connection.measure('fetch_ms', () =>
         api.fetchMusicSummaries(current, REPORT_YEAR, connection.onApiFailure, progress => {
           launchStage = progress.stage;
           launchHasPreviews = progress.stage === 'tracks' && progress.hasPreviews;
-        }),
+        }, signal),
       ),
       mk.rejectAppleSession,
       connection.onReplacement,
@@ -360,6 +369,8 @@
       view = 'report';
       finish(result, failure);
     } finally {
+      authorization = undefined;
+      waitingForApple = false;
       if (sources && launchMode === 'abort') {
         tierBFailure ??= forcedErrorState?.line ?? forcedErrorState?.title ?? 'edge.emptyTitle';
         activeDataset = sources.dataset;
@@ -522,6 +533,7 @@
   }
 
   onDestroy(() => {
+    authorization?.abort();
     catalogRequest?.abort();
     player?.destroy();
     void musicKitModPromise?.then((mk) => mk.clearInMemoryMusicTokens()).catch(() => {});
@@ -597,6 +609,7 @@
   mode={launchMode}
   stage={launchStage}
   hasPreviews={launchHasPreviews}
+  onStopWaiting={waitingForApple ? () => authorization?.abort() : undefined}
 />
 
 <dialog class="reload" bind:this={reloadNotice} aria-labelledby="reload-message" onclose={() => stopReload?.()}>

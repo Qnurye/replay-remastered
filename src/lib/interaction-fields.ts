@@ -29,7 +29,7 @@ export const featureScreens = {
 export type Feature = keyof typeof featureScreens;
 
 export const actions = [
-  'menu-open', 'connect', 'reconnect', 'history-open', 'sign-out-arm', 'sign-out', 'privacy-open', 'language-open',
+  'menu-open', 'connect', 'connect-cancel', 'reconnect', 'history-open', 'sign-out-arm', 'sign-out', 'privacy-open', 'language-open',
   'language-select', 'sheet-close', 'sheet-backdrop', 'copy-link', 'retry', 'try-demo', 'home',
   'import-guide', 'import-upload', 'import-pick', 'import-clear', 'import-lookup', 'apple-privacy-link', 'reload-cancel', 'reload-confirm',
   'facts-open', 'facts-more', 'rewatch', 'preview-toggle',
