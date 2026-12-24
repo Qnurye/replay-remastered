@@ -113,6 +113,7 @@ it('distinguishes an empty token from cancellation and records lack of activatio
 });
 
 it.each(['unchanged', 'blurred', 'hidden'] as const)('separates page state (%s) from a generic authorization error', async state => {
+  vi.useFakeTimers();
   const { authorize, configure } = setup();
   const browser = Object.assign(new EventTarget(), { MusicKit: { configure } });
   const page = Object.assign(new EventTarget(), { hidden: false });
@@ -130,7 +131,9 @@ it.each(['unchanged', 'blurred', 'hidden'] as const)('separates page state (%s) 
   });
   const send = vi.fn();
   const attempt = beginConnection(send);
-  const error = await authorizeAppleMusic('/token', { onAuthMethod: attempt.onAuthMethod }).catch((error: unknown) => error);
+  const failure = authorizeAppleMusic('/token', { onAuthMethod: attempt.onAuthMethod }).catch((error: unknown) => error);
+  await vi.advanceTimersByTimeAsync(2_000);
+  const error = await failure;
   if (!(error instanceof AppleAuthError)) throw new Error('Expected an authorization failure');
   page.hidden = true;
   page.dispatchEvent(new Event('visibilitychange'));
@@ -168,17 +171,51 @@ it('releases a stalled SDK setup for a manual retry without misreporting it as a
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it('distinguishes the token timeout from cancellation in the authorization window', async () => {
+it('retries a timed-out token request once without repeating interactive authorization', async () => {
   vi.useFakeTimers();
-  const { token } = setup();
+  const { token, authorize } = setup();
   token.mockImplementationOnce((_, options) => new Promise((_, reject) => {
+    options?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+  }));
+  const send = vi.fn();
+  const connection = beginConnection(send);
+  const login = connection.measure('auth_ms', () => authorizeAppleMusic('/token', connection));
+  await vi.advanceTimersByTimeAsync(10_000);
+  await expect(login).resolves.toMatchObject({ musicUserToken: 'user-secret' });
+  connection.finish('success');
+  expect(send.mock.calls.at(-1)?.[0]).toMatchObject({ authorized: true, auth_token_retry: true });
+  expect(token).toHaveBeenCalledTimes(2);
+  expect(authorize).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('stops after the second token timeout without opening Apple Music', async () => {
+  vi.useFakeTimers();
+  const { token, authorize } = setup();
+  token.mockImplementation((_, options) => new Promise((_, reject) => {
     options?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
   }));
   const timeout = expect(authorizeAppleMusic()).rejects.toMatchObject({
     failure: { auth_stage: 'developer-token', auth_reason: 'timeout' },
   });
-  await vi.advanceTimersByTimeAsync(10000);
+  await vi.advanceTimersByTimeAsync(20_000);
   await timeout;
+  expect(token).toHaveBeenCalledTimes(2);
+  expect(authorize).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each(['offline', 'cancelled'])('never retries a developer token request when %s', async mode => {
+  const { token, authorize } = setup();
+  const controller = new AbortController();
+  token.mockImplementationOnce(async () => {
+    if (mode === 'offline') vi.stubGlobal('navigator', { onLine: false });
+    else controller.abort();
+    throw new TypeError('Load failed');
+  });
+  await expect(authorizeAppleMusic('/token', { signal: controller.signal })).rejects.toThrow('network');
+  expect(token).toHaveBeenCalledOnce();
+  expect(authorize).not.toHaveBeenCalled();
 });
 
 it.each(['script-error', 'timeout'] as const)('cleans up the MusicKit script after %s', async reason => {

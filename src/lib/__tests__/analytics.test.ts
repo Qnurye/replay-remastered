@@ -308,6 +308,7 @@ it('resolves demo period links by resource type and preserves the original respo
 it('follows Apple cursors and looks up only missing catalog songs', async () => {
   const fixture = summaryFixture();
   const fetchMock = vi.spyOn(globalThis, 'fetch')
+    .mockImplementation(async () => Response.json({ data: [] }))
     .mockResolvedValueOnce(Response.json(fixture))
     .mockResolvedValueOnce(Response.json({ data: [{ type: 'songs', id: 'two' }] }))
     .mockResolvedValueOnce(Response.json({ data: [{ ...fixture.included![0], id: 'two' }] }));

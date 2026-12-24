@@ -19,11 +19,15 @@ export const authMethods = ['restored', 'interactive', 'reauth'] as const;
 export const authPageStates = ['unchanged', 'blurred', 'hidden'] as const;
 export const authStatuses = ['unavailable', 'undetermined', 'denied', 'restricted', 'authorized'] as const;
 export const authCredentials = ['same', 'different'] as const;
+export const authPrompts = ['activation', 'stalled'] as const;
+export const authRecoveries = ['confirmed', 'late'] as const;
 export type AuthSignals = {
   auth_activation?: boolean;
   auth_page?: typeof authPageStates[number];
   auth_status?: typeof authStatuses[number];
   auth_credential?: typeof authCredentials[number];
+  auth_prompt?: typeof authPrompts[number];
+  auth_recovery?: typeof authRecoveries[number];
 };
 export const authStages = ['developer-token', 'sdk-load', 'sdk-configure', 'authorize', 'session', 'apple-api'] as const;
 export const authReasons = [

@@ -1,5 +1,6 @@
 import { campaigns, channels, contents, mediums, referrals, type attributionMethods } from './metric-fields';
 import { SITE_ORIGIN } from './season';
+import { embeddedBrowser } from './embedded-browser';
 
 type Channel = typeof channels[number];
 export type Touch = {
@@ -85,14 +86,6 @@ export function attribution(search: string, referrer: string, poster: boolean): 
   return entryAttribution(search, referrer, poster, '').touch;
 }
 
-export function inApp(ua: string): Channel | undefined {
-  if (/MicroMessenger/i.test(ua)) return 'wechat';
-  if (/XiaoHongShu|RedApp/i.test(ua)) return 'xhs';
-  if (/Weibo/i.test(ua)) return 'weibo';
-  if (/Instagram/i.test(ua)) return 'instagram';
-  if (/FBAN|FBAV/i.test(ua)) return 'facebook';
-}
-
 export function entryAttribution(search: string, referrer: string, poster: boolean, userAgent: string) {
   const params = new URLSearchParams(search);
   const tags = tagsFor(params);
@@ -109,7 +102,7 @@ export function entryAttribution(search: string, referrer: string, poster: boole
   const link = sourceTag(params, 'ref');
   if (link) return source(link, 'link');
   if (referrer_domain) return source(sources[referrer_domain], 'referrer');
-  const embedded = inApp(userAgent);
+  const embedded = embeddedBrowser(userAgent)?.channel;
   if (embedded) return source(embedded, 'in-app');
   return !referrer || referrer.startsWith(SITE_ORIGIN + '/') ? source('direct', 'direct') : source('other', 'other');
 }

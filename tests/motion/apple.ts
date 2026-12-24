@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { REPORT_YEAR } from '../../src/lib/season';
 import { action, expect, frames } from './report';
 
-export async function openLogin(page: Page, chart: 'annual' | 'monthly' = 'annual', entry = '/') {
+export async function prepareLogin(page: Page, chart: 'annual' | 'monthly' = 'annual', entry = '/') {
   await page.route('https://api.music.apple.com/**', route => {
     const url = new URL(route.request().url());
     const songs = Array.from({ length: 12 }, (_, index) => ({
@@ -30,6 +30,8 @@ export async function openLogin(page: Page, chart: 'annual' | 'monthly' = 'annua
       MusicKit: {
         configure: async () => ({
           authorize: () => new Promise((resolve, reject) => {
+            const root = document.documentElement;
+            root.dataset.loginCount = String(Number(root.dataset.loginCount ?? 0) + 1);
             window.addEventListener('accept-login', () => resolve('synthetic'), { once: true });
             window.addEventListener('cancel-login', event => {
               delete document.documentElement.dataset.authorizing;
@@ -47,6 +49,10 @@ export async function openLogin(page: Page, chart: 'annual' | 'monthly' = 'annua
   await expect(heading).toBeInViewport();
   await expect(heading).toHaveCSS('opacity', '1');
   await expect(heading).not.toHaveCSS('color', 'rgba(0, 0, 0, 0)');
+}
+
+export async function openLogin(page: Page, chart: 'annual' | 'monthly' = 'annual', entry = '/') {
+  await prepareLogin(page, chart, entry);
   await action(page, 'connect').first().click();
   await expect(page.locator('html')).toHaveAttribute('data-authorizing', 'true');
   await expect(page.locator('.launch')).toBeVisible();

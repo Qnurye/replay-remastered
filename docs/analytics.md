@@ -128,6 +128,16 @@
 
 `connect_result.result` 取 `success`（当年非空报告）、`empty`、`outdated-year`、`auth-cancelled`、`popup-blocked`、`auth-unavailable`、`no-developer-token`、`network` 或 `load-error`。`auth_method` 标记复用授权 `restored`、交互授权 `interactive` 或重新授权 `reauth`。`authorized` 表示最后一次授权步骤是否取得会话。重新授权后的接口拉取结果见 `retry_result`。
 
+内置浏览器的引导页记为 `browser-guide`。打开引导、复制链接（`copy-link`）或关闭引导都不会触发 `connect_click`。选择「在这里连接」（`connect-here`）才开始尝试。复制的链接只包含本站首页地址，换浏览器后不会关联两端的访客标识。
+
+按版本比较时，筛选同一浏览器、系统和等长时间窗，以窗口内每个浏览器的第一次 `connect_click` 为起点，分别计算首次尝试的 `authorized = true`、30 分钟内任一次取得会话、30 分钟内生成当年报告。保留未见结果的浏览器作为分母并单列。排除验收流量，预留完整的 30 分钟观察期。
+
+| 连接结果字段 | 记录条件 |
+| --- | --- |
+| `auth_prompt` | 用户点了「打开 Apple Music 登录页」（`connect-continue`）。`activation` 表示准备就绪时点击激活已过期，`stalled` 表示首次调用后没有观察到页面切出。两者都保留原连接的 `attempt_id`。 |
+| `auth_recovery` | 从 MusicKit 已确认的会话中取得凭证。`confirmed` 表示授权回调还在等待，`late` 表示收到模糊失败或空结果后在两秒内取得确认。 |
+| `auth_token_retry` | 本站开发者令牌请求超时或遇到网络故障，在线时自动重试一次。重试时才记录 `true`。 |
+
 在[连接、接口、导入与前端异常](https://us.posthog.com/project/831593/insights/YtxNL7Yo)里筛选 `signal = connect_result`，按 `auth_stage` 和 `auth_reason` 查看授权失败的分布。[查询](posthog/errors.sql)保留看板的日期筛选。旧版本和非授权故障留空。MusicKit 预热也可能产生 `$exception`，不要把它和连接结果相加。
 
 | 授权阶段 | 失败原因示例 |

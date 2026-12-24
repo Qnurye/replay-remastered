@@ -57,6 +57,7 @@ export function beginConnection(send: Send, variant?: DemoVariant, trigger: 'cli
   const failures = new Map<string, { status: ApiFailure; api_group: ApiGroup }>();
   let authMethod: AuthMethod | undefined;
   let authSignals: AuthSignals | undefined;
+  let tokenRetried = false;
   let authorized = false;
   let fetched = false;
   let finished = false;
@@ -91,6 +92,7 @@ export function beginConnection(send: Send, variant?: DemoVariant, trigger: 'cli
       event: 'connect_result', ...context, ...outcome, ...elapsed, report_ms: rounded(ms),
       ...(trigger === 'resume' && { asset_resume: true as const }),
       authorized, auth_method: authMethod,
+      ...(tokenRetried && { auth_token_retry: true as const }),
       ...authSignals,
       retry_result: authMethod === 'reauth' ? (fetched ? 'succeeded' : 'failed') : undefined,
     });
@@ -98,6 +100,7 @@ export function beginConnection(send: Send, variant?: DemoVariant, trigger: 'cli
 
   return {
     finish, measure,
+    onTokenRetry() { tokenRetried = true; },
     onReplacement() {
       authMethod = 'reauth';
       trace?.method('reauth');
