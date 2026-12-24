@@ -1,6 +1,7 @@
 <script lang="ts">
   import { fitReading } from '../ui/reading-layout';
-  import { inApp } from '../attribution';
+  import { embeddedBrowser } from '../embedded-browser';
+  import CopyHomeLink from './CopyHomeLink.svelte';
   import ReadingText from '../ui/ReadingText.svelte';
   import type { ReportState } from '../types';
   import { i18n } from '../i18n/store.svelte';
@@ -28,23 +29,11 @@
     'no-developer-token': '#b8862f',
   };
   const title = $derived(edgeState.kind === 'empty' ? i18n.t('edge.emptyTitle') : edgeState.message);
-  const cancelledInApp = $derived(edgeState.kind === 'error' && edgeState.code === 'auth-cancelled' && inApp(navigator.userAgent));
+  const cancelledInApp = $derived(edgeState.kind === 'error' && edgeState.code === 'auth-cancelled' && embeddedBrowser(navigator.userAgent));
   const line = $derived(edgeState.kind === 'empty' ? i18n.t('edge.emptyDetail')
     : cancelledInApp ? i18n.t('edge.browserHint') : edgeState.detail);
   const showRetry = $derived(edgeState.kind === 'error' && edgeState.code !== 'no-developer-token' && Boolean(onRetry));
   const palette = $derived(stagePalette(edgeState.kind === 'empty' ? '#8a8178' : accents[edgeState.code]));
-  let copied = $state(false);
-  let manualLink = $state('');
-
-  async function copyHome() {
-    const link = `${location.origin}/`;
-    try {
-      await navigator.clipboard.writeText(link);
-      copied = true;
-    } catch {
-      manualLink = link;
-    }
-  }
 </script>
 
 <AmbientMesh {palette} />
@@ -61,16 +50,7 @@
       <p class="line" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={line} /></p>
     {/if}
     {#if cancelledInApp || (edgeState.kind === 'error' && edgeState.code === 'auth-unavailable')}
-      {#if manualLink}
-        <label class="manual">
-          {i18n.t('edge.copyManually')}
-          <input readonly value={manualLink} onfocus={(event) => event.currentTarget.select()} />
-        </label>
-      {:else}
-        <button data-action="copy-link" type="button" class="link copy" onclick={copyHome}>
-          {i18n.t(copied ? 'edge.copied' : 'edge.copyHome')}
-        </button>
-      {/if}
+      <CopyHomeLink />
     {/if}
   </div>
 
@@ -207,31 +187,6 @@
 
   .link:hover {
     color: var(--text-primary);
-  }
-
-  .link.copy {
-    padding: 0;
-    font-size: 15px;
-    color: var(--text-primary);
-    text-decoration: underline;
-    text-underline-offset: 4px;
-  }
-
-  .manual {
-    display: grid;
-    gap: 6px;
-    margin-top: 12px;
-    font-size: 14px;
-  }
-
-  .manual input {
-    min-width: 0;
-    padding: 10px 12px;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: #0002;
-    font-size: 16px;
-    color: inherit;
   }
 
   @media (max-height: 680px) {

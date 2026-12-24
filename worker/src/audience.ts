@@ -1,3 +1,5 @@
+import { embeddedBrowser } from '../../src/lib/embedded-browser';
+
 interface LocationFields {
   country?: string;
   region?: string | null;
@@ -30,15 +32,6 @@ function platform(ua: string, ipad: boolean) {
   return ['Unknown', 'Unknown'];
 }
 
-const embeddedBrowsers: [RegExp, string][] = [
-  [/MicroMessenger/i, 'WeChat'],
-  [/XiaoHongShu|RedApp/i, 'Xiaohongshu'],
-  [/Weibo/i, 'Weibo'],
-  [/Instagram/i, 'Instagram'],
-  [/FBAN|FBAV/i, 'Facebook'],
-  [/; wv\)|\bWebView\b/i, 'WebView'],
-];
-
 const browsers: [RegExp, string][] = [
   [/MQQBrowser\//i, 'QQ Browser'],
   [/UCBrowser\//i, 'UC Browser'],
@@ -57,13 +50,11 @@ function device(headers: Headers, ipad: boolean) {
     return { $device_type: 'Unknown', $os: 'Unknown', $browser: 'Unknown' };
   }
   const [$device_type, $os] = platform(ua, ipad);
-  const embedded = embeddedBrowsers.find(([pattern]) => pattern.test(ua));
-  const match = embedded ?? browsers.find(([pattern]) => pattern.test(ua));
-  const webView = !match && /iPhone|iPad|iPod/i.test(ua) && /AppleWebKit/i.test(ua) && !/Safari\//i.test(ua);
-  const $browser = match?.[1] ?? (webView ? 'WebView' : 'Unknown');
+  const embedded = embeddedBrowser(ua);
+  const $browser = embedded?.name ?? browsers.find(([pattern]) => pattern.test(ua))?.[1] ?? 'Unknown';
   return {
     $device_type, $os, $browser,
-    in_app_browser: $browser === 'Unknown' ? undefined : Boolean(embedded || webView),
+    in_app_browser: $browser === 'Unknown' ? undefined : Boolean(embedded),
   };
 }
 

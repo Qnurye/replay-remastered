@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, type Component } from 'svelte';
   import { GITHUB_REPO } from '../season';
-  import { inApp } from '../attribution';
+  import { embeddedBrowser } from '../embedded-browser';
   import { i18n } from '../i18n/store.svelte';
   import { privacyPolicy } from '../i18n/privacy-policy';
   import { observeReducedMotion, prefersReducedMotion } from '../motion/reduced-motion';
@@ -38,7 +38,7 @@
   }: Props = $props();
 
   const ACCENT = '#8f8a84';
-  const embedded = inApp(navigator.userAgent);
+  const embedded = embeddedBrowser(navigator.userAgent);
 
   let menuOpen = $state(false);
   let privacyOpen = $state(false);

@@ -43,6 +43,7 @@
     stage?: LaunchStage;
     hasPreviews?: boolean;
     onStopWaiting?: () => void;
+    onOpenLogin?: () => void;
   }
 
   interface Run {
@@ -56,7 +57,7 @@
   type Exit = 'reveal' | 'abort';
 
   let {
-    active, origin = null, label, reducedMotion, mode = 'reveal', stage = 'opening', hasPreviews = false, onStopWaiting,
+    active, origin = null, label, reducedMotion, mode = 'reveal', stage = 'opening', hasPreviews = false, onStopWaiting, onOpenLogin,
   }: Props = $props();
 
   const SWATCHES = ['#3a3a3c', '#2e2e30', '#48484a', '#262628', '#525254'];
@@ -308,9 +309,15 @@
 
       {#if active && onStopWaiting}
         <div class="waiting">
-          <p role="status">{i18n.t('landing.awaitingApple')}</p>
-          <button type="button" data-action="connect-cancel" onclick={onStopWaiting}>
-            <GlassLens />
+          <p role="status">{i18n.t(onOpenLogin ? 'landing.continueHint' : 'landing.awaitingApple')}</p>
+          {#if onOpenLogin}
+            <button type="button" data-action="connect-continue" onclick={onOpenLogin}>
+              <GlassLens tone="light" prominent />
+              {i18n.t('landing.openLogin')}
+            </button>
+          {/if}
+          <button type="button" data-action="connect-cancel" class:secondary={!!onOpenLogin} onclick={onStopWaiting}>
+            {#if !onOpenLogin}<GlassLens />{/if}
             {i18n.t('landing.stopWaiting')}
           </button>
         </div>
@@ -381,6 +388,8 @@
     justify-content: center;
     gap: 18px;
     padding: var(--gutter);
+    background: rgb(18 18 19 / 88%);
+    color: #f4f4f6;
     text-align: center;
     transition: opacity 180ms ease-out;
   }
@@ -397,6 +406,12 @@
     font-size: 16px;
     line-height: 1.5;
     text-wrap: balance;
+  }
+
+  .waiting button.secondary {
+    color: inherit;
+    font-size: 15px;
+    margin-top: -12px;
   }
 
   .waiting button {

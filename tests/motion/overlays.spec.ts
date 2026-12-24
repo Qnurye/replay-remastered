@@ -1,5 +1,5 @@
 import { contrastFromLum, luminanceRgb } from '../../src/lib/color';
-import { openLogin } from './apple';
+import { importOfflineHistory, openLogin, prepareLogin } from './apple';
 import { action, continueFromNotice, enter, expect, frames, saveFrames, test, turn } from './report';
 
 for (const width of [390, 1100]) {
@@ -106,13 +106,64 @@ test('an aborted launch leaves a usable landing or error screen', async ({ page 
   await expect(page.locator('.landing[aria-busy=true]')).toHaveCount(0);
 });
 
+test('WeChat offers the browser menu and a selectable clean homepage before opening MusicKit', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: navigator.userAgent + ' MicroMessenger/8.0' });
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => { throw new Error('denied'); } } });
+  });
+  await prepareLogin(page, 'annual', '/?ref=wechat&code=private#private');
+  await action(page, 'connect').first().click();
+  const guide = page.locator('dialog[data-screen="browser-guide"]');
+  await expect(guide).toBeInViewport();
+  await expect(guide).toContainText('右上角');
+  await expect(action(page, 'connect-here')).toBeInViewport();
+  await action(page, 'copy-link').click();
+  await expect(guide.locator('input[readonly]')).toHaveValue(new URL(page.url()).origin + '/');
+  await expect(page.locator('html')).not.toHaveAttribute('data-authorizing', 'true');
+  await guide.locator('[data-action="sheet-close"]').click();
+  await expect(guide).toHaveCount(0);
+  await expect(action(page, 'connect').first()).toBeEnabled();
+});
+
+test('the browser guide releases the menu and restores an imported report without starting a login', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: navigator.userAgent + ' MicroMessenger/8.0' });
+  });
+  await prepareLogin(page);
+  await importOfflineHistory(page);
+  await continueFromNotice(page);
+  const guide = page.locator('dialog[data-screen="browser-guide"]');
+  const sheet = page.locator('.sheet[data-state="open"]');
+  await action(page, 'menu-open').click();
+  await sheet.locator('[data-action="connect"]').click();
+  await expect(guide).toBeVisible();
+  await expect(sheet).toHaveCount(0);
+  await guide.locator('[data-action="sheet-close"]').click();
+  await action(page, 'menu-open').click();
+  await sheet.locator('[data-action="history-open"]').click();
+  const connect = page.locator('.chart-summary [data-action="connect"]');
+  await connect.click();
+  await expect(guide).toBeVisible();
+  await expect(sheet).toHaveCount(0);
+  await guide.locator('[data-action="sheet-close"]').click();
+  await expect(connect).toBeVisible();
+  await expect(page.locator('html')).not.toHaveAttribute('data-authorizing', 'true');
+});
+
 test('a stalled in-app login offers a browser link and a retry without reloading', async ({ page }) => {
   await page.clock.install();
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'userAgent', { value: navigator.userAgent + ' XiaoHongShu/9' });
   });
-  await openLogin(page);
+  await prepareLogin(page);
   await expect(page.locator('.browser-hint')).toContainText('Safari');
+  await action(page, 'connect').first().click();
+  await expect(action(page, 'copy-link')).toBeVisible();
+  await expect(page.locator('html')).not.toHaveAttribute('data-authorizing', 'true');
+  await action(page, 'connect-here').click();
+  await expect(page.locator('html')).toHaveAttribute('data-authorizing', 'true');
   const cancel = action(page, 'connect-cancel');
   await expect(cancel).toHaveCount(0);
   await page.clock.fastForward(16_000);
@@ -128,6 +179,24 @@ test('a stalled in-app login offers a browser link and a retry without reloading
   await continueFromNotice(page);
   await expect(page.locator('main.canvas .slide-frame')).toHaveAttribute('data-slide', 'color-ribbon');
   await expect(cancel).toHaveCount(0);
+});
+
+test('Safari keeps the direct path and can reopen a stalled login with a single tap', async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: 'iPhone AppleWebKit/605.1.15 Version/18.0 Mobile Safari/604.1' });
+  });
+  await openLogin(page);
+  const root = page.locator('html');
+  await expect(root).toHaveAttribute('data-login-count', '1');
+  await expect(page.locator('[data-screen="browser-guide"]')).toHaveCount(0);
+  await page.clock.fastForward(4_100);
+  await action(page, 'connect-continue').click();
+  await expect(root).toHaveAttribute('data-login-count', '2');
+  await page.evaluate(() => window.dispatchEvent(new Event('accept-login')));
+  await expect(page.locator('.launch')).toHaveCount(0);
+  await continueFromNotice(page);
+  await expect(page.locator('main.canvas .slide-frame')).toHaveAttribute('data-slide', 'color-ribbon');
 });
 
 test('only a reported popup block shows the popup hint on a manual login retry', async ({ page }) => {

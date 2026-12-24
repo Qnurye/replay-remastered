@@ -12,6 +12,8 @@
   import type { MessageKey } from './lib/i18n';
   import { i18n } from './lib/i18n/store.svelte';
   import LandingView from './lib/components/LandingView.svelte';
+  import BrowserGuide from './lib/components/BrowserGuide.svelte';
+  import { embeddedBrowser } from './lib/embedded-browser';
   import Wordmark from './lib/ui/Wordmark.svelte';
   import ReportLaunchStage, { type BlastOrigin } from './lib/components/ReportLaunchStage.svelte';
   import type { LaunchStage } from './lib/motion/launch-progress';
@@ -71,7 +73,10 @@
   let launchHasPreviews = $state(false);
   let authorization: AbortController | undefined;
   let waitingForApple = $state(false);
+  let openAppleLogin = $state.raw<() => void>();
   let appleConnected = $state(hasStoredAppleSession());
+  const embedded = embeddedBrowser(navigator.userAgent);
+  let browserGuide = $state.raw<{ origin?: BlastOrigin }>();
   let currentSample = $state<DemoVariant>();
   const launchLabel = $derived(i18n.t(appleConnected ? 'landing.loading' : 'landing.connecting'));
 
@@ -273,7 +278,11 @@
       connection.measure('auth_ms', () => mk.authorizeAppleMusic(availability.tokenEndpoint, {
         restoreOnly, onAuthMethod: connection.onAuthMethod,
         signal: controller.signal,
-        onWaiting: waiting => { waitingForApple = waiting; },
+        onTokenRetry: connection.onTokenRetry,
+        onWaiting: (waiting, openLogin) => {
+          waitingForApple = waiting;
+          openAppleLogin = openLogin;
+        },
       })),
       import('./lib/api/apple-music'),
       ensureReportDeps(),
@@ -291,6 +300,21 @@
       mk.rejectAppleSession,
       connection.onReplacement,
     );
+  }
+
+  function requestAppleMusic(origin?: BlastOrigin) {
+    if (isLoading || browserGuide) return;
+    if (embedded && availability.configured && !appleConnected) {
+      browserGuide = { origin };
+      return;
+    }
+    void connectAppleMusic(origin);
+  }
+
+  function connectHere() {
+    const origin = browserGuide?.origin;
+    browserGuide = undefined;
+    void connectAppleMusic(origin);
   }
 
   async function connectAppleMusic(origin?: BlastOrigin, trigger: 'click' | 'resume' = 'click') {
@@ -371,6 +395,7 @@
     } finally {
       authorization = undefined;
       waitingForApple = false;
+      openAppleLogin = undefined;
       if (sources && launchMode === 'abort') {
         tierBFailure ??= forcedErrorState?.line ?? forcedErrorState?.title ?? 'edge.emptyTitle';
         activeDataset = sources.dataset;
@@ -546,7 +571,7 @@
   <LandingView
     importOpen={tierBOpen}
     {isLoading}
-    onConnectAppleMusic={(origin) => void connectAppleMusic(origin)}
+    onConnectAppleMusic={requestAppleMusic}
     onOpenTierB={() => void openTierBModal()}
     onWarmReport={warmReport}
     onLoadError={error => showLoadError(error, 'landing')}
@@ -564,7 +589,7 @@
       {onReportAction}
       onLoadError={(error: unknown) => showLoadError(error, 'chapter')}
       onPrepareAppleMusic={prepareAppleMusic}
-      onConnectAppleMusic={() => void connectAppleMusic()}
+      onConnectAppleMusic={() => requestAppleMusic()}
       onBackToLanding={backToLanding}
       onOpenTierB={() => void openTierBModal()}
       {appleConnected}
@@ -585,13 +610,13 @@
 {#if TierBModalComponent}
   <div class="sheet-palette" {...(storyShell?.getSheetPalette() ?? { 'data-surface': 'dark' })}>
     <TierBModalComponent
-      open={tierBOpen}
+      open={tierBOpen && !browserGuide}
       existing={tierB}
       catalogAvailable={availability.configured}
       {loadingCatalog}
       {catalogProgress}
       onFillCatalog={fillCatalog}
-      onConnectAppleMusic={() => void connectAppleMusic()}
+      onConnectAppleMusic={() => requestAppleMusic()}
       year={importYear}
       isParsing={isParsingTierB}
       errorMessage={tierBError}
@@ -602,6 +627,10 @@
   </div>
 {/if}
 
+{#if browserGuide}
+  <BrowserGuide wechat={embedded?.channel === 'wechat'} onClose={() => browserGuide = undefined} onContinue={connectHere} />
+{/if}
+
 <ReportLaunchStage
   active={launchActive}
   origin={launchOrigin}
@@ -609,6 +638,7 @@
   mode={launchMode}
   stage={launchStage}
   hasPreviews={launchHasPreviews}
+  onOpenLogin={openAppleLogin}
   onStopWaiting={waitingForApple ? () => authorization?.abort() : undefined}
 />
 

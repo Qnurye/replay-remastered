@@ -7,7 +7,7 @@ export const reportScreens = [
 export const baseScreens = ['landing', 'loading', 'empty', 'error', ...reportScreens] as const;
 export const overlays = [
   'menu', 'privacy', 'facts', 'import-guide', 'import-upload', 'poster-preview', 'reload',
-  'entry-notice',
+  'entry-notice', 'browser-guide',
 ] as const;
 export const listenerTypes = [
   'album-archival-loyal', 'album-archival-open', 'album-balanced-loyal', 'album-balanced-open',
@@ -29,7 +29,7 @@ export const featureScreens = {
 export type Feature = keyof typeof featureScreens;
 
 export const actions = [
-  'menu-open', 'connect', 'connect-cancel', 'reconnect', 'history-open', 'sign-out-arm', 'sign-out', 'privacy-open', 'language-open',
+  'menu-open', 'connect', 'connect-cancel', 'connect-continue', 'connect-here', 'reconnect', 'history-open', 'sign-out-arm', 'sign-out', 'privacy-open', 'language-open',
   'language-select', 'sheet-close', 'sheet-backdrop', 'copy-link', 'retry', 'try-demo', 'home',
   'import-guide', 'import-upload', 'import-pick', 'import-clear', 'import-lookup', 'apple-privacy-link', 'reload-cancel', 'reload-confirm',
   'facts-open', 'facts-more', 'rewatch', 'preview-toggle',

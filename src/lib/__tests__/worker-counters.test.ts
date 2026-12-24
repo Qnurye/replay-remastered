@@ -283,6 +283,8 @@ describe('production counters', () => {
       { ...failure, auth_reason: 'unknown', auth_status: 'undetermined' },
       { ...success, auth_credential: 'same' }, { ...success, auth_credential: 'different' },
       { ...success, auth_method: 'restored', asset_resume: true },
+      { ...success, auth_token_retry: true, auth_prompt: 'activation', auth_recovery: 'late' },
+      { ...success, auth_prompt: 'stalled', auth_recovery: 'confirmed' },
     ]) {
       expect((await worker.fetch(post(input), env, ctx)).status).toBe(204);
       const { event, ...properties } = input;
@@ -293,6 +295,7 @@ describe('production counters', () => {
       { ...failure, auth_status: 1 }, { ...failure, auth_status: 'cancelled' }, { ...success, auth_status: 'private' },
       { ...failure, auth_credential: 'same' }, { ...success, auth_credential: 'private' },
       { ...success, asset_resume: 'private' },
+      { ...success, auth_token_retry: 'private' }, { ...success, auth_prompt: 'private' }, { ...success, auth_recovery: 'private' },
       { ...success, auth_method: 'restored', auth_credential: 'different' },
       { ...success, auth_method: undefined, auth_credential: 'same' }, { ...success, musicUserToken: 'private' },
     ]) expect((await worker.fetch(post(invalid), env, ctx)).status).toBe(400);
@@ -418,6 +421,10 @@ describe('anonymous browser dimensions', () => {
     ['iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile Safari/604.1', 'Mobile', 'iOS', 'Safari', false],
     ['iPhone; CPU iPhone OS 17_2 like Mac OS X) CriOS/130.0 Mobile Safari/604.1', 'Mobile', 'iOS', 'Chrome', false],
     ['iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148', 'Mobile', 'iOS', 'WebView', true],
+    ['iPhone) AppleWebKit/605.1.15 Version/17.0 Mobile Safari/604.1', 'Mobile', 'iOS', 'Safari', false],
+    ['iPhone) AppleWebKit/605.1.15 FxiOS/120.0 Mobile/15E148', 'Mobile', 'iOS', 'Firefox', false],
+    ['iPhone) AppleWebKit/605.1.15 Mobile/15E148 MicroMessenger/8.0', 'Mobile', 'iOS', 'WeChat', true],
+    ['iPhone) AppleWebKit/605.1.15 Mobile/15E148 Threads/320 Instagram', 'Mobile', 'iOS', 'Threads', true],
     ['iPad; CPU OS 16_2 like Mac OS X) Version/16.2 Mobile Safari/604.1', 'Tablet', 'iPadOS', 'Safari', false],
     ['Linux; Android 13; K) Chrome/121.0 Mobile Safari/537.36', 'Mobile', 'Android', 'Chrome', false],
     ['Linux; Android 13; K) Chrome/121.0 Safari/537.36', 'Tablet', 'Android', 'Chrome', false],

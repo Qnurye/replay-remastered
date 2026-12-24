@@ -1,8 +1,23 @@
 import type { Page } from '@playwright/test';
+import JSZip from 'jszip';
 import { REPORT_YEAR } from '../../src/lib/season';
 import { action, expect, frames } from './report';
 
-export async function openLogin(page: Page, chart: 'annual' | 'monthly' = 'annual', entry = '/') {
+export async function importOfflineHistory(page: Page) {
+  await action(page, 'history-open').click();
+  await action(page, 'import-upload').click();
+  await page.locator('.catalog input').first().uncheck();
+  const csv = [
+    'Date Played,Play Duration Milliseconds,Track Description,Play Count',
+    ...Array.from({ length: 12 }, (_, i) => [REPORT_YEAR * 10000 + (i + 1) * 100 + 15, 240000, `Artist ${i} - Song ${i}`, 2].join(',')),
+  ].join('\n');
+  const zip = new JSZip().file('Apple Music - Play History Daily Tracks.csv', csv);
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'history.zip', mimeType: 'application/zip', buffer: await zip.generateAsync({ type: 'nodebuffer' }),
+  });
+}
+
+export async function prepareLogin(page: Page, chart: 'annual' | 'monthly' = 'annual', entry = '/') {
   await page.route('https://api.music.apple.com/**', route => {
     const url = new URL(route.request().url());
     const songs = Array.from({ length: 12 }, (_, index) => ({
@@ -30,6 +45,8 @@ export async function openLogin(page: Page, chart: 'annual' | 'monthly' = 'annua
       MusicKit: {
         configure: async () => ({
           authorize: () => new Promise((resolve, reject) => {
+            const root = document.documentElement;
+            root.dataset.loginCount = String(Number(root.dataset.loginCount ?? 0) + 1);
             window.addEventListener('accept-login', () => resolve('synthetic'), { once: true });
             window.addEventListener('cancel-login', event => {
               delete document.documentElement.dataset.authorizing;
@@ -47,6 +64,10 @@ export async function openLogin(page: Page, chart: 'annual' | 'monthly' = 'annua
   await expect(heading).toBeInViewport();
   await expect(heading).toHaveCSS('opacity', '1');
   await expect(heading).not.toHaveCSS('color', 'rgba(0, 0, 0, 0)');
+}
+
+export async function openLogin(page: Page, chart: 'annual' | 'monthly' = 'annual', entry = '/') {
+  await prepareLogin(page, chart, entry);
   await action(page, 'connect').first().click();
   await expect(page.locator('html')).toHaveAttribute('data-authorizing', 'true');
   await expect(page.locator('.launch')).toBeVisible();
