@@ -1,6 +1,6 @@
 import * as z from 'zod/mini';
 import {
-  actions, baseScreens, batchLimit, contentVariants, featureScreens, type Feature, grid, listenerTypes, overlays, reportScreens, surfaces, tabs,
+  actions, automaticControls, baseScreens, batchLimit, contentVariants, controlKinds, featureScreens, type Feature, grid, listenerTypes, overlays, reportScreens, surfaces, tabs,
 } from './interaction-fields';
 import { sampleVariants } from './season';
 
@@ -43,7 +43,8 @@ const interaction = z.discriminatedUnion('event', [
     method: z.enum(['swipe', 'edge', 'keyboard', 'restart']),
   }),
   z.strictObject({
-    ...position, event: z.literal('ui_action'), control: z.enum(actions),
+    ...position, event: z.literal('ui_action'), control: z.enum([...actions, ...automaticControls]),
+    element_kind: z.optional(z.enum(controlKinds)), position: z.optional(bounded(99, 1)),
     input_method: z.enum(['pointer', 'keyboard']), interval_ms: interval,
   }),
   z.strictObject({ ...position, event: z.literal('tab_exposure'), tab_bar: tabBar }),
@@ -64,6 +65,9 @@ const interaction = z.discriminatedUnion('event', [
   if (item.event === 'report_exposure') {
     const available = new Set<string>(item.available_screens);
     return available.has(item.screen) && available.size === item.available_screens.length;
+  }
+  if (item.event === 'ui_action') {
+    return item.control === 'unmarked' ? !!item.element_kind && !!item.position : item.position === undefined;
   }
   if (item.event === 'screen_dwell') return item.active_ms <= item.visible_ms;
   if (item.event === 'feature_reveal') return !item.parent_screen && featureScreens[item.feature] === item.screen;

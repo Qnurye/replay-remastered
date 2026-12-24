@@ -53,7 +53,8 @@ const identity = {
 
 async function capture(metric) {
   const delivery = Promise.withResolvers();
-  deliveries.set(metric.items?.[0].event ?? metric.event, delivery);
+  const native = { web_vitals: '$web_vitals', page_leave: '$pageleave', client_error: '$exception' };
+  deliveries.set(metric.items?.[0].event ?? native[metric.event] ?? metric.event, delivery);
   const response = await runtime.dispatchFetch(`${origin}/c`, {
     method: 'POST',
     headers: {
@@ -113,7 +114,33 @@ try {
   assert.deepEqual(actions.map(action => action.event), ['screen_view', 'ui_action']);
   assert.equal(actions[1].properties.page_instance, page_instance);
   assert.equal(Date.parse(actions[1].timestamp) - Date.parse(actions[0].timestamp), 380);
-  assert.deepEqual(requests, [artwork, redirect, ingest, ingest, ingest]);
+  const page = {
+    page_id: page_instance, page_kind: 'home', ref_method: 'in-app',
+    first_touch: { ref: 'xhs', utm_medium: 'social' }, last_touch: { ref: 'wechat' },
+  };
+  const views = await capture({ ...page, event: 'page_view', entry: 'home' });
+  assert.deepEqual(views.map(view => view.event), ['page_view', '$pageview']);
+  assert.equal(views[1].properties.$current_url, origin + '/');
+  assert.equal(views[1].properties.$geoip_country_code, 'CN');
+  assert.equal(views[1].properties.first_ref, 'xhs');
+  assert.equal(views[1].properties.last_ref, 'wechat');
+  const clicks = await capture({
+    ...page, event: 'interaction_batch', page_instance, sent_ms: 500,
+    items: [{
+      event: 'ui_action', screen: 'landing', seq: 3, view_no: 1, elapsed_ms: 500,
+      control: 'unmarked', input_method: 'keyboard', element_kind: 'button', position: 2,
+    }],
+  });
+  assert.deepEqual(clicks.map(click => click.event), ['ui_action', '$autocapture']);
+  assert.equal(clicks[1].properties.$elements_chain, 'button:attr__data-attr="unmarked"nth-child="2"nth-of-type="0"');
+  const [vital] = await capture({ ...page, event: 'web_vitals', vitals: { CLS: 0, LCP: 1229 } });
+  assert.equal(vital.properties.$web_vitals_CLS_value, 0);
+  const [failure] = await capture({ ...page, event: 'client_error', issue: 'unhandled-rejection', error_kind: 'TypeError' });
+  assert.equal(failure.properties.$exception_list[0].mechanism.handled, false);
+  const [leave] = await capture({ ...page, event: 'page_leave', duration_ms: 3000, visible_ms: 2000, reason: 'pagehide' });
+  assert.equal(leave.properties.$prev_pageview_duration, 3);
+  for (const item of [...views, ...clicks, vital, failure, leave]) assert.equal(item.properties.$pageview_id, page_instance);
+  assert.deepEqual(requests, [artwork, redirect, ...Array(8).fill(ingest)]);
   console.log('Worker verified artwork, redirect refusal and PostHog delivery against local fixtures.');
 } finally {
   await runtime.dispose();

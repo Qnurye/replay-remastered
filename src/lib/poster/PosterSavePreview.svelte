@@ -3,9 +3,11 @@
   import { i18n } from '../i18n/store.svelte';
   import { interactions } from '../interactions';
   import type { ReportAction } from '../metrics';
-  import { canNativeShareFiles, sharePosterBlob } from './share';
+  import type { SlideId } from '../types';
+  import { beginExport, canNativeShareFiles, sharePosterBlob } from './share';
 
   interface Props {
+    screen: SlideId;
     blob: Blob;
     fileName: string;
     label: string;
@@ -13,7 +15,7 @@
     onClose: () => void;
   }
 
-  let { blob, fileName, label, onReportAction, onClose }: Props = $props();
+  let { screen, blob, fileName, label, onReportAction, onClose }: Props = $props();
   let dialog: HTMLDialogElement;
   let url = $state<string>();
   let sharing = $state(false);
@@ -31,10 +33,18 @@
     };
   });
 
+  function download() {
+    const finish = beginExport('save', screen, 'preview', onReportAction);
+    finish('download');
+    onReportAction('poster_save');
+  }
+
   async function share() {
     if (sharing) return;
     sharing = true;
+    const finish = beginExport('share', screen, 'preview', onReportAction);
     const result = await sharePosterBlob(blob, fileName, i18n.t('app.title'), 'preview');
+    finish(result.method);
     sharing = false;
     failed = result.method === 'failed' || result.method === 'preview';
     if (result.method === 'failed') {
@@ -58,7 +68,7 @@
   </div>
   <p>{i18n.t('slide10.holdToSave')}</p>
   <div class="actions">
-    <a data-action="poster-save" href={url} download={fileName} onclick={() => onReportAction('poster_save')}>
+    <a data-action="poster-save" href={url} download={fileName} onclick={download}>
       {i18n.t('slide10.download')}
     </a>
     {#if canShare}

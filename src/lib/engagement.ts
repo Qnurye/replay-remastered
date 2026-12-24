@@ -1,4 +1,4 @@
-import { batchLimit, featureScreens, type Feature, type Control, type Overlay, type TabBar, type TabValue } from './interaction-fields';
+import { batchLimit, featureScreens, type Feature, type Control, type ControlKind, type Overlay, type TabBar, type TabValue } from './interaction-fields';
 import type { Interaction, ScreenContext } from './interaction-schema';
 import type { SlideId } from './types';
 
@@ -171,10 +171,10 @@ export class Engagement {
     };
   }
 
-  action(control: Control, method: 'keyboard' | 'pointer') {
+  action(control: Control, method: 'keyboard' | 'pointer', element_kind?: ControlKind, position?: number) {
     this.activity();
     const now = this.now();
-    this.record({ event: 'ui_action', control, input_method: method, interval_ms: interval(this.lastAction, now) }, now);
+    this.record({ event: 'ui_action', control, element_kind, position, input_method: method, interval_ms: interval(this.lastAction, now) }, now);
     this.lastAction = now;
   }
 

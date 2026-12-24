@@ -18,7 +18,7 @@
   import PosterSkeleton from '../../poster/PosterSkeleton.svelte';
   import { diagnostics } from '../../diagnostics';
   import PosterSavePreview from '../../poster/PosterSavePreview.svelte';
-  import { canvasToPngBlob, exportPoster } from '../../poster/share';
+  import { beginExport, canvasToPngBlob, exportPoster } from '../../poster/share';
   import GlassLens from '../../ui/GlassLens.svelte';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
   import { interactions } from '../../interactions';
@@ -260,6 +260,7 @@
   async function sharePoster() {
     if (!readyPrint || exporting) return;
     const print = readyPrint;
+    const finish = beginExport('share', 'share-poster', 'final', reportExport);
     const fileName = `replay-remastered-${report.year}-share-poster.png`;
     const shareTitle = report.year === REPORT_YEAR
       ? i18n.t('app.title')
@@ -271,10 +272,11 @@
       const blob = print.png ?? await canvasToPngBlob(print.sign());
       clearTimeout(slow);
       status = 'idle';
-      const result = await exportPoster('share', blob, fileName, shareTitle, reportExport);
+      const result = await exportPoster('share', blob, fileName, shareTitle, reportExport, finish);
       if (result === 'preview') savePreview = { blob, fileName };
       if (result === 'failed' && print === readyPrint) status = 'failed';
     } catch (error) {
+      finish('failed');
       clearTimeout(slow);
       onReportAction({ event: 'poster_export_error', stage: 'render', ...diagnostics('poster', error) });
       if (print === readyPrint) status = 'failed';
@@ -407,7 +409,7 @@
 </section>
 
 {#if savePreview}
-  <PosterSavePreview {...savePreview} label={i18n.t('chapter.share-poster')} onReportAction={reportExport} onClose={() => (savePreview = undefined)} />
+  <PosterSavePreview {...savePreview} screen="share-poster" label={i18n.t('chapter.share-poster')} onReportAction={reportExport} onClose={() => (savePreview = undefined)} />
 {/if}
 
 <style>

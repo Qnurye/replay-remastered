@@ -17,6 +17,7 @@
   import type { LaunchStage } from './lib/motion/launch-progress';
   import { linkedSample, REPORT_YEAR, sampleVariants, type DemoVariant, type SampleId } from './lib/season';
   import { count, countPage, startVisit } from './lib/count';
+  import { startWebSignals } from './lib/web-signals';
   import { interactions, startInteractions } from './lib/interactions';
   import { diagnostics, type ComponentName } from './lib/diagnostics';
   import { connectionCopy, type ConnectionCopy } from './lib/connection-copy';
@@ -179,6 +180,7 @@
 
   onMount(() => {
     startVisit();
+    const stopSignals = startWebSignals();
     const stop = startInteractions();
     countPage(initialSample && sampleVariants[initialSample]);
     const resume = consumeAppleResume();
@@ -198,6 +200,7 @@
     return () => {
       cancelWarm();
       stop?.();
+      stopSignals?.();
     };
   });
 

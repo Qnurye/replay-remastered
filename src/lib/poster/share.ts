@@ -1,4 +1,5 @@
 import { diagnostics } from '../diagnostics';
+import type { SlideId } from '../types';
 import type { ReportAction } from '../metrics';
 import { sanitizeDisplayText as posterText } from '../copy/display-text';
 
@@ -79,18 +80,35 @@ export async function sharePosterBlob(
   }
 }
 
+export function beginExport(
+  intent: 'save' | 'share', screen: SlideId, surface: 'chapter' | 'final' | 'preview',
+  report: (action: ReportAction) => void,
+) {
+  const export_id = globalThis.crypto?.randomUUID?.();
+  const fields = { intent, screen, surface };
+  if (export_id) report({ event: 'poster_intent', export_id, ...fields });
+  let finished = false;
+  return (outcome: ShareResult['method']) => {
+    if (finished || !export_id) return;
+    finished = true;
+    report({ event: 'poster_result', export_id, ...fields, outcome });
+  };
+}
+
 export async function exportPoster(
   intent: 'save' | 'share', blob: Blob, fileName: string, title: string, report: (action: ReportAction) => void,
+  finish?: ReturnType<typeof beginExport>,
 ) {
   const mobile = prefersPhotoSave();
   const result = !mobile && intent === 'save'
     ? downloadPosterBlob(blob, fileName)
     : await sharePosterBlob(blob, fileName, title, mobile ? 'preview' : 'download');
+  finish?.(result.method);
   if (result.method === 'failed') {
     report({ event: 'poster_export_error', stage: result.stage, ...result.details });
     return mobile ? 'preview' : 'failed';
   }
-  if (result.method === 'web-share') report('poster_share');
+  if (result.method === 'web-share' && intent === 'share') report('poster_share');
   if (result.method === 'download') report('poster_save');
   return result.method;
 }

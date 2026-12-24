@@ -37,29 +37,32 @@
 | 首页封面 | 首页飘带从 Apple 图片服务器加载 48 张固定的示例专辑封面。请求不带来源地址，也不含任何个人数据。 |
 | 播放历史 | CSV 或 ZIP 在浏览器后台线程解析，文件和逐条播放记录不上传。可关闭按曲目 ID 获取封面。缺少封面时，仅在主动选择后把歌名和艺人或专辑名发给 Apple。使用统计可能包含听歌画像类别，主动打开歌曲外链会访问 Apple Music。 |
 | 海报 | 浏览器在本机生成图片，保存和分享由你决定。 |
-| 可选统计 | 生产站启用 PostHog 后，浏览器在本机保存随机访客编号，最多复用 30 天。连续 30 分钟没有事件或会话满 24 小时后更换会话编号。存储受限时仅在当前页面复用。本站不加载第三方分析脚本、不设置分析 Cookie、不录屏。 |
+| 可选统计 | 生产站启用 PostHog 后，浏览器在本机保存随机访客编号、首次来源和最近已知来源，最多复用 30 天。连续 30 分钟没有事件或会话满 24 小时后更换会话编号。存储受限时仅在当前页面复用。本站不加载第三方分析脚本、不设置分析 Cookie、不录屏。 |
 
-统计包括访问来源、已知推广标签、界面语言、设备类型、浏览器和操作系统。Worker 使用 Cloudflare 提供的国家或地区、省州、城市和时区，它们反映网络出口的大致位置。事件还包括听歌画像类别、实际可见的章节和页面版本、前台停留、按钮和 Tab 操作、操作间隔、粗网格手势轨迹与转向次数。连接、导入和故障事件记录结果、取整耗时和经过筛选的诊断信息。
+统计包括来源类别、已知来源域和推广标签、界面语言、设备类型、浏览器和操作系统。Worker 使用 Cloudflare 提供的国家或地区、省州、城市和时区，它们反映网络出口的大致位置。事件还包括听歌画像类别、实际可见的章节和页面版本、前台停留、按钮和 Tab 操作、操作间隔、粗网格手势轨迹与转向次数。另记录控件类型与位置、连接阶段、导入和导出结果、页面性能与脱敏后的异常类型和本站代码位置。发送失败或页面离开时，当前标签页可暂存待发送事件，最多重试 5 分钟。
 
-访客编号与 Apple 账号无关。Worker 不转发访客的 IP 请求头、完整浏览器标识、原始网址、令牌、输入内容、文件名和文件内容、歌名、艺人、逐条播放记录、图片、报错正文或完整堆栈。启用 DNT 或 GPC 时停止统计，并在浏览器中清除统计编号。字段、查询和告警设置见 [统计说明](docs/analytics.md)。
+访客编号与 Apple 账号无关。Worker 不转发访客的 IP 请求头、完整浏览器标识、原始网址、令牌、输入内容、文件名和文件内容、歌名、艺人、逐条播放记录、图片、报错正文或完整堆栈。启用 DNT 或 GPC 时停止统计，并在浏览器中清除统计编号、来源记录和待发送事件。字段、查询和告警设置见 [统计说明](docs/analytics.md)。
 
 | 事件 | 触发时机 |
 | --- | --- |
 | `page_view` / `landing_view` | 页面首次挂载（含示例直达） / 普通首页首次打开 |
+| `$pageview` / `$pageleave` | 同一次页面打开对应的原生浏览事件 / 页面离开，翻章和弹层不增加浏览量 |
+| `$autocapture` / `$web_vitals` | 脱敏的控件点击 / 浏览器支持的页面性能数值 |
 | `demo_start` / `demo_end` | 打开示例 / 首次到达示例末页 |
 | `chapter_view` | 一份报告或示例中首次显示某一章，仅记录序号 |
 | `report_exposure` / `screen_view` | 本次报告提供的章节 / 页面或弹层每次实际进入 |
 | `screen_dwell` / `screen_navigation` | 可见和活跃时间片段 / 手动翻章的起点、目标与方式 |
 | `ui_action` / `gesture` | 按钮、外链和展开项操作 / 触摸、鼠标和笔的粗网格轨迹 |
 | `tab_exposure` / `tab_interaction` | Tab 进入视口 / 手动尝试、结果及快速切回 |
-| `connect_click` / `connect_result` | 主动连接 Apple Music / 最终结果，包括授权方式、重试和各阶段耗时 |
+| `connect_click` / `connect_progress` / `connect_result` | 主动连接 Apple Music / 授权、拉取、渲染阶段和前后台变化 / 最终结果及耗时 |
 | `import_start` / `import_success` / `import_error` | 选择文件 / 报告生成或补充成功 / 分类型的导入失败 |
 | `report_ready` / `report_end` | 当年非空个人报告打开 / 首次到达末页 |
 | `poster_flip` | 每份当年个人报告首次切到海报 B 面 |
-| `poster_save` / `poster_share` / `poster_export_error` | 发起图片下载 / 系统分享正常返回 / 渲染、下载或分享失败 |
+| `poster_intent` / `poster_result` | 保存或分享的意图 / 同一次操作的结果。系统正常返回也无法证明用户实际发出或存入了相册 |
+| `poster_save` / `poster_share` / `poster_export_error` | 发起图片下载 / 主动选择分享且系统正常返回 / 渲染、下载或分享失败 |
 | `poster_visit` | 访问海报短地址 |
 | `api_error` | Apple Music API 返回 401、403、429 或 5xx，按接口类别和实际影响区分 |
-| `$exception` | MusicKit 初始化、模块加载或海报故障，附组件、构建版本和最多五个本站代码位置 |
+| `$exception` | 初始化、模块、海报故障及未捕获的异常，附类型、构建版本和最多五个本站代码位置 |
 
 ## 常见问题
 
@@ -184,11 +187,11 @@ pnpm run test:worker
 
 ```sh
 pnpm exec playwright install --only-shell chromium webkit
-VITE_ENABLE_LIVE_MUSICKIT=true VITE_TOKEN_ENDPOINT=/token pnpm run build
+VITE_ENABLE_LIVE_MUSICKIT=true VITE_TOKEN_ENDPOINT=/token VITE_ENABLE_COUNTERS=true pnpm run build
 pnpm run test:motion
 ```
 
-测试使用示例报告和模拟授权数据，拦截外部请求。
+测试使用示例报告和模拟授权数据，拦截外部请求。统计用例只用本地构建文件模拟生产域名，校验隐私开关、连接记录、保存和分享结果，不向线上项目发事件。
 
 - 列表开合逐帧记录面板高度、标题可见性、相邻内容的位置和玻璃边缘。收起、中途反向、窗口变宽和开启减弱动态效果都要保持布局连续。
 - 标签栏在支持 WebGL 的渲染线程中对比按住前后的截图。扣除整个控件的伸展后，只有按住的文字应该放大。测试还会模拟渲染线程无法创建 WebGL 上下文时的操作。

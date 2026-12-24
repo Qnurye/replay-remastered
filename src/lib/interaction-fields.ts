@@ -42,6 +42,9 @@ export const actions = [
   'poster-share', 'entry-fullscreen', 'entry-continue',
   'github-open', 'github-star', 'github-dismiss',
 ] as const;
+export const controlKinds = ['button', 'a', 'summary', 'tab', 'switch', 'slider', 'menuitem', 'checkbox', 'radio', 'option', 'control'] as const;
+export type ControlKind = typeof controlKinds[number];
+export const automaticControls = ['unmarked'] as const;
 export const surfaces = [
   'background', 'tab-bar', 'thread', 'player-seek', 'ribbon-dial', 'ribbon-cover', 'ribbon-rail',
   'song-dial', 'crate', 'era-stage', 'era-rail', 'compare-slider', 'compare-grip', 'month-rail', 'clock-dial',
@@ -54,7 +57,7 @@ export const tabs = {
 export const batchLimit = 8;
 export const grid = { width: 16, height: 24, samples: 20, resolution: 50 } as const;
 
-export type Control = typeof actions[number];
+export type Control = typeof actions[number] | typeof automaticControls[number];
 export type Surface = typeof surfaces[number];
 export type TabBar = keyof typeof tabs;
 export type TabValue = typeof tabs[TabBar][number];

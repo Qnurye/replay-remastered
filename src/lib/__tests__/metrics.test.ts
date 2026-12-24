@@ -106,7 +106,11 @@ it('counts first views and B-side switches only once per current, nonempty perso
     );
     send.mockClear();
   }
-  reportCounter(sample.dataset, send)({ event: 'poster_export_error', stage: 'render' });
+  const demo = reportCounter(sample.dataset, send, 'crate');
+  const exportFields = { intent: 'save', export_id: crypto.randomUUID(), screen: 'color-ribbon', surface: 'chapter' } as const;
+  demo({ event: 'poster_intent', ...exportFields });
+  demo({ event: 'poster_result', ...exportFields, outcome: 'web-share' });
+  demo({ event: 'poster_export_error', stage: 'render' });
   expect(send.mock.calls).toEqual([[{ event: 'client_error', issue: 'poster-render' }]]);
 });
 
@@ -120,7 +124,7 @@ function browser(origin = SITE_ORIGIN, hash = '') {
 }
 
 const pageContext = {
-  locale: 'zh', ref: 'github',
+  locale: 'zh', ref: 'github', ref_method: 'referrer', referrer_domain: 'github.com', page_id: expect.any(String),
   identity: { visitor: expect.any(String), session: expect.any(String), scope: 'page' },
   build: process.env.GITHUB_SHA?.match(/^[a-f0-9]{12}/)?.[0],
 };
