@@ -54,6 +54,7 @@
   const tierB = $derived(sources?.tierB ?? null);
   const initialSample = typeof location === 'undefined' ? undefined : linkedSample(location.search);
   let isLoading = $state(Boolean(initialSample));
+  let leaveSample = $state<() => void>();
   let launchActive = $state(false);
   let launchCovered = $state(false);
   let launchOrigin = $state<BlastOrigin | null>(null);
@@ -214,10 +215,21 @@
   async function openSample(id: SampleId) {
     delete document.documentElement.dataset.reportRecovery;
     isLoading = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const leave = new Promise<null>(resolve => {
+      timer = setTimeout(() => { leaveSample = () => resolve(null); }, 8000);
+    });
     try {
-      const [{ loadDemoScenario }] = await withTimeout(Promise.all([
-        import('./lib/demo/datasets'), ensureReportDeps(),
-      ]), 15_000);
+      const modules = await Promise.race([
+        Promise.all([import('./lib/demo/datasets'), ensureReportDeps()]),
+        leave,
+      ]);
+      if (!modules) {
+        await backToLanding();
+        prepareAppleMusic();
+        return;
+      }
+      const [{ loadDemoScenario }] = modules;
       const scenario = loadDemoScenario(id);
       if (scenario.kind !== 'dataset') return;
       sources = null;
@@ -229,6 +241,8 @@
     } catch (error) {
       showLoadError(error, 'demo');
     } finally {
+      clearTimeout(timer);
+      leaveSample = undefined;
       isLoading = false;
     }
   }
@@ -574,8 +588,13 @@
   });
 </script>
 
-{#if !reportState && ((initialSample && isLoading && !launchActive) || resumingMount || (launchActive && launchCovered))}
-  <div class="sample-loading" role="status" aria-label={i18n.t('landing.loading')}><Wordmark /></div>
+{#if (isLoading && !launchActive) || (!reportState && (resumingMount || (launchActive && launchCovered)))}
+  <div class="sample-loading">
+    <div role="status" aria-label={i18n.t('landing.loading')}><Wordmark /></div>
+    {#if leaveSample}
+      <button type="button" data-action="home" onclick={leaveSample}>{i18n.t('edge.backHome')}</button>
+    {/if}
+  </div>
 {:else if view === 'landing' || !reportState}
   <LandingView
     covers={homeCovers}
@@ -668,6 +687,7 @@
   }
 
   .sample-loading {
+    position: relative;
     display: grid;
     min-height: 100dvh;
     place-items: center;
@@ -719,5 +739,20 @@
   button[type="button"] {
     background: #f4efe8;
     color: #24211e;
+  }
+
+  .sample-loading button {
+    position: absolute;
+    top: calc(50% + 20px);
+    padding: 0 20px;
+    border: 0;
+    border-radius: 24px;
+    background: #f1ebe214;
+    color: #c4baad;
+    font: 500 14px/44px system-ui, sans-serif;
+  }
+
+  .sample-loading button:active {
+    background: #f1ebe22b;
   }
 </style>

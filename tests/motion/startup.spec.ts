@@ -224,6 +224,46 @@ test('a slow first visit can finish after the retry option appears', async ({ pa
   await expect(page.locator('#startup')).toHaveCount(0);
 });
 
+for (const leave of [false, true]) {
+  const outcome = leave ? 'can be left without a delayed redirect' : 'opens when its files arrive';
+  test('a slow demo ' + outcome, async ({ page }) => {
+    await page.clock.install();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const dataset = /\/assets\/datasets-[\w-]+\.js$/;
+    let release!: () => void;
+    const paused = new Promise<void>(resolve => { release = resolve; });
+    await page.route(dataset, async route => {
+      await paused;
+      await route.continue();
+    });
+    const requested = page.waitForRequest(dataset);
+    try {
+      await page.goto('/?demo=crate&utm_source=rednote', { waitUntil: 'domcontentloaded' });
+      await requested;
+      await expect(page.locator('.sample-loading')).toBeVisible();
+      await expect(action(page, 'home')).toHaveCount(0);
+      await page.clock.fastForward(17_000);
+      await expect(page.locator('dialog.reload')).not.toBeVisible();
+      await expect(action(page, 'home')).toHaveText('回到首页');
+      if (leave) {
+        await action(page, 'home').click();
+        await expect(action(page, 'connect')).toBeEnabled();
+        await expect(page).toHaveURL('/?utm_source=rednote');
+      }
+    } finally {
+      release();
+    }
+    if (leave) {
+      await page.waitForLoadState('networkidle');
+      await expect(action(page, 'connect')).toBeEnabled();
+      await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    } else {
+      await expect(action(page, 'entry-continue')).toBeEnabled();
+      await expect(page).toHaveURL('/?demo=crate&utm_source=rednote');
+    }
+  });
+}
+
 test.describe('without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
 
