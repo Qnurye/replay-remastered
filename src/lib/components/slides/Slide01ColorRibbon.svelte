@@ -4,6 +4,7 @@
   import { interruptDrag } from '../../motion/pointer-interruption';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { annualMinutes } from '../../listening-insights';
+  import { REPORT_YEAR } from '../../season';
   import { buildColorRibbon, ribbonGradient, ribbonSongStops } from '../../analytics';
   import { createSpringRig } from '../../motion/spring-rig';
   import { untrack } from 'svelte';
@@ -478,7 +479,9 @@
           <span class="unit">{minuteUnit}</span>
         </span>
       {:else}
-        <span class="lead">{i18n.t('slide01.heroYear', { year: report.year })}</span>
+        {#if report.year !== REPORT_YEAR}
+          <span class="lead">{i18n.t('slide01.heroYear', { year: report.year })}</span>
+        {/if}
         <span class="player-name">{i18n.t('slide01.heroPlayer')}</span>
       {/if}
     </h1>

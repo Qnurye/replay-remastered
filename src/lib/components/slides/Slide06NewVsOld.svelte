@@ -52,7 +52,6 @@
 
   let { report, onTintOverride }: Props = $props();
 
-  const OPEN_SPLIT = 50;
   const LEFT_FOCUS = 88;
   const RIGHT_FOCUS = 12;
   const TAP_SLOP = 4;
@@ -70,7 +69,7 @@
   let echo = $state<HTMLElement>();
   let echoArt = $state<HTMLElement>();
   let lens = $state<ReturnType<typeof LiquidLensHandle>>();
-  let seam = prefersReducedMotion() ? OPEN_SPLIT : 100;
+  let seam = prefersReducedMotion() ? LEFT_FOCUS : 100;
   let restingSeam = $state(seam);
   let focusedSide = $state<'before' | 'after'>('before');
   let dragging = $state(false);
@@ -226,7 +225,7 @@
     untrack(() => {
       opening = !prefersReducedMotion();
       arriving = false;
-      settle(opening ? 100 : OPEN_SPLIT);
+      settle(opening ? 100 : LEFT_FOCUS);
     });
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
@@ -251,7 +250,7 @@
     peekTimer = setTimeout(() => {
       if (!opening || arriving || !windowEl?.isConnected) return;
       opening = false;
-      settle(OPEN_SPLIT);
+      settle(LEFT_FOCUS);
     }, REVEAL_PAUSE);
   }
 
@@ -366,7 +365,7 @@
     if (dragged) {
       settle(cancelled ? restingSeam : seam);
       dropBoost();
-    } else if (seam === 100) settle(OPEN_SPLIT);
+    } else if (seam === 100) settle(LEFT_FOCUS);
     return dragged;
   }
 

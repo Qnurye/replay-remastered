@@ -2,6 +2,7 @@ import { ribbonSongStops } from '../../analytics';
 import { coverSwatch } from '../../color';
 import { formatNumber, isZhLocale, quoteTitle, t, type Locale } from '../../i18n';
 import { trackAt } from '../../report-tracks';
+import { REPORT_YEAR } from '../../season';
 import type { ColorRibbonStop, RankedSong, ResolvedArtwork } from '../../types';
 import { posterCaption, type PageText, type PosterPage } from '../page';
 
@@ -99,8 +100,9 @@ export function colorRibbonPoster(page: PosterPage, { tracks, center, bands, min
     centered(page, minutes, 280, 182, { family: 'display' });
     centered(page, minuteUnit, 500, 54, { color: secondary });
   } else {
-    centered(page, t('slide01.heroYear', { year: page.report.year }, page.locale), 254, 52, { color: secondary });
-    centered(page, t('slide01.heroPlayer', undefined, page.locale), 330, 128, { weight: '600' });
+    const showYear = page.report.year !== REPORT_YEAR;
+    if (showYear) centered(page, t('slide01.heroYear', { year: page.report.year }, page.locale), 254, 52, { color: secondary });
+    centered(page, t('slide01.heroPlayer', undefined, page.locale), showYear ? 330 : 292, 128, { weight: '600' });
   }
 
   coverFan(page, tracks, center);
