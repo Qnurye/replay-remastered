@@ -39,7 +39,7 @@ it.each(LOCALE_LIST)('prints the total or the player title above the same select
   const selected = [label('poster.songRank', { rank: 8 }), songs[7].name, songs[7].artistName];
   const headings = [
     [{ minutes: '32,100' }, [label('poster.totalTime'), '32,100', '分钟']],
-    [{}, [label('slide01.heroYear', { year: 2026 }), label('slide01.heroPlayer')]],
+    [{}, [label('slide01.heroPlayer')]],
   ] as const;
   for (const [total, heading] of headings) {
     const page = mockPage(report, locale);
@@ -47,6 +47,12 @@ it.each(LOCALE_LIST)('prints the total or the player title above the same select
     expect(page.text.mock.calls.map(([text]) => text)).toEqual([...heading, ...selected]);
     expect(page.cover.mock.calls.at(-1)?.[0]).toBe(songs[7].artwork);
   }
+});
+
+it('identifies an older chart when the poster wordmark names a different year', () => {
+  const page = mockPage({ ...report, year: 2025 }, 'zh');
+  colorRibbonPoster(page, story);
+  expect(page.text.mock.calls.slice(0, 2).map(([line]) => line)).toEqual(['我的 2025', '年度随身听']);
 });
 
 it.each([undefined, '32,100'])('stacks the heading, sleeve, player and rail without collisions, minutes=%s', minutes => {

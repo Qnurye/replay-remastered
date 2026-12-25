@@ -20,12 +20,12 @@ function heading(shown: ReplayReport) {
   return title.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, '\n').split('\n').map(text => text.trim()).filter(Boolean);
 }
 
-it.each(LOCALE_LIST)('titles the player with the report year when no minutes are known in $value', ({ value: locale }) => {
+it.each(LOCALE_LIST)('only labels a different year from the wordmark on an untimed player in $value', ({ value: locale }) => {
   setLocale(locale);
   expect(heading({ ...untimed, year: 2025 })).toEqual([
     t('slide01.heroYear', { year: 2025 }), t('slide01.heroPlayer'),
   ]);
-  expect(heading(untimed)[0]).toContain('2026');
+  expect(heading(untimed)).toEqual([t('slide01.heroPlayer')]);
 });
 
 it.each([
