@@ -1,17 +1,14 @@
 <script lang="ts">
-  import { onMount, type Component } from 'svelte';
+  import { onMount } from 'svelte';
   import { GITHUB_REPO } from '../season';
   import { embeddedBrowser } from '../embedded-browser';
   import { i18n } from '../i18n/store.svelte';
-  import { privacyPolicy } from '../i18n/privacy-policy';
   import { observeReducedMotion, prefersReducedMotion } from '../motion/reduced-motion';
-  import { loadNativeSheet, scheduleWarm } from '../preload';
+  import { loadLandingSheets, scheduleWarm } from '../preload';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
   import CoverRibbon from './CoverRibbon.svelte';
   import type { BlastOrigin } from './ReportLaunchStage.svelte';
   import { trackPress } from '../ui/track-press';
-  import SheetMenu from '../ui/SheetMenu.svelte';
-  import PrivacyNotice from './PrivacyNotice.svelte';
   import Wordmark from '../ui/Wordmark.svelte';
   import GlassLens from '../ui/GlassLens.svelte';
 
@@ -48,18 +45,18 @@
   let landingEl = $state<HTMLElement>();
   let questionEl = $state<HTMLElement>();
   let fits = $state(true);
-  let SheetComponent = $state.raw<Component<any> | null>(null);
+  let sheets = $state.raw<Awaited<ReturnType<typeof loadLandingSheets>>>();
   let reducedMotion = $state(prefersReducedMotion());
 
   onMount(() => scheduleWarm(() => {
-    void loadNativeSheet().then((module) => (SheetComponent ??= module.default), () => {});
+    void loadLandingSheets().then(module => (sheets ??= module), () => {});
   }));
 
   async function openSheet(kind: 'menu' | 'privacy') {
-    if (!SheetComponent) {
-      const module = await loadNativeSheet().catch(onLoadError);
+    if (!sheets) {
+      const module = await loadLandingSheets().catch(onLoadError);
       if (!module) return;
-      SheetComponent = module.default;
+      sheets = module;
     }
     menuOpen = kind === 'menu';
     privacyOpen = kind === 'privacy';
@@ -284,20 +281,20 @@
   </svg>
 {/snippet}
 
-{#if SheetComponent}
-<div class="sheet-palette" data-surface="dark">
-  <SheetComponent analysisScreen="privacy" open={privacyOpen} title={privacyPolicy[i18n.locale].title} onClose={() => (privacyOpen = false)}>
-    <PrivacyNotice />
-  </SheetComponent>
+{#if sheets}
+  <div class="sheet-palette" data-surface="dark">
+    <sheets.NativeSheet analysisScreen="privacy" open={privacyOpen} title={sheets.privacyPolicy[i18n.locale].title} onClose={() => (privacyOpen = false)}>
+      <sheets.PrivacyNotice />
+    </sheets.NativeSheet>
 
-  <SheetComponent analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} onClose={() => (menuOpen = false)}>
-    <SheetMenu
-      onHistory={openTierB}
-      onSignOut={appleConnected && onDisconnectAppleMusic ? disconnectApple : undefined}
-      disabled={isLoading}
-    />
-  </SheetComponent>
-</div>
+    <sheets.NativeSheet analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} onClose={() => (menuOpen = false)}>
+      <sheets.SheetMenu
+        onHistory={openTierB}
+        onSignOut={appleConnected && onDisconnectAppleMusic ? disconnectApple : undefined}
+        disabled={isLoading}
+      />
+    </sheets.NativeSheet>
+  </div>
 {/if}
 
 <style>

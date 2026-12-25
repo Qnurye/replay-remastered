@@ -1,8 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { SITE_ORIGIN } from '../season';
+import { APP_EDITION, APP_NAME, SITE_ORIGIN } from '../season';
 
 const page = readFileSync('index.html', 'utf8');
+
+it('renders the current season before the app bundle loads', () => {
+  expect(page).toContain(`<strong>${APP_NAME}</strong> <span>${APP_EDITION}</span>`);
+});
 
 function dimensions(path: string) {
   const data = readFileSync('public' + path);

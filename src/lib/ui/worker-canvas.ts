@@ -22,7 +22,9 @@ export function mountWorkerCanvas(
     try {
       if (offscreen && typeof canvas.transferControlToOffscreen === 'function' && typeof Worker !== 'undefined') {
         worker = createWorker();
-        worker.onerror = () => mount(false);
+        worker.onerror = () => {
+          if (canvas.parentElement === host) mount(false);
+        };
         worker.addEventListener('message', ({ data }) => {
           if (data === 'unavailable' && canvas.parentElement === host) mount(false);
         });

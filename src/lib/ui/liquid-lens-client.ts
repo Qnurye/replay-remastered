@@ -1,5 +1,6 @@
 import { SEGMENT_INSET, segmentWidth, targetDock, type createDockSimulation } from './rida-physics';
 import type { GlassPalette } from './glass-surface';
+import { lightweightReport } from '../report-recovery';
 
 export type LensInput =
   | { type: 'down' | 'move'; x: number; y?: number; index?: number; time: number }
@@ -93,7 +94,7 @@ export function connectLens(
   function update() {
     const config = settings();
     if (failed || typeof OffscreenCanvas === 'undefined' || typeof canvas.transferControlToOffscreen !== 'function') return;
-    if (flat.matches) {
+    if (flat.matches || lightweightReport()) {
       generation = ++nextGeneration;
       sent = { ...unsent };
       show(false);

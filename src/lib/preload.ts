@@ -11,6 +11,7 @@ export function createModuleLoader<T>(importer: () => Promise<T>): () => Promise
   };
 }
 
+export const loadLandingSheets = createModuleLoader(() => import('./components/landing-sheets'));
 export const loadNativeSheet = createModuleLoader(() => import('./components/NativeSheet.svelte'));
 export const loadTierBModal = createModuleLoader(() => import('./components/TierBModal.svelte'));
 export const loadFactsSheet = createModuleLoader(() => import('./components/FactsSheet.svelte'));
@@ -37,7 +38,15 @@ export async function prepareLiveReport<Session, Api>(
   return { session, api: api.value };
 }
 
+type NetworkHints = { saveData?: boolean; effectiveType?: string };
+const landingWarmBudgetMs = 1800;
+
 export function scheduleWarm(task: () => void): () => void {
+  const network = (globalThis.navigator as Navigator & { connection?: NetworkHints })?.connection;
+  const slowConnection = ['slow-2g', '2g', '3g'].includes(network?.effectiveType ?? '');
+  const slowStartup = typeof window !== 'undefined' && performance.now() > landingWarmBudgetMs;
+  if (network?.saveData || slowConnection || slowStartup) return () => {};
+
   const frame = requestAnimationFrame(() => {
     if (typeof requestIdleCallback === 'function') {
       const idle = requestIdleCallback(task, { timeout: 120 });

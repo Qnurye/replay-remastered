@@ -1,5 +1,7 @@
 <script lang="ts">
   import { catalogLabel } from '../../copy/display-text';
+  import { artworkThumb } from '../../api/apple-artwork';
+  import { lightweightReport } from '../../report-recovery';
   import RollingNumber from '../../ui/RollingNumber.svelte';
   import { interruptDrag } from '../../motion/pointer-interruption';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
@@ -37,6 +39,9 @@
   let { report, player, entryOpen = false, onTintOverride }: Props = $props();
 
   const PX_PER_RECORD = 38;
+  const compact = lightweightReport();
+  const radius = compact ? 2 : CRATE_RADIUS;
+  const coverPixels = compact ? 384 : typeof window !== 'undefined' && window.innerWidth >= 720 ? 864 : 640;
   const CLAIM_PX = 5;
   const VELOCITY_WINDOW_MS = 90;
   const FRICTION_MS = 220;
@@ -109,7 +114,7 @@
   const active = $derived<Stripe | undefined>(stripes[center]);
   const visible = $derived.by(() => {
     const list: number[] = [];
-    for (let index = Math.max(0, windowStart - CRATE_RADIUS); index <= Math.min(last, windowEnd + CRATE_RADIUS); index += 1) {
+    for (let index = Math.max(0, windowStart - radius); index <= Math.min(last, windowEnd + radius); index += 1) {
       list.push(index);
     }
     return list;
@@ -196,8 +201,8 @@
 
   const rig = createSpringRig({ position: initialIndex, share: 0 }, ({ position, share }) => {
     if (position !== displayPos) {
-      const first = Math.floor(Math.min(displayPos, position)) - CRATE_RADIUS;
-      const end = Math.ceil(Math.max(displayPos, position)) + CRATE_RADIUS;
+      const first = Math.floor(Math.min(displayPos, position)) - radius;
+      const end = Math.ceil(Math.max(displayPos, position)) + radius;
       displayPos = position;
       for (let index = first; index <= end; index++) {
         const node = records.get(index);
@@ -553,7 +558,8 @@
             <img
               data-glass-emitter={Math.abs(index - center) <= 1 ? '' : undefined}
               data-artwork-color={stripe.hex}
-              src={stripe.song.artwork.url}
+              src={artworkThumb(stripe.song.artwork.url, coverPixels)}
+              fetchpriority={index === center ? 'high' : 'low'}
               alt=""
               width={sleeve}
               height={sleeve}

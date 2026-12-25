@@ -7,7 +7,34 @@ const proxy = {
 };
 
 export default defineConfig({
-  plugins: [svelte()],
+  plugins: [
+    svelte(),
+    {
+      name: 'landing-assets',
+      apply: 'build',
+      enforce: 'post',
+      transformIndexHtml: {
+        order: 'post',
+        handler: html => html.replace(
+          /<link rel="stylesheet"[^>]+href="\/assets\/[^"]+"[^>]*>/g,
+          '<template data-app-style>$&</template>',
+        ),
+      },
+      generateBundle(_, bundle) {
+        const immutable = new Set(['assets/fonts/*']);
+        for (const chunk of Object.values(bundle)) {
+          if (chunk.type !== 'chunk' || !chunk.isEntry) continue;
+          immutable.add(chunk.fileName);
+          for (const css of chunk.viteMetadata?.importedCss ?? []) immutable.add(css);
+        }
+        this.emitFile({
+          type: 'asset',
+          fileName: '_headers',
+          source: [...immutable].map(path => `/${path}\n  Cache-Control: public, max-age=31536000, immutable\n`).join(''),
+        });
+      },
+    },
+  ],
   build: {
     assetsInlineLimit: file => /\.woff2?$/.test(file) ? false : undefined,
     rollupOptions: {

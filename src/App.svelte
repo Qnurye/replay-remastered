@@ -26,7 +26,8 @@
   import { connectionCopy, type ConnectionCopy } from './lib/connection-copy';
   import { loadEdgeStateView, loadTierBModal, loadTierBParser, prepareLiveReport, ReportModuleError, scheduleWarm, warmLandingOverlays } from './lib/preload';
   import { consumeAppleResume, recoverReportAssets } from './lib/asset-recovery';
-  import { beginConnection, importContext, importReason, reportCounter, reportResult } from './lib/metrics';
+  import { consumeInterruptedMount, watchReportMount } from './lib/report-recovery';
+  import { beginConnection, importContext, importReason, reportCounter, reportResult, type ConnectionTrigger } from './lib/metrics';
 
   const SESSION_KEY = 'replay-rewritten:apple-music-session:v1';
   const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
@@ -67,6 +68,7 @@
   const initialSample = typeof location === 'undefined' ? undefined : linkedSample(location.search);
   let isLoading = $state(Boolean(initialSample));
   let launchActive = $state(false);
+  let launchCovered = $state(false);
   let launchOrigin = $state<BlastOrigin | null>(null);
   let launchMode = $state<'reveal' | 'abort'>('reveal');
   let launchStage = $state<LaunchStage>('opening');
@@ -75,6 +77,8 @@
   let waitingForApple = $state(false);
   let openAppleLogin = $state.raw<() => void>();
   let appleConnected = $state(hasStoredAppleSession());
+  let resumingMount = $state(consumeInterruptedMount() && !initialSample && availability.configured && hasStoredAppleSession());
+  let mountWatch: ReturnType<typeof watchReportMount>;
   const embedded = embeddedBrowser(navigator.userAgent);
   let browserGuide = $state.raw<{ origin?: BlastOrigin }>();
   let currentSample = $state<DemoVariant>();
@@ -193,12 +197,15 @@
     countPage(initialSample && sampleVariants[initialSample]);
     const resume = consumeAppleResume();
     if (initialSample) void openSample(initialSample);
-    else {
+    else if (resumingMount) {
+      document.documentElement.dataset.reportRecovery = 'true';
+      void connectAppleMusic(undefined, 'render-resume');
+    } else {
       count({ event: 'landing_view' });
       prepareAppleMusic();
       if (resume && availability.configured && hasStoredAppleSession()) void connectAppleMusic(undefined, 'resume');
     }
-    const cancelWarm = scheduleWarm(() => {
+    const cancelWarm = resumingMount ? undefined : scheduleWarm(() => {
       void warmLandingOverlays().then(module => {
         if (module) TierBModalComponent = module.default;
       });
@@ -206,7 +213,9 @@
       warmReport();
     });
     return () => {
-      cancelWarm();
+      cancelWarm?.();
+      mountWatch?.clear();
+      delete document.documentElement.dataset.reportRecovery;
       stop?.();
       stopSignals?.();
     };
@@ -222,6 +231,7 @@
   }
 
   async function openSample(id: SampleId) {
+    delete document.documentElement.dataset.reportRecovery;
     isLoading = true;
     try {
       const [{ loadDemoScenario }] = await Promise.all([import('./lib/demo/datasets'), ensureReportDeps()]);
@@ -317,8 +327,10 @@
     void connectAppleMusic(origin);
   }
 
-  async function connectAppleMusic(origin?: BlastOrigin, trigger: 'click' | 'resume' = 'click') {
+  async function connectAppleMusic(origin?: BlastOrigin, trigger: ConnectionTrigger = 'click') {
     if (isLoading) return;
+    mountWatch?.clear();
+    mountWatch = undefined;
     const connection = beginConnection(count, activeDataset?.source === 'demo' ? currentSample : undefined, trigger);
     const fromHome = view === 'landing' && !activeDataset && !tierBOpen;
     const { finish } = connection;
@@ -327,6 +339,7 @@
     launchMode = 'reveal';
     launchStage = 'opening';
     launchHasPreviews = false;
+    launchCovered = false;
     launchActive = true;
     isLoading = true;
     clearSampleLink();
@@ -344,7 +357,7 @@
         view = 'report';
         return finish('no-developer-token', { auth_stage: 'developer-token', auth_reason: 'disabled' });
       }
-      const dataset = await loadLiveDataset(connection, trigger === 'resume');
+      const dataset = await loadLiveDataset(connection, trigger !== 'click');
       if (!dataset.songs.length && !(await ensureEdgeStateView())) {
         launchMode = 'abort';
         return finish('load-error');
@@ -359,13 +372,18 @@
           return finish(reportResult(dataset));
         }
       }
+      if (fromHome && !sources && trigger === 'click' && dataset.songs.length && hasStoredAppleSession()) {
+        mountWatch = watchReportMount();
+      }
       await connection.measure('render_ms', () => {
         activeDataset = sources?.dataset ?? dataset;
         view = 'report';
         return tick();
       });
+      mountWatch?.mounted();
       finish(reportResult(dataset));
     } catch (error) {
+      mountWatch?.clear();
       launchMode = 'abort';
       const mk = musicKitModule;
       if (error instanceof ReportModuleError) {
@@ -373,7 +391,7 @@
         appleConnected = mk?.hasSavedAppleSession() ?? hasStoredAppleSession();
         finish('load-error');
         const recovered = await recoverReportAssets(error.cause, {
-          canReload: () => fromHome && !sources && !activeDataset && !tierBOpen && !isParsingTierB && !loadingCatalog,
+          canReload: () => fromHome && trigger !== 'render-resume' && !sources && !activeDataset && !tierBOpen && !isParsingTierB && !loadingCatalog,
           resumeApple: hasStoredAppleSession(),
         });
         if (!recovered) showReloadNotice();
@@ -405,6 +423,8 @@
       }
       isLoading = false;
       launchActive = false;
+      if (resumingMount && !activeDataset?.songs.length) delete document.documentElement.dataset.reportRecovery;
+      resumingMount = false;
     }
   }
 
@@ -419,14 +439,13 @@
       player?.stop();
       activeDataset = sources.dataset;
     } else if (activeDataset?.source === 'apple-music') {
-      player?.stop();
       activeDataset = null;
-      forcedErrorState = null;
-      view = 'landing';
+      await backToLanding();
     }
   }
 
   async function backToLanding() {
+    delete document.documentElement.dataset.reportRecovery;
     player?.stop();
     clearSampleLink();
     if (activeDataset?.source === 'demo') prepareAppleMusic();
@@ -565,7 +584,7 @@
   });
 </script>
 
-{#if initialSample && isLoading && !reportState && !launchActive}
+{#if !reportState && ((initialSample && isLoading && !launchActive) || resumingMount || (launchActive && launchCovered))}
   <div class="sample-loading" role="status" aria-label={i18n.t('landing.loading')}><Wordmark /></div>
 {:else if view === 'landing' || !reportState}
   <LandingView
@@ -633,6 +652,7 @@
 
 <ReportLaunchStage
   active={launchActive}
+  onCovered={() => launchCovered = true}
   origin={launchOrigin}
   label={launchLabel}
   mode={launchMode}

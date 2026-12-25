@@ -31,9 +31,84 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
     <title>Replay ’26 Remastered</title>
+    <style>
+      #startup {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        background: #11100f;
+        color: #f1ebe2;
+        font: 500 16px/1 system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      #startup [role="status"] {
+        white-space: nowrap;
+        text-transform: lowercase;
+        letter-spacing: -0.03em;
+      }
+      #startup strong {
+        font-weight: 900;
+        letter-spacing: -0.055em;
+        word-spacing: -0.12em;
+      }
+      #startup span { opacity: 0.58; }
+      #startup button, #startup noscript {
+        position: absolute;
+        top: calc(50% + 20px);
+        color: #c4baad;
+        font: 500 14px/44px system-ui, sans-serif;
+      }
+      #startup button {
+        padding: 0 20px;
+        border: 0;
+        border-radius: 24px;
+        background: #f1ebe214;
+        cursor: pointer;
+      }
+      #startup button:active { background: #f1ebe22b; }
+    </style>
   </head>
   <body style="background-color: #11100f">
+    <div id="startup">
+      <div role="status" lang="en"><strong>Replay ’26</strong> <span>Remastered</span></div>
+      <button type="button" hidden></button>
+      <noscript>请启用 JavaScript / Enable JavaScript</noscript>
+    </div>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
+    <script>
+      (() => {
+        function offerRetry() {
+          const retry = document.querySelector('#startup button[hidden]')
+          if (!retry) return
+          const lang = navigator.language || 'en'
+          const labels = { zh: '刷新页面', ja: '再読み込み', ko: '새로고침', fr: 'Actualiser', es: 'Recargar' }
+          retry.lang = lang
+          retry.textContent = /^(zh-(Hant|TW|HK|MO)|yue)/i.test(lang)
+            ? '重新載入' : labels[lang.split('-')[0]] || 'Reload'
+          retry.onclick = () => location.reload()
+          retry.hidden = false
+        }
+        setTimeout(offerRetry, 8000)
+        document.querySelector('script[type="module"][src]')?.addEventListener('error', offerRetry)
+        function loadStyles() {
+          const styles = document.querySelectorAll('template[data-app-style]')
+          let pending = styles.length
+          for (const template of styles) {
+            const link = template.content.firstElementChild
+            link.onerror = offerRetry
+            link.onload = () => {
+              if (!link.sheet?.cssRules.length) return offerRetry()
+              template.remove()
+              if (--pending === 0) document.dispatchEvent(new Event('replay-styled'))
+            }
+            document.head.append(link)
+          }
+        }
+        if (document.hidden) loadStyles()
+        else requestAnimationFrame(loadStyles)
+      })()
+    </script>
   </body>
 </html>
