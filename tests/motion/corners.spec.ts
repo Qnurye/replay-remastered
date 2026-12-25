@@ -100,9 +100,18 @@ for (const width of [320, 1100]) {
         const button = page.locator(next === 'facts-open' ? '.sheet-footer .tier-b' : '.sheet .primary-btn');
         await expect(button).toBeVisible();
         await frames(page);
-        await concentric(button, '.sheet', 'bottom');
-        await concentric(button.locator('[data-glass-lens]'), next === 'facts-open' ? '.tier-b' : '.primary-btn');
-        if (next === 'history-open') await concentric(page.locator('.steps li:first-child .step-index'), '.steps', 'top-end');
+        if (next === 'facts-open') {
+          await concentric(button, '.sheet', 'bottom');
+          await concentric(button.locator('[data-glass-lens]'), '.tier-b');
+        } else {
+          const reminder = action(page, 'import-reminder');
+          await expect(reminder).toBeVisible();
+          await concentric(button, '.sheet', 'inline');
+          await concentric(button.locator('[data-glass-lens]'), '.primary-btn');
+          await concentric(reminder, '.sheet', 'bottom');
+          await concentric(reminder.locator('[data-glass-lens]'), '.secondary-btn');
+          await concentric(page.locator('.steps li:first-child .step-index'), '.steps', 'top-end');
+        }
         await page.keyboard.press('Escape');
         await expect(page.locator('.sheet')).toHaveCount(0);
       }
