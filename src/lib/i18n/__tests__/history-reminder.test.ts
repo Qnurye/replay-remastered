@@ -7,7 +7,8 @@ it.each(LOCALE_LIST)('offers a seven day reminder and explains how to confirm it
   const steps = guidance('WHEN');
   for (const text of [...Object.values(labels), steps]) {
     expect(text.trim()).toBeTruthy();
-    expect(text).not.toMatch(/[·—]|https?:/);
+    expect(text).not.toContain(String.fromCodePoint(183));
+    expect(text).not.toMatch(/—|https?:/);
   }
   expect(labels.action).toContain('7');
   expect(steps).toContain('WHEN');
