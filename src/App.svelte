@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fitReading } from './lib/ui/reading-layout';
-  import { onDestroy, onMount, tick, type Component } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import type {
     ReplayDataset,
     ReportState,
@@ -12,6 +12,8 @@
   import type { MessageKey } from './lib/i18n';
   import { i18n } from './lib/i18n/store.svelte';
   import LandingView from './lib/components/LandingView.svelte';
+  import EdgeStateView from './lib/components/EdgeStateView.svelte';
+  import TierBModal from './lib/components/TierBModal.svelte';
   import BrowserGuide from './lib/components/BrowserGuide.svelte';
   import { embeddedBrowser } from './lib/embedded-browser';
   import Wordmark from './lib/ui/Wordmark.svelte';
@@ -24,7 +26,7 @@
   import { diagnostics, type ComponentName } from './lib/diagnostics';
   import { withTimeout } from './lib/timeout';
   import { connectionCopy, type ConnectionCopy } from './lib/connection-copy';
-  import { loadEdgeStateView, loadTierBModal, loadTierBParser, prepareLiveReport, ReportModuleError, scheduleWarm, warmLandingOverlays } from './lib/preload';
+  import { loadTierBParser, prepareLiveReport, ReportModuleError, scheduleWarm } from './lib/preload';
   import { consumeAppleResume, recoverReportAssets } from './lib/asset-recovery';
   import { consumeInterruptedMount, watchReportMount } from './lib/report-recovery';
   import { beginConnection, importContext, importReason, reportCounter, reportResult, type ConnectionTrigger } from './lib/metrics';
@@ -60,6 +62,7 @@
 
   let view = $state<'landing' | 'report'>('landing');
   let reloadNotice: HTMLDialogElement;
+  let reloadOpen = $state(false);
   let stopReload: (() => void) | undefined;
   let activeDataset = $state.raw<ReplayDataset | null>(null);
   let forcedErrorState = $state<ConnectionCopy | null>(null);
@@ -98,8 +101,6 @@
   type StoryShell = typeof import('./lib/components/StoryShell.svelte').default;
   let StoryShellComponent = $state.raw<StoryShell | null>(null);
   let storyShell = $state.raw<ReturnType<StoryShell>>();
-  let EdgeStateViewComponent = $state.raw<Component<any> | null>(null);
-  let TierBModalComponent = $state.raw<Component<any> | null>(null);
   let buildReportStateFn = $state.raw<BuildReportStateFn | null>(null);
   let player = $state.raw<PreviewPlayerController | null>(null);
 
@@ -147,30 +148,23 @@
   function showReloadNotice() {
     if (reloadNotice?.isConnected && !reloadNotice.open) {
       reloadNotice.showModal();
+      reloadOpen = true;
       stopReload = interactions()?.overlay('reload');
     }
+  }
+
+  function closeReloadNotice() {
+    reloadOpen = false;
+    stopReload?.();
+    stopReload = undefined;
   }
 
   function warmReport() {
     void ensureReportDeps().catch(error => recordLoadError(error, 'report'));
   }
 
-  async function ensureEdgeStateView(onError: typeof recordLoadError = showLoadError) {
-    if (EdgeStateViewComponent) return true;
-    const module = await withTimeout(loadEdgeStateView(), 10_000).catch(error => onError(error, 'error-page'));
-    if (!module) return false;
-    EdgeStateViewComponent = module.default;
-    return true;
-  }
-
-  async function openTierBModal() {
+  function openTierBModal() {
     if (isLoading) return;
-    void loadTierBParser().catch(() => {});
-    if (!TierBModalComponent) {
-      const module = await loadTierBModal().catch(error => showLoadError(error, 'import'));
-      if (!module) return;
-      TierBModalComponent = module.default;
-    }
     tierBFailure = null;
     tierBOpen = true;
   }
@@ -205,13 +199,7 @@
       prepareAppleMusic();
       if (resume && availability.configured && hasStoredAppleSession()) void connectAppleMusic(undefined, 'resume');
     }
-    const cancelWarm = resumingMount ? undefined : scheduleWarm(() => {
-      void warmLandingOverlays().then(module => {
-        if (module) TierBModalComponent = module.default;
-      });
-      void ensureEdgeStateView(recordLoadError);
-      warmReport();
-    });
+    const cancelWarm = resumingMount ? undefined : scheduleWarm(warmReport);
     return () => {
       cancelWarm?.();
       mountWatch?.clear();
@@ -352,16 +340,11 @@
     try {
       if (!availability.configured) {
         launchMode = 'abort';
-        if (!(await ensureEdgeStateView())) return finish('load-error');
         forcedErrorState = connectionCopy('no-developer-token');
         view = 'report';
         return finish('no-developer-token', { auth_stage: 'developer-token', auth_reason: 'disabled' });
       }
       const dataset = await loadLiveDataset(connection, trigger !== 'click');
-      if (!dataset.songs.length && !(await ensureEdgeStateView())) {
-        launchMode = 'abort';
-        return finish('load-error');
-      }
       if (!dataset.songs.length) launchMode = 'abort';
       if (sources && dataset.songs.length) {
         const history = await loadTierBParser();
@@ -405,7 +388,6 @@
       if (failure?.auth_stage === 'apple-api') appleConnected = mk.hasSavedAppleSession();
       else mk.resetAfterConnectionFailure(error);
       const result = failure ? mk.musicKitFailure(error) : 'network';
-      if (!(await ensureEdgeStateView())) return finish('load-error');
       activeDataset = null;
       forcedErrorState = connectionCopy(result, failure);
       view = 'report';
@@ -429,7 +411,7 @@
   }
 
   async function handleDisconnectAppleMusic() {
-    const mk = await loadMusicKit().catch(error => showLoadError(error, 'musickit'));
+    const mk = await withTimeout(loadMusicKit(), 10_000).catch(error => showLoadError(error, 'musickit'));
     if (!mk) return;
     await mk.disconnectAppleMusic();
     appleConnected = false;
@@ -480,7 +462,7 @@
     const context = importContext(file, !!official);
     count({ event: 'import_start', ...context });
     try {
-      const [history] = await Promise.all([loadTierBParser(), ensureReportDeps()]).catch(cause => {
+      const [history] = await withTimeout(Promise.all([loadTierBParser(), ensureReportDeps()]), 15_000).catch(cause => {
         throw new Error('history-load-failed', { cause });
       });
       if (version !== importVersion) return;
@@ -591,9 +573,7 @@
     importOpen={tierBOpen}
     {isLoading}
     onConnectAppleMusic={requestAppleMusic}
-    onOpenTierB={() => void openTierBModal()}
-    onWarmReport={warmReport}
-    onLoadError={error => showLoadError(error, 'landing')}
+    onOpenTierB={openTierBModal}
     {appleConnected}
     onDisconnectAppleMusic={() => void handleDisconnectAppleMusic()}
   />
@@ -610,41 +590,39 @@
       onPrepareAppleMusic={prepareAppleMusic}
       onConnectAppleMusic={() => requestAppleMusic()}
       onBackToLanding={backToLanding}
-      onOpenTierB={() => void openTierBModal()}
+      onOpenTierB={openTierBModal}
       {appleConnected}
       canConnectHistory={availability.configured && activeDataset?.source === 'local' && !sources?.official}
       onDisconnectAppleMusic={() => void handleDisconnectAppleMusic()}
     />
   {/key}
-{:else if EdgeStateViewComponent}
-  <EdgeStateViewComponent
+{:else if reportState.kind === 'empty' || reportState.kind === 'error'}
+  <EdgeStateView
     state={reportState}
     onBackToLanding={backToLanding}
     onRetry={retryEdgeState}
     onOpenSample={() => void openSample('curator-2026')}
-    onOpenHistory={() => void openTierBModal()}
+    onOpenHistory={openTierBModal}
   />
 {/if}
 
-{#if TierBModalComponent}
-  <div class="sheet-palette" {...(storyShell?.getSheetPalette() ?? { 'data-surface': 'dark' })}>
-    <TierBModalComponent
-      open={tierBOpen && !browserGuide}
-      existing={tierB}
-      catalogAvailable={availability.configured}
-      {loadingCatalog}
-      {catalogProgress}
-      onFillCatalog={fillCatalog}
-      onConnectAppleMusic={() => requestAppleMusic()}
-      year={importYear}
-      isParsing={isParsingTierB}
-      errorMessage={tierBError}
-      onClose={closeTierBModal}
-      onSelectFile={handleSelectTierBFile}
-      onClearTierB={handleClearTierB}
-    />
-  </div>
-{/if}
+<div class="sheet-palette" {...(storyShell?.getSheetPalette() ?? { 'data-surface': 'dark' })}>
+  <TierBModal
+    open={tierBOpen && !browserGuide}
+    existing={tierB}
+    catalogAvailable={availability.configured}
+    {loadingCatalog}
+    {catalogProgress}
+    onFillCatalog={fillCatalog}
+    onConnectAppleMusic={() => requestAppleMusic()}
+    year={importYear}
+    isParsing={isParsingTierB}
+    errorMessage={tierBError}
+    onClose={closeTierBModal}
+    onSelectFile={handleSelectTierBFile}
+    onClearTierB={handleClearTierB}
+  />
+</div>
 
 {#if browserGuide}
   <BrowserGuide wechat={embedded?.channel === 'wechat'} onClose={() => browserGuide = undefined} onContinue={connectHere} />
@@ -662,8 +640,8 @@
   onStopWaiting={waitingForApple ? () => authorization?.abort() : undefined}
 />
 
-<dialog class="reload" bind:this={reloadNotice} aria-labelledby="reload-message" onclose={() => stopReload?.()}>
-  <p id="reload-message" {@attach node => fitReading(node, i18n.locale)}>{i18n.t(activeDataset ? 'common.reportLoadFailed' : 'common.loadFailed')}</p>
+<dialog class="reload" bind:this={reloadNotice} aria-labelledby="reload-message" onclose={closeReloadNotice}>
+  <p id="reload-message" {@attach reloadOpen ? node => fitReading(node, i18n.locale) : undefined}>{i18n.t(activeDataset ? 'common.reportLoadFailed' : 'common.loadFailed')}</p>
   <form method="dialog">
     <button data-action="reload-cancel" type="submit">{i18n.t('common.close')}</button>
     <button data-action="reload-confirm" type="button" onclick={() => location.reload()}>{i18n.t('common.reload')}</button>
@@ -685,6 +663,7 @@
   .reload {
     --dialog-inset: 16px;
     --button-radius: var(--radius-md);
+    pointer-events: auto;
     width: min(340px, calc(100% - 40px));
     padding: 25px var(--dialog-inset) var(--dialog-inset);
     background: #24211e;

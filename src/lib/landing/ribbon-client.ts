@@ -1,8 +1,6 @@
 import { mountWorkerCanvas } from '../ui/worker-canvas';
-import { landingCovers } from './covers';
 import { measureLenses } from './glass-lenses';
 import type { RibbonInit, RibbonMessage } from './ribbon-messages';
-import { createRibbonRenderer } from './cover-ribbon';
 
 interface RibbonOptions {
   surface: HTMLElement;
@@ -19,19 +17,28 @@ export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor,
     const painted = () => {
       surface.dataset.optics = 'scene';
     };
-    const renderer = worker ? undefined : createRibbonRenderer(canvas, landingCovers, animated, painted);
-    if (!worker && !renderer) return;
     if (worker) {
       worker.onmessage = ({ data }) => { if (data === 'painted') painted(); };
       const offscreen = canvas.transferControlToOffscreen();
-      worker.postMessage({ type: 'init', canvas: offscreen, covers: landingCovers, animated } satisfies RibbonInit, [offscreen]);
+      worker.postMessage({ type: 'init', canvas: offscreen, animated } satisfies RibbonInit, [offscreen]);
+      return listen(message => worker.postMessage(message));
     }
 
-    function send(message: RibbonMessage) {
-      if (worker) worker.postMessage(message);
-      else renderer?.receive(message);
-    }
+    let disconnect: (() => void) | undefined;
+    void import('./cover-ribbon').then(({ createRibbonRenderer }) => {
+      if (canvas.parentElement !== host) return;
+      const renderer = createRibbonRenderer(canvas, animated, painted);
+      if (!renderer) return canvas.remove();
+      const stop = listen(renderer.receive);
+      disconnect = () => {
+        stop();
+        renderer.destroy();
+      };
+    }).catch(() => canvas.remove());
+    return () => disconnect?.();
+  });
 
+  function listen(send: (message: RibbonMessage) => void) {
     const events = new AbortController();
     const passive = { passive: true, signal: events.signal };
     let lenses: HTMLElement[] = [];
@@ -127,9 +134,8 @@ export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor,
       controls.disconnect();
       sizes.disconnect();
       delete surface.dataset.optics;
-      renderer?.destroy();
     };
-  });
+  }
 
   return {
     setCovered(value: boolean) {

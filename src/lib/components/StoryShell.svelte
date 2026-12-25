@@ -24,7 +24,7 @@
   import { i18n } from '../i18n/store.svelte';
   import { buildSlidePalette, paletteToCssVars, plainSleeve, sheetBackground } from '../color';
   import { acquireProMotionBoost } from '../motion/promotion';
-  import { loadFactsSheet, warmReportOverlays } from '../preload';
+  import { loadFactsSheet } from '../preload';
   import { createPagePosters } from '../poster/page';
   import PosterDownload from '../poster/PosterDownload.svelte';
   import { posterTheme } from '../poster/edition';
@@ -156,9 +156,9 @@
 
   onMount(() => {
     if (lightweightReport()) return;
-    void warmReportOverlays().then((module) => {
-      if (module) FactsSheetComponent ??= module.default;
-    });
+    void loadFactsSheet().then(module => {
+      FactsSheetComponent ??= module.default;
+    }, () => {});
   });
 
   const PLAYER_SLIDES: SlideId[] = ['color-ribbon', 'top-song', 'top-songs', 'artists-albums', 'release-era'];

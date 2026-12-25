@@ -11,11 +11,7 @@ export function createModuleLoader<T>(importer: () => Promise<T>): () => Promise
   };
 }
 
-export const loadLandingSheets = createModuleLoader(() => import('./components/landing-sheets'));
-export const loadNativeSheet = createModuleLoader(() => import('./components/NativeSheet.svelte'));
-export const loadTierBModal = createModuleLoader(() => import('./components/TierBModal.svelte'));
 export const loadFactsSheet = createModuleLoader(() => import('./components/FactsSheet.svelte'));
-export const loadEdgeStateView = createModuleLoader(() => import('./components/EdgeStateView.svelte'));
 export const loadTierBParser = createModuleLoader(() => import('./tier-b'));
 
 export class ReportModuleError extends Error {
@@ -58,21 +54,4 @@ export function scheduleWarm(task: () => void): () => void {
   });
   let cancel = () => cancelAnimationFrame(frame);
   return () => cancel();
-}
-
-type WarmErrorHandler = (error: unknown) => void;
-
-export function warmLandingOverlays(onError?: WarmErrorHandler) {
-  void loadNativeSheet().catch(error => onError?.(error));
-  return loadTierBModal().catch(error => { onError?.(error); });
-}
-
-export function warmReportOverlays(onError?: WarmErrorHandler) {
-  void loadNativeSheet().catch(error => onError?.(error));
-  return loadFactsSheet().catch(error => { onError?.(error); });
-}
-
-export function warmImportRuntime(onError?: WarmErrorHandler) {
-  void loadTierBModal().catch(error => onError?.(error));
-  void loadTierBParser().catch(error => onError?.(error));
 }

@@ -1,5 +1,5 @@
 import { hexToRgb } from '../color';
-import type { LandingCover } from './covers';
+import { landingCovers, type LandingCover } from './covers';
 import { createWebGLFrameLoop } from '../ui/webgl-frame-loop';
 import type { RibbonLayout, RibbonMessage, RibbonRect } from './ribbon-messages';
 import { createRibbon, landingKnot, VERTEX_FLOATS, type RibbonPose } from './ribbon-geometry';
@@ -129,7 +129,6 @@ function createTarget(gl: GL) {
 
 export function createRibbonRenderer(
   canvas: RibbonCanvas,
-  artwork: readonly LandingCover[],
   animated: boolean,
   onFirstFrame: () => void,
 ) {
@@ -140,7 +139,7 @@ export function createRibbonRenderer(
     depth: false,
   });
   if (!gl) return;
-  const covers = artwork.slice(0, MAX_COVERS);
+  const covers = landingCovers.slice(0, MAX_COVERS);
   const count = covers.length;
   const ribbon = createRibbon(count, SUBDIVISIONS);
   const ribbonProgram = link(gl, ribbonVertex, ribbonFragment);

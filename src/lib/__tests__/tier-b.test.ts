@@ -212,6 +212,38 @@ it('separates a missing history worker after deployment from unreadable files', 
   }
 });
 
+it('stops a stalled worker download without timing out local file parsing', async () => {
+  const terminate = vi.fn();
+  let reply: (data: unknown) => void;
+  vi.useFakeTimers();
+  vi.stubGlobal('Worker', class {
+    onmessage?: (message: { data: unknown }) => void;
+    terminate = terminate;
+    postMessage() {
+      reply = data => this.onmessage?.({ data });
+    }
+  });
+  try {
+    const file = new File([csv], 'plays.csv');
+    const stalled = expect(parseTierBFile(file)).rejects.toThrow('history-load-failed');
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(terminate).toHaveBeenCalledOnce();
+    await stalled;
+
+    const reading = parseTierBFile(file);
+    reply!('reading');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(terminate).toHaveBeenCalledOnce();
+    const report = parseTierBCsvText(csv, file.name);
+    reply!(report);
+    await expect(reading).resolves.toEqual(report);
+    expect(terminate).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});
+
 it('parses a local CSV and a ZIP with a preferred nested history file', async () => {
   const direct = await parseTierBFile(new File([csv], 'plays.csv'));
   const zip = new JSZip();
