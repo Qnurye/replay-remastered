@@ -6,7 +6,9 @@
   import { fly } from 'svelte/transition';
   import type { TierBEnrichment } from '../types';
   import type { CatalogLookup } from '../tier-b';
+  import { APPLE_PRIVACY_URL, downloadReminder, reminderCalendar, reminderTime } from '../history-reminder';
   import { historyNote, historyStats } from '../history-summary';
+  import { historyReminder } from '../i18n/history-reminder';
   import { i18n } from '../i18n/store.svelte';
   import { prefersReducedMotion } from '../motion/reduced-motion';
   import ListExpansion from '../ui/ListExpansion.svelte';
@@ -41,10 +43,10 @@
 
   const ACCEPT = '.zip,.csv,application/zip,text/csv';
   const PRIVACY_HOST = 'privacy.apple.com';
-  const PRIVACY_URL = 'https://privacy.apple.com';
 
   let step = $state<Step>('guide');
   let isDragging = $state(false);
+  let reminder = $state<Date | 'failed'>();
   let flow = $state<HTMLDivElement>();
 
   $effect(() => {
@@ -52,6 +54,7 @@
       step = existing ? 'upload' : 'guide';
       isDragging = false;
       byName = false;
+      reminder = undefined;
     }
   });
 
@@ -66,6 +69,25 @@
 
   const stats = $derived(existing ? historyStats(existing, i18n.locale) : []);
   const note = $derived(existing ? historyNote(existing, i18n.locale) : '');
+
+  const reminderCopy = $derived(historyReminder[i18n.locale]);
+  const reminderNote = $derived.by(() => {
+    if (!reminder) return '';
+    if (reminder === 'failed') return reminderCopy.failed;
+    return reminderCopy.guidance(new Intl.DateTimeFormat(i18n.meta.intl, {
+      month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit',
+    }).format(reminder));
+  });
+
+  function saveReminder() {
+    const now = new Date();
+    try {
+      downloadReminder(reminderCalendar(now, reminderCopy));
+      reminder = reminderTime(now);
+    } catch {
+      reminder = 'failed';
+    }
+  }
 
   function splitAtPrivacyHost(text: string) {
     const at = text.indexOf(PRIVACY_HOST);
@@ -135,7 +157,7 @@
               <li>
                 <span class="step-index" aria-hidden="true">{index + 1}</span>
                 <span class="step-text"><ReadingText text={item.lead} />{#if item.linked}<a
-                      href={PRIVACY_URL}
+                      href={APPLE_PRIVACY_URL}
                       target="_blank"
                       rel="noopener noreferrer"
                       data-action="apple-privacy-link"
@@ -151,6 +173,17 @@
               <GlassLens tone="light" prominent />
               {i18n.t('tierB.startImport')}
             </button>
+            <div class="reminder">
+              <div role="status">
+                {#if reminderNote}
+                  <p class="reminder-note" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={reminderNote} /></p>
+                {/if}
+              </div>
+              <button data-action data-private type="button" class="secondary-btn" onclick={saveReminder}>
+                <GlassLens />
+                {reminderCopy.action}
+              </button>
+            </div>
           </div>
         </div>
       {:else}
@@ -588,7 +621,19 @@
     gap: 8px;
   }
 
-  .primary-btn {
+  .reminder {
+    display: grid;
+  }
+
+  .reminder-note {
+    margin: 4px 4px 12px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+
+  .primary-btn,
+  .secondary-btn {
     position: relative;
     isolation: isolate;
     min-height: 50px;
@@ -604,7 +649,14 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  .primary-btn:focus-visible {
+  .secondary-btn {
+    padding-block: 8px;
+    font-size: 15px;
+    color: var(--text-primary);
+  }
+
+  .primary-btn:focus-visible,
+  .secondary-btn:focus-visible {
     outline: 2px solid var(--text-primary);
     outline-offset: 3px;
   }
