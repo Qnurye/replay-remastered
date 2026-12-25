@@ -17,7 +17,9 @@ export async function importOfflineHistory(page: Page) {
   });
 }
 
-export async function prepareLogin(page: Page, chart: 'annual' | 'monthly' = 'annual', entry = '/') {
+type Chart = 'annual' | 'monthly' | 'artwork';
+
+export async function prepareLogin(page: Page, chart: Chart = 'annual', entry = '/') {
   await page.route('https://api.music.apple.com/**', route => {
     const url = new URL(route.request().url());
     const songs = Array.from({ length: 12 }, (_, index) => ({
@@ -26,6 +28,9 @@ export async function prepareLogin(page: Page, chart: 'annual' | 'monthly' = 'an
         name: 'Song ' + index, artistName: 'Artist ' + index, albumName: 'Album ' + index,
         releaseDate: (REPORT_YEAR - index) + '-02-01', genreNames: ['Jazz'],
         ...(chart === 'monthly' && { durationInMillis: 180000 }),
+        ...(chart === 'artwork' && {
+          artwork: { width: 1200, height: 1200, bgColor: '223344', url: 'https://is1-ssl.mzstatic.com/art/' + index + '/{w}x{h}bb.{f}' },
+        }),
       },
     }));
     const annual = {
@@ -66,7 +71,7 @@ export async function prepareLogin(page: Page, chart: 'annual' | 'monthly' = 'an
   await expect(heading).not.toHaveCSS('color', 'rgba(0, 0, 0, 0)');
 }
 
-export async function openLogin(page: Page, chart: 'annual' | 'monthly' = 'annual', entry = '/') {
+export async function openLogin(page: Page, chart: Chart = 'annual', entry = '/') {
   await prepareLogin(page, chart, entry);
   await action(page, 'connect').first().click();
   await expect(page.locator('html')).toHaveAttribute('data-authorizing', 'true');

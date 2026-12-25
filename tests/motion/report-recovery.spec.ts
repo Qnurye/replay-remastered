@@ -1,0 +1,74 @@
+import { openLogin, prepareLogin } from './apple';
+import { action, continueFromNotice, expect, frames, test, turn } from './report';
+
+const marker = 'replay-remastered:report-mount:v1';
+
+test('an interrupted report renders once with fewer covers and no new Apple login', async ({ page }) => {
+  const covers: string[] = [];
+  await page.route('https://is1-ssl.mzstatic.com/art/**', route => {
+    covers.push(route.request().url());
+    return route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#234"/></svg>',
+    });
+  });
+  await openLogin(page, 'artwork');
+  await expect(page.locator('.launch .veil')).toHaveCSS('opacity', '1');
+  await expect(page.locator('.landing')).toHaveCount(0);
+  const stamp = await page.evaluate(key => new Promise<string | null>(resolve => {
+    const watch = new MutationObserver(() => {
+      if (!document.querySelector('main.canvas')) return;
+      watch.disconnect();
+      resolve(sessionStorage.getItem(key));
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    window.dispatchEvent(new Event('accept-login'));
+  }), marker);
+  expect(stamp).toMatch(/^\d+$/);
+  await expect(page.locator('.launch')).toHaveCount(0);
+  const sleeves = page.locator('.record .sleeve img');
+  await expect(sleeves.first()).toHaveAttribute('src', /640x640bb\.jpg$/);
+  const regularCount = await sleeves.count();
+  expect(regularCount).toBeGreaterThan(5);
+  await frames(page, 3);
+  expect(await page.evaluate(key => sessionStorage.getItem(key), marker)).toBeNull();
+  expect(covers.some(url => url.endsWith('/640x640bb.jpg'))).toBe(true);
+  expect(covers.some(url => url.endsWith('/1200x1200bb.jpg'))).toBe(false);
+
+  await page.evaluate(([key, value]) => sessionStorage.setItem(key, value), [marker, stamp!]);
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-report-recovery', 'true');
+  await expect(sleeves.first()).toHaveAttribute('src', /384x384bb\.jpg$/);
+  expect(await sleeves.count()).toBeLessThanOrEqual(5);
+  await expect(page.locator('html')).not.toHaveAttribute('data-login-count');
+  await expect(page.locator('.stage [data-optics]')).toHaveCount(0);
+  expect(await page.evaluate(key => sessionStorage.getItem(key), marker)).toBeNull();
+  await continueFromNotice(page);
+  await turn(page, 2);
+  await expect(page.locator('main.canvas .slide-frame')).toHaveAttribute('data-slide', 'top-song');
+
+  await page.reload();
+  await expect(action(page, 'reconnect')).toBeVisible();
+  await expect(page.locator('html')).not.toHaveAttribute('data-report-recovery');
+  await expect(page.locator('html')).not.toHaveAttribute('data-login-count');
+});
+
+test('a mount marker cannot bypass a missing session or a requested demo', async ({ page }) => {
+  await prepareLogin(page);
+  await page.evaluate(key => sessionStorage.setItem(key, String(Date.now())), marker);
+  await page.reload();
+  await expect(action(page, 'connect')).toBeVisible();
+  await expect(page.locator('html')).not.toHaveAttribute('data-login-count');
+  expect(await page.evaluate(key => sessionStorage.getItem(key), marker)).toBeNull();
+  await page.evaluate(key => {
+    sessionStorage.setItem(key, String(Date.now()));
+    localStorage.setItem('replay-rewritten:apple-music-session:v1', JSON.stringify({
+      musicUserToken: 'synthetic', storefront: 'us', savedAt: Date.now(),
+    }));
+  }, marker);
+  await page.goto('/?demo=crate');
+  await expect(page.locator('main.canvas .slide-frame')).toHaveAttribute('data-slide', 'color-ribbon');
+  await expect(page.locator('html')).not.toHaveAttribute('data-report-recovery');
+  await expect(page).toHaveURL('/?demo=crate');
+  expect(await page.evaluate(key => sessionStorage.getItem(key), marker)).toBeNull();
+});

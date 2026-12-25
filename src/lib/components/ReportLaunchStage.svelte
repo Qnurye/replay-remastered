@@ -42,6 +42,7 @@
     mode?: 'reveal' | 'abort';
     stage?: LaunchStage;
     hasPreviews?: boolean;
+    onCovered?: () => void;
     onStopWaiting?: () => void;
     onOpenLogin?: () => void;
   }
@@ -57,7 +58,7 @@
   type Exit = 'reveal' | 'abort';
 
   let {
-    active, origin = null, label, reducedMotion, mode = 'reveal', stage = 'opening', hasPreviews = false, onStopWaiting, onOpenLogin,
+    active, origin = null, label, reducedMotion, mode = 'reveal', stage = 'opening', hasPreviews = false, onCovered, onStopWaiting, onOpenLogin,
   }: Props = $props();
 
   const SWATCHES = ['#3a3a3c', '#2e2e30', '#48484a', '#262628', '#525254'];
@@ -137,6 +138,7 @@
     const fade = typeof node.animate === 'function'
       ? node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: CALM_FADE_MS, easing: 'ease-out' })
       : null;
+    if (fade) fade.onfinish = () => onCovered?.();
     window.addEventListener('resize', fit);
     return () => {
       fade?.cancel();
@@ -161,6 +163,7 @@
     const edge = rim.animate(samples.map(t => ({ opacity: hairlineRingOpacity(t) })), VEIL_DURATION_MS);
     const enter = veil.animate([{ opacity: 0 }, { opacity: 0, offset: 0.35 }, { opacity: 1 }], VEIL_DURATION_MS);
     grow.onfinish = () => { disc.hidden = true; };
+    enter.onfinish = () => onCovered?.();
     window.addEventListener('resize', resize);
     return () => {
       grow.cancel();

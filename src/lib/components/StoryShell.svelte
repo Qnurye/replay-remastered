@@ -1,6 +1,7 @@
 <script lang="ts">
   import RollingNumber from '../ui/RollingNumber.svelte';
   import { nativeGlassOptics } from '../ui/glass-optics';
+  import { lightweightReport } from '../report-recovery';
   import { glassFaceColor } from '../ui/glass-surface';
   import { ribbonGradient, ribbonPosition } from '../analytics';
   import { analysisSlides } from '../portrait';
@@ -154,6 +155,7 @@
   onMount(() => onReportAction('report_ready'));
 
   onMount(() => {
+    if (lightweightReport()) return;
     void warmReportOverlays().then((module) => {
       if (module) FactsSheetComponent ??= module.default;
     });
@@ -395,11 +397,13 @@
 
   $effect(() => {
     void preloadSlide(slides[currentIndex]);
+    if (lightweightReport()) return;
     void preloadSlide(slides[currentIndex + 1]);
     void preloadSlide(slides[currentIndex - 1]);
   });
 
   $effect(() => {
+    if (lightweightReport()) return;
     const queue = [...slides];
     let timer: ReturnType<typeof setTimeout>;
     let stopped = false;
@@ -621,7 +625,7 @@
 
   function dockOptics(node: HTMLElement) {
     const source = node.parentElement?.querySelector<HTMLElement>('main.canvas');
-    if (!source || nativeGlassOptics(true)) return;
+    if (!source || lightweightReport() || nativeGlassOptics(true)) return;
     let live = true;
     let stop: (() => void) | undefined;
     void import('../ui/dock-projection').then(({ projectDock }) => {
