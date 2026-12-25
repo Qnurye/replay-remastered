@@ -1,12 +1,11 @@
 <script lang="ts">
-  import RollingNumber from '../ui/RollingNumber.svelte';
   import { fitReading } from '../ui/reading-layout';
   import ReadingText from '../ui/ReadingText.svelte';
   import { tick } from 'svelte';
   import { fly } from 'svelte/transition';
   import type { TierBEnrichment } from '../types';
   import type { CatalogLookup } from '../tier-b';
-  import { historyNote, historyStats } from '../history-summary';
+  import { loadTierBParser } from '../preload';
   import { i18n } from '../i18n/store.svelte';
   import { prefersReducedMotion } from '../motion/reduced-motion';
   import ListExpansion from '../ui/ListExpansion.svelte';
@@ -35,7 +34,6 @@
   }: Props = $props();
   let catalog = $state(true);
   let byName = $state(false);
-  const chart = $derived(existing?.chart);
 
   type Step = 'guide' | 'upload';
 
@@ -63,9 +61,6 @@
       i18n.t('tierB.guideStep4'),
     ].map(splitAtPrivacyHost),
   );
-
-  const stats = $derived(existing ? historyStats(existing, i18n.locale) : []);
-  const note = $derived(existing ? historyNote(existing, i18n.locale) : '');
 
   function splitAtPrivacyHost(text: string) {
     const at = text.indexOf(PRIVACY_HOST);
@@ -160,63 +155,12 @@
           {/if}
 
           {#if existing}
-            <section class="existing" aria-label={existing.sourceFileName}>
-              <p class="existing-file">{existing.sourceFileName}</p>
-              <p class="date-range">{existing.firstPlayDate} – {existing.lastPlayDate}</p>
-              <dl class="stats">
-                {#each stats as stat (stat.label)}
-                  <div class="stat">
-                    <dt>{stat.label}</dt>
-                    <dd><RollingNumber value={stat.value} /></dd>
-                  </div>
-                {/each}
-              </dl>
-              {#if note}
-                <p class="history-note"><ReadingText text={note} /></p>
-              {/if}
-              {#if chart}
-                <div class="chart-summary">
-                  <p class="coverage"><RollingNumber value={i18n.t('tierB.coverage', {
-                    covers: i18n.number(chart.covers), details: i18n.number(chart.details), total: i18n.number(chart.total),
-                  })} /></p>
-                  {#if chart.equivalents}
-                    <p><RollingNumber value={i18n.t('tierB.equivalents', { n: i18n.number(chart.equivalents) })} /></p>
-                  {/if}
-                  {#if chart.searched}
-                    <p><RollingNumber value={i18n.t('tierB.searched', { n: i18n.number(chart.searched) })} /></p>
-                  {/if}
-                  {#if loadingCatalog}
-                    <p class="tabular" role="status">{i18n.t('tierB.loadingCatalog')} <RollingNumber value={catalogProgress} /></p>
-                  {:else if catalogAvailable}
-                    {#if chart.canRetry}
-                      <button data-action="import-lookup" type="button" class="lookup" disabled={isParsing}
-                        onclick={() => onFillCatalog(false)}>
-                        <GlassLens />
-                        {i18n.t('tierB.retryCatalog')}
-                      </button>
-                    {/if}
-                    {#if chart.canSearch}
-                      <p>{i18n.t('tierB.titlePrivacy')}</p>
-                      <button data-action="import-lookup" type="button" class="lookup" disabled={isParsing}
-                        onclick={() => onFillCatalog(true)}>
-                        <GlassLens />
-                        {i18n.t('tierB.lookup')}
-                      </button>
-                    {/if}
-                  {/if}
-                  {#if chart.shared !== undefined}
-                    <p class="overlap"><RollingNumber value={i18n.t('tierB.shared', {
-                      shared: i18n.number(chart.shared), apple: i18n.number(chart.officialTotal!), local: i18n.number(chart.total),
-                    })} /></p>
-                  {:else if catalogAvailable}
-                    <button data-action="connect" type="button" class="primary-btn" disabled={isParsing} onclick={onConnectAppleMusic}>
-                      <GlassLens tone="light" prominent />
-                      {i18n.t('tierB.connect')}
-                    </button>
-                  {/if}
-                </div>
-              {/if}
-            </section>
+            {#await loadTierBParser() then { HistoryDetails }}
+              <HistoryDetails
+                {existing} {isParsing} {catalogAvailable} {loadingCatalog}
+                {catalogProgress} {onFillCatalog} {onConnectAppleMusic}
+              />
+            {/await}
           {/if}
 
           {#if catalogAvailable}
@@ -248,7 +192,11 @@
             </span>
             <span class="drop-title">
               {isParsing ? i18n.t(loadingCatalog ? 'tierB.loadingCatalog' : 'tierB.parsing') : isDragging ? i18n.t('tierB.dropActive') : i18n.t('tierB.dropTitle')}
-              {#if loadingCatalog && catalogProgress}<span class="tabular"><RollingNumber value={catalogProgress} /></span>{/if}
+              {#if loadingCatalog && catalogProgress}
+                {#await loadTierBParser() then { RollingNumber }}
+                  <span class="tabular"><RollingNumber value={catalogProgress} /></span>
+                {/await}
+              {/if}
             </span>
             <span class="drop-hint" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{i18n.t('tierB.dropHint', { year })}</span>
             <span class="drop-cta"><GlassLens tone="light" prominent />{i18n.t('tierB.chooseFile')}</span>
@@ -388,91 +336,12 @@
     color: var(--text-muted);
   }
 
-  .existing {
-    --summary-inset: 16px;
-    --summary-action-radius: var(--radius-sm);
-    padding: 14px var(--summary-inset) var(--summary-inset);
-    border-radius: calc(var(--summary-inset) + var(--summary-action-radius));
-    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
-  }
-
-  .existing-file {
-    margin: 0;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--text-secondary);
-    overflow-wrap: anywhere;
-  }
-
-  .date-range {
-    margin: 5px 0 0;
-    font-family: var(--font-mono);
-    font-size: 12px;
-  }
-
-  .history-note {
-    margin: 14px 0 0;
-    font-size: 13px;
-    line-height: 1.5;
-    color: var(--text-secondary);
-  }
-
-  .stats {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px 16px;
-    margin: 12px 0 0;
-  }
-
-  .stat dt {
-    font-size: 12px;
-    color: var(--text-secondary);
-  }
-
-  .stat dd {
-    margin: 3px 0 0;
-    font-size: 17px;
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -0.01em;
-    color: var(--text-primary);
-  }
-
-  .chart-summary {
-    --number-space: normal;
-    display: grid;
-    gap: 10px;
-    margin-top: 16px;
-    padding-top: 14px;
-  }
-
-  .chart-summary p,
   .catalog {
     margin: 0;
     font-size: 13px;
     line-height: 1.5;
     color: var(--text-secondary);
     font-variant-numeric: tabular-nums;
-  }
-
-  .lookup {
-    position: relative;
-    isolation: isolate;
-    background: none;
-    min-height: 40px;
-    padding: 6px 12px;
-    border: 0;
-    border-radius: var(--summary-action-radius);
-    color: var(--text-primary);
-    cursor: pointer;
-    font: inherit;
-    font-size: 14px;
-  }
-
-  .chart-summary .primary-btn {
-    border-radius: var(--summary-action-radius);
-    min-height: 40px;
-    font-size: 14px;
   }
 
   .catalog {

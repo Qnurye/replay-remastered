@@ -9,7 +9,7 @@
   import type { historySources } from './lib/history-merge';
   import type { CatalogLookup } from './lib/tier-b';
   import type { PreviewPlayerController } from './lib/audio/preview-player';
-  import type { MessageKey } from './lib/i18n';
+  import { loadReportMessages, type MessageKey } from './lib/i18n';
   import { i18n } from './lib/i18n/store.svelte';
   import LandingView from './lib/components/LandingView.svelte';
   import { landingSession, readSession, rememberCovers, sessionKey } from './lib/api/saved-apple-session';
@@ -19,7 +19,7 @@
   import BrowserGuide from './lib/components/BrowserGuide.svelte';
   import { embeddedBrowser } from './lib/embedded-browser';
   import Wordmark from './lib/ui/Wordmark.svelte';
-  import ReportLaunchStage, { type BlastOrigin } from './lib/components/ReportLaunchStage.svelte';
+  import type { BlastOrigin } from './lib/components/ReportLaunchStage.svelte';
   import type { LaunchStage } from './lib/motion/launch-progress';
   import { linkedSample, REPORT_YEAR, sampleVariants, type DemoVariant, type SampleId } from './lib/season';
   import { count, countPage, startVisit } from './lib/count';
@@ -28,7 +28,7 @@
   import { diagnostics, type ComponentName } from './lib/diagnostics';
   import { withTimeout } from './lib/timeout';
   import { connectionCopy, type ConnectionCopy } from './lib/connection-copy';
-  import { loadTierBParser, prepareLiveReport, ReportModuleError, scheduleWarm } from './lib/preload';
+  import { loadTierBParser, prepareLiveReport, ReportModuleError } from './lib/preload';
   import { consumeAppleResume, recoverReportAssets } from './lib/asset-recovery';
   import { consumeInterruptedMount, watchReportMount } from './lib/report-recovery';
   import { beginConnection, importContext, importReason, reportCounter, reportResult, type ConnectionTrigger } from './lib/metrics';
@@ -76,6 +76,7 @@
   const launchLabel = $derived(i18n.t(appleConnected ? 'landing.loading' : 'landing.connecting'));
 
   let tierBOpen = $state(false);
+  let importRequested = $state(false);
   let isParsingTierB = $state(false);
   let loadingCatalog = $state(false);
   let catalogProgress = $state('');
@@ -92,12 +93,12 @@
   let buildReportStateFn = $state.raw<BuildReportStateFn | null>(null);
   let player = $state.raw<PreviewPlayerController | null>(null);
 
-  let musicKitModPromise: Promise<typeof import('./lib/api/musickit')> | null = null;
-  let musicKitModule: typeof import('./lib/api/musickit') | undefined;
+  let musicKitModPromise: Promise<typeof import('./lib/components/musickit')> | null = null;
+  let musicKitModule = $state.raw<typeof import('./lib/components/musickit')>();
   let reportDepsPromise: Promise<void> | null = null;
 
   function loadMusicKit() {
-    musicKitModPromise ??= import('./lib/api/musickit').then(module => {
+    musicKitModPromise ??= import('./lib/components/musickit').then(module => {
       musicKitModule = module;
       return module;
     }).catch(error => {
@@ -107,8 +108,7 @@
     return musicKitModPromise;
   }
 
-  function ensureReportDeps(): Promise<void> {
-    if (StoryShellComponent && buildReportStateFn && player) return Promise.resolve();
+  async function ensureReportDeps(): Promise<void> {
     reportDepsPromise ??= Promise.all([
       import('./lib/components/StoryShell.svelte'),
       import('./lib/analytics'),
@@ -121,7 +121,7 @@
       reportDepsPromise = null;
       throw error;
     });
-    return reportDepsPromise;
+    await Promise.all([reportDepsPromise, loadReportMessages(i18n.locale)]);
   }
 
   function recordLoadError(error: unknown, component: ComponentName) {
@@ -147,13 +147,10 @@
     stopReload = undefined;
   }
 
-  function warmReport() {
-    void ensureReportDeps().catch(error => recordLoadError(error, 'report'));
-  }
-
   function openTierBModal() {
     if (isLoading) return;
     tierBFailure = null;
+    importRequested = true;
     tierBOpen = true;
   }
 
@@ -196,10 +193,8 @@
       prepareAppleMusic();
       if (resume && availability.configured && hasStoredAppleSession()) void connectAppleMusic(undefined, 'resume');
     }
-    const cancelWarm = resumingMount ? undefined : scheduleWarm(warmReport);
     return () => {
       window.removeEventListener('storage', syncSession);
-      cancelWarm?.();
       mountWatch?.clear();
       delete document.documentElement.dataset.reportRecovery;
       stop?.();
@@ -220,7 +215,9 @@
     delete document.documentElement.dataset.reportRecovery;
     isLoading = true;
     try {
-      const [{ loadDemoScenario }] = await Promise.all([import('./lib/demo/datasets'), ensureReportDeps()]);
+      const [{ loadDemoScenario }] = await withTimeout(Promise.all([
+        import('./lib/demo/datasets'), ensureReportDeps(),
+      ]), 15_000);
       const scenario = loadDemoScenario(id);
       if (scenario.kind !== 'dataset') return;
       sources = null;
@@ -583,6 +580,7 @@
   <LandingView
     covers={homeCovers}
     importOpen={tierBOpen}
+    onLoadError={activeDataset || tierB ? error => showLoadError(error, 'report') : undefined}
     {isLoading}
     onConnectAppleMusic={requestAppleMusic}
     onOpenTierB={openTierBModal}
@@ -618,39 +616,43 @@
   />
 {/if}
 
-<div class="sheet-palette" {...(storyShell?.getSheetPalette() ?? { 'data-surface': 'dark' })}>
-  <TierBModal
-    open={tierBOpen && !browserGuide}
-    existing={tierB}
-    catalogAvailable={availability.configured}
-    {loadingCatalog}
-    {catalogProgress}
-    onFillCatalog={fillCatalog}
-    onConnectAppleMusic={() => requestAppleMusic()}
-    year={importYear}
-    isParsing={isParsingTierB}
-    errorMessage={tierBError}
-    onClose={closeTierBModal}
-    onSelectFile={handleSelectTierBFile}
-    onClearTierB={handleClearTierB}
-  />
-</div>
+{#if importRequested}
+  <div class="sheet-palette" {...(storyShell?.getSheetPalette() ?? { 'data-surface': 'dark' })}>
+    <TierBModal
+      open={tierBOpen && !browserGuide}
+      existing={tierB}
+      catalogAvailable={availability.configured}
+      {loadingCatalog}
+      {catalogProgress}
+      onFillCatalog={fillCatalog}
+      onConnectAppleMusic={() => requestAppleMusic()}
+      year={importYear}
+      isParsing={isParsingTierB}
+      errorMessage={tierBError}
+      onClose={closeTierBModal}
+      onSelectFile={handleSelectTierBFile}
+      onClearTierB={handleClearTierB}
+    />
+  </div>
+{/if}
 
 {#if browserGuide}
   <BrowserGuide wechat={embedded?.channel === 'wechat'} onClose={() => browserGuide = undefined} onContinue={connectHere} />
 {/if}
 
-<ReportLaunchStage
-  active={launchActive}
-  onCovered={() => launchCovered = true}
-  origin={launchOrigin}
-  label={launchLabel}
-  mode={launchMode}
-  stage={launchStage}
-  hasPreviews={launchHasPreviews}
-  onOpenLogin={openAppleLogin}
-  onStopWaiting={waitingForApple ? () => authorization?.abort() : undefined}
-/>
+{#if musicKitModule}
+  <musicKitModule.ReportLaunchStage
+    active={launchActive}
+    onCovered={() => launchCovered = true}
+    origin={launchOrigin}
+    label={launchLabel}
+    mode={launchMode}
+    stage={launchStage}
+    hasPreviews={launchHasPreviews}
+    onOpenLogin={openAppleLogin}
+    onStopWaiting={waitingForApple ? () => authorization?.abort() : undefined}
+  />
+{/if}
 
 <dialog class="reload" bind:this={reloadNotice} aria-labelledby="reload-message" onclose={closeReloadNotice}>
   <p id="reload-message" {@attach reloadOpen ? node => fitReading(node, i18n.locale) : undefined}>{i18n.t(activeDataset ? 'common.reportLoadFailed' : 'common.loadFailed')}</p>

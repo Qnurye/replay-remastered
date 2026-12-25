@@ -11,7 +11,6 @@ export interface PrivacySection {
 }
 
 export interface PrivacyPolicy {
-  title: string;
   lead: string;
   device: { title: string; paragraphs: readonly string[] };
   never: { title: string; lead: string; items: readonly string[] };
@@ -22,7 +21,6 @@ export interface PrivacyPolicy {
 
 export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
   zh: {
-    title: '隐私政策',
     lead: '你的听歌数据只属于你。下面写清楚本站会做什么，以及绝不会碰什么。',
     device: {
       title: '本地处理',
@@ -69,7 +67,6 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
     },
   },
   'zh-TW': {
-    title: '隱私權政策',
     lead: '你的聆聽資料只屬於你。以下清楚說明本站會做什麼，以及絕不會碰什麼。',
     device: {
       title: '本機處理',
@@ -116,7 +113,6 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
     },
   },
   en: {
-    title: 'Privacy Policy',
     lead: 'Your listening data stays with you. Here is exactly what this site does with it, and what it never touches.',
     device: {
       title: 'On-Device Processing',
@@ -169,7 +165,6 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
     },
   },
   ja: {
-    title: 'プライバシーポリシー',
     lead: 'あなたの再生データはあなたのものです。このサイトが何をして、何に触れないかを具体的に説明します。',
     device: {
       title: '端末内での処理',
@@ -216,7 +211,6 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
     },
   },
   ko: {
-    title: '개인정보 처리방침',
     lead: '청취 데이터는 당신의 것입니다. 이 사이트가 무엇을 하고 무엇을 절대 건드리지 않는지 정확히 알려드립니다.',
     device: {
       title: '기기 내 처리',
@@ -263,7 +257,6 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
     },
   },
   fr: {
-    title: 'Politique de confidentialité',
     lead: 'Vos données d’écoute vous appartiennent. Voici précisément ce que ce site en fait, et ce qu’il ne touche jamais.',
     device: {
       title: 'Traitement sur l’appareil',
@@ -316,7 +309,6 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
     },
   },
   es: {
-    title: 'Política de privacidad',
     lead: 'Tus datos de escucha son tuyos. Aquí explicamos exactamente qué hace este sitio con ellos y qué nunca toca.',
     device: {
       title: 'Procesamiento en el dispositivo',

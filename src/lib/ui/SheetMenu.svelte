@@ -6,6 +6,7 @@
   interface Props {
     onHistory: () => void;
     onFacts?: () => void;
+    onLoadError?: (error: unknown) => void;
     onHome?: () => void;
     onConnect?: () => void;
     onSignOut?: () => void;
@@ -13,7 +14,7 @@
     disabled?: boolean;
   }
 
-  let { onHistory, onFacts, onHome, onConnect, onSignOut, hasHistory, disabled = false }: Props = $props();
+  let { onHistory, onFacts, onLoadError, onHome, onConnect, onSignOut, hasHistory, disabled = false }: Props = $props();
 </script>
 
 {#snippet option(action: Control, label: string, onclick: () => void)}
@@ -37,7 +38,7 @@
 {/snippet}
 
 <div class="group">
-  <LanguagePicker />
+  <LanguagePicker {onLoadError} {disabled} />
 </div>
 
 <ul class="group">

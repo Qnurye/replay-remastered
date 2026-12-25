@@ -78,6 +78,7 @@ def make_latin(package, family, weights):
 def make_cjk(locale, region):
     key = f"'{locale}'" if '-' in locale else locale
     entries = messages.split(f'\n  {key}: {{\n', 1)[1].split('\n  },', 1)[0].splitlines()
+    entries += (root / 'src/lib/i18n/report' / f'{locale}.ts').read_text().splitlines()
     localized = {p.stem: ''.join(re.findall(rf'^  {key}: .*(?:\n    .*|\n  \}},)*', p.read_text(), re.M))
                  for p in translations}
 
@@ -105,7 +106,7 @@ def make_cjk(locale, region):
     if region in ('sc', 'tc'):
         titles |= cjk('醉酒')
     titles |= cjk(localized['listener-titles'] + localized['report-entry'] + '年月日次首张張岁歲面曲最听聽常')
-    text = titles | cjk(''.join(localized.values()) + '简体中文繁體中文日本語한국어年月日次首张張岁歲面曲')
+    text = titles | cjk(''.join(localized.values()) + ''.join(entries) + '简体中文繁體中文日本語한국어年月日次首张張岁歲面曲')
     sans = source / f'NotoSansCJK{region}-Regular.otf'
     serif = source / f'NotoSerifCJK{region}-Regular.otf'
     black = source / f'NotoSansCJK{region}-Black.otf'

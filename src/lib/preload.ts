@@ -12,7 +12,7 @@ export function createModuleLoader<T>(importer: () => Promise<T>): () => Promise
 }
 
 export const loadFactsSheet = createModuleLoader(() => import('./components/FactsSheet.svelte'));
-export const loadTierBParser = createModuleLoader(() => import('./tier-b'));
+export const loadTierBParser = createModuleLoader(() => import('./components/tier-b'));
 
 export class ReportModuleError extends Error {
   constructor(readonly component: 'musickit' | 'apple-api' | 'report', cause: unknown) {
@@ -32,26 +32,4 @@ export async function prepareLiveReport<Session, Api>(
   if (api.status === 'rejected') throw new ReportModuleError('apple-api', api.reason);
   if (shell.status === 'rejected') throw new ReportModuleError('report', shell.reason);
   return { session, api: api.value };
-}
-
-type NetworkHints = { saveData?: boolean; effectiveType?: string };
-const landingWarmBudgetMs = 1800;
-
-export function scheduleWarm(task: () => void): () => void {
-  const network = (globalThis.navigator as Navigator & { connection?: NetworkHints })?.connection;
-  const slowConnection = ['slow-2g', '2g', '3g'].includes(network?.effectiveType ?? '');
-  const slowStartup = typeof window !== 'undefined' && performance.now() > landingWarmBudgetMs;
-  if (network?.saveData || slowConnection || slowStartup) return () => {};
-
-  const frame = requestAnimationFrame(() => {
-    if (typeof requestIdleCallback === 'function') {
-      const idle = requestIdleCallback(task, { timeout: 120 });
-      cancel = () => cancelIdleCallback(idle);
-    } else {
-      const timer = setTimeout(task, 0);
-      cancel = () => clearTimeout(timer);
-    }
-  });
-  let cancel = () => cancelAnimationFrame(frame);
-  return () => cancel();
 }

@@ -1,9 +1,29 @@
 import { fontFamilies } from '../styles/font-stacks';
 import { chineseLocale } from './chinese';
-import { LOCALE_LIST, MESSAGES, type Locale, type LocaleMeta, type MessageKey } from './messages';
+import { LOCALE_LIST, STARTUP_MESSAGES, type Locale, type LocaleMeta, type MessageKey, type ReportMessages } from './messages';
 
 export { LOCALE_LIST };
 export type { Locale, LocaleMeta, MessageKey };
+
+const reportLoaders = {
+  zh: () => import('./report/zh'),
+  'zh-TW': () => import('./report/zh-TW'),
+  en: () => import('./report/en'),
+  ja: () => import('./report/ja'),
+  ko: () => import('./report/ko'),
+  fr: () => import('./report/fr'),
+  es: () => import('./report/es'),
+} satisfies Record<Locale, () => Promise<{ default: ReportMessages }>>;
+
+const reports: Partial<Record<Locale, ReportMessages>> = {};
+
+export async function loadReportMessages(locale: Locale): Promise<ReportMessages> {
+  const cached = reports[locale];
+  if (cached) return cached;
+  const { default: messages } = await reportLoaders[locale]();
+  reports[locale] = messages;
+  return messages;
+}
 
 const STORAGE_KEY = 'replay-rewritten:locale:v1';
 const VALID_LOCALES = new Set<string>(LOCALE_LIST.map((item) => item.value));
@@ -52,7 +72,7 @@ function updateDocument(next: Locale) {
     for (const [name, family] of Object.entries(fontFamilies(next))) {
       document.documentElement.style.setProperty(`--font-${name}`, family);
     }
-    document.title = MESSAGES[next]['app.title'];
+    document.title = STARTUP_MESSAGES[next]['app.title'];
   }
 }
 
@@ -83,7 +103,9 @@ export function subscribeLocale(listener: (locale: Locale) => void): () => void 
 }
 
 export function t(key: MessageKey, params?: Record<string, string | number>, locale: Locale = currentLocale): string {
-  const template: string = MESSAGES[locale][key] ?? MESSAGES.en[key] ?? MESSAGES.zh[key] ?? key;
+  const startup: Partial<Record<MessageKey, string>> = STARTUP_MESSAGES[locale];
+  const report: Partial<Record<MessageKey, string>> | undefined = reports[locale];
+  const template = startup[key] ?? report?.[key] ?? key;
   if (!params) return template;
   return template.replace(/\{(\w+)\}/g, (_, token: string) =>
     token in params ? String(params[token]) : `{${token}}`,

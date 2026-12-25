@@ -1,6 +1,11 @@
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 
+const reportComponents = new Set([
+  'StoryShell', 'NowPlayingCard', 'CoverPlayButton', 'GlassList', 'GlassDisclosure', 'InsightSlide',
+  'LiquidLensSegmented', 'LiquidLensHandle', 'PosterDownload', 'PosterSavePreview', 'ReportEntryNotice', 'FactsSheet',
+]);
+
 const proxy = {
   '/token': 'http://127.0.0.1:8787',
   '/artwork-proxy': 'http://127.0.0.1:8787',
@@ -16,8 +21,8 @@ export default defineConfig({
       transformIndexHtml: {
         order: 'post',
         handler: html => html.replace(
-          /<link rel="stylesheet"[^>]+href="\/assets\/[^"]+"[^>]*>/g,
-          '<template data-app-style>$&</template>',
+          /<link rel="stylesheet"([^>]+href="\/assets\/[^"]+"[^>]*)>/g,
+          '<link rel="preload" as="style"$1><template data-app-style>$&</template>',
         ),
       },
       generateBundle(_, bundle) {
@@ -39,9 +44,8 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (!id.endsWith('.css') || id.includes('/node_modules/')) return;
-          return id.includes('/components/slides/') || id.includes('/components/StoryShell.svelte?')
-            ? 'report'
-            : 'ui';
+          const component = id.match(/\/([^/]+)\.svelte\?/)?.[1];
+          return id.includes('/components/slides/') || (component && reportComponents.has(component)) ? 'report' : 'ui';
         },
         assetFileNames: asset => asset.names.some(name => /\.woff2?$/.test(name))
           ? 'assets/fonts/[name]-[hash][extname]'
@@ -68,6 +72,7 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    setupFiles: ['src/lib/i18n/__tests__/catalog.ts'],
     include: ['src/**/*.test.ts', 'scripts/**/*.test.mjs'],
   },
 });
