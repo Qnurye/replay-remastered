@@ -5,6 +5,8 @@ import { genreSamples, type GenreSampleId } from '../demo/genre-samples';
 import { genreDesign } from '../genre-design';
 import { LOCALE_LIST } from '../i18n';
 import { summarizeFacts } from '../i18n/facts-summary';
+import { featuredTracks, identityTracks } from '../report-tracks';
+import { buildSlidePalette } from '../color';
 import { computePosterLayout, posterSilhouette } from '../poster/render-poster';
 import { linkedSample } from '../season';
 import type { DemoScenarioId } from '../types';
@@ -36,12 +38,12 @@ describe('genre and listening habits', () => {
   it.each([
     ['rock', 'ROCK', '铁杆歌迷', '路边野餐', '30', '3 张专辑'],
     ['jazz', 'JAZZ', '爵士迷', 'After Five', 'Ida Reed Trio', 'Len Webb'],
-    ['hiphop', 'HIP HOP', '说唱迷', 'Kid Archer', '4 首', 'No Signal'],
+    ['hiphop', 'HIP HOP', '说唱迷', 'Kid Archer', 'Kit Vale', '5 首'],
     ['electronic', 'TECHNO', '电音迷', 'Plateau', '8 分 13 秒', '最多'],
-    ['kpop', 'K-POP', '专辑党', 'Sugar High', '10 首', '50'],
+    ['kpop', 'K-POP', '专辑党', 'Sugar High', 'Lemon Soda', '不接受调解'],
     ['rnb', 'R&B', '偏爱现场版', 'Wish Well', '20 首', '现场版'],
     ['soundtrack', 'OST', '原声带迷', '回南天', '7 首', '天台'],
-    ['cantopop', 'CANTOPOP', '怀旧派', '1981', '2008', '27 年'],
+    ['cantopop', 'CANTOPOP', '怀旧派', '1981', '2008', '《花墟》'],
   ] as const)('draws the %s sample from its own chart', (id, mark, title, ...proof) => {
     expect(linkedSample('?demo=' + id)).toBe(id);
     const source = data(id);
@@ -120,6 +122,8 @@ describe('genre and listening habits', () => {
     const verdict = buildReplayReport(source).portrait.verdict;
     expect(verdict.trait).toBe('albumFan');
     expect(verdict.aside).toContain('Reunion');
+    expect(verdict.aside).toContain('Song 10');
+    expect(verdict.example?.value).toBe('11 首');
   });
 
   it('ignores popular tracks from other styles and avoids unsupported fandom', () => {
@@ -133,6 +137,36 @@ describe('genre and listening habits', () => {
     source.songs[25].name = '{bad}';
     expect(verdict().aside).toBe(verdict().evidence);
     expect(verdict().aside).not.toContain('Other favorite');
+  });
+
+  it('puts the album pick on the identity cover without changing the official chart or final poster', () => {
+    const report = buildReplayReport(data('kpop'), undefined, 'zh');
+    const { a } = identityTracks(report);
+    expect(a).toMatchObject({ rank: 2, name: 'Lemon Soda', albumName: 'Sugar High' });
+    expect(report.identity.subtitle).toContain(a.name);
+    expect(report.identity.palette).toEqual(buildSlidePalette(a.artwork));
+    expect(featuredTracks(report).a.name).toBe('Away');
+    expect(report.topSong.name).toBe('Away');
+  });
+
+  it('shows the two recordings mentioned by a jazz listener and falls back for missing ranks', () => {
+    const report = buildReplayReport(data('jazz'), undefined, 'zh');
+    const { a, b } = identityTracks(report);
+    expect([a.name, b?.name]).toEqual(['After Five', 'After Five']);
+    expect([a.artistName, b?.artistName]).toEqual(['Ida Reed Trio', 'Len Webb']);
+    report.portrait.verdict.recordRanks = [5000];
+    expect(identityTracks(report)).toEqual(featuredTracks(report));
+  });
+
+  it('only finds alternating rappers at uninterrupted ranks at the very top', () => {
+    const source = data('hiphop');
+    const verdict = () => buildReplayReport(source, undefined, 'zh').portrait.verdict;
+    expect(verdict().example?.detail).toBe('#1, #2, #3, #4, #5');
+    source.songs.find(song => song.rank === 4)!.rank = 106;
+    expect(verdict().aside).not.toContain('Battle');
+    source.songs.find(song => song.rank === 106)!.rank = 4;
+    source.songs.find(song => song.rank === 5)!.artistName = 'New artist';
+    expect(verdict().aside).not.toContain('Battle');
   });
 
   it('requires shared work credits and two distinct artists for alternate recordings', () => {

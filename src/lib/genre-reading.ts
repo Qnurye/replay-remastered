@@ -33,16 +33,21 @@ function groupBy(tracks: RankedSong[], key: (track: RankedSong) => string) {
   return [...groups.values()].sort((a, b) => b.length - a.length || a[0].rank - b[0].rank);
 }
 
-function albumKey(song: RankedSong) {
+export function albumKey(song: RankedSong) {
   const name = nameKey(song.albumName);
   if (!name || / - single$/u.test(name)) return '';
-  return song.albumId || JSON.stringify([nameKey(song.artistName), name]);
+  const artist = nameKey(song.artistName);
+  return song.albumId || (artist ? JSON.stringify([artist, name]) : '');
 }
 
-type Reading = Pick<Portrait['verdict'], 'aside' | 'example'> & { trait?: ListeningTrait };
+type Reading = Pick<Portrait['verdict'], 'aside' | 'example' | 'recordRanks'> & { trait?: ListeningTrait };
 
 const live = /(?:[(（\[]|\s[-–]\s)(?:live\b|现场版?|現場版?|ライブ|라이브|en vivo|en directo)/iu;
 const remix = /(?:[(（\[]|\s[-–]\s)[^()（）\[\]]*(?:\bremix\b|混音版|リミックス|리믹스)/iu;
+
+export function isLiveVersion(name: string) {
+  return live.test(name);
+}
 
 export function genreReading(
   genre: ListeningGenre, tracks: RankedSong[], ranks: number[], style: Subgenre | null, year: number, locale: Locale,
@@ -51,9 +56,12 @@ export function genreReading(
   const songs = tracks.filter(song => selected.has(song.rank));
   if (!songs.length) return null;
   const notes = genreNotes[locale];
-  const example = (label: string, entries: RankedSong[]) => ({
-    label, value: t('slide07.songs', { count: entries.length }, locale),
-    detail: entries.map(song => `#${song.rank}`).join(', '),
+  const examples = (label: string, entries: RankedSong[], pictured = entries) => ({
+    recordRanks: pictured.map(song => song.rank),
+    example: {
+      label, value: t('slide07.songs', { count: entries.length }, locale),
+      detail: entries.map(song => `#${song.rank}`).join(', '),
+    },
   });
 
   if (genre === 'jazz' || genre === 'blues' || genre === 'folk' || genre === 'soul') {
@@ -69,7 +77,7 @@ export function genreReading(
         const b = shortLabel(other.artistName);
         const title = shortLabel(first.name);
         return {
-          aside: notes.recordings(title, a, b),
+          aside: notes.recordings(title, a, b), recordRanks: [first.rank, other.rank],
           example: { label: title, value: `#${first.rank}, #${other.rank}`, detail: `${a}, ${b}` },
         };
       }
@@ -80,7 +88,21 @@ export function genreReading(
     const versions = songs.filter(song => pattern.test(song.name));
     if (versions.length < Math.max(5, songs.length / 3)) continue;
     const title = shortLabel(versions[0].name.split(pattern)[0].trim());
-    if (title) return { trait, aside: describe(versions.length, title), example: example(title, versions) };
+    if (title) return { trait, aside: describe(versions.length, title), ...examples(title, versions, [versions[0]]) };
+  }
+
+  if (genre === 'hipHop' && songs.length >= 5) {
+    const a = shortLabel(songs[0].artistName);
+    const b = shortLabel(songs[1].artistName);
+    if (a && b && nameKey(a) !== nameKey(b)) {
+      const pair = [nameKey(a), nameKey(b)];
+      const end = songs.findIndex((song, index) =>
+        song.rank !== index + 1 || nameKey(song.artistName) !== pair[index % 2]);
+      const streak = end < 0 ? songs : songs.slice(0, end);
+      if (streak.length >= 5) {
+        return { aside: notes.duet(a, b, streak.length), ...examples(`${a}, ${b}`, streak) };
+      }
+    }
   }
 
   const [artistSongs] = groupBy(songs, song => nameKey(shortLabel(song.artistName)));
@@ -90,7 +112,7 @@ export function genreReading(
       const known = artistSongs.filter(song => albumKey(song));
       const artist = shortLabel(artistSongs[0].artistName);
       if (known.length >= 5) return {
-        trait: 'superfan', aside: notes.discography(artist, known.length, albums.length), example: example(artist, known),
+        trait: 'superfan', aside: notes.discography(artist, known.length, albums.length), ...examples(artist, known),
       };
     }
   }
@@ -103,7 +125,7 @@ export function genreReading(
       const duration = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
       const title = shortLabel(extended.name);
       return {
-        aside: notes.long(title, duration, extended.rank),
+        aside: notes.long(title, duration, extended.rank), recordRanks: [extended.rank],
         example: { label: title, value: `#${extended.rank}`, detail: sanitizeDisplayText(extended.artistName) },
       };
     }
@@ -117,8 +139,8 @@ export function genreReading(
     const nostalgic = old.length >= songs.length * 0.75;
     if (nostalgic || ['rock', 'metal', 'blues', 'folk', 'country', 'alternative'].includes(genre)) return {
       trait: nostalgic ? 'nostalgic' : undefined,
-      aside: notes.decades(shortLabel(first.name), first.releaseYear, shortLabel(last.name), last.releaseYear),
-      example: rankedPair(first, last),
+      aside: notes.decades(shortLabel(first.name), first.releaseYear, shortLabel(last.name), last.releaseYear, last.releaseYear <= year - olderReleaseAge),
+      example: rankedPair(first, last), recordRanks: [first.rank, last.rank],
     };
   }
 
@@ -131,16 +153,19 @@ export function genreReading(
   if (album?.length >= 3 && shortLabel(album[0].albumName)) {
     const title = shortLabel(album[0].albumName);
     if (genre === 'soundtrack' && shortLabel(album[0].name)) {
-      return { aside: notes.score(title, album.length, shortLabel(album[0].name)), example: example(title, album) };
+      return { aside: notes.score(title, album.length, shortLabel(album[0].name)), ...examples(title, album, [album[0]]) };
     }
-    if ((genre !== 'hipHop' || !hit) && album.length >= 5 && album.length >= Math.min(50, tracks.length) * 0.18) return {
-      trait: 'albumFan', aside: listenerNotes[locale].album(title, album.length, Math.min(50, tracks.length)),
-      example: example(title, album),
-    };
+    if ((genre !== 'hipHop' || !hit) && album.length >= 5 && album.length >= Math.min(50, tracks.length) * 0.18) {
+      const pick = shortLabel(album[0].name);
+      const aside = pick && nameKey(title) !== nameKey(pick)
+        ? notes.pick(title, pick)
+        : listenerNotes[locale].album(title, album.length, Math.min(50, tracks.length));
+      return { trait: 'albumFan', aside, ...examples(title, album, [album[0]]) };
+    }
   }
 
   if (hit) {
-    return { aside: notes.top(artist, hits.length, hit, hits[0].rank), example: example(artist, hits) };
+    return { aside: notes.top(artist, hits.length, hit, hits[0].rank), ...examples(artist, hits, [hits[0]]) };
   }
 
   const [lead] = songs;
@@ -149,6 +174,7 @@ export function genreReading(
   if (!title || !leadArtist) return null;
   return {
     aside: notes.lead(style ?? genreLabels[locale][genre], title, leadArtist),
+    recordRanks: [lead.rank],
     example: { label: title, value: `#${lead.rank}`, detail: leadArtist },
   };
 }

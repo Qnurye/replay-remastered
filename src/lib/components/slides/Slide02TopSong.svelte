@@ -13,6 +13,7 @@
   import { resolveSides } from '../../report-tracks';
   import { appleMusicLink } from '../../ui/apple-music-link';
   import { usePagePoster } from '../../poster/page';
+  import { topSongNote } from '../../i18n/song-note';
   import { topSongPoster } from '../../poster/pages/library';
 
   interface Props {
@@ -63,7 +64,9 @@
   const openAppleMusic = $derived(i18n.t('slide02.openAppleMusic'));
   const quoted = $derived(i18n.quote(songTitle));
 
-  usePagePoster('top-song', page => topSongPoster(page, song, rankLabel, tripleFirst));
+  const note = $derived(topSongNote(report, song, i18n.locale));
+
+  usePagePoster('top-song', page => topSongPoster(page, song, rankLabel, tripleFirst, note));
 </script>
 
 {#snippet external()}
@@ -119,6 +122,7 @@
         <li class="pill">{i18n.t('slide02.tripleArtist')}</li>
       </ul>
       <p class="credit-title" lang={songLang}>{quoted}</p>
+      {#if note}<p class="note">{note}</p>{/if}
     </header>
   {:else}
     <header class="title-block" {@attach node => fitReading(node, i18n.locale, '.title, .credit-title, .artist', 'title')}>
@@ -127,6 +131,7 @@
       {#if artistName}
         <p class="artist" lang={songLang}>{artistName}</p>
       {/if}
+      {#if note}<p class="note">{note}</p>{/if}
     </header>
   {/if}
 
@@ -247,7 +252,7 @@
     font-size: 12px;
     font-weight: 500;
     letter-spacing: 0.06em;
-    color: var(--accent);
+    color: var(--text-secondary);
   }
 
   .title {
@@ -391,6 +396,16 @@
     font-size: clamp(19px, 5.4vw, 23px);
     line-height: 1.25;
     color: var(--text-secondary);
+  }
+
+  .note {
+    margin: 6px 0 0;
+    font-size: clamp(16px, 4.2vw, 20px);
+    font-weight: 500;
+    line-height: 1.4;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+    color: var(--text-primary);
   }
 
   .footer-action {

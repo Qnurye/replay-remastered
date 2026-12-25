@@ -128,11 +128,10 @@ it.each([
   }
 });
 
-it('spaces Latin composer names and quotes the question in direct speech', () => {
-  expect(listenerNotes.ko.versions('바흐')).toBe('친구와 바흐 이야기를 하면 “누구 연주로 들었어?”라고 먼저 물어볼지도 몰라요.');
-  expect(listenerNotes.zh.versions('Bach')).toBe('和朋友聊到 Bach，你可能会问：「你听的是哪个版本？」');
-  expect(listenerNotes['zh-TW'].versions('Bach')).toBe('和朋友聊到 Bach，你可能會問：「你聽的是哪個版本？」');
-  expect(listenerNotes['zh-TW'].versions('巴赫')).toBe('和朋友聊到巴赫，你可能會問：「你聽的是哪個版本？」');
+it('spaces Latin composer names and counts credited chart entries', () => {
+  expect(listenerNotes.zh.composer('Bach', 17)).toBe('恭喜 Bach，17 首上榜。请本人上台领奖。');
+  expect(listenerNotes['zh-TW'].composer('Bach', 17)).toBe('恭喜 Bach，17 首上榜。請本人上台領獎。');
+  expect(listenerNotes['zh-TW'].composer('巴赫', 12)).toBe('恭喜巴赫，12 首上榜。請本人上台領獎。');
 });
 
 it.each(LOCALE_LIST)('uses actual counts and names for listening preferences in $value', ({ value: locale }) => {
@@ -144,10 +143,11 @@ it.each(LOCALE_LIST)('uses actual counts and names for listening preferences in 
   }
   expect(notes.newLeader('Example Track', 25)).toContain('Example Track');
   expect(notes.newLeader('Example Track', 25)).toContain('25');
-  expect(notes.versions('Example Composer')).toContain('Example Composer');
+  expect(notes.composer('Example Composer', 17)).toContain('Example Composer');
+  expect(notes.composer('Example Composer', 17)).toContain('17');
   expect(notes.album('Example Album', 5, 50)).toContain('Example Album');
-  expect(notes.champion('Example Track', 1992)).toContain('Example Track');
-  expect(notes.champion('Example Track', 1992)).toContain('1992');
+  expect(notes.shuffle(13)).toContain('13');
+  expect(notes.oldies(76)).toContain('76');
   expect(notes.catalog('Example Artist')).toContain('Example Artist');
 });
 
