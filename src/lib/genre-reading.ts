@@ -85,8 +85,9 @@ export function genreReading(
   }
 
   for (const [trait, pattern, describe] of [['remixFan', remix, notes.remix], ['liveFan', live, notes.live]] as const) {
-    const versions = songs.filter(song => pattern.test(song.name));
-    if (versions.length < Math.max(5, songs.length / 3)) continue;
+    const versions = tracks.filter(song => pattern.test(song.name));
+    const matching = versions.filter(song => selected.has(song.rank));
+    if (matching.length < Math.max(5, songs.length / 3) || versions[0] !== matching[0]) continue;
     const title = shortLabel(versions[0].name.split(pattern)[0].trim());
     if (title) return { trait, aside: describe(versions.length, title), ...examples(title, versions, [versions[0]]) };
   }
@@ -107,14 +108,14 @@ export function genreReading(
 
   const [artistSongs] = groupBy(songs, song => nameKey(shortLabel(song.artistName)));
   if (artistSongs?.length >= Math.max(5, songs.length * 0.16)) {
-    const albums = groupBy(artistSongs, albumKey);
-    if (albums.length >= 3) {
-      const known = artistSongs.filter(song => albumKey(song));
-      const artist = shortLabel(artistSongs[0].artistName);
-      if (known.length >= 5) return {
-        trait: 'superfan', aside: notes.discography(artist, known.length, albums.length), ...examples(artist, known),
-      };
-    }
+    const artist = shortLabel(artistSongs[0].artistName);
+    const key = nameKey(artist);
+    const known = tracks.filter(song => nameKey(song.artistName) === key && albumKey(song));
+    const pictured = known.filter(song => selected.has(song.rank));
+    const albums = new Set(known.map(albumKey));
+    if (albums.size >= 3 && pictured.length >= 5) return {
+      trait: 'superfan', aside: notes.discography(artist, known.length, albums.size), ...examples(artist, known, pictured),
+    };
   }
 
   const top = songs.filter(song => song.rank <= 10);
@@ -149,18 +150,22 @@ export function genreReading(
   const sameArtistOutsideGenre = artist && tracks.some(song =>
     song.rank <= 10 && !selected.has(song.rank) && nameKey(song.artistName) === nameKey(artist));
   const hit = artist && !sameArtistOutsideGenre ? shortLabel(hits[0].name) : '';
-  const [album] = groupBy(songs.filter(song => song.rank <= 50), albumKey);
-  if (album?.length >= 3 && shortLabel(album[0].albumName)) {
-    const title = shortLabel(album[0].albumName);
-    if (genre === 'soundtrack' && shortLabel(album[0].name)) {
-      return { aside: notes.score(title, album.length, shortLabel(album[0].name)), ...examples(title, album, [album[0]]) };
+  const [featured] = groupBy(songs.filter(song => song.rank <= 50), albumKey);
+  if (featured?.length >= 3 && shortLabel(featured[0].albumName)) {
+    const key = albumKey(featured[0]);
+    const album = tracks.filter(song => albumKey(song) === key);
+    const title = shortLabel(featured[0].albumName);
+    const pick = shortLabel(album[0].name);
+    if (genre === 'soundtrack' && pick) {
+      return { aside: notes.score(title, album.length, pick), ...examples(title, album, [album[0]]) };
     }
-    if ((genre !== 'hipHop' || !hit) && album.length >= 5 && album.length >= Math.min(50, tracks.length) * 0.18) {
-      const pick = shortLabel(album[0].name);
+    const limit = Math.min(50, tracks.length);
+    if ((genre !== 'hipHop' || !hit) && featured.length >= Math.max(5, limit * 0.18)) {
+      const front = album.filter(song => song.rank <= 50);
       const aside = pick && nameKey(title) !== nameKey(pick)
         ? notes.pick(title, pick)
-        : listenerNotes[locale].album(title, album.length, Math.min(50, tracks.length));
-      return { trait: 'albumFan', aside, ...examples(title, album, [album[0]]) };
+        : listenerNotes[locale].album(title, front.length, limit);
+      return { trait: 'albumFan', aside, ...examples(title, front, [album[0]]) };
     }
   }
 
