@@ -32,6 +32,30 @@ test('all landing languages work without the report, parser or privacy downloads
   expect(deferred).toEqual([]);
 });
 
+test('switching import steps shares a pending text layout download', async ({ page }) => {
+  const layout = /\/assets\/reading-measure-[\w-]+\.js$/;
+  let release!: () => void;
+  const pause = new Promise<void>(resolve => { release = resolve; });
+  let requests = 0;
+  await page.route(layout, async route => {
+    requests++;
+    await pause;
+    await route.continue();
+  });
+  try {
+    await page.goto('/');
+    const first = page.waitForRequest(layout);
+    await action(page, 'history-open').click();
+    await first;
+    await action(page, 'import-upload').click();
+    await expect(page.locator('.sheet input[type=file]')).toBeEnabled();
+  } finally {
+    release();
+  }
+  await expect(page.locator('.drop-hint')).toHaveAttribute('data-reading', 'caption');
+  expect(requests).toBe(1);
+});
+
 test('report loads only the requested languages and keeps the current one until a switch completes', async ({ page }) => {
   const loaded: string[] = [];
   page.on('request', request => {

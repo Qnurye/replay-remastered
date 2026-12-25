@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createModuleLoader, prepareLiveReport } from '../preload';
 
 describe('prepareLiveReport', () => {
@@ -50,6 +50,70 @@ describe('prepareLiveReport', () => {
       .rejects.toMatchObject({ component: 'report', cause });
     await expect(prepareLiveReport(Promise.resolve('session'), Promise.resolve('api'), Promise.resolve()))
       .resolves.toEqual({ session: 'session', api: 'api' });
+  });
+});
+
+describe('slow report downloads', () => {
+  const resource = (path: string, responseEnd: number, status = 200) => ({
+    name: new URL(path, 'https://replay.test').href,
+    responseEnd, responseStatus: status,
+  });
+  const resources = vi.fn();
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal('location', { origin: 'https://replay.test' });
+    vi.stubGlobal('performance', { now: () => 15_000, getEntriesByType: resources });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    resources.mockReset();
+  });
+
+  it('finishes the same report when slow scripts are still arriving', async () => {
+    resources.mockReturnValue([resource('/assets/analytics-12345678.js', 13_500)]);
+    let finish!: () => void;
+    const report = new Promise<void>(resolve => { finish = resolve; });
+    const api = {};
+    const failure = vi.fn();
+    const ready = prepareLiveReport(Promise.resolve('saved'), Promise.resolve(api), report).catch(failure);
+    await vi.advanceTimersByTimeAsync(17_000);
+    expect(failure).not.toHaveBeenCalled();
+    finish();
+    await expect(ready).resolves.toEqual({ session: 'saved', api });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('only extends the deadline once even if more assets arrive', async () => {
+    resources.mockReturnValue([resource('/assets/report-12345678.css', 14_000)]);
+    const failure = vi.fn();
+    const ready = prepareLiveReport(Promise.resolve('saved'), Promise.resolve({}), new Promise<void>(() => {})).catch(failure);
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(failure).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await ready;
+    expect(failure).toHaveBeenCalledWith(expect.objectContaining({
+      component: 'report', cause: expect.objectContaining({ name: 'TimeoutError' }),
+    }));
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('ignores unrelated, failed, external or stale transfers', async () => {
+    resources.mockReturnValue([
+      resource('/assets/fonts/display.woff2', 12_500),
+      resource('/assets/stale-12345678.js', 800),
+      resource('/assets/failed-12345678.js', 13_000, 503),
+      resource('https://example.org/assets/external.js', 14_000),
+      resource('/unrelated.js', 14_500),
+    ]);
+    const failure = vi.fn();
+    const ready = prepareLiveReport(Promise.resolve('saved'), Promise.resolve({}), new Promise<void>(() => {})).catch(failure);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(failure).toHaveBeenCalledOnce();
+    await ready;
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 

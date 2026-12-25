@@ -12,6 +12,7 @@
   import { loadReportMessages, type MessageKey } from './lib/i18n';
   import { i18n } from './lib/i18n/store.svelte';
   import LandingView from './lib/components/LandingView.svelte';
+  import { AppleAuthError, musicKitFailure } from './lib/api/auth-failure';
   import { landingSession, readSession, rememberCovers, sessionKey } from './lib/api/saved-apple-session';
   import { ribbonArtwork } from './lib/landing/ribbon-artwork';
   import EdgeStateView from './lib/components/EdgeStateView.svelte';
@@ -26,9 +27,8 @@
   import { startWebSignals } from './lib/web-signals';
   import { interactions, startInteractions } from './lib/interactions';
   import { diagnostics, type ComponentName } from './lib/diagnostics';
-  import { withTimeout } from './lib/timeout';
   import { connectionCopy, type ConnectionCopy } from './lib/connection-copy';
-  import { loadTierBParser, prepareLiveReport, ReportModuleError } from './lib/preload';
+  import { loadTierBParser, prepareLiveReport, ReportModuleError, withModuleTimeout } from './lib/preload';
   import { consumeAppleResume, recoverReportAssets } from './lib/asset-recovery';
   import { consumeInterruptedMount, watchReportMount } from './lib/report-recovery';
   import { beginConnection, importContext, importReason, reportCounter, reportResult, type ConnectionTrigger } from './lib/metrics';
@@ -69,7 +69,8 @@
   const homeCovers = $derived(historyForRibbon
     ? ribbonArtwork(historyForRibbon)
     : appleConnected && appleCovers.length ? appleCovers : undefined);
-  let resumingMount = $state(consumeInterruptedMount() && !initialSample && availability.configured && hasStoredAppleSession());
+  const interrupted = consumeInterruptedMount() && !initialSample && availability.configured && hasStoredAppleSession();
+  let resumingMount = $state(interrupted);
   let mountWatch: ReturnType<typeof watchReportMount>;
   const embedded = embeddedBrowser(navigator.userAgent);
   let browserGuide = $state.raw<{ origin?: BlastOrigin }>();
@@ -170,6 +171,8 @@
     document.documentElement.lang = i18n.meta.htmlLang;
   });
 
+  if (!initialSample && !interrupted) prepareAppleMusic();
+
   onMount(() => {
     startVisit();
     const stopSignals = startWebSignals();
@@ -191,7 +194,6 @@
       void connectAppleMusic(undefined, 'render-resume');
     } else {
       count({ event: 'landing_view' });
-      prepareAppleMusic();
       if (resume && availability.configured && hasStoredAppleSession()) void connectAppleMusic(undefined, 'resume');
     }
     return () => {
@@ -275,7 +277,7 @@
   });
 
   async function loadLiveDataset(connection: ReturnType<typeof beginConnection>, restoreOnly: boolean) {
-    const mk = musicKitModule ?? await withTimeout(loadMusicKit(), 10_000).catch(error => {
+    const mk = musicKitModule ?? await withModuleTimeout(loadMusicKit(), 10_000).catch(error => {
       throw new ReportModuleError('musickit', error);
     });
     launchStage = 'connecting';
@@ -398,10 +400,10 @@
         showLoadError(error);
         return finish('load-error');
       }
-      const failure = error instanceof mk.AppleAuthError ? error.failure : undefined;
+      const failure = error instanceof AppleAuthError ? error.failure : undefined;
       if (failure?.auth_stage === 'apple-api') appleConnected = mk.hasSavedAppleSession();
       else mk.resetAfterConnectionFailure(error);
-      const result = failure ? mk.musicKitFailure(error) : 'network';
+      const result = failure ? musicKitFailure(error) : 'network';
       activeDataset = null;
       forcedErrorState = connectionCopy(result, failure);
       view = 'report';
@@ -425,7 +427,7 @@
   }
 
   async function handleDisconnectAppleMusic() {
-    const mk = await withTimeout(loadMusicKit(), 10_000).catch(error => showLoadError(error, 'musickit'));
+    const mk = await withModuleTimeout(loadMusicKit(), 10_000).catch(error => showLoadError(error, 'musickit'));
     if (!mk) return;
     await mk.disconnectAppleMusic();
     appleConnected = false;
@@ -483,7 +485,7 @@
     const context = importContext(file, !!official);
     count({ event: 'import_start', ...context });
     try {
-      const [history] = await withTimeout(Promise.all([loadTierBParser(), ensureReportDeps()]), 15_000).catch(cause => {
+      const [history] = await withModuleTimeout(Promise.all([loadTierBParser(), ensureReportDeps()]), 15_000).catch(cause => {
         throw new Error('history-load-failed', { cause });
       });
       if (version !== importVersion) return;
