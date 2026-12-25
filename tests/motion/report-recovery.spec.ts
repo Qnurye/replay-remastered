@@ -1,18 +1,24 @@
+import type { Page } from '@playwright/test';
 import { openLogin, prepareLogin } from './apple';
 import { action, continueFromNotice, expect, frames, test, turn } from './report';
 
 const marker = 'replay-remastered:report-mount:v1';
 
+function interruptWithSavedSession(page: Page) {
+  return page.evaluate(key => {
+    sessionStorage.setItem(key, String(Date.now()));
+    localStorage.setItem('replay-rewritten:apple-music-session:v1', JSON.stringify({
+      musicUserToken: 'synthetic', storefront: 'us', savedAt: Date.now(),
+    }));
+  }, marker);
+}
+
 test('an interrupted report renders once with fewer covers and no new Apple login', async ({ page }) => {
   const covers: string[] = [];
-  await page.route('https://is1-ssl.mzstatic.com/art/**', route => {
-    covers.push(route.request().url());
-    return route.fulfill({
-      contentType: 'image/svg+xml',
-      body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#234"/></svg>',
-    });
+  page.on('request', request => {
+    if (request.url().startsWith('https://is1-ssl.mzstatic.com/art/')) covers.push(request.url());
   });
-  await openLogin(page, 'artwork');
+  await openLogin(page);
   await expect(page.locator('.launch .veil')).toHaveCSS('opacity', '1');
   await expect(page.locator('.landing')).toHaveCount(0);
   const stamp = await page.evaluate(key => new Promise<string | null>(resolve => {
@@ -44,6 +50,7 @@ test('an interrupted report renders once with fewer covers and no new Apple logi
   await expect(page.locator('.stage [data-optics]')).toHaveCount(0);
   expect(await page.evaluate(key => sessionStorage.getItem(key), marker)).toBeNull();
   await continueFromNotice(page);
+  expect(covers.some(url => url.endsWith('/384x384bb.jpg'))).toBe(true);
   await turn(page, 2);
   await expect(page.locator('main.canvas .slide-frame')).toHaveAttribute('data-slide', 'top-song');
 
@@ -60,15 +67,29 @@ test('a mount marker cannot bypass a missing session or a requested demo', async
   await expect(action(page, 'connect')).toBeVisible();
   await expect(page.locator('html')).not.toHaveAttribute('data-login-count');
   expect(await page.evaluate(key => sessionStorage.getItem(key), marker)).toBeNull();
-  await page.evaluate(key => {
-    sessionStorage.setItem(key, String(Date.now()));
-    localStorage.setItem('replay-rewritten:apple-music-session:v1', JSON.stringify({
-      musicUserToken: 'synthetic', storefront: 'us', savedAt: Date.now(),
-    }));
-  }, marker);
+  await interruptWithSavedSession(page);
   await page.goto('/?demo=crate');
   await expect(page.locator('main.canvas .slide-frame')).toHaveAttribute('data-slide', 'color-ribbon');
   await expect(page.locator('html')).not.toHaveAttribute('data-report-recovery');
   await expect(page).toHaveURL('/?demo=crate');
   expect(await page.evaluate(key => sessionStorage.getItem(key), marker)).toBeNull();
+});
+
+test('a rejected saved session stops at a manual retry without an Apple popup', async ({ page }) => {
+  await prepareLogin(page);
+  await interruptWithSavedSession(page);
+  let calls = 0;
+  await page.route('https://api.music.apple.com/**', route => {
+    calls++;
+    return route.fulfill({ status: 401, json: {}, headers: { 'Access-Control-Allow-Origin': '*' } });
+  });
+  await page.reload();
+  await expect(action(page, 'retry')).toBeVisible();
+  await expect(page.locator('html')).not.toHaveAttribute('data-login-count');
+  await expect(page.locator('html')).not.toHaveAttribute('data-report-recovery');
+  expect(calls).toBe(1);
+  expect(await page.evaluate(key => sessionStorage.getItem(key), marker)).toBeNull();
+  await page.reload();
+  await expect(action(page, 'connect')).toBeVisible();
+  expect(calls).toBe(1);
 });
