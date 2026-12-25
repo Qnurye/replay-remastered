@@ -330,6 +330,8 @@ export interface SlidePalette {
   sourceBg: string;
 }
 
+export type SlideTintHandler = (palette: SlidePalette | null, song?: RankedSong) => void;
+
 export interface ColorRibbonStop {
   rank: number;
   songId: string;
@@ -633,6 +635,7 @@ export interface Portrait {
     aside: string;
     evidence: string;
     example?: FactsSheetRow;
+    recordRanks?: PortraitRank[];
   };
   cues: Partial<Record<SlideId, PortraitCue>>;
   facts: FactsSheetSection[];

@@ -1,3 +1,4 @@
+import { paintGradient } from '../ambient';
 import { paintDisc } from './disc';
 import { coverRadius } from '../cover-geometry';
 import { prepareCanvasFonts } from '../styles/font-loading';
@@ -313,8 +314,7 @@ function paintBlocks(ctx: CanvasRenderingContext2D, layout: PosterLayout, blocks
 
 function paintPoster(canvas: HTMLCanvasElement, layout: PosterLayout, images: PosterImages) {
   const ctx = resetCanvas(canvas, layout);
-  ctx.fillStyle = layout.palette.bg;
-  ctx.fillRect(0, 0, layout.width, layout.height);
+  paintGradient(ctx, layout.palette, layout.width, layout.height);
   return { ctx, clippedText: paintBlocks(ctx, layout, artwork(layout), images) };
 }
 

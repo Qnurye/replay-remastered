@@ -51,17 +51,30 @@
 
   interface Props {
     open: boolean;
+    listenHint?: string;
+    onListen: () => void;
     onDismiss: () => void;
   }
 
-  let { open, onDismiss }: Props = $props();
+  let { open, listenHint, onListen, onDismiss }: Props = $props();
 
   const copy = $derived(reportEntry[i18n.locale]);
   const descriptionId = $props.id();
+  const hintId = `${descriptionId}-listen`;
+  let listen = $state(false);
 
   function dismiss() {
     rememberDismissal();
     onDismiss();
+  }
+
+  function startListening() {
+    if (listen && !listenHint) onListen();
+  }
+
+  function proceed() {
+    startListening();
+    dismiss();
   }
 
   let offerFullscreen = $state(false);
@@ -83,6 +96,7 @@
   });
 
   async function enterFullscreen() {
+    startListening();
     const root = document.documentElement as FullscreenRoot;
     try {
       if (root.requestFullscreen) await root.requestFullscreen({ navigationUI: 'hide' });
@@ -101,6 +115,13 @@
       <p class="entry-hint"><ReadingText text={copy.iosTip} /></p>
     {/if}
   </div>
+  <label class="entry-listen" class:is-unavailable={!!listenHint}>
+    <input type="checkbox" bind:checked={listen} disabled={!!listenHint} aria-describedby={listenHint ? hintId : undefined} />
+    <span>
+      {copy.listen}
+      {#if listenHint}<small id={hintId}>{listenHint}</small>{/if}
+    </span>
+  </label>
   <div class="entry-actions">
     {#if offerFullscreen}
       <button data-action="entry-fullscreen" type="button" class="entry-primary" onclick={enterFullscreen}>
@@ -108,7 +129,7 @@
         {copy.enter}
       </button>
     {/if}
-    <button data-action="entry-continue" type="button" class={offerFullscreen ? 'entry-secondary' : 'entry-primary'} onclick={dismiss}>
+    <button data-action="entry-continue" type="button" class={offerFullscreen ? 'entry-secondary' : 'entry-primary'} onclick={proceed}>
       <GlassLens tone={offerFullscreen ? 'auto' : 'light'} prominent={!offerFullscreen} />
       {offerFullscreen ? copy.skip : copy.start}
     </button>
@@ -119,7 +140,7 @@
   .entry-body {
     display: grid;
     gap: 8px;
-    margin-bottom: 20px;
+    margin-bottom: 12px;
   }
 
   .entry-body p {
@@ -135,6 +156,64 @@
 
   .entry-hint {
     color: var(--text-secondary);
+  }
+
+  .entry-listen {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    margin-bottom: 12px;
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+    font-size: 14.5px;
+    line-height: 1.4;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .entry-listen.is-unavailable {
+    color: var(--text-secondary);
+    cursor: default;
+  }
+
+  .entry-listen input {
+    flex: none;
+    width: 21px;
+    height: 21px;
+    margin: 0;
+    accent-color: var(--text-primary);
+  }
+
+  @media (forced-colors: none) {
+    .entry-listen input {
+      appearance: none;
+      display: grid;
+      place-content: center;
+      color: inherit;
+      border: 1.5px solid color-mix(in srgb, currentColor 62%, transparent);
+      border-radius: 7px;
+      cursor: inherit;
+    }
+
+    .entry-listen input:checked {
+      background: currentColor;
+      border-color: transparent;
+    }
+
+    .entry-listen input:checked::after {
+      content: '';
+      width: 5px;
+      height: 10px;
+      border: solid var(--bg);
+      border-width: 0 2px 2px 0;
+      transform: translateY(-1px) rotate(45deg);
+    }
+  }
+
+  .entry-listen small {
+    display: block;
+    font-size: 13px;
   }
 
   .entry-actions {

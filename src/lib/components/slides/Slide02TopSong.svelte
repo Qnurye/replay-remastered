@@ -2,7 +2,7 @@
   import { catalogLabel } from '../../copy/display-text';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { fitReading } from '../../ui/reading-layout';
-  import type { PreviewPlayerSnapshot, ReplayReport, SlidePalette } from '../../types';
+  import type { PreviewPlayerSnapshot, ReplayReport, SlideTintHandler } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette } from '../../color';
   import { heroCover } from '../../motion/ribbon-drop';
@@ -18,7 +18,7 @@
   interface Props {
     report: ReplayReport;
     player: PreviewPlayerController;
-    onTintOverride?: (palette: SlidePalette | null) => void;
+    onTintOverride?: SlideTintHandler;
   }
 
   let { report, player, onTintOverride }: Props = $props();
@@ -45,7 +45,7 @@
   const halo = $derived(isPlaying ? Math.min(1, Math.max(0, snapshot.amplitude)) : 0);
 
   $effect(() => {
-    onTintOverride?.(buildSlidePalette(song.artwork));
+    onTintOverride?.(buildSlidePalette(song.artwork), song);
   });
 
   $effect(() => () => onTintOverride?.(null));

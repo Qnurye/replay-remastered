@@ -8,6 +8,7 @@ for (let i = 0; i < 256; i++) {
 
 const HEX_CHARS = '0123456789abcdef';
 const paletteCache = new Map<string, SlidePalette>();
+export const DEFAULT_ARTWORK_ACCENT = '#d9a066';
 
 function hexNibble(code: number): number {
   if (code >= 48 && code <= 57) return code - 48;
@@ -141,8 +142,36 @@ export function sheetBackground({ bg, isDark }: Pick<SlidePalette, 'bg' | 'isDar
   return adjustLightness(bg, !isDark, isDark ? 1 : 0, isDark ? 15 : 9);
 }
 
+function chroma(hex: string) {
+  const { r, g, b } = hexToRgb(hex);
+  return Math.max(r, g, b) - Math.min(r, g, b);
+}
+
+export function coverSwatch(artwork: ResolvedArtwork) {
+  const source = normalizeHex(artwork.bgColor, '');
+  if (!source || artwork.hasSourceBg === false || artwork.isPlaceholder || chroma(source) > 32) return source;
+  let best = source;
+  let strongest = artwork.hasSourceBg ? 64 : 100;
+  for (const color of [artwork.textColor1, artwork.textColor2, artwork.textColor3, artwork.textColor4]) {
+    const hex = normalizeHex(color, '');
+    if (!hex || hex === DEFAULT_ARTWORK_ACCENT) continue;
+    const strength = chroma(hex);
+    if (strength > strongest) {
+      best = hex;
+      strongest = strength;
+    }
+  }
+  return best;
+}
+
+function tintedPaper(swatch: string, dark: boolean) {
+  const { h, s, l } = rgbToHsl(hexToRgb(swatch));
+  return hslToHex({ h, s: Math.min(0.72, s), l: dark ? 0.14 + l * 0.2 : 0.7 + l * 0.2 });
+}
+
 export function buildSlidePalette(artwork: ResolvedArtwork): SlidePalette {
-  const cacheKey = `${artwork.bgColor}|${artwork.textColor1}|${artwork.textColor2}|${artwork.textColor3}|${artwork.textColor4}`;
+  const original = artwork.isPlaceholder ? false : artwork.hasSourceBg;
+  const cacheKey = `${original}|${artwork.bgColor}|${artwork.textColor1}|${artwork.textColor2}|${artwork.textColor3}|${artwork.textColor4}`;
   const cached = paletteCache.get(cacheKey);
   if (cached) return cached;
 
@@ -151,7 +180,9 @@ export function buildSlidePalette(artwork: ResolvedArtwork): SlidePalette {
   const isDark = isDarkLuminance(sourceLum);
   const ink = isDark ? '#ffffff' : '#000000';
   const inkLum = isDark ? 1 : 0;
-  const bg = adjustLightness(sourceBg, !isDark, inkLum, 7);
+  const swatch = coverSwatch(artwork) || sourceBg;
+  const paper = swatch === sourceBg ? sourceBg : tintedPaper(swatch, isDark);
+  const bg = adjustLightness(paper, !isDark, inkLum, 7);
   const bgRgb = hexToRgb(bg);
   const bgLum = luminanceRgb(bgRgb.r, bgRgb.g, bgRgb.b);
   const foreground = (color: string, ratio = 4.5) =>
@@ -172,7 +203,7 @@ export function buildSlidePalette(artwork: ResolvedArtwork): SlidePalette {
     textPrimary,
     textSecondary,
     textMuted: foreground(tint(0.6)),
-    accent: foreground(artwork.textColor3, 3),
+    accent: foreground(swatch === sourceBg ? artwork.textColor3 : swatch, 3),
     border: foreground(artwork.textColor4, 1.5),
     isDark,
     contrastPrimary: contrastFromLum(bgLum, luminanceRgb(textRgb.r, textRgb.g, textRgb.b)),
