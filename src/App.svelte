@@ -64,8 +64,9 @@
   let waitingForApple = $state(false);
   let openAppleLogin = $state.raw<() => void>();
   let { connected: appleConnected, covers: appleCovers } = $state.raw(landingSession());
-  const homeCovers = $derived(sources
-    ? ribbonArtwork(appleConnected ? sources.dataset : sources.imported.dataset)
+  const historyForRibbon = $derived(appleConnected ? sources?.dataset : sources?.imported.dataset);
+  const homeCovers = $derived(historyForRibbon
+    ? ribbonArtwork(historyForRibbon)
     : appleConnected && appleCovers.length ? appleCovers : undefined);
   let resumingMount = $state(consumeInterruptedMount() && !initialSample && availability.configured && hasStoredAppleSession());
   let mountWatch: ReturnType<typeof watchReportMount>;
