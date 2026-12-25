@@ -145,7 +145,7 @@ it('shows the chart entries behind a personal reading in the identity details', 
     label: '巴赫', value: '17 首, 3 组演奏者', detail: 'Glenn Gould, Hilary Hahn, Yo-Yo Ma',
   });
   expect(facts('curator-2026')).toContainEqual({
-    label: '#1, #2', value: '2005, 2026', detail: 'Feather, 低潮期的光',
+    label: '氛围音乐', value: '16 首', detail: '#3, #4, #5, #8, #12, #17, #20, #22, #25, #28, #32, #43, #55, #72, #84, #87',
   });
   expect(facts('edge-outdated-year')).toContainEqual({ label: '丑奴儿', value: '5 首', detail: '#2, #5, #15, #22, #40' });
 });
