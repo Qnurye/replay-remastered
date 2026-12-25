@@ -60,6 +60,16 @@ for (const [name, asset] of [['script', script], ['stylesheet', styles]] as cons
   });
 }
 
+test('a stale stylesheet URL serving the HTML fallback keeps the page recoverable', async ({ page }) => {
+  await page.route(styles, route => route.fulfill({ path: 'dist/index.html', contentType: 'text/html' }));
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: '刷新页面' })).toBeVisible();
+  await expect(page.locator('.landing')).toHaveCount(0);
+  await page.unroute(styles);
+  await page.locator('#startup button').click();
+  await expect(page.locator('.landing')).toHaveCSS('position', 'relative');
+});
+
 test('a slow first visit can finish after the retry option appears', async ({ page }) => {
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });

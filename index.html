@@ -99,6 +99,7 @@
             const link = template.content.firstElementChild
             link.onerror = offerRetry
             link.onload = () => {
+              if (!link.sheet?.cssRules.length) return offerRetry()
               template.remove()
               if (--pending === 0) document.dispatchEvent(new Event('replay-styled'))
             }
