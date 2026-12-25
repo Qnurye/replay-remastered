@@ -42,7 +42,7 @@ describe('genre and listening habits', () => {
     ['electronic', 'TECHNO', '电音迷', 'Plateau', '8 分 13 秒', '最多'],
     ['kpop', 'K-POP', '专辑党', 'Sugar High', 'Lemon Soda', '不接受调解'],
     ['rnb', 'R&B', '偏爱现场版', 'Wish Well', '20 首', '现场版'],
-    ['soundtrack', 'OST', '原声带迷', '回南天', '7 首', '天台'],
+    ['soundtrack', 'OST', '原声带迷', '回南天', '10 首', '天台'],
     ['cantopop', 'CANTOPOP', '怀旧派', '1981', '2008', '《花墟》'],
   ] as const)('draws the %s sample from its own chart', (id, mark, title, ...proof) => {
     expect(linkedSample('?demo=' + id)).toBe(id);
@@ -158,6 +158,13 @@ describe('genre and listening habits', () => {
     expect(identityTracks(report)).toEqual(featuredTracks(report));
   });
 
+  it('keeps both credited takes when the same compilation cover is used', () => {
+    const report = buildReplayReport(data('jazz'), undefined, 'zh');
+    const { a, b } = identityTracks(report);
+    b!.artwork = a.artwork;
+    expect(identityTracks(report).b?.artistName).toBe('Len Webb');
+  });
+
   it('only finds alternating rappers at uninterrupted ranks at the very top', () => {
     const source = data('hiphop');
     const verdict = () => buildReplayReport(source, undefined, 'zh').portrait.verdict;
@@ -200,6 +207,42 @@ describe('genre and listening habits', () => {
     favorites[1].albumName = 'Three';
     favorites[1].albumId = '102';
     expect(verdict().trait).toBe('superfan');
+  });
+
+  it('checks the entire chart for soundtrack totals including tracks below the top fifty', () => {
+    const source = data('soundtrack');
+    const tracks = source.songs.filter(song => song.albumName === '回南天');
+    expect(tracks.filter(song => song.rank <= 50)).toHaveLength(7);
+    expect(tracks).toHaveLength(10);
+    const report = buildReplayReport(source, undefined, 'zh');
+    const { verdict } = report.portrait;
+    expect(verdict.example?.value).toBe('10 首');
+    expect(verdict.example?.detail).toContain('#72');
+    expect(identityTracks(report).a.name).toBe('天台');
+  });
+
+  it('counts chart-wide live takes only after the selected genre qualifies', () => {
+    const source = chart(['R&B/Soul', 60], ['Pop', 40]);
+    source.songs.slice(0, 19).forEach(song => { song.name += ' (Live)'; });
+    source.songs[80].name += ' (Live)';
+    const verdict = () => buildReplayReport(source, undefined, 'zh').portrait.verdict;
+    expect(verdict().trait).not.toBe('liveFan');
+    source.songs[19].name += ' (Live)';
+    expect(verdict().aside).toContain('21 首现场版');
+    expect(verdict().example?.detail).toContain('#81');
+  });
+
+  it('includes albums outside the leading genre when counting the same artist', () => {
+    const source = chart(['Indie Rock', 60], ['Pop', 40]);
+    source.songs.slice(0, 12).forEach((song, i) => {
+      song.artistName = 'The Band';
+      song.albumId = String(100 + i % 3);
+      song.albumName = 'Record ' + i % 3;
+    });
+    source.songs[80].artistName = 'The Band';
+    const { verdict } = buildReplayReport(source, undefined, 'zh').portrait;
+    expect(verdict.aside).toContain('4 张专辑，13 首');
+    expect(verdict.example?.detail).toContain('#81');
   });
 
   it('requires version markers and a significant share before naming a remix fan', () => {

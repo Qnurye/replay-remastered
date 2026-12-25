@@ -38,7 +38,7 @@ export function identityTracks(report: ReplayReport) {
   if (!a || !ranks) return defaults;
   const other = ranks.slice(1)
     .map(rank => trackAt(report.portrait, rank))
-    .find(song => song && song.artwork.url !== a.artwork.url);
+    .find(song => song && song.rank !== a.rank && (ranks.length === 2 || song.artwork.url !== a.artwork.url));
   const b = other ?? [defaults.b, defaults.a].find(song => song && song.rank !== a.rank && song.artwork.url !== a.artwork.url);
   return { a, b };
 }
