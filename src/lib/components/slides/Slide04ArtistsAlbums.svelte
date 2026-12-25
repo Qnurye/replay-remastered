@@ -8,7 +8,7 @@
   import ReadingText from '../../ui/ReadingText.svelte';
   import { createSpringRig } from '../../motion/spring-rig';
   import { untrack } from 'svelte';
-  import type { PreviewPlayerSnapshot, RankedAlbum, RankedArtist, RankedSong, ReplayReport, SlidePalette } from '../../types';
+  import type { PreviewPlayerSnapshot, RankedAlbum, RankedArtist, RankedSong, ReplayReport, SlideTintHandler } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { heroCover } from '../../motion/ribbon-drop';
@@ -28,7 +28,7 @@
   interface Props {
     report: ReplayReport;
     player?: PreviewPlayerController;
-    onTintOverride?: (palette: SlidePalette | null) => void;
+    onTintOverride?: SlideTintHandler;
   }
 
   interface Pose {
@@ -215,7 +215,7 @@
   });
 
   $effect(() => {
-    if (heroArtwork) onTintOverride?.(buildSlidePalette(heroArtwork));
+    if (heroArtwork) onTintOverride?.(buildSlidePalette(heroArtwork), crateMode ? focusedTrack : spines[0]);
   });
 
   $effect(() => {

@@ -4,7 +4,7 @@
   import { interruptDrag } from '../../motion/pointer-interruption';
   import InsightSlide from '../../ui/InsightSlide.svelte';
   import { canonical } from '../../catalog-name';
-  import type { ReplayReport, SlidePalette } from '../../types';
+  import type { ReplayReport, SlideTintHandler } from '../../types';
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { hasYearShape, monthlySongs, monthStory, peakMonth } from '../../listening-insights';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
@@ -20,7 +20,7 @@
 
   interface Props {
     report: ReplayReport;
-    onTintOverride?: (palette: SlidePalette | null) => void;
+    onTintOverride?: SlideTintHandler;
   }
 
   let { report, onTintOverride }: Props = $props();
@@ -60,11 +60,13 @@
 
   const activeMatch = $derived.by(() => {
     const song = active;
-    if (picked !== null || !song) return null;
+    if (!song) return;
     const tracks = report.portrait.tracks;
-    return tracks.find(track => track.id === song.id)
-      ?? tracks.find(track => canonical(track.name) === canonical(song.name) && canonical(track.artistName) === canonical(song.artistName))
-      ?? null;
+    const exact = song.id && tracks.find(track => track.id === song.id);
+    if (exact) return exact;
+    const matches = tracks.filter(track =>
+      canonical(track.name) === canonical(song.name) && canonical(track.artistName) === canonical(song.artistName));
+    if (matches.length === 1) return matches[0];
   });
 
   let rail = $state<HTMLElement>();
@@ -72,15 +74,12 @@
 
   $effect(() => () => onTintOverride?.(null));
 
-  function tint() {
-    const artwork = active?.artwork;
-    if (artwork) onTintOverride?.(buildSlidePalette(artwork));
-  }
+  $effect(() => {
+    if (active) onTintOverride?.(buildSlidePalette(active.artwork), activeMatch);
+  });
 
-  function select(month: number, settle = true) {
-    if (!highlights.has(month)) return;
-    picked = month;
-    if (settle) tint();
+  function select(month: number) {
+    if (highlights.has(month)) picked = month;
   }
 
   function beginScrub(event: PointerEvent) {
@@ -95,12 +94,11 @@
     const month = Math.min(11, Math.max(0, Math.floor((event.clientX - scrub.left) / scrub.width * 12)));
     if (month === activeMonth || !highlights.has(month)) return;
     scrub.moved = true;
-    select(month, false);
+    select(month);
   }
 
   function endScrub() {
     if (scrub?.moved) {
-      tint();
       if (rail?.contains(document.activeElement)) {
         rail.querySelector<HTMLElement>('[aria-checked="true"]')?.focus({ preventScroll: true });
       }
@@ -219,7 +217,7 @@
                 height="56"
                 decoding="async"
                 style:background={normalizeHex(song.artwork.bgColor)}
-                use:dropFromRibbon={{ rank: activeMatch?.rank ?? 1, hex: song.artwork.bgColor, disabled: !activeMatch }}
+                use:dropFromRibbon={{ rank: activeMatch?.rank ?? 1, hex: song.artwork.bgColor, disabled: picked !== null || !activeMatch }}
               />
               <div class="readout-text">
                 <span class="caption"><RollingNumber value={i18n.t('pulse.monthTop', { month: monthName(activeMonth, i18n.locale) })} /></span>

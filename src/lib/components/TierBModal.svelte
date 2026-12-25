@@ -9,6 +9,10 @@
   import { APPLE_PRIVACY_URL, downloadReminder, reminderCalendar, reminderTime } from '../history-reminder';
   import { historyNote, historyStats } from '../history-summary';
   import { historyReminder } from '../i18n/history-reminder';
+  import requestLink from '../assets/privacy/request-link.png';
+  import mediaTitle from '../assets/privacy/media-title.png';
+  import mediaBox from '../assets/privacy/media-box.png';
+  import completeRequest from '../assets/privacy/complete.png';
   import { i18n } from '../i18n/store.svelte';
   import { prefersReducedMotion } from '../motion/reduced-motion';
   import ListExpansion from '../ui/ListExpansion.svelte';
@@ -47,6 +51,8 @@
   let step = $state<Step>('guide');
   let isDragging = $state(false);
   let reminder = $state<Date | 'failed'>();
+  let showScreens = $state(false);
+  const stepsId = $props.id();
   let flow = $state<HTMLDivElement>();
 
   $effect(() => {
@@ -55,6 +61,7 @@
       isDragging = false;
       byName = false;
       reminder = undefined;
+      showScreens = false;
     }
   });
 
@@ -87,6 +94,7 @@
     } catch {
       reminder = 'failed';
     }
+    void tick().then(() => flow?.querySelector('.reminder')?.scrollIntoView({ block: 'nearest' }));
   }
 
   function splitAtPrivacyHost(text: string) {
@@ -152,7 +160,25 @@
         <div class="tier-b-step" transition:stepMotion={'guide'} {@attach node => fitReading(node, i18n.locale, '.lead, .step-text, .privacy')}>
           <p class="lead"><ReadingText text={i18n.t('tierB.guideSubtitle')} /></p>
 
-          <ol class="steps">
+          <button
+            type="button"
+            data-action="import-screens"
+            class="guide-screens"
+            aria-expanded={showScreens}
+            aria-controls={stepsId}
+            onclick={() => (showScreens = !showScreens)}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+              <rect x="2" y="4" width="20" height="16" rx="4" />
+              <circle cx="8" cy="9.5" r="1.5" />
+              <path d="m3 18 5-5 3 3 5-6 6 6" />
+            </svg>
+            {i18n.t('tierB.guideScreens')}
+            <svg class="disclosure" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m3 6 5 5 5-5" />
+            </svg>
+          </button>
+          <ol class="steps" id={stepsId}>
             {#each guideSteps as item, index (index)}
               <li>
                 <span class="step-index" aria-hidden="true">{index + 1}</span>
@@ -162,6 +188,18 @@
                       rel="noopener noreferrer"
                       data-action="apple-privacy-link"
                       class="step-link">{PRIVACY_HOST}<span aria-hidden="true">↗</span></a>{/if}<ReadingText text={item.tail} /></span>
+                {#if showScreens && index < 3}
+                  <span class="step-preview" lang="en">
+                    {#if index === 0}
+                      <img src={requestLink} alt="Request a copy of your data" width="207" height="30" />
+                    {:else if index === 1}
+                      <img src={mediaTitle} alt="Apple Media Services information" width="235" height="25" />
+                      <img class="media-box" src={mediaBox} alt="" width="30" height="30" />
+                    {:else}
+                      <img src={completeRequest} alt="Complete request" width="239" height="43" />
+                    {/if}
+                  </span>
+                {/if}
               </li>
             {/each}
           </ol>
@@ -179,8 +217,12 @@
                   <p class="reminder-note" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={reminderNote} /></p>
                 {/if}
               </div>
-              <button data-action data-private type="button" class="secondary-btn" onclick={saveReminder}>
+              <button data-action="import-reminder" type="button" class="secondary-btn" onclick={saveReminder}>
                 <GlassLens />
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                  <rect x="3" y="5" width="18" height="16" rx="3.5" />
+                  <path d="M7.5 3v4M16.5 3v4M3 10h18M12 13v5M9.5 15.5h5" />
+                </svg>
                 {reminderCopy.action}
               </button>
             </div>
@@ -339,6 +381,25 @@
     color: var(--text-secondary);
   }
 
+  .guide-screens {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: 6px;
+    min-height: 44px;
+    margin: -12px 2px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text-primary);
+    font: 500 14px/1.4 var(--font-ui);
+    cursor: pointer;
+  }
+
+  .guide-screens[aria-expanded='true'] .disclosure {
+    transform: rotate(180deg);
+  }
+
   .steps {
     --step-inset: 16px;
     --step-size: 22px;
@@ -352,16 +413,16 @@
   }
 
   .steps li {
-    display: flex;
-    align-items: flex-start;
-    gap: 12px;
+    display: grid;
+    grid-template-columns: var(--step-size) minmax(0, 1fr);
+    align-items: start;
+    gap: 8px 12px;
     font-size: 14px;
     line-height: 1.5;
     color: var(--text-primary);
   }
 
   .step-index {
-    flex-shrink: 0;
     display: inline-grid;
     place-items: center;
     width: var(--step-size);
@@ -375,9 +436,31 @@
   }
 
   .step-text {
-    flex: 1;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+
+  .step-preview {
+    grid-column: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 5px;
+    border-radius: 12px;
+    background: white;
+  }
+
+  .step-preview img {
+    min-width: 0;
+    max-width: 100%;
+    height: auto;
+  }
+
+  .step-preview .media-box {
+    flex: none;
+    outline: 1.5px solid #0071e3;
+    outline-offset: -2px;
+    border-radius: 50%;
   }
 
   .step-link {
@@ -634,6 +717,10 @@
 
   .primary-btn,
   .secondary-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
     position: relative;
     isolation: isolate;
     min-height: 50px;
@@ -655,6 +742,7 @@
     color: var(--text-primary);
   }
 
+  .guide-screens:focus-visible,
   .primary-btn:focus-visible,
   .secondary-btn:focus-visible {
     outline: 2px solid var(--text-primary);

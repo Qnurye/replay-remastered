@@ -5,7 +5,7 @@
   import GenreMark from '../../ui/GenreMark.svelte';
   import { genreDesign } from '../../genre-design';
   import ReadingText from '../../ui/ReadingText.svelte';
-  import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
+  import type { RankedSong, ReplayReport, SlideTintHandler } from '../../types';
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { turnRecord, type RecordTurn } from '../../motion/record-turn';
   import { heroCover } from '../../motion/ribbon-drop';
@@ -21,7 +21,7 @@
 
   interface Props {
     report: ReplayReport;
-    onTintOverride?: (palette: SlidePalette | null) => void;
+    onTintOverride?: SlideTintHandler;
   }
 
   let { report, onTintOverride }: Props = $props();
@@ -86,7 +86,7 @@
   const palette = $derived(buildSlidePalette(shown.artwork));
 
   $effect(() => {
-    onTintOverride?.(palette);
+    onTintOverride?.(palette, shown);
   });
 
   const portraitLine = $derived(verdict.preference === 'mixed' ? verdict.evidence : verdict.aside);

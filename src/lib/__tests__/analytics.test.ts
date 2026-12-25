@@ -56,6 +56,14 @@ it('paints each album band up to its measured edge', () => {
     .toBe('linear-gradient(to right, #101b33 0.000% 75.000%, #123456 75.000% 100.000%)');
 });
 
+it('keeps distinct cover inks visible when two releases share the same black background', () => {
+  const songs = dataset(2).songs;
+  songs[0].artwork = { ...artwork, bgColor: '#161616', textColor3: '#dc4121' };
+  songs[1].artwork = { ...artwork, bgColor: '#161616', textColor3: '#1199ee' };
+  expect(buildColorRibbon(songs).map(band => band.hex)).toEqual(['#dc4121', '#1199ee']);
+  expect(songs[0].artwork.bgColor).toBe('#161616');
+});
+
 it('places every represented rank in a contiguous part of its album band', () => {
   const songs = dataset(4).songs;
   for (const [index, song] of songs.entries()) {

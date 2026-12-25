@@ -1,8 +1,10 @@
-import { expect, it, vi } from 'vitest';
-import { buildReportState } from '../../analytics';
+import { expect, it } from 'vitest';
+import { buildReportState, ribbonSongStops } from '../../analytics';
+import { coverSwatch } from '../../color';
 import { loadDemoScenario } from '../../demo/datasets';
-import { t } from '../../i18n';
+import { LOCALE_LIST, t } from '../../i18n';
 import { mockPage } from '../__tests__/mock-page';
+import { capturePage } from '../compose-page';
 import { artistsAlbumsPoster, colorRibbonPoster, topSongPoster, topSongsPoster } from './library';
 
 const demo = loadDemoScenario('curator-2026');
@@ -16,23 +18,79 @@ function canvas() {
   return mockPage(report, 'zh');
 }
 
-it('centers the selected sleeve and freezes the original ribbon weights with or without minutes', () => {
+const story = { tracks: songs, center: 7, bands: report.colorRibbon, minuteUnit: '分钟' };
+
+function paintRail(page: ReturnType<typeof canvas>) {
+  const shapes: { x: number; width: number; color: string }[] = [];
+  const bands: number[] = [];
+  let shape = { x: 0, width: 0 };
+  const ctx = {
+    fillStyle: '', save() {}, restore() {}, beginPath() {}, clip() {}, stroke() {},
+    roundRect(x: number, _y: number, width: number) { shape = { x, width }; },
+    fill() { shapes.push({ ...shape, color: this.fillStyle }); },
+    fillRect(_x: number, _y: number, width: number) { bands.push(width); },
+  };
+  page.draw.mock.calls.at(-1)![0](ctx as unknown as CanvasRenderingContext2D);
+  return { shapes, bands };
+}
+
+it.each(LOCALE_LIST)('prints the total or the player title above the same selected song in $value', ({ value: locale }) => {
+  const label = (key: Parameters<typeof t>[0], params?: Parameters<typeof t>[1]) => t(key, params, locale);
+  const selected = [label('poster.songRank', { rank: 8 }), songs[7].name, songs[7].artistName];
+  const headings = [
+    [{ minutes: '32,100' }, [label('poster.totalTime'), '32,100', '分钟']],
+    [{}, [label('slide01.heroYear', { year: 2026 }), label('slide01.heroPlayer')]],
+  ] as const;
+  for (const [total, heading] of headings) {
+    const page = mockPage(report, locale);
+    colorRibbonPoster(page, { ...story, ...total });
+    expect(page.text.mock.calls.map(([text]) => text)).toEqual([...heading, ...selected]);
+    expect(page.cover.mock.calls.at(-1)?.[0]).toBe(songs[7].artwork);
+  }
+});
+
+it.each([undefined, '32,100'])('stacks the heading, sleeve, player and rail without collisions, minutes=%s', minutes => {
+  const { blocks } = capturePage(
+    { report, locale: 'zh', palette: report.masterPalette, heavy: false },
+    page => colorRibbonPoster(page, { ...story, minutes }),
+  );
+  const copy = blocks.filter(block => block.kind === 'text');
+  const sleeve = blocks.filter(block => block.kind === 'art').at(-1)!;
+  const column = [...copy.slice(0, -3), sleeve, ...copy.slice(-3)];
+  for (const [index, block] of column.entries()) {
+    expect(block.x).toBeGreaterThanOrEqual(72);
+    expect(block.x + block.width).toBeLessThanOrEqual(1008);
+    if (index) expect(block.y).toBeGreaterThanOrEqual(column[index - 1].y + column[index - 1].height);
+  }
+});
+
+it('keeps the ribbon weights and rests the thumb on the selected song', () => {
   const bands = structuredClone(report.colorRibbon);
-  const story = { tracks: songs, center: 7, bands, minuteUnit: '分钟', words: ['冷暖', '交错'] };
-  const page = canvas();
-  colorRibbonPoster(page, { ...story, minutes: '32,100' });
-  expect(page.cover.mock.calls.at(-1)?.[0]).toBe(songs[7].artwork);
-  expect(page.text.mock.calls.map(([text]) => text)).toEqual([
-    '全年听歌总时长', '32,100', '分钟', '年度单曲榜第 8 名', songs[7].name, songs[7].artistName,
-  ]);
-  const fallback = canvas();
-  colorRibbonPoster(fallback, story);
-  expect(fallback.text.mock.calls.slice(0, 2).map(([text]) => text)).toEqual(story.words);
+  const stops = ribbonSongStops(bands);
+  const pages = songs.map((_, center) => {
+    const page = canvas();
+    colorRibbonPoster(page, { ...story, bands, center });
+    return page;
+  });
   bands.length = 0;
-  const fillRect = vi.fn<CanvasRenderingContext2D['fillRect']>();
-  page.draw.mock.calls[0][0]({ fillRect } as unknown as CanvasRenderingContext2D);
-  expect(fillRect).toHaveBeenCalledTimes(report.colorRibbon.length);
-  expect(fillRect.mock.calls.reduce((width, rect) => width + rect[2], 0)).toBe(936);
+  const thumbs = pages.map((page, center) => {
+    const rail = paintRail(page);
+    expect(rail.bands).toHaveLength(report.colorRibbon.length);
+    expect(rail.bands.reduce((sum, width) => sum + width, 0)).toBe(936);
+    const { x, width, color } = rail.shapes.at(-1)!;
+    const stop = stops.find(({ rank }) => rank === songs[center].rank)!;
+    expect(x + width / 2).toBeCloseTo(72 + 936 * (stop.start + stop.end) / 2);
+    expect(color).toBe(coverSwatch(songs[center].artwork));
+    return x;
+  });
+  expect(new Set(thumbs).size).toBe(songs.length);
+});
+
+it('leaves the thumb off when the ribbon has no place for the song', () => {
+  const page = canvas();
+  const bands = report.colorRibbon.filter(band => !band.ranks.includes(songs[7].rank));
+  colorRibbonPoster(page, { ...story, bands });
+  expect(paintRail(page).shapes).toEqual([]);
 });
 
 it('features the artist for a triple first and otherwise prints the actual song rank', () => {

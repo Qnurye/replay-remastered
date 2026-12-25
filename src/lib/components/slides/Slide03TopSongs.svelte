@@ -4,7 +4,7 @@
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { fitReading } from '../../ui/reading-layout';
   import ReadingText from '../../ui/ReadingText.svelte';
-  import type { PreviewPlayerSnapshot, RankedSong, ReplayReport, SlidePalette } from '../../types';
+  import type { PreviewPlayerSnapshot, RankedSong, ReplayReport, SlideTintHandler } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { heroCover } from '../../motion/ribbon-drop';
@@ -23,7 +23,7 @@
   interface Props {
     report: ReplayReport;
     player?: PreviewPlayerController;
-    onTintOverride?: (palette: SlidePalette | null) => void;
+    onTintOverride?: SlideTintHandler;
   }
 
   let { report, player, onTintOverride }: Props = $props();
@@ -112,7 +112,7 @@
 
   $effect(() => {
     if (!active) return;
-    onTintOverride?.(buildSlidePalette(active.artwork));
+    onTintOverride?.(buildSlidePalette(active.artwork), active);
   });
 
   $effect(() => () => {

@@ -6,8 +6,8 @@
   import { fitReading } from '../../ui/reading-layout';
   import ReadingText from '../../ui/ReadingText.svelte';
   import { untrack } from 'svelte';
-  import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
-  import { buildSlidePalette, normalizeHex } from '../../color';
+  import type { RankedSong, ReplayReport, SlideTintHandler } from '../../types';
+  import { buildSlidePalette, coverSwatch } from '../../color';
   import { heroCover } from '../../motion/ribbon-drop';
   import {
     acquireProMotionBoost,
@@ -29,7 +29,7 @@
 
   interface Props {
     report: ReplayReport;
-    onTintOverride?: (palette: SlidePalette | null) => void;
+    onTintOverride?: SlideTintHandler;
   }
 
   interface Header {
@@ -52,6 +52,7 @@
 
   let { report, onTintOverride }: Props = $props();
 
+  const OPEN_SPLIT = 50;
   const LEFT_FOCUS = 88;
   const RIGHT_FOCUS = 12;
   const TAP_SLOP = 4;
@@ -69,7 +70,7 @@
   let echo = $state<HTMLElement>();
   let echoArt = $state<HTMLElement>();
   let lens = $state<ReturnType<typeof LiquidLensHandle>>();
-  let seam = prefersReducedMotion() ? LEFT_FOCUS : 100;
+  let seam = prefersReducedMotion() ? OPEN_SPLIT : 100;
   let restingSeam = $state(seam);
   let focusedSide = $state<'before' | 'after'>('before');
   let dragging = $state(false);
@@ -148,14 +149,14 @@
 
   const beforeSong = $derived(comparison?.[0] ?? tracks[0]);
   const afterSong = $derived(comparison?.[1] ?? tracks[0]);
-  const beforeColor = $derived(normalizeHex(beforeSong?.artwork.bgColor ?? '#3a3631'));
-  const afterColor = $derived(normalizeHex(afterSong?.artwork.bgColor ?? '#3a3631'));
+  const beforeColor = $derived(coverSwatch(beforeSong.artwork) || '#3a3631');
+  const afterColor = $derived(coverSwatch(afterSong.artwork) || '#3a3631');
   const focusedSong = $derived(focusedSide === 'before' ? beforeSong : afterSong);
   const leftActive = $derived(focusedSide === 'before');
 
   $effect(() => {
     const song = focusedSong;
-    if (song) untrack(() => onTintOverride?.(buildSlidePalette(song.artwork)));
+    if (song) untrack(() => onTintOverride?.(buildSlidePalette(song.artwork), song));
   });
 
   $effect(() => () => untrack(() => onTintOverride?.(null)));
@@ -225,7 +226,7 @@
     untrack(() => {
       opening = !prefersReducedMotion();
       arriving = false;
-      settle(opening ? 100 : LEFT_FOCUS);
+      settle(opening ? 100 : OPEN_SPLIT);
     });
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
@@ -250,7 +251,7 @@
     peekTimer = setTimeout(() => {
       if (!opening || arriving || !windowEl?.isConnected) return;
       opening = false;
-      settle(LEFT_FOCUS);
+      settle(OPEN_SPLIT);
     }, REVEAL_PAUSE);
   }
 
@@ -365,7 +366,7 @@
     if (dragged) {
       settle(cancelled ? restingSeam : seam);
       dropBoost();
-    } else if (seam === 100) settle(LEFT_FOCUS);
+    } else if (seam === 100) settle(OPEN_SPLIT);
     return dragged;
   }
 

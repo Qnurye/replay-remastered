@@ -1,7 +1,8 @@
 import { OVERVIEW_TRACKS, RIBBON_ALBUMS } from './season';
 import { getLocale, t, type Locale } from './i18n';
-import { buildSlidePalette, hexToRgb, normalizeHex, rgbToHsl } from './color';
+import { buildSlidePalette, coverSwatch, hexToRgb, normalizeHex, rgbToHsl } from './color';
 import { sanitizeDisplayText } from './copy/zh';
+import { trackAt } from './report-tracks';
 import { analysisPortrait, buildPortrait, composerCoverage, localizeGenres, rankedTracks, visibleSlides } from './portrait';
 import { factsSummaryCopy } from './i18n/facts-summary';
 import { genreBands, genreLead, genreSeasons, genreShift, peakHour } from './listening-insights';
@@ -27,7 +28,7 @@ function groupSongs<Key>(songs: RankedSong[], keyFor: (song: RankedSong) => Key)
 
 function sourceColor(song: RankedSong) {
   return song.artwork.hasSourceBg !== false && !song.artwork.isPlaceholder
-    ? normalizeHex(song.artwork.bgColor, '') : '';
+    ? coverSwatch(song.artwork) : '';
 }
 
 function similarColors(left: string, right: string) {
@@ -340,7 +341,7 @@ function identity({ verdict, tracks, split }: Portrait, locale: Locale): ReplayR
   return {
     axes, label: title, subtitle: aside,
     ruleSummary: factsSummaryCopy[locale].chapters.identity,
-    palette: buildSlidePalette(tracks[0].artwork),
+    palette: buildSlidePalette((trackAt({ tracks }, verdict.recordRanks?.[0]) ?? tracks[0]).artwork),
   };
 }
 
