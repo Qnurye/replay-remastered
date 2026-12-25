@@ -1,14 +1,16 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
   import { GITHUB_REPO } from '../season';
   import { embeddedBrowser } from '../embedded-browser';
   import { i18n } from '../i18n/store.svelte';
+  import { privacyPolicy } from '../i18n/privacy-policy';
   import { observeReducedMotion, prefersReducedMotion } from '../motion/reduced-motion';
-  import { loadLandingSheets, scheduleWarm } from '../preload';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
   import CoverRibbon from './CoverRibbon.svelte';
+  import NativeSheet from './NativeSheet.svelte';
+  import PrivacyNotice from './PrivacyNotice.svelte';
   import type { BlastOrigin } from './ReportLaunchStage.svelte';
   import { trackPress } from '../ui/track-press';
+  import SheetMenu from '../ui/SheetMenu.svelte';
   import Wordmark from '../ui/Wordmark.svelte';
   import GlassLens from '../ui/GlassLens.svelte';
 
@@ -17,8 +19,6 @@
     importOpen: boolean;
     onConnectAppleMusic: (origin?: BlastOrigin) => void;
     onOpenTierB: () => void;
-    onLoadError: (error: unknown) => void;
-    onWarmReport?: () => void;
     appleConnected?: boolean;
     onDisconnectAppleMusic?: () => void;
   }
@@ -28,8 +28,6 @@
     importOpen,
     onConnectAppleMusic,
     onOpenTierB,
-    onLoadError,
-    onWarmReport,
     appleConnected = false,
     onDisconnectAppleMusic,
   }: Props = $props();
@@ -45,22 +43,7 @@
   let landingEl = $state<HTMLElement>();
   let questionEl = $state<HTMLElement>();
   let fits = $state(true);
-  let sheets = $state.raw<Awaited<ReturnType<typeof loadLandingSheets>>>();
   let reducedMotion = $state(prefersReducedMotion());
-
-  onMount(() => scheduleWarm(() => {
-    void loadLandingSheets().then(module => (sheets ??= module), () => {});
-  }));
-
-  async function openSheet(kind: 'menu' | 'privacy') {
-    if (!sheets) {
-      const module = await loadLandingSheets().catch(onLoadError);
-      if (!module) return;
-      sheets = module;
-    }
-    menuOpen = kind === 'menu';
-    privacyOpen = kind === 'privacy';
-  }
 
   $effect(() => observeReducedMotion((value) => (reducedMotion = value)));
 
@@ -164,7 +147,7 @@
       aria-label={i18n.t('common.menu')}
       aria-haspopup="dialog"
       aria-expanded={menuOpen}
-      onclick={() => void openSheet('menu')}
+      onclick={() => (menuOpen = true)}
     >
       <GlassLens backdrop="floating" veil={44} />
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
@@ -193,8 +176,6 @@
         disabled={isLoading}
         aria-describedby={embedded && !appleConnected ? 'browser-hint' : undefined}
         aria-label={isLoading ? i18n.t(appleConnected ? 'landing.loading' : 'landing.connecting') : primaryLabel}
-        onpointerenter={() => onWarmReport?.()}
-        onfocus={() => onWarmReport?.()}
         onclick={handleConnect}
       >
         <GlassLens tone="light" prominent />
@@ -209,8 +190,8 @@
         type="button"
         class="secondary"
         disabled={isLoading}
-        onpointerenter={() => onWarmReport?.()}
-        onfocus={() => onWarmReport?.()}
+        aria-haspopup="dialog"
+        aria-expanded={importOpen}
         onclick={onOpenTierB}
       >
         <GlassLens veil={40} />
@@ -253,7 +234,7 @@
         class="privacy"
         aria-haspopup="dialog"
         aria-expanded={privacyOpen}
-        onclick={() => void openSheet('privacy')}
+        onclick={() => (privacyOpen = true)}
       >
         <GlassLens veil={62} />
         <svg class="privacy-lock" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
@@ -281,21 +262,19 @@
   </svg>
 {/snippet}
 
-{#if sheets}
-  <div class="sheet-palette" data-surface="dark">
-    <sheets.NativeSheet analysisScreen="privacy" open={privacyOpen} title={sheets.privacyPolicy[i18n.locale].title} onClose={() => (privacyOpen = false)}>
-      <sheets.PrivacyNotice />
-    </sheets.NativeSheet>
+<div class="sheet-palette" data-surface="dark">
+  <NativeSheet analysisScreen="privacy" open={privacyOpen} title={privacyPolicy[i18n.locale].title} onClose={() => (privacyOpen = false)}>
+    <PrivacyNotice />
+  </NativeSheet>
 
-    <sheets.NativeSheet analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} onClose={() => (menuOpen = false)}>
-      <sheets.SheetMenu
-        onHistory={openTierB}
-        onSignOut={appleConnected && onDisconnectAppleMusic ? disconnectApple : undefined}
-        disabled={isLoading}
-      />
-    </sheets.NativeSheet>
-  </div>
-{/if}
+  <NativeSheet analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} onClose={() => (menuOpen = false)}>
+    <SheetMenu
+      onHistory={openTierB}
+      onSignOut={appleConnected && onDisconnectAppleMusic ? disconnectApple : undefined}
+      disabled={isLoading}
+    />
+  </NativeSheet>
+</div>
 
 <style>
   .landing,

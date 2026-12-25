@@ -22,10 +22,8 @@ export default defineConfig({
       },
       generateBundle(_, bundle) {
         const immutable = new Set(['assets/fonts/*']);
-        for (const chunk of Object.values(bundle)) {
-          if (chunk.type !== 'chunk' || !chunk.isEntry) continue;
-          immutable.add(chunk.fileName);
-          for (const css of chunk.viteMetadata?.importedCss ?? []) immutable.add(css);
+        for (const path of Object.keys(bundle)) {
+          if (/^assets\/[^/]+-[\w-]{8}\.(?:js|css)$/.test(path)) immutable.add(path);
         }
         this.emitFile({
           type: 'asset',
