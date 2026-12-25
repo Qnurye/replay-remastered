@@ -131,4 +131,25 @@ describe('scheduleWarm', () => {
     vi.runAllTimers();
     expect(task).toHaveBeenCalledTimes(1);
   });
+
+  it.each([{ saveData: true }, { effectiveType: 'slow-2g' }, { effectiveType: '2g' }, { effectiveType: '3g' }])(
+    'reserves the connection for the landing page on %o', connection => {
+      vi.stubGlobal('navigator', { connection });
+      const task = vi.fn();
+      const cancel = scheduleWarm(task);
+      vi.runAllTimers();
+      cancel();
+      expect(task).not.toHaveBeenCalled();
+    },
+  );
+
+  it('skips background downloads after a slow startup even without network hints', () => {
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('navigator', {});
+    vi.advanceTimersByTime(2000);
+    const task = vi.fn();
+    scheduleWarm(task);
+    vi.runAllTimers();
+    expect(task).not.toHaveBeenCalled();
+  });
 });
