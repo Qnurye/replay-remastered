@@ -6,6 +6,7 @@
   import { observeReducedMotion, prefersReducedMotion } from '../motion/reduced-motion';
   import AmbientMesh, { stagePalette } from './AmbientMesh.svelte';
   import CoverRibbon from './CoverRibbon.svelte';
+  import type { RibbonCover } from '../landing/ribbon-artwork';
   import NativeSheet from './NativeSheet.svelte';
   import PrivacyNotice from './PrivacyNotice.svelte';
   import type { BlastOrigin } from './ReportLaunchStage.svelte';
@@ -15,6 +16,7 @@
   import GlassLens from '../ui/GlassLens.svelte';
 
   interface Props {
+    covers?: readonly RibbonCover[];
     isLoading: boolean;
     importOpen: boolean;
     onConnectAppleMusic: (origin?: BlastOrigin) => void;
@@ -24,6 +26,7 @@
   }
 
   let {
+    covers,
     isLoading,
     importOpen,
     onConnectAppleMusic,
@@ -156,7 +159,7 @@
     </button>
   </header>
 
-  <CoverRibbon anchor={pitchEl} surface={landingEl} headline={questionEl} {reducedMotion} covered={menuOpen || privacyOpen || importOpen || isLoading} />
+  <CoverRibbon {covers} anchor={pitchEl} surface={landingEl} headline={questionEl} {reducedMotion} covered={menuOpen || privacyOpen || importOpen || isLoading} />
 
   <div class="hero">
     <div bind:this={pitchEl} class="pitch">

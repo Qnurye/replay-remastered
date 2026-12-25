@@ -12,6 +12,8 @@
   import type { MessageKey } from './lib/i18n';
   import { i18n } from './lib/i18n/store.svelte';
   import LandingView from './lib/components/LandingView.svelte';
+  import { landingSession, readSession, rememberCovers, sessionKey } from './lib/api/saved-apple-session';
+  import { ribbonArtwork } from './lib/landing/ribbon-artwork';
   import EdgeStateView from './lib/components/EdgeStateView.svelte';
   import TierBModal from './lib/components/TierBModal.svelte';
   import BrowserGuide from './lib/components/BrowserGuide.svelte';
@@ -31,8 +33,6 @@
   import { consumeInterruptedMount, watchReportMount } from './lib/report-recovery';
   import { beginConnection, importContext, importReason, reportCounter, reportResult, type ConnectionTrigger } from './lib/metrics';
 
-  const SESSION_KEY = 'replay-rewritten:apple-music-session:v1';
-  const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
   type BuildReportStateFn = (dataset: ReplayDataset, tierB?: TierBEnrichment) => ReportState;
 
   const availability = {
@@ -40,24 +40,8 @@
     tokenEndpoint: import.meta.env.VITE_TOKEN_ENDPOINT?.trim() || '/token',
   };
 
-  function hasStoredAppleSession(): boolean {
-    if (typeof window === 'undefined') return false;
-    try {
-      const raw = window.localStorage.getItem(SESSION_KEY);
-      if (!raw) return false;
-      const saved = JSON.parse(raw) as { musicUserToken?: unknown; storefront?: unknown; savedAt?: unknown } | null;
-      return (
-        typeof saved?.musicUserToken === 'string' &&
-        saved.musicUserToken.trim().length > 0 &&
-        typeof saved.storefront === 'string' &&
-        saved.storefront.trim().length > 0 &&
-        typeof saved.savedAt === 'number' &&
-        saved.savedAt <= Date.now() &&
-        saved.savedAt + SESSION_LIFETIME_MS > Date.now()
-      );
-    } catch {
-      return false;
-    }
+  function hasStoredAppleSession() {
+    return !!readSession();
   }
 
   let view = $state<'landing' | 'report'>('landing');
@@ -79,7 +63,10 @@
   let authorization: AbortController | undefined;
   let waitingForApple = $state(false);
   let openAppleLogin = $state.raw<() => void>();
-  let appleConnected = $state(hasStoredAppleSession());
+  let { connected: appleConnected, covers: appleCovers } = $state.raw(landingSession());
+  const homeCovers = $derived(sources
+    ? ribbonArtwork(appleConnected ? sources.dataset : sources.imported.dataset)
+    : appleConnected && appleCovers.length ? appleCovers : undefined);
   let resumingMount = $state(consumeInterruptedMount() && !initialSample && availability.configured && hasStoredAppleSession());
   let mountWatch: ReturnType<typeof watchReportMount>;
   const embedded = embeddedBrowser(navigator.userAgent);
@@ -190,6 +177,15 @@
     const stop = startInteractions();
     countPage(initialSample && sampleVariants[initialSample]);
     const resume = consumeAppleResume();
+    function syncSession(event: StorageEvent) {
+      if (event.key !== sessionKey && event.key !== null) return;
+      ({ connected: appleConnected, covers: appleCovers } = landingSession());
+      if (event.newValue === null) {
+        musicKitModule?.clearInMemoryMusicTokens();
+        void clearAppleReport();
+      }
+    }
+    window.addEventListener('storage', syncSession);
     if (initialSample) void openSample(initialSample);
     else if (resumingMount) {
       document.documentElement.dataset.reportRecovery = 'true';
@@ -201,6 +197,7 @@
     }
     const cancelWarm = resumingMount ? undefined : scheduleWarm(warmReport);
     return () => {
+      window.removeEventListener('storage', syncSession);
       cancelWarm?.();
       mountWatch?.clear();
       delete document.documentElement.dataset.reportRecovery;
@@ -289,12 +286,15 @@
     launchStage = 'fetching';
     return api.withSessionRecovery(
       session,
-      (current, signal) => connection.measure('fetch_ms', () =>
-        api.fetchMusicSummaries(current, REPORT_YEAR, connection.onApiFailure, progress => {
-          launchStage = progress.stage;
-          launchHasPreviews = progress.stage === 'tracks' && progress.hasPreviews;
-        }, signal),
-      ),
+      async (current, signal) => {
+        const dataset = await connection.measure('fetch_ms', () =>
+          api.fetchMusicSummaries(current, REPORT_YEAR, connection.onApiFailure, progress => {
+            launchStage = progress.stage;
+            launchHasPreviews = progress.stage === 'tracks' && progress.hasPreviews;
+          }, signal),
+        );
+        return { dataset, current };
+      },
       mk.rejectAppleSession,
       connection.onReplacement,
     );
@@ -344,7 +344,7 @@
         view = 'report';
         return finish('no-developer-token', { auth_stage: 'developer-token', auth_reason: 'disabled' });
       }
-      const dataset = await loadLiveDataset(connection, trigger !== 'click');
+      const { dataset, current } = await loadLiveDataset(connection, trigger !== 'click');
       if (!dataset.songs.length) launchMode = 'abort';
       if (sources && dataset.songs.length) {
         const history = await loadTierBParser();
@@ -364,6 +364,8 @@
         return tick();
       });
       mountWatch?.mounted();
+      appleCovers = ribbonArtwork(dataset);
+      rememberCovers(current, appleCovers);
       finish(reportResult(dataset));
     } catch (error) {
       mountWatch?.clear();
@@ -415,9 +417,16 @@
     if (!mk) return;
     await mk.disconnectAppleMusic();
     appleConnected = false;
+    appleCovers = [];
+    await clearAppleReport();
+  }
+
+  async function clearAppleReport() {
     if (sources?.official) {
+      const current = sources;
       const history = await loadTierBParser();
-      sources = history.historySources(sources.imported);
+      if (sources !== current) return;
+      sources = history.historySources(current.imported);
       player?.stop();
       activeDataset = sources.dataset;
     } else if (activeDataset?.source === 'apple-music') {
@@ -491,6 +500,7 @@
       player?.stop();
       clearSampleLink();
       sources = history.historySources(imported, official);
+      if (sources.official) appleCovers = ribbonArtwork(sources.official);
       activeDataset = sources.dataset;
       forcedErrorState = null;
       view = 'report';
@@ -570,6 +580,7 @@
   <div class="sample-loading" role="status" aria-label={i18n.t('landing.loading')}><Wordmark /></div>
 {:else if view === 'landing' || !reportState}
   <LandingView
+    covers={homeCovers}
     importOpen={tierBOpen}
     {isLoading}
     onConnectAppleMusic={requestAppleMusic}

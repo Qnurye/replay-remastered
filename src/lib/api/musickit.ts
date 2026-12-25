@@ -1,4 +1,5 @@
 import { count } from '../count';
+import { readSession as readStoredSession, writeSession, sessionLifetime, type SavedSession } from './saved-apple-session';
 import { diagnostics } from '../diagnostics';
 import type { AuthMethod } from '../metrics';
 import type { AuthSignals } from '../metric-fields';
@@ -183,44 +184,8 @@ export interface AuthorizeOptions {
   restoreOnly?: boolean;
 }
 
-const sessionKey = 'replay-rewritten:apple-music-session:v1';
-const sessionLifetime = 30 * 24 * 60 * 60 * 1000;
-
-interface SavedSession {
-  musicUserToken: string;
-  storefront: string;
-  savedAt: number;
-}
-
-function writeSession(session: SavedSession | null) {
-  if (typeof window === 'undefined') return;
-  try {
-    if (session) window.localStorage.setItem(sessionKey, JSON.stringify(session));
-    else window.localStorage.removeItem(sessionKey);
-  } catch {
-    return;
-  }
-}
-
-function readSession(): SavedSession | undefined {
-  if (typeof window === 'undefined') return;
-  try {
-    const raw = window.localStorage.getItem(sessionKey);
-    if (!raw) return;
-    const saved = JSON.parse(raw) as Partial<SavedSession> | null;
-    if (
-      typeof saved?.musicUserToken === 'string' && saved.musicUserToken.trim() &&
-      !rejectedUserTokens.has(saved.musicUserToken) &&
-      typeof saved.storefront === 'string' && saved.storefront.trim() &&
-      typeof saved.savedAt === 'number' && saved.savedAt <= Date.now() &&
-      saved.savedAt + sessionLifetime > Date.now()
-    ) {
-      return { musicUserToken: saved.musicUserToken, storefront: saved.storefront, savedAt: saved.savedAt };
-    }
-  } catch {
-    return;
-  }
-  writeSession(null);
+function readSession() {
+  return readStoredSession(rejectedUserTokens);
 }
 
 function authorizedUser(instance?: MusicKitInstance): SavedSession | undefined {
