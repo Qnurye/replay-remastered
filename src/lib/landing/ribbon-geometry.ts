@@ -106,7 +106,7 @@ function rotate(m: number[], v: Vec3) {
   v[2] = m[6] * x + m[7] * y + m[8] * z;
 }
 
-export function createRibbon(cells: number, subdivisions: number) {
+export function createRibbon(cells: number, subdivisions: number, layers = cells) {
   const params = new Float64Array(SAMPLES + 1);
   const lengths = new Float64Array(SAMPLES + 1);
   const vertices = new Float32Array(cells * (subdivisions + 1) * 2 * VERTEX_FLOATS);
@@ -192,6 +192,8 @@ export function createRibbon(cells: number, subdivisions: number) {
     const phasePerUnit = (tau * shape.undulations) / total;
     let cursor = 0;
     for (let cell = 0; cell < cells; cell++) {
+      const layer = cell % layers;
+      const artwork = cell === cells - 1 && layer === 0 && layers > 1 ? 1 : layer;
       for (let row = 0; row <= subdivisions; row++) {
         const u = row / subdivisions;
         const distance = (cell + gap + (1 - gap * 2) * u) * pitch + flow;
@@ -207,7 +209,7 @@ export function createRibbon(cells: number, subdivisions: number) {
           cursor += 3;
           vertices[cursor++] = u;
           vertices[cursor++] = side === 1 ? 0 : 1;
-          vertices[cursor++] = cell;
+          vertices[cursor++] = artwork;
         }
       }
     }

@@ -37,6 +37,7 @@ describe.each(LOCALE_LIST)('privacy policy in $value', ({ value: locale }) => {
     expect(policy.device.paragraphs.join(' ')).toMatch(/ZIP/);
     expect(policy.storage.paragraphs.join(' ')).toMatch(/localStorage/);
     expect(policy.storage.paragraphs.join(' ')).toMatch(/30/);
+    expect(policy.storage.paragraphs.join(' ')).toContain('48');
     expect(policy.analytics.lead).toMatch(/PostHog/);
     expect(policy.analytics.items.join(' ')).toMatch(/30/);
     expect(policy.analytics.optOut).toMatch(/sessionStorage/);

@@ -1,10 +1,11 @@
 import { expect, it } from 'vitest';
 import { landingCovers } from '../landing/covers';
+import { RIBBON_CELLS } from '../landing/ribbon-artwork';
 import { createRibbon, landingKnot, VERTEX_FLOATS, type RibbonPose } from '../landing/ribbon-geometry';
 
 const shape = landingKnot(1.5);
 const pose: RibbonPose = { spin: 0.4, pitch: -0.25, yaw: 0.1, roll: -0.1, scale: 0.92, x: 0.2, y: -0.1, z: 0 };
-const cells = 48;
+const cells = RIBBON_CELLS;
 const rows = 11;
 const camera = 1 / Math.tan(17 * Math.PI / 180);
 
@@ -32,9 +33,20 @@ function winding(a: number[], b: number[], c: number[]) {
 }
 
 it('gives every landing cover its own place on the loop', () => {
-  expect(landingCovers.length).toBeLessThanOrEqual(64);
+  expect(landingCovers).toHaveLength(cells);
   expect(new Set(landingCovers.map(cover => cover.art)).size).toBe(landingCovers.length);
   expect(landingCovers.every(cover => cover.art.includes('{w}x{h}') && /^#[0-9a-f]{6}$/.test(cover.tone))).toBe(true);
+});
+
+it.each([1, 2, 3, 7, 19, 47, 48])('fits %d unique textures without changing the shape or leaving gaps', layers => {
+  const { vertices } = createRibbon(cells, rows - 1, layers).build(shape, pose, 0.37, 0.035);
+  const original = createRibbon(cells, rows - 1).build(shape, pose, 0.37, 0.035).vertices;
+  const stride = rows * 2 * VERTEX_FLOATS;
+  const indices = Array.from({ length: cells }, (_, i) => vertices[i * stride + VERTEX_FLOATS - 1]);
+  expect(new Set(indices)).toEqual(new Set(Array.from({ length: layers }, (_, i) => i)));
+  if (layers > 1) expect(indices.every((id, i) => id !== indices[(i + 1) % cells])).toBe(true);
+  expect(vertices.every((v, i) => (i + 1) % VERTEX_FLOATS === 0
+    ? v === indices[Math.floor(i / stride)] : v === original[i])).toBe(true);
 });
 
 it('keeps covers square and evenly spaced while the ribbon flows', () => {
