@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, expect, it } from 'vitest';
+import { selectReleases } from './retain-assets.mjs';
 
 let root;
 const bundle = fileURLToPath(new URL('./package-edgeone.mjs', import.meta.url));
@@ -43,6 +44,23 @@ async function release(number, { preview = false, history = [] } = {}) {
 }
 
 const deployed = file => readFile(join(root, 'dist-edgeone', file), 'utf8');
+
+it('keeps unique deployed builds including manual releases that later merged', () => {
+  const main = ['merge', 'earlier'];
+  const merged = new Set([...main, 'manual', 'unreleased']);
+  const runs = ['merge', 'other-branch', 'manual', 'manual', 'earlier'];
+  expect(selectReleases(runs, main, merged)).toEqual(['earlier', 'manual', 'merge']);
+  expect(selectReleases([], main, merged)).toEqual(['earlier', 'merge']);
+});
+
+it('seeds the twenty newest builds in deployment order', () => {
+  const main = Array.from({ length: 25 }, (_, index) => String(25 - index));
+  const runs = ['24', '25', '24', '23'];
+  const releases = selectReleases(runs, main, new Set(main));
+  expect(releases).toHaveLength(20);
+  expect(releases.at(0)).toBe('6');
+  expect(releases.slice(-3)).toEqual(['23', '25', '24']);
+});
 
 it('serves deferred chunks and their assets to old tabs with only the latest entry document', async () => {
   await release(1);

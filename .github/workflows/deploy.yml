@@ -13,6 +13,9 @@ concurrency:
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     outputs:
       verified_at: ${{ steps.verify.outputs.verified_at }}
     steps:
@@ -107,6 +110,15 @@ jobs:
           key: replay-assets-v1-${{ github.sha }}
           restore-keys: replay-assets-v1-
 
+      - name: Select past production releases for an empty cache
+        if: steps.cf.outputs.ready == 'true' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! -f "$RUNNER_TEMP/replay-assets/releases.json" ]]; then
+            node scripts/release-history.mjs > "$RUNNER_TEMP/replay-releases"
+          fi
+
       - name: Prepare EdgeOne assets
         if: steps.cf.outputs.ready == 'true'
         env:
@@ -117,8 +129,8 @@ jobs:
           history=()
           if [[ "$GITHUB_REF" == refs/heads/main ]]; then
             export REPLAY_ASSET_STORE="$RUNNER_TEMP/replay-assets"
-            if [[ ! -f "$REPLAY_ASSET_STORE/releases.json" ]]; then
-              for sha in $(git rev-list --first-parent --reverse --max-count=20 HEAD^); do
+            if [[ -f "$RUNNER_TEMP/replay-releases" ]]; then
+              while read -r sha; do
                 previous=$(mktemp -d)
                 git archive "$sha" | tar -x -C "$previous"
                 (
@@ -129,7 +141,7 @@ jobs:
                 mv "$previous/dist" "$RUNNER_TEMP/dist-$sha"
                 history+=("$RUNNER_TEMP/dist-$sha")
                 rm -rf "$previous"
-              done
+              done < "$RUNNER_TEMP/replay-releases"
             fi
           fi
           pnpm run package:edgeone "${history[@]}"

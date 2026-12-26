@@ -226,7 +226,7 @@ pnpm run test:motion
 
 在生产构建后运行 `pnpm run package:edgeone`，上传 `dist-edgeone` 到直传项目 `replay-eo`。GitHub Actions 使用 `EDGEONE_PAGES_API_TOKEN` 发布，未配置时跳过 EdgeOne 上传。工作流会对比正式站与本次构建的入口，避免把旧版本记为发布成功。
 
-正式站还保留最近 20 个旧版本的带哈希脚本、样式、字体和图片。已打开的页面可以在新版发布后继续加载章节、生成海报。入口 HTML 和边缘函数只用当前版本。生产部署通过 GitHub Actions 缓存复用这些文件。缓存为空时，工作流沿 `main` 的第一父提交历史重建前 20 版。预览部署不读取或更新这份缓存。
+正式站还保留最近 20 个旧版本的带哈希脚本、样式、字体和图片。已打开的页面可以在新版发布后继续加载章节、生成海报。入口 HTML 和边缘函数只用当前版本。生产部署通过 GitHub Actions 缓存复用这些文件。缓存为空时，工作流优先重建部署成功且已合入主线的版本，记录不足时沿 `main` 的第一父提交历史补齐。预览部署不读取或更新这份缓存。
 
 在正式切换前可将 `EDGEONE_STAGING_WORKER` 设置为同仓库的 Worker PR 预览地址再打包。该地址只用于测试域名 `replay-eo.qnury.es`，主站始终连接正式 Worker。用 `node scripts/verify-replay.mjs https://replay-eo.qnury.es` 核对入口文件、开发者令牌、跨域拒绝、统计和海报跳转。真实用户授权回调需要单独验证。
 

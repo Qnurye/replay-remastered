@@ -3,6 +3,11 @@ import { join, relative } from 'node:path';
 
 const previousReleases = 20;
 
+export function selectReleases(deployed, main, merged) {
+  const recent = new Set([...deployed, ...main].filter(sha => merged.has(sha)));
+  return [...recent].slice(0, previousReleases).reverse();
+}
+
 async function hashedFiles(root) {
   const entries = await readdir(root, { recursive: true, withFileTypes: true });
   return entries.filter(file => file.isFile())
