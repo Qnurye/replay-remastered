@@ -10,6 +10,7 @@ const reopenLimit = 3;
 const tokenGrace = 750;
 const confirmationGrace = 2_000;
 const musicKitPopupName = 'apple-music-service-view';
+const musicKitLoginUrl = 'https://authorize.music.apple.com/woa?';
 
 export type WaitingHandler = (waiting: boolean, openLogin?: () => void) => void;
 
@@ -30,6 +31,33 @@ function mobileSafari() {
   return /iPhone|iPad|iPod/i.test(ua) && /Version\/.*Safari\//i.test(ua);
 }
 
+function authorizeInNewTab(instance: AuthorizationRequest, onOpen: (tab: Window | null) => void) {
+  if (!mobileSafari()) return instance.authorize();
+  const nativeOpen = window.open;
+  if (typeof nativeOpen !== 'function') return instance.authorize();
+
+  function openLoginTab(this: unknown, ...args: Parameters<typeof nativeOpen>) {
+    const [url, target, ...features] = args;
+    if (target !== musicKitPopupName || !String(url).startsWith(musicKitLoginUrl)) {
+      return Reflect.apply(nativeOpen, this, args);
+    }
+    const opened = Reflect.apply(nativeOpen, this, [url, '_blank', ...features]);
+    onOpen(opened);
+    return opened;
+  }
+
+  try {
+    window.open = openLoginTab;
+  } catch {
+    return instance.authorize();
+  }
+  try {
+    return instance.authorize();
+  } finally {
+    window.open = nativeOpen;
+  }
+}
+
 export async function waitForAuthorization(instance: AuthorizationRequest, options: WaitOptions) {
   const listeners = new AbortController();
   const { signal } = listeners;
@@ -44,6 +72,7 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
   let foregroundStart: number | undefined;
   let waiting = false;
   let leftPage = false;
+  let loginTab: Window | null | undefined;
   let launches = 0;
   let lastClosedLaunch = 0;
   let reopens = 0;
@@ -99,7 +128,7 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
         }, confirmationGrace);
       }
 
-      function relaunch() {
+      function relaunch(tapped = false) {
         if (waiting) {
           waiting = false;
           options.onWaiting?.(false);
@@ -107,7 +136,7 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
         clearTimeout(hint);
         hintAt = foregroundMs + (foregroundStart === undefined ? 0 : performance.now() - foregroundStart) + hintDelay;
         hint = setTimeout(prompt, hintDelay);
-        launch();
+        launch(tapped);
       }
 
       function watchWindow(delay: number) {
@@ -133,22 +162,26 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
         checkToken();
       }
 
-      function launch() {
+      function launch(tapped = false) {
         if (!options.isCurrent()) return reject(new AppleAuthError('session', 'session-changed'));
         const id = ++launches;
+        loginTab = undefined;
         activation = globalThis.navigator?.userActivation?.isActive;
         if (id === 1 && mobileSafari()) watchWindow(safariWindowDelay);
         try {
           if (window.name === musicKitPopupName) window.name = '';
-          instance.authorize().then(token => {
+          authorizeInNewTab(instance, tab => { loginTab = tab; }).then(token => {
             if (id !== launches || signal.aborted) return;
             if (status === 'denied' || status === 'unavailable') return reject(new AppleAuthError('authorize', status));
             if (typeof token === 'string' && token.trim()) resolve(token);
             else unconfirmed(id, new AppleAuthError('authorize', 'missing-user-token'));
           }, error => unconfirmed(id, error));
         } catch (error) {
-          unconfirmed(id, error);
+          return unconfirmed(id, error);
         }
+        if (loginTab !== null) return;
+        if (tapped || !options.onWaiting) reject(new AppleAuthError('authorize', 'popup-blocked'));
+        else prompt();
       }
 
       function prompt() {
@@ -159,7 +192,8 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
         options.onWaiting?.(true, () => {
           if (!waiting || current !== launches || stopped() || document.hidden || !canOpen() || recover()) return;
           recovery.auth_prompt = launches ? 'stalled' : 'activation';
-          relaunch();
+          if (loginTab && !loginTab.closed) return loginTab.focus();
+          relaunch(true);
         });
       }
 

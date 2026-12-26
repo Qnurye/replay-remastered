@@ -603,3 +603,195 @@ it('times out if MusicKit never finishes clearing a rejected credential', async 
   expect(instance.authorize).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
 });
+
+const safariAgent = 'iPhone AppleWebKit/605.1.15 Version/27.3 Mobile Safari/604.1';
+const popupName = 'apple-music-service-view';
+const loginUrl = 'https://authorize.music.apple.com/woa?a=demo&referrer=https%3A%2F%2Freplay.test%2F';
+const popupFeatures = 'height=650,width=650,left=0,top=0';
+
+async function openSafariLogin() {
+  const login = await openLogin();
+  const { browser, instance, status, fail } = login;
+  const userActivation = { isActive: true };
+  vi.stubGlobal('navigator', { userAgent: safariAgent, userActivation });
+  const tabs: { name: string; closed: boolean; location: { href: string }; focus: () => void }[] = [];
+  const nativeOpen = vi.fn((url: string, target: string, _features?: string) => {
+    const name = target === '_blank' ? '' : target;
+    const named = name ? tabs.find(tab => tab.name === name) : undefined;
+    if (named && !named.closed) {
+      named.location.href = url;
+      named.focus();
+      return named;
+    }
+    if (!userActivation.isActive || named) return null;
+    userActivation.isActive = false;
+    const tab = { name, closed: false, location: { href: url }, focus: vi.fn() };
+    tabs.push(tab);
+    return tab;
+  });
+  const safari = Object.assign(browser, { open: nativeOpen });
+  const pending = instance.authorize.getMockImplementation()!;
+  instance.authorize.mockImplementation(() => {
+    safari.open(loginUrl, popupName, popupFeatures);
+    return pending();
+  });
+  function tap(action: () => void) {
+    userActivation.isActive = true;
+    action();
+  }
+  function closeTab() {
+    tabs.at(-1)!.closed = true;
+    status(0);
+    fail(unauthorized);
+  }
+  return { ...login, safari, nativeOpen, tabs, userActivation, tap, closeTab };
+}
+
+it('reopens Apple on the next tap after Safari spends the popup name and blocks the automatic retry', async () => {
+  const { instance, options, nativeOpen, safari, tabs, tap, closeTab, complete, localStorage } = await openSafariLogin();
+  const login = authorizeAppleMusic('/token', options);
+  closeTab();
+  await vi.advanceTimersByTimeAsync(1_999);
+  expect(options.onWaiting).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(instance.authorize).toHaveBeenCalledTimes(2);
+  expect(options.onWaiting.mock.calls).toEqual([[true, expect.any(Function)]]);
+  tap(options.onWaiting.mock.calls[0][1]);
+  expect(tabs).toHaveLength(2);
+  expect(nativeOpen.mock.calls).toEqual(Array(3).fill([loginUrl, '_blank', popupFeatures]));
+  expect(nativeOpen.mock.contexts).toEqual([safari, safari, safari]);
+  expect(safari.open).toBe(nativeOpen);
+  complete('fresh');
+  await expect(login).resolves.toMatchObject({ musicUserToken: 'fresh' });
+  expect(options.onWaiting.mock.calls.at(-1)).toEqual([false]);
+  expect(localStorage.setItem).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('keeps three automatic retries when Safari lets every tab open', async () => {
+  const { instance, options, nativeOpen, tabs, userActivation, closeTab } = await openSafariLogin();
+  const failure = expect(authorizeAppleMusic('/token', options)).rejects.toThrow('unauthorized');
+  for (const attempt of [1, 2, 3, 4]) {
+    expect(tabs).toHaveLength(attempt);
+    userActivation.isActive = true;
+    closeTab();
+    await vi.advanceTimersByTimeAsync(2_000);
+  }
+  await failure;
+  expect(instance.authorize).toHaveBeenCalledTimes(4);
+  expect(nativeOpen).toHaveBeenCalledTimes(4);
+  expect(options.onWaiting).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('offers another tap at once and reports a blocked popup if that tap is blocked too', async () => {
+  const { instance, options, nativeOpen, tap } = await openSafariLogin();
+  nativeOpen.mockReturnValue(null);
+  const failure = expect(authorizeAppleMusic('/token', options)).rejects.toMatchObject({
+    failure: { auth_stage: 'authorize', auth_reason: 'popup-blocked' },
+  });
+  expect(options.onWaiting.mock.calls).toEqual([[true, expect.any(Function)]]);
+  tap(options.onWaiting.mock.calls[0][1]);
+  await vi.advanceTimersByTimeAsync(0);
+  await failure;
+  expect(instance.authorize).toHaveBeenCalledTimes(2);
+  expect(options.onWaiting.mock.calls.at(-1)).toEqual([false]);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('cancels a blocked automatic retry without reopening Apple', async () => {
+  const { instance, options, tabs, tap, closeTab, controller } = await openSafariLogin();
+  const cancelled = expect(authorizeAppleMusic('/token', options)).rejects.toThrow('cancelled');
+  closeTab();
+  await vi.advanceTimersByTimeAsync(2_000);
+  const stale = options.onWaiting.mock.calls[0][1];
+  controller.abort();
+  await cancelled;
+  tap(stale);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(instance.authorize).toHaveBeenCalledTimes(2);
+  expect(tabs).toHaveLength(1);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('preserves an in-progress Apple tab and leaves it alone after cancellation', async () => {
+  const { options, controller, instance, tabs, tap, userActivation, complete } = await openSafariLogin();
+  const cancelled = expect(authorizeAppleMusic('/token', options)).rejects.toThrow('cancelled');
+  await vi.advanceTimersByTimeAsync(4_000);
+  tabs[0].location.href = 'https://idmsa.apple.com/';
+  tap(options.onWaiting.mock.calls[0][1]);
+  expect(tabs[0].location.href).toBe('https://idmsa.apple.com/');
+  expect(instance.authorize).toHaveBeenCalledOnce();
+  expect(tabs[0].focus).toHaveBeenCalledOnce();
+  controller.abort();
+  await cancelled;
+  tabs[0].location.href = 'https://example.org/';
+  userActivation.isActive = true;
+  const retry = authorizeAppleMusic('/token');
+  expect(tabs[0].location.href).toBe('https://example.org/');
+  expect(tabs[0].focus).toHaveBeenCalledOnce();
+  expect(tabs).toHaveLength(2);
+  complete('fresh');
+  await expect(retry).resolves.toMatchObject({ musicUserToken: 'fresh' });
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each([
+  ['another target', safariAgent, [loginUrl, '_self', popupFeatures]],
+  ['another path', safariAgent, ['https://authorize.music.apple.com/upsell?a=demo', popupName, popupFeatures]],
+  ['a longer path', safariAgent, ['https://authorize.music.apple.com/woah?a=demo', popupName]],
+  ['a lookalike host', safariAgent, ['https://authorize.music.apple.com.example/woa?a=demo', popupName]],
+  ['plain HTTP', safariAgent, ['http://authorize.music.apple.com/woa?a=demo', popupName]],
+  ['no arguments', safariAgent, []],
+  ['Chrome on iPhone', 'iPhone AppleWebKit/605.1.15 CriOS/143.0 Mobile/15E148 Safari/604.1', [loginUrl, popupName, popupFeatures]],
+  ['desktop Safari', 'Macintosh AppleWebKit/605.1.15 Version/27.3 Safari/605.1.15', [loginUrl, popupName, popupFeatures]],
+])('forwards an open with %s untouched', async (_, userAgent, args) => {
+  const { browser, instance, options } = await openLogin();
+  vi.stubGlobal('navigator', { userAgent });
+  const nativeOpen = vi.fn((..._args: string[]) => null);
+  const safari = Object.assign(browser, { open: nativeOpen });
+  const receiver = {};
+  instance.authorize.mockImplementation(async () => {
+    expect(Reflect.apply(safari.open, receiver, args)).toBeNull();
+    return 'new-user';
+  });
+  await expect(authorizeAppleMusic('/token', options)).resolves.toMatchObject({ musicUserToken: 'new-user' });
+  expect(nativeOpen.mock.calls).toEqual([args]);
+  expect(nativeOpen.mock.contexts[0]).toBe(receiver);
+  expect(options.onWaiting).not.toHaveBeenCalled();
+  expect(safari.open).toBe(nativeOpen);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each(['authorize', 'open'])('restores window.open when %s throws', async source => {
+  const { instance, options, nativeOpen, safari } = await openSafariLogin();
+  const error = new TypeError('Failed to fetch');
+  let during: unknown;
+  if (source === 'open') nativeOpen.mockImplementation(() => { throw error; });
+  instance.authorize.mockImplementation(() => {
+    during = safari.open;
+    safari.open(loginUrl, popupName, popupFeatures);
+    throw error;
+  });
+  await expect(authorizeAppleMusic('/token', options)).rejects.toThrow('network');
+  expect(during).not.toBe(nativeOpen);
+  expect(safari.open).toBe(nativeOpen);
+  expect(nativeOpen).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each(['absent', 'read-only'])('still signs in when window.open is %s', async kind => {
+  const { browser, instance, options } = await openLogin();
+  vi.stubGlobal('navigator', { userAgent: safariAgent });
+  const nativeOpen = vi.fn(() => ({ closed: false }));
+  if (kind === 'read-only') Object.defineProperty(browser, 'open', { value: nativeOpen });
+  instance.authorize.mockImplementation(async () => {
+    window.open?.(loginUrl, popupName, popupFeatures);
+    return 'new-user';
+  });
+  await expect(authorizeAppleMusic('/token', options)).resolves.toMatchObject({ musicUserToken: 'new-user' });
+  expect(instance.authorize).toHaveBeenCalledOnce();
+  if (kind === 'read-only') expect(nativeOpen.mock.calls).toEqual([[loginUrl, popupName, popupFeatures]]);
+  else expect('open' in browser).toBe(false);
+  expect(vi.getTimerCount()).toBe(0);
+});
