@@ -72,7 +72,7 @@ function updateDocument(next: Locale) {
     for (const [name, family] of Object.entries(fontFamilies(next))) {
       document.documentElement.style.setProperty(`--font-${name}`, family);
     }
-    document.title = STARTUP_MESSAGES[next]['app.title'];
+    document.title = STARTUP_MESSAGES[next]['page.title'];
   }
 }
 

@@ -50,14 +50,18 @@ it.each(LOCALE_LIST)('distinguishes the fallback cover, listening stats and GitH
   expect(copy['github.invite']).toMatch(/[?？]$/);
 });
 
+it.each(LOCALE_LIST)('shares posters under the plain site name in $value', ({ value: locale }) => {
+  expect(t('app.title', undefined, locale)).toBe(APP_TITLE);
+});
+
 it('describes the site before its name in every page title and serves the Chinese title in the first document', () => {
-  const titles = LOCALE_LIST.map(({ value }) => MESSAGES[value]['app.title']);
+  const titles = LOCALE_LIST.map(({ value }) => MESSAGES[value]['page.title']);
   expect(new Set(titles).size).toBe(LOCALE_LIST.length);
   for (const title of titles) {
     expect(title).toContain('Apple Music');
     expect(title.endsWith(` | ${APP_TITLE}`), title).toBe(true);
   }
-  expect(readFileSync('index.html', 'utf8')).toContain(`<title>${MESSAGES.zh['app.title']}</title>`);
+  expect(readFileSync('index.html', 'utf8')).toContain(`<title>${MESSAGES.zh['page.title']}</title>`);
 });
 
 it.each([
@@ -220,7 +224,7 @@ it('defaults to Chinese on the server and synchronizes the language, title and f
     document.title = '';
     setLocale(locale);
     expect(document.documentElement.lang).toBe(htmlLang);
-    expect(document.title).toBe(t('app.title'));
+    expect(document.title).toBe(t('page.title'));
     const region = locale === 'zh-TW' ? 'TC' : locale === 'ja' ? 'JP' : locale === 'ko' ? 'KR' : 'SC';
     expect(setProperty).toHaveBeenCalledWith('--font-display', expect.stringContaining('Replay Display ' + region));
     expect(setProperty).toHaveBeenCalledWith('--font-body', expect.stringContaining('Replay Text ' + region));
