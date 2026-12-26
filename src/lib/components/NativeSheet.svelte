@@ -14,14 +14,20 @@
   const layers: HTMLElement[] = [];
   let concealed: Element[] = [];
 
-  function haltPageScroll() {
+  function pinPageScroll() {
     const { scrollX: left, scrollY: top } = window;
+    const restore = () => window.scrollTo({ left, top, behavior: 'instant' });
+    const onScroll = () => {
+      if (window.scrollX !== left || window.scrollY !== top) restore();
+    };
     window.scrollTo({ left, top, behavior: 'smooth' });
-    window.scrollTo({ left, top, behavior: 'instant' });
+    restore();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
   }
 
   const holdPage = createScrollLock(() => {
-    haltPageScroll();
+    const unpin = pinPageScroll();
     const { documentElement, body } = document;
     const { overflow, paddingRight, pointerEvents } = body.style;
     const gutter = window.innerWidth - documentElement.clientWidth;
@@ -31,7 +37,10 @@
       const padding = parseFloat(getComputedStyle(body).paddingRight) || 0;
       body.style.paddingRight = `${padding + gutter}px`;
     }
-    return () => Object.assign(body.style, { overflow, paddingRight, pointerEvents });
+    return () => {
+      unpin();
+      Object.assign(body.style, { overflow, paddingRight, pointerEvents });
+    };
   });
 
   function concealPage() {
