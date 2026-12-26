@@ -5,7 +5,7 @@ function revisions(...flags) {
   return execFileSync('git', ['rev-list', ...flags, 'HEAD^'], { encoding: 'utf8' }).trim().split('\n');
 }
 
-const main = revisions('--first-parent');
+const main = process.env.GITHUB_REF === 'refs/heads/main' ? revisions('--first-parent') : [];
 const merged = new Set(revisions());
 let deployed = [];
 try {
