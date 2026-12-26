@@ -61,12 +61,12 @@ for (const asset of ['analytics-*.js', 'apple-music-*.js', 'facts-summary-*.js',
         document.head.append(link);
       }));
     }
-    const openedAt = await page.evaluate(() => performance.timeOrigin);
+    const initialDocument = await page.evaluateHandle(() => document);
     await action(page, 'reconnect').click();
     await expect(action(page, 'entry-continue')).toBeVisible();
     await continueFromNotice(page);
     expect(recovered).toBe(true);
-    expect(await page.evaluate(() => performance.timeOrigin)).toBe(openedAt);
+    expect(await page.evaluate(original => original === document, initialDocument)).toBe(true);
     await expect(page.locator('main.canvas .slide-frame')).toHaveAttribute('data-slide', 'color-ribbon');
     await expect(page.locator('html')).not.toHaveAttribute('data-login-count');
     await expect(page.locator('dialog.reload')).not.toBeVisible();
@@ -97,7 +97,7 @@ async function holdLoginDependency(page: Page, verify: (release: () => void) => 
 
 test('a connection can finish a slow login preload without refreshing or losing its activation check', async ({ page }) => {
   await holdLoginDependency(page, async release => {
-    const openedAt = await page.evaluate(() => performance.timeOrigin);
+    const initialDocument = await page.evaluateHandle(() => document);
     await page.clock.fastForward(10_600);
     await action(page, 'connect').click();
     await page.clock.fastForward(11_400);
@@ -110,7 +110,7 @@ test('a connection can finish a slow login preload without refreshing or losing 
     await page.evaluate(() => window.dispatchEvent(new Event('accept-login')));
     await continueFromNotice(page);
     await expect(page.locator('main.canvas .slide-frame')).toHaveAttribute('data-slide', 'color-ribbon');
-    expect(await page.evaluate(() => performance.timeOrigin)).toBe(openedAt);
+    expect(await page.evaluate(original => original === document, initialDocument)).toBe(true);
   });
 });
 
@@ -141,7 +141,7 @@ test('reconnecting after an unavailable login dependency retries it on the same 
   const dependency = '**/assets/transport-glyphs-*.js';
   await page.route(dependency, route => route.abort('connectionreset'));
   await prepareLogin(page);
-  const openedAt = await page.evaluate(() => performance.timeOrigin);
+  const initialDocument = await page.evaluateHandle(() => document);
   await action(page, 'reconnect').click();
   await expect(page.locator('dialog.reload')).toBeVisible();
   await action(page, 'reload-cancel').click();
@@ -151,7 +151,7 @@ test('reconnecting after an unavailable login dependency retries it on the same 
   expect((await retry).ok()).toBe(true);
   await continueFromNotice(page);
   await expect(page.locator('main.canvas .slide-frame')).toHaveAttribute('data-slide', 'color-ribbon');
-  expect(await page.evaluate(() => performance.timeOrigin)).toBe(openedAt);
+  expect(await page.evaluate(original => original === document, initialDocument)).toBe(true);
   await expect(page.locator('html')).not.toHaveAttribute('data-login-count');
 });
 
