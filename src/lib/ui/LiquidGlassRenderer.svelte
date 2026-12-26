@@ -70,7 +70,7 @@
 
   function renderSurface(node: HTMLCanvasElement) {
     const reveal = onGlassPaint(node, ready => live = ready);
-    surface = connectSurface(node, reveal, { bezel, rim: untrack(() => rim) ?? lighting });
+    surface = connectSurface(node, reveal, { bezel, rim: untrack(() => rim) ?? lighting, stretch: untrack(() => stretch) });
     return () => {
       surface?.destroy();
       surface = undefined;
@@ -87,11 +87,7 @@
   <span class="glass-material" bind:this={material} class:is-live={live} aria-hidden="true" style:--margin="{CRYSTAL_MARGIN}px">
     {#if allowed && !reducedMotion}
       {#key stretch}
-        <canvas data-glass-renderer={mode} data-glass-slice={stretch ? 'top' : undefined} {@attach renderSurface}></canvas>
-        {#if stretch}
-          <canvas data-glass-slice="middle"></canvas>
-          <canvas data-glass-slice="bottom"></canvas>
-        {/if}
+        <canvas data-glass-renderer={mode} {@attach renderSurface}></canvas>
       {/key}
     {/if}
   </span>
@@ -109,25 +105,13 @@
   }
 
   .glass-material canvas {
-    margin-inline: calc(-1 * var(--margin));
+    flex: 1 0 0;
+    margin: calc(-1 * var(--margin));
     width: calc(100% + 2 * var(--margin));
     min-height: 0;
     opacity: 0;
     pointer-events: none;
     transition: opacity var(--glass-tone-fade);
-  }
-
-  .glass-material canvas:first-child {
-    margin-top: calc(-1 * var(--margin));
-  }
-
-  .glass-material canvas:last-child {
-    margin-bottom: calc(-1 * var(--margin));
-  }
-
-  .glass-material canvas:only-child,
-  .glass-material [data-glass-slice='middle'] {
-    flex: 1 0 0;
   }
 
   .glass-material.is-live canvas {
