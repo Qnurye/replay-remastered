@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { consumeAppleResume, importWithRetry, isAssetLoadError, recoverReportAssets } from '../asset-recovery';
+import { consumeAppleResume, importWithRetry, isAssetLoadError, preloadModuleAssets, recoverReportAssets } from '../asset-recovery';
 
 const safariError = new TypeError('Importing a module script failed.');
 const savedApple = { canReload: () => true, resumeApple: true };
@@ -30,7 +30,42 @@ describe('isAssetLoadError', () => {
 });
 
 describe('importWithRetry', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('lets a brief network interruption clear before spending the only retry', async () => {
+    vi.useFakeTimers();
+    let reachable = false;
+    const load = vi.fn(async () => {
+      if (!reachable) throw safariError;
+      return 'ready';
+    });
+    const failed = vi.fn();
+    const ready = importWithRetry(load).catch(failed);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(load).toHaveBeenCalledOnce();
+    reachable = true;
+    await vi.advanceTimersByTimeAsync(200);
+    await expect(ready).resolves.toBe('ready');
+    expect(failed).not.toHaveBeenCalled();
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not retry if the device goes offline while waiting', async () => {
+    vi.useFakeTimers();
+    const network = { onLine: true };
+    vi.stubGlobal('navigator', network);
+    const load = vi.fn().mockRejectedValue(safariError);
+    const failed = expect(importWithRetry(load)).rejects.toBe(safariError);
+    await vi.advanceTimersByTimeAsync(100);
+    network.onLine = false;
+    await vi.advanceTimersByTimeAsync(400);
+    await failed;
+    expect(load).toHaveBeenCalledOnce();
+  });
 
   it('retries a failed script transfer once and returns the module', async () => {
     const load = vi.fn(async () => 'ready').mockRejectedValueOnce(safariError);
@@ -54,6 +89,48 @@ describe('importWithRetry', () => {
     const load = vi.fn().mockRejectedValue(error);
     await expect(importWithRetry(load)).rejects.toBe(error);
     expect(load).toHaveBeenCalledOnce();
+  });
+});
+
+describe('preloadModuleAssets', () => {
+  function manifest(content: string, modulePreload = true) {
+    const links: HTMLLinkElement[] = [];
+    vi.useFakeTimers();
+    vi.stubGlobal('document', Object.assign(new EventTarget(), {
+      hidden: false,
+      querySelector: (selector: string) => selector.startsWith('meta') ? { content } : null,
+      createElement: () => ({ relList: { supports: () => modulePreload }, remove: vi.fn() }),
+      head: { append: (link: HTMLLinkElement) => links.push(link) },
+    }));
+    return links;
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('shares a pending request and frees a stalled link for a later attempt', async () => {
+    const links = manifest('/assets/component-abcd1234.js');
+    const failed = Promise.allSettled([preloadModuleAssets('report'), preloadModuleAssets('musickit')]);
+    expect(links).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await failed).toMatchObject(Array(2).fill({ status: 'rejected', reason: { name: 'TimeoutError' } }));
+    expect(links[0].remove).toHaveBeenCalledOnce();
+    const ready = preloadModuleAssets('musickit');
+    expect(links).toHaveLength(2);
+    links[1].onload!(new Event('load'));
+    await ready;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('only loads local versioned styles when modulepreload is unsupported', async () => {
+    const links = manifest('/assets/main-12345678.js /assets/report-abcd1234.css /other.css https://example.org/x.css', false);
+    const ready = preloadModuleAssets('report');
+    expect(links).toMatchObject([{ href: '/assets/report-abcd1234.css', rel: 'stylesheet' }]);
+    links[0].onload!(new Event('load'));
+    await ready;
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 

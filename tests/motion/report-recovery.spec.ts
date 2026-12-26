@@ -35,25 +35,63 @@ test('a saved Apple session opens the report without regular expression lookbehi
   await expect(page.locator('html')).not.toHaveAttribute('data-login-count');
 });
 
-test('a dropped report script recovers without restarting the Apple connection', async ({ page }) => {
+for (const asset of ['analytics-*.js', 'apple-music-*.js', 'facts-summary-*.js', 'report-*.css']) {
+  test('a brief interruption downloading ' + asset + ' preserves the Apple connection', async ({ page }) => {
+    await page.addInitScript(key => {
+      localStorage.setItem(key, JSON.stringify({ musicUserToken: 'synthetic', storefront: 'us', savedAt: Date.now() }));
+    }, sessionKey);
+    let interruption: number | undefined;
+    let recovered = false;
+    await page.route('**/assets/' + asset, route => {
+      interruption ??= Date.now();
+      if (Date.now() - interruption < 280) return route.abort('connectionreset');
+      recovered = true;
+      return route.continue();
+    });
+    await prepareLogin(page);
+    if (asset === 'facts-summary-*.js') {
+      await page.evaluate(() => new Promise<void>((resolve, reject) => {
+        const files = document.querySelector<HTMLMetaElement>('meta[name="report-assets"]')!.content;
+        const link = document.createElement('link');
+        link.rel = 'modulepreload';
+        link.crossOrigin = '';
+        link.href = files.split(' ').find(path => path.includes('/facts-summary-'))!;
+        link.onerror = () => resolve();
+        link.onload = () => reject(new Error('Expected the speculative download to fail'));
+        document.head.append(link);
+      }));
+    }
+    const openedAt = await page.evaluate(() => performance.timeOrigin);
+    await action(page, 'reconnect').click();
+    await expect(action(page, 'entry-continue')).toBeVisible();
+    await continueFromNotice(page);
+    expect(recovered).toBe(true);
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(openedAt);
+    await expect(page.locator('main.canvas .slide-frame')).toHaveAttribute('data-slide', 'color-ribbon');
+    await expect(page.locator('html')).not.toHaveAttribute('data-login-count');
+    await expect(page.locator('dialog.reload')).not.toBeVisible();
+  });
+}
+
+test('reconnecting after an unavailable login dependency retries it on the same page', async ({ page }) => {
   await page.addInitScript(key => {
     localStorage.setItem(key, JSON.stringify({ musicUserToken: 'synthetic', storefront: 'us', savedAt: Date.now() }));
   }, sessionKey);
-  let dropped = false;
-  await page.route('**/assets/analytics-*.js', route => {
-    dropped = true;
-    return route.abort('connectionreset');
-  }, { times: 1 });
+  const dependency = '**/assets/transport-glyphs-*.js';
+  await page.route(dependency, route => route.abort('connectionreset'));
   await prepareLogin(page);
   const openedAt = await page.evaluate(() => performance.timeOrigin);
   await action(page, 'reconnect').click();
-  await expect(action(page, 'entry-continue')).toBeVisible();
+  await expect(page.locator('dialog.reload')).toBeVisible();
+  await action(page, 'reload-cancel').click();
+  await page.unroute(dependency);
+  const retry = page.waitForResponse(dependency, { timeout: 5000 });
+  await action(page, 'reconnect').click();
+  expect((await retry).ok()).toBe(true);
   await continueFromNotice(page);
-  expect(dropped).toBe(true);
-  expect(await page.evaluate(() => performance.timeOrigin)).toBe(openedAt);
   await expect(page.locator('main.canvas .slide-frame')).toHaveAttribute('data-slide', 'color-ribbon');
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(openedAt);
   await expect(page.locator('html')).not.toHaveAttribute('data-login-count');
-  await expect(page.locator('dialog.reload')).not.toBeVisible();
 });
 
 test('an interrupted report renders once with fewer covers and no new Apple login', async ({ page }) => {

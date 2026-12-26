@@ -415,6 +415,26 @@ describe('Apple Music session persistence', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('stops the current API request on sign-out and ignores its late response', async () => {
+    vi.useFakeTimers();
+    const signOut = new AbortController();
+    const rejectSession = vi.fn();
+    const replace = vi.fn();
+    const aborted = vi.fn();
+    let respond!: () => void;
+    const result = withSessionRecovery(session, (_, signal) => {
+      signal.addEventListener('abort', aborted);
+      return new Promise<void>(resolve => { respond = resolve; });
+    }, rejectSession, replace, signOut.signal);
+    signOut.abort();
+    expect(aborted).toHaveBeenCalledOnce();
+    respond();
+    await expect(result).rejects.toBe(signOut.signal.reason);
+    expect(rejectSession).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it.each([401, 403])('does not resend the same credential after a %i and reconnects on a user gesture', async status => {
     const { instance } = musicKitBrowser('rejected-secret');
     const stale = await authorizeAppleMusic();

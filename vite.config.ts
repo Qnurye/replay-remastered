@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type IndexHtmlTransformContext } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { publicPages } from './src/guides/plugin';
 
@@ -12,6 +12,21 @@ const proxy = {
   '/artwork-proxy': 'http://127.0.0.1:8787',
 };
 
+function moduleAssets({ bundle = {} }: IndexHtmlTransformContext, entry: string) {
+  const paths = new Set<string>();
+  function visit(path: string) {
+    const chunk = bundle[path];
+    if (chunk?.type !== 'chunk' || chunk.isEntry || paths.has(path)) return;
+    paths.add(path);
+    for (const css of chunk.viteMetadata?.importedCss ?? []) paths.add(css);
+    chunk.imports.forEach(visit);
+  }
+  for (const chunk of Object.values(bundle)) {
+    if (chunk.type === 'chunk' && chunk.name === entry && chunk.isDynamicEntry) visit(chunk.fileName);
+  }
+  return [...paths].map(path => '/' + path);
+}
+
 export default defineConfig({
   appType: 'mpa',
   plugins: [
@@ -23,10 +38,20 @@ export default defineConfig({
       enforce: 'post',
       transformIndexHtml: {
         order: 'post',
-        handler: (html, context) => context.path !== '/index.html' ? html : html.replace(
-          /<link rel="stylesheet"([^>]+href="\/assets\/[^"]+"[^>]*)>/g,
-          '<link rel="preload" as="style"$1><template data-app-style>$&</template>',
-        ),
+        handler(html, context) {
+          if (context.path !== '/index.html') return html;
+          const entries = { report: 'StoryShell', musickit: 'musickit' };
+          return {
+            html: html.replace(
+              /<link rel="stylesheet"([^>]+href="\/assets\/[^"]+"[^>]*)>/g,
+              '<link rel="preload" as="style"$1><template data-app-style>$&</template>',
+            ),
+            tags: Object.entries(entries).map(([group, entry]) => {
+              const files = moduleAssets(context, entry).filter(path => !html.includes(`href="${path}"`));
+              return { tag: 'meta', attrs: { name: group + '-assets', content: files.join(' ') }, injectTo: 'head' };
+            }),
+          };
+        },
       },
       generateBundle(_, bundle) {
         const immutable = new Set(['assets/fonts/*']);

@@ -66,6 +66,7 @@ export async function prepareLogin(page: Page, chart: 'annual' | 'monthly' = 'an
   }));
   await page.route('**/token', route => route.fulfill({ json: { token: 'demo', expiresIn: 120 } }));
   await page.goto(entry);
+  await page.locator('#startup').waitFor({ state: 'detached', timeout: 15_000 });
   const heading = page.locator('.landing .question');
   await expect(heading).toBeInViewport();
   await expect(heading).toHaveCSS('opacity', '1');

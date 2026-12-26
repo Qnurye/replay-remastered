@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createModuleLoader, prepareLiveReport } from '../preload';
 
@@ -50,6 +51,95 @@ describe('prepareLiveReport', () => {
       .rejects.toMatchObject({ component: 'report', cause });
     await expect(prepareLiveReport(Promise.resolve('session'), Promise.resolve('api'), Promise.resolve()))
       .resolves.toEqual({ session: 'session', api: 'api' });
+  });
+});
+
+describe('prepareLiveReport page visibility', () => {
+  function stubPage(hidden: boolean) {
+    vi.useFakeTimers();
+    const page = Object.assign(new EventTarget(), { hidden, defaultView: new EventTarget() });
+    vi.stubGlobal('document', page);
+    return (hidden: boolean) => {
+      page.hidden = hidden;
+      page.dispatchEvent(new Event('visibilitychange'));
+    };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it.each([
+    { visible: 7_000, remaining: 8_000 },
+    { visible: 0, remaining: 15_000 },
+  ])('keeps $remaining ms when hidden after $visible ms of foreground time', async ({ visible, remaining }) => {
+    const setHidden = stubPage(visible === 0);
+    const failed = vi.fn();
+    const report = new Promise<void>(() => {});
+    prepareLiveReport(Promise.resolve('saved'), Promise.resolve('api'), report).catch(failed);
+    if (visible) {
+      await vi.advanceTimersByTimeAsync(visible);
+      setHidden(true);
+    }
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(failed).not.toHaveBeenCalled();
+    setHidden(false);
+    await vi.advanceTimersByTimeAsync(remaining - 1);
+    expect(failed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(failed).toHaveBeenCalledWith(expect.objectContaining({
+      component: 'report', cause: expect.objectContaining({ name: 'TimeoutError' }),
+    }));
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('finishes while hidden and leaves no deadline to resume', async () => {
+    const setHidden = stubPage(false);
+    const report = new Promise<void>(resolve => setTimeout(resolve, 30_000));
+    const loaded = vi.fn();
+    const failed = vi.fn();
+    prepareLiveReport(Promise.resolve('saved'), Promise.resolve('api'), report).then(loaded, failed);
+    await vi.advanceTimersByTimeAsync(7_000);
+    setHidden(true);
+    await vi.advanceTimersByTimeAsync(23_000);
+    expect(failed).not.toHaveBeenCalled();
+    expect(loaded).toHaveBeenCalledWith({ session: 'saved', api: 'api' });
+    expect(getEventListeners(document, 'visibilitychange')).toHaveLength(0);
+    setHidden(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('releases a suspended module wait immediately on sign-out', async () => {
+    const setHidden = stubPage(false);
+    const controller = new AbortController();
+    const ready = prepareLiveReport(Promise.resolve('saved'), Promise.resolve('api'), new Promise<void>(() => {}), controller.signal);
+    await vi.advanceTimersByTimeAsync(3_000);
+    setHidden(true);
+    controller.abort();
+    await expect(ready).rejects.toBe(controller.signal.reason);
+    expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+    expect(getEventListeners(document, 'visibilitychange')).toHaveLength(0);
+    expect(getEventListeners(document.defaultView!, 'pageshow')).toHaveLength(0);
+    setHidden(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('preserves the remaining deadline across page suspension and duplicate resume events', async () => {
+    const setHidden = stubPage(false);
+    const failed = vi.fn();
+    prepareLiveReport(Promise.resolve('saved'), Promise.resolve('api'), new Promise<void>(() => {})).catch(failed);
+    await vi.advanceTimersByTimeAsync(6_000);
+    document.defaultView!.dispatchEvent(new Event('pagehide'));
+    await vi.advanceTimersByTimeAsync(60_000);
+    document.defaultView!.dispatchEvent(new Event('pageshow'));
+    await vi.advanceTimersByTimeAsync(1_000);
+    setHidden(false);
+    await vi.advanceTimersByTimeAsync(7_999);
+    expect(failed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(failed).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 

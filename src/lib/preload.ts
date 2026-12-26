@@ -1,5 +1,5 @@
 import { importWithRetry } from './asset-recovery';
-import { withTimeout } from './timeout';
+import { withTimeout, type TimeoutOptions } from './timeout';
 
 export function createModuleLoader<T>(importer: () => Promise<T>): () => Promise<T> {
   let cached: Promise<T> | undefined;
@@ -26,14 +26,19 @@ function recentModuleDownload(milliseconds: number) {
     (!entry.responseStatus || entry.responseStatus < 400));
 }
 
-export async function withModuleTimeout<T>(work: Promise<T>, milliseconds: number, failure?: () => Error) {
+export async function withModuleTimeout<T>(
+  work: Promise<T>,
+  milliseconds: number,
+  failure?: () => Error,
+  options?: TimeoutOptions,
+) {
   const timeout = new DOMException('Timed out', 'TimeoutError');
   try {
-    return await withTimeout(work, milliseconds, () => timeout);
+    return await withTimeout(work, milliseconds, () => timeout, options);
   } catch (error) {
     if (error !== timeout) throw error;
     if (!recentModuleDownload(milliseconds)) throw failure?.() ?? error;
-    return withTimeout(work, milliseconds, failure);
+    return withTimeout(work, milliseconds, failure, options);
   }
 }
 
@@ -47,11 +52,15 @@ export async function prepareLiveReport<Session, Api>(
   authorization: Promise<Session>,
   appleApi: Promise<Api>,
   report: Promise<void>,
+  signal?: AbortSignal,
 ) {
   const modules = Promise.allSettled([appleApi, report]);
   const session = await authorization;
-  const [api, shell] = await withModuleTimeout(modules, 15_000, () =>
-    new ReportModuleError('report', new DOMException('Report loading timed out', 'TimeoutError')));
+  const [api, shell] = await withModuleTimeout(
+    modules, 15_000,
+    () => new ReportModuleError('report', new DOMException('Report loading timed out', 'TimeoutError')),
+    { foreground: true, signal },
+  );
   if (api.status === 'rejected') throw new ReportModuleError('apple-api', api.reason);
   if (shell.status === 'rejected') throw new ReportModuleError('report', shell.reason);
   return { session, api: api.value };
