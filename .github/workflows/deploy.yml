@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 13
+          fetch-depth: 21
           persist-credentials: false
 
       - uses: pnpm/action-setup@v4
@@ -118,7 +118,7 @@ jobs:
           if [[ "$GITHUB_REF" == refs/heads/main ]]; then
             export REPLAY_ASSET_STORE="$RUNNER_TEMP/replay-assets"
             if [[ ! -f "$REPLAY_ASSET_STORE/releases.json" ]]; then
-              for sha in $(git rev-list --first-parent --reverse --max-count=12 HEAD^); do
+              for sha in $(git rev-list --first-parent --reverse --max-count=20 HEAD^); do
                 previous=$(mktemp -d)
                 git archive "$sha" | tar -x -C "$previous"
                 (

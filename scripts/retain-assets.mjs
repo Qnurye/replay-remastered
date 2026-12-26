@@ -1,7 +1,7 @@
 import { copyFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
-const previousReleases = 12;
+const previousReleases = 20;
 
 async function hashedFiles(root) {
   const entries = await readdir(root, { recursive: true, withFileTypes: true });

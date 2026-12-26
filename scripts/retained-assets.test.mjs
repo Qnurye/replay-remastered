@@ -58,16 +58,16 @@ it('serves deferred chunks and their assets to old tabs with only the latest ent
   await expect(readFile(join(root, 'dist/assets/render-page-00000001.js'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
-it('seeds twelve previous builds, counts a retry once and excludes previews', async () => {
+it('seeds twenty previous builds, counts a retry once and excludes previews', async () => {
   const history = [];
-  for (let i = 1; i <= 12; i++) history.push(await build(i, join(root, String(i))));
-  await release(13, { history });
-  await release(20, { preview: true });
+  for (let i = 1; i <= 20; i++) history.push(await build(i, join(root, String(i))));
+  await release(21, { history });
+  await release(30, { preview: true });
   await expect(deployed('assets/render-page-00000001.js')).rejects.toMatchObject({ code: 'ENOENT' });
-  await release(13);
+  await release(21);
   expect(await deployed('assets/render-page-00000001.js')).toBe('00000001');
-  await expect(deployed('assets/render-page-00000020.js')).rejects.toMatchObject({ code: 'ENOENT' });
-  await release(14);
+  await expect(deployed('assets/render-page-00000030.js')).rejects.toMatchObject({ code: 'ENOENT' });
+  await release(22);
   await expect(deployed('assets/render-page-00000001.js')).rejects.toMatchObject({ code: 'ENOENT' });
   expect(await deployed('assets/render-page-00000002.js')).toBe('00000002');
 });
