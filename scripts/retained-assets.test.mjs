@@ -2,32 +2,38 @@ import { execFileSync } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 
 let root;
-let assets;
-const bundle = new URL('./package-edgeone.mjs', import.meta.url).pathname;
+const bundle = fileURLToPath(new URL('./package-edgeone.mjs', import.meta.url));
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'replay-deploy-'));
-  assets = join(root, 'dist/assets');
   await cp('edgeone', join(root, 'edgeone'), { recursive: true });
 });
 
 afterEach(() => rm(root, { recursive: true, force: true }));
 
-async function release(number, preview = false) {
+async function build(number, directory) {
   const version = String(number).padStart(8, '0');
-  await rm(assets, { recursive: true, force: true });
+  const assets = join(directory, 'assets');
   await mkdir(join(assets, 'fonts'), { recursive: true });
-  await writeFile(join(root, 'dist/index.html'), `<script src="/assets/index-${version}.js"></script><link data-app-style>`);
+  await writeFile(join(directory, 'index.html'), `<script src="/assets/index-${version}.js"></script><link data-app-style>`);
   for (const file of ['index-*.js', 'render-page-*.js', 'report-*.css', 'fonts/serif-*.woff2', 'sample-*.png']) {
     await writeFile(join(assets, file.replace('*', version)), version);
   }
-  for (const file of ['config.json', 'mutable.js', 'private-12345678.js.map']) {
-    await writeFile(join(assets, file), version);
+  if (number === 1) {
+    for (const file of ['config.json', 'mutable.js', 'private-12345678.js.map']) await writeFile(join(assets, file), version);
   }
-  execFileSync(process.execPath, [bundle], {
+  return directory;
+}
+
+async function release(number, { preview = false, history = [] } = {}) {
+  const dist = join(root, 'dist');
+  await rm(dist, { recursive: true, force: true });
+  await build(number, dist);
+  execFileSync(process.execPath, [bundle, ...history], {
     cwd: root,
     env: {
       REPLAY_ASSET_STORE: join(root, 'store'),
@@ -46,18 +52,22 @@ it('serves deferred chunks and their assets to old tabs with only the latest ent
   for (const file of ['index-00000001.js', 'render-page-00000001.js', 'report-00000001.css', 'fonts/serif-00000001.woff2', 'sample-00000001.png']) {
     expect(await deployed('assets/' + file)).toBe('00000001');
   }
-  expect(await deployed('assets/mutable.js')).toBe('00000002');
-  await expect(readFile(join(assets, 'render-page-00000001.js'))).rejects.toMatchObject({ code: 'ENOENT' });
+  for (const file of ['config.json', 'mutable.js', 'private-12345678.js.map']) {
+    await expect(deployed('assets/' + file)).rejects.toMatchObject({ code: 'ENOENT' });
+  }
+  await expect(readFile(join(root, 'dist/assets/render-page-00000001.js'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
-it('keeps eight previous releases, counts a retry once and excludes previews', async () => {
-  await release(1);
-  await release(20, true);
+it('seeds twelve previous builds, counts a retry once and excludes previews', async () => {
+  const history = [];
+  for (let i = 1; i <= 12; i++) history.push(await build(i, join(root, String(i))));
+  await release(13, { history });
+  await release(20, { preview: true });
   await expect(deployed('assets/render-page-00000001.js')).rejects.toMatchObject({ code: 'ENOENT' });
-  for (const number of [2, 3, 4, 5, 6, 7, 8, 9, 9]) await release(number);
+  await release(13);
   expect(await deployed('assets/render-page-00000001.js')).toBe('00000001');
   await expect(deployed('assets/render-page-00000020.js')).rejects.toMatchObject({ code: 'ENOENT' });
-  await release(10);
+  await release(14);
   await expect(deployed('assets/render-page-00000001.js')).rejects.toMatchObject({ code: 'ENOENT' });
   expect(await deployed('assets/render-page-00000002.js')).toBe('00000002');
 });
