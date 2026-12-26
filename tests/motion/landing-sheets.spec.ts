@@ -175,6 +175,65 @@ test('opening the menu keeps a scrolled report and its dock in place', async ({ 
   expect(await place()).toEqual(before);
 });
 
+test.describe('report scrolling', () => {
+  test.use({ isMobile: false, hasTouch: false, viewport: { width: 390, height: 600 } });
+
+  test.beforeEach(async ({ page }) => {
+    await enter(page);
+    await turn(page, 'top-songs');
+    await frames(page);
+  });
+
+  test('opening the menu stops a page scroll already in progress', async ({ page }) => {
+    const trigger = action(page, 'menu-open');
+    await trigger.evaluate((button: HTMLButtonElement) => {
+      window.addEventListener('scroll', () => {
+        button.dataset.scrollAtOpen = String(window.scrollY);
+        button.click();
+      }, { once: true });
+    });
+    await page.keyboard.press('PageDown');
+    await settle(page, 'menu');
+    const atOpen = Number(await trigger.getAttribute('data-scroll-at-open'));
+    expect(atOpen).toBeGreaterThan(0);
+    expect(await page.evaluate(() => window.scrollY)).toBe(atOpen);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.sheet')).toHaveCount(0);
+    expect(await page.evaluate(() => window.scrollY)).toBe(atOpen);
+  });
+
+  test('wheel input reaches the report only after the menu finishes closing', async ({ page }) => {
+    await page.evaluate(() => window.scrollTo({ top: 160, behavior: 'instant' }));
+    await frames(page);
+    await action(page, 'menu-open').evaluate((button: HTMLButtonElement) => button.click());
+    await settle(page, 'menu');
+    const sheet = openSheet(page, 'menu');
+    const before = await sheet.evaluate(async panel => {
+      const y = window.scrollY;
+      panel.querySelector<HTMLElement>('[data-action="sheet-close"]')!.click();
+      await new Promise(requestAnimationFrame);
+      for (const animation of panel.getAnimations()) {
+        animation.pause();
+        animation.currentTime = Number(animation.effect!.getComputedTiming().endTime) / 2;
+      }
+      return y;
+    });
+    expect(before).toBe(160);
+    const closing = page.locator('.sheet[data-state="closed"]');
+    await expect(closing).toBeVisible();
+    await page.mouse.move(195, 40);
+    await page.mouse.wheel(0, 60);
+    await frames(page, 5);
+    expect(await page.evaluate(() => window.scrollY)).toBe(before);
+    await closing.evaluate(panel => panel.getAnimations().forEach(animation => animation.play()));
+    await expect(page.locator('.sheet')).toHaveCount(0);
+    expect(await page.evaluate(() => window.scrollY)).toBe(before);
+    await page.mouse.wheel(0, 60);
+    await frames(page, 5);
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(before);
+  });
+});
+
 test.describe('touch', () => {
   test.skip(({ browserName }) => browserName !== 'chromium', 'Real touch input needs the Chromium protocol');
 
