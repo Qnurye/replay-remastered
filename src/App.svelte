@@ -1,5 +1,6 @@
 <script lang="ts">
   import { fitReading } from './lib/ui/reading-layout';
+  import { usePageReload } from './lib/ui/page-reload.svelte';
   import { onDestroy, onMount, tick } from 'svelte';
   import type {
     ReplayDataset,
@@ -46,6 +47,7 @@
 
   let view = $state<'landing' | 'report'>('landing');
   let reloadNotice: HTMLDialogElement;
+  const reload = usePageReload();
   let reloadOpen = $state(false);
   let stopReload: (() => void) | undefined;
   let activeDataset = $state.raw<ReplayDataset | null>(null);
@@ -692,7 +694,9 @@
   <p id="reload-message" {@attach reloadOpen ? node => fitReading(node, i18n.locale) : undefined}>{i18n.t(activeDataset ? 'common.reportLoadFailed' : 'common.loadFailed')}</p>
   <form method="dialog">
     <button data-action="reload-cancel" type="submit">{i18n.t('common.close')}</button>
-    <button data-action="reload-confirm" type="button" onclick={() => location.reload()}>{i18n.t('common.reload')}</button>
+    <button data-action="reload-confirm" type="button" disabled={reload.pending} aria-busy={reload.pending} onclick={reload.request}>
+      {i18n.t(reload.pending ? 'landing.loading' : 'common.reload')}
+    </button>
   </form>
 </dialog>
 
