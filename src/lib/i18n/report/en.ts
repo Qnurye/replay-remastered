@@ -3,6 +3,7 @@ export default {
   'common.reportControls': 'Report controls',
   'common.readingProgress': 'Reading progress',
   'common.nextSlide': 'Next slide',
+  'common.cancelSlide': 'Stop waiting for this chapter',
   'common.langZh': '中文',
   'common.langEn': 'English',
   'common.appleMusic': 'Apple Music',

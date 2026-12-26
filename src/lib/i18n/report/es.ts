@@ -3,6 +3,7 @@ export default {
   'common.reportControls': 'Navegación del informe',
   'common.readingProgress': 'Progreso de lectura',
   'common.nextSlide': 'Página siguiente',
+  'common.cancelSlide': 'Cancelar la carga del capítulo',
   'common.langZh': '中文',
   'common.langEn': 'English',
   'common.appleMusic': 'Apple Music',
