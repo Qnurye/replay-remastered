@@ -6,7 +6,6 @@ preview_urls = true
 
 [assets]
 directory = "../dist"
-not_found_handling = "single-page-application"
 run_worker_first = ["/token", "/artwork-proxy", "/c", "/26", "/26/"]
 
 [vars]
