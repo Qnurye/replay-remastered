@@ -108,7 +108,7 @@
     const close = interactions()?.overlay('poster-preview');
     let active = true;
     let url: string | undefined;
-    void canvasToPngBlob(enlarged).then(blob => {
+    void canvasToPngBlob(enlarged, () => active).then(blob => {
       if (!active) return;
       url = URL.createObjectURL(blob);
       imageUrl = url;
@@ -170,7 +170,7 @@
         if (!live) return;
         clearTimeout(reveal);
         print.phase = print.phase === 'skeleton' ? 'drawn' : 'quick';
-        const png = await canvasToPngBlob(sign()).catch(() => null);
+        const png = await canvasToPngBlob(sign(), () => live && print === current).catch(() => null);
         if (live) print.ready = { preview: canvas, sign, png, clippedText };
       }).catch(error => {
         if (!live) return;

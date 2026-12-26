@@ -1,5 +1,6 @@
+import type { Locator, Page } from '@playwright/test';
 import { LOCALE_LIST, STARTUP_MESSAGES } from '../../src/lib/i18n/messages';
-import { action, enter, expect, test } from './report';
+import { action, enter, expect, frames, test, turn } from './report';
 
 const reportLocale = /\/assets\/(zh-TW|zh|en|ja|ko|fr|es)-[\w-]{8}\.js$/;
 const privacyModule = /\/assets\/PrivacyNotice-[\w-]{8}\.js$/;
@@ -56,34 +57,51 @@ test('switching import steps shares a pending text layout download', async ({ pa
   expect(requests).toBe(1);
 });
 
+async function whileLanguageLoads(page: Page, locale: string, interact: (choice: Locator) => Promise<void>) {
+  await action(page, 'menu-open').click();
+  await action(page, 'language-open').click();
+  const script = `**/assets/${locale}-*.js`;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(script, async route => {
+    await gate;
+    await route.continue();
+  });
+  const response = page.waitForResponse(script);
+  const choice = page.locator(`[data-action="language-select"][lang="${locale}"]`);
+  try {
+    await choice.click();
+    await expect(choice).toHaveAttribute('aria-busy', 'true');
+    await expect(choice).toBeDisabled();
+    await interact(choice);
+  } finally {
+    release();
+  }
+  await (await response).finished();
+  await frames(page);
+}
+
 test('report loads only the requested languages and keeps the current one until a switch completes', async ({ page }) => {
+  await page.clock.install();
   const loaded: string[] = [];
   page.on('request', request => {
     const match = reportLocale.exec(request.url());
     if (match) loaded.push(match[1]);
   });
   await enter(page);
+  await turn(page, 'composers');
   expect(loaded).toEqual(['zh']);
   const dock = page.locator('.dock-pill[role="progressbar"]');
   const original = await dock.getAttribute('aria-label');
-  await action(page, 'menu-open').click();
-  await action(page, 'language-open').click();
-  let release!: () => void;
-  const pending = new Promise<void>(resolve => { release = resolve; });
-  await page.route(reportLocale, async route => {
-    await pending;
-    await route.continue();
-  });
-  const french = page.locator('[data-action="language-select"][lang="fr"]');
-  try {
-    await french.click();
+  await whileLanguageLoads(page, 'fr', async french => {
+    await page.clock.fastForward(11_000);
+    await expect(page.locator('dialog.reload')).not.toBeVisible();
     await expect(french).toHaveAttribute('aria-busy', 'true');
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
     await expect(dock).toHaveAttribute('aria-label', original!);
-  } finally {
-    release();
-  }
+  });
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
+  await expect(page.locator('.slide-frame:not([inert])')).toHaveAttribute('data-slide', 'composers');
   await expect(dock).not.toHaveAttribute('aria-label', original!);
   await expect(dock).not.toHaveAttribute('aria-label', 'common.readingProgress');
   await action(page, 'language-open').click();
@@ -92,26 +110,37 @@ test('report loads only the requested languages and keeps the current one until 
   expect(loaded).toEqual(['zh', 'fr']);
 });
 
+test('another language can replace a stalled choice and a late download cannot undo it', async ({ page }) => {
+  await enter(page);
+  await whileLanguageLoads(page, 'fr', async () => {
+    const spanish = page.locator('[data-action="language-select"][lang="es"]');
+    await expect(spanish).toBeEnabled();
+    await spanish.click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+  });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+  await expect(page.locator('dialog.reload')).not.toBeVisible();
+});
+
+test('reopening the menu during its exit animation does not revive a language change', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await enter(page);
+  await whileLanguageLoads(page, 'fr', async () => {
+    await page.evaluate(async () => {
+      document.querySelector<HTMLElement>('[data-action="sheet-close"]')!.click();
+      await new Promise(requestAnimationFrame);
+      document.querySelector<HTMLElement>('[data-action="menu-open"]')!.click();
+    });
+    await expect(action(page, 'menu-open')).toHaveAttribute('aria-expanded', 'true');
+  });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+  await expect(page.locator('[data-action="language-select"][lang="fr"]')).toBeEnabled();
+});
+
 test('collapsing the language list cancels an in-flight change', async ({ page }) => {
   await enter(page);
-  await action(page, 'menu-open').click();
-  await action(page, 'language-open').click();
-  let release!: () => void;
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  await page.route(reportLocale, async route => {
-    await gate;
-    await route.continue();
-  });
+  await whileLanguageLoads(page, 'es', () => action(page, 'language-open').click());
   const choice = page.locator('[data-action="language-select"][lang="es"]');
-  const request = page.waitForResponse(reportLocale);
-  try {
-    await choice.click();
-    await expect(choice).toHaveAttribute('aria-busy', 'true');
-    await action(page, 'language-open').click();
-  } finally {
-    release();
-  }
-  await (await request).finished();
   await action(page, 'language-open').click();
   await expect(choice).toBeEnabled();
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');

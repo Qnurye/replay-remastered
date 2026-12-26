@@ -3,6 +3,7 @@ export default {
   'common.reportControls': '报告操作',
   'common.readingProgress': '报告进度',
   'common.nextSlide': '下一页',
+  'common.cancelSlide': '取消加载',
   'common.langZh': '简体中文',
   'common.langEn': 'English',
   'common.appleMusic': 'Apple Music',

@@ -3,6 +3,7 @@ export default {
   'common.reportControls': '리포트 메뉴',
   'common.readingProgress': '현재 페이지',
   'common.nextSlide': '다음 페이지',
+  'common.cancelSlide': '불러오기 취소',
   'common.langZh': '中文',
   'common.langEn': 'English',
   'common.appleMusic': 'Apple Music',

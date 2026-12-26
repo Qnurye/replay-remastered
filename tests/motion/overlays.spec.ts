@@ -73,7 +73,8 @@ test.describe('poster history sheet', () => {
   });
 });
 
-test('a short pull returns the mobile sheet and a long pull dismisses it', async ({ page }) => {
+test('after holding still, a short pull returns the mobile sheet and a long pull dismisses it', async ({ page }) => {
+  const holdBeforeReleaseMs = 150;
   await page.goto('/');
   await action(page, 'privacy-open').click();
   const handle = page.locator('.sheet-handle');
@@ -90,7 +91,7 @@ test('a short pull returns the mobile sheet and a long pull dismisses it', async
     await page.mouse.move(x, y + distance, { steps: 10 });
     const pulled = (await handle.boundingBox())!;
     expect(pulled.y - box.y).toBeGreaterThan(8);
-    await frames(page, 6);
+    await new Promise(resolve => setTimeout(resolve, holdBeforeReleaseMs));
     await page.mouse.up();
     if (distance === 30) await expect.poll(async () => Math.abs((await handle.boundingBox())!.y - box.y)).toBeLessThan(1);
   }
