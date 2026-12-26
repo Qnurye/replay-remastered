@@ -146,21 +146,28 @@ test('dragging a menu option with the mouse moves the sheet without choosing it'
   await expect(openSheet(page, 'import-guide')).toBeVisible();
 });
 
-test('opening the menu keeps a scrolled report and its dock in place', async ({ page }) => {
+test('opening the menu keeps a scrolled report and its dock in place', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 390, height: 600 });
   await enter(page);
   await turn(page, 'top-songs');
-  await page.evaluate(() => window.scrollTo(0, 160));
+  await page.evaluate(() => window.scrollTo({ top: 160, behavior: 'instant' }));
+  await frames(page, 2);
+  const trigger = action(page, 'menu-open');
+  await expect(trigger).toBeInViewport({ ratio: 0.98 });
+  const box = (await trigger.boundingBox())!;
   const place = () => page.evaluate(() => ({
     scroll: window.scrollY,
     dock: document.querySelector('[data-action="menu-open"]')!.getBoundingClientRect().top,
   }));
   const before = await place();
   expect(before.scroll).toBeGreaterThan(20);
-  await action(page, 'menu-open').click();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await settle(page, 'menu');
-  await page.mouse.move(195, 40);
-  await page.mouse.wheel(0, 300).catch(() => {});
+  expect(await place()).toEqual(before);
+  if (browserName === 'chromium') {
+    await page.mouse.move(195, 40);
+    await page.mouse.wheel(0, 300);
+  }
   await frames(page, 4);
   expect(await place()).toEqual(before);
   await page.keyboard.press('Escape');
