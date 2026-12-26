@@ -33,27 +33,44 @@ interface RibbonCanvas {
   getContext(type: 'webgl2', options: WebGLContextAttributes): GL | null;
 }
 
-function compile(gl: GL, type: number, source: string) {
-  const shader = gl.createShader(type)!;
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) ?? 'shader');
-  return shader;
+export class RibbonShaderError extends Error {
+  constructor(readonly program: 'ribbon' | 'composite', readonly stage: 'allocation' | 'vertex' | 'fragment' | 'link', log?: string | null) {
+    super(log ?? program + ' ' + stage);
+  }
 }
 
-function link(gl: GL, vertex: string, fragment: string) {
-  const program = gl.createProgram()!;
-  const shaders = [compile(gl, gl.VERTEX_SHADER, vertex), compile(gl, gl.FRAGMENT_SHADER, fragment)];
-  for (const shader of shaders) gl.attachShader(program, shader);
-  gl.linkProgram(program);
+function link(gl: GL, name: RibbonShaderError['program'], vertex: string, fragment: string) {
+  const program = gl.createProgram();
+  if (!program) return new RibbonShaderError(name, 'allocation');
+  const shaders: WebGLShader[] = [];
+  const build = () => {
+    for (const [stage, type, source] of [['vertex', gl.VERTEX_SHADER, vertex], ['fragment', gl.FRAGMENT_SHADER, fragment]] as const) {
+      const shader = gl.createShader(type);
+      if (!shader) return new RibbonShaderError(name, 'allocation');
+      shaders.push(shader);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return new RibbonShaderError(name, stage, gl.getShaderInfoLog(shader));
+      gl.attachShader(program, shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return new RibbonShaderError(name, 'link', gl.getProgramInfoLog(program));
+  };
+  const failure = build();
   for (const shader of shaders) gl.deleteShader(shader);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? 'program');
-  return program;
+  if (!failure) return program;
+  gl.deleteProgram(program);
+  return failure;
 }
 
 function createPrograms(gl: GL) {
   try {
-    return { ribbonProgram: link(gl, ribbonVertex, ribbonFragment), compositeProgram: link(gl, compositeVertex, compositeFragment) };
+    const ribbonProgram = link(gl, 'ribbon', ribbonVertex, ribbonFragment);
+    if (ribbonProgram instanceof RibbonShaderError) return ribbonProgram;
+    const compositeProgram = link(gl, 'composite', compositeVertex, compositeFragment);
+    if (!(compositeProgram instanceof RibbonShaderError)) return { ribbonProgram, compositeProgram };
+    gl.deleteProgram(ribbonProgram);
+    return compositeProgram;
   } finally {
     if (gl.isContextLost()) return undefined;
   }
@@ -140,6 +157,7 @@ export function createRibbonRenderer(
   canvas: RibbonCanvas,
   { animated, covers: personal }: Pick<RibbonInit, 'animated' | 'covers'>,
   reply: (message: RibbonReply) => void,
+  onShaderError: (error: RibbonShaderError) => void = error => { throw error; },
 ) {
   const gl = canvas.getContext('webgl2', {
     antialias: false,
@@ -150,6 +168,10 @@ export function createRibbonRenderer(
   if (!gl) return;
   const programs = createPrograms(gl);
   if (!programs) return;
+  if (programs instanceof RibbonShaderError) {
+    onShaderError(programs);
+    return;
+  }
   const { ribbonProgram, compositeProgram } = programs;
   const covers = personal?.length ? personal.slice(0, RIBBON_CELLS) : landingCovers;
   const count = covers.length;
