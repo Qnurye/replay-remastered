@@ -202,6 +202,23 @@ test.describe('report scrolling', () => {
     expect(await page.evaluate(() => window.scrollY)).toBe(atOpen);
   });
 
+  test('a late scroll update cannot shift the report under the menu', async ({ page }) => {
+    await page.evaluate(() => window.scrollTo({ top: 160, behavior: 'instant' }));
+    await frames(page);
+    const position = await action(page, 'menu-open').evaluate(async (button: HTMLButtonElement) => {
+      button.click();
+      await new Promise(requestAnimationFrame);
+      window.scrollBy({ top: 3, behavior: 'instant' });
+      await new Promise(requestAnimationFrame);
+      return window.scrollY;
+    });
+    expect(position).toBe(160);
+    await settle(page, 'menu');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.sheet')).toHaveCount(0);
+    expect(await page.evaluate(() => window.scrollY)).toBe(160);
+  });
+
   test('wheel input reaches the report only after the menu finishes closing', async ({ page }) => {
     await page.evaluate(() => window.scrollTo({ top: 160, behavior: 'instant' }));
     await frames(page);
