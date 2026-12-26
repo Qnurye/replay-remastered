@@ -6,6 +6,7 @@ import { genreLabels, listenerNotes } from './i18n/listener-notes';
 import { genreReading, rankedPair, shortLabel } from './genre-reading';
 import { listenerTitle } from './i18n/listener-titles';
 import { classifyGenre, definingStyle, isListeningGenre, listeningPreference, olderReleaseAge, primaryGenre, type GenreGroup } from './listening-preference';
+import { listeningAge } from './listening-age';
 import { listeningChapters } from './i18n/listening-copy';
 import { genreBands, genreSeasons, hasClock, hasGenreSeasons, hasYearShape } from './listening-insights';
 import { buildPortraitCopyEn } from './copy/en';
@@ -175,13 +176,6 @@ function albumOverlap(front: RankedSong[], albums: RankedAlbum[]): Portrait['ove
   return { eligible, hits, misses, byAlbum };
 }
 
-function listeningAgeFor(recordingAge: number | null, basis: Portrait['age']['basis'], compositionMatchedCount: number) {
-  if (recordingAge === null) return null;
-  const raw = recordingAge + 18;
-  const uncapped = basis === 'composition' || (raw > 95 && compositionMatchedCount > 0);
-  return uncapped ? Math.max(16, raw) : Math.min(95, Math.max(16, raw));
-}
-
 function timeline(tracks: RankedSong[], year: number, known?: Portrait['age']['effectiveYears']): Pick<Portrait, 'age' | 'sides' | 'split'> {
   const [a, ...rest] = tracks;
   const effectiveYears: Record<number, PortraitEffectiveYear> = {};
@@ -194,13 +188,8 @@ function timeline(tracks: RankedSong[], year: number, known?: Portrait['age']['e
   const hasRelease = (song: RankedSong) => song.releaseYear > 1900 && song.releaseYear <= year;
   const dated = tracks.filter(hasEffective);
   const compositionMatchedCount = dated.filter(song => effectiveYears[song.rank].source === 'composition').length;
-  const basis: Portrait['age']['basis'] = compositionMatchedCount >= Math.max(3, Math.ceil(dated.length * 0.25))
-    ? 'composition' : 'release';
-  const meanYear = dated.length >= datedMinimum(tracks.length)
-    ? dated.reduce((sum, song) => sum + effective(song)!, 0) / dated.length : null;
-  const birthYear = meanYear === null ? null : Math.floor(meanYear + 0.5);
-  const recordingAge = birthYear === null ? null : year - birthYear;
-  const listeningAge = listeningAgeFor(recordingAge, basis, compositionMatchedCount);
+  const age = listeningAge(dated.map(song => effective(song)!), tracks.length, year, compositionMatchedCount);
+  const { birthYear } = age;
   const isrc = canonical(a?.isrc);
   const alternatives = rest.filter(song => !isrc || canonical(song.isrc) !== isrc);
   const candidates = alternatives.filter(hasEffective);
@@ -231,9 +220,9 @@ function timeline(tracks: RankedSong[], year: number, known?: Portrait['age']['e
   const oldest = pick((left, right) => effective(left)! < effective(right)!);
   return {
     age: {
-      dated: dated.map(rankOf), meanYear, birthYear, recordingAge, listeningAge, bMinusBirth,
+      ...age, dated: dated.map(rankOf), bMinusBirth,
       peers: candidates.filter(song => effective(song) === birthYear).map(rankOf),
-      basis, compositionMatchedCount, effectiveYears,
+      compositionMatchedCount, effectiveYears,
     },
     sides: {
       a: a?.rank ?? 1, b: b?.rank ?? null,
