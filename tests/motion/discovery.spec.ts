@@ -2,6 +2,7 @@ import { SITE_ORIGIN } from '../../src/lib/season';
 import { action, expect, test } from './report';
 
 const pages = ['/guides/', '/guides/apple-music-replay/', '/guides/apple-music-history/', '/guides/replay-poster/', '/tools/listening-time/', '/tools/listening-age/'];
+const guideLinks = '[href*="/guides"], [href*="/tools"]';
 const variants = [
   { prefix: '/en', lang: 'en', alternate: 'en' },
   { prefix: '/zh-hant', lang: 'zh-TW', alternate: 'zh-Hant' },
@@ -11,7 +12,7 @@ const variants = [
 test.describe('public HTML without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
 
-  test('robots, sitemap and reachable canonical pages agree', async ({ page, request }) => {
+  test('the sitemap lists the home page and every page reachable from the guides directory', async ({ page, request }) => {
     const robots = await request.get('/robots.txt');
     expect(robots.status()).toBe(200);
     expect(robots.headers()['content-type']).toContain('text/plain');
@@ -27,7 +28,7 @@ test.describe('public HTML without JavaScript', () => {
     const expected = ['/', ...variants.flatMap(({ prefix }) => pages.map(path => prefix + path))];
     expect(listed.sort()).toEqual(expected.map(path => SITE_ORIGIN + path).sort());
 
-    const reached = new Set(['/']);
+    const reached = new Set(['/', '/guides/']);
     const titles = new Set<string>();
     const descriptions = new Set<string>();
     for (const path of reached) {
@@ -46,7 +47,9 @@ test.describe('public HTML without JavaScript', () => {
       expect(description).toBeTruthy();
       titles.add(title);
       descriptions.add(description!);
-      if (path !== '/') {
+      if (path === '/') {
+        await expect(page.locator(guideLinks)).toHaveCount(0);
+      } else {
         const current = variants.find(({ prefix }) => path.startsWith(prefix + '/'))!;
         const local = path.slice(current.prefix.length);
         await expect(page.locator('html')).toHaveAttribute('lang', current.lang);
@@ -75,13 +78,15 @@ test.describe('public HTML without JavaScript', () => {
   });
 });
 
-test('the selected language leads to the localized tools and follows the same page across languages', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('replay-rewritten:locale:v1', 'zh-TW'));
+test('the home page keeps the guide and tool links out of the report interface', async ({ page }) => {
   await page.goto('/?utm_source=test');
+  await expect(action(page, 'history-open')).toBeVisible();
   await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', SITE_ORIGIN + '/');
-  const guides = page.getByRole('main').getByRole('link', { name: '說明與工具' });
-  await expect(guides).toHaveAttribute('href', '/zh-hant/guides/');
-  await guides.click();
+  await expect(page.locator(guideLinks)).toHaveCount(0);
+});
+
+test('the directory opens the localized tool and language links keep the same tool', async ({ page }) => {
+  await page.goto('/zh-hant/guides/');
   await page.locator('a[href="/zh-hant/tools/listening-time/"]').click();
   await page.getByRole('button', { name: '用範例試算' }).click();
   await expect(page.locator('output')).toContainText('26 天 7 小時 35 分鐘');
@@ -97,8 +102,7 @@ test('the selected language leads to the localized tools and follows the same pa
 });
 
 test('open the import sheet straight from the history guide', async ({ page }) => {
-  await page.goto('/');
-  await page.locator('.landing a[href="/guides/"]').click();
+  await page.goto('/guides/');
   await page.locator('a[href="/guides/apple-music-history/"]').first().click();
   await page.locator('a[href="/#import"]').first().click();
   await expect(action(page, 'history-open')).toHaveAttribute('aria-expanded', 'true');

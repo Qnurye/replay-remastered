@@ -93,8 +93,8 @@ function calculate() {
   for (const field of inputs) field.removeAttribute('aria-invalid');
   if (!inputs[0].value.trim()) {
     output.textContent = inputs[0].id === 'years'
-      ? text('填入年份，看看你的歌单几岁。', '填入年份，看看你的播放列表幾歲。', 'Enter years to see your listening age.')
-      : text('填入分钟数，看看你听了多久。', '填入分鐘數，看看你聽了多久。', 'Enter your minutes to see the breakdown.');
+      ? text('同一首歌，听多少遍都只算一次。', '同一首歌，聽幾次都只算一次。', 'Each song counts once, no matter how often you played it.')
+      : text('日均分钟数 = 听歌分钟数 ÷ 统计天数', '每日平均分鐘數 = 聆聽分鐘數 ÷ 統計天數', 'Daily average = minutes listened ÷ days in the period');
   } else if (inputs[0].id === 'years') showAge();
   else showTime();
 }

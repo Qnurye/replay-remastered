@@ -6,17 +6,17 @@ import { guides, languages, locales, pagePath, pages, tools, type Language, type
 const navigation = {
   zh: {
     guides: '听歌指南', tools: '音乐工具', breadcrumb: '页面位置',
-    home: '打开年度报告', credit: '独立项目，与 Apple 无关。',
+    home: '年度报告首页', credit: 'Remastered 是第三方工具。',
     image: '年度榜第一名和第 91 名组成的双面唱片示例',
   },
   'zh-TW': {
     guides: '聽歌指南', tools: '音樂工具', breadcrumb: '頁面位置',
-    home: '開啟年度報告', credit: '獨立專案，與 Apple 無關。',
+    home: '年度回顧首頁', credit: 'Remastered 是第三方工具。',
     image: '年度排行榜第一名和第 91 名組成的雙面唱片範例',
   },
   en: {
     guides: 'Guides', tools: 'Tools', breadcrumb: 'Breadcrumb',
-    home: 'Open Remastered', credit: 'An independent project, unaffiliated with Apple.',
+    home: 'Report home', credit: 'Remastered is independent of Apple.',
     image: 'A sample record with the songs ranked 1 and 91',
   },
 };
@@ -33,12 +33,11 @@ function trackList(ids: readonly Exclude<PageId, 'index'>[], language: Language)
 
 function directory(language: Language) {
   const labels = navigation[language];
-  const { label, summary } = pages.index[language];
+  const { label } = pages.index[language];
   return `
     <div class="cover">
       <h1><em>Apple Music Replay</em> ${label}</h1>
       <div class="record" aria-hidden="true"></div>
-      <p>${summary}</p>
     </div>
     <div class="sides">
       <section>
