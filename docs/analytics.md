@@ -159,7 +159,7 @@
 
 从首页进入 Apple Music 报告时，首帧绘制期间只在 `sessionStorage` 暂存开始时间。渲染完成、正常离开或超时会清除标记。若同一标签页意外中断后在 90 秒内重新打开，且有已保存的会话，会尝试一次轻量渲染。`connect_progress.trigger` 为 `render-resume`，`connect_result` 带 `render_resume = true`，不重复记 `connect_click`。这个信号只能说明上次渲染没有正常结束，无法判断中断原因。
 
-仅凭用户激活、页面状态或 MusicKit 的通用 `Unauthorized` 错误无法判定弹窗是否被拦截。只有明确的拦截信号才记作 `popup-blocked`。无法识别的原因记作 `unknown`，具体分类见[枚举](../src/lib/metric-fields.ts)。不上传外部页面、Apple 返回的错误原文、账号或令牌。
+仅凭用户激活、页面状态或 MusicKit 的通用 `Unauthorized` 错误无法判定弹窗是否被拦截。移动版 Safari 自动重试没有拿到窗口时，会提示用户手动打开。点「打开 Apple Music 登录页」后仍未拿到窗口，或 MusicKit 明确报告弹窗被拦截，才记作 `popup-blocked`。无法识别的原因记作 `unknown`，具体分类见[枚举](../src/lib/metric-fields.ts)。不上传外部页面、Apple 返回的错误原文、账号或令牌。
 
 `report_ms` 为点击至本次操作结束的总时间。`auth_ms`、`fetch_ms` 和 `render_ms` 分别记录授权、请求数据、首次挂载所用时间。自动重试耗时累加，未执行的阶段留空。毫秒数取整到最接近的 50 毫秒，上限一小时。成功时保留原有 `report_duration` 分档。页面提前关闭时可能没有最终结果。
 
