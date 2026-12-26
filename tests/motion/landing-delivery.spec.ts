@@ -161,6 +161,39 @@ test('a failed translation download keeps the report in its original language', 
   await expect(action(page, 'menu-open')).toBeEnabled();
 });
 
+test('repeated reload taps share one navigation and allow a retry if the page stays open', async ({ page }) => {
+  await page.clock.install();
+  await enter(page);
+  await page.route(reportLocale, route => route.abort());
+  await action(page, 'menu-open').click();
+  await action(page, 'language-open').click();
+  await page.locator('[data-action="language-select"][lang="ja"]').click();
+  const reload = action(page, 'reload-confirm');
+  let navigations = 0;
+  await page.route(page.url(), route => {
+    navigations++;
+    return route.fulfill({ status: 204 });
+  });
+  async function confirmReload() {
+    const response = page.waitForResponse(reply => reply.request().isNavigationRequest());
+    await reload.click({ noWaitAfter: true });
+    await response;
+  }
+  await confirmReload();
+  await expect(reload).toBeDisabled();
+  await expect(reload).toHaveAttribute('aria-busy', 'true');
+  await reload.evaluate(node => (node as HTMLButtonElement).click());
+  await page.clock.fastForward(10_100);
+  await expect(reload).toBeEnabled();
+  await expect(reload).toHaveAttribute('aria-busy', 'false');
+  expect(navigations).toBe(1);
+  await confirmReload();
+  expect(navigations).toBe(2);
+  await expect(reload).toBeDisabled();
+  await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+  await expect(reload).toBeEnabled();
+});
+
 test('a cold visit with only the entry script keeps the menu, file picker and privacy summary usable', async ({ page }) => {
   await page.route(/\/assets\/(?!index-).*\.js$/, route => route.abort());
   await page.goto('/');

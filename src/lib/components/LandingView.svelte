@@ -9,9 +9,12 @@
   import NativeSheet from './NativeSheet.svelte';
   import type { BlastOrigin } from './ReportLaunchStage.svelte';
   import { trackPress } from '../ui/track-press';
+  import { usePageReload } from '../ui/page-reload.svelte';
   import SheetMenu from '../ui/SheetMenu.svelte';
   import Wordmark from '../ui/Wordmark.svelte';
   import GlassLens from '../ui/GlassLens.svelte';
+
+  const reload = usePageReload();
 
   interface Props {
     covers?: readonly RibbonCover[];
@@ -290,7 +293,9 @@
       {:catch}
         {@render privacySummary()}
         <p role="alert">{i18n.t('common.loadFailed')}</p>
-        <button data-action="reload-confirm" type="button" class="policy-reload" onclick={() => location.reload()}>{i18n.t('common.reload')}</button>
+        <button data-action="reload-confirm" type="button" class="policy-reload" disabled={reload.pending} aria-busy={reload.pending} onclick={reload.request}>
+          {i18n.t(reload.pending ? 'landing.loading' : 'common.reload')}
+        </button>
       {/await}
     </NativeSheet>
   {/if}

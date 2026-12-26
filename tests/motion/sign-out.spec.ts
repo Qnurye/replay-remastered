@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { sessionKey } from '../../src/lib/api/saved-apple-session';
-import { prepareLogin } from './apple';
+import { openLogin, prepareLogin } from './apple';
 import { action, continueFromNotice, expect, frames, test } from './report';
 
 const report = (page: Page) => page.locator('main.canvas .slide-frame');
@@ -41,6 +41,44 @@ test('signing out from the report menu returns home and allows a new connection'
   await chooseFromMenu(page, 'sign-out');
   await expectSignedOut(page);
   await connect(page, 2);
+});
+
+test('signing out in another tab cancels the waiting report before it can fetch listening data', async ({ page }) => {
+  const script = '**/assets/StoryShell-*.js';
+  let release!: () => void;
+  const download = new Promise<void>(resolve => { release = resolve; });
+  await page.route(script, async route => {
+    await download;
+    await route.continue();
+  });
+  const lookups: string[] = [];
+  page.on('request', request => {
+    if (request.url().startsWith('https://api.music.apple.com/')) lookups.push(request.url());
+  });
+  const other = await page.context().newPage();
+  try {
+    const requested = page.waitForRequest(script);
+    await openLogin(page);
+    await requested;
+    await dispatch(page, 'accept-login');
+    await page.waitForFunction(key => !!localStorage.getItem(key), sessionKey);
+    await other.route('**/*', route => route.fulfill({ contentType: 'text/html', body: '<title>Replay</title>' }));
+    await other.goto(page.url());
+    await other.evaluate(key => localStorage.removeItem(key), sessionKey);
+    await expect(page.locator('.launch')).toHaveCount(0);
+    await expectSignedOut(page);
+    const delivered = page.waitForResponse(script);
+    release();
+    await (await delivered).finished();
+    await frames(page, 4);
+    expect(lookups).toEqual([]);
+    await expectSignedOut(page);
+    await expect(page.locator('dialog.reload[open]')).toHaveCount(0);
+    await expect(page.locator('html')).toHaveAttribute('data-login-count', '1');
+  } finally {
+    release();
+    await other.close();
+  }
 });
 
 test('signing out does not wait for Apple and a late answer keeps the next report', async ({ page }) => {
