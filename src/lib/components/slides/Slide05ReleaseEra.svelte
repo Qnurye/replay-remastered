@@ -933,7 +933,7 @@
           >
             <div class="year-top">
               <span class="year-number tabular"><RollingNumber value={i18n.t('slide05.yearLabel', { year: activeBucket.year })} /></span>
-              <span class="year-artist" lang={catalogLang(i18n.locale, activeBucket.topSong.artistName)}>{catalogLabel(activeBucket.topSong.artistName)}</span>
+              <span class="year-artist" lang={catalogLang(i18n.locale, activeBucket.topSong.name, activeBucket.topSong.artistName)}>{catalogLabel(activeBucket.topSong.artistName)}</span>
             </div>
             <p class="year-album" lang={catalogLang(i18n.locale, albumTitle, activeBucket.topSong.artistName)}>{catalogLabel(albumTitle)}</p>
             <div

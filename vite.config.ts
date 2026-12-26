@@ -43,7 +43,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (!id.endsWith('.css') || id.includes('/node_modules/')) return;
+          if (!id.endsWith('.css') || id.includes('/node_modules/') || id.includes('/fonts/catalog-tc/')) return;
           const component = id.match(/\/([^/]+)\.svelte\?/)?.[1];
           return id.includes('/components/slides/') || (component && reportComponents.has(component)) ? 'report' : 'ui';
         },

@@ -8,8 +8,8 @@ function centered(page: PosterPage, value: string, top: number, size: number, op
 }
 
 function caption(page: PosterPage, title: string, artist: string, top: number) {
-  centered(page, title, top, 74, { family: 'display', lines: 2, height: 176 });
-  if (artist) centered(page, artist, top + 180, 48, { color: page.palette.textSecondary });
+  centered(page, title, top, 74, { catalogContext: artist, family: 'display', lines: 2, height: 176 });
+  if (artist) centered(page, artist, top + 180, 48, { catalogContext: title, color: page.palette.textSecondary });
 }
 
 function coverFan(page: PosterPage, tracks: RankedSong[], center: number) {
@@ -57,8 +57,8 @@ export function colorRibbonPoster(page: PosterPage, { tracks, center, bands, min
   coverFan(page, tracks, center);
   const active = tracks[center];
   page.text(t('poster.songRank', { rank: active.rank }, page.locale), 72, 1286, 936, 36, { color: secondary });
-  page.text(active.name, 72, 1342, 936, 74, { family: 'display', lines: 2, height: 176 });
-  if (active.artistName) page.text(active.artistName, 72, 1532, 936, 46, { color: secondary });
+  page.text(active.name, 72, 1342, 936, 74, { catalogContext: active.artistName, family: 'display', lines: 2, height: 176 });
+  if (active.artistName) page.text(active.artistName, 72, 1532, 936, 46, { catalogContext: active.name, color: secondary });
 
   const stripes = bands.map(({ hex, start, end }) => ({
     hex, left: Math.round(start * 936), right: Math.round(end * 936),
@@ -80,13 +80,13 @@ export function topSongPoster(page: PosterPage, song: RankedSong, rankLabel: str
       t('slide02.tripleAlbum', undefined, locale),
       t('slide02.tripleArtist', undefined, locale),
     ];
-    centered(page, song.artistName, 1136, 108, { family: 'display', lines: 2, height: 254 });
+    centered(page, song.artistName, 1136, 108, { catalogContext: song.name, family: 'display', lines: 2, height: 254 });
     centered(page, posterCaption(...accolades), 1410, 40, { color: palette.textSecondary, minSize: 24 });
-    centered(page, quoteTitle(song.name, locale), 1500, 66, { lines: 2 });
+    centered(page, quoteTitle(song.name, locale), 1500, 66, { catalogContext: song.artistName, lines: 2 });
   } else {
     centered(page, rankLabel, 1160, 50, { color: palette.textSecondary });
-    centered(page, song.name, 1250, 108, { family: 'display', lines: 2, height: 254 });
-    centered(page, song.artistName, 1524, 60, { lines: 2, color: palette.textSecondary });
+    centered(page, song.name, 1250, 108, { catalogContext: song.artistName, family: 'display', lines: 2, height: 254 });
+    centered(page, song.artistName, 1524, 60, { catalogContext: song.name, lines: 2, color: palette.textSecondary });
   }
 }
 
@@ -192,6 +192,7 @@ export function artistsAlbumsPoster(page: PosterPage, story: CollectionStory) {
     leading: String(song.rank).padStart(2, '0'),
     title: song.name,
     detail: artist ? undefined : song.albumName,
+    catalogContext: song.artistName,
     highlight: start + index === focus,
   }, 866 + size + index * 112, 112));
 }

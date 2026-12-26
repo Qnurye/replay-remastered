@@ -2,7 +2,9 @@ const subscribers = new Set<() => void>();
 const canvasFontBudget = 2200;
 const catalogs = new Map([
   ['Replay Catalog', () => import('noto-sans-cjk-sc/regular.css')],
-  ['Replay Catalog TC', () => import('@fontsource/noto-sans-tc/400.css')],
+  ['Replay Catalog TC', () => import('./fonts/catalog-tc/regular.css')],
+  ['Replay Catalog Serif TC', () => import('./fonts/catalog-tc/serif.css')],
+  ['Replay Catalog Black TC', () => import('./fonts/catalog-tc/black.css')],
 ]);
 const requested = new Map<string, Promise<unknown>>();
 

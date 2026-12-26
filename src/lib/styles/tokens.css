@@ -107,6 +107,7 @@
   --font-display: var(--font-tc-display);
   --font-ui: var(--font-tc-ui);
   --font-heavy: var(--font-tc-heavy);
+  --font-mono: var(--font-tc-mono);
   font-family: var(--font-body);
 }
 
