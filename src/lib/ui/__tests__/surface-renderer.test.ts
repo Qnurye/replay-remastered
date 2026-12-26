@@ -38,7 +38,11 @@ function renderer(available = true) {
     send({ type: 'surface', id, canvas, config: normalizeCrystalConfig({ width, height: 40 }) });
     return present;
   }
-  return { send, attach, context, postMessage, gl, release };
+  function stretch(id: number, input: Parameters<typeof normalizeCrystalConfig>[0]) {
+    send({ type: 'surface', id, config: normalizeCrystalConfig(input) });
+    return () => postMessage.mock.calls.filter(([message]) => message.type === 'frame' && message.id === id);
+  }
+  return { send, attach, stretch, context, postMessage, gl, release };
 }
 
 afterEach(() => {
@@ -183,7 +187,7 @@ it('shares one WebGL context, presents the right sizes and stops after the first
   expect(gl.drawArrays).toHaveBeenCalledTimes(2);
   expect(small).toHaveBeenCalledWith(expect.objectContaining({ width: 48 + 2 * CRYSTAL_MARGIN }));
   expect(wide).toHaveBeenCalledWith(expect.objectContaining({ width: 240 + 2 * CRYSTAL_MARGIN }));
-  expect(postMessage.mock.calls).toEqual([[{ id: 1, type: 'ready' }], [{ id: 2, type: 'ready' }]]);
+  expect(postMessage.mock.calls.map(([message]) => message)).toEqual([{ id: 1, type: 'ready' }, { id: 2, type: 'ready' }]);
   send({ type: 'surface', id: 1, config: normalizeCrystalConfig({ width: 82, height: 40 }) });
   vi.runOnlyPendingTimers();
   expect(small).toHaveBeenCalledTimes(2);
@@ -210,5 +214,58 @@ it('pauses in the background, coalesces light changes and ignores released canva
   expect(kept.mock.calls.length).toBeGreaterThan(1);
   expect(gl.texSubImage2D.mock.calls.at(-1)?.at(-1)).toEqual(rim);
   expect(release.mock.calls.length).toBe(kept.mock.calls.length);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each([
+  { height: 65, radius: 18, dpr: 2, cap: 68 },
+  { height: 334.28125, radius: 18, dpr: 2, cap: 68 },
+  { height: 90, radius: 8, dpr: 1.5, cap: 49 },
+  { height: 24, radius: 999, dpr: 1, cap: 27 },
+])('hands a stretchable surface its whole frame and corner depth at height $height', ({ height, radius, dpr, cap }) => {
+  const { stretch, gl, release, postMessage } = renderer();
+  const frames = stretch(1, { width: 350, height, radius, dpr });
+  vi.runOnlyPendingTimers();
+  const [[message, transfer]] = frames();
+  expect(message).toEqual({ type: 'frame', id: 1, frame: expect.anything(), cap, dpr });
+  expect(message.frame).toMatchObject({ width: 382 * dpr, height: Math.round((height + 32) * dpr) });
+  expect(message.frame.height - 2 * cap).toBeGreaterThan(0);
+  expect(transfer).toEqual([message.frame]);
+  expect(postMessage.mock.calls.at(-1)?.[0]).toEqual({ type: 'ready', id: 1 });
+  expect(gl.drawArrays).toHaveBeenCalledTimes(1);
+  expect(release).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('keeps one frame in flight per stretched surface without slowing its light or its neighbours', () => {
+  const { stretch, attach, send, gl } = renderer();
+  const frames = stretch(1, { width: 350, height: 65 });
+  const neighbour = attach(2, 120);
+  vi.runOnlyPendingTimers();
+  const rim = new Uint8Array(RIM_SAMPLES * 4).fill(255);
+  send({ type: 'light', id: 1, rim });
+  send({ type: 'light', id: 2, rim });
+  vi.advanceTimersByTime(2000);
+  expect(frames()).toHaveLength(1);
+  expect(neighbour.mock.calls.length).toBeGreaterThan(4);
+  expect(vi.getTimerCount()).toBe(0);
+  send({ type: 'presented', id: 1 });
+  vi.runAllTimers();
+  expect(frames()).toHaveLength(2);
+  expect(gl.texSubImage2D.mock.calls.at(-1)?.at(-1)).toEqual(rim);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('stops waiting for a stretched surface that was released before its frame was presented', () => {
+  const { stretch, send } = renderer();
+  const frames = stretch(1, { width: 350, height: 65 });
+  vi.runOnlyPendingTimers();
+  send({ type: 'press', id: 1, x: 0.5 });
+  vi.advanceTimersByTime(40);
+  expect(vi.getTimerCount()).toBe(1);
+  send({ type: 'dispose', id: 1 });
+  send({ type: 'presented', id: 1 });
+  vi.runAllTimers();
+  expect(frames()).toHaveLength(1);
   expect(vi.getTimerCount()).toBe(0);
 });

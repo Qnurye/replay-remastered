@@ -69,14 +69,23 @@ export interface CrystalGlassConfig extends GlassPalette {
   reducedChroma: boolean;
 }
 
-export type SurfaceTarget = OffscreenCanvas | [top: OffscreenCanvas, middle: OffscreenCanvas, bottom: OffscreenCanvas];
+export interface SurfaceFrame {
+  frame: ImageBitmap;
+  cap: number;
+  dpr: number;
+}
 
 export type SurfaceMessage =
-  | { type: 'surface'; id: number; canvas?: SurfaceTarget; config: CrystalGlassConfig; rim?: Uint8Array }
+  | { type: 'surface'; id: number; canvas?: OffscreenCanvas; config: CrystalGlassConfig; rim?: Uint8Array }
+  | { type: 'presented'; id: number }
   | { type: 'light'; id: number; rim: Uint8Array }
   | { type: 'press'; id: number; x: number | null }
   | { type: 'dispose'; id: number }
   | { type: 'visibility'; hidden: boolean };
+
+export type SurfaceReply =
+  | { type: 'ready'; id: number }
+  | ({ type: 'frame'; id: number } & SurfaceFrame);
 
 export interface CrystalCapabilityEnv {
   hasWindow: boolean;
@@ -182,6 +191,19 @@ export function shouldUseCrystalGlass(env: CrystalCapabilityEnv): boolean {
     && !env.reducedMotion
     && !env.reducedTransparency
     && !env.highContrast;
+}
+
+export function surfaceDpr(width: number, height: number, dpr: number) {
+  return clamp(Math.min(dpr, Math.sqrt(960000 / (width * height))), 1, 3);
+}
+
+export function surfacePixels(length: number, dpr: number) {
+  return Math.round((length + 2 * CRYSTAL_MARGIN) * dpr);
+}
+
+export function resizeCanvas(canvas: { width: number; height: number }, width: number, height: number) {
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
 }
 
 export function surfaceRadius(value: string, width: number, height: number) {

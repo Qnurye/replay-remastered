@@ -2,47 +2,29 @@ import { RIM_SAMPLES } from './glass-lighting';
 import { createGlassProgram } from './glass-shader';
 import { lensFit } from './lens-optics';
 import {
-  CRYSTAL_MARGIN, easeRim, glassContext, parseCssRgb,
-  type CrystalGlassConfig, type SurfaceMessage, type SurfaceTarget,
+  CRYSTAL_MARGIN, easeRim, glassContext, parseCssRgb, resizeCanvas, surfacePixels,
+  type CrystalGlassConfig, type SurfaceFrame, type SurfaceMessage, type SurfaceReply,
 } from './glass-surface';
 
-function resize(canvas: OffscreenCanvas, width: number, height: number) {
-  if (canvas.width !== width) canvas.width = width;
-  if (canvas.height !== height) canvas.height = height;
-}
-
-function slicePainter(canvas: OffscreenCanvas) {
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw Error('No surface context');
-  return (frame: ImageBitmap, y: number, height: number) => {
-    resize(canvas, frame.width, height);
-    ctx.globalCompositeOperation = 'copy';
-    ctx.drawImage(frame, 0, y, frame.width, height, 0, 0, frame.width, height);
-  };
-}
-
-function presenter(canvas: SurfaceTarget) {
-  if (Array.isArray(canvas)) {
-    const [top, middle, bottom] = canvas.map(slicePainter);
-    return (frame: ImageBitmap, config: CrystalGlassConfig) => {
-      const depth = CRYSTAL_MARGIN + Math.max(config.radius, config.bottomRadius, config.bezel);
-      const cap = Math.min(Math.ceil(depth * config.dpr), Math.floor((frame.height - 1) / 2));
-      top(frame, 0, cap);
-      middle(frame, cap, frame.height - 2 * cap);
-      bottom(frame, frame.height - cap, cap);
-      frame.close();
-    };
-  }
+function presenter(canvas: OffscreenCanvas) {
   const renderer = canvas.getContext('bitmaprenderer');
   if (renderer) return (frame: ImageBitmap) => {
-    resize(canvas, frame.width, frame.height);
+    resizeCanvas(canvas, frame.width, frame.height);
     renderer.transferFromImageBitmap(frame);
   };
-  const paint = slicePainter(canvas);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw Error('No surface context');
   return (frame: ImageBitmap) => {
-    paint(frame, 0, frame.height);
+    resizeCanvas(canvas, frame.width, frame.height);
+    ctx.globalCompositeOperation = 'copy';
+    ctx.drawImage(frame, 0, 0);
     frame.close();
   };
+}
+
+function stretchFrame(frame: ImageBitmap, { radius, bottomRadius, bezel, dpr }: CrystalGlassConfig): SurfaceFrame {
+  const depth = CRYSTAL_MARGIN + Math.max(radius, bottomRadius, bezel);
+  return { frame, cap: Math.min(Math.ceil(depth * dpr), Math.floor((frame.height - 1) / 2)), dpr };
 }
 
 const colors = ['paper', 'ink', 'accent'] as const;
@@ -60,10 +42,10 @@ function material(config: CrystalGlassConfig) {
   };
 }
 
-function surfaceState(canvas: SurfaceTarget, config: CrystalGlassConfig) {
+function surfaceState(config: CrystalGlassConfig, canvas?: OffscreenCanvas) {
   const rim: Uint8Array = new Uint8Array(RIM_SAMPLES * 4).fill(128);
   return {
-    config, present: presenter(canvas), ready: false,
+    config, present: canvas && presenter(canvas), ready: false, waiting: false,
     current: material(config), target: material(config), touchX: 0.5,
     rim, targetRim: rim, dirty: true,
   };
@@ -94,12 +76,12 @@ function surfacePainter(fail: () => void) {
   if (!context) return;
   const { gl, modern } = context;
   const uniform = createGlassProgram(gl, modern, 'surface');
-  return ({ config, present, current, touchX, rim }: Surface) => {
+  return ({ config, current, touchX, rim }: Surface) => {
     const width = config.width + CRYSTAL_MARGIN * 2;
     const height = config.height + CRYSTAL_MARGIN * 2;
-    const w = Math.round(width * config.dpr);
-    const h = Math.round(height * config.dpr);
-    resize(surface, w, h);
+    const w = surfacePixels(config.width, config.dpr);
+    const h = surfacePixels(config.height, config.dpr);
+    resizeCanvas(surface, w, h);
     gl.viewport(0, 0, w, h);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, RIM_SAMPLES, 1, gl.RGBA, gl.UNSIGNED_BYTE, rim);
     gl.uniform2f(uniform('viewport'), width, height);
@@ -120,7 +102,7 @@ function surfacePainter(fail: () => void) {
     gl.uniform1f(uniform('chromaticAberration'), config.chromaticAberration);
     gl.uniform1f(uniform('fringeReach'), config.fringeReach);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    present(surface.transferToImageBitmap(), config);
+    return surface.transferToImageBitmap();
   };
 }
 
@@ -133,6 +115,17 @@ export function surfaceRenderer(scope: DedicatedWorkerGlobalScope) {
   let last = 0;
   let hidden = false;
 
+  function post(message: SurfaceReply, transfer: Transferable[] = []) {
+    scope.postMessage(message, transfer);
+  }
+
+  function deliver(id: number, layer: Surface) {
+    const frame = draw(layer);
+    if (layer.present) return layer.present(frame);
+    layer.waiting = true;
+    post({ type: 'frame', id, ...stretchFrame(frame, layer.config) }, [frame]);
+  }
+
   function render() {
     timer = undefined;
     if (hidden) return;
@@ -144,12 +137,16 @@ export function surfaceRenderer(scope: DedicatedWorkerGlobalScope) {
     for (const [id, layer] of layers) {
       if (!layer.dirty) continue;
       advance(layer, amount);
-      draw(layer);
+      pending ||= layer.dirty;
+      if (layer.waiting) {
+        layer.dirty = true;
+        continue;
+      }
+      deliver(id, layer);
       if (!layer.ready) {
-        scope.postMessage({ id, type: 'ready' });
+        post({ type: 'ready', id });
         layer.ready = true;
       }
-      pending ||= layer.dirty;
     }
     if (pending) timer = scope.setTimeout(render, Math.max(0, 1000 / 120 - (performance.now() - now)));
   }
@@ -159,15 +156,19 @@ export function surfaceRenderer(scope: DedicatedWorkerGlobalScope) {
       layers.delete(data.id);
       return;
     }
-    if (data.type === 'visibility') hidden = data.hidden;
+    if (data.type === 'presented') {
+      const layer = layers.get(data.id);
+      if (!layer) return;
+      layer.waiting = false;
+      if (!layer.dirty) return;
+    } else if (data.type === 'visibility') hidden = data.hidden;
     else {
-      const layer = data.type === 'surface' && data.canvas
-        ? surfaceState(data.canvas, data.config)
-        : layers.get(data.id);
+      const layer = layers.get(data.id)
+        ?? (data.type === 'surface' ? surfaceState(data.config, data.canvas) : undefined);
       if (!layer) return;
       if (data.type === 'surface') {
         layer.config = data.config;
-        if (!data.canvas) layer.target = { ...material(data.config), light: layer.target.light };
+        layer.target = { ...material(data.config), light: layer.target.light };
       }
       if (data.type === 'press') {
         if (data.x !== null) layer.touchX = data.x;

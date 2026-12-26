@@ -1,4 +1,8 @@
-import { CRYSTAL_MARGIN, normalizeCrystalConfig, surfaceRadius, type GlassPalette, type SurfaceMessage, type SurfaceTarget } from './glass-surface';
+import {
+  normalizeCrystalConfig, surfaceDpr, surfaceRadius,
+  type GlassPalette, type SurfaceFrame, type SurfaceMessage, type SurfaceReply,
+} from './glass-surface';
+import { stretchCanvas } from './stretch-canvas';
 import { trackGlassPress } from './track-press';
 
 export function createGlassWorker() {
@@ -16,39 +20,26 @@ export function glassPalette(source: HTMLElement, style = getComputedStyle(sourc
   };
 }
 
-function surfaceLayers(canvas: HTMLCanvasElement) {
-  return canvas.dataset.glassSlice ? [...canvas.parentElement!.querySelectorAll('canvas')] : [canvas];
-}
-
-const edgeSpan = 4 * CRYSTAL_MARGIN;
 let probe: CanvasRenderingContext2D | null | undefined;
 
-function painted(strip: ImageBitmap, width: number, height: number) {
+function painted(sample: ImageBitmap) {
   if (probe === undefined) {
-    const sample = document.createElement('canvas');
-    sample.width = sample.height = edgeSpan;
-    probe = sample.getContext('2d', { willReadFrequently: true });
+    const pixel = document.createElement('canvas');
+    pixel.width = pixel.height = 1;
+    probe = pixel.getContext('2d', { willReadFrequently: true });
   }
   if (!probe) return true;
   probe.globalCompositeOperation = 'copy';
-  probe.drawImage(strip, 0, 0);
-  const { data } = probe.getImageData(0, 0, width, height);
-  for (let i = 3; i < data.length; i += 4) if (data[i]) return true;
-  return false;
+  probe.drawImage(sample, 0, 0);
+  return probe.getImageData(0, 0, 1, 1).data[3] > 0;
 }
 
-async function presentLayer(canvas: HTMLCanvasElement) {
-  const { glassSlice, glassRenderer } = canvas.dataset;
-  const side = glassSlice === 'middle';
-  const width = side ? Math.min(canvas.width, edgeSpan) : 1;
-  const height = glassSlice && !side ? Math.min(canvas.height, edgeSpan) : 1;
-  const x = side ? 0 : Math.floor(canvas.width / 2);
-  const y = glassSlice === 'bottom' ? canvas.height - height : glassSlice === 'top' ? 0 : Math.floor(canvas.height / 2);
-  const strip = await createImageBitmap(canvas, x, y, width, height);
+async function presented(canvas: HTMLCanvasElement) {
+  const sample = await createImageBitmap(canvas, Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1);
   try {
-    return glassRenderer === 'handle' || painted(strip, width, height);
+    return canvas.dataset.glassRenderer === 'handle' || painted(sample);
   } finally {
-    strip.close();
+    sample.close();
   }
 }
 
@@ -62,7 +53,6 @@ export function onGlassPaint(canvas: HTMLCanvasElement, show: (ready: boolean) =
     const mounted = () => current === revision && canvas.isConnected;
     const deadline = performance.now() + 1500;
     let attempts = 0;
-    let pending: HTMLCanvasElement[] | undefined;
     async function reveal() {
       if (!mounted()) return;
       if (canvas.dataset.glassRenderer !== 'surface' && (canvas.width <= 1 || canvas.height <= 1)) {
@@ -70,14 +60,9 @@ export function onGlassPaint(canvas: HTMLCanvasElement, show: (ready: boolean) =
         else show(false);
         return;
       }
-      const layers = pending ?? surfaceLayers(canvas);
-      const samples = await Promise.allSettled(layers.map(presentLayer));
+      const visible = await presented(canvas).catch(() => false);
       if (!mounted()) return;
-      pending = layers.filter((_, index) => {
-        const sample = samples[index];
-        return sample.status === 'rejected' || !sample.value;
-      });
-      if (!pending.length) {
+      if (visible) {
         requestAnimationFrame(() => { if (mounted()) show(true); });
         return;
       }
@@ -91,20 +76,19 @@ export function onGlassPaint(canvas: HTMLCanvasElement, show: (ready: boolean) =
   };
 }
 
-const clients = new Map<number, (ready: boolean) => void>();
+interface SurfaceClient {
+  present(ready: boolean): void;
+  receive(frame: SurfaceFrame): void;
+}
+
+const clients = new Map<number, SurfaceClient>();
 let worker: Worker | undefined;
 let serial = 0;
 let failed = false;
 
 function post(message: SurfaceMessage) {
   const canvas = message.type === 'surface' && message.canvas;
-  worker?.postMessage(message, canvas ? [canvas].flat() : []);
-}
-
-function transferSurface(canvas: HTMLCanvasElement): SurfaceTarget {
-  if (!canvas.dataset.glassSlice) return canvas.transferControlToOffscreen();
-  const [top, middle, bottom] = surfaceLayers(canvas);
-  return [top.transferControlToOffscreen(), middle.transferControlToOffscreen(), bottom.transferControlToOffscreen()];
+  worker?.postMessage(message, canvas ? [canvas] : []);
 }
 
 function visibility() {
@@ -120,15 +104,19 @@ function releaseWorker() {
 function fail() {
   failed = true;
   releaseWorker();
-  for (const notify of clients.values()) notify(false);
+  for (const client of clients.values()) client.present(false);
+  clients.clear();
 }
 
 function startWorker() {
   if (worker || failed) return;
   worker = createGlassWorker();
-  worker.onmessage = ({ data }) => {
-    if (data === 'failed') fail();
-    else if (data.type === 'ready') clients.get(data.id)?.(true);
+  worker.onmessage = ({ data }: MessageEvent<'failed' | SurfaceReply>) => {
+    if (data === 'failed') return fail();
+    const client = clients.get(data.id);
+    if (data.type === 'ready') client?.present(true);
+    else if (client) client.receive(data);
+    else data.frame.close();
   };
   worker.onerror = fail;
   document.addEventListener('visibilitychange', visibility);
@@ -138,9 +126,11 @@ function startWorker() {
 export function connectSurface(
   canvas: HTMLCanvasElement,
   show: (ready: boolean) => void,
-  options: { bezel?: number; rim?: Uint8Array },
+  options: { bezel?: number; rim?: Uint8Array; stretch?: boolean },
 ) {
   if (failed) return;
+  const stretched = options.stretch ? stretchCanvas(canvas) : undefined;
+  if (options.stretch && !stretched) return;
   const id = ++serial;
   const host = canvas.parentElement!;
   const owner = host.parentElement!;
@@ -161,8 +151,14 @@ export function connectSurface(
     } else {
       stopPress?.();
       stopPress = undefined;
+      stretched?.release();
     }
     show(ready);
+  }
+
+  function receive(frame: SurfaceFrame) {
+    stretched?.present(frame);
+    post({ type: 'presented', id });
   }
 
   function update() {
@@ -175,7 +171,7 @@ export function connectSurface(
       radius: surfaceRadius(style.borderTopLeftRadius, width, height),
       bottomRadius: surfaceRadius(style.borderBottomLeftRadius, width, height),
       bezel: options.bezel,
-      dpr: Math.min(window.devicePixelRatio || 1, Math.sqrt(960000 / (width * height))),
+      dpr: surfaceDpr(width, height, window.devicePixelRatio || 1),
       bodyAlpha: Number(style.getPropertyValue('--glass-body-opacity').trim() || 1),
       refractive: owner.classList.contains('refractive'),
       selected: source.classList.contains('is-active'),
@@ -184,8 +180,8 @@ export function connectSurface(
     if (signature === previous) return;
     try {
       startWorker();
-      const surface = previous ? undefined : transferSurface(canvas);
-      clients.set(id, present);
+      const surface = previous || stretched ? undefined : canvas.transferControlToOffscreen();
+      clients.set(id, { present, receive });
       post({ type: 'surface', id, canvas: surface, config, rim });
       previous = signature;
     } catch {
@@ -204,6 +200,7 @@ export function connectSurface(
   const resize = new ResizeObserver(([{ contentRect }]) => {
     width = contentRect.width;
     height = contentRect.height;
+    stretched?.resize(width, height);
     scheduleUpdate();
   });
   resize.observe(host);
@@ -229,6 +226,7 @@ export function connectSurface(
       resize.disconnect();
       theme.disconnect();
       stopPress?.();
+      stretched?.release();
       if (clients.delete(id)) post({ type: 'dispose', id });
       if (!clients.size) releaseWorker();
     },
