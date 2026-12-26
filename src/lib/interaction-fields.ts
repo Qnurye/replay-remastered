@@ -32,7 +32,7 @@ export const actions = [
   'menu-open', 'connect', 'connect-cancel', 'connect-continue', 'connect-here', 'reconnect', 'history-open', 'sign-out-arm', 'sign-out', 'privacy-open', 'language-open',
   'language-select', 'sheet-close', 'sheet-backdrop', 'copy-link', 'retry', 'try-demo', 'home',
   'import-guide', 'import-upload', 'import-pick', 'import-clear', 'import-lookup', 'apple-privacy-link', 'reload-cancel', 'reload-confirm',
-  'facts-open', 'facts-more', 'rewatch', 'preview-toggle',
+  'facts-open', 'facts-more', 'slide-next', 'rewatch', 'preview-toggle',
   'player-expand', 'player-back', 'player-play', 'player-forward', 'player-pause',
   'song-link', 'artist-link', 'album-link', 'mix-replay',
   'longest-select', 'shortest-select', 'song-select', 'crate-open', 'crate-close', 'crate-track', 'artists-toggle', 'albums-toggle',
