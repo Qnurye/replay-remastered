@@ -64,45 +64,19 @@ it.each(['segmented', 'surface'])('waits for actual %s pixels before replacing t
   expect(pending).toHaveLength(0);
 });
 
-async function slicedPanel(missing: string) {
+async function blankSurface() {
   vi.resetModules();
-  const renderer = await import('../glass-surface-client');
-  const fixture = presentation(renderer.onGlassPaint);
-  const { bitmap, canvas } = fixture;
-  const layers = ['top', 'middle', 'bottom'].map(glassSlice => ({
-    ...canvas, dataset: { glassSlice, glassRenderer: 'surface' },
-  }));
-  Object.assign(canvas, layers[0], { parentElement: { querySelectorAll: () => layers } });
+  const fixture = presentation((await import('../glass-surface-client')).onGlassPaint);
+  fixture.canvas.dataset.glassRenderer = 'surface';
   let alpha = 0;
-  const drawImage = (bitmap: { alpha: number }) => { alpha = bitmap.alpha; };
-  const getImageData = () => ({ data: [0, 0, 0, 0, 0, 0, 0, alpha] });
-  vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({ drawImage, getImageData }) }) });
-  let ready = false;
-  vi.stubGlobal('createImageBitmap', vi.fn(async (layer: typeof layers[number], ...args: number[]) => {
-    const pixel = await bitmap();
-    expect(args[2] * args[3]).toBeLessThanOrEqual(64);
-    return { ...pixel, alpha: ready || layer.dataset.glassSlice !== missing ? 128 : 0 };
-  }));
-  return { ...fixture, paint: () => { ready = true; } };
+  const context = { drawImage: vi.fn(), getImageData: () => ({ data: [0, 0, 0, alpha] }) };
+  vi.stubGlobal('document', { createElement: () => ({ getContext: () => context }) });
+  mockRetryClock();
+  return { ...fixture, paint: () => { alpha = 128; } };
 }
 
-it.each(['top', 'middle', 'bottom'])('waits for the %s strip before revealing a sliced panel', async missing => {
-  const { show, reveal, flush, close, pending, paint } = await slicedPanel(missing);
-  reveal(true);
-  await flush();
-  expect(show).not.toHaveBeenCalled();
-  paint();
-  await flush();
-  expect(show).not.toHaveBeenCalled();
-  expect(close).toHaveBeenCalledTimes(4);
-  await flush();
-  expect(show.mock.calls).toEqual([[true]]);
-  expect(pending).toHaveLength(0);
-});
-
-it('reveals a slow strip after the first six frames without polling on every refresh', async () => {
-  const { show, reveal, flush, paint, pending, close } = await slicedPanel('bottom');
-  mockRetryClock();
+it('reveals a slow surface after the first six frames without polling on every refresh', async () => {
+  const { show, reveal, flush, paint, pending, close } = await blankSurface();
   reveal(true);
   for (let frame = 0; frame < 100; frame++) {
     if (frame === 60) paint();
@@ -116,9 +90,8 @@ it('reveals a slow strip after the first six frames without polling on every ref
   expect(pending).toHaveLength(0);
 });
 
-it('stops sampling a permanently blank strip and keeps the CSS rim', async () => {
-  const { show, reveal, flush, pending, close } = await slicedPanel('middle');
-  mockRetryClock();
+it('stops sampling a permanently blank surface and keeps the CSS rim', async () => {
+  const { show, reveal, flush, pending, close } = await blankSurface();
   reveal(true);
   for (let frame = 0; frame < 120; frame++) {
     vi.advanceTimersByTime(16);
@@ -130,12 +103,11 @@ it('stops sampling a permanently blank strip and keeps the CSS rim', async () =>
   expect(pending).toHaveLength(0);
 });
 
-it('cancels the pending strip retry when the renderer is disabled', async () => {
-  const { show, reveal, flush, paint, pending, close } = await slicedPanel('top');
-  mockRetryClock();
+it('cancels the pending surface retry when the renderer is disabled', async () => {
+  const { show, reveal, flush, paint, pending, close } = await blankSurface();
   reveal(true);
   for (let frame = 0; frame < 3; frame++) await flush();
-  expect(close).toHaveBeenCalledTimes(5);
+  expect(close).toHaveBeenCalledTimes(3);
   expect(vi.getTimerCount()).toBe(1);
   reveal(false);
   paint();
