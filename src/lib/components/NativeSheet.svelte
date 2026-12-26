@@ -14,7 +14,20 @@
   const layers: HTMLElement[] = [];
   let concealed: Element[] = [];
 
+  function pinPageScroll() {
+    const { scrollX: left, scrollY: top } = window;
+    const restore = () => window.scrollTo({ left, top, behavior: 'instant' });
+    const onScroll = () => {
+      if (window.scrollX !== left || window.scrollY !== top) restore();
+    };
+    window.scrollTo({ left, top, behavior: 'smooth' });
+    restore();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }
+
   const holdPage = createScrollLock(() => {
+    const unpin = pinPageScroll();
     const { documentElement, body } = document;
     const { overflow, paddingRight, pointerEvents } = body.style;
     const gutter = window.innerWidth - documentElement.clientWidth;
@@ -24,7 +37,10 @@
       const padding = parseFloat(getComputedStyle(body).paddingRight) || 0;
       body.style.paddingRight = `${padding + gutter}px`;
     }
-    return () => Object.assign(body.style, { overflow, paddingRight, pointerEvents });
+    return () => {
+      unpin();
+      Object.assign(body.style, { overflow, paddingRight, pointerEvents });
+    };
   });
 
   function concealPage() {
@@ -42,13 +58,11 @@
   }
 
   function addLayer(layer: HTMLElement) {
-    const releasePage = holdPage();
     layers.push(layer);
     concealPage();
     return () => {
       layers.splice(layers.indexOf(layer), 1);
       concealPage();
-      releasePage();
     };
   }
 </script>
@@ -262,7 +276,7 @@
 </script>
 
 {#if open || present}
-  <div class="sheet-host" inert={!open} bind:this={host} data-pulling={pulling || undefined}>
+  <div class="sheet-host" inert={!open} bind:this={host} data-pulling={pulling || undefined} {@attach holdPage}>
     <div
       class="sheet-backdrop"
       role="presentation"
