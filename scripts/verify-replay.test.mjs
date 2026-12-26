@@ -62,7 +62,10 @@ async function verify() {
     Date.now = () => now() + waited;
     globalThis.fetch = (url, init) => fetch(url.replace('${production}', 'http://127.0.0.1:${server.address().port}'), init);
   `;
-  const child = spawn(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(preload), script], { cwd: directory });
+  const child = spawn(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(preload), script], {
+    cwd: directory,
+    env: { ...process.env, FORCE_COLOR: undefined },
+  });
   const [output, errors, [code]] = await Promise.all([text(child.stdout), text(child.stderr), once(child, 'close')]);
   return { code, output, errors };
 }
