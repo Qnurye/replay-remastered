@@ -45,6 +45,58 @@ async function captureTurn(page: Page, selector?: string) {
   }, selector);
 }
 
+test('the dock advances one chapter per tap and stops at the end of the report', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await enter(page);
+  const progress = page.getByRole('progressbar', { name: '报告进度' });
+  const next = page.getByRole('button', { name: '下一页' });
+  const meter = (await progress.boundingBox())!;
+  const target = (await next.boundingBox())!;
+  expect(target.x).toBeGreaterThan(meter.x + meter.width);
+  expect(target.y).toBeCloseTo(meter.y);
+  expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44);
+  for (const [index, screen] of reportScreens.entries()) {
+    await expect(progress).toHaveAttribute('aria-valuenow', String(index + 1));
+    await expect(page.locator('.slide-frame:not([inert])')).toHaveAttribute('data-slide', screen);
+    if (index === reportScreens.length - 1) break;
+    await expect(next).toBeInViewport({ ratio: 1 });
+    await page.touchscreen.tap(target.x + target.width / 2, target.y + target.height / 2);
+  }
+  await expect(next).toHaveCount(0);
+  await page.keyboard.press('ArrowLeft');
+  await expect(next).toBeEnabled();
+  await next.press('Enter');
+  await expect(progress).toHaveAttribute('aria-valuenow', String(reportScreens.length));
+});
+
+test('the next button cannot skip a chapter while it is loading', async ({ page }) => {
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/assets/Slide02TopSong-*.js', async route => {
+    await pending;
+    await route.continue();
+  });
+  const next = action(page, 'slide-next');
+  const progress = page.locator('.dock-pill[role="progressbar"]');
+  try {
+    await enter(page);
+    await next.press('Enter');
+    await expect(next).toBeDisabled();
+    await expect(next).toBeFocused();
+    await page.keyboard.press('Space');
+    const box = (await next.boundingBox())!;
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(progress).toHaveAttribute('aria-valuenow', '1');
+  } finally {
+    release();
+  }
+  await expect(progress).toHaveAttribute('aria-valuenow', '2');
+  await expect(next).toBeEnabled();
+  await expect(page.locator('.slide-frame')).toHaveCount(1);
+  await expect(page.locator('.slide-frame')).toHaveAttribute('data-slide', 'top-song');
+});
+
 test('chapters open with their layout while another stylesheet is pending', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await enter(page);

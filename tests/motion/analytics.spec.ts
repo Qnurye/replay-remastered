@@ -76,6 +76,21 @@ test('a mobile save and an explicit share keep separate outcomes throughout an A
   expect(events.every(event => event.page_id === views[0].page_id)).toBe(true);
 });
 
+test('a tap on Next records one button turn from the current chapter', async ({ page }) => {
+  const events = await capture(page);
+  await page.goto(SITE_ORIGIN + '/?demo=crate');
+  await continueFromNotice(page);
+  const navigation = page.waitForResponse(response => response.url() === SITE_ORIGIN + '/c'
+    && response.request().postDataJSON().items?.some((item: { event: string }) => item.event === 'screen_navigation'));
+  await action(page, 'slide-next').tap();
+  await navigation;
+  const items = events.flatMap(event => event.event === 'interaction_batch' ? event.items : []);
+  expect(items.filter(item => item.event === 'ui_action' && item.control === 'slide-next')).toHaveLength(1);
+  expect(items.filter(item => item.event === 'screen_navigation')).toMatchObject([
+    { screen: 'color-ribbon', destination: 'top-song', method: 'button' },
+  ]);
+});
+
 test('automatic clicks exclude sensitive fields, scripted clicks and plain containers', async ({ page, browserName }) => {
   const events = await capture(page);
   const vital = browserName === 'chromium' ? nextEvent(page, 'web_vitals') : undefined;

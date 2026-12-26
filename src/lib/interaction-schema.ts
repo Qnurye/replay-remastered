@@ -40,7 +40,7 @@ const interaction = z.discriminatedUnion('event', [
   }),
   z.strictObject({
     ...position, event: z.literal('screen_navigation'), destination: z.enum(reportScreens),
-    method: z.enum(['swipe', 'edge', 'keyboard', 'restart']),
+    method: z.enum(['swipe', 'edge', 'button', 'keyboard', 'restart']),
   }),
   z.strictObject({
     ...position, event: z.literal('ui_action'), control: z.enum([...actions, ...automaticControls]),

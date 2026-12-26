@@ -301,7 +301,12 @@
               </span>
               <span class="bone dock-track"></span>
             </div>
-            <div class="dock-menu">
+            <div class="dock-button">
+              <svg viewBox="0 0 24 24" width="23" height="23">
+                <path d="M4 12h16m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </div>
+            <div class="dock-button dock-menu">
               <svg viewBox="0 0 24 24" width="23" height="23">
                 <path d="M4 9h16M4 15h16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" />
               </svg>
@@ -958,12 +963,12 @@
     z-index: 8;
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: 8px;
     padding: 8px var(--gutter) max(8px, env(safe-area-inset-bottom));
   }
 
   .dock-pill,
-  .dock-menu {
+  .dock-button {
     display: inline-flex;
     height: var(--dock-height);
     align-items: center;
@@ -1007,9 +1012,13 @@
     height: 8px;
   }
 
-  .dock-menu {
+  .dock-button {
     width: var(--dock-height);
     border-radius: 50%;
+  }
+
+  .dock-menu {
+    margin-inline-start: auto;
   }
 
   @media (min-width: 720px) {

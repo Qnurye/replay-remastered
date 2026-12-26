@@ -28,7 +28,7 @@ FROM (
         countIf(event = 'screen_dwell') AS measured,
         sumIf(toInt(properties.active_ms), event = 'screen_dwell') AS active,
         countIf((event = 'tab_interaction' AND properties.outcome = 'switch')
-            OR (event = 'ui_action' AND properties.control NOT IN ('menu-open', 'chapters-open', 'facts-open', 'home'))) AS actions
+            OR (event = 'ui_action' AND properties.control NOT IN ('menu-open', 'chapters-open', 'facts-open', 'home', 'slide-next'))) AS actions
     FROM events
     WHERE {filters} AND event IN ('screen_view', 'screen_dwell', 'tab_interaction', 'ui_action')
         AND properties.report_no IS NOT NULL AND properties.parent_screen IS NULL

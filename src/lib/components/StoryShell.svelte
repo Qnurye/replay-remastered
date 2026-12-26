@@ -239,6 +239,7 @@
     if (report.source === 'demo' && activeSlide === 'share-poster') onPrepareAppleMusic();
   });
   const overlayOpen = $derived(factsOpen || menuOpen || entryOpen);
+  const slideControlsDisabled = $derived(overlayOpen || !!pendingNavigation || dragging);
   const reportIdentity = $derived(`${report.source}:${report.year}:${report.summaryCounts.songs}`);
   const activeLabel = $derived(chapterLabel(activeSlide));
   const { edition, design, heavy } = $derived(posterTheme(report));
@@ -322,7 +323,8 @@
   let downloadButton = $state<HTMLButtonElement>();
   let hintLearned = $state(false);
   let hintReady = $state(false);
-  const hintVisible = $derived(hintReady && !hintLearned && activeSlide === 'color-ribbon' && !overlayOpen && !pendingNavigation);
+  const hintVisible = $derived(hintReady && !hintLearned && activeSlide === 'color-ribbon'
+    && slideFitsViewport && !overlayOpen && !pendingNavigation);
 
   let wavePlayed = $state(false);
   let waveHandle: ThreadWaveHandle | null = null;
@@ -759,7 +761,7 @@
       slide={activeSlide}
       label={activeLabel}
       palette={effectivePalette}
-      disabled={overlayOpen || !!pendingNavigation || dragging}
+      disabled={slideControlsDisabled}
       {heavy}
       {report}
       {onReportAction}
@@ -812,21 +814,12 @@
     {/each}
   </main>
 
-  <nav class="dock-bar" {@attach dockOptics} aria-label={i18n.t('common.reportControls')}>
-    {#if hintVisible}
-      <div
-        class="swipe-hint"
-        role="status"
-        out:fade={{ duration: reducedMotion ? 0 : 160, easing: cubicOut }}
-        use:observeReveal={'swipe-hint'}
-      >
-        <GlassLens backdrop="floating" />
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="m10 5-7 7 7 7M3 12h18" />
-        </svg>
-        {i18n.t('slide01.nextHint')}
-      </div>
-    {/if}
+  <nav
+    class="dock-bar"
+    aria-label={i18n.t('common.reportControls')}
+    style:--dock-height="{DOCK_HEIGHT}px"
+    {@attach dockOptics}
+  >
     <div
       class="dock-pill"
       data-interactive
@@ -838,7 +831,6 @@
       aria-valuenow={currentIndex + 1}
       aria-valuetext={`${currentIndex + 1} / ${slides.length}, ${activeLabel}`}
       style:--dock-width="{DOCK_PROGRESS_WIDTH}px"
-      style:--dock-height="{DOCK_HEIGHT}px"
     >
       <GlassLens backdrop="floating" refractive />
       <span class="dock-count">
@@ -850,12 +842,38 @@
         <span style:transform={`scaleX(${(requestedIndex + 1) / slides.length})`}></span>
       </span>
     </div>
+    {#if currentIndex < lastIndex}
+      <button
+        data-action="slide-next"
+        type="button"
+        class="dock-button"
+        aria-label={i18n.t('common.nextSlide')}
+        title={i18n.t('common.nextSlide')}
+        aria-disabled={slideControlsDisabled}
+        onclick={() => {
+          if (!slideControlsDisabled) step(1, 'button');
+        }}
+      >
+        <GlassLens backdrop="floating" refractive />
+        <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
+          <path d="M4 12h16m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+    {/if}
+    {#if hintVisible}
+      <span
+        class="swipe-hint"
+        role="status"
+        out:fade={{ duration: reducedMotion ? 0 : 160, easing: cubicOut }}
+        use:observeReveal={'swipe-hint'}
+      >
+        {i18n.t('slide01.nextHint')}
+      </span>
+    {/if}
     <button
       data-action="menu-open"
       type="button"
-      class="dock-menu"
-      style:--dock-width="{DOCK_HEIGHT}px"
-      style:--dock-height="{DOCK_HEIGHT}px"
+      class="dock-button dock-menu"
       aria-label={i18n.t('common.menu')}
       aria-haspopup="dialog"
       aria-expanded={menuOpen}
@@ -1177,69 +1195,31 @@
   }
 
   .swipe-hint {
-    isolation: isolate;
-    border-radius: var(--radius-pill, 999px);
-    position: absolute;
-    inset-inline-start: 50%;
-    bottom: calc(100% + 2px);
-    translate: -50% 0;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: max-content;
-    max-width: calc(100% - 32px);
-    padding: 9px 16px;
-    color: var(--lg-ink);
-    font: 550 13px/18px var(--font-ui);
+    min-width: 0;
+    color: var(--text-secondary);
+    font: 500 12px/16px var(--font-ui);
+    text-wrap: balance;
     pointer-events: none;
   }
 
-  .swipe-hint svg {
-    flex: none;
+  .swipe-hint:lang(ko) {
+    word-break: keep-all;
   }
 
-  @media (max-height: 800px), (max-width: 359px) {
-    .dock-pill {
-      order: -1;
-    }
-
+  @media (max-width: 359px) {
     .swipe-hint {
-      position: relative;
-      inset: auto;
-      translate: none;
-      justify-content: center;
-      min-width: 0;
-      margin-inline: 6px;
-      gap: 5px;
-      padding: 5px 8px;
-      font-size: 12px;
-      line-height: 15px;
-      text-align: center;
-      text-wrap: balance;
+      display: none;
     }
-  }
-
-  .stage:has(:global([data-action="player-expand"][aria-expanded="true"])) .swipe-hint {
-    visibility: hidden;
   }
 
   @media (prefers-reduced-motion: no-preference) {
     .swipe-hint {
       animation: hint-in 320ms cubic-bezier(.22, .68, .18, 1) backwards;
     }
-
-    .swipe-hint svg {
-      animation: hint-left 1.5s cubic-bezier(.32, .72, 0, 1) infinite;
-    }
   }
 
   @keyframes hint-in {
     from { opacity: 0; transform: translateY(5px); }
-  }
-
-  @keyframes hint-left {
-    0%, 85%, 100% { transform: translateX(1px); }
-    42% { transform: translateX(-4px); }
   }
 
   .dock-bar {
@@ -1248,13 +1228,13 @@
     z-index: 8;
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: 8px;
     padding: 8px clamp(16px, 5vw, 24px) max(8px, env(safe-area-inset-bottom));
     pointer-events: none;
   }
 
   .dock-pill,
-  .dock-menu {
+  .dock-button {
     position: relative;
     isolation: isolate;
     display: inline-flex;
@@ -1262,7 +1242,7 @@
     justify-content: center;
     gap: 9px;
     flex: none;
-    width: var(--dock-width);
+    width: var(--dock-width, var(--dock-height));
     height: var(--dock-height);
     padding: 0;
     border: 0;
@@ -1305,7 +1285,8 @@
     background: currentColor;
   }
 
-  .dock-pill {
+  .dock-pill,
+  .dock-button[aria-disabled='true'] {
     cursor: default;
   }
 
@@ -1329,7 +1310,11 @@
     opacity: 0.78;
   }
 
-  .dock-menu:focus-visible {
+  .dock-menu {
+    margin-inline-start: auto;
+  }
+
+  .dock-button:focus-visible {
     outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
     outline-offset: 2px;
   }
