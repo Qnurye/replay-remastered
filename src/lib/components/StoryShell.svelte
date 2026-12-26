@@ -895,6 +895,7 @@
   <NativeSheet analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} onClose={() => (menuOpen = false)}>
     <SheetMenu
       {onLoadError}
+      disabled={!menuOpen}
       onFacts={openFactsFromMenu}
       onHistory={openTierB}
       hasHistory={!!report.tierB}
