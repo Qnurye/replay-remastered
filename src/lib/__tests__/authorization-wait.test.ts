@@ -959,3 +959,17 @@ it('lets MusicKit finish an approved login after its tab closes', async () => {
   await expect(login).resolves.toMatchObject({ musicUserToken: 'fresh' });
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it('waits for the token if Apple approves during the close confirmation window', async () => {
+  const { instance, options, login, status, complete, closeCurrent } = await openOutlivedLogin();
+  const result = expect(login).resolves.toMatchObject({ musicUserToken: 'approved' });
+  closeCurrent();
+  await vi.advanceTimersByTimeAsync(1_000);
+  status(3);
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(instance.authorize).toHaveBeenCalledTimes(2);
+  expect(options.onWaiting).not.toHaveBeenCalled();
+  complete('approved');
+  await result;
+  expect(vi.getTimerCount()).toBe(0);
+});
