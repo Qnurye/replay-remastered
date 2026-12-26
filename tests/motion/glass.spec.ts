@@ -1,4 +1,45 @@
+import type { Locator } from '@playwright/test';
 import { action, enter, expect, saveFrames, test, turn, workerWebGL } from './report';
+
+async function continuousGlass(card: Locator, offset: number) {
+  await card.evaluate((node, fraction) => {
+    node.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const y = node.getBoundingClientRect().y;
+    node.style.top = Math.floor(y) + fraction - y + 'px';
+  }, offset);
+  const material = card.locator(':scope > .glass-material');
+  await expect(material).toHaveClass(/is-live/);
+  const surface = material.locator('canvas[data-glass-renderer="surface"]');
+  await expect(surface).toHaveCSS('opacity', '1');
+  const gapAt = await surface.evaluate((canvas: HTMLCanvasElement) => {
+    const panel = canvas.parentElement!.getBoundingClientRect();
+    const frame = canvas.getBoundingClientRect();
+    const scale = canvas.height / frame.height;
+    const top = Math.ceil((panel.top - frame.top + 1) * scale);
+    const bottom = Math.floor((panel.bottom - frame.top - 1) * scale);
+    const stripe = new OffscreenCanvas(1, bottom - top);
+    const ctx = stripe.getContext('2d')!;
+    ctx.drawImage(canvas, -Math.floor(canvas.width / 2), -top);
+    const pixels = ctx.getImageData(0, 0, 1, stripe.height).data;
+    const blank = pixels.findIndex((value, i) => i % 4 === 3 && value === 0);
+    return blank < 0 ? null : (top + Math.floor(blank / 4)) / scale + frame.top - panel.top;
+  });
+  expect.soft(gapAt, `first uncovered row in CSS pixels on ${card}`).toBeNull();
+}
+
+test.describe('three device pixels per CSS pixel', () => {
+  test.use({ deviceScaleFactor: 3, viewport: { width: 420, height: 746 } });
+
+  test('player and expandable lists have no internal glass seams at fractional positions', async ({ page, browserName }) => {
+    await enter(page, 'classical');
+    test.skip(browserName === 'webkit' && !await workerWebGL(page), 'Offscreen WebGL unavailable');
+    await continuousGlass(page.locator('.now-playing'), 0.5);
+    await turn(page, 'artists-albums');
+    for (const toggle of ['artists-toggle', 'albums-toggle'] as const) {
+      await continuousGlass(page.locator('.glass-panel').filter({ has: action(page, toggle) }), 0.5625);
+    }
+  });
+});
 
 test('the painted rim follows both edges through a resize and a reversal', async ({ page, browserName }) => {
   await enter(page);
@@ -40,7 +81,8 @@ test('the painted rim follows both edges through a resize and a reversal', async
       let bottom = size - 1;
       while (top < size && !ink(top)) top++;
       while (bottom >= 0 && !ink(bottom)) bottom--;
-      return { height: box.height, top: top - pad, bottom: size - 1 - bottom - pad };
+      const gap = pixels.some((value, i) => i % 4 === 3 && i > top * 4 && i < bottom * 4 && value === 0);
+      return { height: box.height, top: top - pad, bottom: size - 1 - bottom - pad, gap };
     };
     const samples = [];
     const minimum = read().height;
@@ -63,6 +105,7 @@ test('the painted rim follows both edges through a resize and a reversal', async
   await saveFrames('painted-edges', trace);
   const heights = trace.map(frame => frame.height);
   expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(150);
+  expect(trace.some(frame => frame.gap)).toBe(false);
   expect(Math.max(...trace.flatMap(frame => [Math.abs(frame.top), Math.abs(frame.bottom)]))).toBeLessThanOrEqual(2);
   await expect(button).toHaveAttribute('aria-expanded', 'false');
 });
