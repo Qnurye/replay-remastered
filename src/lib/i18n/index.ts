@@ -6,7 +6,7 @@ import { LOCALE_LIST, STARTUP_MESSAGES, type Locale, type LocaleMeta, type Messa
 export { LOCALE_LIST };
 export type { Locale, LocaleMeta, MessageKey };
 
-const reportLoaders = {
+const reportLoaders: Record<Locale, () => Promise<{ default: ReportMessages }>> = {
   zh: () => import('./report/zh'),
   'zh-TW': () => import('./report/zh-TW'),
   en: () => import('./report/en'),
@@ -14,7 +14,7 @@ const reportLoaders = {
   ko: () => import('./report/ko'),
   fr: () => import('./report/fr'),
   es: () => import('./report/es'),
-} satisfies Record<Locale, () => Promise<{ default: ReportMessages }>>;
+};
 
 const reports: Partial<Record<Locale, ReportMessages>> = {};
 
