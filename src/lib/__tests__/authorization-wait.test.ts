@@ -795,3 +795,167 @@ it.each(['absent', 'read-only'])('still signs in when window.open is %s', async 
   else expect('open' in browser).toBe(false);
   expect(vi.getTimerCount()).toBe(0);
 });
+
+async function openOutlivedLogin() {
+  const first = await openSafariLogin();
+  const { instance, controller, safari, tabs, userActivation, status } = first;
+  let rejectCancelled!: (error: unknown) => void;
+  instance.authorize.mockImplementationOnce(() => {
+    safari.open(loginUrl, popupName, popupFeatures);
+    return new Promise((_, reject) => { rejectCancelled = reject; });
+  });
+  const cancelled = expect(authorizeAppleMusic('/token', { signal: controller.signal })).rejects.toThrow('cancelled');
+  controller.abort();
+  await cancelled;
+  userActivation.isActive = true;
+  const retry = new AbortController();
+  const options = { ...first.options, signal: retry.signal };
+  const login = authorizeAppleMusic('/token', options);
+  expect(tabs.map(tab => tab.closed)).toEqual([false, false]);
+  function rejectFirst() {
+    status(0);
+    rejectCancelled(unauthorized);
+  }
+  function closeCurrent() {
+    tabs[1].closed = true;
+    rejectFirst();
+  }
+  return { ...first, options, retry, login, rejectFirst, closeCurrent };
+}
+
+it('recovers when closing the current tab only rejects the cancelled login', async () => {
+  const { instance, options, login, tabs, tap, status, closeCurrent, complete, localStorage } = await openOutlivedLogin();
+  closeCurrent();
+  await vi.advanceTimersByTimeAsync(1_999);
+  expect(instance.authorize).toHaveBeenCalledTimes(2);
+  expect(options.onWaiting).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(instance.authorize).toHaveBeenCalledTimes(3);
+  expect(options.onWaiting.mock.calls).toEqual([[true, expect.any(Function)]]);
+  tap(options.onWaiting.mock.calls[0][1]);
+  tabs[0].closed = true;
+  status(0);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(tabs.map(tab => tab.closed)).toEqual([true, true, false]);
+  expect(instance.authorize).toHaveBeenCalledTimes(4);
+  complete('fresh');
+  await expect(login).resolves.toMatchObject({ musicUserToken: 'fresh' });
+  expect(localStorage.setItem).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('accepts a late token after the current tab closes', async () => {
+  const { instance, options, login, closeCurrent, authorized } = await openOutlivedLogin();
+  closeCurrent();
+  await vi.advanceTimersByTimeAsync(1_900);
+  authorized();
+  await vi.advanceTimersByTimeAsync(100);
+  await expect(login).resolves.toMatchObject({ musicUserToken: 'new-user' });
+  expect(instance.authorize).toHaveBeenCalledTimes(2);
+  expect(options.onAuthMethod).toHaveBeenLastCalledWith('interactive', expect.objectContaining({ auth_recovery: 'late' }));
+  expect(options.onWaiting).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('ignores the cancelled login while the current tab is open, then notices it closing without an SDK event', async () => {
+  const { instance, options, login, retry, tabs, visibility, rejectFirst } = await openOutlivedLogin();
+  const cancelled = expect(login).rejects.toThrow('cancelled');
+  visibility(true);
+  tabs[0].closed = true;
+  rejectFirst();
+  await vi.advanceTimersByTimeAsync(60_000);
+  visibility(false);
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(instance.authorize).toHaveBeenCalledTimes(2);
+  expect(options.onWaiting).not.toHaveBeenCalled();
+  visibility(true);
+  visibility(false);
+  await vi.advanceTimersByTimeAsync(1_000);
+  tabs[1].closed = true;
+  await vi.advanceTimersByTimeAsync(2_999);
+  expect(instance.authorize).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(instance.authorize).toHaveBeenCalledTimes(3);
+  expect(options.onWaiting.mock.calls).toEqual([[true, expect.any(Function)]]);
+  retry.abort();
+  await cancelled;
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('waits for a visible page before replacing a closed tab', async () => {
+  const { instance, login, retry, visibility, closeCurrent } = await openOutlivedLogin();
+  const cancelled = expect(login).rejects.toThrow('cancelled');
+  visibility(true);
+  closeCurrent();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(instance.authorize).toHaveBeenCalledTimes(2);
+  visibility(false);
+  await vi.advanceTimersByTimeAsync(1_999);
+  expect(instance.authorize).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(instance.authorize).toHaveBeenCalledTimes(3);
+  retry.abort();
+  await cancelled;
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('counts a closed tab towards the three automatic retries and keeps the last failure', async () => {
+  const { instance, login, tabs, userActivation, closeCurrent, closeTab } = await openOutlivedLogin();
+  const failure = expect(login).rejects.toMatchObject({ failure: { auth_stage: 'authorize', auth_reason: 'unauthorized' } });
+  userActivation.isActive = true;
+  closeCurrent();
+  await vi.advanceTimersByTimeAsync(2_000);
+  for (const opened of [3, 4, 5]) {
+    expect(tabs).toHaveLength(opened);
+    userActivation.isActive = true;
+    closeTab();
+    await vi.advanceTimersByTimeAsync(2_000);
+  }
+  await failure;
+  expect(instance.authorize).toHaveBeenCalledTimes(5);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each(['cancelled', 'session-changed'])('does not replace a closed tab once the login is %s', async reason => {
+  const { instance, login, retry, tabs, closeCurrent } = await openOutlivedLogin();
+  const stopped = expect(login).rejects.toThrow(reason);
+  closeCurrent();
+  await vi.advanceTimersByTimeAsync(1_000);
+  if (reason === 'cancelled') retry.abort();
+  else clearInMemoryMusicTokens();
+  await vi.advanceTimersByTimeAsync(5_000);
+  await stopped;
+  expect(instance.authorize).toHaveBeenCalledTimes(2);
+  expect(tabs).toHaveLength(2);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each([
+  ['denied', 1, unauthorized],
+  ['unavailable', -1, unauthorized],
+  ['network', 0, new TypeError('Failed to fetch')],
+] as const)('reports %s at once even though the current tab has closed', async (reason, value, error) => {
+  const { instance, login, tabs, status, fail } = await openOutlivedLogin();
+  const failure = expect(login).rejects.toMatchObject({ failure: { auth_stage: 'authorize', auth_reason: reason } });
+  tabs[1].closed = true;
+  status(value);
+  fail(error);
+  await vi.advanceTimersByTimeAsync(0);
+  await failure;
+  expect(instance.authorize).toHaveBeenCalledTimes(2);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('lets MusicKit finish an approved login after its tab closes', async () => {
+  const { instance, options, login, tabs, visibility, status, complete } = await openOutlivedLogin();
+  visibility(true);
+  tabs[1].closed = true;
+  status(3);
+  visibility(false);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(instance.authorize).toHaveBeenCalledTimes(2);
+  expect(options.onWaiting).not.toHaveBeenCalled();
+  complete('fresh');
+  await expect(login).resolves.toMatchObject({ musicUserToken: 'fresh' });
+  expect(vi.getTimerCount()).toBe(0);
+});
