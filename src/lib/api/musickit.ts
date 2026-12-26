@@ -4,7 +4,7 @@ import { diagnostics } from '../diagnostics';
 import type { AuthMethod } from '../metrics';
 import type { AuthFailure, AuthSignals } from '../metric-fields';
 import { APP_TITLE } from '../season';
-import { withTimeout } from '../timeout';
+import { startTimer, withTimeout } from '../timeout';
 import { AppleAuthError, httpReason, musicKitReason } from './auth-failure';
 import type { AuthorizationInstance } from './authorization-observer';
 import { waitForAuthorization, type WaitingHandler } from './authorization-wait';
@@ -76,10 +76,10 @@ function loadMusicKit(): Promise<MusicKitStatic> {
     const src = failedScripts ? `${scriptUrl}?retry=${failedScripts}` : scriptUrl;
     const existing = document.querySelector<HTMLScriptElement>(`script[src="${src}"]`);
     const script = existing ?? document.createElement('script');
-    const timeout = window.setTimeout(() => failed('timeout'), 10000);
+    const stopTimer = startTimer(() => failed('timeout'), 10_000, { foreground: true });
     const onError = () => failed('script-error');
     function cleanup() {
-      window.clearTimeout(timeout);
+      stopTimer();
       document.removeEventListener('musickitloaded', ready);
       script.removeEventListener('load', ready);
       script.removeEventListener('error', onError);
@@ -115,12 +115,13 @@ export function fetchDeveloperToken(endpoint: string): Promise<DeveloperToken> {
   }
   if (tokenRequest?.endpoint === endpoint) return tokenRequest.promise;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
-  const promise = requestDeveloperToken(endpoint, controller.signal).catch(error => {
+  const promise = withTimeout(requestDeveloperToken(endpoint, controller.signal), 10_000, () => {
+    controller.abort();
+    return new AppleAuthError('developer-token', 'timeout', controller.signal.reason);
+  }, { foreground: true }).catch(error => {
     if (error instanceof AppleAuthError) throw error;
-    throw new AppleAuthError('developer-token', controller.signal.aborted ? 'timeout' : 'network', error);
+    throw new AppleAuthError('developer-token', 'network', error);
   }).finally(() => {
-    clearTimeout(timeout);
     if (tokenRequest?.promise === promise) tokenRequest = undefined;
   });
   tokenRequest = { endpoint, promise };
@@ -159,7 +160,7 @@ export async function prepareMusicKit(
     const configured = await withTimeout(kit.configure({
       developerToken: developer.developerToken,
       app: { name: APP_TITLE, build: '1' },
-    }), 10_000, () => new AppleAuthError('sdk-configure', 'timeout'));
+    }), 10_000, () => new AppleAuthError('sdk-configure', 'timeout'), { foreground: true });
     const instance = configured ?? kit.getInstance?.();
     if (!instance) {
       throw new AppleAuthError('sdk-configure', 'no-instance');
@@ -291,6 +292,7 @@ export async function authorizeAppleMusic(
   if (options.signal?.aborted) throw new AppleAuthError('authorize', 'cancelled');
   const version = sessionVersion;
   const retried = new Set<AuthFailure['auth_stage']>();
+  const offline = () => globalThis.navigator?.onLine === false;
   async function withLoadRetry<T>(load: () => Promise<T>): Promise<T> {
     try {
       return await load();
@@ -298,7 +300,13 @@ export async function authorizeAppleMusic(
       if (!(error instanceof AppleAuthError)) throw error;
       const { auth_stage: stage, auth_reason: reason } = error.failure;
       if (!transientLoads[stage]?.includes(reason) || retried.has(stage) || options.restoreOnly
-        || version !== sessionVersion || options.signal?.aborted || globalThis.navigator?.onLine === false) throw error;
+        || version !== sessionVersion || options.signal?.aborted || offline()) throw error;
+      if (stage === 'developer-token' && reason === 'network') {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        if (version !== sessionVersion) throw new AppleAuthError('session', 'session-changed');
+        if (options.signal?.aborted) throw new AppleAuthError('authorize', 'cancelled');
+        if (offline()) throw error;
+      }
       retried.add(stage);
       if (stage === 'developer-token') options.onTokenRetry?.();
       return withLoadRetry(load);

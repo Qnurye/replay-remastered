@@ -3,7 +3,11 @@ export interface TimeoutOptions {
   signal?: AbortSignal;
 }
 
-function foregroundTimer(expire: () => void, milliseconds: number) {
+export function startTimer(expire: () => void, milliseconds: number, { foreground }: Pick<TimeoutOptions, 'foreground'>) {
+  if (!foreground || typeof globalThis.document?.addEventListener !== 'function') {
+    const timer = setTimeout(expire, milliseconds);
+    return () => clearTimeout(timer);
+  }
   const listeners = new AbortController();
   const { signal } = listeners;
   let remaining = milliseconds;
@@ -33,6 +37,21 @@ function foregroundTimer(expire: () => void, milliseconds: number) {
   };
 }
 
+export async function withCancellation<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return work;
+  let abort!: () => void;
+  const cancelled = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason);
+    if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, { once: true });
+  });
+  try {
+    return await Promise.race([cancelled, work]);
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+}
+
 export async function withTimeout<T>(
   work: T | Promise<T>,
   milliseconds: number,
@@ -40,25 +59,12 @@ export async function withTimeout<T>(
   { foreground, signal }: TimeoutOptions = {},
 ): Promise<T> {
   let stop: (() => void) | undefined;
-  let abort: (() => void) | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    if (signal?.aborted) return reject(signal.reason);
-    if (signal) {
-      abort = () => reject(signal.reason);
-      signal.addEventListener('abort', abort, { once: true });
-    }
-    const expire = () => reject(failure());
-    if (foreground && typeof document !== 'undefined') {
-      stop = foregroundTimer(expire, milliseconds);
-    } else {
-      const timer = setTimeout(expire, milliseconds);
-      stop = () => clearTimeout(timer);
-    }
+    stop = startTimer(() => reject(failure()), milliseconds, { foreground });
   });
   try {
-    return await Promise.race([timeout, work]);
+    return await withCancellation(Promise.race([timeout, work]), signal);
   } finally {
     stop?.();
-    if (abort) signal?.removeEventListener('abort', abort);
   }
 }

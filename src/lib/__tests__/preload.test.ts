@@ -110,6 +110,25 @@ describe('prepareLiveReport page visibility', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('leaves the login screen on sign-out even if a shared authorization request is suspended', async () => {
+    const setHidden = stubPage(false);
+    const controller = new AbortController();
+    let complete!: (value: string) => void;
+    const authorization = new Promise<string>(resolve => { complete = resolve; });
+    const failed = vi.fn();
+    const ready = prepareLiveReport(authorization, Promise.resolve('api'), Promise.resolve(), controller.signal).catch(failed);
+    setHidden(true);
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(failed).toHaveBeenCalledWith(controller.signal.reason);
+    expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+    complete('late');
+    await ready;
+    await expect(authorization).resolves.toBe('late');
+    expect(failed).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('releases a suspended module wait immediately on sign-out', async () => {
     const setHidden = stubPage(false);
     const controller = new AbortController();

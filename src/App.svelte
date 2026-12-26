@@ -290,7 +290,7 @@
   });
 
   async function loadLiveDataset(connection: ReturnType<typeof beginConnection>, restoreOnly: boolean, signal: AbortSignal) {
-    const mk = musicKitModule ?? await withModuleTimeout(loadMusicKit(), 10_000, undefined, { signal }).catch(error => {
+    const mk = musicKitModule ?? await withModuleTimeout(loadMusicKit(), 10_000, undefined, { foreground: true, signal }).catch(error => {
       throw new ReportModuleError('musickit', error);
     });
     launchStage = 'connecting';
@@ -401,7 +401,7 @@
     } catch (error) {
       mountWatch?.clear();
       launchMode = 'abort';
-      if (signal.aborted && signal.reason instanceof AppleAuthError) {
+      if (signal.aborted && signal.reason instanceof AppleAuthError && signal.reason.failure.auth_reason === 'session-changed') {
         return finish('auth-cancelled', signal.reason.failure);
       }
       const mk = musicKitModule;
@@ -693,7 +693,7 @@
     stage={launchStage}
     hasPreviews={launchHasPreviews}
     onOpenLogin={openAppleLogin}
-    onStopWaiting={waitingForApple ? () => authorization?.abort() : undefined}
+    onStopWaiting={waitingForApple ? () => authorization?.abort(new AppleAuthError('authorize', 'cancelled')) : undefined}
   />
 {/if}
 

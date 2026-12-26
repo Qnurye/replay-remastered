@@ -29,6 +29,22 @@ function nextEvent(page: Page, name: BrowserCounter['event']) {
     && response.request().postDataJSON().event === name, { timeout: 15000 });
 }
 
+test('stopping a pending login reports cancellation and keeps the retry available', async ({ page }) => {
+  await page.clock.install();
+  const events = await capture(page);
+  await openLogin(page, 'annual', SITE_ORIGIN + '/');
+  await page.clock.fastForward(16_000);
+  const done = nextEvent(page, 'connect_result');
+  await action(page, 'connect-cancel').click();
+  await done;
+  expect(events.filter(event => event.event === 'connect_result')).toMatchObject([
+    { result: 'auth-cancelled', auth_stage: 'authorize', auth_reason: 'cancelled' },
+  ]);
+  await expect(page.locator('.edge [role="status"]')).toContainText('已取消连接');
+  await expect(action(page, 'retry')).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-login-count', '1');
+});
+
 test('a mobile save and an explicit share keep separate outcomes throughout an Apple report', async ({ page }) => {
   const events = await capture(page);
   await page.addInitScript(() => {
