@@ -17,14 +17,20 @@ async function openHome(page: Page) {
   }
   await context.addInitScript(origin => {
     const target = 'apple-music-service-view';
+    let loginTab: Window | null;
+    let rejectOnClose: ((error: Error) => void) | undefined;
+    window.addEventListener('return-from-apple', () => {
+      if (!loginTab?.closed) return;
+      rejectOnClose?.(new Error('Unauthorized'));
+      rejectOnClose = undefined;
+    });
     const authorize = async () => {
       if (window.name === target) return undefined;
       return new Promise((resolve, reject) => {
         const popup = window.open(origin + '/woa?a=fixture', target, 'width=650,height=650');
         if (!popup) return;
-        window.addEventListener('return-from-apple', () => {
-          if (popup.closed) reject(new Error('Unauthorized'));
-        }, { once: true });
+        loginTab = popup;
+        rejectOnClose ??= reject;
         window.addEventListener('message', event => {
           if (event.origin === origin && event.source === popup) resolve(event.data);
         });
@@ -75,9 +81,11 @@ async function openSafari(page: Page) {
 }
 
 async function backFromApple(page: Page, popup: Page) {
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
   await popup.close();
   await page.evaluate(() => {
     sessionStorage.setItem('apple-closed', '1');
+    window.dispatchEvent(new Event('pageshow'));
     window.dispatchEvent(new Event('return-from-apple'));
   });
   await expect(action(page, 'connect-continue')).toBeVisible({ timeout: 8_000 });
@@ -92,6 +100,17 @@ test('iPhone Safari reopens Apple after Back, cancellation and reload with a sta
   await retry.close();
   await page.reload();
   await finishApple(page, await openApple(page));
+});
+
+test('iPhone Safari recovers when MusicKit reports Back to a cancelled sign-in', async ({ page }) => {
+  await openSafari(page);
+  const previous = await openApple(page);
+  await action(page, 'connect-cancel').click();
+  const current = await openApple(page, 'retry');
+  await backFromApple(page, current);
+  const resumed = await openApple(page, 'connect-continue');
+  await previous.close();
+  await finishApple(page, resumed);
 });
 
 test('iPhone Safari reports a blocked manual reopen without leaving the listener waiting', async ({ page }) => {
