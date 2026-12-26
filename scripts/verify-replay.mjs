@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const origin = process.argv[2] ?? 'https://replay.qnury.es';
+assert.ok(['https://replay.qnury.es', 'https://replay-eo.qnury.es'].includes(origin));
+const foreign = 'https://foreign.invalid';
+
+async function request(path, options = {}) {
+  return fetch(origin + path, { redirect: 'manual', signal: AbortSignal.timeout(30000), ...options });
+}
+
+async function asset(path, type) {
+  const response = await request(path);
+  assert.equal(response.status, 200, path);
+  assert.match(response.headers.get('Content-Type') ?? '', type, path);
+  const local = await readFile(path === '/' ? 'dist/index.html' : 'dist' + path);
+  const delivered = Buffer.from(await response.arrayBuffer());
+  assert.ok(delivered.equals(local), 'Unexpected deployed contents for ' + path);
+  return local;
+}
+
+const html = (await asset('/', /text\/html/)).toString();
+const files = new Set([...html.matchAll(/(?:src|href)="(\/assets\/[\w.-]+\.(?:css|js))"/g)].map(match => match[1]));
+assert.ok([...files].some(file => file.endsWith('.js')) && [...files].some(file => file.endsWith('.css')));
+await Promise.all([...files].map(path => asset(path, path.endsWith('.js') ? /javascript/ : /text\/css/)));
+await asset('/og.png', /image\/png/);
+const token = await request('/token', { headers: { Origin: origin } });
+assert.equal(token.status, 200);
+assert.match(token.headers.get('Cache-Control') ?? '', /no-store/);
+assert.equal(token.headers.get('Access-Control-Allow-Origin'), origin);
+const { token: jwt, expiresIn } = await token.json();
+assert.equal(typeof jwt, 'string');
+const parts = jwt.split('.');
+assert.equal(parts.length, 3);
+const claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString());
+assert.ok(claims.exp * 1000 > Date.now() && expiresIn > 0);
+assert.deepEqual(claims.origin, [origin]);
+assert.equal((await request('/token', { headers: { Origin: foreign } })).status, 403);
+assert.equal((await request('/artwork-proxy', { headers: { Origin: origin } })).status, 400);
+const privacy = { method: 'POST', headers: { Origin: origin, DNT: '1', 'Content-Type': 'application/json' }, body: '{}' };
+assert.equal((await request('/c', privacy)).status, 204);
+assert.equal((await request('/c', { ...privacy, headers: { ...privacy.headers, Origin: foreign } })).status, 403);
+for (const path of ['/26', '/26/']) {
+  const poster = await request(path, { method: 'HEAD' });
+  assert.equal(poster.status, 302);
+  const target = new URL(poster.headers.get('Location') ?? '', origin + path);
+  assert.equal(target.origin, origin);
+  assert.equal(target.pathname, '/');
+}
+console.log('Verified deployed entry files, poster, origin-bound token, artwork validation and private counter requests.');

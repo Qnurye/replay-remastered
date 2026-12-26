@@ -45,6 +45,9 @@ jobs:
           VITE_ENABLE_COUNTERS: "true"
         run: pnpm run build
 
+      - name: Assemble the EdgeOne release
+        run: pnpm run package:edgeone
+
       - name: Check startup JavaScript size
         run: node scripts/check-startup.mjs
 

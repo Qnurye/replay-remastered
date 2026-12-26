@@ -4,7 +4,7 @@ import { counterSchema, type BrowserCounter } from '../../src/lib/counter-schema
 import { campaignTags, referralFor } from '../../src/lib/attribution';
 import type { ClientIssue, Referral } from '../../src/lib/metrics';
 import { POSTER_PATH, SITE_ORIGIN } from '../../src/lib/season';
-import { audience } from './audience';
+import { audience, forwardedSite } from './audience';
 import { sendEvents, type CaptureEvent } from './posthog';
 import { clickProperties, vitalProperties, webProperties } from './web-properties';
 
@@ -131,7 +131,9 @@ function buildBatch(counter: Counter, request: Request, requestId: string, sent:
 }
 
 export async function handleCounter(request: Request, env: CounterEnv, ctx?: WorkerContext): Promise<Response> {
-  const { pathname, origin, search } = new URL(request.url);
+  const url = new URL(request.url);
+  const { pathname, search } = url;
+  const origin = forwardedSite(request) ? SITE_ORIGIN : url.origin;
   const headers = new Headers({ 'Cache-Control': 'no-store' });
   const empty = (status: number) => new Response(null, { status, headers });
   const region = env.POSTHOG_REGION;

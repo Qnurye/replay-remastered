@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173",
     "build": "vite build",
+    "package:edgeone": "node scripts/package-edgeone.mjs",
     "preview": "vite preview --host 127.0.0.1 --port 4173",
     "token-server": "node scripts/local-token-server.mjs",
     "day0": "node scripts/day0-verify.mjs",

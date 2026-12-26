@@ -1,10 +1,30 @@
 import { embeddedBrowser } from '../../src/lib/embedded-browser';
+import { SITE_ORIGIN } from '../../src/lib/season';
 
 interface LocationFields {
   country?: string;
   region?: string | null;
   city?: string | null;
   timezone?: string | null;
+}
+
+export function forwardedSite(request: Request) {
+  return new URL(request.url).origin === 'https://am-rereplayed.qnurye.workers.dev'
+    && request.headers.get('X-Replay-Site') === SITE_ORIGIN
+    && request.headers.get('Origin') === SITE_ORIGIN;
+}
+
+function edgeLocation(request: Request): LocationFields {
+  const raw = request.headers.get('X-Replay-Geo');
+  if (!raw || raw.length > 2048) return {};
+  try {
+    const fields: unknown = JSON.parse(decodeURIComponent(raw));
+    if (!Array.isArray(fields) || fields.length !== 3 || fields.some(field => field !== null && typeof field !== 'string')) return {};
+    const [country, region, city] = fields;
+    return { country, region, city };
+  } catch {
+    return {};
+  }
 }
 
 function place(value: string | null | undefined) {
@@ -59,7 +79,7 @@ function device(headers: Headers, ipad: boolean) {
 }
 
 export function audience(request: Request & { cf?: LocationFields }, scope: string, ipad = false) {
-  const cf = request.cf;
+  const cf = forwardedSite(request) ? edgeLocation(request) : request.cf;
   const country = cf?.country && /^[A-Z]{2}$/.test(cf.country) ? cf.country : 'XX';
   if (scope === 'legacy') return { country };
   return { country, ...geography(cf), ...device(request.headers, ipad) };

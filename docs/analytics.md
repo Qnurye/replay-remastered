@@ -1,6 +1,6 @@
 # 可选统计
 
-浏览器只请求同源的 `/c`。Cloudflare Worker 校验字段后在后台调用 [PostHog Capture API v1](https://posthog.com/docs/api/capture-v1)。统计由本站代码按白名单采集，没有第三方前端分析 SDK、PostHog 用户档案或会话回放。报告、授权、文件导入、保存和分享都不等待统计服务。
+浏览器只请求同源的 `/c`。EdgeOne 转发到固定的 Worker 地址，保留隐私开关、设备标识所需的 User-Agent 和受限的来源信息。Cloudflare Worker 校验字段后在后台调用 [PostHog Capture API v1](https://posthog.com/docs/api/capture-v1)。统计由本站代码按白名单采集，没有第三方前端分析 SDK、PostHog 用户档案或会话回放。报告、授权、文件导入、保存和分享都不等待统计服务。
 
 ## 配置与停用
 
@@ -40,7 +40,7 @@
 
 - 在 Trends 中选择 `page_view`、`visitor_scope = browser`、Unique users，用 `$device_type` 拆分。可继续按 `$browser`、`$os` 和 `in_app_browser` 分析操作失败。
 - `$device_type` 为 `Mobile`、`Tablet`、`Desktop` 或 `Unknown`。Worker 从请求头判断设备、系统、浏览器和内置浏览器。针对桌面模式 iPad，浏览器只额外传一个平板提示。识别结果是估计值，不采集设备型号、浏览器版本、触点数或屏幕尺寸。
-- `country`、`region`、`city` 和 `timezone` 来自 [Cloudflare 请求属性](https://developers.cloudflare.com/workers/runtime-apis/request/#incomingrequestcfproperties)。它们描述网络出口，可能受代理影响。国家或地区未知记为 `XX`，缺失的省州、城市和时区不填。无需设备定位权限。
+- EdgeOne 转发请求时，`country`、`region` 和 `city` 来自 [EdgeOne 地理信息](https://edgeone.ai/document/63634)，不记录转发节点的位置。直接访问 Worker 时，`country`、`region`、`city` 和 `timezone` 来自 [Cloudflare 请求属性](https://developers.cloudflare.com/workers/runtime-apis/request/#incomingrequestcfproperties)。它们描述网络出口，可能受代理影响。国家或地区未知记为 `XX`，缺失的省州、城市和时区不填。无需设备定位权限。
 - `locale` 是七种界面语言之一，短链请求则从请求的首选语言推断。构建版本 `build` 取 GitHub Actions 的 12 位短 SHA。
 
 ## 原生报表

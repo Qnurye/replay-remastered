@@ -4,10 +4,6 @@ compatibility_date = "2025-01-01"
 workers_dev = true
 preview_urls = true
 
-routes = [
-  { pattern = "replay.qnury.es", custom_domain = true }
-]
-
 [assets]
 directory = "../dist"
 not_found_handling = "single-page-application"
@@ -17,4 +13,4 @@ run_worker_first = ["/token", "/artwork-proxy", "/c", "/26", "/26/"]
 APPLE_TEAM_ID = "H85ZAMH38N"
 MUSICKIT_KEY_ID = "H4YTKRV6SU"
 MUSICKIT_MEDIA_ID = "media.com.qnurye.replayweb"
-ALLOWED_ORIGINS = "https://replay.qnury.es,https://am-rereplayed.qnurye.workers.dev,https://*-am-rereplayed.qnurye.workers.dev,http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:4173,http://localhost:4173"
+ALLOWED_ORIGINS = "https://replay.qnury.es,https://replay-eo.qnury.es,https://am-rereplayed.qnurye.workers.dev,https://*-am-rereplayed.qnurye.workers.dev,http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:4173,http://localhost:4173"
