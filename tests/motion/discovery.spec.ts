@@ -37,7 +37,9 @@ test.describe('public HTML without JavaScript', () => {
       await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', SITE_ORIGIN + path);
       await expect(page.locator('meta[property="og:url"]')).toHaveAttribute('content', SITE_ORIGIN + path);
       await expect(page.locator('meta[name="robots"][content*="noindex" i]')).toHaveCount(0);
-      await expect(page.locator('h1')).toBeVisible();
+      await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeVisible();
+      const viewport = await page.locator('meta[name=viewport]').getAttribute('content');
+      expect(viewport).not.toMatch(/maximum-scale|user-scalable\s*=\s*(no|0)/i);
       const title = await page.title();
       const description = await page.locator('meta[name=description]').getAttribute('content');
       expect(title).toContain('Replay');
@@ -77,7 +79,7 @@ test('the selected language leads to the localized tools and follows the same pa
   await page.addInitScript(() => localStorage.setItem('replay-rewritten:locale:v1', 'zh-TW'));
   await page.goto('/?utm_source=test');
   await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', SITE_ORIGIN + '/');
-  const guides = action(page, 'guides-open');
+  const guides = page.getByRole('main').getByRole('link', { name: '說明與工具' });
   await expect(guides).toHaveAttribute('href', '/zh-hant/guides/');
   await guides.click();
   await page.locator('a[href="/zh-hant/tools/listening-time/"]').click();

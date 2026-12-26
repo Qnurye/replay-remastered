@@ -135,7 +135,7 @@
 
 <AmbientMesh palette={meshPalette} {reducedMotion} />
 
-<section bind:this={landingEl} class="landing" class:fits data-surface="dark" aria-busy={isLoading} inert={isLoading} {@attach trackPress}>
+<main bind:this={landingEl} class="landing" class:fits data-surface="dark" aria-busy={isLoading} inert={isLoading} {@attach trackPress}>
   <header class="masthead">
     <p class="wordmark"><Wordmark /></p>
     <a
@@ -268,7 +268,7 @@
       </button>
     </footer>
   </div>
-</section>
+</main>
 
 {#snippet privacySummary()}
   <div class="policy-summary">
