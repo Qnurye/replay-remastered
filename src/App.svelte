@@ -183,6 +183,7 @@
       if (event.key !== sessionKey && event.key !== null) return;
       ({ connected: appleConnected, covers: appleCovers } = landingSession());
       if (event.newValue === null) {
+        authorization?.abort(new AppleAuthError('session', 'session-changed'));
         musicKitModule?.clearInMemoryMusicTokens();
         void clearAppleReport();
       }
@@ -279,17 +280,15 @@
     else if (reportState.kind === 'empty' || reportState.kind === 'error') timeline.screen({ screen: reportState.kind });
   });
 
-  async function loadLiveDataset(connection: ReturnType<typeof beginConnection>, restoreOnly: boolean) {
-    const mk = musicKitModule ?? await withModuleTimeout(loadMusicKit(), 10_000).catch(error => {
+  async function loadLiveDataset(connection: ReturnType<typeof beginConnection>, restoreOnly: boolean, signal: AbortSignal) {
+    const mk = musicKitModule ?? await withModuleTimeout(loadMusicKit(), 10_000, undefined, { signal }).catch(error => {
       throw new ReportModuleError('musickit', error);
     });
     launchStage = 'connecting';
-    const controller = new AbortController();
-    authorization = controller;
     const { session, api } = await prepareLiveReport(
       connection.measure('auth_ms', () => mk.authorizeAppleMusic(availability.tokenEndpoint, {
         restoreOnly, onAuthMethod: connection.onAuthMethod,
-        signal: controller.signal,
+        signal,
         onTokenRetry: connection.onTokenRetry,
         onWaiting: (waiting, openLogin) => {
           waitingForApple = waiting;
@@ -298,22 +297,25 @@
       })),
       importWithRetry(() => import('./lib/api/apple-music')),
       ensureReportDeps(),
+      signal,
     );
+    if (signal.aborted) throw signal.reason;
     appleConnected = true;
     launchStage = 'fetching';
     return api.withSessionRecovery(
       session,
-      async (current, signal) => {
+      async (current, requestSignal) => {
         const dataset = await connection.measure('fetch_ms', () =>
           api.fetchMusicSummaries(current, REPORT_YEAR, connection.onApiFailure, progress => {
             launchStage = progress.stage;
             launchHasPreviews = progress.stage === 'tracks' && progress.hasPreviews;
-          }, signal),
+          }, requestSignal),
         );
         return { dataset, current };
       },
       mk.rejectAppleSession,
       connection.onReplacement,
+      signal,
     );
   }
 
@@ -337,6 +339,8 @@
     mountWatch?.clear();
     mountWatch = undefined;
     const connection = beginConnection(count, activeDataset?.source === 'demo' ? currentSample : undefined, trigger);
+    authorization = new AbortController();
+    const { signal } = authorization;
     const fromHome = view === 'landing' && !activeDataset && !tierBOpen;
     const { finish } = connection;
     tierBFailure = null;
@@ -361,10 +365,11 @@
         view = 'report';
         return finish('no-developer-token', { auth_stage: 'developer-token', auth_reason: 'disabled' });
       }
-      const { dataset, current } = await loadLiveDataset(connection, trigger !== 'click');
+      const { dataset, current } = await loadLiveDataset(connection, trigger !== 'click', signal);
       if (!dataset.songs.length) launchMode = 'abort';
       if (sources && dataset.songs.length) {
         const history = await loadTierBParser();
+        if (signal.aborted) throw signal.reason;
         sources = history.historySources(sources.imported, dataset);
         if (!sources.official) {
           tierBFailure = 'tierB.yearMismatch';
@@ -387,16 +392,19 @@
     } catch (error) {
       mountWatch?.clear();
       launchMode = 'abort';
+      if (signal.aborted && signal.reason instanceof AppleAuthError) {
+        return finish('auth-cancelled', signal.reason.failure);
+      }
       const mk = musicKitModule;
       if (error instanceof ReportModuleError) {
         recordLoadError(error.cause, error.component);
         appleConnected = mk?.hasSavedAppleSession() ?? hasStoredAppleSession();
         finish('load-error');
         const recovered = await recoverReportAssets(error.cause, {
-          canReload: () => fromHome && trigger !== 'render-resume' && !sources && !activeDataset && !tierBOpen && !isParsingTierB && !loadingCatalog,
+          canReload: () => !signal.aborted && fromHome && trigger !== 'render-resume' && !sources && !activeDataset && !tierBOpen && !isParsingTierB && !loadingCatalog,
           resumeApple: hasStoredAppleSession(),
         });
-        if (!recovered) showReloadNotice();
+        if (!recovered && !signal.aborted) showReloadNotice();
         return;
       }
       if (!mk) {

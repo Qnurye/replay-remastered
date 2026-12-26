@@ -66,14 +66,21 @@ export async function withSessionRecovery<T>(
   request: (session: MusicKitSession, signal: AbortSignal) => Promise<T>,
   rejectSession: (session: MusicKitSession) => MusicKitSession | null,
   onReplacement: () => void,
+  signal?: AbortSignal,
 ): Promise<T> {
   let current = session;
   for (;;) {
+    if (signal?.aborted) throw signal.reason;
     const controller = new AbortController();
+    const cancel = () => controller.abort(signal?.reason);
+    signal?.addEventListener('abort', cancel, { once: true });
     const timeout = setTimeout(() => controller.abort(), 45_000);
     try {
-      return await request(current, controller.signal);
+      const value = await request(current, controller.signal);
+      if (signal?.aborted) throw signal.reason;
+      return value;
     } catch (error) {
+      if (signal?.aborted) throw signal.reason;
       if (controller.signal.aborted) throw new AppleAuthError('apple-api', 'timeout', error);
       if (!isAppleMusicAuthError(error)) throw error;
       const replacement = rejectSession(current);
@@ -83,6 +90,7 @@ export async function withSessionRecovery<T>(
       current = replacement;
       onReplacement();
     } finally {
+      signal?.removeEventListener('abort', cancel);
       clearTimeout(timeout);
     }
   }
