@@ -239,10 +239,19 @@
           </span>
         {/if}
       {/if}
+      <a
+        data-action="guides-open"
+        class="footer-action"
+        href={i18n.locale === 'zh-TW' ? '/zh-hant/guides/' : i18n.isZh ? '/guides/' : '/en/guides/'}
+      >
+        <GlassLens veil={62} />
+        <span>{i18n.t('landing.guides')}</span>
+        {@render arrow()}
+      </a>
       <button
         data-action="privacy-open"
         type="button"
-        class="privacy"
+        class="footer-action"
         aria-haspopup="dialog"
         aria-expanded={privacyOpen}
         onclick={openPrivacy}
@@ -255,9 +264,7 @@
           </g>
         </svg>
         <span class="privacy-label">{i18n.t('landing.private')}</span>
-        <svg class="privacy-arrow" viewBox="0 0 24 24" width="11" height="11" aria-hidden="true">
-          <path d="M9 5.5l6.5 6.5L9 18.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
+        {@render arrow()}
       </button>
     </footer>
   </div>
@@ -268,6 +275,12 @@
     <p>{i18n.t('landing.data')}</p>
     {#if measuring}<p>{i18n.t('landing.counts')}</p>{/if}
   </div>
+{/snippet}
+
+{#snippet arrow()}
+  <svg class="footer-arrow" viewBox="0 0 24 24" width="11" height="11" aria-hidden="true">
+    <path d="M9 5.5l6.5 6.5L9 18.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
 {/snippet}
 
 {#snippet chain()}
@@ -463,7 +476,7 @@
     cursor: pointer;
   }
 
-  .privacy {
+  .footer-action {
     --lift: 0;
     position: relative;
     flex: 0 0 auto;
@@ -485,12 +498,13 @@
     letter-spacing: 0.005em;
     white-space: nowrap;
     text-align: center;
+    text-decoration: none;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     transition: color 320ms var(--ease-chip);
   }
 
-  .privacy::before,
+  .footer-action::before,
   button.session-chip::before {
     content: '';
     position: absolute;
@@ -505,7 +519,7 @@
     min-width: 0;
   }
 
-  .privacy-arrow {
+  .footer-arrow {
     flex-shrink: 0;
     opacity: calc(0.55 + var(--lift) * 0.45);
     translate: calc(var(--lift) * 2px) 0;
@@ -514,18 +528,18 @@
       translate 320ms var(--ease-chip);
   }
 
-  .privacy:focus-visible {
+  .footer-action:focus-visible {
     --lift: 1;
     outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
     outline-offset: 3px;
   }
 
-  .privacy:active {
+  .footer-action:active {
     --lift: 1;
   }
 
   @media (hover: hover) {
-    .privacy:hover {
+    .footer-action:hover {
       --lift: 1;
     }
   }
@@ -716,7 +730,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .privacy-arrow,
+    .footer-arrow,
     .chain-upper,
     .chain-lower,
     .chain-spark,
@@ -730,14 +744,14 @@
       gap: 8px;
     }
 
-    .privacy,
+    .footer-action,
     .session-chip {
       min-height: 34px;
       font-size: 12px;
       gap: 6px;
     }
 
-    .privacy {
+    .footer-action {
       padding: 6px 10px 6px 11px;
     }
 

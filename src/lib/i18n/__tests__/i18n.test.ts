@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import { buildReplayReport, buildReportState } from '../../analytics';
 import { sanitizeDisplayText } from '../../copy/zh';
@@ -15,6 +16,7 @@ import { factsSummaryCopy } from '../facts-summary';
 import { eraExplain } from '../era-explain';
 import { formatRecordSpan } from '../record-span';
 import { catalogLang } from '../catalog-language';
+import { APP_TITLE } from '../../season';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -46,6 +48,16 @@ it.each(LOCALE_LIST)('distinguishes the fallback cover, listening stats and GitH
   expect(copy['github.star']).toContain('GitHub');
   expect(copy['github.star']).not.toBe(copy['github.open']);
   expect(copy['github.invite']).toMatch(/[?？]$/);
+});
+
+it('describes the site before its name in every page title and serves the Chinese title in the first document', () => {
+  const titles = LOCALE_LIST.map(({ value }) => MESSAGES[value]['app.title']);
+  expect(new Set(titles).size).toBe(LOCALE_LIST.length);
+  for (const title of titles) {
+    expect(title).toContain('Apple Music');
+    expect(title.endsWith(` | ${APP_TITLE}`), title).toBe(true);
+  }
+  expect(readFileSync('index.html', 'utf8')).toContain(`<title>${MESSAGES.zh['app.title']}</title>`);
 });
 
 it.each([
