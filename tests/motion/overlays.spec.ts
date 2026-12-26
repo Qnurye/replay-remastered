@@ -223,6 +223,7 @@ test('returning from Apple without confirmation retries three times before showi
   await expect(page.locator('.launch')).toHaveCount(0);
   await expect(root).toHaveAttribute('data-login-count', '4');
   await expect(page.locator('.edge [role="status"]')).toContainText('Apple Music');
+  await expect(action(page, 'copy-link')).toHaveCount(0);
   await expect(action(page, 'retry')).toBeInViewport({ ratio: 1 });
   await expect(action(page, 'home')).toHaveAccessibleName('回到首页');
   await action(page, 'retry').click();
@@ -243,6 +244,7 @@ test('only a reported popup block shows the popup hint on a manual login retry',
   const feedback = page.locator('.edge [role="status"]');
   await expect(feedback).toContainText('允许访问');
   await expect(feedback).not.toContainText('允许弹窗');
+  await expect(action(page, 'copy-link')).toHaveCount(0);
   await action(page, 'retry').click();
   await expect(page.locator('html')).toHaveAttribute('data-authorizing', 'true');
   await fail('POPUP_BLOCKED');
