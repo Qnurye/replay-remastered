@@ -1,4 +1,5 @@
 import { LENS_BEZEL, LENS_EDGE_SCALE, LENS_FALLOFF, LENS_SPLIT, lensFit, roundedRectSdf } from './lens-optics';
+import { lightweightReport } from '../report-recovery';
 
 export const GLASS_SCALE = 2;
 const NARROWEST_BEZEL_WIDTH = 148;
@@ -86,6 +87,10 @@ export function nativeGlassOptics(floating = false) {
 }
 
 export function watchNativeGlass(update: (native: boolean, allowed: boolean) => void, floating = false) {
+  if (lightweightReport()) {
+    update(false, false);
+    return () => {};
+  }
   const flat = matchMedia(FLAT_GLASS);
   const native = nativeGlassOptics(floating);
   const apply = () => update(native && !flat.matches, !flat.matches);

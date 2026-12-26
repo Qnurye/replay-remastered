@@ -238,6 +238,13 @@ it('tracks connection phases, focus and stalls without fabricating an outcome or
   resumed.finish('network');
   expect(bodies().filter(item => item.event === 'connect_click')).toHaveLength(1);
   expect(bodies().at(-1)).toMatchObject({ asset_resume: true });
+  const interrupted = beginConnection(count, undefined, 'render-resume');
+  interrupted.onAuthMethod('restored');
+  interrupted.finish('success');
+  expect(bodies().at(-2)).toMatchObject({ event: 'connect_progress', trigger: 'render-resume', step: 'start' });
+  expect(bodies().at(-1)).toMatchObject({ event: 'connect_result', auth_method: 'restored', render_resume: true });
+  expect(bodies().at(-1)).not.toHaveProperty('asset_resume');
+  expect(bodies().filter(item => item.event === 'connect_click')).toHaveLength(1);
 });
 
 it('measures foreground time and sends only one pageleave even on multiple hide events', () => {

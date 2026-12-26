@@ -1,6 +1,7 @@
 import { canonical, creditAliases } from '../catalog-name';
 import { count } from '../count';
 import { isCatalogId } from '../history-collections';
+import { ribbonArtwork } from '../landing/ribbon-artwork';
 import { enrichHistory, matchSong, originalCover, searchTerm } from '../history-merge';
 import type {
   AppleMusicAlbumResource, AppleMusicArtistResource, AppleMusicSongResource,
@@ -8,6 +9,7 @@ import type {
 } from '../types';
 import { catalogAlbum, catalogBase, catalogSong, fetchMusicSummaries, isAppleMusicAuthError } from './apple-music';
 import { fetchDeveloperToken, hasSavedAppleSession, rejectAppleSession, tryRestoreAppleSession } from './musickit';
+import { rememberCovers } from './saved-apple-session';
 
 type CatalogSong = Omit<AppleMusicSongResource, 'relationships' | 'type'> & {
   type: 'songs' | 'music-videos';
@@ -190,7 +192,10 @@ export async function savedReplayForImport(year: number, endpoint: string, cance
       if (isAppleMusicAuthError(error)) rejectAppleSession(session);
       throw error;
     });
-    if (replay.year === year && replay.songs.length) return replay;
+    if (replay.year === year && replay.songs.length && !signal.aborted) {
+      rememberCovers(session, ribbonArtwork(replay));
+      return replay;
+    }
   });
 }
 

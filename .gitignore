@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-edgeone/
 .svelte-kit/
 .wrangler/
 .DS_Store

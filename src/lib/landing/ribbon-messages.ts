@@ -1,4 +1,4 @@
-import type { LandingCover } from './covers';
+import type { RibbonCover } from './ribbon-artwork';
 
 export type RibbonRect = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom' | 'width' | 'height'>;
 
@@ -14,8 +14,10 @@ export interface RibbonLayout {
 }
 
 export type RibbonMessage =
+  | { type: 'artwork'; index: number; bitmap: ImageBitmap }
   | { type: 'layout'; layout: RibbonLayout }
   | { type: 'awake'; value: boolean }
   | { type: 'down' | 'move' | 'up' | 'cancel'; x: number; y: number; id: number; time: number; touch: boolean };
 
-export type RibbonInit = { type: 'init'; canvas: OffscreenCanvas; covers: readonly LandingCover[]; animated: boolean };
+export type RibbonInit = { type: 'init'; canvas: OffscreenCanvas; animated: boolean; covers?: readonly RibbonCover[] };
+export type RibbonReply = 'unavailable' | 'painted' | { type: 'rasterize'; side: number };

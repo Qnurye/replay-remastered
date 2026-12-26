@@ -1,4 +1,5 @@
 import { REPORT_YEAR } from './season';
+import { withTimeout } from './timeout';
 import type { PlayHistoryImportResult } from './tier-b-csv';
 import type { TierBEnrichment } from './types';
 
@@ -6,6 +7,8 @@ export { historySources } from './history-merge';
 export { parsePlayHistoryCsvText, parseTierBCsvText, type PlayHistoryImportResult } from './tier-b-csv';
 
 export type CatalogLookup = 'offline' | 'id' | 'title';
+
+const workerLoadTimeoutMs = 15_000;
 
 export interface HistoryRequest {
   file: File;
@@ -16,13 +19,18 @@ export interface HistoryRequest {
 
 async function parseHistory(request: HistoryRequest): Promise<TierBEnrichment | PlayHistoryImportResult> {
   if (typeof Worker === 'undefined') {
-    const { readHistory } = await import('./tier-b.worker');
+    const { readHistory } = await withTimeout(import('./tier-b.worker'), workerLoadTimeoutMs).catch(cause => {
+      throw new Error('history-load-failed', { cause });
+    });
     return readHistory(request);
   }
   const worker = new Worker(new URL('./tier-b.worker.ts', import.meta.url), { type: 'module' });
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await new Promise<TierBEnrichment | PlayHistoryImportResult>((resolve, reject) => {
-      worker.onmessage = ({ data }: MessageEvent<TierBEnrichment | PlayHistoryImportResult | { error: string }>) => {
+      timer = setTimeout(() => reject(new Error('history-load-failed')), workerLoadTimeoutMs);
+      worker.onmessage = ({ data }: MessageEvent<'reading' | TierBEnrichment | PlayHistoryImportResult | { error: string }>) => {
+        if (data === 'reading') return clearTimeout(timer);
         if ('error' in data) reject(new Error(data.error));
         else resolve(data);
       };
@@ -30,6 +38,7 @@ async function parseHistory(request: HistoryRequest): Promise<TierBEnrichment | 
       worker.postMessage(request);
     });
   } finally {
+    clearTimeout(timer);
     worker.terminate();
   }
 }

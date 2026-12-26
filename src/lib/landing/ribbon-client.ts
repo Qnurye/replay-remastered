@@ -1,37 +1,71 @@
 import { mountWorkerCanvas } from '../ui/worker-canvas';
-import { landingCovers } from './covers';
 import { measureLenses } from './glass-lenses';
-import type { RibbonInit, RibbonMessage } from './ribbon-messages';
-import { createRibbonRenderer } from './cover-ribbon';
+import type { RibbonCover } from './ribbon-artwork';
+import type { RibbonInit, RibbonMessage, RibbonReply } from './ribbon-messages';
 
 interface RibbonOptions {
   surface: HTMLElement;
   headline: HTMLElement;
   anchor?: HTMLElement;
   animated: boolean;
+  covers?: readonly RibbonCover[];
 }
 
-export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor, animated }: RibbonOptions) {
+export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor, animated, covers }: RibbonOptions) {
   let covered = false;
   let syncVisibility: (() => void) | undefined;
+  const artwork = covers?.map(({ art, tone }) => ({ art: art.startsWith('data:') ? '' : art, tone }));
 
   const destroy = mountWorkerCanvas(host, () => new Worker(new URL('./ribbon.worker.ts', import.meta.url), { type: 'module' }), (canvas, worker) => {
-    const painted = () => {
-      surface.dataset.optics = 'scene';
-    };
-    const renderer = worker ? undefined : createRibbonRenderer(canvas, landingCovers, animated, painted);
-    if (!worker && !renderer) return;
+    let rasterSize = 0;
+    let send: (message: RibbonMessage) => void;
+    async function rasterize(side: number) {
+      rasterSize = side;
+      if (!covers) return;
+      for (const [index, cover] of covers.entries()) {
+        if (canvas.parentElement !== host || rasterSize !== side) return;
+        if (!cover.art.startsWith('data:')) continue;
+        const image = new Image();
+        image.src = cover.art;
+        try {
+          await image.decode();
+          const bitmap = await createImageBitmap(image, { resizeWidth: side, resizeHeight: side, resizeQuality: 'high' });
+          if (canvas.parentElement !== host || rasterSize !== side) return bitmap.close();
+          send({ type: 'artwork', index, bitmap });
+        } catch {
+          continue;
+        }
+      }
+    }
+    function onReply(data: RibbonReply) {
+      if (canvas.parentElement !== host) return;
+      if (data === 'painted') surface.dataset.optics = 'scene';
+      else if (data !== 'unavailable') void rasterize(data.side);
+    }
     if (worker) {
-      worker.onmessage = ({ data }) => { if (data === 'painted') painted(); };
+      send = message => worker.postMessage(message, message.type === 'artwork' ? [message.bitmap] : []);
+      worker.onmessage = ({ data }: MessageEvent<RibbonReply>) => onReply(data);
       const offscreen = canvas.transferControlToOffscreen();
-      worker.postMessage({ type: 'init', canvas: offscreen, covers: landingCovers, animated } satisfies RibbonInit, [offscreen]);
+      worker.postMessage({ type: 'init', canvas: offscreen, animated, covers: artwork } satisfies RibbonInit, [offscreen]);
+      return listen(send);
     }
 
-    function send(message: RibbonMessage) {
-      if (worker) worker.postMessage(message);
-      else renderer?.receive(message);
-    }
+    let disconnect: (() => void) | undefined;
+    void import('./cover-ribbon').then(({ createRibbonRenderer }) => {
+      if (canvas.parentElement !== host) return;
+      const renderer = createRibbonRenderer(canvas, { animated, covers: artwork }, onReply);
+      if (!renderer) return canvas.remove();
+      send = renderer.receive;
+      const stop = listen(send);
+      disconnect = () => {
+        stop();
+        renderer.destroy();
+      };
+    }).catch(() => canvas.remove());
+    return () => disconnect?.();
+  });
 
+  function listen(send: (message: RibbonMessage) => void) {
     const events = new AbortController();
     const passive = { passive: true, signal: events.signal };
     let lenses: HTMLElement[] = [];
@@ -127,9 +161,8 @@ export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor,
       controls.disconnect();
       sizes.disconnect();
       delete surface.dataset.optics;
-      renderer?.destroy();
     };
-  });
+  }
 
   return {
     setCovered(value: boolean) {

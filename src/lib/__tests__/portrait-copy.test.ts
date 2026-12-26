@@ -4,7 +4,7 @@ import { normalizeMusicSummaryResponse } from '../api/apple-music';
 import { createPreviewPlayer } from '../audio/preview-player';
 import { sanitizeDisplayText } from '../copy/zh';
 import { loadDemoScenario } from '../demo/datasets';
-import { resolveEffectiveYear } from '../composition-era';
+import { chineseComposerName, resolveEffectiveYear } from '../composition-era';
 import { buildPortrait } from '../portrait';
 import { LOCALE_LIST } from '../i18n';
 import { listenerNotes } from '../i18n/listener-notes';
@@ -507,12 +507,22 @@ it('gives a Glenn Gould Goldberg listener a composition-era age well past a hund
   expect(JSON.stringify([cues, portrait.facts, verdict.aside])).not.toMatch(slop);
 });
 
+it('localizes only a full composer credit, even when a name follows punctuation', () => {
+  expect(chineseComposerName('J. S. Bach')).toBe('巴赫');
+  expect(chineseComposerName('Bach')).toBe('巴赫');
+  expect(chineseComposerName('/Bach')).toBeUndefined();
+  expect(chineseComposerName('Offenbach')).toBeUndefined();
+});
+
 it('reads composition years from catalog numbers and titles, recording years from titles, and leaves modern composers alone', () => {
   const data = dataset('edge-sparse');
   const year = data.year;
   const song = (overrides: Partial<ReplayDataset['songs'][number]>) => ({ ...data.songs[0], composerName: undefined, ...overrides });
   const cases: Array<[Partial<ReplayDataset['songs'][number]>, ReturnType<typeof resolveEffectiveYear>]> = [
     [{ name: 'Prelude in C Major, BWV 846', releaseYear: 2015 }, { year: 1722, source: 'composition', workLabel: 'BWV 846' }],
+    [{ name: 'BWV 988', releaseYear: 2015 }, { year: 1741, source: 'composition', workLabel: 'BWV 988' }],
+    [{ name: 'Offenbach: XBWV 988, CD 960, Pop. 9', releaseYear: 2015 }, { year: 2015, source: 'release' }],
+    [{ name: 'Encore / Bach: Aria', releaseYear: 2015 }, { year: 1725, source: 'composition', workLabel: 'Johann Sebastian Bach' }],
     [{ name: 'Brandenburg Concerto No. 3', composerName: 'J. S. Bach', releaseYear: 2015 }, { year: 1721, source: 'composition', workLabel: 'BWV 1046–1051' }],
     [{ name: 'String Quartet No. 14 in D Minor, D. 810', releaseYear: 1990 }, { year: 1824, source: 'composition', workLabel: 'D. 810' }],
     [{ name: 'Death and the Maiden', releaseYear: 2002 }, { year: 1824, source: 'composition', workLabel: 'D. 810' }],
@@ -534,6 +544,8 @@ it('reads composition years from catalog numbers and titles, recording years fro
     [{ name: 'Kind of Blue (1959 Recording)', releaseYear: 1997 }, { year: 1959, source: 'recording-title' }],
     [{ name: 'Song [1969 Remaster]', releaseYear: 2009 }, { year: 1969, source: 'recording-title' }],
     [{ name: 'Song (1955 & 1981)', releaseYear: 1982 }, { year: 1982, source: 'release' }],
+    [{ name: 'Song (1955/1981)', releaseYear: 1982 }, { year: 1982, source: 'release' }],
+    [{ name: 'Song (11969, take 1955)', releaseYear: 1982 }, { year: 1955, source: 'recording-title' }],
     [{ name: 'Untitled', releaseYear: 0 }, null],
   ];
   for (const [overrides, expected] of cases) expect(resolveEffectiveYear(song(overrides), year), overrides.name).toEqual(expected);

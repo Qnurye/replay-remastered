@@ -5,7 +5,7 @@ import { clockRangeLabel } from '../../i18n/clock';
 import { listeningNotes } from '../../i18n/listening-notes';
 import { genreLabels } from '../../i18n/listener-notes';
 import { listenerTitles } from '../../i18n/listener-titles';
-import { MESSAGES } from '../../i18n/messages';
+import { MESSAGES } from '../../i18n/__tests__/catalog';
 import { APP_TITLE } from '../../season';
 import { fontFamilies } from '../font-stacks';
 
@@ -13,7 +13,7 @@ const folder = 'src/lib/styles/fonts/';
 const sheets = ['subsets.css', 'mono.css'].map(file => readFileSync(folder + file, 'utf8')).join('\n');
 const ranges = new Map<string, Set<string>>();
 
-for (const [, file, points] of sheets.matchAll(/url\('\.\/([^']+\.woff2)'\)[^;]*;\s*unicode-range: ([^;]+);/g)) {
+function charactersIn(points: string) {
   const characters = new Set<string>();
   for (const [, first, last] of points.matchAll(/U\+([A-F0-9]+)(?:-([A-F0-9]+))?/g)) {
     const end = parseInt(last ?? first, 16);
@@ -21,18 +21,60 @@ for (const [, file, points] of sheets.matchAll(/url\('\.\/([^']+\.woff2)'\)[^;]*
       characters.add(String.fromCodePoint(point));
     }
   }
-  ranges.set(file, characters);
+  return characters;
+}
+
+for (const [, file, points] of sheets.matchAll(/url\('\.\/([^']+\.woff2)'\)[^;]*;\s*unicode-range: ([^;]+);/g)) {
+  ranges.set(file, charactersIn(points));
 }
 
 it('keeps Traditional Chinese in the same script when native or web fonts are missing', () => {
   const families = fontFamilies('zh-TW');
   for (const role of ['body', 'ui', 'mono', 'display', 'heavy'] as const) {
     const family = families[role];
-    expect(family).toMatch(/PingFang TC.*PingFang HK.*Microsoft JhengHei.*Noto Sans CJK TC.*Replay Text TC.*Replay Catalog TC.*Noto Sans TC/);
+    expect(family).toMatch(/PingFang TC.*PingFang HK.*Microsoft JhengHei.*Noto Sans CJK TC.*Noto Sans TC.*Replay Text TC.*Replay Extended TC/);
     expect(family).not.toMatch(/PingFang SC|CJK SC|Hiragino|Apple SD Gothic Neo|"Replay Catalog"/);
   }
-  expect(families.display).toMatch(/Songti TC.*PMingLiU.*Noto Serif CJK TC.*Replay Display TC/);
+  expect(families.display).toMatch(/Songti TC.*PMingLiU.*Noto Serif CJK TC.*Replay Display TC.*Replay Catalog Serif TC.*Replay Extended Serif TC.*PingFang TC/);
+  expect(families.heavy).toMatch(/Replay Black TC.*PingFang TC.*Replay Catalog Black TC.*Replay Extended Black TC/);
+  expect(fontFamilies('zh-TW', 'catalog').heavy).toMatch(/PingFang TC.*Replay Black TC.*Replay Extended Black TC/);
+  expect(families.body).toMatch(/Replay Text TC.*Replay Catalog TC.*Replay Extended TC/);
+  expect(families.body).not.toMatch(/(Catalog|Extended) (Serif|Black)/);
   expect(fontFamilies('zh').body).not.toContain('Replay Catalog TC');
+});
+
+it.each([
+  ['regular', 'Replay Extended TC', 400],
+  ['black', 'Replay Extended Black TC', 900],
+  ['serif', 'Replay Extended Serif TC', 400],
+] as const)('bundles separate, bounded %s ranges for Traditional catalog text', (role, family, weight) => {
+  const directory = folder + 'catalog-tc/';
+  const sheet = readFileSync(directory + role + '.css', 'utf8');
+  const covered = new Set<string>();
+  for (const rule of sheet.split('@font-face').slice(1)) {
+    expect(rule).toContain("font-family: '" + family + "'");
+    expect(rule).toContain('font-weight: ' + weight + ';');
+    const url = rule.match(/url\('(.+?\.woff2)'\)/)![1];
+    const file = url.startsWith('./') ? directory + url : 'node_modules/' + url;
+    const data = readFileSync(file);
+    expect(data.toString('ascii', 0, 4), file).toBe('wOF2');
+    const chars = charactersIn(rule.match(/unicode-range: ([^;]+);/)![1]);
+    if (url.startsWith('./')) {
+      expect(chars.size).toBeLessThanOrEqual(256);
+      expect(data.length, url).toBeLessThan(160 * 1024);
+      expect([...chars].some(char => covered.has(char))).toBe(false);
+    }
+    for (const char of chars) covered.add(char);
+  }
+  expect([...'張國榮鄧麗君愛的代價我哋喺邊度ㄅㄆㄇ㐵𠀾'].filter(char => !covered.has(char))).toEqual([]);
+  expect([...covered].filter(char => /\p{Script=Han}/u.test(char)).length).toBeGreaterThan(17_500);
+});
+
+it('keeps the dialect fallback restricted to the uncommon characters', () => {
+  const dialects = ranges.get('dialects-tc.woff2')!;
+  expect([...'𠢕𠮶𠲿𢓜𣍐𤞚𤺪𥰔𥴊𩟗𪜶'].every(char => dialects.has(char))).toBe(true);
+  expect(dialects.has('張')).toBe(false);
+  expect(readFileSync(folder + 'dialects-tc.woff2').length).toBeLessThan(4096);
 });
 
 it('keeps the first paint independent of the large catalog fonts', () => {

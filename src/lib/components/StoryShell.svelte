@@ -1,6 +1,7 @@
 <script lang="ts">
   import RollingNumber from '../ui/RollingNumber.svelte';
   import { nativeGlassOptics } from '../ui/glass-optics';
+  import { lightweightReport } from '../report-recovery';
   import { glassFaceColor } from '../ui/glass-surface';
   import { ribbonGradient, ribbonPosition } from '../analytics';
   import { analysisSlides } from '../portrait';
@@ -25,7 +26,7 @@
   import { i18n } from '../i18n/store.svelte';
   import { buildSlidePalette, paletteToCssVars, plainSleeve, sheetBackground } from '../color';
   import { acquireProMotionBoost } from '../motion/promotion';
-  import { loadFactsSheet, warmReportOverlays } from '../preload';
+  import { loadFactsSheet } from '../preload';
   import { createPagePosters } from '../poster/page';
   import PosterDownload from '../poster/PosterDownload.svelte';
   import { posterTheme } from '../poster/edition';
@@ -156,9 +157,10 @@
   onMount(() => onReportAction('report_ready'));
 
   onMount(() => {
-    void warmReportOverlays().then((module) => {
-      if (module) FactsSheetComponent ??= module.default;
-    });
+    if (lightweightReport()) return;
+    void loadFactsSheet().then(module => {
+      FactsSheetComponent ??= module.default;
+    }, () => {});
   });
 
   const SCRUB_TRAVEL = 68;
@@ -425,11 +427,13 @@
 
   $effect(() => {
     void preloadSlide(slides[currentIndex]);
+    if (lightweightReport()) return;
     void preloadSlide(slides[currentIndex + 1]);
     void preloadSlide(slides[currentIndex - 1]);
   });
 
   $effect(() => {
+    if (lightweightReport()) return;
     const queue = [...slides];
     let timer: ReturnType<typeof setTimeout>;
     let stopped = false;
@@ -651,7 +655,7 @@
 
   function dockOptics(node: HTMLElement) {
     const source = node.parentElement?.querySelector<HTMLElement>('main.canvas');
-    if (!source || nativeGlassOptics(true)) return;
+    if (!source || lightweightReport() || nativeGlassOptics(true)) return;
     let live = true;
     let stop: (() => void) | undefined;
     void import('../ui/dock-projection').then(({ projectDock }) => {
@@ -921,6 +925,7 @@
 <div class="sheet-palette" {...sheetPalette}>
   <NativeSheet analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} onClose={() => (menuOpen = false)}>
     <SheetMenu
+      {onLoadError}
       onFacts={openFactsFromMenu}
       onHistory={openTierB}
       hasHistory={!!report.tierB}

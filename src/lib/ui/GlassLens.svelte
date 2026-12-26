@@ -3,8 +3,7 @@
   import { glassDisplacement, glassSource, watchNativeGlass, GLASS_SCALE, type GlassShape } from './glass-optics';
   import { LENS_CHROMA } from './lens-optics';
   import { surfaceRadius } from './glass-surface';
-  import LiquidGlassRenderer from './LiquidGlassRenderer.svelte';
-  import { glassLighting } from './liquid-glass';
+  import { useSurfaceEffects } from './surface-effects.svelte';
 
   interface Props {
     backdrop?: BackdropKind;
@@ -16,6 +15,7 @@
 
   let { backdrop = 'surface', tone = 'auto', veil, prominent = false, refractive = false }: Props = $props();
 
+  const effects = useSurfaceEffects();
   const id = $props.id();
   const neutral = 1 - LENS_CHROMA;
   let host = $state<HTMLElement>();
@@ -56,11 +56,11 @@
     const owner = host?.parentElement;
     if (!owner) return;
     const light = (value: Uint8Array) => rim = value;
-    if (tone === 'auto') return glassLighting(owner, backdrop, light);
+    if (tone === 'auto') return effects.light?.(owner, backdrop, light);
     owner.dataset.glassTone = tone;
-    const stop = glassLighting(owner, 'surface', light);
+    const stop = effects.light?.(owner, 'surface', light);
     return () => {
-      stop();
+      stop?.();
       delete owner.dataset.glassTone;
     };
   });
@@ -104,8 +104,8 @@
       <canvas data-refraction width={shape.width * GLASS_SCALE} height={shape.height * GLASS_SCALE}></canvas>
     {/if}
   </span>
-  {#if enabled}
-    <LiquidGlassRenderer {rim} bezel={12} />
+  {#if enabled && effects.Renderer}
+    <effects.Renderer {rim} bezel={12} />
   {/if}
 </span>
 

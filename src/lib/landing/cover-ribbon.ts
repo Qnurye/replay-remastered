@@ -1,7 +1,8 @@
 import { hexToRgb } from '../color';
-import type { LandingCover } from './covers';
+import { landingCovers } from './covers';
+import { RIBBON_CELLS, type RibbonCover } from './ribbon-artwork';
 import { createWebGLFrameLoop } from '../ui/webgl-frame-loop';
-import type { RibbonLayout, RibbonMessage, RibbonRect } from './ribbon-messages';
+import type { RibbonInit, RibbonLayout, RibbonMessage, RibbonRect, RibbonReply } from './ribbon-messages';
 import { createRibbon, landingKnot, VERTEX_FLOATS, type RibbonPose } from './ribbon-geometry';
 import { createRibbonMotion, projectPointer } from './ribbon-motion';
 import {
@@ -129,9 +130,8 @@ function createTarget(gl: GL) {
 
 export function createRibbonRenderer(
   canvas: RibbonCanvas,
-  artwork: readonly LandingCover[],
-  animated: boolean,
-  onFirstFrame: () => void,
+  { animated, covers: personal }: Pick<RibbonInit, 'animated' | 'covers'>,
+  reply: (message: RibbonReply) => void,
 ) {
   const gl = canvas.getContext('webgl2', {
     antialias: false,
@@ -140,9 +140,9 @@ export function createRibbonRenderer(
     depth: false,
   });
   if (!gl) return;
-  const covers = artwork.slice(0, MAX_COVERS);
+  const covers = personal?.length ? personal.slice(0, RIBBON_CELLS) : landingCovers;
   const count = covers.length;
-  const ribbon = createRibbon(count, SUBDIVISIONS);
+  const ribbon = createRibbon(RIBBON_CELLS, SUBDIVISIONS, count);
   const ribbonProgram = link(gl, ribbonVertex, ribbonFragment);
   let painted = false;
   const compositeProgram = link(gl, compositeVertex, compositeFragment);
@@ -222,10 +222,13 @@ export function createRibbonRenderer(
     arrivals.fill(Number.POSITIVE_INFINITY);
     const controller = new AbortController();
     loader = controller;
-    covers.forEach((cover, index) => void load(cover, index, size, controller.signal));
+    if (covers.some(cover => !cover.art)) reply({ type: 'rasterize', side: size });
+    covers.forEach((cover, index) => {
+      if (cover.art) void load(cover, index, size, controller.signal);
+    });
   }
 
-  async function load(cover: LandingCover, index: number, side: number, signal: AbortSignal) {
+  async function load(cover: RibbonCover, index: number, side: number, signal: AbortSignal) {
     try {
       const response = await fetch(cover.art.replace('{w}x{h}', `${side}x${side}`), { signal, priority: 'low', referrerPolicy: 'no-referrer' });
       if (!response.ok) return;
@@ -380,7 +383,7 @@ export function createRibbonRenderer(
     gl!.bindVertexArray(null);
     if (!painted) {
       painted = true;
-      onFirstFrame();
+      reply('painted');
     }
     const moving = animated && (motion.coasting
       || Math.abs(pointerX - leanX) + Math.abs(pointerY - leanY) > 0.001
@@ -392,6 +395,13 @@ export function createRibbonRenderer(
 
   function receive(message: RibbonMessage) {
     switch (message.type) {
+      case 'artwork':
+        if (message.bitmap.width !== size || message.bitmap.height !== size) {
+          message.bitmap.close();
+          return;
+        }
+        decoded.set(message.index, message.bitmap);
+        break;
       case 'awake':
         motion.setCruising(animated && message.value);
         last = undefined;

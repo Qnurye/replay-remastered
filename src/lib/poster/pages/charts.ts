@@ -182,8 +182,8 @@ export function yearPulsePoster(page: PosterPage, state: PulsePoster) {
   if (ms) page.text(chartMinutes(ms, locale), 656, top, 352, 41, { align: 'right', height: 60 });
   if (song) {
     page.cover(song.artwork, LEFT, top + 92, 236, { radius: 16, shadow: true, rank: month + 1 });
-    page.text(quoteTitle(song.name, locale), 350, top + 96, 658, 56, { lines: 2, height: 148, weight: '600' });
-    page.text(song.artistName, 350, top + 256, 658, 40, { color: palette.textSecondary, height: 72, lines: 2 });
+    page.text(quoteTitle(song.name, locale), 350, top + 96, 658, 56, { catalogContext: song.artistName, lines: 2, height: 148, weight: '600' });
+    page.text(song.artistName, 350, top + 256, 658, 40, { catalogContext: song.name, color: palette.textSecondary, height: 72, lines: 2 });
   }
   const start = top + (song ? 378 : 92);
   leaders.forEach(([label, value], index) => {

@@ -446,7 +446,7 @@
           <ul class="albums" aria-label={catalogLabel(credit.name)}>
             {#each credit.albums as album}
               <li>
-                <span lang={catalogLang(i18n.locale, album.albumName)}>{catalogLabel(album.albumName || album.artistName)}</span>
+                <span lang={catalogLang(i18n.locale, album.albumName, album.artistName)}>{catalogLabel(album.albumName || album.artistName)}</span>
                 <img
                   data-artwork-color={album.bgColor}
                   src={artworkThumb(album.artworkUrl)}

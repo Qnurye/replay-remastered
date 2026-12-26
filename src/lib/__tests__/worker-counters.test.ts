@@ -283,6 +283,7 @@ describe('production counters', () => {
       { ...failure, auth_reason: 'unknown', auth_status: 'undetermined' },
       { ...success, auth_credential: 'same' }, { ...success, auth_credential: 'different' },
       { ...success, auth_method: 'restored', asset_resume: true },
+      { ...success, auth_method: 'restored', render_resume: true },
       { ...success, auth_token_retry: true, auth_prompt: 'activation', auth_recovery: 'late' },
       { ...success, auth_prompt: 'stalled', auth_recovery: 'confirmed' },
     ]) {
@@ -295,6 +296,7 @@ describe('production counters', () => {
       { ...failure, auth_status: 1 }, { ...failure, auth_status: 'cancelled' }, { ...success, auth_status: 'private' },
       { ...failure, auth_credential: 'same' }, { ...success, auth_credential: 'private' },
       { ...success, asset_resume: 'private' },
+      { ...success, render_resume: 'private' },
       { ...success, auth_token_retry: 'private' }, { ...success, auth_prompt: 'private' }, { ...success, auth_recovery: 'private' },
       { ...success, auth_method: 'restored', auth_credential: 'different' },
       { ...success, auth_method: undefined, auth_credential: 'same' }, { ...success, musicUserToken: 'private' },

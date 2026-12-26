@@ -19,6 +19,7 @@ export async function readHistory(request: HistoryRequest) {
 
 if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
   self.onmessage = async ({ data }: MessageEvent<HistoryRequest>) => {
+    self.postMessage('reading');
     try {
       self.postMessage(await readHistory(data));
     } catch (error) {

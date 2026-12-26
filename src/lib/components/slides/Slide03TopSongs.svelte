@@ -270,7 +270,9 @@
     card.style.setProperty('--flight-muted', styles.getPropertyValue('--text-muted').trim() || styles.color);
     card.style.setProperty('--flight-bg', styles.getPropertyValue('--bg-elevated').trim() || '#1a1a1a');
     card.style.setProperty('--flight-tone', tone(song));
-    card.style.fontFamily = styles.fontFamily;
+    const language = catalogLang(i18n.locale, song.name, song.artistName);
+    if (language) card.lang = language;
+    else card.style.fontFamily = styles.fontFamily;
 
     if (hasArt(song)) {
       const art = document.createElement('img');
@@ -475,7 +477,7 @@
                     </span>
                   </span>
                   <span class="lane-label">
-                    <span class="slot-name" lang={catalogLang(i18n.locale, longest.name)}>{catalogLabel(longest.name)}</span>
+                    <span class="slot-name" lang={catalogLang(i18n.locale, longest.name, longest.artistName)}>{catalogLabel(longest.name)}</span>
                   </span>
                 </span>
               </button>
@@ -487,7 +489,7 @@
               {#if shortLanded}
                 <button data-action="shortest-select" type="button" class="slot-face is-pill" onclick={() => focusSong(shortest)}>
                   {@render art(shortest, 28, 'is-pill-art')}
-                  <span class="slot-name" lang={catalogLang(i18n.locale, shortest.name)}>{catalogLabel(shortest.name)}</span>
+                  <span class="slot-name" lang={catalogLang(i18n.locale, shortest.name, shortest.artistName)}>{catalogLabel(shortest.name)}</span>
                   <span class="slot-time tabular">{seconds(shortest)}</span>
                 </button>
               {/if}

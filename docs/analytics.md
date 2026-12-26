@@ -1,6 +1,6 @@
 # 可选统计
 
-浏览器只请求同源的 `/c`。Cloudflare Worker 校验字段后在后台调用 [PostHog Capture API v1](https://posthog.com/docs/api/capture-v1)。统计由本站代码按白名单采集，没有第三方前端分析 SDK、PostHog 用户档案或会话回放。报告、授权、文件导入、保存和分享都不等待统计服务。
+浏览器只请求同源的 `/c`。EdgeOne 转发到固定的 Worker 地址，保留隐私开关、设备标识所需的 User-Agent 和受限的来源信息。Cloudflare Worker 校验字段后在后台调用 [PostHog Capture API v1](https://posthog.com/docs/api/capture-v1)。统计由本站代码按白名单采集，没有第三方前端分析 SDK、PostHog 用户档案或会话回放。报告、授权、文件导入、保存和分享都不等待统计服务。
 
 ## 配置与停用
 
@@ -40,7 +40,7 @@
 
 - 在 Trends 中选择 `page_view`、`visitor_scope = browser`、Unique users，用 `$device_type` 拆分。可继续按 `$browser`、`$os` 和 `in_app_browser` 分析操作失败。
 - `$device_type` 为 `Mobile`、`Tablet`、`Desktop` 或 `Unknown`。Worker 从请求头判断设备、系统、浏览器和内置浏览器。针对桌面模式 iPad，浏览器只额外传一个平板提示。识别结果是估计值，不采集设备型号、浏览器版本、触点数或屏幕尺寸。
-- `country`、`region`、`city` 和 `timezone` 来自 [Cloudflare 请求属性](https://developers.cloudflare.com/workers/runtime-apis/request/#incomingrequestcfproperties)。它们描述网络出口，可能受代理影响。国家或地区未知记为 `XX`，缺失的省州、城市和时区不填。无需设备定位权限。
+- EdgeOne 转发请求时，`country`、`region` 和 `city` 来自 [EdgeOne 地理信息](https://edgeone.ai/document/63634)，不记录转发节点的位置。直接访问 Worker 时，`country`、`region`、`city` 和 `timezone` 来自 [Cloudflare 请求属性](https://developers.cloudflare.com/workers/runtime-apis/request/#incomingrequestcfproperties)。它们描述网络出口，可能受代理影响。国家或地区未知记为 `XX`，缺失的省州、城市和时区不填。无需设备定位权限。
 - `locale` 是七种界面语言之一，短链请求则从请求的首选语言推断。构建版本 `build` 取 GitHub Actions 的 12 位短 SHA。
 
 ## 原生报表
@@ -154,6 +154,8 @@
 年报接口拒绝凭证后，只有 MusicKit 已有不同的授权凭证时才会自动重试一次。手动重新连接时也会检查凭证。`auth_credential` 只记录比较结果。相同（`same`）的凭证会被拦下，不同（`different`）的凭证可以继续请求。
 
 打开报告时若网站文件加载失败，`connect_result` 记录 `load-error`。检测到新版且能安全刷新时，同一标签页五分钟内最多自动刷新一次。刷新后恢复已保存会话的结果带 `asset_resume = true`，不重复记 `connect_click`。
+
+从首页进入 Apple Music 报告时，首帧绘制期间只在 `sessionStorage` 暂存开始时间。渲染完成、正常离开或超时会清除标记。若同一标签页意外中断后在 90 秒内重新打开，且有已保存的会话，会尝试一次轻量渲染。`connect_progress.trigger` 为 `render-resume`，`connect_result` 带 `render_resume = true`，不重复记 `connect_click`。这个信号只能说明上次渲染没有正常结束，无法判断中断原因。
 
 仅凭用户激活、页面状态或 MusicKit 的通用 `Unauthorized` 错误无法判定弹窗是否被拦截。只有明确的拦截信号才记作 `popup-blocked`。无法识别的原因记作 `unknown`，具体分类见[枚举](../src/lib/metric-fields.ts)。不上传外部页面、Apple 返回的错误原文、账号或令牌。
 

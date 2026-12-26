@@ -48,7 +48,9 @@ function rounded(ms: number) {
 type Phase = 'auth_ms' | 'fetch_ms' | 'render_ms';
 type ConnectionResult = Extract<Metric, { event: 'connect_result' }>['result'];
 
-export function beginConnection(send: Send, variant?: DemoVariant, trigger: 'click' | 'resume' = 'click') {
+export type ConnectionTrigger = Extract<Metric, { event: 'connect_progress' }>['trigger'];
+
+export function beginConnection(send: Send, variant?: DemoVariant, trigger: ConnectionTrigger = 'click') {
   const trace = traceConnection(send, trigger);
   const attempt = trace ? { attempt_id: trace.attempt_id } : {};
   const context = { ...attempt, ...(variant && { demo_variant: variant }) };
@@ -91,6 +93,7 @@ export function beginConnection(send: Send, variant?: DemoVariant, trigger: 'cli
     send({
       event: 'connect_result', ...context, ...outcome, ...elapsed, report_ms: rounded(ms),
       ...(trigger === 'resume' && { asset_resume: true as const }),
+      ...(trigger === 'render-resume' && { render_resume: true as const }),
       authorized, auth_method: authMethod,
       ...(tokenRetried && { auth_token_retry: true as const }),
       ...authSignals,

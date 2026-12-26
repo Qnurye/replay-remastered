@@ -5,7 +5,7 @@ let renderer: ReturnType<typeof createRibbonRenderer>;
 
 self.onmessage = ({ data }: MessageEvent<RibbonInit | RibbonMessage>) => {
   if (data.type === 'init') {
-    renderer = createRibbonRenderer(data.canvas, data.covers, data.animated, () => self.postMessage('painted'));
+    renderer = createRibbonRenderer(data.canvas, data, reply => self.postMessage(reply));
     if (!renderer) self.postMessage('unavailable');
   } else {
     renderer?.receive(data);

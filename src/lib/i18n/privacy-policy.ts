@@ -11,7 +11,6 @@ export interface PrivacySection {
 }
 
 export interface PrivacyPolicy {
-  title: string;
   lead: string;
   device: { title: string; paragraphs: readonly string[] };
   never: { title: string; lead: string; items: readonly string[] };
@@ -22,7 +21,6 @@ export interface PrivacyPolicy {
 
 export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
   zh: {
-    title: '隐私政策',
     lead: '你的听歌数据只属于你。下面写清楚本站会做什么，以及绝不会碰什么。',
     device: {
       title: '本地处理',
@@ -42,6 +40,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
       title: '本地存储与连接',
       paragraphs: [
         '为免去每次重新登录，Apple Music 会话令牌会保存在本浏览器的 localStorage 中，最长 30 天，同时保存的还有你的语言偏好。',
+        '为了在首页展示你的专辑，浏览器会随会话保存最多 48 张 Replay 封面的图片地址和底色。',
         '断开连接会立即清除已保存的会话。在浏览器中清除本站数据即可删除全部内容。',
       ],
     },
@@ -68,7 +67,6 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
     },
   },
   'zh-TW': {
-    title: '隱私權政策',
     lead: '你的聆聽資料只屬於你。以下清楚說明本站會做什麼，以及絕不會碰什麼。',
     device: {
       title: '本機處理',
@@ -88,6 +86,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
       title: '本機儲存與連線',
       paragraphs: [
         '為了省去每次重新登入，Apple Music 工作階段權杖會儲存在本瀏覽器的 localStorage 中，最長 30 天，一併儲存的還有你的語言偏好。',
+        '為了在首頁顯示你的專輯，瀏覽器會隨工作階段儲存最多 48 張 Replay 封面的圖片網址和底色。',
         '中斷連線會立即清除已儲存的工作階段。在瀏覽器中清除本站資料即可刪除全部內容。',
       ],
     },
@@ -114,7 +113,6 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
     },
   },
   en: {
-    title: 'Privacy Policy',
     lead: 'Your listening data stays with you. Here is exactly what this site does with it, and what it never touches.',
     device: {
       title: 'On-Device Processing',
@@ -140,6 +138,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
       title: 'Local Storage & Connection',
       paragraphs: [
         'To spare you from signing in every time, your Apple Music session token is kept in this browser’s localStorage for up to 30 days, alongside your language preference.',
+        'To show your albums on the home page, the browser saves image URLs and background colors for up to 48 Replay covers with your session.',
         'Disconnecting clears the stored session immediately. Clearing this site’s data in your browser removes everything.',
       ],
     },
@@ -166,7 +165,6 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
     },
   },
   ja: {
-    title: 'プライバシーポリシー',
     lead: 'あなたの再生データはあなたのものです。このサイトが何をして、何に触れないかを具体的に説明します。',
     device: {
       title: '端末内での処理',
@@ -186,6 +184,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
       title: 'ローカル保存と接続',
       paragraphs: [
         '毎回サインインし直さなくて済むよう、Apple Music のセッショントークンを言語設定とともにこのブラウザの localStorage に最長 30 日間保存します。',
+        'ホームにあなたのアルバムを表示するため、ブラウザは Replay のジャケット画像の URL と背景色を最大 48 枚分、セッションと一緒に保存します。',
         '接続を解除すると、保存したセッションはすぐに削除されます。ブラウザでこのサイトのデータを消去すると、すべて削除されます。',
       ],
     },
@@ -212,7 +211,6 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
     },
   },
   ko: {
-    title: '개인정보 처리방침',
     lead: '청취 데이터는 당신의 것입니다. 이 사이트가 무엇을 하고 무엇을 절대 건드리지 않는지 정확히 알려드립니다.',
     device: {
       title: '기기 내 처리',
@@ -232,6 +230,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
       title: '로컬 저장과 연결',
       paragraphs: [
         '매번 다시 로그인하지 않도록 Apple Music 세션 토큰을 언어 설정과 함께 이 브라우저의 localStorage에 최대 30일간 보관합니다.',
+        '홈 화면에 내 앨범을 표시하기 위해 브라우저는 Replay 앨범 표지의 이미지 URL과 배경색을 최대 48개까지 세션과 함께 저장합니다.',
         '연결을 해제하면 저장된 세션이 즉시 삭제됩니다. 브라우저에서 이 사이트의 데이터를 지우면 모든 정보가 삭제됩니다.',
       ],
     },
@@ -258,7 +257,6 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
     },
   },
   fr: {
-    title: 'Politique de confidentialité',
     lead: 'Vos données d’écoute vous appartiennent. Voici précisément ce que ce site en fait, et ce qu’il ne touche jamais.',
     device: {
       title: 'Traitement sur l’appareil',
@@ -284,6 +282,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
       title: 'Stockage local et connexion',
       paragraphs: [
         'Pour vous éviter de vous reconnecter à chaque visite, votre jeton de session Apple Music est conservé jusqu’à 30 jours dans le localStorage de ce navigateur, avec votre préférence de langue.',
+        'Pour afficher vos albums sur la page d’accueil, le navigateur conserve avec votre session les adresses des images et les couleurs de fond de 48 pochettes Replay au maximum.',
         'La déconnexion efface immédiatement la session enregistrée. Effacer les données de ce site dans votre navigateur supprime tout.',
       ],
     },
@@ -310,7 +309,6 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
     },
   },
   es: {
-    title: 'Política de privacidad',
     lead: 'Tus datos de escucha son tuyos. Aquí explicamos exactamente qué hace este sitio con ellos y qué nunca toca.',
     device: {
       title: 'Procesamiento en el dispositivo',
@@ -336,6 +334,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
       title: 'Almacenamiento local y conexión',
       paragraphs: [
         'Para que no tengas que iniciar sesión cada vez, tu token de sesión de Apple Music se guarda hasta 30 días en el localStorage de este navegador, junto con tu preferencia de idioma.',
+        'Para mostrar tus álbumes en la página de inicio, el navegador guarda con tu sesión las URL de las imágenes y los colores de fondo de hasta 48 portadas de Replay.',
         'Al desconectar, la sesión guardada se borra de inmediato. Si borras los datos de este sitio en tu navegador, se elimina todo.',
       ],
     },

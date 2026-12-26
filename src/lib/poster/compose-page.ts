@@ -43,14 +43,15 @@ function listRow(page: PosterPage, row: PageRow, top: number, height: number) {
     });
     right -= width + 24;
   }
+  const catalogContext = [title, detail, row.catalogContext].filter(Boolean).join(' ');
   const line = detail ? Math.ceil(size * 1.2) : height - 8;
   const sub = detail ? Math.min(height - line - 8, 56) : 0;
   const start = center - (line + sub) / 2;
   page.text(title, left, start, right - left, size, {
-    height: line, lines: detail ? 1 : 2, weight: '600', minSize: 26,
+    catalogContext, height: line, lines: detail ? 1 : 2, weight: '600', minSize: 26,
   });
   if (detail) page.text(detail, left, start + line, right - left, Math.round(size * 0.74), {
-    minSize: 22, height: sub, lines: 2, color: textSecondary,
+    catalogContext, minSize: 22, height: sub, lines: 2, color: textSecondary,
   });
 }
 
@@ -58,7 +59,7 @@ export function capturePage(context: PageContext, compose: ComposePage) {
   const { palette, locale, report, heavy } = context;
   const blocks: PosterBlock[] = [];
   const fonts = fontFamilies(locale);
-  const traditional = fontFamilies('zh-TW');
+  const traditional = fontFamilies('zh-TW', 'catalog');
   const text = posterTextWriter(blocks, fonts.body, palette.textPrimary, heavy);
   const colors = report.colorRibbon.map(stop => stop.hex);
   const page: PosterPage = {
@@ -74,7 +75,9 @@ export function capturePage(context: PageContext, compose: ComposePage) {
     text(value, x, y, width, size, options = {}) {
       const { align, lines = 1, family = 'body', height, weight, color, minSize } = options;
       const face = heavy && family === 'display' ? 'heavy' : family;
-      const font = (catalogLang(locale, value) ? traditional : fonts)[face];
+      const useTraditional = (options.catalogContext !== undefined || locale !== 'zh-TW') &&
+        catalogLang(locale, value, options.catalogContext);
+      const font = (useTraditional ? traditional : fonts)[face];
       const style = face === 'heavy' ? '900' : '';
       const block = text(value, x, y, width, size, font, color, align, lines, weight ?? style, minSize ?? Math.ceil(size * 0.6));
       block.maxLines = lines;

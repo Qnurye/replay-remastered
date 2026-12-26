@@ -1,3 +1,5 @@
+import { lightweightReport } from '../report-recovery';
+
 export interface TiltOptions {
   maxDeg?: number;
   disabled?: boolean;
@@ -15,12 +17,12 @@ function clamp(value: number, min: number, max: number) {
 }
 
 export function prefersReducedMotion(): boolean {
-  return hasMatchMedia() && window.matchMedia(REDUCED_MOTION_QUERY).matches;
+  return lightweightReport() || (hasMatchMedia() && window.matchMedia(REDUCED_MOTION_QUERY).matches);
 }
 
 export function observeReducedMotion(callback: (reduced: boolean) => void): () => void {
-  if (!hasMatchMedia()) {
-    callback(false);
+  if (lightweightReport() || !hasMatchMedia()) {
+    callback(lightweightReport());
     return () => {};
   }
   const media = window.matchMedia(REDUCED_MOTION_QUERY);
