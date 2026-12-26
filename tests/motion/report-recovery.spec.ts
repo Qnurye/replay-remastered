@@ -73,6 +73,41 @@ for (const asset of ['analytics-*.js', 'apple-music-*.js', 'facts-summary-*.js',
   });
 }
 
+test('a connection can finish a slow login preload without refreshing or losing its activation check', async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userActivation', { value: { isActive: false } });
+  });
+  const dependency = '**/assets/transport-glyphs-*.js';
+  let release!: () => void;
+  const download = new Promise<void>(resolve => { release = resolve; });
+  await page.route(dependency, async route => {
+    await download;
+    await route.continue();
+  });
+  try {
+    const started = page.waitForRequest(dependency);
+    await prepareLogin(page);
+    await started;
+    const openedAt = await page.evaluate(() => performance.timeOrigin);
+    await page.clock.fastForward(10_600);
+    await action(page, 'connect').click();
+    await page.clock.fastForward(11_400);
+    await expect(page.locator('dialog.reload')).not.toBeVisible();
+    release();
+    await expect(action(page, 'connect-continue')).toBeVisible();
+    await expect(page.locator('html')).not.toHaveAttribute('data-login-count');
+    await action(page, 'connect-continue').click();
+    await expect(page.locator('html')).toHaveAttribute('data-login-count', '1');
+    await page.evaluate(() => window.dispatchEvent(new Event('accept-login')));
+    await continueFromNotice(page);
+    await expect(page.locator('main.canvas .slide-frame')).toHaveAttribute('data-slide', 'color-ribbon');
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(openedAt);
+  } finally {
+    release();
+  }
+});
+
 test('reconnecting after an unavailable login dependency retries it on the same page', async ({ page }) => {
   await page.addInitScript(key => {
     localStorage.setItem(key, JSON.stringify({ musicUserToken: 'synthetic', storefront: 'us', savedAt: Date.now() }));

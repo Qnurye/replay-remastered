@@ -30,6 +30,7 @@
   import { diagnostics, type ComponentName } from './lib/diagnostics';
   import { connectionCopy, type ConnectionCopy } from './lib/connection-copy';
   import { loadTierBParser, prepareLiveReport, ReportModuleError, withModuleTimeout } from './lib/preload';
+  import { withCancellation } from './lib/timeout';
   import { consumeAppleResume, importWithRetry, preloadModuleAssets, recoverReportAssets } from './lib/asset-recovery';
   import { consumeInterruptedMount, watchReportMount } from './lib/report-recovery';
   import { beginConnection, importContext, importReason, reportCounter, reportResult, type ConnectionTrigger } from './lib/metrics';
@@ -103,7 +104,9 @@
 
   async function loadMusicKitModule() {
     await preloadModuleAssets('musickit');
-    musicKitModule = await importWithRetry(() => import('./lib/components/musickit'));
+    musicKitModule = await withModuleTimeout(
+      importWithRetry(() => import('./lib/components/musickit')), 10_000, undefined, { foreground: true },
+    );
     return musicKitModule;
   }
 
@@ -290,7 +293,7 @@
   });
 
   async function loadLiveDataset(connection: ReturnType<typeof beginConnection>, restoreOnly: boolean, signal: AbortSignal) {
-    const mk = musicKitModule ?? await withModuleTimeout(loadMusicKit(), 10_000, undefined, { foreground: true, signal }).catch(error => {
+    const mk = musicKitModule ?? await withCancellation(loadMusicKit(), signal).catch(error => {
       throw new ReportModuleError('musickit', error);
     });
     launchStage = 'connecting';
