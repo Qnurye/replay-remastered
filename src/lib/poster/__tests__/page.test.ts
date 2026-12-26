@@ -7,6 +7,7 @@ import { capturePage } from '../compose-page';
 import { type TextBlock } from '../layout';
 import { composerPoster } from '../pages/composers';
 import { genrePoster } from '../pages/genres';
+import { topSongPoster } from '../pages/library';
 import { setText } from '../print';
 import { pageLayout } from '../render-page';
 
@@ -67,6 +68,38 @@ it.each([false, true])('matches chapter headings and numbers to the report typef
   expect(headline.style).toMatchObject(style);
   expect(total.style).toMatchObject(style);
   expect(unit.style.family).toBe(fonts.body);
+});
+
+it.each([false, true])('uses the same Traditional face for a song and its artist, heavy=%s', heavy => {
+  const song = { ...report.topSongs[0], name: '月亮代表我的心', artistName: '鄧麗君' };
+  const { blocks } = capturePage({ ...context, heavy }, page => topSongPoster(page, song, '年度单曲', false));
+  const faces = fontFamilies('zh-TW', 'catalog');
+  const [rank, title, artist] = blocks.filter(block => block.kind === 'text');
+  expect(rank.style.family).toBe(fontFamilies('zh').body);
+  expect(title.text).toBe(song.name);
+  expect(title.style.family).toBe(heavy ? faces.heavy : faces.display);
+  expect(artist.style.family).toBe(faces.body);
+});
+
+it('preserves the interface heading weight when Traditional titles prefer a native face', () => {
+  const { blocks } = capturePage({ ...context, locale: 'zh-TW', heavy: true }, page => {
+    page.headline('今年你聽了');
+    page.text('愛的代價', 72, 550, 936, 60, { family: 'display', catalogContext: '李宗盛' });
+  });
+  const [heading, track] = blocks as TextBlock[];
+  expect(heading.style.family).toBe(fontFamilies('zh-TW').heavy);
+  expect(track.style.family).toBe(fontFamilies('zh-TW', 'catalog').heavy);
+});
+
+it('shares script hints within a chart row without changing neighbouring songs', () => {
+  const { blocks } = capturePage(context, page => {
+    page.row({ title: '愛的代價', detail: '李宗盛' }, 200, 112);
+    page.row({ title: '月光', detail: '胡彦斌' }, 312, 112);
+    page.row({ title: '月光', detail: '月光集', catalogContext: '鄧麗君' }, 424, 112);
+  });
+  const tc = fontFamilies('zh-TW').body;
+  const sc = fontFamilies('zh').body;
+  expect(blocks.flatMap(block => block.kind === 'text' ? [block.style.family] : [])).toEqual([tc, tc, sc, sc, tc, tc]);
 });
 
 it('keeps both covers square and preserves the selected composer and their performer rows', () => {

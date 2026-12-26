@@ -32,8 +32,8 @@ function sleeve(page: PosterPage, { song, back }: RecordFace, x: number, y: numb
 
 function caption(page: PosterPage, { song, year }: RecordFace, y: number) {
   const detail = posterCaption(song.artistName, year > 0 ? year : '');
-  page.text(song.name, 72, y, 936, 57, { family: 'display', align: 'center', lines: 2 });
-  if (detail) page.text(detail, 72, y + 142, 936, 36, { align: 'center', color: page.palette.textSecondary, lines: 2 });
+  page.text(song.name, 72, y, 936, 57, { catalogContext: song.artistName, family: 'display', align: 'center', lines: 2 });
+  if (detail) page.text(detail, 72, y + 142, 936, 36, { catalogContext: song.name, align: 'center', color: page.palette.textSecondary, lines: 2 });
 }
 
 type EraSelection = RecordFace & {
@@ -134,8 +134,8 @@ export function newVsOldPoster(page: PosterPage, header: Metric, comparison: [Pa
     const title = { family: 'display', align: 'center', color } as const;
     page.text(role, x, 1320, 450, 34, { ...muted, lines: 2 });
     page.text(String(year), x, 1406, 450, 92, title);
-    page.text(song.name, x, 1534, 450, 43, { ...title, lines: 2 });
-    if (song.artistName) page.text(song.artistName, x, 1652, 450, 32, { ...muted, lines: 2 });
+    page.text(song.name, x, 1534, 450, 43, { ...title, catalogContext: song.artistName, lines: 2 });
+    if (song.artistName) page.text(song.artistName, x, 1652, 450, 32, { ...muted, catalogContext: song.name, lines: 2 });
   });
 }
 

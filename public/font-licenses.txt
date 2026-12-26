@@ -15,6 +15,14 @@ Phonogram symbol subset.
 Google Inc.
 (c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
 
+@fontsource/noto-serif-tc
+Google Inc.
+
+Plangothic P1
+Copyright (c) 2024 by Fitzgerald P. Köeingsegg. All rights reserved.
+https://github.com/Fitzgerald-Porthmouth-Koenigsegg/Plangothic_Project/releases/tag/V2.9.5795
+Supplemental Cantonese and Taiwanese characters.
+
 @fontsource/instrument-serif
 Copyright 2022 The Instrument Serif Project Authors (https://github.com/Instrument/instrument-serif) InstrumentSerif-Italic.ttf: Copyright 2022 The Instrument Serif Project Authors (https://github.com/Instrument/instrument-serif)
 
