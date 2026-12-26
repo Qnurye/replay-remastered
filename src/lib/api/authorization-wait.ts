@@ -67,7 +67,7 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
   let recheck: ReturnType<typeof setTimeout> | undefined;
   let confirmation: ReturnType<typeof setTimeout> | undefined;
   let tabCheck: ReturnType<typeof setTimeout> | undefined;
-  let pendingFailure: { error: unknown } | undefined;
+  let pendingFailure: { error: unknown; inferredClose?: true } | undefined;
   let foregroundMs = 0;
   let hintAt = hintDelay;
   let foregroundStart: number | undefined;
@@ -111,6 +111,7 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
       }
 
       function confirmOnReturn() {
+        checkToken();
         if (!pendingFailure || document.hidden || confirmation !== undefined) return;
         confirmation = setTimeout(() => {
           confirmation = undefined;
@@ -119,6 +120,10 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
           status = authorizationStatus(instance, status);
           if (stopped()) return reject(error);
           if (recover()) return;
+          if (pendingFailure.inferredClose && status === 'authorized') {
+            pendingFailure = undefined;
+            return;
+          }
           if (reopens >= reopenLimit || status === 'authorized' || status === 'restricted') return reject(error);
           reopens++;
           lastClosedLaunch = launches;
@@ -160,18 +165,19 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
         clearTimeout(hint);
         pendingFailure = { error };
         confirmOnReturn();
-        checkToken();
       }
 
       function checkLoginTab() {
-        if (pendingFailure || !loginTab?.closed) return;
+        if (pendingFailure || !loginTab?.closed || stopped()) return;
         const current = authorizationStatus(instance, status);
         if (current && current !== 'undetermined') return;
-        unconfirmed(launches, new AppleAuthError('authorize', 'popup-closed'));
+        pendingFailure = { error: new AppleAuthError('authorize', 'popup-closed'), inferredClose: true };
+        confirmOnReturn();
       }
 
       function launch(tapped = false) {
         if (!options.isCurrent()) return reject(new AppleAuthError('session', 'session-changed'));
+        clearTimeout(tabCheck);
         const id = ++launches;
         loginTab = undefined;
         activation = globalThis.navigator?.userActivation?.isActive;
@@ -241,9 +247,8 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
         startClock();
         if (!launches) return prompt();
         confirmOnReturn();
-        checkToken();
         clearTimeout(tabCheck);
-        tabCheck = setTimeout(checkLoginTab, confirmationGrace);
+        if (loginTab && !pendingFailure) tabCheck = setTimeout(checkLoginTab, confirmationGrace);
       }
 
       const cancel = () => reject(new AppleAuthError('authorize', 'cancelled'));
