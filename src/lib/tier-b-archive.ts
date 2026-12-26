@@ -16,6 +16,8 @@ const MAX_LIBRARY_BYTES = 64 * 1024 * 1024;
 const MAX_DEPTH = 2;
 const SOURCE_ORDER = ['daily', 'activity', 'tracks', 'recent', 'other'];
 const LIBRARY_NAME = 'apple music library tracks.json';
+const MEDIA_ARCHIVE = /^(?:apple )?media services(?: information)?(?: part \d+ of \d+)?(?: \(\d+\))?\.zip$/;
+const FAILURES = ['missing-csv', 'invalid-format', 'zip-extract', 'no-plays-in-year'];
 
 function basename(entry: Entry) {
   return entry.name.split('/').at(-1)!.toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -47,7 +49,7 @@ function historyCandidates(entries: Entry[]) {
 
 function mediaArchives(entries: Entry[], hasHistory: boolean) {
   const nested = entries.filter(entry => /\.zip$/i.test(entry.name) && !/\.json\.zip$/i.test(entry.name));
-  const media = nested.filter(entry => /^(?:apple )?media services(?: information)?(?: \(\d+\))?\.zip$/.test(basename(entry)));
+  const media = nested.filter(entry => MEDIA_ARCHIVE.test(basename(entry)));
   if (media.length || hasHistory) return media;
   return nested.length === 1 ? nested : [];
 }
@@ -165,12 +167,11 @@ async function readDaily(entry: Entry, entries: Entry[], request: HistoryRequest
 async function readArchive(archive: JSZip, request: HistoryRequest, depth: number): Promise<HistoryResult> {
   const entries = Object.values(archive.files).filter(visible);
   const candidates = historyCandidates(entries);
-  let failure = new Error('missing-csv');
-  function remember(error: unknown) {
-    if (error instanceof Error && (error.message === 'no-plays-in-year' ||
-        (error.message === 'zip-extract' && failure.message === 'missing-csv'))) {
-      failure = error;
-    }
+  const onlyFile = depth === 0 && entries.length === 1;
+  let failure = 0;
+  function remember(error: unknown, isHistory = false) {
+    const known = error instanceof Error ? FAILURES.indexOf(error.message) : -1;
+    failure = Math.max(failure, known < 0 && isHistory ? FAILURES.indexOf('invalid-format') : known);
   }
 
   if (depth < MAX_DEPTH) {
@@ -189,10 +190,10 @@ async function readArchive(archive: JSZip, request: HistoryRequest, depth: numbe
       if (source === 'daily') return await readDaily(entry, entries, request);
       return await parseEntry(entry, request);
     } catch (error) {
-      remember(error);
+      remember(error, onlyFile || source !== 'other');
     }
   }
-  throw failure;
+  throw new Error(FAILURES[failure]);
 }
 
 export async function readHistoryArchive(request: HistoryRequest) {
