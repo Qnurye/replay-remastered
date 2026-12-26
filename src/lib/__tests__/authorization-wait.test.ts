@@ -60,6 +60,19 @@ async function openLogin(storefrontId = 'tr') {
   return { instance, localStorage, browser, visibility, authorized, status, complete, fail, options, controller };
 }
 
+it.each(['apple-music-service-view', 'embedding-site'])('opens Apple Music from a tab named %s', async name => {
+  const { instance, options, browser, localStorage } = await openLogin();
+  const tab = Object.assign(browser, { name });
+  instance.authorize.mockImplementation(async () => tab.name === 'apple-music-service-view' ? '' : 'new-user');
+  const login = authorizeAppleMusic('/token', options);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(tab.name).toBe(name === 'embedding-site' ? name : '');
+  await expect(login).resolves.toMatchObject({ musicUserToken: 'new-user' });
+  expect(instance.authorize).toHaveBeenCalledOnce();
+  expect(localStorage.setItem).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 it.each(['tr', 'us'])('resumes a confirmed %s session after a long verification without a popup callback', async storefront => {
   const { instance, options, visibility, authorized, fail, localStorage } = await openLogin(storefront);
   const login = authorizeAppleMusic('/token', options);

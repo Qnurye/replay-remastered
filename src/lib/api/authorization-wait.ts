@@ -9,6 +9,7 @@ const reopenWindowDelay = 1_500;
 const reopenLimit = 3;
 const tokenGrace = 750;
 const confirmationGrace = 2_000;
+const musicKitPopupName = 'apple-music-service-view';
 
 export type WaitingHandler = (waiting: boolean, openLogin?: () => void) => void;
 
@@ -138,6 +139,7 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
         activation = globalThis.navigator?.userActivation?.isActive;
         if (id === 1 && mobileSafari()) watchWindow(safariWindowDelay);
         try {
+          if (window.name === musicKitPopupName) window.name = '';
           instance.authorize().then(token => {
             if (id !== launches || signal.aborted) return;
             if (status === 'denied' || status === 'unavailable') return reject(new AppleAuthError('authorize', status));
