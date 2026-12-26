@@ -130,6 +130,69 @@ it('carries privacy and prefetch preferences, ignores spoofed geo and never trac
   expect(ctx.waitUntil).not.toHaveBeenCalled();
 });
 
+const image = '/artwork-proxy?url=' + encodeURIComponent('https://is1-ssl.mzstatic.com/image/thumb/example.png');
+const replayable = [
+  ['developer token', '/token', { headers }],
+  ['artwork', image, { headers }],
+  ['poster check', '/26', { method: 'HEAD' }],
+  ['private poster visit', '/26', { headers: { 'Sec-GPC': '1' } }],
+  ['private counter', '/c', json({}, { DNT: '1' })],
+];
+const counted = [
+  ['counter', '/c', json({ event: 'report_ready' })],
+  ['poster visit', '/26', {}],
+];
+const failures = [
+  ['a gateway timeout', async () => new Response('timeout', { status: 504 }), 504],
+  ['a connection error', async () => { throw new Error('net_exception_connect_timeout'); }, 502],
+];
+
+for (const [failure, fail, status] of failures) {
+  it.each(replayable)(`repeats an uncounted %s once after ${failure}`, async (_, path, init) => {
+    send.mockImplementationOnce(fail);
+    expect((await dispatch(path, init)).status).toBe(200);
+    expect(send).toHaveBeenCalledTimes(2);
+    const [first, second] = send.mock.calls;
+    expect(second[0]).toBe(first[0]);
+    expect(second[1]).toMatchObject({ method: first[1].method, headers: first[1].headers, body: first[1].body });
+  });
+
+  it.each(replayable)(`reports an unresolved %s after ${failure}`, async (_, path, init) => {
+    send.mockImplementation(fail);
+    const response = await dispatch(path, init);
+    expect(response.status).toBe(status);
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(counted)(`never repeats a %s after ${failure}`, async (_, path, init) => {
+    send.mockImplementation(fail);
+    expect((await dispatch(path, init)).status).toBe(status);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+}
+
+it.each([400, 403, 502, 503])('passes a %i answer through without repeating it', async status => {
+  send.mockImplementation(async () => new Response(null, { status }));
+  expect((await dispatch('/token', { headers })).status).toBe(status);
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('recovers a stalled token before the browser gives up after ten seconds', async () => {
+  vi.useFakeTimers();
+  try {
+    send.mockImplementationOnce((_, init) => new Promise((_, reject) => {
+      setTimeout(() => reject(new Error('net_exception_timeout')), init.eo?.timeoutSetting?.readTimeout ?? 15000);
+    }));
+    const settled = vi.fn();
+    dispatch('/token', { headers }).then(response => settled(response.status));
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(settled).toHaveBeenCalledWith(200);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('scopes caching to static files and keeps entry points revalidating', () => {
   const cache = Object.fromEntries(config.caches.map(({ source, cacheTtl }) => [source, cacheTtl]));
   expect(cache['/assets/*']).toBe(31536000);
