@@ -110,8 +110,8 @@ it('counts first views and B-side switches only once per current, nonempty perso
   const exportFields = { intent: 'save', export_id: crypto.randomUUID(), screen: 'color-ribbon', surface: 'chapter' } as const;
   demo({ event: 'poster_intent', ...exportFields });
   demo({ event: 'poster_result', ...exportFields, outcome: 'web-share' });
-  demo({ event: 'poster_export_error', stage: 'render' });
-  expect(send.mock.calls).toEqual([[{ event: 'client_error', issue: 'poster-render' }]]);
+  demo({ event: 'poster_export_error', stage: 'render', error_origin: 'site-chunk' });
+  expect(send.mock.calls).toEqual([[{ event: 'client_error', issue: 'poster-render', error_origin: 'site-chunk' }]]);
 });
 
 function browser(origin = SITE_ORIGIN, hash = '') {
