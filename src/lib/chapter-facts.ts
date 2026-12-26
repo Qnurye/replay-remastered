@@ -1,4 +1,4 @@
-import { monthCoverage, reportCoverage } from './coverage';
+import { chapterLabel, missingSongNotice, monthCoverage, reportCoverage } from './coverage';
 import { albumMinimum, artistMinimum, datedMinimum, titleTrackMinimum } from './eligibility';
 import { formatPercent, t, type Locale } from './i18n';
 import { clockHeadline, seasonsHeadline } from './i18n/listening-copy';
@@ -16,8 +16,7 @@ export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Local
   const total = tracks.length;
   const hasCatalogCovers = source === 'apple-music' || !!report.tierB?.chart?.covers;
   const copy = methods[locale];
-  const label = (id: SlideId) => t(`chapter.${id}`, undefined, locale);
-  const title = label(slide);
+  const title = chapterLabel(report, slide, locale);
   const rows: FactsSheetRow[] = [];
   function row(label: string, value: string, detail?: string) {
     rows.push({ label, value, detail });
@@ -32,18 +31,19 @@ export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Local
   const newShare = share(split.current.length, split.current.length + split.earlier.length);
   const overlapShare = share(overlap.hits.length, overlap.eligible.length);
   const chart = t('slide05.songsCount', { count: total }, locale);
-  const timed = tracks.slice(0, 10).filter(song => song.durationInMillis > 0);
+  const timed = report.topSongs.filter(song => song.durationInMillis > 0);
   const years = age.effectiveYears;
   switch (slide) {
     case 'color-ribbon':
       row(copy.chart, chart, hasCatalogCovers ? copy.colors : copy.generated);
       break;
     case 'top-song':
-      row(`#${sides.a} / ${total}`, report.topSong.name, report.topSong.artistName);
-      if (source !== 'local') row(copy.chart, chart, copy.rank);
+      row(sides.a === 1 ? `#1 / ${total}` : `#${sides.a}`, report.topSong.name, report.topSong.artistName);
+      if (source !== 'local') row(copy.chart, chart, missingSongNotice(report, slide, locale) || copy.rank);
       break;
     case 'top-songs':
-      row(t('slide03.timed', undefined, locale), `${timed.length} / ${mix.ranks.length}`, copy.mix);
+      row(t('slide03.timed', undefined, locale), `${timed.length} / ${mix.ranks.length + (mix.missingRanks?.length ?? 0)}`,
+        missingSongNotice(report, slide, locale) || copy.mix);
       if (mix.shortest && mix.longest && mix.totalSeconds !== null) {
         row(`#${mix.longest} ÷ #${mix.shortest}`, `×${mix.shortestFitsInLongest}`);
       }
@@ -62,7 +62,7 @@ export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Local
         row(t('poster.ageLabel', undefined, locale), t('poster.ageValue', { age: age.listeningAge }, locale),
           age.listeningAge === uncapped ? formula : `${formula} → ${age.listeningAge}`);
       } else gap(t('poster.ageLabel', undefined, locale), age.dated.length, datedMinimum(total));
-      row('A / B', ranks, copy.side);
+      row('A / B', ranks, sides.a === 1 ? copy.side : copy.rank);
       break;
     case 'new-vs-old':
       row(releases, newShare, copy.split);

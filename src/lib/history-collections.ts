@@ -5,10 +5,6 @@ import type { RankedAlbum, RankedArtist, RankedSong, ReplayDataset } from './typ
 
 type Collections = Pick<ReplayDataset, 'albums' | 'artists'>;
 
-export function isCatalogId(id?: string): id is string {
-  return !!id && /^[1-9]\d{0,10}$/.test(id);
-}
-
 export function historyStorefront(country: string) {
   if (/^[a-z]{2}$/i.test(country)) return country.toLowerCase();
   if (!country || country === 'United States' || country === 'N/A' || !Intl.DisplayNames) return 'us';

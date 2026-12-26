@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buildReplayReport } from '../analytics';
 import { savedReplayForImport } from '../api/history-catalog';
 import {
   AppleMusicHttpError,
@@ -650,6 +651,138 @@ function mockApple(handler: (url: URL) => Response) {
 }
 
 const chart = annual(2025, [song('one', 'First Track'), song('two', 'Second')]);
+
+function rankedSong(rank: number, id = String(100 + rank)) {
+  return {
+    id: 'summary-' + rank, type: 'song-period-summaries', attributes: { rank },
+    relationships: { song: { data: [{ id, type: 'songs' }] } },
+  };
+}
+
+describe('Replay chart gaps', () => {
+  it('reuses exact song details from the same year without treating period IDs or other resource types as songs', async () => {
+    const tracks = [
+      rankedSong(1),
+      { id: '102', type: 'song-period-summaries', attributes: { rank: 2 } },
+      { ...rankedSong(3), relationships: { song: { data: [{ type: 'albums', id: '103' }] } } },
+      song('104', 'Fourth'),
+    ];
+    const current = month('2026-01', { year: 2026, month: 1 });
+    const monthly = { ...current, views: { 'top-songs': { data: [song('101', 'First')] } } };
+    const requests = mockApple(({ searchParams }) => {
+      if (searchParams.get('filter[year]') === 'latest') return Response.json({
+        data: [annual(2026, tracks), monthly], included: [song('102', 'Unrelated'), song('103', 'Other')],
+      });
+      return Response.json({ data: [] });
+    });
+    const dataset = await fetchMusicSummaries(session);
+    expect(dataset.songs.map(({ name, rank }) => [name, rank])).toEqual([['First', 1], ['Fourth', 4]]);
+    expect(dataset.unavailableSongs).toEqual([{ rank: 2 }, { rank: 3 }]);
+    expect(requests.filter(url => url.pathname.includes('/catalog/') && !url.searchParams.has('relate'))).toEqual([]);
+  });
+
+  it.each([401, 403, 429])('does not retry a refused catalog request (%i) in a different region', async status => {
+    const requests = mockApple(({ pathname, searchParams }) => {
+      if (searchParams.get('filter[year]') === 'latest') return Response.json({
+        data: [annual(2026, [rankedSong(1), song('102', 'Second')])],
+      });
+      if (pathname.includes('/catalog/')) return new Response(null, { status });
+      return Response.json({ data: [] });
+    });
+    const dataset = await fetchMusicSummaries(session, 2026, vi.fn());
+    expect(dataset.unavailableSongs).toEqual([{ rank: 1, id: '101' }]);
+    expect(requests.filter(url => url.pathname.includes('/catalog/') && !url.searchParams.has('relate'))).toHaveLength(1);
+  });
+
+  it('retains exact matches and aborts stalled equivalent lookups within the recovery budget', async () => {
+    vi.useFakeTimers();
+    let lookup: AbortSignal | null | undefined;
+    vi.stubGlobal('fetch', async (input: string, options: RequestInit) => {
+      const { pathname, searchParams } = new URL(input);
+      if (searchParams.get('filter[year]') === 'latest') return Response.json({
+        data: [annual(2026, [rankedSong(1), rankedSong(2), song('103', 'Third')])],
+      });
+      if (pathname === '/v1/catalog/us/songs') return Response.json({ data: [song('101', 'First')] });
+      if (searchParams.has('filter[equivalents]')) {
+        lookup = options.signal;
+        return new Promise(() => {});
+      }
+      if (pathname.includes('/catalog/') && !searchParams.has('relate')) return new Response(null, { status: 404 });
+      return Response.json({ data: [] });
+    });
+    const pending = fetchMusicSummaries(session, 2026, vi.fn());
+    await vi.advanceTimersByTimeAsync(3000);
+    const dataset = await pending;
+    expect(lookup?.aborted).toBe(true);
+    expect(dataset.songs.map(song => song.rank)).toEqual([1, 3]);
+    expect(dataset.unavailableSongs).toEqual([{ rank: 2, id: '102' }]);
+  });
+
+  it('recovers missing titles by catalog ID and unique equivalents, retaining the original ranks and signal IDs', async () => {
+    const chart = annual(2026, [rankedSong(4), rankedSong(2), rankedSong(1), rankedSong(3)]);
+    const calls: Array<[string, string | null, string | null]> = [];
+    vi.stubGlobal('fetch', async (input: string, options: RequestInit) => {
+      const { pathname, searchParams } = new URL(input);
+      if (searchParams.get('filter[year]') === 'latest') return Response.json({
+        data: [chart], included: [song('104', 'Fourth'), { id: '101', type: 'songs', attributes: {} }],
+      });
+      if (pathname === '/v1/me/ratings/songs') return Response.json({ data: [{ id: '102', attributes: { value: 1 } }] });
+      if (!pathname.startsWith('/v1/catalog/') || searchParams.has('relate')) return Response.json({ data: [] });
+      const equivalents = searchParams.get('filter[equivalents]');
+      calls.push([pathname, equivalents ?? searchParams.get('ids'), new Headers(options.headers).get('Music-User-Token')]);
+      if (equivalents) return Response.json({
+        data: [song('999', 'Unrelated'), song('502', 'Second')],
+        meta: { filters: { equivalents: { '102': [{ type: 'songs', id: '502' }] } } },
+      });
+      if (pathname === '/v1/catalog/us/songs') return Response.json({ data: [song('101', 'First')] });
+      return Response.json({ data: [song('103', 'Third')] });
+    });
+    const dataset = await fetchMusicSummaries(session);
+    expect(dataset.songs.map(({ id, name, rank }) => [id, name, rank])).toEqual([
+      ['101', 'First', 1], ['102', 'Second', 2], ['103', 'Third', 3], ['104', 'Fourth', 4],
+    ]);
+    expect(dataset.songs[1].catalogMatch).toEqual({ id: '502', by: 'equivalent' });
+    expect(dataset.extended?.songSignals['102']).toMatchObject({ rating: 1 });
+    expect(dataset.extended?.multiYear?.at(-1)?.topSongName).toBe('First');
+    expect(calls).toEqual([
+      ['/v1/catalog/cn/songs', '101,102,103', session.musicUserToken],
+      ['/v1/catalog/us/songs', '101,102', null],
+      ['/v1/catalog/cn/songs', '102', null],
+    ]);
+    expect(buildReplayReport(dataset).portrait.mix.missingRanks).toBeUndefined();
+  });
+
+  it('keeps unresolved places out of the total and never promotes lower ranks into the top ten', async () => {
+    const available = [4, 6, 10, 11, 14, 15, 16, 17, 18, 19];
+    const tracks = Array.from({ length: 19 }, (_, index) => rankedSong(index + 1));
+    const included = available.map(rank => {
+      const track = song(String(100 + rank), 'Track ' + rank);
+      return { ...track, attributes: { ...track.attributes, durationInMillis: 180000 } };
+    });
+    mockApple(({ searchParams }) => {
+      if (searchParams.get('filter[year]') === 'latest') return Response.json({ data: [annual(2026, tracks)], included });
+      if (searchParams.has('filter[equivalents]')) return Response.json({
+        data: [song('201', 'Candidate'), song('202', 'Other')],
+        meta: { filters: { equivalents: { '101': [{ id: '201', type: 'songs' }, { id: '202', type: 'songs' }] } } },
+      });
+      return Response.json({ data: [] });
+    });
+    const dataset = await fetchMusicSummaries(session);
+    expect(dataset.songs.map(track => track.rank)).toEqual(available);
+    for (const locale of ['zh', 'en'] as const) {
+      const report = buildReplayReport(dataset, undefined, locale);
+      expect(report.topSong.rank).toBe(4);
+      expect(report.topSongs.map(song => song.rank)).toEqual([4, 6, 10]);
+      expect(report.portrait.mix).toMatchObject({
+        ranks: [4, 6, 10], missingRanks: [1, 2, 3, 5, 7, 8, 9], totalSeconds: null, longest: null,
+      });
+      expect(report.portrait.lead.tripleFirst).toBe(false);
+      expect(report.topSong.judgment).toContain('4');
+      expect(report.portrait.cues['share-poster']?.line).toContain('4');
+      expect(dataset.extended?.multiYear?.at(-1)?.topSongName).toBeUndefined();
+    }
+  });
+});
 
 describe('Apple Music extended summaries', () => {
   it('combines independent annual charts in year order and reuses the previous chart', async () => {

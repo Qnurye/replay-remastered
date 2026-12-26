@@ -46,6 +46,7 @@ export default {
   'tierB.tracksNote': '同じ時間（UTC）の同じ曲名は 1 回だけ集計します。この履歴には再生時間がありません。',
   'tierB.recentNote': '最近再生した曲の記録です。各行の合計を最後に再生した日（UTC）に集計します。',
   'edge.openHistory': '再生履歴をインポート',
+  'coverage.missingRanks': '{ranks}位の曲の情報を取得できませんでした。',
   'coverage.unknown': '集計終了日不明',
   'coverage.months': '月別データ {n} か月',
   'coverage.local': '端末',

@@ -124,21 +124,28 @@ function lightProfile(tracks: RankedSong[]): Portrait['light'] {
 
 function leadProfile(tracks: RankedSong[], artist: string, album?: RankedAlbum): Portrait['lead'] {
   const [a, ...rest] = tracks;
-  const performer = nameKey(a?.artistName);
+  if (a?.rank !== 1) return { shortest: false, tripleFirst: false, nextArtistRank: null };
+  const performer = nameKey(a.artistName);
   const record = album && albumKey(album.name, album.artistName);
   return {
-    shortest: tracks.length >= 10 && tracks.every(validDuration)
+    shortest: tracks.length >= 10 && tracks.every((song, index) => song.rank === index + 1 && validDuration(song))
       && rest.every(song => song.durationInMillis > a.durationInMillis),
-    tripleFirst: !!record && performer === nameKey(artist) && record === albumKey(a?.albumName, a?.artistName),
+    tripleFirst: !!record && !!performer && album?.rank === 1 && performer === nameKey(artist) && record === albumKey(a.albumName, a.artistName),
     nextArtistRank: performer ? rest.find(song => song.rank <= 10 && nameKey(song.artistName) === performer)?.rank ?? null : null,
   };
 }
 
-function mixProfile(tracks: RankedSong[]): Portrait['mix'] {
-  const songs = tracks.slice(0, 10);
+function mixProfile(tracks: RankedSong[], dataset: ReplayDataset): Portrait['mix'] {
+  const songs = tracks.filter(song => song.rank <= 10);
   const ranks = songs.map(rankOf);
-  if (!songs.length || !songs.every(validDuration)) {
-    return { ranks, endMs: null, totalSeconds: null, shortest: null, longest: null, shortestFitsInLongest: 0, hourCrossIndex: null, hourCrossRank: null };
+  const last = Math.max(tracks.at(-1)?.rank ?? 0, dataset.unavailableSongs?.at(-1)?.rank ?? 0);
+  const missingRanks = dataset.source === 'apple-music'
+    ? Array.from({ length: Math.min(last, 10) }, (_, index) => index + 1).filter(rank => !ranks.includes(rank)) : [];
+  if (missingRanks.length || !songs.length || !songs.every(validDuration)) {
+    return {
+      ranks, ...(missingRanks.length > 0 && { missingRanks }), endMs: null, totalSeconds: null,
+      shortest: null, longest: null, shortestFitsInLongest: 0, hourCrossIndex: null, hourCrossRank: null,
+    };
   }
   let total = 0;
   const endMs = songs.map(song => total += song.durationInMillis);
@@ -638,7 +645,8 @@ export function visibleSlides(portrait: Portrait, hasAlbums: boolean, { insights
     slides.push('share-poster');
     return slides;
   }
-  const slides: SlideId[] = ['color-ribbon', 'top-song', 'top-songs'];
+  const slides: SlideId[] = ['color-ribbon', 'top-song'];
+  if (portrait.mix.ranks.length) slides.push('top-songs');
   if (hasAlbums) slides.push('artists-albums');
   if (age.birthYear !== null || portrait.sides.b !== null) slides.push('release-era');
   if (age.dated.length > 1 && (split.current.length > 0 || (split.yearSpan !== null && split.yearSpan > 0))) {
@@ -690,8 +698,8 @@ export function buildPortrait(
   const portrait: Portrait = {
     ...profile, overlap,
     light: lightProfile(tracks),
-    lead: leadProfile(tracks, artists[0]?.name, albums[0]),
-    mix: mixProfile(tracks),
+    lead: leadProfile(tracks, artists.find(artist => artist.rank === 1)?.name ?? '', albums[0]),
+    mix: mixProfile(tracks, dataset),
     pulse: pulseProfile(tracks, artists, dataset.extended),
     craft: craftProfile(tracks, rankedAlbums, locale, dataset.extended),
     verdict: verdictFor({ ...profile, overlap }, families, front.length, albums.length, dataset.year, locale),

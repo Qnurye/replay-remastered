@@ -17,6 +17,7 @@
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { clock } from '../../report-tracks';
+  import { missingSongNotice } from '../../coverage';
   import { usePagePoster } from '../../poster/page';
   import { topSongsPoster } from '../../poster/pages/library';
 
@@ -62,7 +63,9 @@
 
   $effect(() => player?.subscribe((next) => (snapshot = next)));
 
-  const songs = $derived((report.portrait.tracks.length ? report.portrait.tracks : report.topSongs).slice(0, 10));
+  const songs = $derived(report.topSongs);
+  const missing = $derived(missingSongNotice(report, 'top-songs', i18n.locale));
+  const chartSize = $derived(songs.length + (report.portrait.mix.missingRanks?.length ?? 0));
   const totalMs = $derived(songs.reduce((sum, song) => sum + song.durationInMillis, 0));
   const totalSeconds = $derived(report.portrait.mix.totalSeconds);
   const timedCount = $derived(songs.filter(song => song.durationInMillis > 0).length);
@@ -430,7 +433,7 @@
       <div class="total">
         {#if totalSeconds === null}
           <p class="story-line" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{i18n.t('slide03.timed')}</p>
-          <p class="duration tabular">{timedCount} / {songs.length}</p>
+          <p class="duration tabular">{timedCount} / {chartSize}</p>
         {:else}
           <p class="story-line" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{runtimeLabel}</p>
           <p class="duration tabular">{runtime}</p>
@@ -525,6 +528,9 @@
   {/if}
 
   <div class="lineup">
+    {#if missing}
+      <p class="missing">{missing}</p>
+    {/if}
     <GlassList
       items={songs}
       key={(song) => song.id}
@@ -975,6 +981,14 @@
 
   .lineup {
     min-width: 0;
+  }
+
+  .missing {
+    margin: 0 0 10px;
+    font: 13px/1.5 var(--font-ui);
+    text-align: start;
+    text-wrap: pretty;
+    color: var(--text-secondary);
   }
 
   :global(.s03-flight) {

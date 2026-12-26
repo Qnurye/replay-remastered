@@ -11,6 +11,7 @@
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { resolveSides } from '../../report-tracks';
+  import { missingSongNotice } from '../../coverage';
   import { usePagePoster } from '../../poster/page';
   import { topSongPoster } from '../../poster/pages/library';
 
@@ -49,20 +50,8 @@
 
   $effect(() => () => onTintOverride?.(null));
 
-  const tripleFirst = $derived.by(() => {
-    if (report.portrait.lead.tripleFirst) return true;
-    const key = (value: string | undefined) => value?.normalize('NFKC').trim().toLowerCase() ?? '';
-    const artist = report.artistsAndAlbums.artists[0];
-    const album = report.artistsAndAlbums.albums[0];
-    return (
-      !!artist &&
-      !!album &&
-      key(artist.name) === key(song.artistName) &&
-      key(album.name) === key(song.albumName) &&
-      key(album.artistName) === key(song.artistName)
-    );
-  });
-
+  const tripleFirst = $derived(report.portrait.lead.tripleFirst);
+  const missing = $derived(missingSongNotice(report, 'top-song', i18n.locale));
   const rankLabel = $derived(
     song.rank === 1
       ? i18n.t('slide02.topSong')
@@ -137,6 +126,9 @@
       <p class="rank-kicker">{rankLabel}</p>
       <h1 class="title is-song" lang={songLang}>{songTitle}</h1>
       <p class="artist" lang={songLang}>{artistName}</p>
+      {#if missing}
+        <p class="missing">{missing}</p>
+      {/if}
     </header>
   {/if}
 
@@ -392,6 +384,13 @@
     overflow-wrap: anywhere;
     font-size: 15px;
     color: var(--text-secondary);
+  }
+
+  .missing {
+    margin: 0;
+    font: 13px/1.5 var(--font-ui);
+    color: var(--text-secondary);
+    text-wrap: pretty;
   }
 
   .credit-title {

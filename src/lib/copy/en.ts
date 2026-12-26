@@ -37,6 +37,7 @@ function colorCue({ light }: Portrait) {
 }
 
 function leadCue({ tracks: [a], lead }: Portrait, year: number) {
+  if (a.rank !== 1) return cue(`“${a.name}” ranked #${a.rank} on your ${year} chart.`, a.artistName, [a.rank]);
   if (lead.tripleFirst) return cue(`${a.artistName} swept all three charts.`, 'Top song, album and artist', [a.rank]);
   if (lead.shortest) return cue('Your shortest track took first place.', clock(Math.round(a.durationInMillis / 1000)), [a.rank]);
   if (lead.nextArtistRank) return cue(`${a.artistName} comes back at #${lead.nextArtistRank}.`, null, [a.rank, lead.nextArtistRank]);
@@ -45,6 +46,7 @@ function leadCue({ tracks: [a], lead }: Portrait, year: number) {
 
 function mixCue({ mix }: Portrait, song: SongAt) {
   const { totalSeconds, longest, shortest, shortestFitsInLongest, ranks, hourCrossIndex } = mix;
+  if (mix.missingRanks) return cue(`Details are missing for ${count(mix.missingRanks.length, 'track')} in your top ten.`, null, ranks);
   const front = `Your top ${ranks.length}`;
   if (totalSeconds === null || longest === null || shortest === null) return cue(`${front} starts with “${song(ranks[0]).name}”.`, 'Some runtimes are missing', ranks);
   if (shortestFitsInLongest >= 2) {
@@ -216,7 +218,7 @@ export function buildPortraitCopyEn(portrait: Portrait, year: number, slides: Sl
     'genre-map': () => genreCue(portrait),
     ...listening,
     identity: () => cue(title, verdict.evidence || aside, ranks),
-    'share-poster': () => cue(b ? `Flip your #1 over for #${b.rank}.` : 'Your #1 gets the whole poster.', title, ranks),
+    'share-poster': () => cue(b ? `Flip your #${a.rank} over for #${b.rank}.` : `Your #${a.rank} gets the whole poster.`, title, ranks),
   };
   const cues: Portrait['cues'] = {};
   for (const slide of slides) cues[slide] = chapters[slide]();

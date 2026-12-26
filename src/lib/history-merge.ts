@@ -1,6 +1,6 @@
 import { catalogImage } from './api/apple-artwork';
-import { canonical, creditAliases, nameKey, validDuration } from './catalog-name';
-import { historyCollections, isCatalogId } from './history-collections';
+import { canonical, creditAliases, isCatalogId, nameKey, validDuration } from './catalog-name';
+import { historyCollections } from './history-collections';
 import type { PlayHistoryImportResult } from './tier-b-csv';
 import type { MonthlyHighlight, RankedArtist, RankedSong, ReplayDataset } from './types';
 
@@ -203,7 +203,30 @@ function supplementFromHighlights(history: ReplayDataset, official: ReplayDatase
   return { ...history, songs };
 }
 
-function mergeHistory(history: ReplayDataset, official: ReplayDataset) {
+function restoreChartSongs(history: ReplayDataset, official: ReplayDataset) {
+  if (!official.unavailableSongs?.length) return official;
+  const byId = new Map(history.songs.filter(song => isCatalogId(song.id) && song.catalogMatch?.by !== 'title')
+    .map(song => [song.id, song]));
+  const songs = [...official.songs];
+  const ranks = new Set(songs.map(song => song.rank));
+  for (const song of songs) byId.delete(song.id);
+  const unavailableSongs: typeof official.unavailableSongs = [];
+  for (const entry of official.unavailableSongs) {
+    const { id, rank } = entry;
+    const song = id && byId.get(id);
+    if (!song || ranks.has(rank)) {
+      unavailableSongs.push(entry);
+      continue;
+    }
+    songs.push({ ...song, rank });
+    ranks.add(rank);
+    byId.delete(song.id);
+  }
+  return { ...official, songs: songs.sort((a, b) => a.rank - b.rank), unavailableSongs };
+}
+
+function mergeHistory(history: ReplayDataset, replay: ReplayDataset) {
+  const official = restoreChartSongs(history, replay);
   const translate = creditAliases(history.songs);
   const byId = new Map(official.songs.map(song => [song.id, song]));
   const matches = new Map<string, RankedSong>();
@@ -227,7 +250,7 @@ function mergeHistory(history: ReplayDataset, official: ReplayDataset) {
     const match = linked.get(song.id);
     return match ? withDetails(song, match) : song;
   });
-  let rank = songs.reduce((max, song) => Math.max(max, song.rank), 0);
+  let rank = songs.reduce((max, song) => Math.max(max, song.rank), official.unavailableSongs?.at(-1)?.rank ?? 0);
   for (const song of local.songs) {
     if (!matches.has(song.id)) songs.push({ ...song, rank: ++rank });
   }
@@ -267,7 +290,8 @@ export function historySources(imported: PlayHistoryImportResult, live?: ReplayD
     && imported.dataset.source === 'local' && live.songs.length ? live : undefined;
   const combined = official && mergeHistory(imported.dataset, official);
   const { coverage, missingArtwork } = combined ?? historyCoverage(imported.dataset);
-  const chart = { ...coverage, shared: combined?.shared, officialTotal: official?.songs.length };
+  const officialTotal = official && official.songs.length + (official.unavailableSongs?.length ?? 0);
+  const chart = { ...coverage, shared: combined?.shared, officialTotal };
   return {
     imported, official, dataset: combined?.dataset ?? imported.dataset, missingArtwork,
     tierB: { ...imported.tierB, chart },

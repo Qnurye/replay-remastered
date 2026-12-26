@@ -1,23 +1,12 @@
-import { canonical, creditAliases } from '../catalog-name';
+import { canonical, creditAliases, isCatalogId } from '../catalog-name';
 import { count } from '../count';
-import { isCatalogId } from '../history-collections';
 import { ribbonArtwork } from '../landing/ribbon-artwork';
 import { enrichHistory, matchSong, originalCover, searchTerm } from '../history-merge';
-import type {
-  AppleMusicAlbumResource, AppleMusicArtistResource, AppleMusicSongResource,
-  RankedAlbum, RankedArtist, RankedSong, ReplayDataset,
-} from '../types';
+import type { AppleMusicAlbumResource, RankedAlbum, RankedArtist, RankedSong, ReplayDataset } from '../types';
 import { catalogAlbum, catalogBase, catalogSong, fetchMusicSummaries, isAppleMusicAuthError } from './apple-music';
 import { fetchDeveloperToken, hasSavedAppleSession, rejectAppleSession, tryRestoreAppleSession } from './musickit';
 import { rememberCovers } from './saved-apple-session';
-
-type CatalogSong = Omit<AppleMusicSongResource, 'relationships' | 'type'> & {
-  type: 'songs' | 'music-videos';
-  relationships?: {
-    albums?: { data?: AppleMusicAlbumResource[] };
-    artists?: { data?: AppleMusicArtistResource[] };
-  };
-};
+import { fetchCatalogBatch, optionalLookup, requestOptions, type CatalogSong, type Lookup } from './song-catalog';
 
 const batchSize = 300;
 const parallelRequests = 4;
@@ -34,48 +23,8 @@ function chartIds(dataset: ReplayDataset, missingOnly = false) {
   return [...new Set(ids.filter(isCatalogId))].sort();
 }
 
-function requestOptions(token: string, signal: AbortSignal): RequestInit {
-  return {
-    headers: { Authorization: `Bearer ${token}` },
-    credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store', signal,
-  };
-}
-
 function regionOf(dataset: ReplayDataset) {
   return /^[a-z]{2}$/.test(dataset.storefront) ? dataset.storefront : 'us';
-}
-
-type Lookup = 'songs' | 'equivalents' | 'music-videos';
-
-interface CatalogResponse {
-  data: CatalogSong[];
-  meta?: { filters?: { equivalents?: Record<string, { type: string; id: string }[]> } };
-}
-
-async function fetchBatch(storefront: string, ids: string[], token: string, signal: AbortSignal, mode: Lookup) {
-  const key = mode === 'equivalents' ? 'filter%5Bequivalents%5D' : 'ids';
-  const type = mode === 'music-videos' ? mode : 'songs';
-  const url = `https://api.music.apple.com/v1/catalog/${storefront}/${type}?${key}=${ids.join(',')}`;
-  const options = requestOptions(token, signal);
-  let response = await fetch(type === 'songs' ? url + extraFields : url, options);
-  if (response.status === 400 && type === 'songs') response = await fetch(url, options);
-  if (response.status === 429 || response.status === 401 || response.status === 403) return null;
-  if (!response.ok) return;
-  const { data, meta } = await response.json() as CatalogResponse;
-  const songs = new Map(data.filter(item => item.type === type && isCatalogId(item.id) && item.attributes?.name)
-    .map(item => [item.id, item]));
-  const result = new Map<string, CatalogSong>();
-  for (const id of ids) {
-    let target = id;
-    if (mode === 'equivalents') {
-      const candidates = meta?.filters?.equivalents?.[id];
-      if (candidates?.length !== 1 || candidates[0].type !== 'songs') continue;
-      target = candidates[0].id;
-    }
-    const song = songs.get(target);
-    if (song) result.set(id, song);
-  }
-  return result;
 }
 
 function catalogResults() {
@@ -124,7 +73,7 @@ async function lookup(
       while (!signal.aborted && !stopped && offset < pending.length) {
         const batch = pending.slice(offset, offset + limit);
         offset += batch.length;
-        const results = await fetchBatch(storefront, batch, token, signal, mode).catch(() => undefined);
+        const results = await fetchCatalogBatch(storefront, batch, token, signal, mode, extraFields).catch(() => undefined);
         if (signal.aborted) return;
         if (results === null) {
           stopped = true;
@@ -149,25 +98,6 @@ async function lookup(
   for (const fallback of ['us', 'jp']) {
     if (!missing.length || stopped || signal.aborted) break;
     if (fallback !== region) missing = await collect(fallback, missing, 'equivalents');
-  }
-}
-
-async function optionalLookup<T>(cancel: AbortSignal, timeout: number, run: (signal: AbortSignal) => Promise<T>) {
-  if (cancel.aborted) return;
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  const timer = setTimeout(abort, timeout);
-  cancel.addEventListener('abort', abort, { once: true });
-  try {
-    return await Promise.race([
-      run(controller.signal),
-      new Promise<undefined>(resolve => controller.signal.addEventListener('abort', () => resolve(undefined), { once: true })),
-    ]);
-  } catch {
-    return;
-  } finally {
-    clearTimeout(timer);
-    cancel.removeEventListener('abort', abort);
   }
 }
 
