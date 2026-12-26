@@ -16,11 +16,15 @@ afterEach(() => {
 
 async function openLogin(storefrontId = 'tr') {
   vi.useFakeTimers();
-  let complete!: (token: string) => void;
-  let fail!: (error: Error) => void;
-  const pending = new Promise<string>((resolve, reject) => { complete = resolve; fail = reject; });
+  let resolveLogin!: (token: string) => void;
+  let rejectLogin!: (error: unknown) => void;
+  const complete = (token: string) => resolveLogin(token);
+  const fail = (error: unknown) => rejectLogin(error);
   const instance = Object.assign(new EventTarget(), {
-    authorize: vi.fn(() => pending),
+    authorize: vi.fn(() => new Promise<string>((resolve, reject) => {
+      resolveLogin = resolve;
+      rejectLogin = reject;
+    })),
     authorizationStatus: 0, musicUserToken: '', isAuthorized: false, storefrontId,
     unauthorize: vi.fn(async () => {
       instance.isAuthorized = false;
@@ -46,11 +50,14 @@ async function openLogin(storefrontId = 'tr') {
   function authorized(token = 'new-user') {
     Object.assign(instance, { isAuthorized: true, authorizationStatus: 3, musicUserToken: token });
   }
+  function status(authorizationStatus: number) {
+    instance.dispatchEvent(Object.assign(new Event('authorizationStatusDidChange'), { authorizationStatus }));
+  }
   const onWaiting = vi.fn();
   const onAuthMethod = vi.fn();
   const controller = new AbortController();
   const options = { onWaiting, onAuthMethod, signal: controller.signal };
-  return { instance, localStorage, browser, visibility, authorized, complete, fail, options, controller };
+  return { instance, localStorage, browser, visibility, authorized, status, complete, fail, options, controller };
 }
 
 it.each(['tr', 'us'])('resumes a confirmed %s session after a long verification without a popup callback', async storefront => {
@@ -140,18 +147,198 @@ it('starts the confirmation window on return if MusicKit rejected while Safari w
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it('preserves the original error when the return does not yield a confirmed credential', async () => {
-  const { instance, visibility, options, fail, localStorage } = await openLogin();
-  const rejected = expect(authorizeAppleMusic('/token', options)).rejects.toThrow('unauthorized');
+const unauthorized = Object.assign(new Error('Unauthorized'), { name: 'AUTHORIZATION_ERROR' });
+
+it.each(['unauthorized', 'authorization-error', 'missing-user-token', 'popup-closed'])(
+  'retries %s three times and preserves the last failure', async reason => {
+    const { instance, options, status, visibility, localStorage } = await openLogin();
+    instance.musicUserToken = 'unconfirmed';
+    instance.authorize.mockImplementation(async () => {
+      if (reason === 'popup-closed') throw new Error('User closed the window');
+      if (reason === 'unauthorized') status(0);
+      else {
+        visibility(true);
+        visibility(false);
+      }
+      if (reason === 'missing-user-token') return '';
+      throw reason === 'unauthorized' ? unauthorized : { errorCode: 'AUTHORIZATION_ERROR' };
+    });
+    const failure = expect(authorizeAppleMusic('/token', options)).rejects.toMatchObject({
+      failure: { auth_stage: 'authorize', auth_reason: reason },
+    });
+    for (const attempt of [1, 2, 3, 4]) {
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(instance.authorize).toHaveBeenCalledTimes(attempt);
+      expect(options.onAuthMethod).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    await failure;
+    expect(instance.authorize).toHaveBeenCalledTimes(4);
+    expect(options.onWaiting).not.toHaveBeenCalled();
+    expect(options.onAuthMethod).toHaveBeenCalledOnce();
+    expect(localStorage.setItem).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  },
+);
+
+it('accepts a token on the last retry and writes one session', async () => {
+  const { instance, options, localStorage, status } = await openLogin();
+  for (let i = 0; i < 3; i++) instance.authorize.mockImplementationOnce(async () => {
+    status(0);
+    throw unauthorized;
+  });
+  instance.authorize.mockResolvedValueOnce('fresh');
+  const login = authorizeAppleMusic('/token', options);
+  await vi.advanceTimersByTimeAsync(6_000);
+  await expect(login).resolves.toMatchObject({ musicUserToken: 'fresh' });
+  expect(instance.authorize).toHaveBeenCalledTimes(4);
+  expect(localStorage.setItem).toHaveBeenCalledOnce();
+  expect(options.onAuthMethod).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('waits for a visible page and a settled request before reopening Apple', async () => {
+  const { instance, visibility, options, controller, browser, status, fail } = await openLogin();
+  const cancelled = expect(authorizeAppleMusic('/token', options)).rejects.toThrow('cancelled');
+  status(0);
+  for (const event of ['blur', 'focus', 'pageshow']) browser.dispatchEvent(new Event(event));
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(instance.authorize).toHaveBeenCalledOnce();
+  visibility(true);
+  fail(unauthorized);
+  await vi.advanceTimersByTimeAsync(60_000);
+  visibility(false);
+  await vi.advanceTimersByTimeAsync(1_000);
+  visibility(true);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(instance.authorize).toHaveBeenCalledOnce();
+  visibility(false);
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(instance.authorize).toHaveBeenCalledTimes(2);
+  controller.abort();
+  await cancelled;
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each([
+  [{ code: 'USER_CANCELLED' }, 'cancelled'],
+  [new Error('Access denied'), 'denied'],
+  [{ errorCode: 'POPUP_BLOCKED' }, 'popup-blocked'],
+  [new TypeError('Failed to fetch'), 'network'],
+  [{ status: 401, message: 'Unauthorized' }, 'http-401'],
+  [{ status: 503, message: 'Unauthorized' }, 'http-5xx'],
+  [{ errorCode: 'INVALID_DEVELOPER_TOKEN' }, 'invalid-token'],
+] as const)('does not retry %j even when Apple resets its status', async (error, reason) => {
+  const { instance, visibility, status, options, fail } = await openLogin();
+  const failure = expect(authorizeAppleMusic('/token', options)).rejects.toMatchObject({
+    failure: { auth_stage: 'authorize', auth_reason: reason },
+  });
   visibility(true);
   visibility(false);
-  instance.musicUserToken = 'unconfirmed';
-  fail(new Error('Unauthorized'));
-  await vi.advanceTimersByTimeAsync(2_000);
-  await rejected;
+  status(0);
+  fail(error);
+  await failure;
   expect(instance.authorize).toHaveBeenCalledOnce();
-  expect(localStorage.setItem).not.toHaveBeenCalled();
-  expect(options.onAuthMethod).toHaveBeenCalledWith('interactive', { auth_page: 'hidden', auth_status: 'undetermined' });
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each([[1, 'denied'], [-1, 'unavailable'], [2, 'unauthorized'], [3, 'unauthorized']] as const)(
+  'stops retrying when Apple returns status %i on the second attempt', async (value, reason) => {
+    const { instance, options, status, fail } = await openLogin();
+    instance.authorize.mockRejectedValueOnce(new Error('Popup closed'));
+    const failure = expect(authorizeAppleMusic('/token', options)).rejects.toThrow(reason);
+    await vi.advanceTimersByTimeAsync(2_000);
+    status(value);
+    status(0);
+    fail(unauthorized);
+    await vi.advanceTimersByTimeAsync(2_000);
+    await failure;
+    expect(instance.authorize).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  },
+);
+
+it.each([[1, 'denied'], [-1, 'unavailable'], [2, 'unauthorized'], [3, 'unauthorized']] as const)(
+  'checks MusicKit status %i even when the status event is missing', async (value, reason) => {
+    const { instance, options, visibility, fail } = await openLogin();
+    const failure = expect(authorizeAppleMusic('/token', options)).rejects.toThrow(reason);
+    visibility(true);
+    visibility(false);
+    fail(unauthorized);
+    await vi.advanceTimersByTimeAsync(1_000);
+    instance.authorizationStatus = value;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(instance.authorize).toHaveBeenCalledOnce();
+    await failure;
+    expect(vi.getTimerCount()).toBe(0);
+  },
+);
+
+it('does not reopen Apple if the session changed during confirmation', async () => {
+  const { instance, options, status, fail } = await openLogin();
+  const changed = expect(authorizeAppleMusic('/token', options)).rejects.toThrow('session-changed');
+  status(0);
+  fail(unauthorized);
+  clearInMemoryMusicTokens();
+  await vi.advanceTimersByTimeAsync(2_000);
+  await changed;
+  expect(instance.authorize).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('offers a fresh gesture if an automatic retry stalls and ignores the old action', async () => {
+  const { instance, options, status, fail, localStorage } = await openLogin();
+  const userActivation = { isActive: true };
+  vi.stubGlobal('navigator', { userActivation });
+  const login = authorizeAppleMusic('/token', options);
+  await vi.advanceTimersByTimeAsync(15_000);
+  const stale = options.onWaiting.mock.calls[0][1];
+  userActivation.isActive = false;
+  status(0);
+  fail(unauthorized);
+  await vi.advanceTimersByTimeAsync(2_000);
+  stale();
+  expect(options.onWaiting.mock.calls.at(-1)).toEqual([false]);
+  expect(instance.authorize).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(1_500);
+  const resume = options.onWaiting.mock.calls.at(-1)![1];
+  instance.authorize.mockResolvedValueOnce('fresh');
+  userActivation.isActive = true;
+  resume();
+  resume();
+  await expect(login).resolves.toMatchObject({ musicUserToken: 'fresh' });
+  expect(instance.authorize).toHaveBeenCalledTimes(3);
+  expect(localStorage.setItem).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('handles a shared popup closing through the original call after a manual reopen', async () => {
+  const { instance, options, fail, status } = await openLogin();
+  const login = authorizeAppleMusic('/token', options);
+  await vi.advanceTimersByTimeAsync(15_000);
+  instance.authorize.mockReturnValueOnce(new Promise(() => {})).mockResolvedValueOnce('fresh');
+  options.onWaiting.mock.calls[0][1]();
+  status(0);
+  fail(unauthorized);
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(instance.authorize).toHaveBeenCalledTimes(3);
+  await expect(login).resolves.toMatchObject({ musicUserToken: 'fresh' });
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('shares one foreground deadline across retries', async () => {
+  const { instance, options, visibility, fail } = await openLogin();
+  const timeout = expect(authorizeAppleMusic('/token', options)).rejects.toThrow('timeout');
+  await vi.advanceTimersByTimeAsync(40_000);
+  visibility(true);
+  fail(unauthorized);
+  await vi.advanceTimersByTimeAsync(300_000);
+  visibility(false);
+  await vi.advanceTimersByTimeAsync(49_999);
+  expect(instance.authorize).toHaveBeenCalledTimes(2);
+  expect(options.onAuthMethod).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  await timeout;
   expect(vi.getTimerCount()).toBe(0);
 });
 
@@ -184,6 +371,7 @@ it('stops return recovery on cancellation and ignores subsequent SDK events', as
   authorized();
   instance.dispatchEvent(new Event('authorizationStatusDidChange'));
   await vi.advanceTimersByTimeAsync(2_000);
+  expect(instance.authorize).toHaveBeenCalledOnce();
   expect(localStorage.setItem).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
 });

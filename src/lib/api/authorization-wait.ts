@@ -1,10 +1,12 @@
 import type { AuthSignals } from '../metric-fields';
 import { AppleAuthError, musicKitReason } from './auth-failure';
-import { observeAuthorization, type AuthorizationInstance } from './authorization-observer';
+import { authorizationStatus, observeAuthorization, type AuthorizationInstance } from './authorization-observer';
 
 const foregroundLimit = 90_000;
 const hintDelay = 15_000;
 const safariWindowDelay = 4_000;
+const reopenWindowDelay = 1_500;
+const reopenLimit = 3;
 const tokenGrace = 750;
 const confirmationGrace = 2_000;
 
@@ -42,6 +44,8 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
   let waiting = false;
   let leftPage = false;
   let launches = 0;
+  let lastClosedLaunch = 0;
+  let reopens = 0;
   let status: AuthSignals['auth_status'];
   let activation: boolean | undefined;
   const recovery: AuthSignals = {};
@@ -80,14 +84,48 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
         const { error } = pendingFailure;
         confirmation = setTimeout(() => {
           confirmation = undefined;
-          if (!document.hidden && !recover()) reject(error);
+          if (document.hidden) return;
+          status = authorizationStatus(instance, status);
+          if (stopped()) return reject(error);
+          if (recover()) return;
+          if (reopens >= reopenLimit || status === 'authorized' || status === 'restricted') return reject(error);
+          reopens++;
+          lastClosedLaunch = launches;
+          pendingFailure = undefined;
+          leftPage = false;
+          watchWindow(reopenWindowDelay);
+          relaunch();
         }, confirmationGrace);
       }
 
-      function unconfirmed(error: unknown) {
+      function relaunch() {
+        if (waiting) {
+          waiting = false;
+          options.onWaiting?.(false);
+        }
+        clearTimeout(hint);
+        hintAt = foregroundMs + (foregroundStart === undefined ? 0 : performance.now() - foregroundStart) + hintDelay;
+        hint = setTimeout(prompt, hintDelay);
+        launch();
+      }
+
+      function watchWindow(delay: number) {
+        clearTimeout(windowHint);
+        windowHint = setTimeout(() => {
+          if (canOpen()) prompt();
+        }, delay);
+      }
+
+      function unconfirmed(id: number, error: unknown) {
+        if (id <= lastClosedLaunch || signal.aborted) return;
+        status = authorizationStatus(instance, status);
         const reason = error instanceof AppleAuthError ? error.failure.auth_reason : musicKitReason(error, status);
         const ambiguous = reason === 'unauthorized' || reason === 'authorization-error' || reason === 'missing-user-token';
-        if (!ambiguous || stopped() || (!leftPage && status !== 'authorized' && status !== 'restricted')) return reject(error);
+        const interrupted = reason === 'popup-closed' || (ambiguous && (leftPage || status !== undefined));
+        if (!interrupted || stopped()) {
+          if (id === launches) reject(error);
+          return;
+        }
         clearTimeout(hint);
         pendingFailure = { error };
         confirmOnReturn();
@@ -98,22 +136,16 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
         if (!options.isCurrent()) return reject(new AppleAuthError('session', 'session-changed'));
         const id = ++launches;
         activation = globalThis.navigator?.userActivation?.isActive;
-        if (id === 1 && mobileSafari()) {
-          windowHint = setTimeout(() => {
-            if (!leftPage && (!status || status === 'undetermined')) prompt();
-          }, safariWindowDelay);
-        }
+        if (id === 1 && mobileSafari()) watchWindow(safariWindowDelay);
         try {
           instance.authorize().then(token => {
             if (id !== launches || signal.aborted) return;
             if (status === 'denied' || status === 'unavailable') return reject(new AppleAuthError('authorize', status));
             if (typeof token === 'string' && token.trim()) resolve(token);
-            else unconfirmed(new AppleAuthError('authorize', 'missing-user-token'));
-          }, error => {
-            if (id === launches && !signal.aborted) unconfirmed(error);
-          });
+            else unconfirmed(id, new AppleAuthError('authorize', 'missing-user-token'));
+          }, error => unconfirmed(id, error));
         } catch (error) {
-          reject(error);
+          unconfirmed(id, error);
         }
       }
 
@@ -125,17 +157,12 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
         options.onWaiting?.(true, () => {
           if (!waiting || current !== launches || stopped() || document.hidden || !canOpen() || recover()) return;
           recovery.auth_prompt = launches ? 'stalled' : 'activation';
-          waiting = false;
-          options.onWaiting?.(false);
-          clearTimeout(hint);
-          hintAt = foregroundMs + (foregroundStart === undefined ? 0 : performance.now() - foregroundStart) + hintDelay;
-          hint = setTimeout(prompt, hintDelay);
-          launch();
+          relaunch();
         });
       }
 
       function canOpen() {
-        return !pendingFailure && !leftPage && launches < 2 && (!status || status === 'undetermined');
+        return !pendingFailure && !leftPage && launches - lastClosedLaunch < 2 && (!status || status === 'undetermined');
       }
 
       function startClock() {

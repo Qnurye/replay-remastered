@@ -199,6 +199,42 @@ test('Safari keeps the direct path and can reopen a stalled login with a single 
   await expect(page.locator('main.canvas .slide-frame')).toHaveAttribute('data-slide', 'color-ribbon');
 });
 
+test('returning from Apple without confirmation retries three times before showing recovery', async ({ page }) => {
+  await page.clock.install();
+  await page.setViewportSize({ width: 320, height: 568 });
+  await openLogin(page);
+  const root = page.locator('html');
+  const exitApple = async () => {
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('blur'));
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new CustomEvent('cancel-login', { detail: new Error('Unauthorized') }));
+    });
+    await page.clock.fastForward(2_100);
+  };
+
+  for (const attempt of [2, 3, 4]) {
+    await exitApple();
+    await expect(root).toHaveAttribute('data-login-count', String(attempt));
+    await expect(page.locator('.launch')).toBeVisible();
+    await expect(page.locator('.edge')).toHaveCount(0);
+  }
+  await exitApple();
+  await expect(page.locator('.launch')).toHaveCount(0);
+  await expect(root).toHaveAttribute('data-login-count', '4');
+  await expect(page.locator('.edge [role="status"]')).toContainText('Apple Music');
+  await expect(action(page, 'copy-link')).toHaveCount(0);
+  await expect(action(page, 'retry')).toBeInViewport({ ratio: 1 });
+  await expect(action(page, 'home')).toHaveAccessibleName('回到首页');
+  await action(page, 'retry').click();
+  await expect(root).toHaveAttribute('data-login-count', '5');
+  await exitApple();
+  await expect(root).toHaveAttribute('data-login-count', '6');
+  await page.evaluate(() => window.dispatchEvent(new Event('accept-login')));
+  await continueFromNotice(page);
+  await expect(page.locator('main.canvas .slide-frame')).toHaveAttribute('data-slide', 'color-ribbon');
+});
+
 test('only a reported popup block shows the popup hint on a manual login retry', async ({ page }) => {
   await openLogin(page);
   const fail = (code: string) => page.evaluate(errorCode => {
@@ -208,6 +244,7 @@ test('only a reported popup block shows the popup hint on a manual login retry',
   const feedback = page.locator('.edge [role="status"]');
   await expect(feedback).toContainText('允许访问');
   await expect(feedback).not.toContainText('允许弹窗');
+  await expect(action(page, 'copy-link')).toHaveCount(0);
   await action(page, 'retry').click();
   await expect(page.locator('html')).toHaveAttribute('data-authorizing', 'true');
   await fail('POPUP_BLOCKED');

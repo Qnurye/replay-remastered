@@ -633,6 +633,7 @@
 {:else if reportState.kind === 'empty' || reportState.kind === 'error'}
   <EdgeStateView
     state={reportState}
+    offerBrowser={forcedErrorState?.offerBrowser}
     onBackToLanding={backToLanding}
     onRetry={retryEdgeState}
     onOpenSample={() => void openSample('curator-2026')}

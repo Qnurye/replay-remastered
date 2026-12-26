@@ -8,6 +8,7 @@ export interface ConnectionCopy {
   code: ErrorCode;
   title: MessageKey;
   line?: MessageKey;
+  offerBrowser?: boolean;
 }
 
 export function connectionCopy(result: ErrorCode | 'popup-blocked', failure?: AuthFailure): ConnectionCopy {
@@ -18,7 +19,7 @@ export function connectionCopy(result: ErrorCode | 'popup-blocked', failure?: Au
   }
   const code = 'auth-unavailable';
   const title = 'edge.authUnavailable';
-  if (result === 'popup-blocked') return { code, title, line: 'edge.popupHint' };
+  if (result === 'popup-blocked') return { code, title, line: 'edge.popupHint', offerBrowser: true };
   if (failure?.auth_reason === 'timeout') {
     return { code, title, line: failure.auth_stage === 'authorize' ? 'edge.confirmationHint' : 'edge.timeoutHint' };
   }
@@ -28,7 +29,7 @@ export function connectionCopy(result: ErrorCode | 'popup-blocked', failure?: Au
     return { code, title, line: 'edge.sessionHint' };
   }
   if (failure?.auth_reason === 'unsupported' || failure?.auth_reason === 'security') {
-    return { code, title, line: 'edge.browserHint' };
+    return { code, title, line: 'edge.browserHint', offerBrowser: true };
   }
   if (failure && (failure.auth_stage !== 'authorize' || failure.auth_reason.startsWith('http-')
     || failure.auth_reason === 'invalid-token')) return { code, title, line: 'edge.serviceHint' };

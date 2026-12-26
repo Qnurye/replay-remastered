@@ -24,7 +24,13 @@
   </label>
 {:else}
   <button data-action="copy-link" type="button" class:primary onclick={copy}>
-    {#if primary}<GlassLens tone="light" prominent />{/if}
+    {#if primary}
+      <GlassLens tone="light" prominent />
+    {:else}
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d={copied ? 'M4 12l5 5L20 6' : 'M10 14a4 4 0 0 0 5.7 0l3.6-3.6a4 4 0 0 0-5.7-5.7L12.4 6M14 10a4 4 0 0 0-5.7 0l-3.6 3.6a4 4 0 0 0 5.7 5.7l1.2-1.3'} />
+      </svg>
+    {/if}
     <span aria-live="polite">{i18n.t(copied ? 'edge.copied' : 'edge.copyHome')}</span>
   </button>
 {/if}
@@ -40,9 +46,16 @@
     font: inherit;
     font-size: 15px;
     color: inherit;
-    text-decoration: underline;
-    text-underline-offset: 4px;
     cursor: pointer;
+  }
+
+  button:not(.primary) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    color: var(--text-secondary);
+    font-size: 14px;
   }
 
   .primary {
@@ -53,7 +66,6 @@
     color: var(--lg-ink);
     font-size: 16px;
     font-weight: 500;
-    text-decoration: none;
   }
 
   label {
