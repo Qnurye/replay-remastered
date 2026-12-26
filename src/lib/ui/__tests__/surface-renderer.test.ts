@@ -12,6 +12,7 @@ vi.mock('../glass-shader', async importOriginal => ({
 function renderer(available = true) {
   vi.useFakeTimers();
   const gl = {
+    isContextLost: () => false,
     drawArrays: vi.fn(), viewport: vi.fn(), texSubImage2D: vi.fn(),
     uniform1f: vi.fn(), uniform2f: vi.fn(), uniform3f: vi.fn(),
   };

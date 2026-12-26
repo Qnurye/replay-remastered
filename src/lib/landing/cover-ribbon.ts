@@ -51,6 +51,14 @@ function link(gl: GL, vertex: string, fragment: string) {
   return program;
 }
 
+function createPrograms(gl: GL) {
+  try {
+    return { ribbonProgram: link(gl, ribbonVertex, ribbonFragment), compositeProgram: link(gl, compositeVertex, compositeFragment) };
+  } finally {
+    if (gl.isContextLost()) return undefined;
+  }
+}
+
 function perspective(aspect: number) {
   const near = 0.1;
   const far = 40;
@@ -140,12 +148,13 @@ export function createRibbonRenderer(
     depth: false,
   });
   if (!gl) return;
+  const programs = createPrograms(gl);
+  if (!programs) return;
+  const { ribbonProgram, compositeProgram } = programs;
   const covers = personal?.length ? personal.slice(0, RIBBON_CELLS) : landingCovers;
   const count = covers.length;
   const ribbon = createRibbon(RIBBON_CELLS, SUBDIVISIONS, count);
-  const ribbonProgram = link(gl, ribbonVertex, ribbonFragment);
   let painted = false;
-  const compositeProgram = link(gl, compositeVertex, compositeFragment);
   const anisotropy = gl.getExtension('EXT_texture_filter_anisotropic');
   const target = createTarget(gl);
   let layout: RibbonLayout | undefined;

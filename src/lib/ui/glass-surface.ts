@@ -107,7 +107,11 @@ export const LENS_CONTEXT: WebGLContextAttributes = Object.freeze({
   powerPreference: 'high-performance',
 });
 
-export function glassContext(surface: OffscreenCanvas, fail: () => void) {
+export function glassContext<T>(
+  surface: OffscreenCanvas,
+  fail: () => void,
+  setup: (gl: WebGLRenderingContext | WebGL2RenderingContext, modern: boolean) => T,
+) {
   const modern = surface.getContext('webgl2', LENS_CONTEXT);
   const gl = modern ?? surface.getContext('webgl', LENS_CONTEXT);
   if (!gl) {
@@ -115,7 +119,14 @@ export function glassContext(surface: OffscreenCanvas, fail: () => void) {
     return;
   }
   surface.addEventListener('webglcontextlost', fail);
-  return { gl, modern: Boolean(modern) };
+  try {
+    return setup(gl, Boolean(modern));
+  } finally {
+    if (gl.isContextLost()) {
+      fail();
+      return undefined;
+    }
+  }
 }
 
 export const CRYSTAL_LIGHT_SPEC: CrystalSurfaceSpec = Object.freeze({
