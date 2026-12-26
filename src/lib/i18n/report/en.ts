@@ -46,6 +46,7 @@ export default {
   'tierB.tracksNote': 'Each track title counts once per timestamp (UTC). Track history has no durations.',
   'tierB.recentNote': 'This snapshot covers recent tracks only. Each row’s totals are assigned to its last play date (UTC).',
   'edge.openHistory': 'Import History',
+  'coverage.missingRanks': 'Song details are unavailable for {ranks}.',
   'coverage.unknown': 'Cutoff not supplied',
   'coverage.months': '{n} months on file',
   'coverage.local': 'Local',

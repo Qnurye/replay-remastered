@@ -308,6 +308,7 @@ export interface ReplayDataset {
   personaId?: string;
   personaLabel?: string;
   songs: RankedSong[];
+  unavailableSongs?: Array<{ rank: number; id?: string }>;
   albums: RankedAlbum[];
   artists: RankedArtist[];
   extended?: ExtendedAppleData;
@@ -568,6 +569,7 @@ export interface Portrait {
   };
   mix: {
     ranks: PortraitRank[];
+    missingRanks?: PortraitRank[];
     endMs: number[] | null;
     totalSeconds: number | null;
     shortest: PortraitRank | null;

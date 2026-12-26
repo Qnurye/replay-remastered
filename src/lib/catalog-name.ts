@@ -1,5 +1,9 @@
 import type { RankedSong } from './types';
 
+export function isCatalogId(id?: string): id is string {
+  return !!id && /^[1-9]\d{0,10}$/.test(id);
+}
+
 const canonicalCache = new Map<string, string>();
 const WS_RE = /\s+/g;
 

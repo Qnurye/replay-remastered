@@ -396,8 +396,9 @@ export function buildReplayReport(dataset: ReplayDataset, tierB?: TierBEnrichmen
   const analysis = allTracks ? analysisPortrait(portrait, allTracks, year, locale) : portrait;
   const { insights } = dataset;
   const slides = visibleSlides(analysis, !!dataset.albums.length, { insights, seasons: bands });
-  const topSongs = songs.slice(0, 10).map(song => ({ ...song, palette: buildSlidePalette(song.artwork) }));
-  const first = topSongs[0];
+  const front = songs.slice(0, 10).map(song => ({ ...song, palette: buildSlidePalette(song.artwork) }));
+  const first = front[0];
+  const topSongs = front.filter(song => song.rank <= 10);
   return {
     year, expectedYear, isOutdatedYear: year < expectedYear, source, personaLabel: personaName(dataset, locale, portrait.verdict.title),
     summaryCounts: { songs: analysis.tracks.length, artists: dataset.artists.length, albums: dataset.albums.length },
@@ -411,7 +412,7 @@ export function buildReplayReport(dataset: ReplayDataset, tierB?: TierBEnrichmen
     identity: identity(portrait, locale), slides, portrait, tierB,
     ...(insights && { insights }),
     genreSeasons: seasonsView(bands, slides, first.palette),
-    listeningClock: clockView(insights, slides, topSongs.map(song => song.palette)),
+    listeningClock: clockView(insights, slides, front.map(song => song.palette)),
   };
 }
 

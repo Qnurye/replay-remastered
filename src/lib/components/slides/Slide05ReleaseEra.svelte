@@ -28,7 +28,7 @@
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { readingUnits } from '../../i18n/typography';
-  import { eraExplain, type EraFace } from '../../i18n/era-explain';
+  import { eraExplain, eraPosterLine, type EraFace } from '../../i18n/era-explain';
 
   type Face = EraFace;
   type Side = -1 | 1;
@@ -154,7 +154,7 @@
   const tagA = $derived(sideA.rank === 1 ? i18n.t('slide05.topOne') : i18n.t('pulse.annualRank', { rank: sideA.rank }));
   const tagB = $derived(sideB ? i18n.t('slide05.sideB') : '');
   const ageUnit = $derived(i18n.t('slide05.ageUnit'));
-  const toggleAria = $derived(i18n.t('slide05.toggleAria'));
+  const toggleAria = $derived(sideA.rank === 1 ? i18n.t('slide05.toggleAria') : `${tagA} / ${tagB}`);
   const quote = (song: RankedSong) => i18n.quote(catalogLabel(song.name));
   const faceOptions = $derived(
     sideB
@@ -173,8 +173,12 @@
     if (!song || sides.birthYear === null) return '';
     const year = effectiveYear(song);
     if (year <= 0) return '';
-    const origin = report.analysis.age.effectiveYears[song.rank]?.source === 'composition' ? 'composition' : 'release';
-    const explanation = eraExplain(i18n.locale, face, origin, catalogLabel(song.name), year);
+    const origin = report.analysis.age.effectiveYears[song.rank]?.source ?? 'release';
+    const title = catalogLabel(song.name);
+    if (face === 'a' && song.rank !== 1) {
+      return eraPosterLine(i18n.locale, { role: 'rank', year, rank: song.rank, title, artist: '', origin });
+    }
+    const explanation = eraExplain(i18n.locale, face, origin === 'composition' ? 'composition' : 'release', title, year);
     if (!i18n.isZh) return explanation;
     const basis = i18n.t('slide05.avgYear', { year: sides.birthYear });
     return readingUnits(`${basis}，${explanation}。`);

@@ -1,5 +1,33 @@
 import { formatMonth, getLocaleMeta, t, type Locale } from './i18n';
-import type { ReplayReport } from './types';
+import type { ReplayReport, SlideId } from './types';
+
+export function chapterLabel(report: ReplayReport, slide: SlideId, locale: Locale) {
+  if (slide === 'top-song' && report.topSong.rank !== 1) {
+    return t('pulse.annualRank', { rank: report.topSong.rank }, locale);
+  }
+  return t(`chapter.${slide}`, undefined, locale);
+}
+
+export function missingSongNotice(report: ReplayReport, slide: SlideId, locale: Locale) {
+  const ranges: string[] = [];
+  const range = (first: number, last: number) => {
+    const prefix = locale === 'en' ? '#' : '';
+    ranges.push(prefix + (first === last ? String(first) : `${first}–${last}`));
+  };
+  if (slide === 'top-song' && report.topSong.rank > 1) {
+    range(1, report.topSong.rank - 1);
+  } else if (slide === 'top-songs') {
+    const missing = report.portrait.mix.missingRanks ?? [];
+    for (let i = 0; i < missing.length; i++) {
+      const start = missing[i];
+      while (missing[i + 1] === missing[i] + 1) i++;
+      range(start, missing[i]);
+    }
+  }
+  if (!ranges.length) return '';
+  const separator = locale === 'zh' || locale === 'zh-TW' || locale === 'ja' ? '、' : ', ';
+  return t('coverage.missingRanks', { ranks: ranges.join(separator) }, locale);
+}
 
 function localDates({ tierB, year }: ReplayReport, locale: Locale) {
   if (!tierB?.firstPlayDate || !tierB.lastPlayDate) return;

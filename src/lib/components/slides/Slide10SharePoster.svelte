@@ -73,7 +73,7 @@
   const sides = $derived(posterSides(report));
   onMount(() => onReportAction('report_end'));
   const editions = $derived<Array<{ value: PosterVariant; label: string }>>([
-    { value: 'a-front', label: i18n.t('slide10.coverOne') },
+    { value: 'a-front', label: sides.a.rank === 1 ? i18n.t('slide10.coverOne') : i18n.t('pulse.annualRank', { rank: sides.a.rank }) },
     { value: 'b-front', label: i18n.t(report.analysis.sides.match === 'rank' ? 'slide10.alternateCover' : 'slide10.coverTwo') },
   ]);
 

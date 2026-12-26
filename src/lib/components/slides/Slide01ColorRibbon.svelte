@@ -520,7 +520,7 @@
     aria-label={i18n.t('chapter.color-ribbon')}
     aria-valuemin={1}
     aria-valuemax={stripes.length}
-    aria-valuenow={active?.song.rank ?? 1}
+    aria-valuenow={center + 1}
     aria-valuetext={active ? `#${active.song.rank} ${catalogLabel(active.song.name)}, ${catalogLabel(active.song.artistName)}` : ''}
     data-interactive
     bind:clientWidth={stageWidth}

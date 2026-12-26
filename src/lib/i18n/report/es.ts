@@ -46,6 +46,7 @@ export default {
   'tierB.tracksNote': 'Cada título se cuenta una vez por marca de tiempo (UTC). Este historial no incluye duraciones.',
   'tierB.recentNote': 'Esta vista solo incluye pistas recientes. Los totales de cada fila se asignan a su última fecha de reproducción (UTC).',
   'edge.openHistory': 'Importar historial',
+  'coverage.missingRanks': 'Faltan los datos de las canciones en las posiciones {ranks}.',
   'coverage.unknown': 'Sin fecha de corte',
   'coverage.months': '{n} meses con datos',
   'coverage.local': 'Local',
