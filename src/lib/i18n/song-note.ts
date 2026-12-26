@@ -20,7 +20,7 @@ const notes: Record<Locale, SongNote> = {
     guest: artist => `艺人榜第一倒是${/^[a-z0-9]/i.test(artist) ? ' ' : ''}${artist}。`,
   },
   'zh-TW': {
-    album: n => `連這首一起算，這張專輯有 ${n} 首歌上榜。`,
+    album: n => `這張專輯就有 ${n} 首上榜。`,
     encore: '想聽安可，再按一次播放就好。',
     returning: '去年也有上榜，今年排第一。',
     plays: n => `光這首歌我就聽了 ${n} 次。`,

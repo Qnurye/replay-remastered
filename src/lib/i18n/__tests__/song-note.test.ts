@@ -41,6 +41,7 @@ it('finds album mates by release and keeps namesakes and collaborators out of th
   expect(topSongNote(report, first, 'zh')).toBe('艺人榜第一倒是 Miles Davis。');
   third.albumId = 'a';
   expect(topSongNote(report, first, 'zh')).toBe('算上这首，这张专辑有 3 首歌上榜。');
+  expect(topSongNote(report, first, 'zh-TW')).toBe('這張專輯就有 3 首上榜。');
 });
 
 it.each(LOCALE_LIST)('prints the same live take in the story and PNG for $value', ({ value }) => {
