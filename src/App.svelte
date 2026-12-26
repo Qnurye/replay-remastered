@@ -432,7 +432,7 @@
   async function handleDisconnectAppleMusic() {
     const mk = await withModuleTimeout(loadMusicKit(), 10_000).catch(error => showLoadError(error, 'musickit'));
     if (!mk) return;
-    await mk.disconnectAppleMusic();
+    void mk.disconnectAppleMusic();
     appleConnected = false;
     appleCovers = [];
     await clearAppleReport();
