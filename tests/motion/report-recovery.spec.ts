@@ -73,6 +73,27 @@ for (const asset of ['analytics-*.js', 'apple-music-*.js', 'facts-summary-*.js',
   });
 }
 
+test('reconnecting after an unavailable login dependency retries it on the same page', async ({ page }) => {
+  await page.addInitScript(key => {
+    localStorage.setItem(key, JSON.stringify({ musicUserToken: 'synthetic', storefront: 'us', savedAt: Date.now() }));
+  }, sessionKey);
+  const dependency = '**/assets/transport-glyphs-*.js';
+  await page.route(dependency, route => route.abort('connectionreset'));
+  await prepareLogin(page);
+  const openedAt = await page.evaluate(() => performance.timeOrigin);
+  await action(page, 'reconnect').click();
+  await expect(page.locator('dialog.reload')).toBeVisible();
+  await action(page, 'reload-cancel').click();
+  await page.unroute(dependency);
+  const retry = page.waitForResponse(dependency, { timeout: 5000 });
+  await action(page, 'reconnect').click();
+  expect((await retry).ok()).toBe(true);
+  await continueFromNotice(page);
+  await expect(page.locator('main.canvas .slide-frame')).toHaveAttribute('data-slide', 'color-ribbon');
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(openedAt);
+  await expect(page.locator('html')).not.toHaveAttribute('data-login-count');
+});
+
 test('an interrupted report renders once with fewer covers and no new Apple login', async ({ page }) => {
   const covers: string[] = [];
   page.on('request', request => {

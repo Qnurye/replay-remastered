@@ -2,7 +2,7 @@ import { withTimeout } from './timeout';
 
 const recoveryKey = 'replay-remastered:asset-recovery:v1';
 const cooldownMs = 5 * 60 * 1000;
-const reportTransfers = new Map<string, Promise<void>>();
+const transfers = new Map<string, Promise<void>>();
 
 class AssetTransferError extends Error {
   override name = 'NetworkError';
@@ -35,7 +35,7 @@ export function importWithRetry<T>(load: () => Promise<T>): Promise<T> {
   });
 }
 
-async function requestReportAsset(href: string) {
+async function requestAsset(href: string) {
   const style = href.endsWith('.css');
   const link = document.createElement('link');
   if (!style && !link.relList.supports?.('modulepreload')) return;
@@ -58,22 +58,22 @@ async function requestReportAsset(href: string) {
   }
 }
 
-function preloadReportAsset(path: string) {
-  const pending = reportTransfers.get(path);
+function preloadAsset(path: string) {
+  const pending = transfers.get(path);
   if (pending) return pending;
-  const transfer = importWithRetry(() => requestReportAsset(path)).catch(error => {
-    reportTransfers.delete(path);
+  const transfer = importWithRetry(() => requestAsset(path)).catch(error => {
+    transfers.delete(path);
     throw error;
   });
-  reportTransfers.set(path, transfer);
+  transfers.set(path, transfer);
   return transfer;
 }
 
-export async function preloadReportAssets() {
-  const files = document.querySelector<HTMLMetaElement>('meta[name="report-assets"]')?.content;
+export async function preloadModuleAssets(group: 'musickit' | 'report') {
+  const files = document.querySelector<HTMLMetaElement>(`meta[name="${group}-assets"]`)?.content;
   if (!files) return;
   const paths = files.split(' ').filter(path => /^\/assets\/[\w.-]+-[\w-]{8}\.(?:js|css)$/.test(path));
-  await Promise.all(paths.map(preloadReportAsset));
+  await Promise.all(paths.map(preloadAsset));
 }
 
 function entryScript(page: Document) {

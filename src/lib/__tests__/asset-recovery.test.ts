@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { consumeAppleResume, importWithRetry, isAssetLoadError, preloadReportAssets, recoverReportAssets } from '../asset-recovery';
+import { consumeAppleResume, importWithRetry, isAssetLoadError, preloadModuleAssets, recoverReportAssets } from '../asset-recovery';
 
 const safariError = new TypeError('Importing a module script failed.');
 const savedApple = { canReload: () => true, resumeApple: true };
@@ -92,7 +92,7 @@ describe('importWithRetry', () => {
   });
 });
 
-describe('preloadReportAssets', () => {
+describe('preloadModuleAssets', () => {
   function manifest(content: string, modulePreload = true) {
     const links: HTMLLinkElement[] = [];
     vi.useFakeTimers();
@@ -112,12 +112,12 @@ describe('preloadReportAssets', () => {
 
   it('shares a pending request and frees a stalled link for a later attempt', async () => {
     const links = manifest('/assets/component-abcd1234.js');
-    const failed = Promise.allSettled([preloadReportAssets(), preloadReportAssets()]);
+    const failed = Promise.allSettled([preloadModuleAssets('report'), preloadModuleAssets('musickit')]);
     expect(links).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(30_000);
     expect(await failed).toMatchObject(Array(2).fill({ status: 'rejected', reason: { name: 'TimeoutError' } }));
     expect(links[0].remove).toHaveBeenCalledOnce();
-    const ready = preloadReportAssets();
+    const ready = preloadModuleAssets('musickit');
     expect(links).toHaveLength(2);
     links[1].onload!(new Event('load'));
     await ready;
@@ -126,7 +126,7 @@ describe('preloadReportAssets', () => {
 
   it('only loads local versioned styles when modulepreload is unsupported', async () => {
     const links = manifest('/assets/main-12345678.js /assets/report-abcd1234.css /other.css https://example.org/x.css', false);
-    const ready = preloadReportAssets();
+    const ready = preloadModuleAssets('report');
     expect(links).toMatchObject([{ href: '/assets/report-abcd1234.css', rel: 'stylesheet' }]);
     links[0].onload!(new Event('load'));
     await ready;

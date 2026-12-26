@@ -12,7 +12,7 @@ const proxy = {
   '/artwork-proxy': 'http://127.0.0.1:8787',
 };
 
-function reportAssets({ bundle = {} }: IndexHtmlTransformContext) {
+function moduleAssets({ bundle = {} }: IndexHtmlTransformContext, entry: string) {
   const paths = new Set<string>();
   function visit(path: string) {
     const chunk = bundle[path];
@@ -22,7 +22,7 @@ function reportAssets({ bundle = {} }: IndexHtmlTransformContext) {
     chunk.imports.forEach(visit);
   }
   for (const chunk of Object.values(bundle)) {
-    if (chunk.type === 'chunk' && chunk.name === 'StoryShell') visit(chunk.fileName);
+    if (chunk.type === 'chunk' && chunk.name === entry && chunk.isDynamicEntry) visit(chunk.fileName);
   }
   return [...paths].map(path => '/' + path);
 }
@@ -40,13 +40,16 @@ export default defineConfig({
         order: 'post',
         handler(html, context) {
           if (context.path !== '/index.html') return html;
-          const files = reportAssets(context).filter(path => !html.includes(`href="${path}"`));
+          const entries = { report: 'StoryShell', musickit: 'musickit' };
           return {
             html: html.replace(
               /<link rel="stylesheet"([^>]+href="\/assets\/[^"]+"[^>]*)>/g,
               '<link rel="preload" as="style"$1><template data-app-style>$&</template>',
             ),
-            tags: [{ tag: 'meta', attrs: { name: 'report-assets', content: files.join(' ') }, injectTo: 'head' }],
+            tags: Object.entries(entries).map(([group, entry]) => {
+              const files = moduleAssets(context, entry).filter(path => !html.includes(`href="${path}"`));
+              return { tag: 'meta', attrs: { name: group + '-assets', content: files.join(' ') }, injectTo: 'head' };
+            }),
           };
         },
       },

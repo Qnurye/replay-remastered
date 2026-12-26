@@ -30,7 +30,7 @@
   import { diagnostics, type ComponentName } from './lib/diagnostics';
   import { connectionCopy, type ConnectionCopy } from './lib/connection-copy';
   import { loadTierBParser, prepareLiveReport, ReportModuleError, withModuleTimeout } from './lib/preload';
-  import { consumeAppleResume, importWithRetry, preloadReportAssets, recoverReportAssets } from './lib/asset-recovery';
+  import { consumeAppleResume, importWithRetry, preloadModuleAssets, recoverReportAssets } from './lib/asset-recovery';
   import { consumeInterruptedMount, watchReportMount } from './lib/report-recovery';
   import { beginConnection, importContext, importReason, reportCounter, reportResult, type ConnectionTrigger } from './lib/metrics';
 
@@ -101,11 +101,14 @@
   let musicKitModule = $state.raw<typeof import('./lib/components/musickit')>();
   let reportDepsPromise: Promise<void> | null = null;
 
+  async function loadMusicKitModule() {
+    await preloadModuleAssets('musickit');
+    musicKitModule = await importWithRetry(() => import('./lib/components/musickit'));
+    return musicKitModule;
+  }
+
   function loadMusicKit() {
-    musicKitModPromise ??= importWithRetry(() => import('./lib/components/musickit')).then(module => {
-      musicKitModule = module;
-      return module;
-    }).catch(error => {
+    musicKitModPromise ??= loadMusicKitModule().catch(error => {
       musicKitModPromise = null;
       throw error;
     });
@@ -113,7 +116,7 @@
   }
 
   async function loadReportDeps() {
-    await preloadReportAssets();
+    await preloadModuleAssets('report');
     const [shellMod, analyticsMod, playerMod] = await Promise.all([
       importWithRetry(() => import('./lib/components/StoryShell.svelte')),
       importWithRetry(() => import('./lib/analytics')),
