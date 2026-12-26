@@ -5,6 +5,7 @@ import { historyNote, historyStats } from '../history-summary';
 import { LOCALE_LIST, t } from '../i18n';
 import { summarizeFacts } from '../i18n/facts-summary';
 import { clockRange, clockSelection } from '../listening-insights';
+import { importReason } from '../metrics';
 import { parsePlayHistoryCsvText, parsePlayHistoryImport, parseTierBFile, parseTierBCsvText } from '../tier-b';
 
 const daily = [
@@ -230,6 +231,76 @@ it('tries alternative history sources for the requested year, while rejecting un
   await expect(parseTierBFile(wrong)).rejects.toThrow('missing-csv');
   const renamed = await zipped(new JSZip().file('other.csv', 'Date,Price\n2026-02-07,1').file('renamed.CSV', daily));
   expect(await parseTierBFile(renamed)).toMatchObject({ activeDays: 2, totalPlays: 3 });
+});
+
+it.each([
+  'Apple Media Services Information Part 1 of 2.zip',
+  'Folder/Apple_Media_Services_information_Part_2_of_12.ZIP',
+  'Apple Media Services information - Part 1 of 2 (1).zip',
+  'Apple Media Services Part 1 of 2.zip',
+  'Apple Media Services information (2).zip',
+  'Apple_Media_Services.zip',
+])('opens %s next to unrelated archives', async name => {
+  const media = await zipped(new JSZip().file('Apple Music Activity/' + dailyName, daily));
+  const outer = await zipped(new JSZip().file('Other.zip', 'not an archive').file(name, await media.arrayBuffer()));
+  expect(await parseTierBFile(outer)).toEqual(parseTierBCsvText(daily, outer.name));
+});
+
+it('searches every media part and leaves other archives closed', async () => {
+  const media = await (await zipped(new JSZip().file(dailyName, daily))).arrayBuffer();
+  const empty = await (await zipped(new JSZip().file('Game Center.json', '[]'))).arrayBuffer();
+  const parts = await zipped(new JSZip()
+    .file('Apple Media Services information Part 1 of 2.zip', empty)
+    .file('Apple Media Services information Part 2 of 2.zip', media));
+  expect(await parseTierBFile(parts)).toMatchObject({ activeDays: 2, totalPlays: 3 });
+  const unrelated = await zipped(new JSZip()
+    .file('Other.zip', media)
+    .file('iCloud Drive Part 1 of 2.zip', media)
+    .file('Not Apple Media Services information Part 1 of 2.zip', media)
+    .file('Apple Media Services information Part 1 of 2.json.zip', media));
+  await expect(parseTierBFile(unrelated)).rejects.toThrow('missing-csv');
+});
+
+it('reads a part at the nesting limit and stops below it', async () => {
+  const part = 'Apple Media Services information Part 1 of 2.zip';
+  const wrap = async (inner: File, name: string) =>
+    zipped(new JSZip().file(name, await inner.arrayBuffer()).file('Other.zip', 'not an archive'));
+  const limit = await wrap(await wrap(await zipped(new JSZip().file(dailyName, daily)), 'Apple_Media_Services.zip'), part);
+  expect(await parseTierBFile(limit)).toMatchObject({ activeDays: 2, totalPlays: 3 });
+  await expect(parseTierBFile(await wrap(limit, part))).rejects.toThrow('missing-csv');
+});
+
+it.each([
+  ['an unsupported header', 'Private Column\nprivate'],
+  ['a date without a track', 'Date,Price\n2026-02-07,1'],
+  ['an unclosed quote', 'Date Played,Song Name\n20260101,"unterminated'],
+  ['plays from another year', 'Date Played,Track Description\n2024-02-12,A - Song'],
+])('gives a history CSV with %s the same failure inside a ZIP', async (_, text) => {
+  const reason = (file: File) => parsePlayHistoryImport(file).then(() => 'success', importReason);
+  const direct = await reason(new File([text], 'history.csv'));
+  expect(direct).toBe(text.includes('2024') ? 'no-plays-in-year' : 'invalid-format');
+  expect(await reason(await zipped(new JSZip().file('renamed.csv', text).file('__MACOSX/._renamed.csv', 'x')))).toBe(direct);
+  for (const name of [dailyName, activityName, recentName, 'Apple Music - Track Play History.csv']) {
+    const media = await zipped(new JSZip().file(name, text).file('Preferences.csv', 'Private Column\nprivate'));
+    expect(await reason(media)).toBe(direct);
+    const outer = new JSZip().file('Apple Media Services.zip', await media.arrayBuffer()).file('Other.zip', 'not an archive');
+    expect(await reason(await zipped(outer))).toBe(direct);
+  }
+});
+
+it('keeps unrelated CSV files and damaged archives apart from unreadable history', async () => {
+  const unsupported = 'Private Column\nprivate';
+  const devices = await zipped(new JSZip().file('Devices.csv', unsupported));
+  const unrelated = [
+    new JSZip().file('Devices.csv', unsupported).file('Preferences.csv', unsupported),
+    new JSZip().file('Devices.csv', unsupported).file('Readme.txt', 'private'),
+    new JSZip().file('Account.zip', await devices.arrayBuffer()),
+  ];
+  for (const zip of unrelated) await expect(parseTierBFile(await zipped(zip))).rejects.toThrow('missing-csv');
+  const damaged = new JSZip().file('Apple Media Services information Part 1 of 2.zip', 'not an archive').file('Other.zip', 'x');
+  await expect(parseTierBFile(await zipped(damaged))).rejects.toThrow('zip-extract');
+  await expect(parseTierBFile(await zipped(damaged.file(dailyName, unsupported)))).rejects.toThrow('zip-extract');
+  expect(await parseTierBFile(await zipped(damaged.file(activityName, activity)))).toMatchObject({ recordKind: 'activity' });
 });
 
 it('enriches by exact Apple Music track ID without using lifetime counts or guessing from titles', async () => {
