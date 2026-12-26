@@ -6,7 +6,10 @@ import { unstable_readConfig } from 'wrangler';
 
 const config = unstable_readConfig({ config: 'wrangler.toml' });
 const bundle = await readFile('.wrangler/test-worker/index.js', 'utf8');
-const origin = `https://${config.routes.find(route => route.custom_domain).pattern}`;
+const origin = 'https://replay.qnury.es';
+assert.ok(config.vars.ALLOWED_ORIGINS.split(',').includes(origin));
+assert.ok(config.vars.ALLOWED_ORIGINS.split(',').includes('https://replay-eo.qnury.es'));
+assert.ok(!config.routes?.some(route => route.custom_domain));
 const artwork = 'https://is1-ssl.mzstatic.com/image/thumb/test/1200x1200bb.jpg';
 const redirect = 'https://is1-ssl.mzstatic.com/image/redirect.jpg';
 const ingest = 'https://eu.i.posthog.com/i/v1/analytics/events';

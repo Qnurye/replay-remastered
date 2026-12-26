@@ -39,7 +39,7 @@
 | 海报 | 浏览器在本机生成图片，保存和分享由你决定。 |
 | 可选统计 | 生产站启用 PostHog 后，浏览器在本机保存随机访客编号、首次来源和最近已知来源，最多复用 30 天。连续 30 分钟没有事件或会话满 24 小时后更换会话编号。存储受限时仅在当前页面复用。本站不加载第三方分析脚本、不设置分析 Cookie、不录屏。 |
 
-统计包括来源类别、已知来源域和推广标签、界面语言、设备类型、浏览器和操作系统。Worker 使用 Cloudflare 提供的国家或地区、省州、城市和时区，它们反映网络出口的大致位置。事件还包括听歌画像类别、实际可见的章节和页面版本、前台停留、按钮和 Tab 操作、操作间隔、粗网格手势轨迹与转向次数。另记录控件类型与位置、连接阶段、导入和导出结果、页面性能与脱敏后的异常类型和本站代码位置。发送失败或页面离开时，当前标签页可暂存待发送事件，最多重试 5 分钟。
+统计包括来源类别、已知来源域和推广标签、界面语言、设备类型、浏览器和操作系统。Worker 使用 EdgeOne 提供的国家或地区、省州和城市。由 Cloudflare 直接处理时也可以获得时区。这些字段反映网络出口的大致位置。事件还包括听歌画像类别、实际可见的章节和页面版本、前台停留、按钮和 Tab 操作、操作间隔、粗网格手势轨迹与转向次数。另记录控件类型与位置、连接阶段、导入和导出结果、页面性能与脱敏后的异常类型和本站代码位置。发送失败或页面离开时，当前标签页可暂存待发送事件，最多重试 5 分钟。
 
 访客编号与 Apple 账号无关。Worker 不转发访客的 IP 请求头、完整浏览器标识、原始网址、令牌、输入内容、文件名和文件内容、歌名、艺人、逐条播放记录、图片、报错正文或完整堆栈。启用 DNT 或 GPC 时停止统计，并在浏览器中清除统计编号、来源记录和待发送事件。字段、查询和告警设置见 [统计说明](docs/analytics.md)。
 
@@ -208,6 +208,14 @@ pnpm run test:motion
 同仓库 PR 的[预览部署](.github/workflows/preview.yml)和 `main` 的生产部署都独立于 CI。构建完成后直接上传，部署后验证站点和令牌接口。CI 失败会单独显示，不会阻止部署或回滚已发布的版本。
 
 [生产工作流](.github/workflows/deploy.yml) 在 `main` 更新或手动运行时构建。部署需在 GitHub Actions 中配置 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID` 和 Worker 的 `MUSICKIT_PRIVATE_KEY`。自行部署还需替换域名、来源白名单、签名标识、[站点常量](src/lib/season.ts) 与页面元数据。
+
+### EdgeOne 部署
+
+对外只用 `replay.qnury.es`。EdgeOne Pages 在境外区域托管静态文件，`/token`、`/artwork-proxy`、`/c` 和 `/26` 由边缘函数转到固定的 Cloudflare Worker。私钥和 PostHog 项目令牌只保存在 Worker 侧。浏览器直接向 Apple 请求个人播放数据。正式域名由 DNS 管理，Wrangler 不再注册自定义域名。
+
+在生产构建后运行 `pnpm run package:edgeone`，上传 `dist-edgeone` 到直传项目 `replay-eo`。GitHub Actions 使用 `EDGEONE_PAGES_API_TOKEN` 发布，未配置时跳过 EdgeOne 上传。工作流会对比正式站与本次构建的入口，避免把旧版本记为发布成功。
+
+在正式切换前可将 `EDGEONE_STAGING_WORKER` 设置为同仓库的 Worker PR 预览地址再打包。该地址只用于测试域名 `replay-eo.qnury.es`，主站始终连接正式 Worker。用 `node scripts/verify-replay.mjs https://replay-eo.qnury.es` 核对入口文件、开发者令牌、跨域拒绝、统计和海报跳转。真实用户授权回调需要单独验证。
 
 ## 许可与归属
 

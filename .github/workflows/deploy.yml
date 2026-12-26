@@ -95,30 +95,26 @@ jobs:
           WRANGLER_HIDE_BANNER: "true"
         run: printf '%s' "$MUSICKIT_PRIVATE_KEY" | pnpm exec wrangler secret put MUSICKIT_PRIVATE_KEY --config worker/wrangler.toml
 
+      - name: Prepare EdgeOne assets
+        if: steps.cf.outputs.ready == 'true'
+        run: pnpm run package:edgeone
+
+      - name: Deploy EdgeOne Pages
+        if: steps.cf.outputs.ready == 'true'
+        env:
+          EDGEONE_PAGES_API_TOKEN: ${{ secrets.EDGEONE_PAGES_API_TOKEN }}
+        run: |
+          if [ -z "$EDGEONE_PAGES_API_TOKEN" ]; then
+            echo "::notice::EdgeOne upload skipped because EDGEONE_PAGES_API_TOKEN is not configured."
+            exit 0
+          fi
+          pnpm dlx edgeone@1.7.15 makers deploy ./dist-edgeone --name replay-eo --area overseas --env production --skip-ai-gateway-sync
+
       - name: Verify live production endpoints
         id: verify
         if: steps.cf.outputs.ready == 'true'
         run: |
-          for attempt in 1 2 3 4 5; do
-            echo "Checking production on attempt $attempt"
-            root_code=$(curl -sS -o /dev/null -w "%{http_code}" https://replay.qnury.es/ || echo 000)
-            [ "$root_code" = "200" ] && break
-            sleep 5
-          done
-          echo "root_status=$root_code"
-          test "$root_code" = "200"
-          test "$(curl -sSI -o /dev/null -w '%{http_code}' https://replay.qnury.es/26)" = "302"
-          test "$(curl -sSI -o /dev/null -w '%{content_type}' https://replay.qnury.es/og.png)" = "image/png"
-          token_json=$(curl -sS -H "Origin: https://replay.qnury.es" https://replay.qnury.es/token)
-          echo "$token_json" | node -e '
-            const data = JSON.parse(require("fs").readFileSync(0, "utf8"));
-            if (!data.token || typeof data.token !== "string" || data.token.split(".").length !== 3) process.exit(1);
-            if (typeof data.expiresIn !== "number" || data.expiresIn <= 0) process.exit(1);
-            console.log(JSON.stringify({ tokenValidJwtShape: true, expiresIn: data.expiresIn }));
-          '
-          evil_code=$(curl -sS -o /dev/null -w "%{http_code}" -H "Origin: https://evil.example" https://replay.qnury.es/token)
-          echo "evil_origin_status=$evil_code"
-          test "$evil_code" = "403"
+          node scripts/verify-replay.mjs
           echo "verified_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
   annotate-production:
