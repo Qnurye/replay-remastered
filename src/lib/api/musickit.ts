@@ -2,7 +2,7 @@ import { count } from '../count';
 import { readSession as readStoredSession, writeSession, sessionLifetime, type SavedSession } from './saved-apple-session';
 import { diagnostics } from '../diagnostics';
 import type { AuthMethod } from '../metrics';
-import type { AuthSignals } from '../metric-fields';
+import type { AuthFailure, AuthSignals } from '../metric-fields';
 import { APP_TITLE } from '../season';
 import { withTimeout } from '../timeout';
 import { AppleAuthError, httpReason, musicKitReason } from './auth-failure';
@@ -50,12 +50,17 @@ interface PreparedMusicKit extends DeveloperToken {
 
 const scriptUrl = 'https://js-cdn.music.apple.com/musickit/v3/musickit.js';
 let loadingScript: Promise<MusicKitStatic> | undefined;
+let failedScripts = 0;
 let prepared: PreparedMusicKit | undefined;
 let preparing: { endpoint: string; promise: Promise<PreparedMusicKit> } | undefined;
 let tokenRequest: { endpoint: string; promise: Promise<DeveloperToken> } | undefined;
 let sessionVersion = 0;
 let cachedSession: { session: MusicKitSession; endpoint: string; expiresAt: number } | undefined;
 const rejectedUserTokens = new Set<string>();
+const transientLoads: Partial<Record<AuthFailure['auth_stage'], readonly AuthFailure['auth_reason'][]>> = {
+  'developer-token': ['timeout', 'network'],
+  'sdk-load': ['timeout', 'script-error'],
+};
 
 export function getMusicKitAvailability(): MusicKitAvailability {
   const tokenEndpoint = import.meta.env.VITE_TOKEN_ENDPOINT?.trim() || '/token';
@@ -68,7 +73,8 @@ function loadMusicKit(): Promise<MusicKitStatic> {
   if (browser.MusicKit) return Promise.resolve(browser.MusicKit);
   if (loadingScript) return loadingScript;
   loadingScript = new Promise<MusicKitStatic>((resolve, reject) => {
-    const existing = document.querySelector<HTMLScriptElement>(`script[src="${scriptUrl}"]`);
+    const src = failedScripts ? `${scriptUrl}?retry=${failedScripts}` : scriptUrl;
+    const existing = document.querySelector<HTMLScriptElement>(`script[src="${src}"]`);
     const script = existing ?? document.createElement('script');
     const timeout = window.setTimeout(() => failed('timeout'), 10000);
     const onError = () => failed('script-error');
@@ -85,6 +91,7 @@ function loadMusicKit(): Promise<MusicKitStatic> {
     }
     function failed(reason: 'timeout' | 'script-error') {
       cleanup();
+      failedScripts++;
       if (!existing) script.remove();
       reject(new AppleAuthError('sdk-load', reason));
     }
@@ -92,7 +99,7 @@ function loadMusicKit(): Promise<MusicKitStatic> {
     script.addEventListener('load', ready);
     script.addEventListener('error', onError);
     if (!existing) {
-      script.src = scriptUrl;
+      script.src = src;
       script.async = true;
       document.head.append(script);
     }
@@ -283,15 +290,18 @@ export async function authorizeAppleMusic(
 ): Promise<MusicKitSession> {
   if (options.signal?.aborted) throw new AppleAuthError('authorize', 'cancelled');
   const version = sessionVersion;
-  async function withTokenRetry<T>(load: () => Promise<T>) {
+  const retried = new Set<AuthFailure['auth_stage']>();
+  async function withLoadRetry<T>(load: () => Promise<T>): Promise<T> {
     try {
       return await load();
     } catch (error) {
-      if (!(error instanceof AppleAuthError) || error.failure.auth_stage !== 'developer-token'
-        || !['timeout', 'network'].includes(error.failure.auth_reason) || options.restoreOnly
+      if (!(error instanceof AppleAuthError)) throw error;
+      const { auth_stage: stage, auth_reason: reason } = error.failure;
+      if (!transientLoads[stage]?.includes(reason) || retried.has(stage) || options.restoreOnly
         || version !== sessionVersion || options.signal?.aborted || globalThis.navigator?.onLine === false) throw error;
-      options.onTokenRetry?.();
-      return load();
+      retried.add(stage);
+      if (stage === 'developer-token') options.onTokenRetry?.();
+      return withLoadRetry(load);
     }
   }
 
@@ -300,7 +310,7 @@ export async function authorizeAppleMusic(
     const saved = cached ? undefined : readSession();
     if (cached || saved) options.onAuthMethod?.('restored');
     if (cached) return cached;
-    if (saved) return withTokenRetry(() => restoreSession(tokenEndpoint, saved));
+    if (saved) return withLoadRetry(() => restoreSession(tokenEndpoint, saved));
     if (options.restoreOnly) throw new AppleAuthError('session', 'session-changed');
   } else {
     options.onAuthMethod?.('reauth');
@@ -309,7 +319,7 @@ export async function authorizeAppleMusic(
   const ready =
     prepared && prepared.endpoint === tokenEndpoint && prepared.expiresAt > Date.now()
       ? prepared
-      : await withTokenRetry(() => prepareMusicKit(tokenEndpoint));
+      : await withLoadRetry(() => prepareMusicKit(tokenEndpoint));
 
   if (version !== sessionVersion) throw new AppleAuthError('session', 'session-changed');
   if (options.signal?.aborted) throw new AppleAuthError('authorize', 'cancelled');

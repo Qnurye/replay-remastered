@@ -1,7 +1,6 @@
 <script lang="ts">
   import { i18n } from '../i18n/store.svelte';
   import { loadReportMessages, type Locale } from '../i18n';
-  import { withTimeout } from '../timeout';
   import { fontFamilies } from '../styles/font-stacks';
   import ListExpansion from './ListExpansion.svelte';
 
@@ -17,6 +16,10 @@
   let open = $state(false);
   let trigger: HTMLButtonElement;
 
+  $effect(() => {
+    if (disabled) pending = undefined;
+  });
+
   function setOpen(next: boolean) {
     trigger.focus({ preventScroll: true });
     open = next;
@@ -29,7 +32,7 @@
       pending = change;
       const active = () => pending === change && trigger?.isConnected && !trigger.closest('[inert]');
       try {
-        await withTimeout(loadReportMessages(locale), 10_000);
+        await loadReportMessages(locale);
         if (!active()) return;
       } catch (error) {
         if (active()) onLoadError(error);
@@ -70,7 +73,7 @@
             data-action="language-select"
             type="button"
             class="lang-item"
-            disabled={disabled || !!pending}
+            disabled={disabled || pending?.locale === item.value}
             aria-busy={pending?.locale === item.value}
             class:is-selected={selected}
             lang={item.htmlLang}

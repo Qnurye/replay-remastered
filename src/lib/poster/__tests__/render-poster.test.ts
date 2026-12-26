@@ -758,12 +758,33 @@ describe('PNG export', () => {
     await expect(canvasToPngBlob(failed)).rejects.toThrow();
   });
 
+  it('skips synchronous encoding if the stalled preview has been replaced', async () => {
+    vi.useFakeTimers();
+    const toDataURL = vi.fn();
+    const stalled = { toBlob: vi.fn(), toDataURL };
+    let current = true;
+    const result = expect(canvasToPngBlob(stalled, () => current)).rejects.toThrow('stalled');
+    current = false;
+    await vi.advanceTimersByTimeAsync(2000);
+    await result;
+    expect(toDataURL).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(['data:,', 'data:image/png;base64,'])('rejects an empty fallback image %s', async data => {
+    vi.useFakeTimers();
+    const stalled = { toBlob: vi.fn(), toDataURL: () => data };
+    const result = expect(canvasToPngBlob(stalled)).rejects.toThrow('stalled');
+    await vi.advanceTimersByTimeAsync(2000);
+    await result;
+  });
+
   it('distinguishes a failed fallback download from a native sharing failure without exposing the file name', async () => {
     const share = vi.fn().mockRejectedValue(new Error('sensitive message'));
     const canShare = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
     vi.stubGlobal('navigator', { share, canShare });
     vi.stubGlobal('document', { createElement: () => { throw new Error('private file'); } });
-    const details = { component: 'poster', error_kind: 'Error' };
+    const details = { component: 'poster', error_kind: 'Error', error_origin: 'external-script' };
     expect(await sharePosterBlob(await png(), fileName, title)).toEqual({ method: 'failed', stage: 'download', details });
     expect(await sharePosterBlob(await png(), fileName, title)).toEqual({ method: 'failed', stage: 'share', details });
     expect(share).toHaveBeenCalledOnce();

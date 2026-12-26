@@ -24,6 +24,7 @@
   import { i18n } from '../i18n/store.svelte';
   import { buildSlidePalette, paletteToCssVars, plainSleeve, sheetBackground } from '../color';
   import { acquireProMotionBoost } from '../motion/promotion';
+  import { importWithRetry } from '../asset-recovery';
   import { loadFactsSheet } from '../preload';
   import { createPagePosters } from '../poster/page';
   import PosterDownload from '../poster/PosterDownload.svelte';
@@ -69,6 +70,7 @@
     onBackToLanding: () => void;
     onOpenTierB: () => void;
     onLoadError: (error: unknown) => void;
+    onReloadNotice: () => void;
     onConnectAppleMusic: () => void;
     onPrepareAppleMusic: () => void;
     onReportAction: (event: ReportAction) => void;
@@ -113,7 +115,7 @@
     const loader = SLIDE_LOADERS[slide];
     if (!loader) return;
     pendingSlides.add(slide);
-    return loader().then((mod) => {
+    return importWithRetry(loader).then((mod) => {
       pendingSlides.delete(slide);
       slideComponents[slide] = mod.default;
     }).catch(error => {
@@ -142,6 +144,7 @@
     onBackToLanding,
     onOpenTierB,
     onLoadError,
+    onReloadNotice,
     onConnectAppleMusic,
     onPrepareAppleMusic,
     onReportAction,
@@ -168,6 +171,7 @@
   const ENTER_TRAVEL = 14;
   const CATCH_TUNING = { dampingRatio: 1, response: 0.14 };
   const PRELOAD_GAP_MS = 240;
+  const SLOW_NAVIGATION_MS = 3000;
   const PULSE_MS = 900;
   const WAVE_DELAY_MS = 900;
   const WAVE_PULSE_GAP_MS = 400;
@@ -175,6 +179,10 @@
 
   let activeIndex = $state(0);
   let pendingNavigation = $state.raw<{ index: number; slide: SlideId; method?: Navigation } | null>(null);
+  let slowNavigation = $state(false);
+  let nextButton = $state<HTMLButtonElement>();
+  let cancelButton = $state<HTMLButtonElement>();
+  let menuButton = $state<HTMLButtonElement>();
   let deck = $state.raw<SlideId[]>([]);
   let slideFitsViewport = $state(false);
   let destinationScroll = 0;
@@ -502,6 +510,20 @@
     };
   }
 
+  function focusDock() {
+    (nextButton?.isConnected ? nextButton : menuButton)?.focus({ preventScroll: true });
+  }
+
+  $effect(() => {
+    if (!pendingNavigation) return;
+    const timer = setTimeout(() => (slowNavigation = true), SLOW_NAVIGATION_MS);
+    return () => {
+      clearTimeout(timer);
+      if (cancelButton && document.activeElement === cancelButton) focusDock();
+      slowNavigation = false;
+    };
+  });
+
   $effect(() => {
     const next = pendingNavigation;
     if (!next || dragging || !slideComponents[next.slide]) return;
@@ -765,6 +787,7 @@
       {heavy}
       {report}
       {onReportAction}
+      {onReloadNotice}
     />
   </header>
 
@@ -820,31 +843,55 @@
     style:--dock-height="{DOCK_HEIGHT}px"
     {@attach dockOptics}
   >
-    <div
-      class="dock-pill"
-      data-interactive
-      dir="ltr"
-      role="progressbar"
-      aria-label={i18n.t('common.readingProgress')}
-      aria-valuemin={1}
-      aria-valuemax={slides.length}
-      aria-valuenow={currentIndex + 1}
-      aria-valuetext={`${currentIndex + 1} / ${slides.length}, ${activeLabel}`}
-      style:--dock-width="{DOCK_PROGRESS_WIDTH}px"
-    >
-      <GlassLens backdrop="floating" refractive />
-      <span class="dock-count">
-        <span class="dock-current"><RollingNumber value={currentIndex + 1} columns={String(slides.length).length} /></span>
-        <span class="dock-slash">/</span>
-        <span class="dock-total"><RollingNumber value={slides.length} /></span>
-      </span>
-      <span class="dock-track" class:is-loading={!!pendingNavigation} aria-hidden="true">
-        <span style:transform={`scaleX(${(requestedIndex + 1) / slides.length})`}></span>
-      </span>
-    </div>
+    {#if slowNavigation}
+      <button
+        type="button"
+        class="dock-button dock-cancel"
+        data-action="slide-cancel"
+        bind:this={cancelButton}
+        style:--dock-width="{DOCK_PROGRESS_WIDTH}px"
+        aria-label="{i18n.t('landing.loading')}… {i18n.t('common.cancelSlide')}"
+        title={i18n.t('common.cancelSlide')}
+        disabled={overlayOpen || dragging}
+        onclick={() => {
+          pendingNavigation = null;
+          focusDock();
+        }}
+      >
+        <GlassLens backdrop="floating" refractive />
+        {i18n.t('landing.loading')}
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <path d="M6 6l12 12M6 18 18 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+        </svg>
+      </button>
+    {:else}
+      <div
+        class="dock-pill"
+        data-interactive
+        dir="ltr"
+        role="progressbar"
+        aria-label={i18n.t('common.readingProgress')}
+        aria-valuemin={1}
+        aria-valuemax={slides.length}
+        aria-valuenow={currentIndex + 1}
+        aria-valuetext={`${currentIndex + 1} / ${slides.length}, ${activeLabel}`}
+        style:--dock-width="{DOCK_PROGRESS_WIDTH}px"
+      >
+        <GlassLens backdrop="floating" refractive />
+        <span class="dock-count">
+          <span class="dock-current"><RollingNumber value={currentIndex + 1} columns={String(slides.length).length} /></span>
+          <span class="dock-slash">/</span>
+          <span class="dock-total"><RollingNumber value={slides.length} /></span>
+        </span>
+        <span class="dock-track" class:is-loading={!!pendingNavigation} aria-hidden="true">
+          <span style:transform={`scaleX(${(requestedIndex + 1) / slides.length})`}></span>
+        </span>
+      </div>
+    {/if}
     {#if currentIndex < lastIndex}
       <button
         data-action="slide-next"
+        bind:this={nextButton}
         type="button"
         class="dock-button"
         aria-label={i18n.t('common.nextSlide')}
@@ -872,6 +919,7 @@
     {/if}
     <button
       data-action="menu-open"
+      bind:this={menuButton}
       type="button"
       class="dock-button dock-menu"
       aria-label={i18n.t('common.menu')}
@@ -891,6 +939,7 @@
   <NativeSheet analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} onClose={() => (menuOpen = false)}>
     <SheetMenu
       {onLoadError}
+      disabled={!menuOpen}
       onFacts={openFactsFromMenu}
       onHistory={openTierB}
       hasHistory={!!report.tierB}
@@ -1288,6 +1337,10 @@
   .dock-pill,
   .dock-button[aria-disabled='true'] {
     cursor: default;
+  }
+
+  .dock-cancel {
+    font: 500 12px/16px var(--font-ui);
   }
 
   .dock-count {

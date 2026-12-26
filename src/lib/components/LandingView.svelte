@@ -300,7 +300,7 @@
       {onLoadError}
       onHistory={openTierB}
       onSignOut={appleConnected && onDisconnectAppleMusic ? disconnectApple : undefined}
-      disabled={isLoading}
+      disabled={!menuOpen || isLoading}
     />
   </NativeSheet>
 </div>

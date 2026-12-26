@@ -11,7 +11,7 @@ import { clickProperties, vitalProperties, webProperties } from './web-propertie
 type Counter = BrowserCounter | {
   event: 'poster_visit'; ref: Referral; locale: Locale; identity?: never; ipad?: never;
 };
-type Frames = Extract<BrowserCounter, { event: 'client_error' }>['frames'];
+type Diagnostics = Pick<Extract<BrowserCounter, { event: 'client_error' }>, 'frames' | 'error_kind' | 'error_origin'>;
 
 export interface CounterEnv {
   POSTHOG_PROJECT_TOKEN?: string;
@@ -44,7 +44,7 @@ function requestLocale(request: Request): Locale {
   return included(locales, base) ? base : 'en';
 }
 
-function exceptionProperties(issue: ClientIssue, frames?: Frames, kind?: string) {
+function exceptionProperties(issue: ClientIssue, { frames, error_kind: kind, error_origin: origin }: Diagnostics) {
   const unhandled = issue === 'uncaught' || issue === 'unhandled-rejection';
   const error = new Error(issues[issue]);
   error.name = unhandled && kind && kind !== 'Unknown' ? kind : 'ReplayError';
@@ -57,7 +57,7 @@ function exceptionProperties(issue: ClientIssue, frames?: Frames, kind?: string)
   return {
     ...builder.buildFromUnknown(error, { mechanism: { synthetic: true, handled: !unhandled } }),
     $exception_fingerprint: unhandled
-      ? ['replay', issue, error.name, ...(frames?.[0] ?? [])].join('-')
+      ? ['replay', issue, error.name, ...(frames?.[0] ?? (origin ? [origin] : []))].join('-')
       : `replay-${issue}`,
     $issue_name: issues[issue],
     issue,
@@ -108,11 +108,11 @@ function buildBatch(counter: Counter, request: Request, requestId: string, sent:
   const { first_touch, last_touch, ...data } = payload;
   if (data.event === 'client_error') {
     const { issue, frames, event, ...fields } = data;
-    item('$exception', { ...fields, ...exceptionProperties(issue, frames, fields.error_kind) });
+    item('$exception', { ...fields, ...exceptionProperties(issue, data) });
   } else if (data.event === 'poster_export_error') {
     const { event, stage, source, frames, ...fields } = data;
     item(event, { ...fields, source, stage });
-    item('$exception', { ...fields, ...exceptionProperties(`poster-${stage}`, frames) });
+    item('$exception', { ...fields, ...exceptionProperties(`poster-${stage}`, data) });
   } else if (data.event === 'web_vitals') {
     const { event, vitals, ...fields } = data;
     item('$web_vitals', { ...fields, ...vitalProperties(vitals) });

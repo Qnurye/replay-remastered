@@ -71,6 +71,7 @@ test('the dock advances one chapter per tap and stops at the end of the report',
 });
 
 test('the next button cannot skip a chapter while it is loading', async ({ page }) => {
+  await page.clock.install();
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/assets/Slide02TopSong-*.js', async route => {
@@ -91,12 +92,56 @@ test('the next button cannot skip a chapter while it is loading', async ({ page 
     const box = (await next.boundingBox())!;
     await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
     await expect(progress).toHaveAttribute('aria-valuenow', '1');
+    await page.clock.fastForward(3100);
+    const cancel = action(page, 'slide-cancel');
+    await cancel.focus();
+    await expect(cancel).toBeFocused();
   } finally {
     release();
   }
   await expect(progress).toHaveAttribute('aria-valuenow', '2');
   await expect(next).toBeEnabled();
+  await expect(next).toBeFocused();
   await expect(page.locator('.slide-frame')).toHaveCount(1);
+  await expect(page.locator('.slide-frame')).toHaveAttribute('data-slide', 'top-song');
+});
+
+test('a stalled page turn can be cancelled without losing the current chapter or its export', async ({ page }) => {
+  await page.clock.install();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 320, height: 568 });
+  const chapter = '**/assets/Slide02TopSong-*.js';
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  await page.route(chapter, async route => {
+    await waiting;
+    await route.continue();
+  });
+  const response = page.waitForResponse(chapter);
+  const next = action(page, 'slide-next');
+  const save = action(page, 'poster-save');
+  const cancel = page.getByRole('button', { name: '取消加载' });
+  try {
+    await page.goto('/?demo=crate', { waitUntil: 'domcontentloaded' });
+    await action(page, 'entry-continue').click();
+    await next.click();
+    await expect(next).toBeDisabled();
+    await expect(save).toBeDisabled();
+    await expect(cancel).toHaveCount(0);
+    await page.clock.fastForward(3100);
+    await expect(cancel).toBeInViewport({ ratio: 1 });
+    await cancel.tap();
+    await expect(next).toBeEnabled();
+    await expect(next).toBeFocused();
+    await expect(save).toBeEnabled();
+  } finally {
+    release();
+  }
+  await (await response).finished();
+  await frames(page);
+  await expect(page.locator('.slide-frame')).toHaveAttribute('data-slide', 'color-ribbon');
+  await expect(page.locator('dialog.reload')).not.toBeVisible();
+  await next.tap();
   await expect(page.locator('.slide-frame')).toHaveAttribute('data-slide', 'top-song');
 });
 

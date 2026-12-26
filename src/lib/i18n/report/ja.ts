@@ -3,6 +3,7 @@ export default {
   'common.reportControls': 'レポート操作',
   'common.readingProgress': '現在のページ',
   'common.nextSlide': '次のページ',
+  'common.cancelSlide': 'チャプターの読み込みをキャンセル',
   'common.langZh': '中文',
   'common.langEn': 'English',
   'common.appleMusic': 'Apple Music',

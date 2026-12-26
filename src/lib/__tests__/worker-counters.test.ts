@@ -623,6 +623,21 @@ describe('native analytics compatibility', () => {
     } });
   });
 
+  it('groups unlocated failures by their bounded origin and keeps the grouping of older clients', async () => {
+    const failure = { ...page, event: 'client_error', issue: 'uncaught', error_kind: 'Unknown' };
+    for (const metric of [failure, { ...failure, error_origin: 'resize-observer' }, { ...failure, error_origin: 'masked-script' }]) {
+      expect((await worker.fetch(post(metric), env, ctx)).status).toBe(204);
+    }
+    expect([payload(), payload(1), payload(2)].map(({ properties }) => [properties.$exception_fingerprint, properties.error_origin])).toEqual([
+      ['replay-uncaught-ReplayError', undefined],
+      ['replay-uncaught-ReplayError-resize-observer', 'resize-observer'],
+      ['replay-uncaught-ReplayError-masked-script', 'masked-script'],
+    ]);
+    send.mockClear();
+    expect((await worker.fetch(post({ ...failure, error_origin: 'https://private.example' }), env, ctx)).status).toBe(400);
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it('rejects raw attribution, DOM text, arbitrary diagnostics and forged measurements', async () => {
     for (const invalid of [
       { ...visit, first_touch: { ref: 'direct', href: 'secret' } },

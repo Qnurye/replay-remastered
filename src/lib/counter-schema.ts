@@ -5,7 +5,7 @@ import { interactionBatch } from './interaction-schema';
 import { reportScreens } from './interaction-fields';
 import {
   apiFailures, apiGroups, appChunks, authCredentials, authMethods, authPageStates, authPrompts, authReasons, authRecoveries, authStages, authStatuses,
-  campaigns, channels, components, connectionFailures, contents, errorKinds, exportStages, importFailures, issueTypes,
+  campaigns, channels, components, connectionFailures, contents, errorKinds, errorOrigins, exportStages, importFailures, issueTypes,
   mediums, referrals, reportActions, reportDurations, attributionMethods, connectionStages, connectionSteps,
   posterIntents, posterOutcomes,
 } from './metric-fields';
@@ -73,6 +73,7 @@ const position = z.int().check(z.gte(1), z.lte(9999999));
 const diagnostics = {
   component: z.optional(z.enum(components)),
   error_kind: z.optional(z.enum(errorKinds)),
+  error_origin: z.optional(z.enum(errorOrigins)),
   frames: z.optional(z.array(z.tuple([z.enum(appChunks), position, position])).check(z.minLength(1), z.maxLength(5))),
 };
 const file = {

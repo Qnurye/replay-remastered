@@ -1,3 +1,4 @@
+import { importWithRetry } from '../asset-recovery';
 import { fontFamilies } from '../styles/font-stacks';
 import { chineseLocale } from './chinese';
 import { LOCALE_LIST, STARTUP_MESSAGES, type Locale, type LocaleMeta, type MessageKey, type ReportMessages } from './messages';
@@ -5,7 +6,7 @@ import { LOCALE_LIST, STARTUP_MESSAGES, type Locale, type LocaleMeta, type Messa
 export { LOCALE_LIST };
 export type { Locale, LocaleMeta, MessageKey };
 
-const reportLoaders = {
+const reportLoaders: Record<Locale, () => Promise<{ default: ReportMessages }>> = {
   zh: () => import('./report/zh'),
   'zh-TW': () => import('./report/zh-TW'),
   en: () => import('./report/en'),
@@ -13,14 +14,14 @@ const reportLoaders = {
   ko: () => import('./report/ko'),
   fr: () => import('./report/fr'),
   es: () => import('./report/es'),
-} satisfies Record<Locale, () => Promise<{ default: ReportMessages }>>;
+};
 
 const reports: Partial<Record<Locale, ReportMessages>> = {};
 
 export async function loadReportMessages(locale: Locale): Promise<ReportMessages> {
   const cached = reports[locale];
   if (cached) return cached;
-  const { default: messages } = await reportLoaders[locale]();
+  const { default: messages } = await importWithRetry(reportLoaders[locale]);
   reports[locale] = messages;
   return messages;
 }

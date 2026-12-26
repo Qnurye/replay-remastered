@@ -13,10 +13,16 @@ concurrency:
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     outputs:
       verified_at: ${{ steps.verify.outputs.verified_at }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 21
+          persist-credentials: false
 
       - uses: pnpm/action-setup@v4
 
@@ -95,9 +101,55 @@ jobs:
           WRANGLER_HIDE_BANNER: "true"
         run: printf '%s' "$MUSICKIT_PRIVATE_KEY" | pnpm exec wrangler secret put MUSICKIT_PRIVATE_KEY --config worker/wrangler.toml
 
+      - name: Restore recent production assets
+        if: steps.cf.outputs.ready == 'true'
+        id: recent-assets
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/replay-assets
+          key: replay-assets-v1-${{ github.sha }}
+          restore-keys: replay-assets-v1-
+
+      - name: Select past production releases for an empty cache
+        if: steps.cf.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! -f "$RUNNER_TEMP/replay-assets/releases.json" ]]; then
+            node scripts/release-history.mjs > "$RUNNER_TEMP/replay-releases"
+          fi
+
       - name: Prepare EdgeOne assets
         if: steps.cf.outputs.ready == 'true'
-        run: pnpm run package:edgeone
+        env:
+          VITE_ENABLE_LIVE_MUSICKIT: "true"
+          VITE_TOKEN_ENDPOINT: /token
+          VITE_ENABLE_COUNTERS: ${{ secrets.POSTHOG_PROJECT_TOKEN != '' }}
+        run: |
+          history=()
+          export REPLAY_ASSET_STORE="$RUNNER_TEMP/replay-assets"
+          if [[ -f "$RUNNER_TEMP/replay-releases" ]]; then
+            while read -r sha; do
+              previous=$(mktemp -d)
+              git archive "$sha" | tar -x -C "$previous"
+              (
+                cd "$previous"
+                pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
+                GITHUB_SHA="$sha" pnpm run build
+              ) < /dev/null
+              mv "$previous/dist" "$RUNNER_TEMP/dist-$sha"
+              history+=("$RUNNER_TEMP/dist-$sha")
+              rm -rf "$previous"
+            done < "$RUNNER_TEMP/replay-releases"
+          fi
+          pnpm run package:edgeone "${history[@]}"
+
+      - name: Save production assets for the next release
+        if: steps.cf.outputs.ready == 'true' && github.ref == 'refs/heads/main' && steps.recent-assets.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/replay-assets
+          key: replay-assets-v1-${{ github.sha }}
 
       - name: Deploy EdgeOne Pages
         if: steps.cf.outputs.ready == 'true'

@@ -72,10 +72,9 @@ function advance(layer: Surface, amount: number) {
 
 function surfacePainter(fail: () => void) {
   const surface = new OffscreenCanvas(1, 1);
-  const context = glassContext(surface, fail);
+  const context = glassContext(surface, fail, (gl, modern) => ({ gl, uniform: createGlassProgram(gl, modern, 'surface') }));
   if (!context) return;
-  const { gl, modern } = context;
-  const uniform = createGlassProgram(gl, modern, 'surface');
+  const { gl, uniform } = context;
   return ({ config, current, touchX, rim }: Surface) => {
     const width = config.width + CRYSTAL_MARGIN * 2;
     const height = config.height + CRYSTAL_MARGIN * 2;

@@ -83,6 +83,54 @@ test('Save shares a PNG for the selected chapter and poster face, with no downlo
   expect(files).toEqual([]);
 });
 
+test('a missing PNG callback cannot block sharing the selected poster face', async ({ page }) => {
+  await page.clock.install();
+  await enter(page);
+  await turn(page, 'share-poster');
+  const share = action(page, 'poster-share');
+  await expect(share).toBeEnabled();
+  await page.evaluate(() => {
+    const state = document.documentElement.dataset;
+    const encode = HTMLCanvasElement.prototype.toBlob;
+    let signed: HTMLCanvasElement;
+    HTMLCanvasElement.prototype.toBlob = function (callback, type, quality) {
+      if (this.width !== 1080 || this.height !== 1920) return encode.call(this, callback, type, quality);
+      HTMLCanvasElement.prototype.toBlob = encode;
+      signed = this;
+      state.held = 'true';
+      window.addEventListener('finish-png', () => encode.call(this, blob => {
+        callback(blob);
+        state.released = 'true';
+      }, type, quality), { once: true });
+    };
+    Object.defineProperties(navigator, {
+      canShare: { value: () => true },
+      share: { value: async ({ files }: ShareData) => {
+        const file = files![0];
+        const reader = new FileReader();
+        reader.onload = () => { state.same = String(reader.result === signed.toDataURL('image/png')); };
+        reader.readAsDataURL(file);
+        state.shared = String(Number(state.shared ?? 0) + 1);
+      } },
+    });
+  });
+  const root = page.locator('html');
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.locator('.poster button[value="b-front"]').click();
+  await expect(root).toHaveAttribute('data-held', 'true');
+  await expect(page.locator('.poster .print')).toHaveAttribute('aria-busy', 'false');
+  await page.clock.fastForward(2500);
+  await expect(share).toBeEnabled();
+  await share.click();
+  await expect(root).toHaveAttribute('data-same', 'true');
+  await page.locator('.poster button[value="a-front"]').click();
+  await expect(share).toBeEnabled();
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-png')));
+  await expect(root).toHaveAttribute('data-released', 'true');
+  await expect(root).toHaveAttribute('data-shared', '1');
+  await expect(share).toBeEnabled();
+});
+
 test('a blocked share keeps the original image ready for a second tap', async ({ page }) => {
   const files = downloads(page);
   await page.addInitScript(() => {

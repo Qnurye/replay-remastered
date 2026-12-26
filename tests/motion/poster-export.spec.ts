@@ -250,3 +250,25 @@ test('a slow PNG keeps the original chapter and a second click cannot start anot
     `replay-remastered-${REPORT_YEAR}-top-song.png`,
   ]);
 });
+
+test('an open report can still save after a new release removes its scripts', async ({ page }) => {
+  await enter(page);
+  await page.waitForLoadState('networkidle');
+  await page.route('**/assets/**', route => route.fulfill({ status: 404 }));
+  await downloadPoster(action(page, 'poster-save'), 'color-ribbon');
+});
+
+test('an offline save asks for another try without offering a reload', async ({ page }) => {
+  const renderer = '**/assets/render-page-*.js';
+  await page.route(renderer, route => route.abort());
+  await enter(page);
+  await page.waitForLoadState('networkidle');
+  const save = action(page, 'poster-save');
+  await page.context().setOffline(true);
+  await save.click();
+  await expect(save.getByRole('status')).toHaveText('再试一次');
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await page.context().setOffline(false);
+  await page.unroute(renderer);
+  await downloadPoster(save, 'color-ribbon');
+});

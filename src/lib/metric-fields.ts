@@ -47,12 +47,21 @@ export const issueTypes = ['musickit-init', 'module-load', 'poster-render', 'pos
 export const components = ['app', 'landing', 'report', 'chapter', 'poster', 'musickit', 'apple-api', 'import', 'demo', 'error-page'] as const;
 export const errorKinds = [
   'Error', 'TypeError', 'SyntaxError', 'RangeError', 'ReferenceError', 'SecurityError', 'NotAllowedError', 'NetworkError',
-  'InvalidStateError', 'AbortError', 'QuotaExceededError', 'NotSupportedError', 'Unknown',
+  'InvalidStateError', 'AbortError', 'QuotaExceededError', 'NotSupportedError', 'NotFoundError', 'TimeoutError', 'EncodingError',
+  'DataCloneError', 'HierarchyRequestError', 'IndexSizeError', 'OperationError', 'MKError', 'Unknown',
+] as const;
+export const errorOrigins = [
+  'resize-observer', 'masked-script', 'site-chunk', 'site-page', 'musickit', 'injected-script', 'external-script',
+  'thrown-value', 'thrown-object', 'thrown-empty', 'no-location',
 ] as const;
 export const appChunks = [
   'index', 'musickit', 'apple-music', 'preview-player', 'analytics', 'StoryShell', 'LandingView', 'EdgeStateView',
   'tier-b', 'tier-b.worker', 'TierBModal', 'NativeSheet', 'FactsSheet', 'datasets', 'Slide10SharePoster',
   'Slide02TopSong', 'Slide03TopSongs', 'Slide04ArtistsAlbums', 'Slide05ReleaseEra', 'Slide06NewVsOld',
   'Slide07Composers', 'Slide08GenreMap', 'Slide09Identity', 'SlideYearPulse', 'SlideGenreSeasons', 'SlideListeningClock',
-  'InsightSlide', 'MonthTicks',
+  'InsightSlide', 'MonthTicks', 'CoverPlayButton', 'GlassList', 'GlassPanel', 'LiquidLensSegmented', 'PrivacyNotice', 'RollingNumber',
+  'artwork-generator', 'calculator', 'catalog-language', 'catalog-name', 'chart-clock', 'clock', 'count-label', 'counter-schema',
+  'cover-ribbon', 'disc', 'display-text', 'dock-projection', 'facts-summary', 'genre-lettering', 'history-catalog', 'history-merge',
+  'history-summary', 'liquid-lens.worker', 'listening-age', 'listening-preference', 'print', 'reading-measure', 'records', 'render-page',
+  'ribbon.worker', 'surface-material', 'transport-glyphs', 'web-vitals', 'zh', 'zh-TW', 'en', 'ja', 'ko', 'fr', 'es',
 ] as const;

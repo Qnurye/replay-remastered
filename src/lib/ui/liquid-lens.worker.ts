@@ -208,13 +208,13 @@ function run(scope: DedicatedWorkerGlobalScope) {
     layout = next;
     if (data.canvas) {
       surface = data.canvas;
-      const context = glassContext(surface, () => scope.postMessage('failed'));
-      if (!context) {
+      const painter = glassContext(surface, () => scope.postMessage('failed'), (gl, modern) => webgl(gl, modern, next.mode));
+      if (!painter) {
         data.labelBitmap?.close();
         scope.close();
         return false;
       }
-      draw = webgl(context.gl, context.modern, next.mode);
+      draw = painter;
     }
     fit(next);
     adoptLabels(data.labelBitmap);
