@@ -19,31 +19,73 @@ async function openHome(page: Page) {
     const target = 'apple-music-service-view';
     const authorize = async () => {
       if (window.name === target) return undefined;
-      return new Promise(resolve => {
-        const popup = window.open(origin + '/woa', target, 'width=650,height=650');
+      return new Promise((resolve, reject) => {
+        const popup = window.open(origin + '/woa?a=fixture', target, 'width=650,height=650');
+        if (!popup) return;
+        window.addEventListener('return-from-apple', () => {
+          if (popup.closed) reject(new Error('Unauthorized'));
+        }, { once: true });
         window.addEventListener('message', event => {
           if (event.origin === origin && event.source === popup) resolve(event.data);
         });
       });
     };
-    Object.assign(window, { MusicKit: { configure: async () => ({ authorize }) } });
+    Object.assign(window, { MusicKit: { configure: async () => ({ authorize, authorizationStatus: 0 }) } });
   }, apple);
   await page.goto('/');
 }
 
-async function openApple(page: Page) {
-  const [popup] = await Promise.all([page.waitForEvent('popup'), action(page, 'connect').first().click()]);
+async function openApple(page: Page, button: 'connect' | 'connect-continue' | 'retry' = 'connect') {
+  const [popup] = await Promise.all([page.waitForEvent('popup', { timeout: 10_000 }), action(page, button).first().click()]);
   await popup.waitForURL(apple + '/**');
   return popup;
 }
 
-test('the tab Apple opened can sign in after it navigates back to Replay', async ({ page, baseURL }) => {
+async function finishApple(page: Page, popup: Page) {
+  await popup.evaluate(origin => window.opener.postMessage('synthetic', origin), new URL(page.url()).origin);
+  await page.waitForFunction(key => JSON.parse(localStorage.getItem(key) ?? '{}').musicUserToken === 'synthetic', sessionKey);
+}
+
+test('the named tab Apple opened can sign in after it navigates back to Replay', async ({ page, baseURL }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: 'Macintosh AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15' });
+  });
   await openHome(page);
   const tab = await openApple(page);
   await tab.evaluate(home => { location.href = home; }, baseURL! + '/');
   await expect(tab.locator('.landing .question')).toBeVisible();
   expect(await tab.evaluate(() => window.name)).toBe('apple-music-service-view');
-  const popup = await openApple(tab);
-  await popup.evaluate(origin => window.opener.postMessage('synthetic', origin), new URL(tab.url()).origin);
-  await tab.waitForFunction(key => JSON.parse(localStorage.getItem(key) ?? '{}').musicUserToken === 'synthetic', sessionKey);
+  await finishApple(tab, await openApple(tab));
+});
+
+test('iPhone Safari reopens Apple after Back, cancellation and reload with a stale window name', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: 'iPhone AppleWebKit/605.1.15 Version/18.0 Mobile Safari/604.1' });
+    const open = window.open.bind(window);
+    let tapped = false;
+    document.addEventListener('click', event => { tapped = event.isTrusted; }, true);
+    window.open = (url, target, features) => {
+      if (!tapped) return null;
+      tapped = false;
+      if (target === 'apple-music-service-view' && sessionStorage.getItem('apple-closed')) return null;
+      return open(url, target, features);
+    };
+  });
+  const back = async (tab: Page) => {
+    await tab.close();
+    await page.evaluate(() => {
+      sessionStorage.setItem('apple-closed', '1');
+      window.dispatchEvent(new Event('return-from-apple'));
+    });
+    await expect(action(page, 'connect-continue')).toBeVisible({ timeout: 8_000 });
+  };
+
+  await openHome(page);
+  await back(await openApple(page));
+  await back(await openApple(page, 'connect-continue'));
+  await action(page, 'connect-cancel').click();
+  const retry = await openApple(page, 'retry');
+  await retry.close();
+  await page.reload();
+  await finishApple(page, await openApple(page));
 });
