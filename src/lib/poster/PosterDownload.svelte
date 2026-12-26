@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { diagnostics } from '../diagnostics';
   import { i18n } from '../i18n/store.svelte';
   import type { ReportAction } from '../metrics';
+  import { createModuleLoader, withModuleTimeout } from '../preload';
   import type { ReplayReport, SlideId, SlidePalette } from '../types';
   import GlassLens from '../ui/GlassLens.svelte';
   import { capturePage } from './compose-page';
@@ -20,15 +21,19 @@
     heavy: boolean;
     disabled: boolean;
     onReportAction: (event: ReportAction) => void;
+    onReloadNotice: () => void;
   }
 
-  let { button = $bindable(), source, slide, label, palette, report, heavy, disabled, onReportAction }: Props = $props();
+  let { button = $bindable(), source, slide, label, palette, report, heavy, disabled, onReportAction, onReloadNotice }: Props = $props();
   let preview = $state.raw<{ blob: Blob; fileName: string; label: string; screen: SlideId }>();
   let saving = $state(false);
   let failed = $state<SlideId>();
   let reset: ReturnType<typeof setTimeout>;
   let disposed = false;
   const title = $derived(saving ? i18n.t('slide10.saving') : i18n.t('slide10.save'));
+  const loadRenderer = createModuleLoader(() => withModuleTimeout(import('./render-page'), 10_000));
+
+  onMount(() => void loadRenderer().catch(() => {}));
   onDestroy(() => {
     disposed = true;
     clearTimeout(reset);
@@ -40,20 +45,26 @@
     const chapter = label;
     const finish = beginExport('save', id, 'chapter', onReportAction);
     const fileName = `replay-remastered-${report.year}-${id}.png`;
+    let missingRenderer = false;
     saving = true;
     failed = undefined;
     try {
       const page = capturePage({ report, palette, locale: i18n.locale, heavy }, source);
-      const { pagePng } = await import('./render-page');
+      const { pagePng } = await loadRenderer().catch(error => {
+        missingRenderer = true;
+        throw error;
+      });
       const blob = await pagePng(page);
       if (disposed) return finish('cancelled');
       const result = await exportPoster('save', blob, fileName, i18n.t('app.title'), onReportAction, finish);
       if (result === 'failed') failed = id;
       if (result === 'preview') preview = { blob, fileName, label: chapter, screen: id };
     } catch (error) {
+      if (disposed) return finish('cancelled');
       finish('failed');
       onReportAction({ event: 'poster_export_error', stage: 'render', ...diagnostics('poster', error) });
-      failed = id;
+      if (missingRenderer && navigator.onLine) onReloadNotice();
+      else failed = id;
     } finally {
       saving = false;
       clearTimeout(reset);

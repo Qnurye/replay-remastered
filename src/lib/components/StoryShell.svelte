@@ -69,6 +69,7 @@
     onBackToLanding: () => void;
     onOpenTierB: () => void;
     onLoadError: (error: unknown) => void;
+    onReloadNotice: () => void;
     onConnectAppleMusic: () => void;
     onPrepareAppleMusic: () => void;
     onReportAction: (event: ReportAction) => void;
@@ -142,6 +143,7 @@
     onBackToLanding,
     onOpenTierB,
     onLoadError,
+    onReloadNotice,
     onConnectAppleMusic,
     onPrepareAppleMusic,
     onReportAction,
@@ -765,6 +767,7 @@
       {heavy}
       {report}
       {onReportAction}
+      {onReloadNotice}
     />
   </header>
 

@@ -621,6 +621,7 @@
       {player}
       {onReportAction}
       onLoadError={(error: unknown) => showLoadError(error, 'chapter')}
+      onReloadNotice={showReloadNotice}
       onPrepareAppleMusic={prepareAppleMusic}
       onConnectAppleMusic={() => requestAppleMusic()}
       onBackToLanding={backToLanding}
