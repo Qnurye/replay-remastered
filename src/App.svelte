@@ -30,7 +30,7 @@
   import { diagnostics, type ComponentName } from './lib/diagnostics';
   import { connectionCopy, type ConnectionCopy } from './lib/connection-copy';
   import { loadTierBParser, prepareLiveReport, ReportModuleError, withModuleTimeout } from './lib/preload';
-  import { consumeAppleResume, importWithRetry, recoverReportAssets } from './lib/asset-recovery';
+  import { consumeAppleResume, importWithRetry, preloadReportAssets, recoverReportAssets } from './lib/asset-recovery';
   import { consumeInterruptedMount, watchReportMount } from './lib/report-recovery';
   import { beginConnection, importContext, importReason, reportCounter, reportResult, type ConnectionTrigger } from './lib/metrics';
 
@@ -112,16 +112,20 @@
     return musicKitModPromise;
   }
 
-  async function ensureReportDeps(): Promise<void> {
-    reportDepsPromise ??= Promise.all([
+  async function loadReportDeps() {
+    await preloadReportAssets();
+    const [shellMod, analyticsMod, playerMod] = await Promise.all([
       importWithRetry(() => import('./lib/components/StoryShell.svelte')),
       importWithRetry(() => import('./lib/analytics')),
       importWithRetry(() => import('./lib/audio/preview-player')),
-    ]).then(([shellMod, analyticsMod, playerMod]) => {
-      StoryShellComponent = shellMod.default;
-      buildReportStateFn = analyticsMod.buildReportState;
-      player ??= playerMod.createPreviewPlayer();
-    }).catch((error) => {
+    ]);
+    StoryShellComponent = shellMod.default;
+    buildReportStateFn = analyticsMod.buildReportState;
+    player ??= playerMod.createPreviewPlayer();
+  }
+
+  async function ensureReportDeps(): Promise<void> {
+    reportDepsPromise ??= loadReportDeps().catch(error => {
       reportDepsPromise = null;
       throw error;
     });

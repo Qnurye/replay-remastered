@@ -1,5 +1,12 @@
+import { withTimeout } from './timeout';
+
 const recoveryKey = 'replay-remastered:asset-recovery:v1';
 const cooldownMs = 5 * 60 * 1000;
+const reportTransfers = new Map<string, Promise<void>>();
+
+class AssetTransferError extends Error {
+  override name = 'NetworkError';
+}
 
 interface RecoveryOptions {
   canReload: () => boolean;
@@ -8,7 +15,8 @@ interface RecoveryOptions {
 
 export function isAssetLoadError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
-  return error.name === 'ChunkLoadError'
+  return error instanceof AssetTransferError
+    || error.name === 'ChunkLoadError'
     || (error.name === 'SyntaxError' && /^Unexpected token ['"]?</i.test(error.message))
     || /^(?:Failed to fetch|error loading) dynamically imported module(?:[:\s]|$)/i.test(error.message)
     || /^Importing a module script failed\.?$/i.test(error.message)
@@ -17,10 +25,55 @@ export function isAssetLoadError(error: unknown): boolean {
 }
 
 export function importWithRetry<T>(load: () => Promise<T>): Promise<T> {
-  return load().catch(error => {
-    if (globalThis.navigator?.onLine === false || !(error instanceof TypeError) || !isAssetLoadError(error)) throw error;
+  const offline = () => globalThis.navigator?.onLine === false;
+  return load().catch(async error => {
+    const failedTransfer = error instanceof AssetTransferError || (error instanceof TypeError && isAssetLoadError(error));
+    if (offline() || !failedTransfer) throw error;
+    await new Promise(resolve => setTimeout(resolve, 500));
+    if (offline()) throw error;
     return load();
   });
+}
+
+async function requestReportAsset(href: string) {
+  const style = href.endsWith('.css');
+  const link = document.createElement('link');
+  if (!style && !link.relList.supports?.('modulepreload')) return;
+  if (style && document.querySelector<HTMLLinkElement>(`link[rel="stylesheet"][href="${href}"]`)?.sheet) return;
+  link.rel = style ? 'stylesheet' : 'modulepreload';
+  link.href = href;
+  link.crossOrigin = '';
+  const transfer = new Promise<void>((resolve, reject) => {
+    link.onload = () => resolve();
+    link.onerror = () => reject(new AssetTransferError(href));
+    document.head.append(link);
+  });
+  try {
+    await withTimeout(transfer, 30_000, undefined, { foreground: true });
+  } catch (error) {
+    link.remove();
+    throw error;
+  } finally {
+    link.onload = link.onerror = null;
+  }
+}
+
+function preloadReportAsset(path: string) {
+  const pending = reportTransfers.get(path);
+  if (pending) return pending;
+  const transfer = importWithRetry(() => requestReportAsset(path)).catch(error => {
+    reportTransfers.delete(path);
+    throw error;
+  });
+  reportTransfers.set(path, transfer);
+  return transfer;
+}
+
+export async function preloadReportAssets() {
+  const files = document.querySelector<HTMLMetaElement>('meta[name="report-assets"]')?.content;
+  if (!files) return;
+  const paths = files.split(' ').filter(path => /^\/assets\/[\w.-]+-[\w-]{8}\.(?:js|css)$/.test(path));
+  await Promise.all(paths.map(preloadReportAsset));
 }
 
 function entryScript(page: Document) {
