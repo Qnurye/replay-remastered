@@ -14,7 +14,14 @@
   const layers: HTMLElement[] = [];
   let concealed: Element[] = [];
 
+  function haltPageScroll() {
+    const { scrollX: left, scrollY: top } = window;
+    window.scrollTo({ left, top, behavior: 'smooth' });
+    window.scrollTo({ left, top, behavior: 'instant' });
+  }
+
   const holdPage = createScrollLock(() => {
+    haltPageScroll();
     const { documentElement, body } = document;
     const { overflow, paddingRight, pointerEvents } = body.style;
     const gutter = window.innerWidth - documentElement.clientWidth;
@@ -42,13 +49,11 @@
   }
 
   function addLayer(layer: HTMLElement) {
-    const releasePage = holdPage();
     layers.push(layer);
     concealPage();
     return () => {
       layers.splice(layers.indexOf(layer), 1);
       concealPage();
-      releasePage();
     };
   }
 </script>
@@ -262,7 +267,7 @@
 </script>
 
 {#if open || present}
-  <div class="sheet-host" inert={!open} bind:this={host} data-pulling={pulling || undefined}>
+  <div class="sheet-host" inert={!open} bind:this={host} data-pulling={pulling || undefined} {@attach holdPage}>
     <div
       class="sheet-backdrop"
       role="presentation"
