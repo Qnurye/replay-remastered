@@ -51,11 +51,12 @@ it.each([
   [-1, 'unavailable', 'unavailable', 'edge.unavailableHint'],
   [0, 'undetermined', 'unauthorized', 'edge.confirmationHint'],
 ] as const)('keeps the current MusicKit status %i through a generic failure and reset', async (status, observed, reason, hint) => {
+  vi.useFakeTimers();
   const { authorize, configure } = setup();
   const emitter = new EventTarget();
   const remove = vi.spyOn(emitter, 'removeEventListener');
   configure.mockReturnValue(Object.assign(emitter, { authorize, isAuthorized: false }));
-  authorize.mockImplementationOnce(async () => {
+  authorize.mockImplementation(async () => {
     for (const authorizationStatus of [status, 0]) {
       emitter.dispatchEvent(Object.assign(new Event('authorizationStatusDidChange'), {
         authorizationStatus, musicUserToken: 'token-secret',
@@ -65,13 +66,16 @@ it.each([
   });
   const send = vi.fn();
   const attempt = beginConnection(send);
-  const error = await authorizeAppleMusic('/token', { onAuthMethod: attempt.onAuthMethod }).catch((error: unknown) => error);
+  const failure = authorizeAppleMusic('/token', { onAuthMethod: attempt.onAuthMethod }).catch((error: unknown) => error);
+  await vi.advanceTimersByTimeAsync(8_000);
+  const error = await failure;
   if (!(error instanceof AppleAuthError)) throw new Error('Expected an authorization failure');
   expect(connectionCopy(musicKitFailure(error), error.failure).line).toBe(hint);
   attempt.finish(musicKitFailure(error), error.failure);
   expect(send.mock.calls[1][0]).toMatchObject({ auth_method: 'interactive', auth_status: observed, auth_reason: reason });
   expect(JSON.stringify(send.mock.calls)).not.toMatch(/secret|AUTHORIZATION_ERROR|musicUserToken/);
   expect(remove).toHaveBeenCalledOnce();
+  authorize.mockResolvedValue('user-secret');
   await expect(authorizeAppleMusic()).resolves.toMatchObject({ musicUserToken: 'user-secret' });
   expect(remove).toHaveBeenCalledTimes(2);
 });
@@ -119,7 +123,7 @@ it.each(['unchanged', 'blurred', 'hidden'] as const)('separates page state (%s) 
   const page = Object.assign(new EventTarget(), { hidden: false });
   vi.stubGlobal('window', browser);
   vi.stubGlobal('document', page);
-  authorize.mockImplementationOnce(async () => {
+  authorize.mockImplementation(async () => {
     if (state !== 'unchanged') browser.dispatchEvent(new Event('blur'));
     if (state === 'hidden') {
       page.hidden = true;
@@ -132,9 +136,10 @@ it.each(['unchanged', 'blurred', 'hidden'] as const)('separates page state (%s) 
   const send = vi.fn();
   const attempt = beginConnection(send);
   const failure = authorizeAppleMusic('/token', { onAuthMethod: attempt.onAuthMethod }).catch((error: unknown) => error);
-  await vi.advanceTimersByTimeAsync(2_000);
+  await vi.advanceTimersByTimeAsync(8_000);
   const error = await failure;
   if (!(error instanceof AppleAuthError)) throw new Error('Expected an authorization failure');
+  expect(authorize).toHaveBeenCalledTimes(state === 'unchanged' ? 1 : 4);
   page.hidden = true;
   page.dispatchEvent(new Event('visibilitychange'));
   attempt.finish(musicKitFailure(error), error.failure);
