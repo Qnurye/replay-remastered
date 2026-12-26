@@ -4,7 +4,6 @@
   import { summarizeFacts } from '../i18n/facts-summary';
   import ReadingText from '../ui/ReadingText.svelte';
   import { i18n } from '../i18n/store.svelte';
-  import { privacyPolicy } from '../i18n/privacy-policy';
   import { fitReading } from '../ui/reading-layout';
   import GlassLens from '../ui/GlassLens.svelte';
   import NativeSheet from './NativeSheet.svelte';
@@ -43,7 +42,7 @@
     </article>
 
     <section class="privacy">
-      <h3 class="label">{privacyPolicy[i18n.locale].title}</h3>
+      <h3 class="label">{i18n.t('privacy.title')}</h3>
       <PrivacyNotice compact />
     </section>
   </div>

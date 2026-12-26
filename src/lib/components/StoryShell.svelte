@@ -872,6 +872,7 @@
 <div class="sheet-palette" {...sheetPalette}>
   <NativeSheet analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} onClose={() => (menuOpen = false)}>
     <SheetMenu
+      {onLoadError}
       onFacts={openFactsFromMenu}
       onHistory={openTierB}
       hasHistory={!!report.tierB}

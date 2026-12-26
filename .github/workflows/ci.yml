@@ -45,6 +45,9 @@ jobs:
           VITE_ENABLE_COUNTERS: "true"
         run: pnpm run build
 
+      - name: Check startup JavaScript size
+        run: node scripts/check-startup.mjs
+
       - name: Verify Worker bundle and outbound requests
         run: pnpm run test:worker
 

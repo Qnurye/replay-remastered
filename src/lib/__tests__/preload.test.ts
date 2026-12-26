@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createModuleLoader, prepareLiveReport, scheduleWarm } from '../preload';
+import { createModuleLoader, prepareLiveReport } from '../preload';
 
 describe('prepareLiveReport', () => {
   it('bounds a stuck report import only after the user finishes signing in', async () => {
@@ -53,6 +53,70 @@ describe('prepareLiveReport', () => {
   });
 });
 
+describe('slow report downloads', () => {
+  const resource = (path: string, responseEnd: number, status = 200) => ({
+    name: new URL(path, 'https://replay.test').href,
+    responseEnd, responseStatus: status,
+  });
+  const resources = vi.fn();
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal('location', { origin: 'https://replay.test' });
+    vi.stubGlobal('performance', { now: () => 15_000, getEntriesByType: resources });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    resources.mockReset();
+  });
+
+  it('finishes the same report when slow scripts are still arriving', async () => {
+    resources.mockReturnValue([resource('/assets/analytics-12345678.js', 13_500)]);
+    let finish!: () => void;
+    const report = new Promise<void>(resolve => { finish = resolve; });
+    const api = {};
+    const failure = vi.fn();
+    const ready = prepareLiveReport(Promise.resolve('saved'), Promise.resolve(api), report).catch(failure);
+    await vi.advanceTimersByTimeAsync(17_000);
+    expect(failure).not.toHaveBeenCalled();
+    finish();
+    await expect(ready).resolves.toEqual({ session: 'saved', api });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('only extends the deadline once even if more assets arrive', async () => {
+    resources.mockReturnValue([resource('/assets/report-12345678.css', 14_000)]);
+    const failure = vi.fn();
+    const ready = prepareLiveReport(Promise.resolve('saved'), Promise.resolve({}), new Promise<void>(() => {})).catch(failure);
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(failure).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await ready;
+    expect(failure).toHaveBeenCalledWith(expect.objectContaining({
+      component: 'report', cause: expect.objectContaining({ name: 'TimeoutError' }),
+    }));
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('ignores unrelated, failed, external or stale transfers', async () => {
+    resources.mockReturnValue([
+      resource('/assets/fonts/display.woff2', 12_500),
+      resource('/assets/stale-12345678.js', 800),
+      resource('/assets/failed-12345678.js', 13_000, 503),
+      resource('https://example.org/assets/external.js', 14_000),
+      resource('/unrelated.js', 14_500),
+    ]);
+    const failure = vi.fn();
+    const ready = prepareLiveReport(Promise.resolve('saved'), Promise.resolve({}), new Promise<void>(() => {})).catch(failure);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(failure).toHaveBeenCalledOnce();
+    await ready;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
 describe('createModuleLoader', () => {
   it('shares the in-flight promise across concurrent requests', async () => {
     const importer = vi.fn(async () => ({ default: 'sheet' }));
@@ -77,79 +141,5 @@ describe('createModuleLoader', () => {
     await expect(load()).rejects.toThrow('offline');
     await expect(load()).resolves.toBe('ready');
     expect(importer).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe('scheduleWarm', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.stubGlobal('requestAnimationFrame', (callback: () => void) => setTimeout(callback, 16));
-    vi.stubGlobal('cancelAnimationFrame', clearTimeout);
-    vi.stubGlobal('requestIdleCallback', undefined);
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.useRealTimers();
-  });
-
-  it('cancels before the first frame', () => {
-    const task = vi.fn();
-    const cancel = scheduleWarm(task);
-    cancel();
-    vi.runAllTimers();
-    expect(task).not.toHaveBeenCalled();
-  });
-
-  it('cancels the idle callback after the first frame', () => {
-    const idle = vi.fn((callback: () => void) => setTimeout(callback, 40));
-    vi.stubGlobal('requestIdleCallback', idle);
-    vi.stubGlobal('cancelIdleCallback', clearTimeout);
-    const task = vi.fn();
-    const cancel = scheduleWarm(task);
-    vi.advanceTimersByTime(16);
-    expect(idle).toHaveBeenCalledWith(task, { timeout: 120 });
-    cancel();
-    vi.runAllTimers();
-    expect(task).not.toHaveBeenCalled();
-  });
-
-  it('cancels the fallback timer after the first frame', () => {
-    const task = vi.fn();
-    const cancel = scheduleWarm(task);
-    vi.advanceTimersByTime(16);
-    cancel();
-    vi.runAllTimers();
-    expect(task).not.toHaveBeenCalled();
-  });
-
-  it('runs once after the frame when idle callbacks are unavailable', () => {
-    const task = vi.fn();
-    scheduleWarm(task);
-    vi.advanceTimersByTime(16);
-    expect(task).not.toHaveBeenCalled();
-    vi.runAllTimers();
-    expect(task).toHaveBeenCalledTimes(1);
-  });
-
-  it.each([{ saveData: true }, { effectiveType: 'slow-2g' }, { effectiveType: '2g' }, { effectiveType: '3g' }])(
-    'reserves the connection for the landing page on %o', connection => {
-      vi.stubGlobal('navigator', { connection });
-      const task = vi.fn();
-      const cancel = scheduleWarm(task);
-      vi.runAllTimers();
-      cancel();
-      expect(task).not.toHaveBeenCalled();
-    },
-  );
-
-  it('skips background downloads after a slow startup even without network hints', () => {
-    vi.stubGlobal('window', {});
-    vi.stubGlobal('navigator', {});
-    vi.advanceTimersByTime(2000);
-    const task = vi.fn();
-    scheduleWarm(task);
-    vi.runAllTimers();
-    expect(task).not.toHaveBeenCalled();
   });
 });

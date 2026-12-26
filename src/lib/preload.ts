@@ -11,8 +11,30 @@ export function createModuleLoader<T>(importer: () => Promise<T>): () => Promise
   };
 }
 
+export const loadReadingMeasure = createModuleLoader(() => import('./ui/reading-measure'));
 export const loadFactsSheet = createModuleLoader(() => import('./components/FactsSheet.svelte'));
-export const loadTierBParser = createModuleLoader(() => import('./tier-b'));
+export const loadTierBParser = createModuleLoader(() => import('./components/tier-b'));
+
+function recentModuleDownload(milliseconds: number) {
+  if (!globalThis.location || !globalThis.performance?.getEntriesByType) return false;
+  const since = performance.now() - milliseconds / 2;
+  const prefix = location.origin + '/assets/';
+  const resources = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
+  return resources.some(entry =>
+    entry.responseEnd > since && entry.name.startsWith(prefix) && /\.(js|css)$/.test(entry.name) &&
+    (!entry.responseStatus || entry.responseStatus < 400));
+}
+
+export async function withModuleTimeout<T>(work: Promise<T>, milliseconds: number, failure?: () => Error) {
+  const timeout = new DOMException('Timed out', 'TimeoutError');
+  try {
+    return await withTimeout(work, milliseconds, () => timeout);
+  } catch (error) {
+    if (error !== timeout) throw error;
+    if (!recentModuleDownload(milliseconds)) throw failure?.() ?? error;
+    return withTimeout(work, milliseconds, failure);
+  }
+}
 
 export class ReportModuleError extends Error {
   constructor(readonly component: 'musickit' | 'apple-api' | 'report', cause: unknown) {
@@ -27,31 +49,9 @@ export async function prepareLiveReport<Session, Api>(
 ) {
   const modules = Promise.allSettled([appleApi, report]);
   const session = await authorization;
-  const [api, shell] = await withTimeout(modules, 15_000, () =>
+  const [api, shell] = await withModuleTimeout(modules, 15_000, () =>
     new ReportModuleError('report', new DOMException('Report loading timed out', 'TimeoutError')));
   if (api.status === 'rejected') throw new ReportModuleError('apple-api', api.reason);
   if (shell.status === 'rejected') throw new ReportModuleError('report', shell.reason);
   return { session, api: api.value };
-}
-
-type NetworkHints = { saveData?: boolean; effectiveType?: string };
-const landingWarmBudgetMs = 1800;
-
-export function scheduleWarm(task: () => void): () => void {
-  const network = (globalThis.navigator as Navigator & { connection?: NetworkHints })?.connection;
-  const slowConnection = ['slow-2g', '2g', '3g'].includes(network?.effectiveType ?? '');
-  const slowStartup = typeof window !== 'undefined' && performance.now() > landingWarmBudgetMs;
-  if (network?.saveData || slowConnection || slowStartup) return () => {};
-
-  const frame = requestAnimationFrame(() => {
-    if (typeof requestIdleCallback === 'function') {
-      const idle = requestIdleCallback(task, { timeout: 120 });
-      cancel = () => cancelIdleCallback(idle);
-    } else {
-      const timer = setTimeout(task, 0);
-      cancel = () => clearTimeout(timer);
-    }
-  });
-  let cancel = () => cancelAnimationFrame(frame);
-  return () => cancel();
 }

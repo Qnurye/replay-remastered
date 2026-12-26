@@ -1,4 +1,5 @@
 import { onFontsReady } from '../styles/font-loading';
+import { loadReadingMeasure } from '../preload';
 import { isZhLocale, type Locale } from '../i18n';
 
 type Style = 'prose' | 'title' | 'caption';
@@ -138,7 +139,7 @@ export function fitReading(root: HTMLElement, locale: Locale, selector = '', sty
   const mutations = new MutationObserver(observe);
   mutations.observe(root, { subtree: true, childList: true, characterData: true });
   observe();
-  void import('./reading-measure').then(module => {
+  void loadReadingMeasure().then(module => {
     if (disposed) return;
     metrics = module;
     for (const node of paragraphs.keys()) observer.observe(node);

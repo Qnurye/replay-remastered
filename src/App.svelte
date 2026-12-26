@@ -9,9 +9,10 @@
   import type { historySources } from './lib/history-merge';
   import type { CatalogLookup } from './lib/tier-b';
   import type { PreviewPlayerController } from './lib/audio/preview-player';
-  import type { MessageKey } from './lib/i18n';
+  import { loadReportMessages, type MessageKey } from './lib/i18n';
   import { i18n } from './lib/i18n/store.svelte';
   import LandingView from './lib/components/LandingView.svelte';
+  import { AppleAuthError, musicKitFailure } from './lib/api/auth-failure';
   import { landingSession, readSession, rememberCovers, sessionKey } from './lib/api/saved-apple-session';
   import { ribbonArtwork } from './lib/landing/ribbon-artwork';
   import EdgeStateView from './lib/components/EdgeStateView.svelte';
@@ -19,16 +20,15 @@
   import BrowserGuide from './lib/components/BrowserGuide.svelte';
   import { embeddedBrowser } from './lib/embedded-browser';
   import Wordmark from './lib/ui/Wordmark.svelte';
-  import ReportLaunchStage, { type BlastOrigin } from './lib/components/ReportLaunchStage.svelte';
+  import type { BlastOrigin } from './lib/components/ReportLaunchStage.svelte';
   import type { LaunchStage } from './lib/motion/launch-progress';
   import { linkedSample, REPORT_YEAR, sampleVariants, type DemoVariant, type SampleId } from './lib/season';
   import { count, countPage, startVisit } from './lib/count';
   import { startWebSignals } from './lib/web-signals';
   import { interactions, startInteractions } from './lib/interactions';
   import { diagnostics, type ComponentName } from './lib/diagnostics';
-  import { withTimeout } from './lib/timeout';
   import { connectionCopy, type ConnectionCopy } from './lib/connection-copy';
-  import { loadTierBParser, prepareLiveReport, ReportModuleError, scheduleWarm } from './lib/preload';
+  import { loadTierBParser, prepareLiveReport, ReportModuleError, withModuleTimeout } from './lib/preload';
   import { consumeAppleResume, recoverReportAssets } from './lib/asset-recovery';
   import { consumeInterruptedMount, watchReportMount } from './lib/report-recovery';
   import { beginConnection, importContext, importReason, reportCounter, reportResult, type ConnectionTrigger } from './lib/metrics';
@@ -54,6 +54,7 @@
   const tierB = $derived(sources?.tierB ?? null);
   const initialSample = typeof location === 'undefined' ? undefined : linkedSample(location.search);
   let isLoading = $state(Boolean(initialSample));
+  let leaveSample = $state<() => void>();
   let launchActive = $state(false);
   let launchCovered = $state(false);
   let launchOrigin = $state<BlastOrigin | null>(null);
@@ -68,7 +69,8 @@
   const homeCovers = $derived(historyForRibbon
     ? ribbonArtwork(historyForRibbon)
     : appleConnected && appleCovers.length ? appleCovers : undefined);
-  let resumingMount = $state(consumeInterruptedMount() && !initialSample && availability.configured && hasStoredAppleSession());
+  const interrupted = consumeInterruptedMount() && !initialSample && availability.configured && hasStoredAppleSession();
+  let resumingMount = $state(interrupted);
   let mountWatch: ReturnType<typeof watchReportMount>;
   const embedded = embeddedBrowser(navigator.userAgent);
   let browserGuide = $state.raw<{ origin?: BlastOrigin }>();
@@ -76,6 +78,7 @@
   const launchLabel = $derived(i18n.t(appleConnected ? 'landing.loading' : 'landing.connecting'));
 
   let tierBOpen = $state(false);
+  let importRequested = $state(false);
   let isParsingTierB = $state(false);
   let loadingCatalog = $state(false);
   let catalogProgress = $state('');
@@ -92,12 +95,12 @@
   let buildReportStateFn = $state.raw<BuildReportStateFn | null>(null);
   let player = $state.raw<PreviewPlayerController | null>(null);
 
-  let musicKitModPromise: Promise<typeof import('./lib/api/musickit')> | null = null;
-  let musicKitModule: typeof import('./lib/api/musickit') | undefined;
+  let musicKitModPromise: Promise<typeof import('./lib/components/musickit')> | null = null;
+  let musicKitModule = $state.raw<typeof import('./lib/components/musickit')>();
   let reportDepsPromise: Promise<void> | null = null;
 
   function loadMusicKit() {
-    musicKitModPromise ??= import('./lib/api/musickit').then(module => {
+    musicKitModPromise ??= import('./lib/components/musickit').then(module => {
       musicKitModule = module;
       return module;
     }).catch(error => {
@@ -107,8 +110,7 @@
     return musicKitModPromise;
   }
 
-  function ensureReportDeps(): Promise<void> {
-    if (StoryShellComponent && buildReportStateFn && player) return Promise.resolve();
+  async function ensureReportDeps(): Promise<void> {
     reportDepsPromise ??= Promise.all([
       import('./lib/components/StoryShell.svelte'),
       import('./lib/analytics'),
@@ -121,7 +123,7 @@
       reportDepsPromise = null;
       throw error;
     });
-    return reportDepsPromise;
+    await Promise.all([reportDepsPromise, loadReportMessages(i18n.locale)]);
   }
 
   function recordLoadError(error: unknown, component: ComponentName) {
@@ -147,13 +149,10 @@
     stopReload = undefined;
   }
 
-  function warmReport() {
-    void ensureReportDeps().catch(error => recordLoadError(error, 'report'));
-  }
-
   function openTierBModal() {
     if (isLoading) return;
     tierBFailure = null;
+    importRequested = true;
     tierBOpen = true;
   }
 
@@ -171,6 +170,8 @@
   $effect(() => {
     document.documentElement.lang = i18n.meta.htmlLang;
   });
+
+  if (!initialSample && !interrupted) prepareAppleMusic();
 
   onMount(() => {
     startVisit();
@@ -193,13 +194,10 @@
       void connectAppleMusic(undefined, 'render-resume');
     } else {
       count({ event: 'landing_view' });
-      prepareAppleMusic();
       if (resume && availability.configured && hasStoredAppleSession()) void connectAppleMusic(undefined, 'resume');
     }
-    const cancelWarm = resumingMount ? undefined : scheduleWarm(warmReport);
     return () => {
       window.removeEventListener('storage', syncSession);
-      cancelWarm?.();
       mountWatch?.clear();
       delete document.documentElement.dataset.reportRecovery;
       stop?.();
@@ -219,8 +217,21 @@
   async function openSample(id: SampleId) {
     delete document.documentElement.dataset.reportRecovery;
     isLoading = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const leave = new Promise<null>(resolve => {
+      timer = setTimeout(() => { leaveSample = () => resolve(null); }, 8000);
+    });
     try {
-      const [{ loadDemoScenario }] = await Promise.all([import('./lib/demo/datasets'), ensureReportDeps()]);
+      const modules = await Promise.race([
+        Promise.all([import('./lib/demo/datasets'), ensureReportDeps()]),
+        leave,
+      ]);
+      if (!modules) {
+        await backToLanding();
+        prepareAppleMusic();
+        return;
+      }
+      const [{ loadDemoScenario }] = modules;
       const scenario = loadDemoScenario(id);
       if (scenario.kind !== 'dataset') return;
       sources = null;
@@ -232,6 +243,8 @@
     } catch (error) {
       showLoadError(error, 'demo');
     } finally {
+      clearTimeout(timer);
+      leaveSample = undefined;
       isLoading = false;
     }
   }
@@ -264,7 +277,7 @@
   });
 
   async function loadLiveDataset(connection: ReturnType<typeof beginConnection>, restoreOnly: boolean) {
-    const mk = musicKitModule ?? await withTimeout(loadMusicKit(), 10_000).catch(error => {
+    const mk = musicKitModule ?? await withModuleTimeout(loadMusicKit(), 10_000).catch(error => {
       throw new ReportModuleError('musickit', error);
     });
     launchStage = 'connecting';
@@ -387,10 +400,10 @@
         showLoadError(error);
         return finish('load-error');
       }
-      const failure = error instanceof mk.AppleAuthError ? error.failure : undefined;
+      const failure = error instanceof AppleAuthError ? error.failure : undefined;
       if (failure?.auth_stage === 'apple-api') appleConnected = mk.hasSavedAppleSession();
       else mk.resetAfterConnectionFailure(error);
-      const result = failure ? mk.musicKitFailure(error) : 'network';
+      const result = failure ? musicKitFailure(error) : 'network';
       activeDataset = null;
       forcedErrorState = connectionCopy(result, failure);
       view = 'report';
@@ -414,7 +427,7 @@
   }
 
   async function handleDisconnectAppleMusic() {
-    const mk = await withTimeout(loadMusicKit(), 10_000).catch(error => showLoadError(error, 'musickit'));
+    const mk = await withModuleTimeout(loadMusicKit(), 10_000).catch(error => showLoadError(error, 'musickit'));
     if (!mk) return;
     await mk.disconnectAppleMusic();
     appleConnected = false;
@@ -472,7 +485,7 @@
     const context = importContext(file, !!official);
     count({ event: 'import_start', ...context });
     try {
-      const [history] = await withTimeout(Promise.all([loadTierBParser(), ensureReportDeps()]), 15_000).catch(cause => {
+      const [history] = await withModuleTimeout(Promise.all([loadTierBParser(), ensureReportDeps()]), 15_000).catch(cause => {
         throw new Error('history-load-failed', { cause });
       });
       if (version !== importVersion) return;
@@ -577,12 +590,18 @@
   });
 </script>
 
-{#if !reportState && ((initialSample && isLoading && !launchActive) || resumingMount || (launchActive && launchCovered))}
-  <div class="sample-loading" role="status" aria-label={i18n.t('landing.loading')}><Wordmark /></div>
+{#if (isLoading && !launchActive) || (!reportState && (resumingMount || (launchActive && launchCovered)))}
+  <div class="sample-loading">
+    <div role="status" aria-label={i18n.t('landing.loading')}><Wordmark /></div>
+    {#if leaveSample}
+      <button type="button" data-action="home" onclick={leaveSample}>{i18n.t('edge.backHome')}</button>
+    {/if}
+  </div>
 {:else if view === 'landing' || !reportState}
   <LandingView
     covers={homeCovers}
     importOpen={tierBOpen}
+    onLoadError={activeDataset || tierB ? error => showLoadError(error, 'report') : undefined}
     {isLoading}
     onConnectAppleMusic={requestAppleMusic}
     onOpenTierB={openTierBModal}
@@ -618,39 +637,43 @@
   />
 {/if}
 
-<div class="sheet-palette" {...(storyShell?.getSheetPalette() ?? { 'data-surface': 'dark' })}>
-  <TierBModal
-    open={tierBOpen && !browserGuide}
-    existing={tierB}
-    catalogAvailable={availability.configured}
-    {loadingCatalog}
-    {catalogProgress}
-    onFillCatalog={fillCatalog}
-    onConnectAppleMusic={() => requestAppleMusic()}
-    year={importYear}
-    isParsing={isParsingTierB}
-    errorMessage={tierBError}
-    onClose={closeTierBModal}
-    onSelectFile={handleSelectTierBFile}
-    onClearTierB={handleClearTierB}
-  />
-</div>
+{#if importRequested}
+  <div class="sheet-palette" {...(storyShell?.getSheetPalette() ?? { 'data-surface': 'dark' })}>
+    <TierBModal
+      open={tierBOpen && !browserGuide}
+      existing={tierB}
+      catalogAvailable={availability.configured}
+      {loadingCatalog}
+      {catalogProgress}
+      onFillCatalog={fillCatalog}
+      onConnectAppleMusic={() => requestAppleMusic()}
+      year={importYear}
+      isParsing={isParsingTierB}
+      errorMessage={tierBError}
+      onClose={closeTierBModal}
+      onSelectFile={handleSelectTierBFile}
+      onClearTierB={handleClearTierB}
+    />
+  </div>
+{/if}
 
 {#if browserGuide}
   <BrowserGuide wechat={embedded?.channel === 'wechat'} onClose={() => browserGuide = undefined} onContinue={connectHere} />
 {/if}
 
-<ReportLaunchStage
-  active={launchActive}
-  onCovered={() => launchCovered = true}
-  origin={launchOrigin}
-  label={launchLabel}
-  mode={launchMode}
-  stage={launchStage}
-  hasPreviews={launchHasPreviews}
-  onOpenLogin={openAppleLogin}
-  onStopWaiting={waitingForApple ? () => authorization?.abort() : undefined}
-/>
+{#if musicKitModule}
+  <musicKitModule.ReportLaunchStage
+    active={launchActive}
+    onCovered={() => launchCovered = true}
+    origin={launchOrigin}
+    label={launchLabel}
+    mode={launchMode}
+    stage={launchStage}
+    hasPreviews={launchHasPreviews}
+    onOpenLogin={openAppleLogin}
+    onStopWaiting={waitingForApple ? () => authorization?.abort() : undefined}
+  />
+{/if}
 
 <dialog class="reload" bind:this={reloadNotice} aria-labelledby="reload-message" onclose={closeReloadNotice}>
   <p id="reload-message" {@attach reloadOpen ? node => fitReading(node, i18n.locale) : undefined}>{i18n.t(activeDataset ? 'common.reportLoadFailed' : 'common.loadFailed')}</p>
@@ -666,6 +689,7 @@
   }
 
   .sample-loading {
+    position: relative;
     display: grid;
     min-height: 100dvh;
     place-items: center;
@@ -717,5 +741,20 @@
   button[type="button"] {
     background: #f4efe8;
     color: #24211e;
+  }
+
+  .sample-loading button {
+    position: absolute;
+    top: calc(50% + 20px);
+    padding: 0 20px;
+    border: 0;
+    border-radius: 24px;
+    background: #f1ebe214;
+    color: #c4baad;
+    font: 500 14px/44px system-ui, sans-serif;
+  }
+
+  .sample-loading button:active {
+    background: #f1ebe22b;
   }
 </style>

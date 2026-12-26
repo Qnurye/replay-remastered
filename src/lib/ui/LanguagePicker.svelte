@@ -1,9 +1,17 @@
 <script lang="ts">
   import { i18n } from '../i18n/store.svelte';
-  import type { Locale } from '../i18n';
+  import { loadReportMessages, type Locale } from '../i18n';
+  import { withTimeout } from '../timeout';
   import { fontFamilies } from '../styles/font-stacks';
   import ListExpansion from './ListExpansion.svelte';
 
+  interface Props {
+    disabled: boolean;
+    onLoadError?: (error: unknown) => void;
+  }
+
+  let { disabled, onLoadError }: Props = $props();
+  let pending = $state.raw<{ locale: Locale }>();
   const listId = $props.id();
 
   let open = $state(false);
@@ -12,9 +20,24 @@
   function setOpen(next: boolean) {
     trigger.focus({ preventScroll: true });
     open = next;
+    if (!next) pending = undefined;
   }
 
-  function choose(locale: Locale) {
+  async function choose(locale: Locale) {
+    if (onLoadError && locale !== i18n.locale) {
+      const change = { locale };
+      pending = change;
+      const active = () => pending === change && trigger?.isConnected && !trigger.closest('[inert]');
+      try {
+        await withTimeout(loadReportMessages(locale), 10_000);
+        if (!active()) return;
+      } catch (error) {
+        if (active()) onLoadError(error);
+        return;
+      } finally {
+        if (pending === change) pending = undefined;
+      }
+    }
     i18n.setLocale(locale);
     setOpen(false);
   }
@@ -25,6 +48,7 @@
     data-action="language-open"
     type="button"
     class="lang-trigger"
+    {disabled}
     aria-expanded={open}
     aria-controls={listId}
     bind:this={trigger}
@@ -46,13 +70,15 @@
             data-action="language-select"
             type="button"
             class="lang-item"
+            disabled={disabled || !!pending}
+            aria-busy={pending?.locale === item.value}
             class:is-selected={selected}
             lang={item.htmlLang}
             style:font-family={fontFamilies(item.value).ui}
             aria-current={selected ? 'true' : undefined}
             onclick={() => choose(item.value)}
           >
-            <span>{item.label}</span>
+            <span>{item.label}{pending?.locale === item.value ? '…' : ''}</span>
             <svg class="lang-check" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
               <path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
@@ -162,6 +188,11 @@
     background-color: color-mix(in srgb, var(--text-primary) 6%, transparent);
     color: var(--text-primary);
     outline: none;
+  }
+
+  .lang-item[aria-busy='true'] {
+    cursor: progress;
+    color: var(--text-primary);
   }
 
   .lang-item:active {

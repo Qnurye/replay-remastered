@@ -5,7 +5,7 @@ import { clockRangeLabel } from '../../i18n/clock';
 import { listeningNotes } from '../../i18n/listening-notes';
 import { genreLabels } from '../../i18n/listener-notes';
 import { listenerTitles } from '../../i18n/listener-titles';
-import { MESSAGES } from '../../i18n/messages';
+import { MESSAGES } from '../../i18n/__tests__/catalog';
 import { APP_TITLE } from '../../season';
 import { fontFamilies } from '../font-stacks';
 

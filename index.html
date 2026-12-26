@@ -53,6 +53,7 @@
         word-spacing: -0.12em;
       }
       #startup span { opacity: 0.58; }
+      #startup .early-paint { position: absolute; }
       #startup button, #startup noscript {
         position: absolute;
         top: calc(50% + 20px);
@@ -71,6 +72,7 @@
   </head>
   <body style="background-color: #11100f">
     <div id="startup">
+      <svg class="early-paint" width="64" height="64" aria-hidden="true"></svg>
       <div role="status" lang="en"><strong>Replay ’26</strong> <span>Remastered</span></div>
       <button type="button" hidden></button>
       <noscript>请启用 JavaScript / Enable JavaScript</noscript>
@@ -92,19 +94,29 @@
         }
         setTimeout(offerRetry, 8000)
         document.querySelector('script[type="module"][src]')?.addEventListener('error', offerRetry)
-        function loadStyles() {
-          const styles = document.querySelectorAll('template[data-app-style]')
-          let pending = styles.length
-          for (const template of styles) {
-            const link = template.content.firstElementChild
-            link.onerror = offerRetry
-            link.onload = () => {
-              if (!link.sheet?.cssRules.length) return offerRetry()
-              template.remove()
-              if (--pending === 0) document.dispatchEvent(new Event('replay-styled'))
-            }
-            document.head.append(link)
+        const styles = document.querySelectorAll('template[data-app-style]')
+        let pending = styles.length
+        function applyStyle(template, onFailure) {
+          const link = template.content.firstElementChild.cloneNode()
+          link.onerror = () => {
+            link.remove()
+            onFailure(template)
           }
+          link.onload = () => {
+            if (!link.sheet?.cssRules.length) return link.onerror()
+            template.remove()
+            if (--pending === 0) document.dispatchEvent(new Event('replay-styled'))
+          }
+          document.head.append(link)
+        }
+        async function refetchStyle(template) {
+          const url = template.content.firstElementChild.getAttribute('href')
+          await new Promise(resolve => setTimeout(resolve, 500))
+          await fetch(url, { cache: 'reload' }).then(response => response.blob()).catch(() => {})
+          applyStyle(template, offerRetry)
+        }
+        function loadStyles() {
+          for (const template of styles) applyStyle(template, refetchStyle)
         }
         if (document.hidden) loadStyles()
         else requestAnimationFrame(loadStyles)

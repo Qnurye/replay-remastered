@@ -1,19 +1,68 @@
 <script lang="ts" module>
+  import { createScrollLock } from '../motion/scroll-lock';
+
   export { trackPress } from '../ui/track-press';
 
+  const PULL_SLOP = 6;
+  const FLICK_SPEED = 0.4;
+  const FLICK_GLIDE_MS = 400;
+  const SPEED_WINDOW_MS = 100;
+
+  const EXPOSED = 'dialog, script, style, [aria-hidden], [aria-live], [role="status"]';
+
   const origins = new WeakMap<Element, HTMLElement>();
+  const layers: HTMLElement[] = [];
+  let concealed: Element[] = [];
+
+  const holdPage = createScrollLock(() => {
+    const { documentElement, body } = document;
+    const { overflow, paddingRight, pointerEvents } = body.style;
+    const gutter = window.innerWidth - documentElement.clientWidth;
+    body.style.overflow = 'hidden';
+    body.style.pointerEvents = 'none';
+    if (gutter > 0) {
+      const padding = parseFloat(getComputedStyle(body).paddingRight) || 0;
+      body.style.paddingRight = `${padding + gutter}px`;
+    }
+    return () => Object.assign(body.style, { overflow, paddingRight, pointerEvents });
+  });
+
+  function concealPage() {
+    for (const node of concealed) node.removeAttribute('aria-hidden');
+    concealed = [];
+    let branch: Element | null = layers.at(-1) ?? null;
+    while (branch && branch !== document.body) {
+      for (const sibling of branch.parentElement?.children ?? []) {
+        if (sibling === branch || sibling.matches(EXPOSED)) continue;
+        sibling.setAttribute('aria-hidden', 'true');
+        concealed.push(sibling);
+      }
+      branch = branch.parentElement;
+    }
+  }
+
+  function addLayer(layer: HTMLElement) {
+    const releasePage = holdPage();
+    layers.push(layer);
+    concealPage();
+    return () => {
+      layers.splice(layers.indexOf(layer), 1);
+      concealPage();
+      releasePage();
+    };
+  }
 </script>
 
 <script lang="ts">
-  import { Drawer } from '@ark-ui/svelte/drawer';
-  import { Portal } from '@ark-ui/svelte/portal';
   import { untrack, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { i18n } from '../i18n/store.svelte';
   import type { Overlay } from '../interaction-fields';
   import { interactions } from '../interactions';
-  import LiquidGlassRenderer from '../ui/LiquidGlassRenderer.svelte';
+  import { useSurfaceEffects } from '../ui/surface-effects.svelte';
   import { acquireProMotionBoost } from '../motion/promotion';
+
+  const effects = useSurfaceEffects();
 
   interface Props {
     analysisScreen: Overlay;
@@ -27,7 +76,15 @@
   }
 
   let { open, analysisScreen, title, ariaLabel, describedBy, onClose, children, footer }: Props = $props();
-  let host = $state<HTMLDivElement>();
+  let host = $state<HTMLElement>();
+  let sheet = $state<HTMLElement>();
+  let body = $state<HTMLElement>();
+  let closeButton = $state<HTMLButtonElement>();
+  let present = $state(false);
+  let pull = $state.raw<{ offset: number; progress: number }>();
+  const pulled = $derived(open ? pull : undefined);
+  const pulling = $derived(!!pulled);
+  const phase = $derived(open ? 'open' : 'closed');
   const desktop = new MediaQuery('(min-width: 720px)');
 
   function findOrigin(container: HTMLElement, screen: Overlay) {
@@ -36,24 +93,58 @@
       const previous = trigger.closest('.sheet-host');
       return previous ? origins.get(previous) : trigger;
     }
-    for (const sheet of document.querySelectorAll('.sheet-host')) {
-      if (sheet !== container && sheet.querySelector('.sheet')) return origins.get(sheet);
+    for (const other of document.querySelectorAll('.sheet-host')) {
+      if (other !== container) return origins.get(other);
     }
     const action = screen.startsWith('import-') ? 'history-open' : `${screen}-open`;
     return document.querySelector<HTMLElement>(`[data-action="${action}"]:not(.sheet *)`);
   }
 
+  function handleKeydown(event: KeyboardEvent) {
+    if (event.isComposing || layers.at(-1) !== host || document.querySelector('dialog[open]')) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      onClose();
+    } else if (event.key === 'Tab' && sheet) {
+      const controls = [...sheet.querySelectorAll<HTMLElement>('a[href], button:enabled, input:enabled')]
+        .filter(control => !control.closest('[inert]') && control.getClientRects().length);
+      const edge = event.shiftKey ? controls[0] : controls.at(-1);
+      if (document.activeElement !== edge && sheet.contains(document.activeElement)) return;
+      event.preventDefault();
+      (event.shiftKey ? controls.at(-1) : controls[0])?.focus();
+    }
+  }
+
   $effect(() => {
-    if (!open || !host) return;
-    const origin = findOrigin(host, untrack(() => analysisScreen));
-    if (origin) origins.set(host, origin);
-    else origins.delete(host);
+    const layer = host;
+    if (!open || !layer) return;
+    const origin = findOrigin(layer, untrack(() => analysisScreen));
+    if (origin) origins.set(layer, origin);
+    else origins.delete(layer);
+    closeButton?.focus({ preventScroll: true });
+    const removeLayer = addLayer(layer);
+    document.addEventListener('keydown', handleKeydown, true);
+    return () => {
+      document.removeEventListener('keydown', handleKeydown, true);
+      removeLayer();
+      if (!layers.length && origin?.isConnected) origin.focus({ preventScroll: true });
+    };
   });
 
-  function finalFocusEl() {
-    const trigger = host && origins.get(host);
-    return trigger?.isConnected ? trigger : null;
-  }
+  $effect(() => {
+    if (open) {
+      present = true;
+      return;
+    }
+    if (!sheet) return;
+    let leaving = true;
+    void Promise.allSettled(sheet.getAnimations().map(({ finished }) => finished)).then(() => {
+      if (leaving) present = false;
+    });
+    return () => {
+      leaving = false;
+    };
+  });
 
   $effect(() => {
     if (open) return interactions()?.overlay(analysisScreen);
@@ -77,72 +168,152 @@
     };
   });
 
-  function boostDrag(node: HTMLElement) {
-    let release: (() => void) | undefined;
-    function sync() {
-      if (node.hasAttribute('data-dragging') && !document.hidden) {
-        release ??= acquireProMotionBoost();
-      } else {
-        release?.();
-        release = undefined;
-      }
+  $effect(() => {
+    if (pulling) return acquireProMotionBoost();
+  });
+
+  function pullToClose(node: HTMLElement) {
+    const events = new AbortController();
+    const { signal } = events;
+    let grip: { x: number; y: number; scrolls: boolean } | undefined;
+    let trail: { y: number; time: number }[] = [];
+    let moved = false;
+
+    function start({ clientX, clientY }: MouseEvent | Touch, target: EventTarget | null) {
+      if (!body || !(target instanceof Element) || target.closest('input[type="file"]')) return;
+      grip = { x: clientX, y: clientY, scrolls: body.contains(target) && body.scrollHeight > body.clientHeight + 1 };
+      trail = [];
     }
-    const observer = new MutationObserver(sync);
-    observer.observe(node, { attributes: true, attributeFilter: ['data-dragging'] });
-    document.addEventListener('visibilitychange', sync);
+
+    function move({ clientX, clientY }: MouseEvent | Touch, time: number) {
+      if (!grip || !body) return false;
+      const down = clientY - grip.y;
+      const distance = Math.abs(down);
+      if (!pull) {
+        if (distance <= Math.abs(clientX - grip.x)) return false;
+        const scrollRoom = down > 0 ? body.scrollTop : body.scrollHeight - body.clientHeight - body.scrollTop;
+        if (grip.scrolls && scrollRoom > 0.5) {
+          if (distance >= PULL_SLOP) grip = undefined;
+          return false;
+        }
+        if (distance < PULL_SLOP) return grip.scrolls;
+      }
+      const offset = down < 0 ? -Math.sqrt(distance) : down;
+      pull = { offset, progress: Math.min(1, Math.max(0, offset / node.offsetHeight)) };
+      trail = [...trail.filter(point => time - point.time < SPEED_WINDOW_MS), { y: clientY, time }];
+      return true;
+    }
+
+    function cancel() {
+      grip = undefined;
+      pull = undefined;
+    }
+
+    function release({ timeStamp }: Event) {
+      if (!pull) return cancel();
+      const { offset } = pull;
+      const first = trail[0];
+      const last = trail[trail.length - 1];
+      const flicked = last.time > first.time && timeStamp - last.time < SPEED_WINDOW_MS;
+      const speed = flicked ? (last.y - first.y) / (last.time - first.time) : 0;
+      const glide = Math.abs(speed) < FLICK_SPEED ? 0 : speed * FLICK_GLIDE_MS;
+      moved = true;
+      cancel();
+      if (open && offset + glide > node.offsetHeight / 2) onClose();
+    }
+
+    node.addEventListener('pointerdown', event => {
+      moved = false;
+      if (event.pointerType === 'mouse' && event.button === 0) start(event, event.target);
+    }, { signal });
+    node.addEventListener('pointermove', event => {
+      if (event.pointerType !== 'mouse') return;
+      if (!(event.buttons & 1)) return cancel();
+      move(event, event.timeStamp);
+      if (pull && !node.hasPointerCapture(event.pointerId)) node.setPointerCapture(event.pointerId);
+    }, { signal });
+    node.addEventListener('pointerup', event => {
+      if (event.pointerType === 'mouse') release(event);
+    }, { signal });
+    node.addEventListener('pointercancel', event => {
+      if (event.pointerType === 'mouse') cancel();
+    }, { signal });
+    node.addEventListener('click', event => {
+      if (!moved || !event.detail) return;
+      event.preventDefault();
+      event.stopPropagation();
+    }, { capture: true, signal });
+
+    node.addEventListener('touchstart', event => {
+      if (event.touches.length > 1) cancel();
+      else start(event.touches[0], event.target);
+    }, { passive: true, signal });
+    node.addEventListener('touchmove', event => {
+      if (move(event.touches[0], event.timeStamp) && event.cancelable) event.preventDefault();
+    }, { passive: false, signal });
+    node.addEventListener('touchend', release, { signal });
+    node.addEventListener('touchcancel', cancel, { signal });
+
     return () => {
-      observer.disconnect();
-      document.removeEventListener('visibilitychange', sync);
-      release?.();
+      events.abort();
+      cancel();
     };
   }
 </script>
 
-<div class="sheet-host" bind:this={host}>
-  {#if host}
-    <Portal container={host}>
-      <Drawer.Root
-        {open}
-        {finalFocusEl}
+{#if open || present}
+  <div class="sheet-host" inert={!open} bind:this={host} data-pulling={pulling || undefined}>
+    <div
+      class="sheet-backdrop"
+      role="presentation"
+      data-state={phase}
+      data-sheet-dismiss
+      style:opacity={pulled && 1 - pulled.progress}
+      onclick={onClose}
+    ></div>
+    <div class="sheet-positioner">
+      <div
+        class="sheet"
+        bind:this={sheet}
         role={analysisScreen === 'entry-notice' ? 'alertdialog' : 'dialog'}
-        onOpenChange={({ open: next }) => {
-          if (!next && open) onClose();
-        }}
-        lazyMount
-        unmountOnExit
+        aria-modal="true"
+        aria-label={ariaLabel ?? title}
+        aria-describedby={describedBy}
+        tabindex="-1"
+        data-screen={analysisScreen}
+        data-state={phase}
+        style:transform={pulled && `translate3d(0, ${pulled.offset}px, 0)`}
+        {@attach desktop.current ? undefined : pullToClose}
       >
-        <Drawer.Backdrop class="sheet-backdrop" data-sheet-dismiss />
-        <Drawer.Positioner class="sheet-positioner">
-          <Drawer.Content
-            class="sheet"
-            data-screen={analysisScreen}
-            draggable={!desktop.current}
-            aria-label={ariaLabel ?? title}
-            aria-describedby={describedBy}
-            {@attach boostDrag}
+        {#if effects.Renderer}
+          <effects.Renderer variant="sheet" stretch />
+        {/if}
+        {#if !desktop.current}
+          <div class="sheet-handle"><span class="grabber"></span></div>
+        {/if}
+        <header class="sheet-head">
+          <h2 class="sheet-title">{title}</h2>
+          <button
+            data-action="sheet-close"
+            type="button"
+            class="sheet-close"
+            aria-label={i18n.t('common.close')}
+            bind:this={closeButton}
+            onclick={onClose}
           >
-            <LiquidGlassRenderer variant="sheet" stretch />
-            {#if !desktop.current}
-              <Drawer.Grabber class="sheet-handle"><span class="grabber"></span></Drawer.Grabber>
-            {/if}
-            <header class="sheet-head">
-              <h2 class="sheet-title">{title}</h2>
-              <Drawer.CloseTrigger data-action="sheet-close" class="sheet-close" aria-label={i18n.t('common.close')}>
-                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
-                  <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-                </svg>
-              </Drawer.CloseTrigger>
-            </header>
-            <div class="sheet-body">{@render children()}</div>
-            {#if footer}
-              <div class="sheet-footer">{@render footer()}</div>
-            {/if}
-          </Drawer.Content>
-        </Drawer.Positioner>
-      </Drawer.Root>
-    </Portal>
-  {/if}
-</div>
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+          </button>
+        </header>
+        <div class="sheet-body" bind:this={body}>{@render children()}</div>
+        {#if footer}
+          <div class="sheet-footer">{@render footer()}</div>
+        {/if}
+      </div>
+    </div>
+  </div>
+{/if}
 
 <style>
   .sheet-host {
@@ -152,26 +323,26 @@
     display: contents;
   }
 
-  .sheet-host :global(.sheet-backdrop),
-  .sheet-host :global(.sheet-positioner) {
+  .sheet-host .sheet-backdrop,
+  .sheet-host .sheet-positioner {
     position: fixed;
     inset: 0;
-    z-index: calc(45 + var(--layer-index, 0) * 2);
+    z-index: 45;
   }
 
-  .sheet-host :global(.sheet-backdrop) {
+  .sheet-host .sheet-backdrop {
     background: rgb(0 0 0 / 32%);
-    opacity: calc(1 - var(--drawer-swipe-progress, 0));
-    transition: opacity calc(340ms * var(--drawer-swipe-strength, 1)) var(--sheet-ease);
+    transition: opacity 340ms var(--sheet-ease);
     touch-action: none;
     pointer-events: auto;
   }
 
-  .sheet-host :global(.sheet-backdrop[data-state='open'][data-swiping]) {
+  .sheet-host[data-pulling] .sheet[data-state='open'],
+  .sheet-host[data-pulling] .sheet-backdrop[data-state='open'] {
     transition: none;
   }
 
-  .sheet-host :global(.sheet-positioner) {
+  .sheet-host .sheet-positioner {
     top: var(--sheet-view-top, 0px);
     bottom: auto;
     height: var(--sheet-view-height, 100dvh);
@@ -184,7 +355,7 @@
     pointer-events: none;
   }
 
-  .sheet-host :global(.sheet) {
+  .sheet-host .sheet {
     --sheet-border: 1px;
     --sheet-insets: var(--sheet-border) var(--sheet-border) 0;
     --sheet-inner-radius: max(0px, calc(var(--sheet-radius) - var(--sheet-border)));
@@ -212,17 +383,17 @@
     outline: none;
     pointer-events: auto;
     transition:
-      transform calc(300ms * var(--drawer-swipe-strength, 1)) var(--sheet-ease),
+      transform 300ms var(--sheet-ease),
       opacity 260ms var(--sheet-ease);
   }
 
-  .sheet-host :global(.sheet)::before,
-  .sheet-host :global(.sheet > .glass-material) {
+  .sheet-host .sheet::before,
+  .sheet-host .sheet > :global(.glass-material) {
     inset: var(--sheet-insets);
     border-radius: var(--sheet-inner-corners);
   }
 
-  .sheet-host :global(.sheet)::after {
+  .sheet-host .sheet::after {
     content: '';
     position: absolute;
     inset: 0;
@@ -233,18 +404,18 @@
   }
 
   @starting-style {
-    .sheet-host :global(.sheet[data-state='open']) {
+    .sheet-host .sheet[data-state='open'] {
       transform: var(--sheet-exit) !important;
       opacity: 0;
     }
 
-    .sheet-host :global(.sheet-backdrop[data-state='open']) {
+    .sheet-host .sheet-backdrop[data-state='open'] {
       opacity: 0;
     }
   }
 
-  .sheet-host :global(.sheet[data-state='closed']),
-  .sheet-host :global(.sheet-backdrop[data-state='closed']) {
+  .sheet-host .sheet[data-state='closed'],
+  .sheet-host .sheet-backdrop[data-state='closed'] {
     opacity: 0;
     pointer-events: none;
     animation: sheet-exit var(--sheet-close-duration) both;
@@ -252,7 +423,7 @@
     transition-timing-function: ease-in, ease-out;
   }
 
-  .sheet-host :global(.sheet[data-state='closed']) {
+  .sheet-host .sheet[data-state='closed'] {
     transform: var(--sheet-exit) !important;
   }
 
@@ -260,12 +431,13 @@
     to { visibility: hidden; }
   }
 
-  .sheet-host :global(.sheet-handle) {
+  .sheet-host .sheet-handle {
     display: grid;
     place-items: center;
     flex: none;
     height: 24px;
     cursor: grab;
+    touch-action: none;
   }
 
   .grabber {
@@ -293,7 +465,7 @@
     overflow-wrap: anywhere;
   }
 
-  .sheet-host :global(.sheet-close) {
+  .sheet-host .sheet-close {
     position: relative;
     isolation: isolate;
     flex: none;
@@ -309,7 +481,7 @@
     cursor: pointer;
   }
 
-  .sheet-host :global(.sheet-close:focus-visible) {
+  .sheet-host .sheet-close:focus-visible {
     outline: 2px solid var(--lg-ink);
     outline-offset: 2px;
   }
@@ -329,12 +501,12 @@
   }
 
   @media (min-width: 720px) {
-    .sheet-host :global(.sheet-positioner) {
+    .sheet-host .sheet-positioner {
       align-items: center;
       padding: max(20px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
     }
 
-    .sheet-host :global(.sheet) {
+    .sheet-host .sheet {
       --sheet-exit: translate3d(0, 12px, 0) scale(0.98);
       --sheet-gutter: 20px;
       --sheet-action-radius: var(--radius-panel);
@@ -346,22 +518,22 @@
       border-radius: var(--sheet-radius);
     }
 
-    .sheet-host :global(.sheet[data-screen='menu']),
-    .sheet-host :global(.sheet[data-screen='entry-notice']) { width: min(100%, 32rem); }
+    .sheet-host .sheet[data-screen='menu'],
+    .sheet-host .sheet[data-screen='entry-notice'] { width: min(100%, 32rem); }
 
     .sheet-head { padding-top: var(--sheet-gutter); }
     .sheet-body, .sheet-footer { padding-bottom: var(--sheet-gutter); }
   }
 
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-    .sheet-host :global(.sheet) {
+    .sheet-host .sheet {
       --glass-fill: var(--lg-base);
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .sheet-host :global(.sheet[data-state]),
-    .sheet-host :global(.sheet-backdrop[data-state]) {
+    .sheet-host .sheet[data-state],
+    .sheet-host .sheet-backdrop[data-state] {
       animation: none;
       transition: none;
     }
