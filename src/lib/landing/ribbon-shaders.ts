@@ -1,7 +1,7 @@
 import { LENS_CHROMA, LENS_FALLOFF } from '../ui/lens-optics';
+import { MAX_LENSES } from './ribbon-messages';
 
 export const MAX_COVERS = 64;
-export const MAX_LENSES = 8;
 
 export const ribbonVertex = `#version 300 es
 layout(location = 0) in vec3 aPosition;

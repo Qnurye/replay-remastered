@@ -1,6 +1,6 @@
 import { glassBand, glassDisplacement } from '../ui/glass-optics';
 import { LENS_SPLIT } from '../ui/lens-optics';
-import { MAX_LENSES } from './ribbon-shaders';
+import { MAX_LENSES } from './ribbon-messages';
 
 export function measureLenses(lenses: Iterable<HTMLElement>) {
   const boxes = new Float32Array(MAX_LENSES * 4);
