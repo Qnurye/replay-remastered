@@ -11,46 +11,19 @@
   "headers": [
     {
       "source": "/assets/*",
-      "caches": [
-    { "source": "/assets/*", "cacheTtl": 31536000 },
-    { "source": "/", "cacheTtl": 0 },
-    { "source": "/index.html", "cacheTtl": 0 },
-    { "source": "/token", "cacheTtl": 0 },
-    { "source": "/c", "cacheTtl": 0 },
-    { "source": "/26", "cacheTtl": 0 },
-    { "source": "/26/", "cacheTtl": 0 }
-  ],
-  "headers": [
+      "headers": [
         { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
       ]
     },
     {
       "source": "/",
-      "caches": [
-    { "source": "/assets/*", "cacheTtl": 31536000 },
-    { "source": "/", "cacheTtl": 0 },
-    { "source": "/index.html", "cacheTtl": 0 },
-    { "source": "/token", "cacheTtl": 0 },
-    { "source": "/c", "cacheTtl": 0 },
-    { "source": "/26", "cacheTtl": 0 },
-    { "source": "/26/", "cacheTtl": 0 }
-  ],
-  "headers": [
+      "headers": [
         { "key": "Cache-Control", "value": "no-cache, must-revalidate" }
       ]
     },
     {
       "source": "/index.html",
-      "caches": [
-    { "source": "/assets/*", "cacheTtl": 31536000 },
-    { "source": "/", "cacheTtl": 0 },
-    { "source": "/index.html", "cacheTtl": 0 },
-    { "source": "/token", "cacheTtl": 0 },
-    { "source": "/c", "cacheTtl": 0 },
-    { "source": "/26", "cacheTtl": 0 },
-    { "source": "/26/", "cacheTtl": 0 }
-  ],
-  "headers": [
+      "headers": [
         { "key": "Cache-Control", "value": "no-cache, must-revalidate" }
       ]
     }

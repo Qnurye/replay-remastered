@@ -1,3 +1,4 @@
+import config from '../edgeone/edgeone.json';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import onRequest from '../edgeone/relay.mjs';
 import worker from '../worker/src/index';
@@ -127,4 +128,19 @@ it('carries privacy and prefetch preferences, ignores spoofed geo and never trac
   const productionLink = await dispatch('/26', { headers: { 'Sec-Purpose': 'prefetch' } });
   expect(productionLink.headers.get('Location')).toBe('/#26');
   expect(ctx.waitUntil).not.toHaveBeenCalled();
+});
+
+it('scopes caching to static files and keeps entry points revalidating', () => {
+  const cache = Object.fromEntries(config.caches.map(({ source, cacheTtl }) => [source, cacheTtl]));
+  expect(cache['/assets/*']).toBe(31536000);
+  for (const path of ['/', '/index.html', '/token', '/c', '/26', '/26/']) {
+    expect(cache[path]).toBe(0);
+  }
+  const controls = Object.fromEntries(config.headers.map(rule => {
+    expect(Object.keys(rule).sort()).toEqual(['headers', 'source']);
+    return [rule.source, rule.headers.find(header => header.key === 'Cache-Control')?.value];
+  }));
+  expect(controls['/assets/*']).toMatch(/immutable/);
+  expect(controls['/']).toMatch(/no-cache/);
+  expect(controls['/index.html']).toMatch(/no-cache/);
 });
