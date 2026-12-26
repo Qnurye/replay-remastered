@@ -113,9 +113,9 @@ it.each([
 });
 
 it('spaces Latin composer names and counts credited chart entries', () => {
-  expect(listenerNotes.zh.composer('Bach', 17)).toBe('作曲那一栏，能数出 17 个 Bach。');
-  expect(listenerNotes['zh-TW'].composer('Bach', 17)).toBe('作曲那一欄，數一數有 17 個 Bach。');
-  expect(listenerNotes['zh-TW'].composer('巴赫', 12)).toBe('作曲那一欄，數一數有 12 個巴赫。');
+  expect(listenerNotes.zh.composer('Bach', 17)).toBe('恭喜 Bach，17 首上榜。请本人上台领奖。');
+  expect(listenerNotes['zh-TW'].composer('Bach', 17)).toBe('恭喜 Bach，17 首上榜。請本人上台領獎。');
+  expect(listenerNotes['zh-TW'].composer('巴赫', 12)).toBe('恭喜巴赫，12 首上榜。請本人上台領獎。');
 });
 
 it.each(LOCALE_LIST)('uses actual counts and names for listening preferences in $value', ({ value: locale }) => {

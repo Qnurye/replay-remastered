@@ -3,8 +3,8 @@ import type { Locale } from './messages';
 type SpanFormatter = (yearA: number, yearB: number, gap: number) => string;
 
 const APART: Record<Locale, SpanFormatter> = {
-  zh: (yearA, yearB, gap) => `A 面 ${yearA} 年，B 面 ${yearB} 年，相隔 ${gap} 年`,
-  'zh-TW': (yearA, yearB, gap) => `A 面 ${yearA} 年，B 面 ${yearB} 年，相隔 ${gap} 年`,
+  zh: (yearA, yearB, gap) => `A 面 ${yearA} 年与 B 面 ${yearB} 年相隔 ${gap} 年`,
+  'zh-TW': (yearA, yearB, gap) => `A 面 ${yearA} 年與 B 面 ${yearB} 年相隔 ${gap} 年`,
   en: (yearA, yearB, gap) => `Side A (${yearA}) and Side B (${yearB}) are ${gap} ${gap === 1 ? 'year' : 'years'} apart`,
   ja: (yearA, yearB, gap) => `A面（${yearA}年）と B面（${yearB}年）は ${gap} 年差`,
   ko: (yearA, yearB, gap) => `A면(${yearA}년)과 B면(${yearB}년)은 ${gap}년 차이`,
@@ -13,8 +13,8 @@ const APART: Record<Locale, SpanFormatter> = {
 };
 
 const SAME_YEAR: Record<Locale, (year: number) => string> = {
-  zh: (year) => `A 面和 B 面都是 ${year} 年的`,
-  'zh-TW': (year) => `A 面和 B 面都是 ${year} 年的`,
+  zh: (year) => `A 面与 B 面均发行于 ${year} 年`,
+  'zh-TW': (year) => `A 面與 B 面均發行於 ${year} 年`,
   en: (year) => `Both Side A and Side B come from ${year}`,
   ja: (year) => `A面も B面も ${year} 年のリリース`,
   ko: (year) => `A면과 B면 모두 ${year}년 발매`,
