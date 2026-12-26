@@ -58,7 +58,7 @@ test('the named tab Apple opened can sign in after it navigates back to Replay',
   await finishApple(tab, await openApple(tab));
 });
 
-test('iPhone Safari reopens Apple after Back, cancellation and reload with a stale window name', async ({ page }) => {
+async function openSafari(page: Page) {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'userAgent', { value: 'iPhone AppleWebKit/605.1.15 Version/18.0 Mobile Safari/604.1' });
     const open = window.open.bind(window);
@@ -71,21 +71,36 @@ test('iPhone Safari reopens Apple after Back, cancellation and reload with a sta
       return open(url, target, features);
     };
   });
-  const back = async (tab: Page) => {
-    await tab.close();
-    await page.evaluate(() => {
-      sessionStorage.setItem('apple-closed', '1');
-      window.dispatchEvent(new Event('return-from-apple'));
-    });
-    await expect(action(page, 'connect-continue')).toBeVisible({ timeout: 8_000 });
-  };
-
   await openHome(page);
-  await back(await openApple(page));
-  await back(await openApple(page, 'connect-continue'));
+}
+
+async function backFromApple(page: Page, popup: Page) {
+  await popup.close();
+  await page.evaluate(() => {
+    sessionStorage.setItem('apple-closed', '1');
+    window.dispatchEvent(new Event('return-from-apple'));
+  });
+  await expect(action(page, 'connect-continue')).toBeVisible({ timeout: 8_000 });
+}
+
+test('iPhone Safari reopens Apple after Back, cancellation and reload with a stale window name', async ({ page }) => {
+  await openSafari(page);
+  await backFromApple(page, await openApple(page));
+  await backFromApple(page, await openApple(page, 'connect-continue'));
   await action(page, 'connect-cancel').click();
   const retry = await openApple(page, 'retry');
   await retry.close();
   await page.reload();
   await finishApple(page, await openApple(page));
+});
+
+test('iPhone Safari reports a blocked manual reopen without leaving the listener waiting', async ({ page }) => {
+  await openSafari(page);
+  await backFromApple(page, await openApple(page));
+  await page.evaluate(() => { window.open = () => null; });
+  await action(page, 'connect-continue').click();
+  await expect(page.locator('.edge [role="status"]')).toContainText('允许弹窗');
+  await expect(action(page, 'retry')).toBeVisible();
+  await expect(action(page, 'copy-link')).toBeVisible();
+  await expect(page.locator('.launch')).toHaveCount(0);
 });
