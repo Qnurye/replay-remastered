@@ -1,5 +1,7 @@
 import type { RibbonCover } from './ribbon-artwork';
 
+export const MAX_LENSES = 8;
+
 export type RibbonRect = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom' | 'width' | 'height'>;
 
 export interface RibbonLayout {
