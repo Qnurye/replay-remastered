@@ -80,7 +80,10 @@ test('the next button cannot skip a chapter while it is loading', async ({ page 
   const next = action(page, 'slide-next');
   const progress = page.locator('.dock-pill[role="progressbar"]');
   try {
-    await enter(page);
+    await page.goto('/?demo=crate', { waitUntil: 'domcontentloaded' });
+    await expect(next).toBeDisabled({ timeout: 15_000 });
+    await action(page, 'entry-continue').click();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
     await next.press('Enter');
     await expect(next).toBeDisabled();
     await expect(next).toBeFocused();
