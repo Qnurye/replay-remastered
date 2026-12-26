@@ -40,7 +40,7 @@ describe('genre and listening habits', () => {
     ['jazz', 'JAZZ', '爵士迷', 'After Five', 'Ida Reed Trio', 'Len Webb'],
     ['hiphop', 'HIP HOP', '说唱迷', 'Kid Archer', 'Kit Vale', '5 首'],
     ['electronic', 'TECHNO', '电音迷', 'Plateau', '8 分 13 秒', '最多'],
-    ['kpop', 'K-POP', '专辑党', 'Sugar High', 'Lemon Soda', '不接受调解'],
+    ['kpop', 'K-POP', '专辑党', 'Sugar High', 'Lemon Soda', '我选《Lemon Soda》'],
     ['rnb', 'R&B', '偏爱现场版', 'Wish Well', '20 首', '现场版'],
     ['soundtrack', 'OST', '原声带迷', '回南天', '10 首', '天台'],
     ['cantopop', 'CANTOPOP', '怀旧派', '1981', '2008', '《花墟》'],
@@ -168,12 +168,14 @@ describe('genre and listening habits', () => {
   it('only finds alternating rappers at uninterrupted ranks at the very top', () => {
     const source = data('hiphop');
     const verdict = () => buildReplayReport(source, undefined, 'zh').portrait.verdict;
-    expect(verdict().example?.detail).toBe('#1, #2, #3, #4, #5');
+    const duet = verdict();
+    expect(duet.example?.detail).toBe('#1, #2, #3, #4, #5');
+    expect(duet.aside).toBe('Kid Archer 和 Kit Vale 你一首我一首，包了年榜前 5 首。');
     source.songs.find(song => song.rank === 4)!.rank = 106;
-    expect(verdict().aside).not.toContain('Battle');
+    expect(verdict().aside).not.toMatch(/你一首我一首/);
     source.songs.find(song => song.rank === 106)!.rank = 4;
     source.songs.find(song => song.rank === 5)!.artistName = 'New artist';
-    expect(verdict().aside).not.toContain('Battle');
+    expect(verdict().aside).not.toMatch(/你一首我一首/);
   });
 
   it('requires shared work credits and two distinct artists for alternate recordings', () => {
@@ -241,7 +243,7 @@ describe('genre and listening habits', () => {
     });
     source.songs[80].artistName = 'The Band';
     const { verdict } = buildReplayReport(source, undefined, 'zh').portrait;
-    expect(verdict.aside).toContain('4 张专辑，13 首');
+    expect(verdict.aside).toBe('光是 The Band 的 4 张专辑，就有 13 首歌上榜。');
     expect(verdict.example?.detail).toContain('#81');
   });
 

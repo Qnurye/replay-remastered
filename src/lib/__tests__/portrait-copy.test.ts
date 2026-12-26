@@ -84,10 +84,10 @@ it('keeps the three personas distinct in every shared chapter', () => {
     { label: '资料库收录状态', value: '前 100 首中已收录 76 首' },
     { label: '近期常听', value: '4 首' },
   ]);
-  expect(curator.identity.subtitle).toBe('年榜里有 13 种曲风。车上的蓝牙还给我连吗？');
-  expect(classical.identity.subtitle).toBe('恭喜巴赫，17 首上榜。请本人上台领奖。');
-  expect(singles.identity.subtitle).toBe('52 首新歌上榜。我先出《Northbound》，该你了。');
-  expect(curator.portrait.cues.identity?.proof).toBe('榜单里有 13 种曲风，最多的一种也只有 16 首。');
+  expect(curator.identity.subtitle).toBe('13 种曲风混着放，下一首我也猜不到。');
+  expect(classical.identity.subtitle).toBe('作曲那一栏，能数出 17 个巴赫。');
+  expect(singles.identity.subtitle).toBe('52 首新歌上了榜，排第一的是《Northbound》。');
+  expect(curator.portrait.cues.identity?.proof).toBe('榜上有 13 种曲风，最多的也只占 16 首。');
   expect(classical.portrait.cues.identity?.proof).toBe('你最常听的 100 首歌里，有 83 首是古典音乐。');
   expect(singles.portrait.cues.identity?.proof).toBe('上榜的 100 首歌里，52 首发行于 2026 年。');
   expect(singles.portrait.age.peers).toHaveLength(15);
@@ -150,7 +150,7 @@ it('recomputes the supporting numbers and distinguishes missing release dates', 
   const data = dataset('singles-chaser');
   const newSong = data.songs.find(song => song.releaseYear === data.year)!;
   newSong.releaseYear = 0;
-  expect(buildPortrait(data, undefined, undefined, 'zh').cues.identity?.proof).toBe('能查到发行年份的有 99 首，其中 51 首发行于 2026 年。');
+  expect(buildPortrait(data, undefined, undefined, 'zh').cues.identity?.proof).toBe('能查到发行年份的 99 首歌里，有 51 首是 2026 年的。');
   newSong.releaseYear = data.year - 1;
   expect(buildPortrait(data, undefined, undefined, 'zh').cues.identity?.proof).toBe('上榜的 100 首歌里，51 首发行于 2026 年。');
 });
@@ -159,17 +159,18 @@ it('finds different details for two listeners with the same title', () => {
   const classical = reportFor(dataset('classical-archivist'));
   const regular = reportFor(dataset('edge-outdated-year'));
   expect(regular.identity.label).not.toBe(classical.identity.label);
-  expect(regular.identity.subtitle).toBe('《丑奴儿》只选一首？光是前 40 名，我就选了 5 首。');
+  expect(regular.identity.subtitle).toBe('单曲榜前 40 名，光《丑奴儿》就占了 5 首。');
   const other = dataset('classical-archivist');
   for (const song of other.songs) {
     song.composerName = song.composerName === 'Johann Sebastian Bach' ? 'Claude Debussy' : undefined;
   }
   expect(reportFor(other).identity.label).toBe(classical.identity.label);
-  expect(reportFor(other).identity.subtitle).toBe('恭喜德彪西，17 首上榜。请本人上台领奖。');
+  expect(reportFor(other).identity.subtitle).toBe('作曲那一栏，能数出 17 个德彪西。');
   for (const song of other.songs) {
     if (song.artistName !== 'Glenn Gould') song.composerName = undefined;
   }
-  expect(reportFor(other).identity.subtitle).not.toContain('领奖');
+  const singlePerformer = reportFor(other);
+  expect(singlePerformer.identity.subtitle).toBe(singlePerformer.portrait.verdict.evidence);
 });
 
 it('bases the shuffle line on distinct ranked genres, never track titles or missing genres', () => {
@@ -200,7 +201,7 @@ it('only describes an artist spanning releases when they have both old and new s
   expect(reportFor(data).identity.subtitle).toBe(listenerNotes.zh.newLeader('Northbound', first.portrait.split.current.length - 1));
   older.releaseYear = data.year - 8;
   const mixed = reportFor(data);
-  expect(mixed.identity.subtitle).toBe('杨乃文发了新歌，怎么连几年前的也一起上榜了？');
+  expect(mixed.identity.subtitle).toBe('杨乃文今年的新歌上了榜，几年前的歌也在。');
   expect(mixed.portrait.verdict.example).toMatchObject({ label: '#1, #10', value: '2026, 2018' });
 });
 

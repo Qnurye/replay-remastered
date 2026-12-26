@@ -25,36 +25,40 @@ const afterHan = (name: string) => /^[a-z0-9]/i.test(name) ? ' ' + name : name;
 
 export const genreNotes: Record<Locale, GenreNotes> = {
   zh: {
-    pick: (album, song) => `《${album}》我站《${song}》，不接受调解。`,
+    pick: (album, song) => `要从《${album}》里挑一首，我选《${song}》。`,
     style: (n, name) => `其中 ${n} 首是 ${name}。`,
-    recordings: (song, a, b) => `《${song}》二选一。我选${beforeHan(afterHan(a))}和${afterHan(b)}。`,
-    discography: (artist, n, albums) => `${artist}？就听过几首。数了下，${albums} 张专辑，${n} 首。`,
-    live: (n, song) => `${n} 首现场版上榜。听《${song}》这场不用抢票。`,
-    remix: (n, song) => `上榜 ${n} 首混音版。你也听《${song}》？咱俩先对一下括号。`,
-    long: (song, duration, rank) => rank === 1 ? `听得最多的《${song}》长 ${time(duration)}。谁先切歌谁请客。` : `《${song}》长 ${time(duration)}，在年榜排第 ${rank}。谁先切歌谁请客。`,
+    recordings: (song, a, b) => `《${song}》听谁的版本？我这儿有${beforeHan(afterHan(a))}和${afterHan(b)}。`,
+    discography: (artist, n, albums) => `光是${beforeHan(afterHan(artist))}的 ${albums} 张专辑，就有 ${n} 首歌上榜。`,
+    live: (n, song) => `上榜的 ${n} 首现场版里，我最常放《${song}》。`,
+    remix: (n, song) => `榜上有 ${n} 首混音版。只说《${song}》，还得追问是哪一版。`,
+    long: (song, duration, rank) => rank === 1
+      ? `今年听得最多的是《${song}》。放一遍就要 ${time(duration)}。`
+      : `《${song}》一遍要 ${time(duration)}，我还是把它听到了第 ${rank} 名。`,
     decades: (song, from, latest, to, old) => old
-      ? `${from} 年的《${song}》算老歌。等等，${to} 年的《${latest}》也算了？`
-      : `我的新歌是 ${to} 年的《${latest}》。我的老歌是 ${from} 年的《${song}》。`,
-    top: (artist, n, song) => `点了首《${song}》。再看前十，${beforeHan(artist)}还有 ${n - 1} 首在排队。`,
-    duet: (a, b, n) => `${beforeHan(a)}和${beforeHan(afterHan(b))}轮着接了 ${n} 首。谁把年榜排成了 Battle？`,
-    score: (album, n, song) => `《${album}》上榜 ${n} 首。考考你，《${song}》一响是哪一幕？`,
-    lead: (genre, song, artist) => `你最常听的${beforeHan(afterHan(genre))}是${beforeHan(afterHan(artist))}的《${song}》。`,
+      ? `${from} 年的《${song}》是老歌，${to} 年的《${latest}》居然也是。`
+      : `一面是 ${from} 年的《${song}》，另一面是 ${to} 年的《${latest}》。`,
+    top: (artist, n, song) => `不算《${song}》，${beforeHan(artist)}还有 ${n - 1} 首进了前十。`,
+    duet: (a, b, n) => `${beforeHan(a)}和${beforeHan(afterHan(b))}你一首我一首，包了年榜前 ${n} 首。`,
+    score: (album, n, song) => `《${album}》有 ${n} 首上榜。《${song}》一响，你想到哪一幕？`,
+    lead: (genre, song, artist) => `听${beforeHan(afterHan(genre))}时，我最常放${beforeHan(afterHan(artist))}的《${song}》。`,
   },
   'zh-TW': {
-    pick: (album, song) => `《${album}》我投《${song}》一票，不接受異議。`,
+    pick: (album, song) => `《${album}》裡只能挑一首的話，我選《${song}》。`,
     style: (n, name) => `其中 ${n} 首是 ${name}。`,
-    recordings: (song, a, b) => `《${song}》二選一。我選${beforeHan(afterHan(a))}和${afterHan(b)}。`,
-    discography: (artist, n, albums) => `${artist}？就聽過幾首。數了一下，${albums} 張專輯，${n} 首。`,
-    live: (n, song) => `${n} 首現場版上榜。聽《${song}》這場不用搶票。`,
-    remix: (n, song) => `上榜 ${n} 首混音版。你也聽《${song}》？先對一下括號裡寫什麼。`,
-    long: (song, duration, rank) => rank === 1 ? `聽最多次的《${song}》長 ${time(duration, '分鐘')}。誰先切歌誰請客。` : `《${song}》長 ${time(duration, '分鐘')}，年榜排第 ${rank}。誰先切歌誰請客。`,
+    recordings: (song, a, b) => `《${song}》聽誰的版本？我這裡有${beforeHan(afterHan(a))}和${afterHan(b)}。`,
+    discography: (artist, n, albums) => `光是${beforeHan(afterHan(artist))}的 ${albums} 張專輯，就有 ${n} 首歌上榜。`,
+    live: (n, song) => `上榜的 ${n} 首現場版裡，我最常聽《${song}》。`,
+    remix: (n, song) => `有 ${n} 首混音版上榜。聊到《${song}》，還得問是哪個版本。`,
+    long: (song, duration, rank) => rank === 1
+      ? `今年聽最多次的是《${song}》。播一遍就要 ${time(duration, '分鐘')}。`
+      : `《${song}》播一遍要 ${time(duration, '分鐘')}，我還是把它聽到了第 ${rank} 名。`,
     decades: (song, from, latest, to, old) => old
-      ? `${from} 年的《${song}》算老歌。等等，${to} 年的《${latest}》也算了？`
-      : `我的新歌是 ${to} 年的《${latest}》。我的老歌是 ${from} 年的《${song}》。`,
-    top: (artist, n, song) => `點了首《${song}》。再看前十，${beforeHan(artist)}還有 ${n - 1} 首在排隊。`,
-    duet: (a, b, n) => `${beforeHan(a)}和${beforeHan(afterHan(b))}輪著接了 ${n} 首。誰把年榜排成了 Battle？`,
-    score: (album, n, song) => `《${album}》上榜 ${n} 首。考考你，《${song}》一響是哪一幕？`,
-    lead: (genre, song, artist) => `你最常聽的${beforeHan(afterHan(genre))}是${beforeHan(afterHan(artist))}的《${song}》。`,
+      ? `${from} 年的《${song}》是老歌，${to} 年的《${latest}》居然也是。`
+      : `一面是 ${from} 年的《${song}》，另一面是 ${to} 年的《${latest}》。`,
+    top: (artist, n, song) => `不算《${song}》，${beforeHan(artist)}還有 ${n - 1} 首進了前十名。`,
+    duet: (a, b, n) => `${beforeHan(a)}和${beforeHan(afterHan(b))}你一首我一首，包辦了年榜前 ${n} 首。`,
+    score: (album, n, song) => `《${album}》有 ${n} 首上榜。聽到《${song}》，你想到哪一幕？`,
+    lead: (genre, song, artist) => `聽${beforeHan(afterHan(genre))}時，我最常播${beforeHan(afterHan(artist))}的《${song}》。`,
   },
   en: {
     pick: (album, song) => `Best track on “${album}”? “${song}”. I said what I said.`,

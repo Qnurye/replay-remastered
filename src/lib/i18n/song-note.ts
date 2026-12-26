@@ -13,18 +13,18 @@ interface SongNote {
 
 const notes: Record<Locale, SongNote> = {
   zh: {
-    album: n => `这张专辑上榜 ${n} 首。换你，哪首排第一？`,
-    encore: '安可不用喊，我自己按。',
-    returning: '没点错年份。去年这首也在。',
-    plays: n => `第 ${n} 次说「听完这遍就关」。`,
-    guest: artist => `年度歌手是${/^[a-z0-9]/i.test(artist) ? ' ' : ''}${artist}。这页你就当没看见。`,
+    album: n => `算上这首，这张专辑有 ${n} 首歌上榜。`,
+    encore: '想听安可，按重播就行。',
+    returning: '去年也上了榜，今年排第一。',
+    plays: n => `光这一首我就听了 ${n} 次。`,
+    guest: artist => `艺人榜第一倒是${/^[a-z0-9]/i.test(artist) ? ' ' : ''}${artist}。`,
   },
   'zh-TW': {
-    album: n => `這張專輯上榜 ${n} 首。換你，哪首排第一？`,
-    encore: '安可不用喊，我自己按。',
-    returning: '年份沒點錯。去年這首也在。',
-    plays: n => `第 ${n} 次說「聽完這次就關」。`,
-    guest: artist => `年度歌手是${/^[a-z0-9]/i.test(artist) ? ' ' : ''}${artist}。這頁就當沒看到。`,
+    album: n => `連這首一起算，這張專輯有 ${n} 首歌上榜。`,
+    encore: '想聽安可，再按一次播放就好。',
+    returning: '去年也有上榜，今年排第一。',
+    plays: n => `光這首歌我就聽了 ${n} 次。`,
+    guest: artist => `藝人榜第一名倒是${/^[a-z0-9]/i.test(artist) ? ' ' : ''}${artist}。`,
   },
   en: {
     album: n => `${n} tracks from this album made my chart. Which one gets your vote?`,
