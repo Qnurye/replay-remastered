@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { counterSchema, type BrowserCounter } from '../../src/lib/counter-schema';
 import { SITE_ORIGIN } from '../../src/lib/season';
-import { openLogin } from './apple';
+import { importOfflineHistory, openLogin } from './apple';
 import { action, continueFromNotice, expect, test, turn } from './report';
 
 test.use({ reducedMotion: 'reduce' });
@@ -74,6 +74,38 @@ test('a mobile save and an explicit share keep separate outcomes throughout an A
   ]);
   expect(events.filter(event => event.event === 'poster_share')).toHaveLength(1);
   expect(events.every(event => event.page_id === views[0].page_id)).toBe(true);
+});
+
+test('a save with a missing script keeps the imported report, offers a reload and can be retried', async ({ page }) => {
+  const events = await capture(page);
+  await page.addInitScript(() => Object.defineProperty(navigator, 'canShare', { value: () => false }));
+  const renderer = '**/assets/render-page-*.js';
+  await page.route(renderer, route => route.fulfill({ status: 404 }));
+  await page.goto(SITE_ORIGIN);
+  await importOfflineHistory(page);
+  await continueFromNotice(page);
+  const save = action(page, 'poster-save');
+  const failure = nextEvent(page, 'poster_export_error');
+  await save.click();
+  await failure;
+  const notice = page.getByRole('dialog', { name: '部分网站文件加载失败。刷新页面会关闭当前报告。' });
+  await expect(notice.getByRole('button', { name: '刷新页面' })).toBeInViewport({ ratio: 1 });
+  await notice.getByRole('button', { name: '关闭' }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(page.locator('.slide-frame')).toHaveAttribute('data-slide', 'color-ribbon');
+  await page.unroute(renderer);
+  const retry = nextEvent(page, 'poster_result');
+  await save.click();
+  await retry;
+  await expect(page.getByRole('dialog', { name: '保存图片' }).getByRole('img')).toHaveJSProperty('naturalWidth', 1080);
+  const intents = events.filter(event => event.event === 'poster_intent');
+  expect(events.filter(event => event.event === 'poster_result')).toMatchObject([
+    { source: 'local', intent: 'save', surface: 'chapter', outcome: 'failed', export_id: intents[0].export_id },
+    { source: 'local', intent: 'save', surface: 'chapter', outcome: 'preview', export_id: intents[1].export_id },
+  ]);
+  expect(events.filter(event => event.event === 'poster_export_error')).toMatchObject([
+    { source: 'local', stage: 'render', component: 'poster' },
+  ]);
 });
 
 test('a tap on Next records one button turn from the current chapter', async ({ page }) => {
