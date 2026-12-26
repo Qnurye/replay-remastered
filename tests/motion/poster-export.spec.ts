@@ -1,7 +1,7 @@
 import { devices, type Locator } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { REPORT_YEAR } from '../../src/lib/season';
+import { APP_TITLE, REPORT_YEAR } from '../../src/lib/season';
 import { action, enter, expect, reportScreens, test, turn } from './report';
 
 test.use({ reducedMotion: 'reduce', userAgent: devices['Desktop Chrome'].userAgent, hasTouch: false, isMobile: false });
@@ -51,13 +51,14 @@ test('the primary share button sends the selected poster and respects cancellati
   await page.addInitScript(() => {
     Object.defineProperties(navigator, {
       canShare: { value: ({ files }: ShareData) => !document.documentElement.dataset.download && files?.length === 1 && files[0].type === 'image/png' },
-      share: { value: async ({ files }: ShareData) => {
+      share: { value: async ({ files, title }: ShareData) => {
         const { dataset } = document.documentElement;
         if (dataset.shared) {
           dataset.cancelled = 'true';
           throw new DOMException('Cancelled', 'AbortError');
         }
         const hash = await crypto.subtle.digest('SHA-256', await files![0].arrayBuffer());
+        dataset.shareTitle = title;
         dataset.shared = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
       } },
     });
@@ -98,6 +99,7 @@ test('the primary share button sends the selected poster and respects cancellati
   page.on('download', download => downloads.push(download.suggestedFilename()));
   await share.click();
   await expect(page.locator('html')).toHaveAttribute('data-shared', createHash('sha256').update(png).digest('hex'));
+  await expect(page.locator('html')).toHaveAttribute('data-share-title', APP_TITLE);
   await share.press('Enter');
   await expect(page.locator('html')).toHaveAttribute('data-cancelled', 'true');
   await expect(share).toBeEnabled();
@@ -154,7 +156,7 @@ test('each chapter has one export, preserves selections and keeps facts in the m
     Object.defineProperty(navigator, 'canShare', { value: () => false });
     const paint = CanvasRenderingContext2D.prototype.fillText;
     CanvasRenderingContext2D.prototype.fillText = function (value, x, y, ...width) {
-      if (this.canvas.width === 1080 && this.canvas.height === 1920 && value.includes('\u00b7')) {
+      if (this.canvas.width === 1080 && this.canvas.height === 1920 && value.includes(String.fromCodePoint(183))) {
         document.documentElement.dataset.invalidCaption = value;
       }
       return paint.call(this, value, x, y, ...width);
@@ -173,7 +175,7 @@ test('each chapter has one export, preserves selections and keeps facts in the m
       await expect(save.and(page.locator(summary ? '.navigation button' : 'header button'))).toBeInViewport();
       await expect(save).toBeEnabled();
       await expect(facts).toHaveCount(0);
-      await expect(page.locator('.slide-frame')).not.toContainText('\u00b7');
+      await expect(page.locator('.slide-frame')).not.toContainText(String.fromCodePoint(183));
       await expect(page.locator('[data-action="age-facts"]:visible')).toHaveCount(0);
 
       const initial = await downloadPoster(save, screen);
