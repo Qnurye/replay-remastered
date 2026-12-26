@@ -61,15 +61,20 @@ const COMPOSERS: Composer[] = [
 
 const fold = (text = '') => text.normalize('NFKD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').trim();
 const ascii = (alias: string) => /^[\x20-\x7e]+$/.test(alias);
-const bounded = (alias: string) => ascii(alias) ? `(?<![A-Za-z])${alias}(?![A-Za-z])` : alias;
+const bounded = (alias: string) => ascii(alias) ? `(?:^|[^A-Za-z])${alias}(?![A-Za-z])` : alias;
 const pattern = (aliases: string[], suffix = '') => new RegExp(`(?:${aliases.map(bounded).join('|')})${suffix}`, 'iu');
 
-const MATCHERS = COMPOSERS.map(composer => ({
-  ...composer,
-  anywhere: pattern(composer.full),
-  credited: pattern([...composer.full, ...(composer.short ?? [])]),
-  headed: composer.short ? pattern(composer.short, '\\s*[:：]') : null,
-}));
+const MATCHERS = COMPOSERS.map(composer => {
+  const aliases = [...composer.full, ...(composer.short ?? [])];
+  const anywhere = pattern(composer.full);
+  return {
+    ...composer,
+    anywhere,
+    credited: composer.short ? pattern(aliases) : anywhere,
+    exact: new RegExp(`^(?:${aliases.join('|')})$`, 'iu'),
+    headed: composer.short ? pattern(composer.short, '\\s*[:：]') : null,
+  };
+});
 
 const BACH = 'Johann Sebastian Bach';
 const SCHUBERT = 'Franz Schubert';
@@ -77,17 +82,17 @@ const BEETHOVEN = 'Ludwig van Beethoven';
 const CHOPIN = 'Frédéric Chopin';
 
 function bwv(text: string) {
-  const match = /(?<![A-Za-z])BWV\.?\s*(\d{1,4})(?!\d)/iu.exec(text);
+  const match = /(?:^|[^A-Za-z])BWV\.?\s*(\d{1,4})(?!\d)/iu.exec(text);
   return match ? Number(match[1]) : null;
 }
 
 function deutsch(text: string) {
-  const match = /(?<![A-Za-z])D\.?\s*(\d{1,4})(?!\d)/iu.exec(text);
+  const match = /(?:^|[^A-Za-z])D\.?\s*(\d{1,4})(?!\d)/iu.exec(text);
   return match ? Number(match[1]) : null;
 }
 
 function opus(text: string) {
-  const match = /(?<![A-Za-z])Op\.?\s*(\d{1,3})(?!\d)/iu.exec(text);
+  const match = /(?:^|[^A-Za-z])Op\.?\s*(\d{1,3})(?!\d)/iu.exec(text);
   return match ? Number(match[1]) : null;
 }
 
@@ -141,7 +146,7 @@ const WORKS: Work[] = [
 
 export function chineseComposerName(name: string) {
   const credit = fold(name);
-  const composer = MATCHERS.find(({ credited }) => credited.exec(credit)?.[0] === credit);
+  const composer = MATCHERS.find(({ exact }) => exact.test(credit));
   return composer?.full.find(alias => /^\p{Script=Han}+$/u.test(alias));
 }
 
@@ -185,7 +190,7 @@ function recordingYear(song: RankedSong): PortraitEffectiveYear | null {
   if (!(song.releaseYear > 1900)) return null;
   const years = new Set<number>();
   for (const group of song.name.matchAll(/[(\[（【]([^)\]）】]*)[)\]）】]/gu)) {
-    for (const match of group[1].matchAll(/(?<!\d)(\d{4})(?!\d)/gu)) {
+    for (const match of group[1].matchAll(/(?:^|\D)(\d{4})(?!\d)/gu)) {
       const year = Number(match[1]);
       if (year >= 1901 && year <= song.releaseYear) years.add(year);
     }

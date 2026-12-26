@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { sessionKey } from '../../src/lib/api/saved-apple-session';
 import { openLogin, prepareLogin } from './apple';
 import { action, continueFromNotice, expect, frames, test, turn } from './report';
 
@@ -12,6 +13,27 @@ function interruptWithSavedSession(page: Page) {
     }));
   }, marker);
 }
+
+test('a saved Apple session opens the report without regular expression lookbehind', async ({ page }) => {
+  await page.addInitScript(key => {
+    localStorage.setItem(key, JSON.stringify({ musicUserToken: 'synthetic', storefront: 'us', savedAt: Date.now() }));
+    window.RegExp = new Proxy(RegExp, {
+      construct(target, args, newTarget) {
+        const [pattern] = args;
+        if (typeof pattern === 'string' && (pattern.includes('(?<!') || pattern.includes('(?<='))) {
+          throw new SyntaxError('Invalid regular expression: invalid group specifier name');
+        }
+        return Reflect.construct(target, args, newTarget);
+      },
+    });
+  }, sessionKey);
+  await prepareLogin(page);
+  await action(page, 'reconnect').click();
+  await expect(action(page, 'entry-continue')).toBeVisible();
+  await continueFromNotice(page);
+  await expect(page.locator('main.canvas .slide-frame')).toHaveAttribute('data-slide', 'color-ribbon');
+  await expect(page.locator('html')).not.toHaveAttribute('data-login-count');
+});
 
 test('an interrupted report renders once with fewer covers and no new Apple login', async ({ page }) => {
   const covers: string[] = [];
