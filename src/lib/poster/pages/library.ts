@@ -1,4 +1,5 @@
 import { formatNumber, isZhLocale, quoteTitle, t, type Locale } from '../../i18n';
+import { missingSongNotice } from '../../coverage';
 import { trackAt } from '../../report-tracks';
 import type { ColorRibbonStop, RankedSong, ResolvedArtwork } from '../../types';
 import { posterCaption, type PageText, type PosterPage } from '../page';
@@ -118,7 +119,8 @@ function songLength(song: RankedSong, locale: Locale, seconds: LineupStory['seco
 export function topSongsPoster(page: PosterPage, story: LineupStory) {
   const { songs, active, timedCount, seconds } = story;
   const { locale, palette } = page;
-  const comparison = durationComparison(page, story);
+  const missing = missingSongNotice(page.report, 'top-songs', locale);
+  const comparison = missing ? null : durationComparison(page, story);
   const extra = comparison && !songs.some(song => song.id === comparison.longest.id) ? comparison.longest : null;
   if (comparison) {
     const { longest, shortest } = comparison;
@@ -131,7 +133,9 @@ export function topSongsPoster(page: PosterPage, story: LineupStory) {
       centered(page, t('slide03.fitsTimes', { duration, count }, locale), 410, 42);
     }
   } else {
-    page.headline(`${timedCount} / ${songs.length}`, t('slide03.timed', undefined, locale));
+    const chartSize = songs.length + (page.report.portrait.mix.missingRanks?.length ?? 0);
+    page.headline(`${timedCount} / ${chartSize}`, t('slide03.timed', undefined, locale));
+    if (missing) centered(page, missing, 460, 32, { color: palette.textSecondary, minSize: 22 });
   }
 
   const rows = extra ? [...songs, extra] : songs;

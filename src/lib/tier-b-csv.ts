@@ -1,9 +1,9 @@
 import { appleSearchUrl } from './api/apple-search';
-import { canonical } from './catalog-name';
+import { canonical, isCatalogId } from './catalog-name';
 import { plainSleeve } from './color';
 import { csvRows } from './csv-rows';
 import { derivePalette, generateArtwork, hashString } from './demo/artwork-generator';
-import { historyCollections, historyStorefront, isCatalogId, localAlbumId } from './history-collections';
+import { historyCollections, historyStorefront, localAlbumId } from './history-collections';
 import { OVERVIEW_TRACKS, REPORT_YEAR } from './season';
 import { ListeningClock, type ActivityDetails } from './tier-b-activity';
 import type { TrackLibrary } from './tier-b-library';

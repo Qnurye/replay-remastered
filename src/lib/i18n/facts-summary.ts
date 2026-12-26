@@ -1,4 +1,5 @@
 import { annualMinutes, hasYearShape } from '../listening-insights';
+import { missingSongNotice } from '../coverage';
 import { historyCountLabel, historyDates, historyNote } from '../history-summary';
 import { formatNumber, isZhLocale, t } from './index';
 import type { Locale } from './messages';
@@ -212,7 +213,8 @@ export function summarizeFacts(report: ReplayReport, slide: SlideId, locale: Loc
   const { verdict } = report.portrait;
   const method = slide === 'identity' && verdict.preference === 'mixed' ? 'genre-map' : slide;
   const evidence = slide === 'identity' ? verdict.evidence : '';
-  const explanation = slide === 'share-poster' && !annualMinutes(report) ? copy.chartPoster : copy.chapters[method];
+  const explanation = missingSongNotice(report, slide, locale)
+    || (slide === 'share-poster' && !annualMinutes(report) ? copy.chartPoster : copy.chapters[method]);
   const chapter = [explanation, evidence].filter(Boolean).join(isZhLocale(locale) ? '' : ' ');
   if (isZhLocale(locale)) {
     return { paragraphs: [chapter + source], history };

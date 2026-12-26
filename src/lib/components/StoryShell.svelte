@@ -5,6 +5,7 @@
   import { glassFaceColor } from '../ui/glass-surface';
   import { ribbonGradient, ribbonPosition } from '../analytics';
   import { analysisSlides } from '../portrait';
+  import { chapterLabel } from '../coverage';
   import { resolveSides } from '../report-tracks';
   import { fitReading } from '../ui/reading-layout';
   import ReadingText from '../ui/ReadingText.svelte';
@@ -249,12 +250,8 @@
   const overlayOpen = $derived(factsOpen || menuOpen || entryOpen);
   const slideControlsDisabled = $derived(overlayOpen || !!pendingNavigation || dragging);
   const reportIdentity = $derived(`${report.source}:${report.year}:${report.summaryCounts.songs}`);
-  const activeLabel = $derived(chapterLabel(activeSlide));
+  const activeLabel = $derived(chapterLabel(report, activeSlide, i18n.locale));
   const { edition, design, heavy } = $derived(posterTheme(report));
-
-  function chapterLabel(slide: SlideId) {
-    return i18n.t(`chapter.${slide}`);
-  }
 
   function paletteFor(slide: SlideId): SlidePalette {
     switch (slide) {

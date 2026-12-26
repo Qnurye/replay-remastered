@@ -135,6 +135,21 @@ it('keeps Apple-only songs in the full analysis', () => {
   expect(report.tierB?.totalPlays).toBe(8);
 });
 
+it('restores a missing Replay position only from its exact imported ID and reserves unresolved trailing ranks', () => {
+  const input = imported();
+  input.dataset.songs[1].catalogMatch = { id: '222', by: 'title' };
+  const official = live([track('444', 4)]);
+  official.unavailableSongs = [{ rank: 1, id: '111' }, { rank: 2, id: '222' }, { rank: 3 }, { rank: 5, id: '555' }];
+  const original = structuredClone(official);
+  const { dataset, tierB } = historySources(input, official);
+  expect(dataset.songs.map(song => [song.rank, song.id])).toEqual([[1, '111'], [4, '444'], [6, '222'], [7, '333']]);
+  expect(dataset.unavailableSongs?.map(entry => entry.rank)).toEqual([2, 3, 5]);
+  expect(tierB.chart).toMatchObject({ shared: 1, officialTotal: 5 });
+  expect(dataset.songs[0].history?.plays).toBe(5);
+  expect(buildReplayReport(dataset, tierB).topSong.id).toBe('111');
+  expect(official).toEqual(original);
+});
+
 it('matches exact identifiers before equivalent versions without losing either play history', () => {
   const input = imported();
   input.dataset.songs[0].catalogMatch = { id: '222', by: 'equivalent' };

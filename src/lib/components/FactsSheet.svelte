@@ -2,6 +2,7 @@
   import PrivacyNotice from './PrivacyNotice.svelte';
   import type { ReplayReport, SlideId } from '../types';
   import { summarizeFacts } from '../i18n/facts-summary';
+  import { chapterLabel } from '../coverage';
   import ReadingText from '../ui/ReadingText.svelte';
   import { i18n } from '../i18n/store.svelte';
   import { fitReading } from '../ui/reading-layout';
@@ -19,7 +20,7 @@
   let { open, report, slide, onClose, onOpenTierB }: Props = $props();
 
   const summary = $derived(summarizeFacts(report, slide, i18n.locale));
-  const chapter = $derived(i18n.t(`chapter.${slide}`));
+  const chapter = $derived(chapterLabel(report, slide, i18n.locale));
 </script>
 
 {#snippet tierBFooter()}

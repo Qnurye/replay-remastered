@@ -53,6 +53,7 @@ function colorCue({ light, tracks }: Portrait) {
 
 function leadCue({ tracks, lead }: Portrait, year: number) {
   const a = tracks[0];
+  if (a.rank !== 1) return cue(`《${a.name}》排在年度单曲榜第 ${a.rank} 名。`, a.artistName, [a.rank]);
   if (lead.tripleFirst) return cue(`年度单曲、专辑、艺人三个榜的第一名，全都是 ${a.artistName}。`, null, [a.rank]);
   if (lead.shortest) {
     return cue(`今年前 ${tracks.length} 首单曲里，时长最短的一首反而听得最多。`, `单曲时长 ${songClock(a)}`, [a.rank]);
@@ -67,6 +68,7 @@ function leadCue({ tracks, lead }: Portrait, year: number) {
 
 function mixCue({ mix, tracks }: Portrait, song: SongAt) {
   const { totalSeconds, ranks, hourCrossIndex, longest, shortest, shortestFitsInLongest } = mix;
+  if (mix.missingRanks) return cue(`前十名里有 ${mix.missingRanks.length} 首歌的资料暂缺。`, null, ranks);
   const front = frontLabel(ranks.length);
   if (totalSeconds === null || longest === null || shortest === null) {
     return cue(`${front}从《${tracks[0].name}》开始，有几首缺少时长。`, null, ranks);
@@ -305,9 +307,10 @@ export function buildPortraitCopy(portrait: Portrait, year: number, slides: Slid
   const b = sides.b === null ? undefined : song(sides.b);
   const ranks = b ? [a.rank, b.rank] : [a.rank];
   const { title, aside } = verdict;
-  const posterLine = !b ? `年度单曲第一名《${a.name}》，独占这张海报。`
-    : a.name.length + b.name.length > 32 ? `年度单曲第一名和第 ${b.rank} 名，印在同一张海报上。`
-    : `年度单曲第一名《${a.name}》，背面是第 ${b.rank} 名《${b.name}》。`;
+  const position = a.rank === 1 ? '第一名' : `第 ${a.rank} 名`;
+  const posterLine = !b ? `年度单曲${position}《${a.name}》，独占这张海报。`
+    : a.name.length + b.name.length > 32 ? `年度单曲${position}和第 ${b.rank} 名，印在同一张海报上。`
+    : `年度单曲${position}《${a.name}》，背面是第 ${b.rank} 名《${b.name}》。`;
   const chapters: Record<SlideId, () => PortraitCue> = {
     'color-ribbon': () => colorCue(portrait),
     'top-song': () => leadCue(portrait, year),

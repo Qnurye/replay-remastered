@@ -46,6 +46,7 @@ export default {
   'tierB.tracksNote': 'Un titre ne compte qu’une fois par horodatage (UTC). Cet historique ne précise pas les durées.',
   'tierB.recentNote': 'Cet aperçu se limite aux écoutes récentes. Chaque ligne est rattachée à sa dernière date de lecture (UTC).',
   'edge.openHistory': 'Importer l’historique',
+  'coverage.missingRanks': 'Les informations sur les titres aux positions {ranks} sont indisponibles.',
   'coverage.unknown': 'Fin non précisée',
   'coverage.months': '{n} mois disponibles',
   'coverage.local': 'Fichier',

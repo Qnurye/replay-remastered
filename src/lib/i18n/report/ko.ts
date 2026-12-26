@@ -46,6 +46,7 @@ export default {
   'tierB.tracksNote': '같은 시각(UTC)에 같은 제목이 여러 번 나타나면 한 건으로 셉니다. 트랙 기록에는 재생 시간이 없습니다.',
   'tierB.recentNote': '최근 재생한 트랙만 포함합니다. 각 곡의 합계는 마지막 재생일(UTC)에 반영합니다.',
   'edge.openHistory': '로컬 기록 가져오기',
+  'coverage.missingRanks': '{ranks}위 곡의 정보를 불러오지 못했어요.',
   'coverage.unknown': '집계 종료일 미제공',
   'coverage.months': '월별 기록 {n}개월',
   'coverage.local': '기기',

@@ -72,6 +72,23 @@ it('reports duration coverage instead of inventing a runtime for partial charts'
   expect(page.cover.mock.calls[0][0]).toBe(songs[1].artwork);
 });
 
+it('prints missing ranks and keeps duration comparisons outside the top ten off a partial chart', () => {
+  const state = buildReportState({
+    ...demo.dataset, source: 'apple-music',
+    songs: demo.dataset.songs.filter(song => [4, 6, 10, 11, 17].includes(song.rank)),
+  });
+  if (!('report' in state)) throw new Error(state.kind);
+  const page = mockPage(state.report, 'zh');
+  const songs = state.report.topSongs;
+  const extra = state.report.portrait.tracks.at(-1)!;
+  topSongsPoster(page, {
+    songs, active: songs[1], timedCount: 3, extremes: { longest: extra, shortest: songs[1] }, seconds: () => '3:00',
+  });
+  expect(page.headline).toHaveBeenCalledWith('3 / 10', '已知时长的歌');
+  expect(page.text.mock.calls[0][0]).toBe('第 1–3、5、7–9 名的歌曲信息暂缺。');
+  expect(page.row.mock.calls.map(([row]) => row.leading)).toEqual(['04', '06', '10']);
+});
+
 it('keeps a late track in the artist selection and supports an album with no matching tracks', () => {
   const page = canvas();
   const story = { kicker: '来自这位艺人的有', countUnit: '首', title: '艺人名', artist: '', outlier: null };
