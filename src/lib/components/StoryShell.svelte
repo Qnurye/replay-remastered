@@ -24,6 +24,7 @@
   import { i18n } from '../i18n/store.svelte';
   import { buildSlidePalette, paletteToCssVars, plainSleeve, sheetBackground } from '../color';
   import { acquireProMotionBoost } from '../motion/promotion';
+  import { importWithRetry } from '../asset-recovery';
   import { loadFactsSheet } from '../preload';
   import { createPagePosters } from '../poster/page';
   import PosterDownload from '../poster/PosterDownload.svelte';
@@ -69,6 +70,7 @@
     onBackToLanding: () => void;
     onOpenTierB: () => void;
     onLoadError: (error: unknown) => void;
+    onReloadNotice: () => void;
     onConnectAppleMusic: () => void;
     onPrepareAppleMusic: () => void;
     onReportAction: (event: ReportAction) => void;
@@ -113,7 +115,7 @@
     const loader = SLIDE_LOADERS[slide];
     if (!loader) return;
     pendingSlides.add(slide);
-    return loader().then((mod) => {
+    return importWithRetry(loader).then((mod) => {
       pendingSlides.delete(slide);
       slideComponents[slide] = mod.default;
     }).catch(error => {
@@ -142,6 +144,7 @@
     onBackToLanding,
     onOpenTierB,
     onLoadError,
+    onReloadNotice,
     onConnectAppleMusic,
     onPrepareAppleMusic,
     onReportAction,
@@ -765,6 +768,7 @@
       {heavy}
       {report}
       {onReportAction}
+      {onReloadNotice}
     />
   </header>
 

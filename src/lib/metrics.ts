@@ -147,8 +147,8 @@ export function reportCounter(dataset: ReportData, send: Send, variant?: DemoVar
   return (action: ReportAction) => {
     if (typeof action === 'object' && action.event === 'poster_export_error') {
       if (source === 'demo' || !eligible) {
-        const { stage, component, error_kind, frames } = action;
-        send({ event: 'client_error', issue: `poster-${stage}`, component, error_kind, frames });
+        const { stage, component, error_kind, error_origin, frames } = action;
+        send({ event: 'client_error', issue: `poster-${stage}`, component, error_kind, error_origin, frames });
       } else send({ ...action, source });
       return;
     }

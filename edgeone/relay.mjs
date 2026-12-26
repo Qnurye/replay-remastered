@@ -38,6 +38,13 @@ function empty(status) {
   return new Response(null, { status, headers: { 'Cache-Control': 'no-store' } });
 }
 
+async function repeatable(target, init, limits) {
+  const first = await fetch(target, { ...init, ...limits }).catch(() => null);
+  if (first && first.status !== 504) return first;
+  console.warn('Repeating upstream request', new URL(target).pathname);
+  return fetch(target, init);
+}
+
 export default async function onRequest({ request }) {
   const { origin, pathname, search } = new URL(request.url);
   if (origin !== production && origin !== staging) return empty(403);
@@ -53,12 +60,13 @@ export default async function onRequest({ request }) {
 
   const headers = poster || counter ? pick(request.headers, counterFields) : new Headers();
   headers.set('Origin', origin);
+  const uncounted = headers.get('DNT') === '1' || headers.get('Sec-GPC') === '1';
   if (counter || poster) {
     const ref = originOf(request.headers.get('Referer'));
     if (ref && ref.startsWith('https://')) headers.set('Referer', ref + '/');
     headers.set('X-Replay-Site', origin);
     const geo = request.eo?.geo;
-    if (geo && origin === production && headers.get('DNT') !== '1' && headers.get('Sec-GPC') !== '1') {
+    if (geo && origin === production && !uncounted) {
       const { countryCodeAlpha2, regionName, cityName } = geo;
       headers.set('X-Replay-Geo', encodeURIComponent(JSON.stringify([countryCodeAlpha2, regionName, cityName])));
     }
@@ -73,8 +81,11 @@ export default async function onRequest({ request }) {
   }
   const upstream = origin === staging ? preview : backend;
   const target = upstream + pathname + (pathname === '/token' ? '' : search);
+  const init = { method, headers, body, redirect: 'manual', credentials: 'omit' };
+  const safe = uncounted || method === 'HEAD' || (!poster && !counter);
+  const limits = pathname === '/artwork-proxy' ? {} : { eo: { timeoutSetting: { readTimeout: 4000 } } };
   try {
-    const result = await fetch(target, { method, headers, body, redirect: 'manual', credentials: 'omit' });
+    const result = await (safe ? repeatable(target, init, limits) : fetch(target, init));
     const response = pick(result.headers, responseFields);
     if (result.status === 302 && poster) {
       const location = result.headers.get('Location') ?? '';

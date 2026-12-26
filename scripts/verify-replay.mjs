@@ -1,25 +1,48 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 const production = 'https://replay.qnury.es';
 const origin = process.argv[2] ?? production;
 assert.ok([production, 'https://replay-eo.qnury.es'].includes(origin));
 const foreign = 'https://foreign.invalid';
 
-async function request(path, options = {}) {
-  return fetch(origin + path, { redirect: 'manual', signal: AbortSignal.timeout(30000), ...options });
+const pause = 3000;
+const releaseDeadline = Date.now() + 90000;
+
+async function request(path, options = {}, repeats = 2) {
+  let failure;
+  try {
+    const response = await fetch(origin + path, { redirect: 'manual', signal: AbortSignal.timeout(30000), ...options });
+    if (response.status !== 504 || repeats === 0) return response;
+    failure = 'status 504';
+  } catch (error) {
+    if (repeats === 0) throw error;
+    failure = error.cause?.code ?? error.name;
+  }
+  console.warn(`Repeating ${path} after ${failure}`);
+  await sleep(pause);
+  return request(path, options, repeats - 1);
+}
+
+async function released(path, local) {
+  const response = await request(path);
+  const current = response.status === 200 && local.equals(Buffer.from(await response.arrayBuffer()));
+  if (current || ![200, 404].includes(response.status) || Date.now() >= releaseDeadline) return { response, current };
+  console.warn(`Waiting for the new release of ${path} after status ${response.status}`);
+  await sleep(pause);
+  return released(path, local);
 }
 
 async function asset(path, type) {
-  const response = await request(path);
+  const local = await readFile('dist' + path + (path.endsWith('/') ? 'index.html' : ''));
+  const { response, current } = await released(path, local);
   assert.equal(response.status, 200, path);
+  assert.ok(current, 'Unexpected deployed contents for ' + path);
   assert.match(response.headers.get('Content-Type') ?? '', type, path);
   if (origin === production && path.endsWith('/')) {
     assert.doesNotMatch(response.headers.get('X-Robots-Tag') ?? '', /\b(noindex|none)\b/i, path);
   }
-  const local = await readFile('dist' + path + (path.endsWith('/') ? 'index.html' : ''));
-  const delivered = Buffer.from(await response.arrayBuffer());
-  assert.ok(delivered.equals(local), 'Unexpected deployed contents for ' + path);
   return local;
 }
 

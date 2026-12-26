@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { fetchMusicSummaries } from '../api/apple-music';
 import { loadDemoScenario } from '../demo/datasets';
 import { diagnostics } from '../diagnostics';
+import { appChunks } from '../metric-fields';
 import { beginConnection, importContext, importReason, reportCounter } from '../metrics';
 import { SITE_ORIGIN } from '../season';
 import { parsePlayHistoryImport } from '../tier-b';
@@ -161,4 +162,46 @@ it('discards functions, hashes, raw messages and unrelated or untrusted stack fr
   expect(diagnostics('chapter', error)).toEqual({
     component: 'chapter', error_kind: 'Unknown', frames: Array(5).fill(['StoryShell', 1, 99]),
   });
+});
+
+const asset = SITE_ORIGIN + '/assets/';
+
+it.each([
+  ['resize-observer', 'Unknown', null, { message: 'ResizeObserver loop completed with undelivered notifications.', filename: SITE_ORIGIN + '/', lineno: 0, colno: 0 }],
+  ['masked-script', 'Unknown', null, { message: 'Script error.', filename: '', lineno: 0, colno: 0 }],
+  ['site-chunk', 'TypeError', null, { message: 'TypeError: private', filename: asset + 'private-ABCD1234.js', lineno: 1, colno: 9 }],
+  ['site-page', 'TypeError', Object.assign(new TypeError('private'), { stack: '@' + SITE_ORIGIN + '/?private=1:310:21' })],
+  ['musickit', 'MKError', Object.assign(new Error('private'), {
+    name: 'AUTHORIZATION_ERROR', isMKError: true, stack: 'private@https://js-cdn.music.apple.com/musickit/v3/musickit.js:15:204',
+  })],
+  ['injected-script', 'TypeError', Object.assign(new TypeError('private'), { stack: 'private@webkit-masked-url://hidden/:7:19' })],
+  ['injected-script', 'TypeError', Object.assign(new TypeError('private'), { stack: 'private@user-script:3:7:19' })],
+  ['external-script', 'Error', Object.assign(new Error('private'), { stack: 'Error: private\n    at private (https://private.example/private.js:1:99)' })],
+  ['thrown-value', 'Unknown', 'private'],
+  ['thrown-object', 'Unknown', { private: 'private' }],
+  ['thrown-empty', 'Unknown', undefined],
+  ['no-location', 'TimeoutError', new DOMException('private', 'TimeoutError')],
+] as const)('explains a missing location as %s without raw text', (error_origin, error_kind, error, caught?) => {
+  if (error instanceof DOMException) Object.defineProperty(error, 'stack', { value: '' });
+  const details = diagnostics('app', error, caught);
+  expect(details).toEqual({ component: 'app', error_kind, error_origin });
+  expect(JSON.stringify(details)).not.toContain('private');
+});
+
+it.each([
+  ['a worker', null, 'Uncaught TypeError: private', 'liquid-lens.worker', 'TypeError'],
+  ['a thrown string', 'private', 'private', 'index', 'Unknown'],
+] as const)('locates %s from the error event when no stack is available', (_, error, message, chunk, error_kind) => {
+  expect(diagnostics('app', error, { message, filename: asset + chunk + '-ABCD1234.js', lineno: 433, colno: 50 }))
+    .toEqual({ component: 'app', error_kind, frames: [[chunk, 433, 50]] });
+});
+
+it('recognizes every lazily loaded module and worker as a known chunk', () => {
+  const sources = import.meta.glob<string>(['/src/**/*.{ts,svelte}', '!/src/**/*.test.ts'], { query: '?raw', import: 'default', eager: true });
+  const modules = Object.values(sources).flatMap(source => [
+    ...source.matchAll(/(?<!typeof )import\('(\.[^']+)'\)(?!\.[A-Z])/g), ...source.matchAll(/new Worker\(new URL\('([^']+)'/g),
+  ].map(match => match[1])).filter(path => !path.endsWith('.css'));
+  const names = new Set(modules.map(path => path.split('/').at(-1)!.replace(/\.(?:svelte|ts)$/, '')));
+  expect(names).toContain('ribbon.worker');
+  expect([...names].filter(name => !appChunks.some(chunk => chunk === name))).toEqual([]);
 });

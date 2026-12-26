@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { consumeAppleResume, isAssetLoadError, recoverReportAssets } from '../asset-recovery';
+import { consumeAppleResume, importWithRetry, isAssetLoadError, recoverReportAssets } from '../asset-recovery';
 
 const safariError = new TypeError('Importing a module script failed.');
 const savedApple = { canReload: () => true, resumeApple: true };
@@ -26,6 +26,34 @@ describe('isAssetLoadError', () => {
     null,
   ])('ignores %s', error => {
     expect(isAssetLoadError(error)).toBe(false);
+  });
+});
+
+describe('importWithRetry', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('retries a failed script transfer once and returns the module', async () => {
+    const load = vi.fn(async () => 'ready').mockRejectedValueOnce(safariError);
+    await expect(importWithRetry(load)).resolves.toBe('ready');
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('propagates a persistent failure for the normal release check', async () => {
+    const load = vi.fn().mockRejectedValue(safariError);
+    await expect(importWithRetry(load)).rejects.toBe(safariError);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [false, safariError],
+    [true, new TypeError('Load failed')],
+    [true, new Error('Unable to preload CSS for /assets/report-A.css')],
+    [true, new SyntaxError("Unexpected token '<'")],
+  ] as const)('leaves offline, evaluation and stylesheet failures alone (%s, %s)', async (onLine, error) => {
+    vi.stubGlobal('navigator', { onLine });
+    const load = vi.fn().mockRejectedValue(error);
+    await expect(importWithRetry(load)).rejects.toBe(error);
+    expect(load).toHaveBeenCalledOnce();
   });
 });
 

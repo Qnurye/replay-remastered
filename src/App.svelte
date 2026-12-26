@@ -29,7 +29,7 @@
   import { diagnostics, type ComponentName } from './lib/diagnostics';
   import { connectionCopy, type ConnectionCopy } from './lib/connection-copy';
   import { loadTierBParser, prepareLiveReport, ReportModuleError, withModuleTimeout } from './lib/preload';
-  import { consumeAppleResume, recoverReportAssets } from './lib/asset-recovery';
+  import { consumeAppleResume, importWithRetry, recoverReportAssets } from './lib/asset-recovery';
   import { consumeInterruptedMount, watchReportMount } from './lib/report-recovery';
   import { beginConnection, importContext, importReason, reportCounter, reportResult, type ConnectionTrigger } from './lib/metrics';
 
@@ -100,7 +100,7 @@
   let reportDepsPromise: Promise<void> | null = null;
 
   function loadMusicKit() {
-    musicKitModPromise ??= import('./lib/components/musickit').then(module => {
+    musicKitModPromise ??= importWithRetry(() => import('./lib/components/musickit')).then(module => {
       musicKitModule = module;
       return module;
     }).catch(error => {
@@ -112,9 +112,9 @@
 
   async function ensureReportDeps(): Promise<void> {
     reportDepsPromise ??= Promise.all([
-      import('./lib/components/StoryShell.svelte'),
-      import('./lib/analytics'),
-      import('./lib/audio/preview-player'),
+      importWithRetry(() => import('./lib/components/StoryShell.svelte')),
+      importWithRetry(() => import('./lib/analytics')),
+      importWithRetry(() => import('./lib/audio/preview-player')),
     ]).then(([shellMod, analyticsMod, playerMod]) => {
       StoryShellComponent = shellMod.default;
       buildReportStateFn = analyticsMod.buildReportState;
@@ -226,7 +226,7 @@
     });
     try {
       const modules = await Promise.race([
-        Promise.all([import('./lib/demo/datasets'), ensureReportDeps()]),
+        Promise.all([importWithRetry(() => import('./lib/demo/datasets')), ensureReportDeps()]),
         leave,
       ]);
       if (!modules) {
@@ -296,7 +296,7 @@
           openAppleLogin = openLogin;
         },
       })),
-      import('./lib/api/apple-music'),
+      importWithRetry(() => import('./lib/api/apple-music')),
       ensureReportDeps(),
     );
     appleConnected = true;
@@ -432,7 +432,7 @@
   async function handleDisconnectAppleMusic() {
     const mk = await withModuleTimeout(loadMusicKit(), 10_000).catch(error => showLoadError(error, 'musickit'));
     if (!mk) return;
-    await mk.disconnectAppleMusic();
+    void mk.disconnectAppleMusic();
     appleConnected = false;
     appleCovers = [];
     await clearAppleReport();
@@ -497,7 +497,7 @@
       if (lookup !== 'offline' && availability.configured) {
         loadingCatalog = true;
         const controller = catalogRequest = new AbortController();
-        const api = await import('./lib/api/history-catalog').catch(() => null);
+        const api = await importWithRetry(() => import('./lib/api/history-catalog')).catch(() => null);
         if (api) {
           const { tokenEndpoint } = availability;
           const { signal } = controller;
@@ -549,7 +549,7 @@
     isParsingTierB = true;
     tierBFailure = null;
     try {
-      const [api, history] = await Promise.all([import('./lib/api/history-catalog'), loadTierBParser()]);
+      const [api, history] = await Promise.all([importWithRetry(() => import('./lib/api/history-catalog')), loadTierBParser()]);
       if (version !== importVersion) return;
       const dataset = byName
         ? await api.searchHistory(imported.dataset, availability.tokenEndpoint, controller.signal, catalogProgressFor(version), missingArtwork)
@@ -621,6 +621,7 @@
       {player}
       {onReportAction}
       onLoadError={(error: unknown) => showLoadError(error, 'chapter')}
+      onReloadNotice={showReloadNotice}
       onPrepareAppleMusic={prepareAppleMusic}
       onConnectAppleMusic={() => requestAppleMusic()}
       onBackToLanding={backToLanding}

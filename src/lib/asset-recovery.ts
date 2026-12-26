@@ -16,6 +16,13 @@ export function isAssetLoadError(error: unknown): boolean {
     || /^Loading (?:CSS )?chunk \S+ failed\b/i.test(error.message);
 }
 
+export function importWithRetry<T>(load: () => Promise<T>): Promise<T> {
+  return load().catch(error => {
+    if (globalThis.navigator?.onLine === false || !(error instanceof TypeError) || !isAssetLoadError(error)) throw error;
+    return load();
+  });
+}
+
 function entryScript(page: Document) {
   return page.querySelector('script[type="module"][src^="/assets/index-"][src$=".js"]')?.getAttribute('src');
 }

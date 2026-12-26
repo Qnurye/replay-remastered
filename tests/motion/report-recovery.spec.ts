@@ -35,6 +35,27 @@ test('a saved Apple session opens the report without regular expression lookbehi
   await expect(page.locator('html')).not.toHaveAttribute('data-login-count');
 });
 
+test('a dropped report script recovers without restarting the Apple connection', async ({ page }) => {
+  await page.addInitScript(key => {
+    localStorage.setItem(key, JSON.stringify({ musicUserToken: 'synthetic', storefront: 'us', savedAt: Date.now() }));
+  }, sessionKey);
+  let dropped = false;
+  await page.route('**/assets/analytics-*.js', route => {
+    dropped = true;
+    return route.abort('connectionreset');
+  }, { times: 1 });
+  await prepareLogin(page);
+  const openedAt = await page.evaluate(() => performance.timeOrigin);
+  await action(page, 'reconnect').click();
+  await expect(action(page, 'entry-continue')).toBeVisible();
+  await continueFromNotice(page);
+  expect(dropped).toBe(true);
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(openedAt);
+  await expect(page.locator('main.canvas .slide-frame')).toHaveAttribute('data-slide', 'color-ribbon');
+  await expect(page.locator('html')).not.toHaveAttribute('data-login-count');
+  await expect(page.locator('dialog.reload')).not.toBeVisible();
+});
+
 test('an interrupted report renders once with fewer covers and no new Apple login', async ({ page }) => {
   const covers: string[] = [];
   page.on('request', request => {

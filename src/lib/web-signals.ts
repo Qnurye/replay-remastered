@@ -12,15 +12,15 @@ let observers: Promise<void> | undefined;
 export function startErrorTracking() {
   if (!canCount()) return;
   const seen = new Set<string>();
-  function report(issue: 'uncaught' | 'unhandled-rejection', error: unknown) {
+  function report(issue: 'uncaught' | 'unhandled-rejection', error: unknown, caught?: ErrorEvent) {
     if (seen.size >= 10 || !canCount()) return;
-    const info = diagnostics('app', error);
-    const key = [issue, info.error_kind, info.frames?.[0]].join('-');
+    const info = diagnostics('app', error, caught);
+    const key = [issue, info.error_kind, info.frames?.[0] ?? info.error_origin].join('-');
     if (seen.has(key)) return;
     seen.add(key);
     count({ event: 'client_error', issue, ...info });
   }
-  const onError = (event: ErrorEvent) => report('uncaught', event.error);
+  const onError = (event: ErrorEvent) => report('uncaught', event.error, event);
   const onRejection = (event: PromiseRejectionEvent) => report('unhandled-rejection', event.reason);
   window.addEventListener('error', onError);
   window.addEventListener('unhandledrejection', onRejection);

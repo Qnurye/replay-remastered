@@ -1,9 +1,10 @@
+import { importWithRetry } from './asset-recovery';
 import { withTimeout } from './timeout';
 
 export function createModuleLoader<T>(importer: () => Promise<T>): () => Promise<T> {
   let cached: Promise<T> | undefined;
   return () => {
-    cached ??= importer().catch(error => {
+    cached ??= importWithRetry(importer).catch(error => {
       cached = undefined;
       throw error;
     });

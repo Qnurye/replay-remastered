@@ -17,6 +17,7 @@ it.each([
 ])('presents one continuous glass frame across three slices at height $height', ({ height, radius, dpr, cap }) => {
   vi.useFakeTimers();
   const gl = {
+    isContextLost: () => false,
     drawArrays: vi.fn(), viewport: vi.fn(), texSubImage2D: vi.fn(),
     uniform1f: vi.fn(), uniform2f: vi.fn(), uniform3f: vi.fn(),
   };
