@@ -1,4 +1,5 @@
 import { diagnostics } from '../diagnostics';
+import { withTimeout } from '../timeout';
 import type { SlideId } from '../types';
 import type { ReportAction } from '../metrics';
 import { sanitizeDisplayText as posterText } from '../copy/display-text';
@@ -13,13 +14,29 @@ export function prefersPhotoSave() {
     || (maxTouchPoints > 1 && /Macintosh/.test(userAgent));
 }
 
-export async function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
-  return new Promise((resolve, reject) => {
+export async function canvasToPngBlob(
+  canvas: Pick<HTMLCanvasElement, 'toBlob' | 'toDataURL'>,
+  active = () => true,
+): Promise<Blob> {
+  const encoded = new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(blob => {
       if (blob) resolve(blob);
       else reject(new Error('Canvas PNG export failed'));
     }, 'image/png');
   });
+  const stalled = new Error('Canvas PNG export stalled');
+  try {
+    return await withTimeout(encoded, 2000, () => stalled);
+  } catch (error) {
+    if (error !== stalled || !active()) throw error;
+    const prefix = 'data:image/png;base64,';
+    const data = canvas.toDataURL('image/png');
+    if (!data.startsWith(prefix) || data.length === prefix.length) throw stalled;
+    const binary = atob(data.slice(prefix.length));
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return new Blob([bytes], { type: 'image/png' });
+  }
 }
 
 function shareablePng(name: string, blob?: Blob) {
