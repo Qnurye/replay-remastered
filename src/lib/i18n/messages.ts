@@ -1,4 +1,4 @@
-import { APP_TITLE } from '../season';
+import { APP_TITLE, REPORT_YEAR } from '../season';
 
 export type Locale = 'zh' | 'zh-TW' | 'en' | 'ja' | 'ko' | 'fr' | 'es';
 
@@ -23,6 +23,7 @@ export const LOCALE_LIST: readonly LocaleMeta[] = [
 export const STARTUP_MESSAGES = {
   zh: {
     'app.title': APP_TITLE,
+    'page.title': `Apple Music ${REPORT_YEAR} 年度报告与海报 | ${APP_TITLE}`,
     'common.menu': '菜单',
     'common.close': '关闭',
     'common.loadFailed': '部分网站文件加载失败，请刷新页面重试。',
@@ -102,6 +103,7 @@ export const STARTUP_MESSAGES = {
   },
   'zh-TW': {
     'app.title': APP_TITLE,
+    'page.title': `Apple Music ${REPORT_YEAR} 年度報告與海報 | ${APP_TITLE}`,
     'common.menu': '選單',
     'common.close': '關閉',
     'common.loadFailed': '部分網站檔案載入失敗，請重新載入網頁再試一次。',
@@ -181,6 +183,7 @@ export const STARTUP_MESSAGES = {
   },
   en: {
     'app.title': APP_TITLE,
+    'page.title': `Apple Music Replay ${REPORT_YEAR} Report & Posters | ${APP_TITLE}`,
     'common.menu': 'Menu',
     'common.close': 'Close',
     'common.loadFailed': 'Some site files didn’t load. Reload the page to try again.',
@@ -260,6 +263,7 @@ export const STARTUP_MESSAGES = {
   },
   ja: {
     'app.title': APP_TITLE,
+    'page.title': `Apple Music ${REPORT_YEAR} 年間レポートとポスター | ${APP_TITLE}`,
     'common.menu': 'メニュー',
     'common.close': '閉じる',
     'common.loadFailed': 'サイトに必要なファイルを読み込めませんでした。ページを再読み込みしてください。',
@@ -339,6 +343,7 @@ export const STARTUP_MESSAGES = {
   },
   ko: {
     'app.title': APP_TITLE,
+    'page.title': `Apple Music ${REPORT_YEAR} 연말 결산과 포스터 | ${APP_TITLE}`,
     'common.menu': '메뉴',
     'common.close': '닫기',
     'common.loadFailed': '사이트 파일 일부를 불러오지 못했어요. 페이지를 새로고침해 주세요.',
@@ -418,6 +423,7 @@ export const STARTUP_MESSAGES = {
   },
   fr: {
     'app.title': APP_TITLE,
+    'page.title': `Bilan et affiches Apple Music Replay ${REPORT_YEAR} | ${APP_TITLE}`,
     'common.menu': 'Menu',
     'common.close': 'Fermer',
     'common.loadFailed': 'Certains fichiers du site n’ont pas été chargés. Actualisez la page pour réessayer.',
@@ -497,6 +503,7 @@ export const STARTUP_MESSAGES = {
   },
   es: {
     'app.title': APP_TITLE,
+    'page.title': `Informe y pósteres de Apple Music Replay ${REPORT_YEAR} | ${APP_TITLE}`,
     'common.menu': 'Menú',
     'common.close': 'Cerrar',
     'common.loadFailed': 'No se cargaron algunos archivos del sitio. Recarga la página para volver a intentarlo.',

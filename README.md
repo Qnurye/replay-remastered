@@ -164,7 +164,7 @@ pnpm install --frozen-lockfile
 pnpm run dev
 ```
 
-本机示例地址是 [127.0.0.1:5173/?demo=crate](http://127.0.0.1:5173/?demo=crate)。首页保留连接与导入两个入口。
+本机可打开[示例报告](http://127.0.0.1:5173/?demo=crate)或[导入播放历史](http://127.0.0.1:5173/#import)。
 
 真实授权联调时，复制 `.env.example` 到 `.env.local`，替换公开标识和 1Password 引用。私钥不要放进 `VITE_*` 或提交到仓库。
 
@@ -187,7 +187,16 @@ pnpm run build
 pnpm run test:worker
 ```
 
-### 动画回归检查
+### 公开页面与搜索收录
+
+Vite 按[页面清单](src/guides/pages.ts)生成静态 HTML、`robots.txt` 和 `sitemap.xml`。每个语言版本用 canonical 标明自己的网址，用 hreflang 指向其他语言版本。站点地图只列正式域名的首页、指南和工具。两个计算器在浏览器内运行，不读取 Apple 账户，也不发送输入值。
+
+1. 运行 `pnpm run build` 和 `pnpm run package:edgeone`，再运行 `pnpm exec playwright test tests/motion/discovery.spec.ts`。无论是否启用 JavaScript，首页都不链接到指南或工具。测试从 `/guides/` 进入，逐页核对语言链接和站点地图，再检查导入入口和计算器。
+2. 发布后，生产工作流运行 `node scripts/verify-replay.mjs`，对比正式站与本次构建的抓取文件及各页 HTML。确认 [robots.txt](https://replay.qnury.es/robots.txt) 和 [sitemap.xml](https://replay.qnury.es/sitemap.xml) 返回 200。
+3. 首次发布后，在 Google Search Console 选择覆盖正式域名的已验证资源。通过[站点地图报告](https://support.google.com/webmasters/answer/7451001?hl=zh-Hans)提交 `https://replay.qnury.es/sitemap.xml`。若控制台已填好网址前缀，只填 `sitemap.xml`。后续沿用同一地址，查看最近读取时间和处理错误。
+4. 用[网址检查](https://support.google.com/webmasters/answer/9012289?hl=zh-Hans)对首页、指南和工具各抽查一个网址，测试实际网址并按需请求编入索引。站点地图处理成功只代表 Google 读到了清单。实际收录和所选规范网址以索引报告为准。
+
+### 浏览器回归检查
 
 本地和 CI 使用同一套无头 Chromium、WebKit 测试。首次运行时安装浏览器，之后每次先构建再测试。
 

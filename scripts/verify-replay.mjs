@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const origin = process.argv[2] ?? 'https://replay.qnury.es';
-assert.ok(['https://replay.qnury.es', 'https://replay-eo.qnury.es'].includes(origin));
+const production = 'https://replay.qnury.es';
+const origin = process.argv[2] ?? production;
+assert.ok([production, 'https://replay-eo.qnury.es'].includes(origin));
 const foreign = 'https://foreign.invalid';
 
 async function request(path, options = {}) {
@@ -13,13 +14,27 @@ async function asset(path, type) {
   const response = await request(path);
   assert.equal(response.status, 200, path);
   assert.match(response.headers.get('Content-Type') ?? '', type, path);
-  const local = await readFile(path === '/' ? 'dist/index.html' : 'dist' + path);
+  if (origin === production && path.endsWith('/')) {
+    assert.doesNotMatch(response.headers.get('X-Robots-Tag') ?? '', /\b(noindex|none)\b/i, path);
+  }
+  const local = await readFile('dist' + path + (path.endsWith('/') ? 'index.html' : ''));
   const delivered = Buffer.from(await response.arrayBuffer());
   assert.ok(delivered.equals(local), 'Unexpected deployed contents for ' + path);
   return local;
 }
 
-const html = (await asset('/', /text\/html/)).toString();
+const robots = (await asset('/robots.txt', /text\/plain/)).toString();
+assert.ok(robots.includes(`Sitemap: ${production}/sitemap.xml`));
+const sitemap = (await asset('/sitemap.xml', /(?:application|text)\/xml/)).toString();
+const pages = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, href]) => {
+  const { pathname } = new URL(href);
+  assert.equal(href, production + pathname);
+  assert.ok(pathname.endsWith('/'), href);
+  return pathname;
+});
+for (const page of ['/', '/guides/', '/zh-hant/guides/', '/en/guides/']) assert.ok(pages.includes(page), page);
+const documents = await Promise.all(pages.map(path => asset(path, /text\/html/)));
+const html = documents.join('\n');
 const files = new Set([...html.matchAll(/(?:src|href)="(\/assets\/[\w.-]+\.(?:css|js))"/g)].map(match => match[1]));
 assert.ok([...files].some(file => file.endsWith('.js')) && [...files].some(file => file.endsWith('.css')));
 await Promise.all([...files].map(path => asset(path, path.endsWith('.js') ? /javascript/ : /text\/css/)));
@@ -47,4 +62,4 @@ for (const path of ['/26', '/26/']) {
   assert.equal(target.origin, origin);
   assert.equal(target.pathname, '/');
 }
-console.log('Verified deployed entry files, poster, origin-bound token, artwork validation and private counter requests.');
+console.log('Verified deployed entry files, robots.txt, sitemap pages, poster, origin-bound token, artwork validation and private counter requests.');

@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { publicPages } from './src/guides/plugin';
 
 const reportComponents = new Set([
   'StoryShell', 'NowPlayingCard', 'CoverPlayButton', 'GlassList', 'GlassDisclosure', 'InsightSlide',
@@ -12,7 +13,9 @@ const proxy = {
 };
 
 export default defineConfig({
+  appType: 'mpa',
   plugins: [
+    publicPages(),
     svelte(),
     {
       name: 'landing-assets',
@@ -20,7 +23,7 @@ export default defineConfig({
       enforce: 'post',
       transformIndexHtml: {
         order: 'post',
-        handler: html => html.replace(
+        handler: (html, context) => context.path !== '/index.html' ? html : html.replace(
           /<link rel="stylesheet"([^>]+href="\/assets\/[^"]+"[^>]*)>/g,
           '<link rel="preload" as="style"$1><template data-app-style>$&</template>',
         ),
@@ -33,17 +36,20 @@ export default defineConfig({
         this.emitFile({
           type: 'asset',
           fileName: '_headers',
-          source: [...immutable].map(path => `/${path}\n  Cache-Control: public, max-age=31536000, immutable\n`).join(''),
+          source: 'https://:preview.qnurye.workers.dev/*\n  X-Robots-Tag: noindex\n' +
+            [...immutable].map(path => `/${path}\n  Cache-Control: public, max-age=31536000, immutable\n`).join(''),
         });
       },
     },
   ],
   build: {
+    modulePreload: { polyfill: false },
     assetsInlineLimit: file => /\.woff2?$/.test(file) ? false : undefined,
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (!id.endsWith('.css') || id.includes('/node_modules/') || id.includes('/fonts/catalog-tc/')) return;
+          if (!id.endsWith('.css') || id.includes('/node_modules/')) return;
+          if (id.includes('/fonts/catalog-tc/') || id.includes('/src/guides/')) return;
           const component = id.match(/\/([^/]+)\.svelte\?/)?.[1];
           return id.includes('/components/slides/') || (component && reportComponents.has(component)) ? 'report' : 'ui';
         },

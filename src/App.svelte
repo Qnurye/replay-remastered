@@ -194,7 +194,10 @@
       void connectAppleMusic(undefined, 'render-resume');
     } else {
       count({ event: 'landing_view' });
-      if (resume && availability.configured && hasStoredAppleSession()) void connectAppleMusic(undefined, 'resume');
+      if (location.hash === '#import') {
+        history.replaceState(history.state, '', location.pathname + location.search);
+        openTierBModal();
+      } else if (resume && availability.configured && hasStoredAppleSession()) void connectAppleMusic(undefined, 'resume');
     }
     return () => {
       window.removeEventListener('storage', syncSession);

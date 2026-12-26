@@ -4,15 +4,20 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#11100f" />
-    <meta name="description" content="Apple Music 年度报告，本该更好看。分析与海报全在你的浏览器里完成。" />
+    <meta name="description" content="连接 Apple Music 或导入播放历史，查看 2026 年听歌时长和年度榜单。双面唱片海报在浏览器里生成。" />
+    <link rel="canonical" href="https://replay.qnury.es/" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <meta property="og:title" content="Replay ’26 Remastered" />
+    <meta property="og:site_name" content="Replay ’26 Remastered" />
+    <meta property="og:title" content="Apple Music 2026 年度报告与海报 | Replay ’26 Remastered" />
     <meta property="og:description" content="Apple Music 年度报告，本该更好看。Your Apple Music Replay deserved better." />
     <meta property="og:type" content="website" />
+    <meta property="og:locale" content="zh_CN" />
+    <meta property="og:locale:alternate" content="zh_TW" />
+    <meta property="og:locale:alternate" content="en_US" />
     <meta property="og:url" content="https://replay.qnury.es/" />
     <meta property="og:image" content="https://replay.qnury.es/og.png" />
     <meta property="og:image:type" content="image/png" />
@@ -20,8 +25,8 @@
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="示例听众的双面唱片。年度第一名的背面是第 91 名。" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Replay ’26 Remastered" />
-    <meta name="twitter:description" content="Your Apple Music Replay deserved better. Made in your browser." />
+    <meta name="twitter:title" content="Apple Music Replay 2026 Report &amp; Posters | Replay ’26 Remastered" />
+    <meta name="twitter:description" content="Your Apple Music Replay deserved better. Connect or import your play history to make a report and posters in your browser." />
     <meta name="twitter:image" content="https://replay.qnury.es/og.png" />
     <meta name="twitter:image:alt" content="Two illustrated record sleeves from a sample listener’s chart, ranked #1 and #91." />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -30,17 +35,33 @@
     <meta name="apple-mobile-web-app-title" content="Replay ’26" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
-    <title>Replay ’26 Remastered</title>
+    <title>Apple Music 2026 年度报告与海报 | Replay ’26 Remastered</title>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "Replay ’26 Remastered",
+        "alternateName": "Replay ’26",
+        "url": "https://replay.qnury.es/",
+        "description": "独立的 Apple Music 2026 年度报告与海报工具。连接 Apple Music 或导入播放历史，在浏览器里完成分析和绘图。",
+        "inLanguage": ["zh-CN", "zh-TW", "en", "ja", "ko", "fr", "es"]
+      }
+    </script>
+    <script>document.documentElement.classList.add('scripted')</script>
     <style>
       #startup {
         position: fixed;
         inset: 0;
         display: grid;
         place-items: center;
+        align-content: safe center;
+        gap: 14px;
+        padding-block: 24px;
         background: #11100f;
         color: #f1ebe2;
         font: 500 16px/1 system-ui, sans-serif;
         -webkit-font-smoothing: antialiased;
+        overflow-y: auto;
       }
       #startup [role="status"] {
         white-space: nowrap;
@@ -55,8 +76,6 @@
       #startup span { opacity: 0.58; }
       #startup .early-paint { position: absolute; }
       #startup button, #startup noscript {
-        position: absolute;
-        top: calc(50% + 20px);
         color: #c4baad;
         font: 500 14px/44px system-ui, sans-serif;
       }
@@ -68,6 +87,25 @@
         cursor: pointer;
       }
       #startup button:active { background: #f1ebe22b; }
+      #startup .about {
+        box-sizing: border-box;
+        width: min(100%, 400px);
+        padding: 0 20px;
+        text-align: center;
+      }
+      .scripted #startup button[hidden] ~ .about { display: none; }
+      #startup .about :is(h1, p) {
+        margin: 0;
+        color: #c4baad;
+        font: 400 14px/1.5 system-ui, sans-serif;
+        text-wrap: balance;
+      }
+      #startup .about h1 {
+        color: #f1ebe2;
+        margin-bottom: 6px;
+        font-size: 17px;
+        font-weight: 600;
+      }
     </style>
   </head>
   <body style="background-color: #11100f">
@@ -76,6 +114,11 @@
       <div role="status" lang="en"><strong>Replay ’26</strong> <span>Remastered</span></div>
       <button type="button" hidden></button>
       <noscript>请启用 JavaScript / Enable JavaScript</noscript>
+      <main class="about">
+        <h1>Apple Music 2026 年度报告与海报</h1>
+        <p>连接 Apple Music 或导入播放历史，把年榜做成一张双面唱片海报。</p>
+        <p lang="en">Connect Apple Music or import your listening history to turn your chart into a two-sided poster.</p>
+      </main>
     </div>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>

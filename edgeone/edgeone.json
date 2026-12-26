@@ -3,6 +3,12 @@
     { "source": "/assets/*", "cacheTtl": 31536000 },
     { "source": "/", "cacheTtl": 0 },
     { "source": "/index.html", "cacheTtl": 0 },
+    { "source": "/robots.txt", "cacheTtl": 0 },
+    { "source": "/sitemap.xml", "cacheTtl": 0 },
+    { "source": "/guides/*", "cacheTtl": 0 },
+    { "source": "/tools/*", "cacheTtl": 0 },
+    { "source": "/zh-hant/*", "cacheTtl": 0 },
+    { "source": "/en/*", "cacheTtl": 0 },
     { "source": "/token", "cacheTtl": 0 },
     { "source": "/c", "cacheTtl": 0 },
     { "source": "/26", "cacheTtl": 0 },
@@ -23,6 +29,44 @@
     },
     {
       "source": "/index.html",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/robots.txt",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, must-revalidate" },
+        { "key": "Content-Type", "value": "text/plain; charset=utf-8" }
+      ]
+    },
+    {
+      "source": "/sitemap.xml",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, must-revalidate" },
+        { "key": "Content-Type", "value": "application/xml; charset=utf-8" }
+      ]
+    },
+    {
+      "source": "/guides/*",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/tools/*",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/zh-hant/*",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/en/*",
       "headers": [
         { "key": "Cache-Control", "value": "no-cache, must-revalidate" }
       ]
