@@ -127,9 +127,10 @@ describe('preloadModuleAssets', () => {
   it('only loads local versioned styles when modulepreload is unsupported', async () => {
     const links = manifest('/assets/main-12345678.js /assets/report-abcd1234.css /other.css https://example.org/x.css', false);
     const ready = preloadModuleAssets('report');
-    expect(links).toMatchObject([{ href: '/assets/report-abcd1234.css', rel: 'stylesheet' }]);
+    expect(links).toMatchObject([{ href: '/assets/report-abcd1234.css', rel: 'stylesheet', media: 'not all' }]);
     links[0].onload!(new Event('load'));
     await ready;
+    expect(links[0].media).toBe('all');
     expect(vi.getTimerCount()).toBe(0);
   });
 });

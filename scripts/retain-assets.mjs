@@ -1,7 +1,7 @@
 import { copyFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
-const previousReleases = 20;
+const previousReleases = 24;
 
 export function selectReleases(deployed, main, merged) {
   const recent = new Set([...deployed, ...main].filter(sha => merged.has(sha)));

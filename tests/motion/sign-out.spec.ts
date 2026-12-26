@@ -45,31 +45,35 @@ test('signing out from the report menu returns home and allows a new connection'
 
 test('signing out in another tab cancels the waiting report before it can fetch listening data', async ({ page }) => {
   const script = '**/assets/StoryShell-*.js';
+  const style = '**/assets/report-*.css';
   let release!: () => void;
   const download = new Promise<void>(resolve => { release = resolve; });
-  await page.route(script, async route => {
-    await download;
-    await route.continue();
-  });
+  for (const asset of [script, style]) {
+    await page.route(asset, async route => {
+      await download;
+      await route.continue();
+    });
+  }
   const lookups: string[] = [];
   page.on('request', request => {
     if (request.url().startsWith('https://api.music.apple.com/')) lookups.push(request.url());
   });
   const other = await page.context().newPage();
   try {
-    const requested = page.waitForRequest(script);
+    const requested = Promise.all([page.waitForRequest(script), page.waitForRequest(style)]);
     await openLogin(page);
     await requested;
     await dispatch(page, 'accept-login');
     await page.waitForFunction(key => !!localStorage.getItem(key), sessionKey);
+    await expect(page.locator('.landing')).toHaveCount(0);
     await other.route('**/*', route => route.fulfill({ contentType: 'text/html', body: '<title>Replay</title>' }));
     await other.goto(page.url());
     await other.evaluate(key => localStorage.removeItem(key), sessionKey);
     await expect(page.locator('.launch')).toHaveCount(0);
     await expectSignedOut(page);
-    const delivered = page.waitForResponse(script);
+    const delivered = Promise.all([page.waitForResponse(script), page.waitForResponse(style)]);
     release();
-    await (await delivered).finished();
+    await Promise.all((await delivered).map(response => response.finished()));
     await frames(page, 4);
     expect(lookups).toEqual([]);
     await expectSignedOut(page);

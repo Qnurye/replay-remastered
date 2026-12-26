@@ -30,6 +30,7 @@
   import { diagnostics, type ComponentName } from './lib/diagnostics';
   import { connectionCopy, type ConnectionCopy } from './lib/connection-copy';
   import { loadTierBParser, prepareLiveReport, ReportModuleError, withModuleTimeout } from './lib/preload';
+  import { startTimer, withCancellation } from './lib/timeout';
   import { consumeAppleResume, importWithRetry, preloadModuleAssets, recoverReportAssets } from './lib/asset-recovery';
   import { consumeInterruptedMount, watchReportMount } from './lib/report-recovery';
   import { beginConnection, importContext, importReason, reportCounter, reportResult, type ConnectionTrigger } from './lib/metrics';
@@ -103,7 +104,9 @@
 
   async function loadMusicKitModule() {
     await preloadModuleAssets('musickit');
-    musicKitModule = await importWithRetry(() => import('./lib/components/musickit'));
+    musicKitModule = await withModuleTimeout(
+      importWithRetry(() => import('./lib/components/musickit')), 10_000, undefined, { foreground: true },
+    );
     return musicKitModule;
   }
 
@@ -289,10 +292,23 @@
     else if (reportState.kind === 'empty' || reportState.kind === 'error') timeline.screen({ screen: reportState.kind });
   });
 
-  async function loadLiveDataset(connection: ReturnType<typeof beginConnection>, restoreOnly: boolean, signal: AbortSignal) {
-    const mk = musicKitModule ?? await withModuleTimeout(loadMusicKit(), 10_000, undefined, { signal }).catch(error => {
+  function stopWaitingForApple() {
+    authorization?.abort(new AppleAuthError('authorize', 'cancelled'));
+  }
+
+  async function waitForLoginModule(signal: AbortSignal) {
+    const stop = startTimer(() => { launchCovered = true; }, 4_000, { foreground: true });
+    try {
+      return await withCancellation(loadMusicKit(), signal);
+    } catch (error) {
       throw new ReportModuleError('musickit', error);
-    });
+    } finally {
+      stop();
+    }
+  }
+
+  async function loadLiveDataset(connection: ReturnType<typeof beginConnection>, restoreOnly: boolean, signal: AbortSignal) {
+    const mk = musicKitModule ?? await waitForLoginModule(signal);
     launchStage = 'connecting';
     const { session, api } = await prepareLiveReport(
       connection.measure('auth_ms', () => mk.authorizeAppleMusic(availability.tokenEndpoint, {
@@ -401,7 +417,8 @@
     } catch (error) {
       mountWatch?.clear();
       launchMode = 'abort';
-      if (signal.aborted && signal.reason instanceof AppleAuthError) {
+      if (signal.aborted && signal.reason instanceof AppleAuthError
+        && (launchStage === 'opening' || signal.reason.failure.auth_reason === 'session-changed')) {
         return finish('auth-cancelled', signal.reason.failure);
       }
       const mk = musicKitModule;
@@ -615,6 +632,8 @@
     <div role="status" aria-label={i18n.t('landing.loading')}><Wordmark /></div>
     {#if leaveSample}
       <button type="button" data-action="home" onclick={leaveSample}>{i18n.t('edge.backHome')}</button>
+    {:else if launchActive && !musicKitModule}
+      <button type="button" data-action="connect-cancel" onclick={stopWaitingForApple}>{i18n.t('landing.stopWaiting')}</button>
     {/if}
   </div>
 {:else if view === 'landing' || !reportState}
@@ -693,7 +712,7 @@
     stage={launchStage}
     hasPreviews={launchHasPreviews}
     onOpenLogin={openAppleLogin}
-    onStopWaiting={waitingForApple ? () => authorization?.abort() : undefined}
+    onStopWaiting={waitingForApple ? stopWaitingForApple : undefined}
   />
 {/if}
 

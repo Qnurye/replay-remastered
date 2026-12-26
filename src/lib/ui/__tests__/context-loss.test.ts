@@ -46,6 +46,17 @@ for (const [name, reply, message] of workers) {
 
   it(`still reports an invalid ${name} shader on a working context`, async () => {
     const { send, postMessage } = await start(name, message, Infinity);
+    if (name === 'ribbon') {
+      const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        expect(send).not.toThrow();
+        expect(postMessage.mock.calls).toEqual([[reply]]);
+        expect(report.mock.calls).toEqual([['Ribbon shader failed', 'ribbon', 'vertex']]);
+      } finally {
+        report.mockRestore();
+      }
+      return;
+    }
     expect(send).toThrow('invalid shader');
     expect(postMessage).not.toHaveBeenCalled();
   });

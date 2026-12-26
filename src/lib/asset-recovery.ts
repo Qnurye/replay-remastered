@@ -41,6 +41,7 @@ async function requestAsset(href: string) {
   if (!style && !link.relList.supports?.('modulepreload')) return;
   if (style && document.querySelector<HTMLLinkElement>(`link[rel="stylesheet"][href="${href}"]`)?.sheet) return;
   link.rel = style ? 'stylesheet' : 'modulepreload';
+  if (style) link.media = 'not all';
   link.href = href;
   link.crossOrigin = '';
   const transfer = new Promise<void>((resolve, reject) => {
@@ -50,6 +51,7 @@ async function requestAsset(href: string) {
   });
   try {
     await withTimeout(transfer, 30_000, undefined, { foreground: true });
+    if (style) link.media = 'all';
   } catch (error) {
     link.remove();
     throw error;

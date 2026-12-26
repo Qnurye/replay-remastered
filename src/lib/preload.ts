@@ -1,5 +1,5 @@
 import { importWithRetry } from './asset-recovery';
-import { withTimeout, type TimeoutOptions } from './timeout';
+import { withCancellation, withTimeout, type TimeoutOptions } from './timeout';
 
 export function createModuleLoader<T>(importer: () => Promise<T>): () => Promise<T> {
   let cached: Promise<T> | undefined;
@@ -55,7 +55,7 @@ export async function prepareLiveReport<Session, Api>(
   signal?: AbortSignal,
 ) {
   const modules = Promise.allSettled([appleApi, report]);
-  const session = await authorization;
+  const session = await withCancellation(authorization, signal);
   const [api, shell] = await withModuleTimeout(
     modules, 15_000,
     () => new ReportModuleError('report', new DOMException('Report loading timed out', 'TimeoutError')),

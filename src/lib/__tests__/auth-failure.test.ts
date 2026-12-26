@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { AppleAuthError, musicKitFailure, musicKitReason } from '../api/auth-failure';
-import { authorizeAppleMusic, clearInMemoryMusicTokens, prepareMusicKit, resetAfterConnectionFailure } from '../api/musickit';
+import { authorizeAppleMusic, clearInMemoryMusicTokens, fetchDeveloperToken, prepareMusicKit, resetAfterConnectionFailure } from '../api/musickit';
 import { connectionCopy } from '../connection-copy';
 import { beginConnection } from '../metrics';
 
@@ -173,6 +173,140 @@ it('releases a stalled SDK setup for a manual retry without misreporting it as a
   expect(connectionCopy(musicKitFailure(failure), failure.failure).line).toBe('edge.timeoutHint');
   expect(authorize).not.toHaveBeenCalled();
   await expect(authorizeAppleMusic()).resolves.toMatchObject({ musicUserToken: 'user-secret' });
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+function setUpVisibility() {
+  const page = Object.assign(new EventTarget(), { hidden: false, defaultView: new EventTarget() });
+  vi.stubGlobal('document', page);
+  return (hidden: boolean) => {
+    page.hidden = hidden;
+    page.dispatchEvent(new Event('visibilitychange'));
+  };
+}
+
+it('preserves the last 3.2 seconds of the token retry when a tab spends 200 seconds in the background', async () => {
+  vi.useFakeTimers();
+  const { token, authorize } = setup();
+  const hidden = setUpVisibility();
+  const signals: AbortSignal[] = [];
+  token.mockImplementation((_, options) => new Promise((_, reject) => {
+    const signal = options!.signal!;
+    signals.push(signal);
+    signal.addEventListener('abort', () => reject(signal.reason));
+  }));
+  const onTokenRetry = vi.fn();
+  const failure = expect(authorizeAppleMusic('/token', { onTokenRetry })).rejects.toMatchObject({
+    failure: { auth_stage: 'developer-token', auth_reason: 'timeout' },
+  });
+  await vi.advanceTimersByTimeAsync(16_800);
+  expect(signals).toHaveLength(2);
+  expect(signals[0].aborted).toBe(true);
+  hidden(true);
+  await vi.advanceTimersByTimeAsync(200_000);
+  hidden(false);
+  await vi.advanceTimersByTimeAsync(3199);
+  expect(signals[1].aborted).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  await failure;
+  expect(signals[1].aborted).toBe(true);
+  expect(onTokenRetry).toHaveBeenCalledOnce();
+  expect(token).toHaveBeenCalledTimes(2);
+  expect(authorize).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('shares a token response that arrives in the background without restarting the request', async () => {
+  vi.useFakeTimers();
+  const { token, authorize } = setup();
+  const hidden = setUpVisibility();
+  let deliver!: (value: Response) => void;
+  token.mockImplementationOnce(() => new Promise(resolve => { deliver = resolve; }));
+  const first = fetchDeveloperToken('/token');
+  const other = fetchDeveloperToken('/token');
+  expect(first).toBe(other);
+  const signal = token.mock.calls[0][1]!.signal!;
+  await vi.advanceTimersByTimeAsync(7000);
+  hidden(true);
+  await vi.advanceTimersByTimeAsync(45_000);
+  expect(signal.aborted).toBe(false);
+  deliver(Response.json({ token: 'fresh' }));
+  await expect(other).resolves.toMatchObject({ developerToken: 'fresh' });
+  hidden(false);
+  expect(token).toHaveBeenCalledOnce();
+  expect(authorize).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('lets a short network interruption clear before retrying the token', async () => {
+  vi.useFakeTimers();
+  const { token, authorize } = setup();
+  const onTokenRetry = vi.fn();
+  token.mockRejectedValueOnce(new TypeError('Load failed'));
+  const login = authorizeAppleMusic('/token', { onTokenRetry });
+  await vi.advanceTimersByTimeAsync(280);
+  expect(token).toHaveBeenCalledOnce();
+  expect(onTokenRetry).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(220);
+  await expect(login).resolves.toMatchObject({ musicUserToken: 'user-secret' });
+  expect(token).toHaveBeenCalledTimes(2);
+  expect(onTokenRetry).toHaveBeenCalledOnce();
+  expect(authorize).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each([
+  ['offline', 'network'],
+  ['cancelled', 'cancelled'],
+  ['signed-out', 'session-changed'],
+])('interrupts a delayed token retry when the session is %s', async (mode, reason) => {
+  vi.useFakeTimers();
+  const { token, authorize } = setup();
+  const controller = new AbortController();
+  const onTokenRetry = vi.fn();
+  token.mockRejectedValueOnce(new TypeError('Load failed'));
+  const login = authorizeAppleMusic('/token', { signal: controller.signal, onTokenRetry }).catch(error => error);
+  await vi.advanceTimersByTimeAsync(150);
+  if (mode === 'offline') vi.stubGlobal('navigator', { onLine: false });
+  if (mode === 'cancelled') controller.abort();
+  if (mode === 'signed-out') clearInMemoryMusicTokens();
+  await vi.advanceTimersByTimeAsync(350);
+  expect(await login).toMatchObject({ failure: { auth_reason: reason } });
+  expect(onTokenRetry).not.toHaveBeenCalled();
+  expect(token).toHaveBeenCalledOnce();
+  expect(authorize).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('keeps a deferred SDK script and configuration alive across background pauses', async () => {
+  vi.useFakeTimers();
+  const { token, authorize } = setup();
+  const hidden = setUpVisibility();
+  const script = Object.assign(new EventTarget(), { remove: vi.fn() });
+  const append = vi.fn();
+  Object.assign(document, { querySelector: () => null, createElement: () => script, head: { append } });
+  const browser = {};
+  vi.stubGlobal('window', browser);
+  const ready = prepareMusicKit();
+  await vi.advanceTimersByTimeAsync(5000);
+  hidden(true);
+  await vi.advanceTimersByTimeAsync(40_000);
+  expect(script.remove).not.toHaveBeenCalled();
+  hidden(false);
+  let configured!: () => void;
+  const configure = vi.fn(() => new Promise(resolve => { configured = () => resolve({ authorize }); }));
+  Object.assign(browser, { MusicKit: { configure } });
+  script.dispatchEvent(new Event('load'));
+  await vi.advanceTimersByTimeAsync(7000);
+  expect(configure).toHaveBeenCalledOnce();
+  hidden(true);
+  await vi.advanceTimersByTimeAsync(20_000);
+  configured();
+  await expect(ready).resolves.toMatchObject({ instance: { authorize } });
+  hidden(false);
+  expect(token).toHaveBeenCalledOnce();
+  expect(append).toHaveBeenCalledOnce();
+  expect(authorize).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
 });
 

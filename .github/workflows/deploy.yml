@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 21
+          fetch-depth: 25
           persist-credentials: false
 
       - uses: pnpm/action-setup@v4
@@ -107,8 +107,8 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/replay-assets
-          key: replay-assets-v1-${{ github.sha }}
-          restore-keys: replay-assets-v1-
+          key: replay-assets-v2-${{ github.sha }}
+          restore-keys: replay-assets-v2-
 
       - name: Select past production releases for an empty cache
         if: steps.cf.outputs.ready == 'true'
@@ -149,7 +149,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/replay-assets
-          key: replay-assets-v1-${{ github.sha }}
+          key: replay-assets-v2-${{ github.sha }}
 
       - name: Deploy EdgeOne Pages
         if: steps.cf.outputs.ready == 'true'
