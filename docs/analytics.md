@@ -177,7 +177,21 @@
 
 Worker 另建请求，设置 `process_person_profile: false` 和 `$geoip_disable: true`。不转发访客 IP 请求头、原始 User-Agent、完整 URL、登录凭据、播放记录、导入文件名、图片或报错正文。PostHog 可能记录 Worker 子请求的 [Cloudflare 固定地址](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip-in-worker-subrequests)，不能用于定位访客。
 
-浏览器捕获全局错误及未处理的 Promise 拒绝，按来源、异常类型和首个可信位置去重，每次页面加载最多 10 种。浏览器从错误中提取组件、错误类型和最多五个已知本站构建文件的行列号。外部脚本、函数名、参数和原始堆栈不发送。Worker 使用 `@posthog/core` 生成固定的错误说明，按受控异常类型和位置，或 MusicKit 初始化、模块加载和三个海报故障阶段分组。缺少可信帧时仍保留故障类别。初始化和模块错误在同一页面按类别与组件去重。当年个人海报故障的一次请求同时生成 `poster_export_error` 和 `$exception`，计算导出失败次数只看前者。
+浏览器捕获全局错误及未处理的 Promise 拒绝，按来源、异常类型和首个可信位置去重，没有可信位置时改用 `error_origin`，每次页面加载最多 10 种。浏览器从错误中提取组件、错误类型和最多五个已知本站构建文件的行列号。外部脚本、函数名、参数和原始堆栈不发送。Worker 使用 `@posthog/core` 生成固定的错误说明，按受控异常类型和位置，或 MusicKit 初始化、模块加载和三个海报故障阶段分组。缺少可信帧时仍保留故障类别，全局错误和未处理的拒绝另按 `error_origin` 分组。初始化和模块错误在同一页面按类别与组件去重。当年个人海报故障的一次请求同时生成 `poster_export_error` 和 `$exception`，计算导出失败次数只看前者。
+
+Worker 线程中未捕获的错误会转到页面的 `window`，此时 `event.error` 为空，但事件带有构建文件的行列号。浏览器用它补上可信帧，并从固定的异常类型列表中匹配类型。错误正文只在本机用于归类，不发送。
+
+`error_origin` 只在没有可信帧时出现，说明位置缺失的原因。旧版本没有此字段。
+
+| `error_origin` | 含义 |
+| --- | --- |
+| `resize-observer` | 浏览器推迟了同一帧内的尺寸通知，没有异常对象 |
+| `masked-script` | 跨域脚本出错，浏览器隐藏了全部细节。MusicKit 属于这类脚本，但不能据此认定来源 |
+| `site-chunk` / `site-page` | 本站构建文件不在[允许列表](../src/lib/metric-fields.ts)中 / 错误来自页面内联脚本 |
+| `musickit` / `external-script` | 堆栈顶部是 MusicKit / 其他外部脚本。不记录地址 |
+| `injected-script` | 浏览器扩展或内置浏览器注入的脚本。不记录名称 |
+| `thrown-value` / `thrown-object` / `thrown-empty` | 抛出或拒绝的是文本等基本类型 / 普通对象 / 空值，没有堆栈 |
+| `no-location` | 标准异常，但浏览器没有提供位置 |
 
 ## 诊断看板
 

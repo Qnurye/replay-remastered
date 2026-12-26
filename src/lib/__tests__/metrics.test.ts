@@ -186,7 +186,7 @@ describe('browser counters', () => {
     expect(requests).toEqual([{
       event: 'client_error', issue: 'musickit-init', ...pageContext,
       auth_stage: 'sdk-configure', auth_reason: 'unknown',
-      component: 'musickit', error_kind: 'Error',
+      component: 'musickit', error_kind: 'Error', error_origin: 'external-script',
     }]);
   });
 

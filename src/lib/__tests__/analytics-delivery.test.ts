@@ -277,6 +277,24 @@ it('collects only bounded metric values, including zero CLS, without entries or 
   expect(report.mock.calls).toEqual([[{ INP: 211, CLS: 0 }]]);
 });
 
+it('keeps failures with different missing locations apart after a resize loop', () => {
+  const stop = startErrorTracking();
+  const chunk = SITE_ORIGIN + '/assets/ribbon.worker-ABCD1234.js';
+  for (const caught of [
+    { message: 'ResizeObserver loop completed with undelivered notifications.', filename: SITE_ORIGIN + '/', lineno: 0, colno: 0 },
+    { message: 'ResizeObserver loop completed with undelivered notifications.', filename: SITE_ORIGIN + '/', lineno: 0, colno: 0 },
+    { message: 'Script error.', filename: '', lineno: 0, colno: 0 },
+    { message: 'TypeError: private', filename: chunk, lineno: 132, colno: 50 },
+  ]) window.dispatchEvent(Object.assign(new Event('error'), { error: null, ...caught }));
+  stop?.();
+  expect(bodies()).toMatchObject([
+    { issue: 'uncaught', error_kind: 'Unknown', error_origin: 'resize-observer' },
+    { issue: 'uncaught', error_kind: 'Unknown', error_origin: 'masked-script' },
+    { issue: 'uncaught', error_kind: 'TypeError', frames: [['ribbon.worker', 132, 50]] },
+  ]);
+  expect(JSON.stringify(send.mock.calls)).not.toMatch(/private|undelivered|Script error/);
+});
+
 it('sanitizes uncaught exceptions and promise rejections and bounds duplicates', () => {
   const stop = startErrorTracking();
   const error = new TypeError('private credentials');
