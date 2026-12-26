@@ -24,6 +24,7 @@
   import { i18n } from '../i18n/store.svelte';
   import { buildSlidePalette, paletteToCssVars, plainSleeve, sheetBackground } from '../color';
   import { acquireProMotionBoost } from '../motion/promotion';
+  import { importWithRetry } from '../asset-recovery';
   import { loadFactsSheet } from '../preload';
   import { createPagePosters } from '../poster/page';
   import PosterDownload from '../poster/PosterDownload.svelte';
@@ -114,7 +115,7 @@
     const loader = SLIDE_LOADERS[slide];
     if (!loader) return;
     pendingSlides.add(slide);
-    return loader().then((mod) => {
+    return importWithRetry(loader).then((mod) => {
       pendingSlides.delete(slide);
       slideComponents[slide] = mod.default;
     }).catch(error => {
