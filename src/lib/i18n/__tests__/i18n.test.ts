@@ -201,6 +201,16 @@ it.each([
 it('recognizes Traditional catalog text without treating shared characters, kana or hangul as hints', () => {
   expect(catalogLang('zh', '繁體中文')).toBe('zh-Hant');
   expect(catalogLang('en', '愛的代價')).toBe('zh-Hant');
+  expect(catalogLang('zh', '我哋')).toBe('zh-Hant');
+  expect(catalogLang('en', '你喺度嗎')).toBe('zh-Hant');
+  expect(catalogLang('en', '𠵱家')).toBe('zh-Hant');
+  expect(catalogLang('zh', '㖿')).toBe('zh-Hant');
+  expect(catalogLang('zh', '𪜶的歌')).toBe('zh-Hant');
+  expect(catalogLang('en', '𠮶日')).toBe('zh-Hant');
+  expect(catalogLang('zh', 'ㄅㄆㄇ')).toBe('zh-Hant');
+  expect(catalogLang('zh', '月光', '佢哋')).toBe('zh-Hant');
+  expect(catalogLang('en', '月光')).toBeUndefined();
+  expect(catalogLang('en', 'ライブ', '佢哋')).toBeUndefined();
   expect(catalogLang('zh', '風箏')).toBe('zh-Hant');
   expect(catalogLang('zh-TW', '月光')).toBe('zh-Hant');
   expect(catalogLang('zh-TW', 'Feather', 'Nujabes')).toBeUndefined();

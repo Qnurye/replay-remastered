@@ -9,6 +9,7 @@ export function posterCaption(...parts: (string | number)[]) {
 }
 
 export interface PageText {
+  catalogContext?: string;
   family?: 'display' | 'body' | 'mono';
   align?: 'left' | 'center' | 'right';
   weight?: string;
@@ -29,6 +30,7 @@ export interface PageCover {
 }
 
 export interface PageRow {
+  catalogContext?: string;
   title: string;
   detail?: string;
   leading?: string;

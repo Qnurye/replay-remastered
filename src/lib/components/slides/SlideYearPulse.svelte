@@ -224,7 +224,7 @@
               <div class="readout-text">
                 <span class="caption"><RollingNumber value={i18n.t('pulse.monthTop', { month: monthName(activeMonth, i18n.locale) })} /></span>
                 <span class="title" lang={catalogLang(i18n.locale, song.name, song.artistName)} title={songTitle}>{i18n.quote(songTitle)}</span>
-                <span class="artist" lang={catalogLang(i18n.locale, song.artistName)}>{catalogLabel(song.artistName)}</span>
+                <span class="artist" lang={catalogLang(i18n.locale, song.name, song.artistName)}>{catalogLabel(song.artistName)}</span>
               </div>
               <a
                 data-action="song-link"
