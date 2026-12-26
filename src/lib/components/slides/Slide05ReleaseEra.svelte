@@ -9,7 +9,7 @@
   import { observeReveal } from '../../interactions';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { datedMinimum } from '../../eligibility';
-  import type { PreviewPlayerSnapshot, RankedSong, ReplayReport, SlidePalette } from '../../types';
+  import type { PreviewPlayerSnapshot, RankedSong, ReplayReport, SlideTintHandler } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette, normalizeHex, relativeLuminance } from '../../color';
   import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
@@ -38,7 +38,7 @@
   interface Props {
     report: ReplayReport;
     player?: PreviewPlayerController;
-    onTintOverride?: (palette: SlidePalette | null) => void;
+    onTintOverride?: SlideTintHandler;
   }
 
   interface Press {
@@ -249,7 +249,7 @@
   });
 
   $effect(() => {
-    onTintOverride?.(palette);
+    onTintOverride?.(palette, focus.song);
   });
 
   const canPreview = (song: RankedSong) =>

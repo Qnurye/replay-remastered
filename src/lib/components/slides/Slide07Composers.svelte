@@ -6,7 +6,7 @@
   import { catalogLang } from '../../i18n/catalog-language';
   import { countLabel } from '../../i18n/count-label';
   import { canonical } from '../../catalog-name';
-  import type { PortraitComposerAlbum, RankedSong, ReplayReport, SlidePalette } from '../../types';
+  import type { PortraitComposerAlbum, RankedSong, ReplayReport, SlideTintHandler } from '../../types';
   import { observeReducedMotion } from '../../motion/transition';
   import { acquireProMotionBoost } from '../../motion/promotion';
   import { buildSlidePalette, normalizeHex } from '../../color';
@@ -20,7 +20,7 @@
 
   interface Props {
     report: ReplayReport;
-    onTintOverride?: (palette: SlidePalette | null) => void;
+    onTintOverride?: SlideTintHandler;
   }
 
   let { report, onTintOverride }: Props = $props();
@@ -130,8 +130,8 @@
   const useCornerQuotes = $derived(i18n.locale === 'zh' || i18n.locale === 'zh-TW' || i18n.locale === 'ja');
 
   $effect(() => {
-    const artwork = focus?.songs[0]?.artwork;
-    if (artwork) onTintOverride?.(buildSlidePalette(artwork));
+    const song = focus?.songs[0];
+    if (song) onTintOverride?.(buildSlidePalette(song.artwork), song);
   });
 
   $effect(() => () => onTintOverride?.(null));

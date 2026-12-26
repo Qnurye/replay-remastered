@@ -5,7 +5,7 @@
   import GenreMark from '../../ui/GenreMark.svelte';
   import { genreDesign } from '../../genre-design';
   import ReadingText from '../../ui/ReadingText.svelte';
-  import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
+  import type { RankedSong, ReplayReport, SlideTintHandler } from '../../types';
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { turnRecord, type RecordTurn } from '../../motion/record-turn';
   import { heroCover } from '../../motion/ribbon-drop';
@@ -15,13 +15,13 @@
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { formatRecordSpan } from '../../i18n/record-span';
-  import { featuredTracks } from '../../report-tracks';
+  import { identityTracks } from '../../report-tracks';
   import { usePagePoster } from '../../poster/page';
   import { identityPoster } from '../../poster/pages/records';
 
   interface Props {
     report: ReplayReport;
-    onTintOverride?: (palette: SlidePalette | null) => void;
+    onTintOverride?: SlideTintHandler;
   }
 
   let { report, onTintOverride }: Props = $props();
@@ -78,7 +78,7 @@
     };
   });
 
-  const { a: sideA, b: sideB } = $derived(featuredTracks(report));
+  const { a: sideA, b: sideB } = $derived(identityTracks(report));
   const shown = $derived(flipped && sideB ? sideB : sideA);
   const faces = $derived(sideB ? [sideA, sideB] : [sideA]);
   const verdict = $derived(report.portrait.verdict);
@@ -86,10 +86,11 @@
   const palette = $derived(buildSlidePalette(shown.artwork));
 
   $effect(() => {
-    onTintOverride?.(palette);
+    onTintOverride?.(palette, shown);
   });
 
-  const portraitLine = $derived(verdict.preference === 'mixed' ? verdict.evidence : verdict.aside);
+  const portraitLine = $derived(verdict.recordRanks && !verdict.recordRanks.includes(shown.rank)
+    ? verdict.evidence : verdict.aside);
   const title = $derived(verdict.title);
 
   const yearOf = (song: RankedSong) => report.analysis.age.effectiveYears[song.rank]?.year ?? report.portrait.age.effectiveYears[song.rank]?.year ?? song.releaseYear;
@@ -100,7 +101,9 @@
     if (yearA <= 0 || yearB <= 0) return null;
     return { yearA, yearB, gap: Math.abs(yearA - yearB) };
   });
-  const spanNote = $derived(span ? formatRecordSpan(i18n.locale, span.yearA, span.yearB, span.gap) : null);
+  const spanNote = $derived(verdict.recordRanks
+    ? i18n.t('poster.songRank', { rank: shown.rank })
+    : span && formatRecordSpan(i18n.locale, span.yearA, span.yearB, span.gap));
   const activeLabel = $derived(i18n.t(flipped && sideB ? 'slide09.sideBMark' : 'slide09.sideAMark'));
 
   usePagePoster('identity', page => identityPoster(page, {

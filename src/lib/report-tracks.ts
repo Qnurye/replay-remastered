@@ -31,6 +31,18 @@ export function featuredTracks(report: ReplayReport) {
   };
 }
 
+export function identityTracks(report: ReplayReport) {
+  const defaults = featuredTracks(report);
+  const ranks = report.portrait.verdict.recordRanks;
+  const a = trackAt(report.portrait, ranks?.[0]);
+  if (!a || !ranks) return defaults;
+  const other = ranks.slice(1)
+    .map(rank => trackAt(report.portrait, rank))
+    .find(song => song && song.rank !== a.rank && (ranks.length === 2 || song.artwork.url !== a.artwork.url));
+  const b = other ?? [defaults.b, defaults.a].find(song => song && song.rank !== a.rank && song.artwork.url !== a.artwork.url);
+  return { a, b };
+}
+
 export function clock(seconds: number): string {
   const whole = Math.max(0, Math.round(seconds));
   const hours = Math.floor(whole / 3600);

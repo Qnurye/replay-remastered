@@ -197,17 +197,16 @@ test('losing focus releases both kinds of lenses without a late selection', asyn
   const slider = page.locator('[data-gesture=compare-slider]');
   const grip = page.locator('[data-gesture=compare-grip]');
   await slider.scrollIntoViewIfNeeded();
-  await expect(slider).not.toHaveAttribute('aria-valuenow', '100');
+  await expect(slider).toHaveAttribute('aria-valuenow', '88');
   await slider.locator('.seam-rail').evaluate(async rail => {
     await Promise.allSettled(rail.getAnimations().map(animation => animation.finished));
   });
-  const position = await slider.getAttribute('aria-valuenow');
   await drag(grip, 0.5, -0.35);
   await expect(slider.locator('.lens-handle')).toHaveClass(/is-dragging/);
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   await expect(slider.locator('.lens-handle')).not.toHaveClass(/is-dragging/);
   await page.mouse.up();
-  await expect(slider).toHaveAttribute('aria-valuenow', position!);
+  await expect(slider).toHaveAttribute('aria-valuenow', '88');
 });
 
 test('switching composer views mid-animation never leaves an empty spotlight', async ({ page }) => {

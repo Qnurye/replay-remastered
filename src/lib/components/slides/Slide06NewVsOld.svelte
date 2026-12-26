@@ -6,8 +6,8 @@
   import { fitReading } from '../../ui/reading-layout';
   import ReadingText from '../../ui/ReadingText.svelte';
   import { untrack } from 'svelte';
-  import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
-  import { buildSlidePalette, normalizeHex } from '../../color';
+  import type { RankedSong, ReplayReport, SlideTintHandler } from '../../types';
+  import { buildSlidePalette, coverSwatch } from '../../color';
   import { heroCover } from '../../motion/ribbon-drop';
   import {
     acquireProMotionBoost,
@@ -29,7 +29,7 @@
 
   interface Props {
     report: ReplayReport;
-    onTintOverride?: (palette: SlidePalette | null) => void;
+    onTintOverride?: SlideTintHandler;
   }
 
   interface Header {
@@ -148,14 +148,14 @@
 
   const beforeSong = $derived(comparison?.[0] ?? tracks[0]);
   const afterSong = $derived(comparison?.[1] ?? tracks[0]);
-  const beforeColor = $derived(normalizeHex(beforeSong?.artwork.bgColor ?? '#3a3631'));
-  const afterColor = $derived(normalizeHex(afterSong?.artwork.bgColor ?? '#3a3631'));
+  const beforeColor = $derived(coverSwatch(beforeSong.artwork) || '#3a3631');
+  const afterColor = $derived(coverSwatch(afterSong.artwork) || '#3a3631');
   const focusedSong = $derived(focusedSide === 'before' ? beforeSong : afterSong);
   const leftActive = $derived(focusedSide === 'before');
 
   $effect(() => {
     const song = focusedSong;
-    if (song) untrack(() => onTintOverride?.(buildSlidePalette(song.artwork)));
+    if (song) untrack(() => onTintOverride?.(buildSlidePalette(song.artwork), song));
   });
 
   $effect(() => () => untrack(() => onTintOverride?.(null)));

@@ -13,7 +13,7 @@
   import '../styles/liquid-lens-segmented.css';
   import { cubicOut } from 'svelte/easing';
   import { fade } from 'svelte/transition';
-  import type { ReplayReport, SlideId, SlidePalette } from '../types';
+  import type { RankedSong, ReplayReport, SlideId, SlidePalette, SlideTintHandler } from '../types';
   import type { ReportAction } from '../metrics';
   import type { DemoVariant } from '../season';
   import type { Navigation } from '../engagement';
@@ -21,6 +21,8 @@
   import { watchSwipeHint } from '../motion/swipe-hint';
   import { reportTracker } from '../report-engagement';
   import type { PreviewPlayerController } from '../audio/preview-player';
+  import { reportPreview, watchPreview } from '../audio/preview-opt-in';
+  import { reportEntry } from '../i18n/report-entry';
   import { i18n } from '../i18n/store.svelte';
   import { buildSlidePalette, paletteToCssVars, plainSleeve, sheetBackground } from '../color';
   import { acquireProMotionBoost } from '../motion/promotion';
@@ -77,14 +79,12 @@
     onDisconnectAppleMusic?: () => void;
   }
 
-  type TintHandler = (palette: SlidePalette | null) => void;
-
   function replaceUnavailableCover({ target }: Event) {
     if (target instanceof HTMLImageElement && /^https?:/.test(target.src)) {
       target.src = plainSleeve(effectivePalette.bg);
     }
   }
-  type TintSlideProps = { report: ReplayReport; onTintOverride?: TintHandler };
+  type TintSlideProps = { report: ReplayReport; onTintOverride?: SlideTintHandler };
   const ColorRibbonSlide = Slide01ColorRibbon as Component<TintSlideProps>;
 
   const SLIDE_LOADERS: Partial<Record<SlideId, () => Promise<{ default: Component<any> }>>> = {
@@ -151,6 +151,8 @@
   }: Props = $props();
 
   provideLensPool();
+  let previewing = $state(false);
+  $effect(() => watchPreview(player, value => (previewing = value)));
   const posters = createPagePosters();
   onMount(() => onReportAction('report_ready'));
 
@@ -161,7 +163,6 @@
     }, () => {});
   });
 
-  const PLAYER_SLIDES: SlideId[] = ['color-ribbon', 'top-song', 'top-songs', 'artists-albums', 'release-era'];
   const SCRUB_TRAVEL = 68;
   const SCRUB_FADE = 0.4;
   const EXIT_TRAVEL = 40;
@@ -172,6 +173,7 @@
   const WAVE_DELAY_MS = 900;
   const WAVE_PULSE_GAP_MS = 400;
   const YIELD_MARGIN_PX = 8;
+  const HINT_MS = 3000;
 
   let activeIndex = $state(0);
   let pendingNavigation = $state.raw<{ index: number; slide: SlideId; method?: Navigation } | null>(null);
@@ -186,7 +188,7 @@
   let turned = false;
   let motionHold: (() => void) | null = null;
   const frameNodes = new Map<SlideId, HTMLElement>();
-  const slideTints = $state<Partial<Record<SlideId, { identity: string; palette: SlidePalette }>>>({});
+  const slideTints = $state<Partial<Record<SlideId, { identity: string; palette: SlidePalette; song?: RankedSong }>>>({});
   let factsOpen = $state(false);
   let entryOpen = $state(entryNoticeDue());
   let menuOpen = $state(false);
@@ -242,6 +244,34 @@
   const reportIdentity = $derived(`${report.source}:${report.year}:${report.summaryCounts.songs}`);
   const activeLabel = $derived(chapterLabel(activeSlide));
   const { edition, design, heavy } = $derived(posterTheme(report));
+
+  const listenCopy = $derived(reportEntry[i18n.locale]);
+  const focusedTrack = $derived.by(() => {
+    const focus = slideTints[activeSlide];
+    if (focus?.identity === reportIdentity) return focus.song ?? null;
+    if (activeSlide === 'color-ribbon') return report.portrait.tracks[report.ribbonFocusIndex];
+    if (activeSlide === 'top-song') return resolveSides(report.portrait).a;
+  });
+  const openingPreview = $derived(reportPreview(report, appleConnected, focusedTrack));
+  const listenHint = $derived(openingPreview ? undefined : !appleConnected || report.source === 'demo'
+    ? listenCopy.connectToListen : listenCopy.noPreviews);
+  let listenHintVisible = $state(false);
+  let listenHintTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function startPreviews() {
+    if (openingPreview && !previewing) void player.toggle(openingPreview, { allowSynth: false });
+  }
+
+  function togglePreviews() {
+    clearTimeout(listenHintTimer);
+    listenHintVisible = false;
+    if (previewing) player.stop();
+    else if (openingPreview) startPreviews();
+    else {
+      listenHintVisible = true;
+      listenHintTimer = setTimeout(() => (listenHintVisible = false), HINT_MS);
+    }
+  }
 
   function chapterLabel(slide: SlideId) {
     return i18n.t(`chapter.${slide}`);
@@ -319,7 +349,7 @@
   let threadNode = $state<HTMLElement | null>(null);
   let waving = $state(false);
   let chromeLeft = $state<HTMLElement | null>(null);
-  let downloadButton = $state<HTMLButtonElement>();
+  let listenButton = $state<HTMLButtonElement>();
   let hintLearned = $state(false);
   let hintReady = $state(false);
   const hintVisible = $derived(hintReady && !hintLearned && activeSlide === 'color-ribbon' && !overlayOpen && !pendingNavigation);
@@ -336,18 +366,18 @@
 
   function runWave(surface: HTMLElement) {
     const wordmark = chromeLeft;
-    const download = downloadButton;
+    const controls = listenButton;
     let wordmarkBounds: DOMRect | undefined;
-    let downloadBounds: DOMRect | undefined;
+    let controlBounds: DOMRect | undefined;
     const measure = () => {
       wordmarkBounds = wordmark?.getBoundingClientRect();
-      downloadBounds = download?.getBoundingClientRect();
+      controlBounds = controls?.getBoundingClientRect();
     };
     measure();
     const observer = new ResizeObserver(measure);
     window.addEventListener('resize', measure);
     if (wordmark) observer.observe(wordmark);
-    if (download) observer.observe(download);
+    if (controls) observer.observe(controls);
     window.addEventListener('scroll', measure, { passive: true });
     const peek = (crest: WaveCrest | null) => {
       if (!threadNode) return;
@@ -357,7 +387,7 @@
       const overlaps = (bounds?: DOMRect) => Boolean(bounds && covers && covers.bottom > bounds.top
         && covers.right > bounds.left - YIELD_MARGIN_PX && covers.left < bounds.right + YIELD_MARGIN_PX);
       wordmark?.classList.toggle('is-yielding', overlaps(wordmarkBounds));
-      if (overlaps(downloadBounds)) waveHandle?.release();
+      if (overlaps(controlBounds)) waveHandle?.release();
     };
     const handle = playThreadWave(surface, { onCrest: peek, onEnd: () => (waving = false) });
     waveHandle = handle;
@@ -441,6 +471,7 @@
     navigation += 1;
     pendingNavigation = null;
     player.stop();
+    clearTimeout(listenHintTimer);
     catchRig.destroy();
     releaseMotion();
   });
@@ -522,7 +553,6 @@
     pendingNavigation = null;
     if (target === currentIndex) return;
     if (method) interactions()?.navigate(slide, method);
-    if (PLAYER_SLIDES.includes(activeSlide)) player.stop();
     holdMotion();
     const leaving = activeSlide;
     const leavingNode = frameNodes.get(leaving);
@@ -690,11 +720,11 @@
     onBackToLanding();
   }
 
-  function setTintFor(slide: SlideId): TintHandler {
+  function setTintFor(slide: SlideId): SlideTintHandler {
     const identity = reportIdentity;
-    return (palette) => {
+    return (palette, song) => {
       if (identity !== reportIdentity) return;
-      if (palette) slideTints[slide] = { identity, palette };
+      if (palette) slideTints[slide] = { identity, palette, song };
       else delete slideTints[slide];
     };
   }
@@ -753,17 +783,40 @@
     <div class="chrome-left" bind:this={chromeLeft}>
       <span class="wordmark"><Wordmark /></span>
     </div>
-    <PosterDownload
-      bind:button={downloadButton}
-      source={posters.get(activeSlide)}
-      slide={activeSlide}
-      label={activeLabel}
-      palette={effectivePalette}
-      disabled={overlayOpen || !!pendingNavigation || dragging}
-      {heavy}
-      {report}
-      {onReportAction}
-    />
+    <div class="chrome-actions">
+      <div class="listen">
+        <button
+          data-action="preview-toggle"
+          type="button"
+          class="listen-toggle"
+          bind:this={listenButton}
+          title={listenCopy.listen}
+          aria-label={listenCopy.listen}
+          aria-pressed={previewing}
+          data-interactive
+          onclick={togglePreviews}
+        >
+          <GlassLens backdrop="floating" refractive />
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M11 17V4c.6 2.7 2.7 4.2 6 4.6M11 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0" />
+            {#if !previewing}
+              <path d="m4 4 16 16" />
+            {/if}
+          </svg>
+        </button>
+        <span class="listen-hint" role="status">{listenHintVisible ? listenHint : ''}</span>
+      </div>
+      <PosterDownload
+        source={posters.get(activeSlide)}
+        slide={activeSlide}
+        label={activeLabel}
+        palette={effectivePalette}
+        disabled={overlayOpen || !!pendingNavigation || dragging}
+        {heavy}
+        {report}
+        {onReportAction}
+      />
+    </div>
   </header>
 
   {#if warning && currentIndex === 0}
@@ -892,7 +945,7 @@
     />
   {/if}
 
-  <ReportEntryNotice open={entryOpen} onDismiss={() => (entryOpen = false)} />
+  <ReportEntryNotice open={entryOpen} {listenHint} onListen={startPreviews} onDismiss={() => (entryOpen = false)} />
 </div>
 
 <style>
@@ -1063,6 +1116,7 @@
     --chrome-gutter: clamp(16px, 5vw, 24px);
     --chrome-inset: max(3px, env(safe-area-inset-top));
     --chrome-size: 38px;
+    --chrome-gap: 10px;
     display: contents;
   }
 
@@ -1074,7 +1128,7 @@
     display: flex;
     align-items: center;
     height: var(--chrome-size);
-    max-width: calc(100% - 2 * var(--chrome-gutter) - var(--chrome-size) - 8px);
+    max-width: calc(100% - 2 * (var(--chrome-gutter) + var(--chrome-size) + var(--chrome-gap)));
     pointer-events: none;
     transition: opacity 240ms ease;
   }
@@ -1091,6 +1145,68 @@
 
   .chrome-left:global(.is-yielding) {
     opacity: 0;
+  }
+
+  .chrome-actions {
+    position: sticky;
+    top: calc(3px + var(--chrome-inset));
+    z-index: 10;
+    display: flex;
+    flex: none;
+    gap: var(--chrome-gap);
+    margin: var(--chrome-inset) var(--chrome-gutter) 3px auto;
+  }
+
+  .listen {
+    position: relative;
+    width: var(--chrome-size);
+    height: var(--chrome-size);
+  }
+
+  .listen-toggle {
+    position: relative;
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--lg-ink);
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      var(--glass-color-transition),
+      transform var(--dur-glass-settle) var(--ease-glass-settle);
+  }
+
+  .listen-toggle::after {
+    content: '';
+    position: absolute;
+    inset: -5px;
+    border-radius: 50%;
+  }
+
+  .listen-toggle:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+  }
+
+  .listen-hint:not(:empty) {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    width: max-content;
+    max-width: min(240px, 60vw);
+    padding: 7px 12px;
+    border-radius: 12px;
+    background: var(--bg);
+    color: var(--text-primary);
+    font: 500 13px/1.4 var(--font-ui);
+    pointer-events: none;
   }
 
   .notice {

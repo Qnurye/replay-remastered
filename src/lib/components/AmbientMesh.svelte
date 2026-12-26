@@ -27,8 +27,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
   import { prefersReducedMotion } from '../motion/reduced-motion';
-  import { hexToRgb, normalizeHex } from '../color';
-
+  import { buildGradientStyle, gradientStops, mixHex, type Stops } from '../ambient';
   import { concreteThemeColor, syncThemeColor } from '../theme-color';
 
   interface Props {
@@ -37,30 +36,6 @@
   }
 
   let { palette, reducedMotion }: Props = $props();
-
-  function mixHex(first: string, second: string, ratio: number): string {
-    const a = hexToRgb(normalizeHex(first));
-    const b = hexToRgb(normalizeHex(second));
-    const t = Math.min(1, Math.max(0, ratio));
-    const r = Math.round(a.r * t + b.r * (1 - t));
-    const g = Math.round(a.g * t + b.g * (1 - t));
-    const bl = Math.round(a.b * t + b.b * (1 - t));
-    return `#${((1 << 24) | (r << 16) | (g << 8) | bl).toString(16).slice(1)}`;
-  }
-
-  type Stops = readonly [bg: string, a: string, b: string, c: string];
-
-  function gradientStops(target: SlidePalette): Stops {
-    const bg = concreteThemeColor(target.bg);
-    const a = mixHex(target.sourceBg || target.accent, bg, 0.44);
-    const b = mixHex(target.accent, bg, 0.32);
-    const c = mixHex(bg, target.isDark ? '#ffffff' : '#000000', 0.78);
-    return [bg, a, b, c];
-  }
-
-  function buildGradientStyle([bg, a, b, c]: Stops) {
-    return `background-color: ${bg}; background-image: linear-gradient(to bottom, transparent 54%, ${bg} 82%), radial-gradient(ellipse 78% 58% at 22% 16%, ${a} 0%, transparent 64%), radial-gradient(ellipse 74% 62% at 84% 46%, ${b} 0%, transparent 66%), radial-gradient(ellipse 80% 48% at 30% 70%, ${c} 0%, transparent 62%);`;
-  }
 
   const background = $derived(concreteThemeColor(palette.bg));
   const isDark = $derived(palette.isDark);

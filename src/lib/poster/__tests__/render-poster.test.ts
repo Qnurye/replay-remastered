@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildReplayReport, buildReportState } from '../../analytics';
 import { buildSlidePalette } from '../../color';
+import { gradientStops } from '../../ambient';
 import { loadDemoScenario } from '../../demo/datasets';
 import { formatNumber, LOCALE_LIST, t, type Locale } from '../../i18n';
 import { clockRangeLabel } from '../../i18n/clock';
@@ -44,6 +45,12 @@ function mockCanvas(withPathApi = false) {
     fillStyle: '',
     strokeStyle: '',
     lineWidth: 1,
+    save: vi.fn(),
+    restore: vi.fn(),
+    translate: vi.fn(),
+    scale: vi.fn(),
+    createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+    createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
     fillRect: vi.fn((_x: number, _y: number, _width: number, _height: number) => ctx.fillStyle),
     drawImage: vi.fn(),
     strokeRect: vi.fn(),
@@ -53,14 +60,10 @@ function mockCanvas(withPathApi = false) {
   };
   if (withPathApi) {
     Object.assign(ctx, {
-      save: vi.fn(),
-      restore: vi.fn(),
       beginPath: vi.fn(),
       roundRect: vi.fn(),
       arc: vi.fn(),
-      translate: vi.fn(),
       rotate: vi.fn(),
-      scale: vi.fn(),
       moveTo: vi.fn(),
       closePath: vi.fn(),
       clip: vi.fn(),
@@ -161,8 +164,17 @@ describe.each(['a-front', 'b-front'] as const)('%s poster', variant => {
     expect(ctx.drawImage.mock.calls.map(args => args.slice(1))).toEqual(
       [...albums, ...covers].map(({ x, y, width, height }) => [x, y, width, height]),
     );
-    expect(ctx.fillRect).toHaveBeenCalledOnce();
-    expect(ctx.fillRect.mock.results[0].value).toBe(palette.bg);
+    const [paper, warm, accent, shade] = gradientStops(palette);
+    expect(ctx.fillRect).toHaveBeenCalledTimes(5);
+    expect(ctx.fillRect.mock.results[0].value).toBe(paper);
+    const pools = vi.mocked(ctx.createRadialGradient).mock.results;
+    expect(pools).toHaveLength(3);
+    for (const [index, color] of [shade, accent, warm].entries()) {
+      expect(pools[index].value.addColorStop.mock.calls).toEqual([[0, color], [1, color + '00']]);
+    }
+    const fade = vi.mocked(ctx.createLinearGradient);
+    expect(fade).toHaveBeenCalledWith(0, 1920 * 54 / 100, 0, 1920 * 82 / 100);
+    expect(fade.mock.results[0].value.addColorStop.mock.calls).toEqual([[0, paper + '00'], [1, paper]]);
     expect(ctx.strokeRect).not.toHaveBeenCalled();
     const coordinates = [
       ...ctx.fillRect.mock.calls,
@@ -371,7 +383,8 @@ it.each(editions)('prints %s artwork edge to edge on the front record theme', as
     const bounds = layout.blocks.filter(block => block.kind !== 'text')
       .map(({ x, y, width, height }) => [x, y, width, height]);
     const { sign } = await renderSharePoster(canvas, report, variant, 'zh');
-    expect(ctx.fillRect.mock.calls).toEqual([[0, 0, layout.width, layout.height]]);
+    expect(ctx.fillRect.mock.calls[0]).toEqual([0, 0, layout.width, layout.height]);
+    expect(ctx.fillRect.mock.calls.at(-1)).toEqual([0, 0, layout.width, layout.height]);
     expect(ctx.fillRect.mock.results[0].value).toBe(buildSlidePalette(track.artwork).bg);
     expect(ctx.drawImage.mock.calls.map(args => args.slice(1))).toEqual(bounds);
     expect(ctx.roundRect?.mock.calls.map(args => args.slice(0, 4))).toEqual(bounds);

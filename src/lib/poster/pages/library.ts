@@ -1,5 +1,8 @@
+import { ribbonSongStops } from '../../analytics';
+import { coverSwatch } from '../../color';
 import { formatNumber, isZhLocale, quoteTitle, t, type Locale } from '../../i18n';
 import { trackAt } from '../../report-tracks';
+import { REPORT_YEAR } from '../../season';
 import type { ColorRibbonStop, RankedSong, ResolvedArtwork } from '../../types';
 import { posterCaption, type PageText, type PosterPage } from '../page';
 
@@ -27,11 +30,59 @@ function coverFan(page: PosterPage, tracks: RankedSong[], center: number) {
     const { artwork, rank } = sides[i];
     const side = i % 2 ? 1 : -1;
     const outer = i >= 2;
-    const size = outer ? 424 : 492;
-    const x = 540 - size / 2 + side * (outer ? 206 : 132);
-    page.cover(artwork, x, outer ? 780 : 716, size, { rank, rotation: side * (outer ? 0.21 : 0.105), shadow: true });
+    const size = outer ? 396 : 460;
+    const x = 540 - size / 2 + side * (outer ? 192 : 124);
+    page.cover(artwork, x, outer ? 764 : 702, size, { rank, rotation: side * (outer ? 0.21 : 0.105), shadow: true });
   }
-  page.cover(active.artwork, 240, 630, 600, { rank: active.rank, shadow: true });
+  page.cover(active.artwork, 260, 620, 560, { rank: active.rank, shadow: true });
+}
+
+function playerPanel(page: PosterPage, { name, artistName, rank }: RankedSong) {
+  const { textPrimary, textSecondary } = page.palette;
+  page.draw(ctx => {
+    ctx.roundRect(72, 1252, 936, 340, 56);
+    ctx.fillStyle = textPrimary;
+    ctx.globalAlpha = 0.07;
+    ctx.fill();
+  });
+  page.text(t('poster.songRank', { rank }, page.locale), 120, 1290, 840, 36, { color: textSecondary });
+  page.text(name, 120, 1342, 840, 66, { catalogContext: artistName, weight: '600', lines: 2, height: 160 });
+  if (artistName) page.text(artistName, 120, 1506, 840, 44, { catalogContext: name, color: textSecondary });
+}
+
+function playerRail(page: PosterPage, { artwork, rank }: RankedSong, bands: ColorRibbonStop[]) {
+  const selected = ribbonSongStops(bands).find(stop => stop.rank === rank);
+  const stripes = bands.map(({ hex, start, end }) => ({
+    hex, left: Math.round(start * 936), right: Math.round(end * 936),
+  }));
+  page.draw(ctx => {
+    ctx.save();
+    ctx.roundRect(72, 1662, 936, 56, 16);
+    ctx.clip();
+    for (const { hex, left, right } of stripes) {
+      ctx.fillStyle = hex;
+      ctx.fillRect(72 + left, 1662, right - left, 56);
+    }
+    ctx.strokeStyle = page.palette.textPrimary;
+    ctx.globalAlpha = 0.3;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.restore();
+    if (!selected) return;
+    const x = 72 + 936 * (selected.start + selected.end) / 2;
+    ctx.shadowColor = 'rgba(0,0,0,.4)';
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 5;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.roundRect(x - 26, 1644, 52, 92, 26);
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = coverSwatch(artwork) || '#808080';
+    ctx.beginPath();
+    ctx.roundRect(x - 16, 1654, 32, 72, 16);
+    ctx.fill();
+  });
 }
 
 interface RibbonStory {
@@ -40,38 +91,28 @@ interface RibbonStory {
   bands: ColorRibbonStop[];
   minutes?: string;
   minuteUnit: string;
-  words: string[];
 }
 
-export function colorRibbonPoster(page: PosterPage, { tracks, center, bands, minutes, minuteUnit, words }: RibbonStory) {
+export function colorRibbonPoster(page: PosterPage, { tracks, center, bands, minutes, minuteUnit }: RibbonStory) {
   const secondary = page.palette.textSecondary;
   if (minutes !== undefined) {
     centered(page, t('poster.totalTime', undefined, page.locale), 210, 52, { color: secondary });
     centered(page, minutes, 280, 182, { family: 'display' });
     centered(page, minuteUnit, 500, 54, { color: secondary });
   } else {
-    centered(page, words[0], 230, 126, { family: 'display' });
-    centered(page, words[1], 390, 112, { family: 'display', color: secondary });
+    const showYear = page.report.year !== REPORT_YEAR;
+    if (showYear) centered(page, t('slide01.heroYear', { year: page.report.year }, page.locale), 254, 52, { color: secondary });
+    centered(page, t('slide01.heroPlayer', undefined, page.locale), showYear ? 330 : 292, 128, { weight: '600' });
   }
 
   coverFan(page, tracks, center);
-  const active = tracks[center];
-  page.text(t('poster.songRank', { rank: active.rank }, page.locale), 72, 1286, 936, 36, { color: secondary });
-  page.text(active.name, 72, 1342, 936, 74, { catalogContext: active.artistName, family: 'display', lines: 2, height: 176 });
-  if (active.artistName) page.text(active.artistName, 72, 1532, 936, 46, { catalogContext: active.name, color: secondary });
-
-  const stripes = bands.map(({ hex, start, end }) => ({
-    hex, left: Math.round(start * 936), right: Math.round(end * 936),
-  }));
-  page.draw(ctx => {
-    for (const { hex, left, right } of stripes) {
-      ctx.fillStyle = hex;
-      ctx.fillRect(72 + left, 1648, right - left, 64);
-    }
-  });
+  playerPanel(page, tracks[center]);
+  playerRail(page, tracks[center], bands);
 }
 
-export function topSongPoster(page: PosterPage, song: RankedSong, rankLabel: string, tripleFirst: boolean) {
+export function topSongPoster(
+  page: PosterPage, song: RankedSong, rankLabel: string, tripleFirst: boolean, note: string | null = null,
+) {
   const { locale, palette } = page;
   page.cover(song.artwork, 104, 216, 872, { rank: song.rank, shadow: true });
   if (tripleFirst) {
@@ -88,6 +129,7 @@ export function topSongPoster(page: PosterPage, song: RankedSong, rankLabel: str
     centered(page, song.name, 1250, 108, { catalogContext: song.artistName, family: 'display', lines: 2, height: 254 });
     centered(page, song.artistName, 1524, 60, { catalogContext: song.name, lines: 2, color: palette.textSecondary });
   }
+  if (note) centered(page, note, 1700, 44, { lines: 2, height: 108, minSize: 32 });
 }
 
 interface LineupStory {

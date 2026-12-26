@@ -2,7 +2,7 @@
   import { catalogLabel } from '../../copy/display-text';
   import { artworkThumb } from '../../api/apple-artwork';
   import { fitReading } from '../../ui/reading-layout';
-  import type { RankedSong, ReplayReport, SlidePalette } from '../../types';
+  import type { RankedSong, ReplayReport, SlidePalette, SlideTintHandler } from '../../types';
   import { buildSlidePalette, hexToRgb, hslToHex, normalizeHex, relativeLuminance, rgbToHsl } from '../../color';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
   import GlassList from '../../ui/GlassList.svelte';
@@ -16,7 +16,7 @@
 
   interface Props {
     report: ReplayReport;
-    onTintOverride?: (palette: SlidePalette | null) => void;
+    onTintOverride?: SlideTintHandler;
   }
 
   let { report, onTintOverride }: Props = $props();
@@ -161,7 +161,7 @@
   }
 
   $effect(() => {
-    if (palette) onTintOverride?.(palette);
+    if (palette) onTintOverride?.(palette, focusSong);
   });
 
   $effect(() => () => onTintOverride?.(null));

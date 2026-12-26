@@ -1,4 +1,4 @@
-import { normalizeHex, plainSleeve } from '../color';
+import { DEFAULT_ARTWORK_ACCENT, normalizeHex, plainSleeve } from '../color';
 import { count } from '../count';
 import { apiFailure, type ApiFailure, type ApiGroup } from '../metrics';
 import { OVERVIEW_TRACKS, REPORT_YEAR } from '../season';
@@ -471,7 +471,7 @@ function resolveArtwork(art?: AppleMusicArtwork): ResolvedArtwork {
     bgColor,
     textColor1: normalizeHex(art?.textColor1, '#f4efe8'),
     textColor2: normalizeHex(art?.textColor2, '#cfc6ba'),
-    textColor3: normalizeHex(art?.textColor3, '#d9a066'),
+    textColor3: normalizeHex(art?.textColor3, DEFAULT_ARTWORK_ACCENT),
     textColor4: normalizeHex(art?.textColor4, '#999086'),
   };
 }
