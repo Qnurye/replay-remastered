@@ -35,6 +35,11 @@ function tryObservation<T>(observe: () => T) {
   }
 }
 
+export function authorizationStatus(instance: AuthorizationInstance, observed?: AuthSignals['auth_status']) {
+  if (observed && observed !== 'undetermined') return observed;
+  return tryObservation(() => statusName(instance.authorizationStatus)) ?? observed;
+}
+
 export function observeAuthorization(instance: AuthorizationInstance, onStatus?: (status: NonNullable<AuthSignals['auth_status']>) => void): () => AuthSignals {
   const signals: AuthSignals = {};
   const activation = typeof navigator !== 'undefined' ? navigator.userActivation?.isActive : undefined;
@@ -55,7 +60,7 @@ export function observeAuthorization(instance: AuthorizationInstance, onStatus?:
 
   function recordStatus(event?: unknown) {
     if (signal.aborted) return;
-    const status = tryObservation(() => eventStatus(event)) ?? tryObservation(() => statusName(instance.authorizationStatus));
+    const status = tryObservation(() => eventStatus(event)) ?? authorizationStatus(instance);
     if (status && (status !== 'undetermined' || !signals.auth_status)) {
       signals.auth_status = status;
       onStatus?.(status);
@@ -72,10 +77,8 @@ export function observeAuthorization(instance: AuthorizationInstance, onStatus?:
 
   return () => {
     if (signal.aborted) return signals;
-    if (!signals.auth_status || signals.auth_status === 'undetermined') {
-      const status = tryObservation(() => statusName(instance.authorizationStatus));
-      if (status) signals.auth_status = status;
-    }
+    const status = authorizationStatus(instance, signals.auth_status);
+    if (status) signals.auth_status = status;
     controller.abort();
     if (removeListener) tryObservation(removeListener);
     return signals;

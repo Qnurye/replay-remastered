@@ -134,7 +134,7 @@
 
 | 连接结果字段 | 记录条件 |
 | --- | --- |
-| `auth_prompt` | 用户点了「打开 Apple Music 登录页」（`connect-continue`）。`activation` 表示准备就绪时点击激活已过期，`stalled` 表示首次调用后没有观察到页面切出。两者都保留原连接的 `attempt_id`。 |
+| `auth_prompt` | 用户点了「打开 Apple Music 登录页」（`connect-continue`）。`activation` 表示准备就绪时点击激活已过期，`stalled` 表示最近一次调用后没有观察到页面切出。两者都保留原连接的 `attempt_id`。 |
 | `auth_recovery` | 从 MusicKit 已确认的会话中取得凭证。`confirmed` 表示授权回调还在等待，`late` 表示收到模糊失败或空结果后在两秒内取得确认。 |
 | `auth_token_retry` | 本站开发者令牌请求超时或遇到网络故障，在线时自动重试一次。重试时才记录 `true`。 |
 
@@ -147,7 +147,9 @@
 | `authorize` | 弹窗被拦截或关闭、明确取消、拒绝访问、中断、Apple 未授权或缺少用户令牌 |
 | `session` / `apple-api` | 等待授权时会话已切换，或年报接口返回 401 或 403 且没有成功恢复 |
 
-`auth_activation` 记录调用 MusicKit 授权时浏览器是否仍有临时用户激活。`auth_page` 只记录这次授权期间本站页面是否曾隐藏（`hidden`）、仅失焦（`blurred`）或未观察到变化（`unchanged`）。复用会话、未调用授权或浏览器不支持时相应字段留空。
+登录页关闭后，如果 MusicKit 报错且没有明确的授权结果，网页最多自动重试 3 次。这些重试共用一个 `attempt_id`，只记一次 `connect_click` 和一次最终的 `connect_result`。在错误页点「再试一次」才开始新的连接。
+
+`auth_activation` 记录最后一次调用 MusicKit 授权时浏览器是否仍有临时用户激活。`auth_page` 记录整次授权期间本站页面是否曾隐藏（`hidden`）、仅失焦（`blurred`）或未观察到变化（`unchanged`）。复用会话、未调用授权或浏览器不支持时相应字段留空。
 
 `auth_status` 保留本次授权期间最近一次明确的 MusicKit 状态。即使 SDK 随后重置，仍可区分拒绝访问（`denied`）、服务不可用（`unavailable`）、访问受限（`restricted`）和已授权（`authorized`）。只有未确定状态时记为 `undetermined`，无法读取时留空。未确定不能说明用户关闭了窗口。
 
