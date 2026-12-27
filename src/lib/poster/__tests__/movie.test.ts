@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest';
-import { buildReplayReport } from '../../analytics';
+import { buildColorRibbon, buildReplayReport } from '../../analytics';
 import { loadDemoScenario } from '../../demo/datasets';
 import type { RibbonStory } from '../page';
 import { movieConfig } from '../movie/config';
-import { identitySeconds, recordTurn, ribbonMotion, ribbonRoute, ribbonSeconds } from '../movie/timeline';
+import { identitySeconds, recordTurn, ribbonMarker, ribbonMotion, ribbonRoute, ribbonSeconds } from '../movie/timeline';
 
 function shelf(count: number, center: number): RibbonStory {
   const demo = loadDemoScenario('singles-chaser');
@@ -26,6 +26,18 @@ it('keeps a short window around the selected album, even when playing backwards 
       for (const stop of route.stops) expect(route.tracks).toContain(tracks[stop]);
     }
   }
+});
+
+it('fades out the marker for records outside the ribbon without pointing at a different album', () => {
+  const { tracks } = shelf(4, 0);
+  const [first, second] = tracks;
+  const marker = ribbonMarker(buildColorRibbon([first, second]), [first, tracks[2], tracks[3], second]);
+  expect(marker(0)?.opacity).toBe(1);
+  expect(marker(0.75)).toEqual({ at: marker(0)?.at, opacity: 0.25 });
+  expect(marker(1)).toBeUndefined();
+  expect(marker(1.5)).toBeUndefined();
+  expect(marker(2.75)).toEqual({ at: marker(3)?.at, opacity: 0.75 });
+  expect(marker(3)?.opacity).toBe(1);
 });
 
 it('eases between albums, holds the selected cover and closes the loop on the exact first frame', () => {

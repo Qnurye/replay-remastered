@@ -9,6 +9,7 @@ import { createImageLoader } from '../images';
 const pixels = 400;
 const padding = 48;
 const edge = pixels + padding * 2;
+const corner = 15;
 
 export function canvasContext(canvas: HTMLCanvasElement, alpha = false) {
   const context = canvas.getContext('2d', { alpha });
@@ -19,7 +20,7 @@ export function canvasContext(canvas: HTMLCanvasElement, alpha = false) {
 function paintCover(ctx: CanvasRenderingContext2D, song: RankedSong, image: HTMLImageElement | null, report: ReplayReport) {
   const label = normalizeHex(song.artwork.bgColor);
   ctx.beginPath();
-  ctx.roundRect(padding, padding, pixels, pixels, 15);
+  ctx.roundRect(padding, padding, pixels, pixels, corner);
   ctx.shadowColor = 'rgba(0,0,0,.5)';
   ctx.shadowBlur = 30;
   ctx.shadowOffsetY = 18;
@@ -37,7 +38,7 @@ function paintCover(ctx: CanvasRenderingContext2D, song: RankedSong, image: HTML
       padding, padding, pixels, { imprint: false });
   }
   ctx.beginPath();
-  ctx.roundRect(padding, padding, pixels, pixels, 15);
+  ctx.roundRect(padding, padding, pixels, pixels, corner);
   ctx.strokeStyle = 'rgba(255,255,255,.23)';
   ctx.lineWidth = 3;
   ctx.stroke();
@@ -102,23 +103,30 @@ export function angledCover(ctx: CanvasRenderingContext2D, image: HTMLCanvasElem
   const span = width * edge / pixels;
   const from = Math.round((x - span / 2) * scale);
   const to = Math.round((x + span / 2) * scale);
-  const strips = Math.ceil(Math.abs(taper) * height * scale);
+  const extent = height * scale * edge / pixels;
+  const slope = taper * edge / pixels;
+  const strips = Math.ceil(2 * Math.abs(taper) * extent);
+  const viewport = ctx.canvas.width;
   ctx.save();
   ctx.scale(1 / scale, 1 / scale);
   for (let i = 0; i < strips; i++) {
     const left = Math.round(from + i * (to - from) / strips);
     const right = Math.round(from + (i + 1) * (to - from) / strips);
-    const h = height * edge / pixels * (1 + taper * ((2 * i + 1) / strips - 1)) * scale;
+    if (right <= 0 || left >= viewport || left === right) continue;
+    const h = extent * (1 + slope * ((2 * i + 1) / strips - 1));
     ctx.drawImage(image, i * edge / strips, 0, edge / strips, edge, left, y * scale - h / 2, right - left, h);
   }
-  ctx.restore();
-  ctx.save();
-  ctx.translate(x, y);
+  const half = pixels / 2;
+  const leftHeight = half * (1 - taper);
+  const rightHeight = half * (1 + taper);
+  ctx.translate((from + to) / 2, y * scale);
+  ctx.scale((to - from) / edge, height * scale / pixels);
   ctx.beginPath();
-  ctx.moveTo(-width / 2, -height / 2 * (1 - taper));
-  ctx.lineTo(width / 2, -height / 2 * (1 + taper));
-  ctx.lineTo(width / 2, height / 2 * (1 + taper));
-  ctx.lineTo(-width / 2, height / 2 * (1 - taper));
+  ctx.moveTo(0, -half);
+  ctx.arcTo(half, -rightHeight, half, rightHeight, corner);
+  ctx.arcTo(half, rightHeight, -half, leftHeight, corner);
+  ctx.arcTo(-half, leftHeight, -half, -leftHeight, corner);
+  ctx.arcTo(-half, -leftHeight, half, -rightHeight, corner);
   ctx.closePath();
   ctx.globalAlpha = shade;
   ctx.fillStyle = '#000';

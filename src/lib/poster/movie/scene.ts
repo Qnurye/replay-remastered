@@ -1,4 +1,3 @@
-import { ribbonSongStops } from '../../analytics';
 import { buildSlidePalette, hexToRgb, isDarkLuminance, luminanceRgb } from '../../color';
 import { crateSlot } from '../../cover-geometry';
 import { getLocaleMeta, t } from '../../i18n';
@@ -10,7 +9,7 @@ import type { MovieStory, RibbonStory } from '../page';
 import { posterFontRuns } from '../print';
 import { angledCover, canvasContext, drawSquare, prepareArt, type AlbumArt } from './art';
 import { lettering, type Lettering } from './lettering';
-import { identitySeconds, lerp, recordTurn, ribbonMotion, ribbonRoute, ribbonSeconds } from './timeline';
+import { identitySeconds, lerp, recordTurn, ribbonMarker, ribbonMotion, ribbonRoute, ribbonSeconds } from './timeline';
 
 type Color = ReturnType<typeof hexToRgb>;
 type Frame = (ctx: CanvasRenderingContext2D, seconds: number, previous?: number) => number;
@@ -34,7 +33,7 @@ function backdrop(ctx: CanvasRenderingContext2D, a: Color, b: Color, t: number) 
   ctx.fillStyle = dark ? '#fff' : '#141310';
 }
 
-function rail(ctx: CanvasRenderingContext2D, { bands }: RibbonStory, at: number) {
+function rail(ctx: CanvasRenderingContext2D, { bands }: RibbonStory, marker?: { at: number; opacity: number }) {
   ctx.save();
   ctx.beginPath();
   ctx.roundRect(23, 458, 354, 20, 5);
@@ -48,13 +47,16 @@ function rail(ctx: CanvasRenderingContext2D, { bands }: RibbonStory, at: number)
   ctx.strokeStyle = 'rgba(255,255,255,.28)';
   ctx.lineWidth = 1;
   ctx.stroke();
-  ctx.beginPath();
-  ctx.roundRect(15 + at * 354, 452, 16, 32, 8);
-  ctx.lineWidth = 2.5;
-  ctx.strokeStyle = 'rgba(255,255,255,.82)';
-  ctx.shadowColor = 'rgba(0,0,0,.8)';
-  ctx.shadowBlur = 8;
-  ctx.stroke();
+  if (marker) {
+    ctx.globalAlpha = marker.opacity;
+    ctx.beginPath();
+    ctx.roundRect(15 + marker.at * 354, 452, 16, 32, 8);
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(255,255,255,.82)';
+    ctx.shadowColor = 'rgba(0,0,0,.8)';
+    ctx.shadowBlur = 8;
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -88,12 +90,11 @@ function shelf(page: CapturedPage, story: RibbonStory, route: ReturnType<typeof 
   const value = minutes !== undefined
     ? line(minutes, 23, 112, 342 - unit.advance, page.heavy ? 70 : 74, { family, weight, min: 32 })
     : line(words[1], 23, 122, 354, 44, { family, weight });
-  const stops = ribbonSongStops(story.bands);
-  const labels = route.tracks.map(song => {
-    const stop = stops.find(item => item.rank === song.rank);
-    const caption = type.caption(song, '#' + String(song.rank).padStart(2, '0'));
-    return { caption, at: stop ? (stop.start + stop.end) / 2 : 0, color: color(song) };
-  });
+  const marker = ribbonMarker(story.bands, route.tracks);
+  const labels = route.tracks.map(song => ({
+    caption: type.caption(song, '#' + String(song.rank).padStart(2, '0')),
+    color: color(song),
+  }));
   const path = route.stops.map(stop => stop - route.first);
   return (ctx, seconds, previous) => {
     const { from, to, mix, position } = ribbonMotion(path, seconds);
@@ -113,8 +114,7 @@ function shelf(page: CapturedPage, story: RibbonStory, route: ReturnType<typeof 
     ctx.globalAlpha = 1 - Math.abs(nearest - position) * 0.75;
     labels[nearest].caption(ctx);
     ctx.globalAlpha = 1;
-    const left = Math.floor(position);
-    rail(ctx, story, lerp(labels[left].at, labels[Math.ceil(position)].at, position - left));
+    rail(ctx, story, marker(position));
     return position;
   };
 }

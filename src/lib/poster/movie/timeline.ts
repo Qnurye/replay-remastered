@@ -1,3 +1,4 @@
+import { ribbonSongStops } from '../../analytics';
 import { cubicBezier } from '../../motion/sonic-blast';
 import type { RibbonStory } from '../page';
 
@@ -22,6 +23,23 @@ export function ribbonRoute({ tracks, center }: RibbonStory) {
   const first = Math.max(0, Math.min(...stops) - 2);
   const past = Math.min(last + 1, Math.max(...stops) + 3);
   return { stops, first, tracks: tracks.slice(first, past) };
+}
+
+export function ribbonMarker(bands: RibbonStory['bands'], tracks: RibbonStory['tracks']) {
+  const stops = ribbonSongStops(bands);
+  const locations = tracks.map(song => {
+    const stop = stops.find(item => item.rank === song.rank);
+    if (stop) return (stop.start + stop.end) / 2;
+  });
+  return (position: number) => {
+    const left = Math.floor(position);
+    const a = locations[left];
+    const b = locations[Math.ceil(position)];
+    const mix = position - left;
+    if (a !== undefined && b !== undefined) return { at: lerp(a, b, mix), opacity: 1 };
+    if (a !== undefined) return { at: a, opacity: 1 - mix };
+    if (b !== undefined) return { at: b, opacity: mix };
+  };
 }
 
 export function ribbonMotion(stops: number[], seconds: number) {
