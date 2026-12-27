@@ -24,7 +24,7 @@ describe('end-to-end demo and v0.2 portrait integration', () => {
         expect(state.report.portrait.age.listeningAge).toBe(30);
         expect(state.report.portrait.sides.b).toBe(91);
         expect(state.report.portrait.verdict.archetypeKey).toBe('album-balanced-open');
-        expect(state.report.portrait.verdict.title).toBe('什么都听');
+        expect(state.report.portrait.verdict.title).toBe('让我想想先放哪首');
         expect(state.report.portrait.facts.length).toBeGreaterThan(0);
         expect(state.report.masterPalette.contrastPrimary).toBeGreaterThanOrEqual(4.5);
 
@@ -45,7 +45,7 @@ describe('end-to-end demo and v0.2 portrait integration', () => {
         expect(state.report.portrait.pulse.available).toBe(true);
         expect(state.report.portrait.age.listeningAge).toBe(105);
         expect(state.report.portrait.sides.b).toBe(63);
-        expect(state.report.portrait.verdict.title).toBe('古典乐迷');
+        expect(state.report.portrait.verdict.title).toBe('指挥吸气了');
       }
     }
 
@@ -59,7 +59,7 @@ describe('end-to-end demo and v0.2 portrait integration', () => {
         expect(state.report.portrait.pulse.available).toBe(true);
         expect(state.report.portrait.age.listeningAge).toBe(20);
         expect(state.report.portrait.sides.b).toBe(20);
-        expect(state.report.portrait.verdict.title).toBe('爱听新歌');
+        expect(state.report.portrait.verdict.title).toBe('就等巡演了');
       }
     }
 
@@ -74,7 +74,7 @@ describe('end-to-end demo and v0.2 portrait integration', () => {
       const state = buildReportState(oldies.dataset);
       expect(state.kind).toBe('ready');
       if (state.kind === 'ready') {
-        expect(state.report.identity.label).toBe('爱听老歌');
+        expect(state.report.identity.label).toBe('别重制了，这样挺好');
         expect(computePosterLayout(state.report, 'a-front').edition).toBe('vinyl');
       }
     }

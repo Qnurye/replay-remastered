@@ -57,7 +57,6 @@ export interface RibbonStory {
   bands: ColorRibbonStop[];
   minutes?: string;
   minuteUnit: string;
-  words: string[];
 }
 
 export interface RecordSide {

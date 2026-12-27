@@ -1,4 +1,4 @@
-import { createSpring, retargetSpring, stepSpring } from '../ui/rida-physics';
+import { createSpring, retargetSpring, stepSpring } from './spring';
 import { prefersReducedMotion } from './reduced-motion';
 import type { SpringTuning } from './spring-rig';
 
@@ -47,11 +47,15 @@ export function pinExitingFrames(
   returning: HTMLElement | undefined,
   scroll: number,
 ) {
-  if (leaving) exits.set(leaving, { top: leaving.offsetTop - scroll, scroll });
+  if (leaving) {
+    exits.set(leaving, { top: leaving.offsetTop - scroll, scroll });
+    leaving.style.height = `${leaving.offsetHeight}px`;
+  }
   const destination = returning ? exits.get(returning)?.scroll ?? 0 : 0;
   if (returning) {
     exits.delete(returning);
     returning.style.removeProperty('top');
+    returning.style.removeProperty('height');
   }
   for (const frame of frames) {
     const exit = exits.get(frame);

@@ -14,7 +14,7 @@ import { hexToRgb, rgbToHsl } from './color';
 import { chineseComposerName, resolveEffectiveYear } from './composition-era';
 import { buildPortraitCopy, sanitizeDisplayText } from './copy/zh';
 import type {
-  ExtendedAppleData, GenreSeasons, ListeningInsights, ListeningPreference, Portrait, PortraitAxisValue, PortraitComposerAlbum, PortraitCraft, PortraitEffectiveYear,
+  ExtendedAppleData, GenreSeasons, ListeningInsights, Portrait, PortraitAxisValue, PortraitComposerAlbum, PortraitCraft, PortraitEffectiveYear,
   PortraitFocusPole, PortraitFormatPole, PortraitPulse, RankedAlbum, RankedArtist, RankedSong, ReplayDataset, SlideId,
   TierBEnrichment,
 } from './types';
@@ -333,14 +333,12 @@ function genreProfile(
   const programme = age.basis === 'composition' || (total >= 5 && classical >= total / 2);
   const groups = [...genres.values()].sort(byCount);
   const genreAt = (rank: number | null) => groups.find(group => rank !== null && group.ranks.includes(rank))?.name ?? null;
-  const island = groups.find(group => group.ranks.length === 1);
   return {
     families,
     isClassical: total > 0 && classicalAndScores / total >= 0.4,
     repertoire: programme ? 'classical' : recentPop ? 'recent-pop' : null,
     territories: {
       groups, unknown, aGenre: genreAt(sides.a), bGenre: genreAt(sides.b),
-      island: island ? { name: island.name, rank: island.ranks[0] } : null,
     },
   };
 }
@@ -487,20 +485,22 @@ const focusPole = (ratio: number): PortraitFocusPole => (ratio >= 0.35 ? 'loyal'
 type ListenerProfile = Pick<Portrait, 'tracks' | 'overlap' | 'split' | 'repertoire' | 'credits' | 'territories'>;
 
 function listenerReading(
-  preference: ListeningPreference, { tracks, overlap, split, credits }: ListenerProfile,
-  lead: Group | undefined, year: number, locale: Locale, evidence: string,
-): Pick<Portrait['verdict'], 'aside' | 'example'> {
+  choice: ReturnType<typeof listeningPreference>, { tracks, overlap, split, credits, territories }: ListenerProfile,
+  lead: Group | undefined, year: number, locale: Locale, summary: string,
+): Pick<Portrait['verdict'], 'aside' | 'example' | 'recordRanks'> {
   const notes = listenerNotes[locale];
+  if (choice.key === 'older') return { aside: notes.oldies(choice.count) };
+  const preference = choice.key;
 
   const writer = credits[0];
   if (preference === 'classical' && writer?.artists.length >= 2 && writer.ranks.length >= 3) {
-    const name = locale === 'zh' ? chineseComposerName(writer.name) : undefined;
+    const name = locale === 'zh' || locale === 'zh-TW' ? chineseComposerName(writer.name) : undefined;
     const composer = shortLabel(name ?? writer.name);
     if (composer) {
       const count = t('slide07.songs', { count: writer.ranks.length }, locale);
       const performers = t('slide07.performers', { count: writer.artists.length }, locale);
       return {
-        aside: notes.versions(composer),
+        aside: notes.composer(composer, writer.ranks.length), recordRanks: writer.ranks,
         example: {
           label: composer, value: `${count}, ${performers}`,
           detail: writer.artists.slice(0, 3).map(artist => sanitizeDisplayText(artist.name)).join(', '),
@@ -509,13 +509,15 @@ function listenerReading(
     }
   }
 
-  const [first, second] = tracks;
-  if ((preference === 'mixed' || preference === 'older') && first.rank === 1 && second.rank === 2 && second.releaseYear === year
-    && split.earlier.includes(first.rank) && year - first.releaseYear >= 10) {
-    const track = shortLabel(first.name);
-    if (track) return {
-      aside: notes.champion(track, first.releaseYear),
-      example: rankedPair(first, second),
+  const [first] = tracks;
+  if (preference === 'mixed' && territories.groups.length >= 6) {
+    const [leadGenre] = territories.groups;
+    return {
+      aside: notes.shuffle(territories.groups.length),
+      example: {
+        label: leadGenre.name, value: t('slide07.songs', { count: leadGenre.ranks.length }, locale),
+        detail: leadGenre.ranks.map(rank => `#${rank}`).join(', '),
+      },
     };
   }
 
@@ -524,6 +526,7 @@ function listenerReading(
     const album = shortLabel(tracks.find(song => song.rank === record.songRanks[0])?.albumName ?? '');
     if (album) return {
       aside: notes.album(album, record.songRanks.length, Math.min(50, tracks.length)),
+      recordRanks: [record.songRanks[0]],
       example: {
         label: album, value: t('slide07.songs', { count: record.songRanks.length }, locale),
         detail: record.songRanks.map(rank => `#${rank}`).join(', '),
@@ -537,7 +540,7 @@ function listenerReading(
     const recent = tracks.find(song => ranks.has(song.rank) && song.releaseYear === year);
     const older = tracks.find(song => ranks.has(song.rank) && song.releaseYear > 1900 && song.releaseYear < year - 2);
     if (artist && recent && older && nameKey(recent.name) !== nameKey(older.name)) return {
-      aside: notes.catalog(artist),
+      aside: notes.catalog(artist), recordRanks: [recent.rank, older.rank],
       example: rankedPair(recent, older),
     };
   }
@@ -545,7 +548,7 @@ function listenerReading(
     const title = shortLabel(first.name);
     if (title) return { aside: notes.newLeader(title, split.current.length) };
   }
-  return { aside: evidence };
+  return { aside: summary };
 }
 
 function verdictFor(
@@ -609,21 +612,22 @@ function verdictFor(
     }
   }
 
-  const evidence = taste ? detail(taste) : '';
+  const evidence = taste ? detail(taste) : small
+    ? t('coverage.trackGap', { count: tracks.length, n: titleTrackMinimum - tracks.length }, locale)
+    : '';
+  const summary = notes.summary?.(preference, subgenre, top.length, small);
   const selected = style?.ranks ?? dominant?.ranks;
   const personal = genre && genre !== 'classical' && selected
     ? genreReading(genre, tracks, selected, subgenre, year, locale)
     : null;
   const trait = personal?.trait ?? null;
-  const reading = preference
-    ? personal ?? listenerReading(preference, profile, top[0], year, locale, evidence)
-    : { aside: small
-        ? t('coverage.trackGap', { count: tracks.length, n: titleTrackMinimum - tracks.length }, locale)
-        : t('coverage.partial', undefined, locale) };
+  const reading = taste
+    ? personal ?? listenerReading(taste, profile, top[0], year, locale, summary ?? evidence)
+    : { aside: summary ?? (evidence || t('coverage.partial', undefined, locale)) };
   return {
     format, recency, focus, focusNames: top.map(group => group.name), archetypeKey, preference,
     subgenre, trait, title: listenerTitle({ preference, trait, subgenre }, locale) ?? t('poster.personalTitle', undefined, locale),
-    aside: reading.aside, example: reading.example, evidence,
+    aside: reading.aside, summary, example: reading.example, recordRanks: reading.recordRanks, evidence,
   };
 }
 

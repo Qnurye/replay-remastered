@@ -2,7 +2,7 @@ import { genreTreemap } from '../../genre-treemap';
 import { formatPercent, t } from '../../i18n';
 import type { RankedSong } from '../../types';
 import { POSTER_WIDTH } from '../layout';
-import { posterCaption, type PosterPage } from '../page';
+import type { PosterPage } from '../page';
 
 export const OTHER_KEY = '__other__';
 
@@ -19,10 +19,9 @@ interface GenreStory {
   allGenres?: Genre[];
   total: number;
   selectedKey: string | null;
-  island?: { title: string; song: RankedSong };
 }
 
-export function genrePoster(page: PosterPage, { genres, allGenres = genres, total, selectedKey, island }: GenreStory) {
+export function genrePoster(page: PosterPage, { genres, allGenres = genres, total, selectedKey }: GenreStory) {
   const { palette, locale } = page;
   const selection = genres.find(genre => genre.key === selectedKey);
   const percent = (count: number) => formatPercent(count / total, locale);
@@ -95,8 +94,8 @@ export function genrePoster(page: PosterPage, { genres, allGenres = genres, tota
   const single = genres.length <= 3;
   const width = single ? 936 : 432;
   const rows = single ? genres.length : Math.ceil(genres.length / 2);
-  const pitch = island ? 84 : 99;
-  const start = 1268 + ((island ? 338 : 432) - rows * pitch) / 2;
+  const pitch = 99;
+  const start = 1268 + (432 - rows * pitch) / 2;
   genres.forEach((genre, index) => {
     const x = 72 + Math.floor(index / rows) * 504;
     const y = start + index % rows * pitch;
@@ -108,7 +107,4 @@ export function genrePoster(page: PosterPage, { genres, allGenres = genres, tota
     page.text(genre.name, x + 45, y, width - 176, single ? 46 : 38, { height: pitch, minSize: 24 });
     page.text(percent(genre.count), x + width - 128, y, 128, 37, { align: 'right', height: pitch, color: palette.textSecondary });
   });
-  if (island) page.row({
-    artwork: island.song.artwork, title: island.song.name, detail: posterCaption(island.title, island.song.artistName),
-  }, 1620, 134);
 }

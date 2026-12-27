@@ -1,4 +1,46 @@
-import { action, enter, expect, saveFrames, test, turn } from './report';
+import { action, continueFromNotice, enter, expect, saveFrames, test, turn } from './report';
+
+test('a triple winner leaves room for the song note and link on a short phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/?demo=soundtrack');
+  await continueFromNotice(page);
+  await turn(page, 'top-song');
+  await expect(page.locator('.title-block .pill')).toHaveCount(3);
+  await expect(page.locator('.title-block .note')).toBeInViewport({ ratio: 1 });
+  const link = action(page, 'song-link');
+  await expect(link).toBeInViewport({ ratio: 1 });
+  const gap = await link.evaluate(node =>
+    document.querySelector('.dock-bar')!.getBoundingClientRect().top - node.getBoundingClientRect().bottom);
+  expect(gap).toBeGreaterThanOrEqual(0);
+});
+
+test('the record label shows the release year of the recording', async ({ page }) => {
+  await enter(page, 'classical');
+  await turn(page, 'identity');
+  await expect(page.locator('.genre-mark')).toHaveAccessibleName('Classical');
+  await expect(page.locator('.genre-mark')).toBeInViewport({ ratio: 1 });
+  const face = page.locator('.readout .is-shown');
+  await expect(face.locator('.readout-artist')).toHaveText('Glenn Gould');
+  await expect(face.locator('.readout-year')).toHaveText('1982');
+});
+
+test('an album pick keeps the rank and changes the caption on the other side', async ({ page }) => {
+  await page.goto('/?demo=kpop');
+  await continueFromNotice(page);
+  await page.keyboard.press('End');
+  await expect(page.locator('.slide-frame[data-slide="share-poster"]')).toBeVisible();
+  await expect(page.locator('.slide-frame')).toHaveCount(1);
+  await page.keyboard.press('ArrowLeft');
+  const flip = action(page, 'identity-flip');
+  await expect(flip).toBeVisible();
+  await expect(flip).not.toHaveClass(/is-airborne|is-tucked|is-revealing/);
+  await expect(page.locator('.span-note')).toHaveText('榜眼当得心安理得');
+  await expect(page.locator('.portrait')).toHaveText('要是店里突然放到《Lemon Soda》，我会假装还没逛完');
+  await flip.press('Enter');
+  await expect(flip).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.span-note')).toHaveText('年度单曲榜第 5 名');
+  await expect(page.locator('.portrait')).toContainText('K-Pop');
+});
 
 test('reversing a record and its poster keeps one visible title and a painted sheet', async ({ page }) => {
   await enter(page);

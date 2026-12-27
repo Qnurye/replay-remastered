@@ -1,5 +1,5 @@
 import { catalogImage } from '../api/apple-artwork';
-import { normalizeHex } from '../color';
+import { normalizeHex } from '../color-rgb';
 import type { ReplayDataset, ResolvedArtwork } from '../types';
 
 export const RIBBON_CELLS = 48;

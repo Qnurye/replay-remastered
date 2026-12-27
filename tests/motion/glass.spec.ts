@@ -3,9 +3,11 @@ import { hexToRgb } from '../../src/lib/color';
 import { openLogin } from './apple';
 import { action, continueFromNotice, enter, expect, saveFrames, test, turn, workerWebGL } from './report';
 
+const floatingControls = ['.dock-pager', '.dock-menu', '.listen-toggle', '.download'];
+
 async function floatingGlass(page: Page, name: string) {
   const png = await page.screenshot({ path: test.info().outputPath(name + '.png') });
-  return page.evaluate(async src => {
+  return page.evaluate(async ({ src, controls }) => {
     const image = new Image();
     image.src = src;
     await image.decode();
@@ -15,7 +17,7 @@ async function floatingGlass(page: Page, name: string) {
     const ctx = canvas.getContext('2d')!;
     ctx.drawImage(image, 0, 0);
     const scale = image.width / innerWidth;
-    return ['.dock-pager', '.dock-menu', '.download'].map(selector => {
+    return controls.map(selector => {
       const box = document.querySelector(selector)!.getBoundingClientRect();
       function brightness(offset: number, width = 4, height = 1) {
         const x = Math.round((box.left + (box.width - width) / 2) * scale);
@@ -28,7 +30,7 @@ async function floatingGlass(page: Page, name: string) {
       const face = brightness(-box.height * 0.75, box.width * 0.7, box.height * 0.5);
       return { selector, face, contrast: brightness(6) - brightness(1) };
     });
-  }, 'data:image/png;base64,' + png.toString('base64'));
+  }, { src: 'data:image/png;base64,' + png.toString('base64'), controls: floatingControls });
 }
 
 test('opening the download sheet dims the floating glass without turning the controls black', async ({ page }) => {
@@ -56,7 +58,7 @@ for (const fallback of [false, true]) {
     await page.evaluate(() => window.dispatchEvent(new Event('accept-login')));
     await continueFromNotice(page);
     const layers = page.locator('.stage .glass.refractive .glass-material.is-live');
-    if (fallback || await workerWebGL(page)) await expect(layers).toHaveCount(fallback ? 0 : 3);
+    if (fallback || await workerWebGL(page)) await expect(layers).toHaveCount(fallback ? 0 : floatingControls.length);
     const sleeve = page.getByRole('slider');
     await sleeve.press('Home');
     for (const [i, color] of coverColors.entries()) {

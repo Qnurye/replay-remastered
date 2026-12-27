@@ -1,5 +1,5 @@
 import { onDestroy } from 'svelte';
-import { createSpring, retargetSpring, stepSpring } from '../ui/rida-physics';
+import { createSpring, retargetSpring, stepSpring } from './spring';
 import { observeReducedMotion, prefersReducedMotion } from './reduced-motion';
 import { createSpringLoop } from './spring-rig';
 

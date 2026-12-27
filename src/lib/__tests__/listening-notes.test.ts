@@ -20,11 +20,13 @@ describe('listening notes', () => {
     expect(monthStory([100, 92, 91, 40], 0, false)).toEqual({ kind: 'streak' });
     expect(monthStory([91, 30, 94, 100], 3, true)).toBeNull();
     expect(monthStory([98, 40, 99, 100], 3, true)).toEqual({ kind: 'close', runner: 2 });
-    expect(monthNote({ kind: 'close', runner: 7 }, 'zh')).toBe('差一点 8 月就追上了。');
+    expect(monthNote({ kind: 'close', runner: 7 }, 'zh')).toBe('差一点 8 月就追上了');
   });
 
   it('uses the approved time windows and never inserts a comma', () => {
     const day = Array.from({ length: 24 }, (_, hour) => peakPeriod(Array.from({ length: 24 }, (_, h) => h === hour ? 2 : 1), hour));
+    expect(listeningNotes.zh.afternoon).toBe('听完这首还需要喝咖啡吗？');
+    expect(listeningNotes['zh-TW'].afternoon).toBe('聽完這首還需要喝咖啡嗎？');
     expect(day).toEqual('late late late late late wake wake wake wake morning morning morning lunch lunch afternoon afternoon afternoon commute commute commute evening evening evening late'.split(' '));
     for (const { value: locale } of LOCALE_LIST) {
       expect(Object.values(listeningNotes[locale]).join('')).not.toMatch(/[,，、]/);

@@ -17,7 +17,7 @@ export async function importOfflineHistory(page: Page, csv?: string) {
   });
 }
 
-type LoginChart = 'annual' | 'monthly' | { coverColors: readonly string[] };
+type LoginChart = 'annual' | 'monthly' | 'previews' | { coverColors: readonly string[] };
 
 export async function prepareLogin(page: Page, chart: LoginChart = 'annual', entry = '/') {
   const coverColors = typeof chart === 'string' ? [] : chart.coverColors;
@@ -31,6 +31,7 @@ export async function prepareLogin(page: Page, chart: LoginChart = 'annual', ent
         name: 'Song ' + index, artistName: 'Artist ' + index, albumName: 'Album ' + index,
         releaseDate: (REPORT_YEAR - index) + '-02-01', genreNames: ['Jazz'],
         ...(chart === 'monthly' && { durationInMillis: 180000 }),
+        ...(chart === 'previews' && { previews: [{ url: 'https://preview.invalid/' + index }] }),
       },
     }));
     const annual = {

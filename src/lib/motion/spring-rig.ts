@@ -1,12 +1,7 @@
-import { createSpring, retargetSpring, stepSpring } from '../ui/rida-physics';
+import { createSpring, retargetSpring, stepSpring, type Spring, type SpringTuning } from './spring';
 import { acquireProMotionBoost } from './promotion';
 
-export interface SpringTuning {
-  dampingRatio: number;
-  response: number;
-}
-
-type Spring = ReturnType<typeof createSpring>;
+export type { SpringTuning } from './spring';
 
 export interface SpringRig<K extends string> {
   to: (key: K, target: number, tuning: SpringTuning) => void;

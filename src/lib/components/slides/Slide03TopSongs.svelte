@@ -4,7 +4,7 @@
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { fitReading } from '../../ui/reading-layout';
   import ReadingText from '../../ui/ReadingText.svelte';
-  import type { PreviewPlayerSnapshot, RankedSong, ReplayReport, SlidePalette } from '../../types';
+  import type { PreviewPlayerSnapshot, RankedSong, ReplayReport, SlideTintHandler } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { heroCover } from '../../motion/ribbon-drop';
@@ -16,7 +16,8 @@
   import { coverReveal, type RevealItem } from '../../ui/cover-reveal';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
-  import { clock } from '../../report-tracks';
+  import { durationComparison } from '../../i18n/duration-comparison';
+  import { clock, durationPair } from '../../report-tracks';
   import { validDuration } from '../../catalog-name';
   import { chapterLabel } from '../../coverage';
   import { usePagePoster } from '../../poster/page';
@@ -25,7 +26,7 @@
   interface Props {
     report: ReplayReport;
     player?: PreviewPlayerController;
-    onTintOverride?: (palette: SlidePalette | null) => void;
+    onTintOverride?: SlideTintHandler;
   }
 
   let { report, player, onTintOverride }: Props = $props();
@@ -84,15 +85,11 @@
       : 0,
   );
 
-  const extremes = $derived.by(() => {
-    const { mix } = report.portrait;
-    const longest = songs.find(song => song.rank === mix.longest);
-    const shortest = songs.find(song => song.rank === mix.shortest);
-    if (!longest || !shortest || longest.id === shortest.id) return null;
-    return { longest, shortest, fits: mix.shortestFitsInLongest };
-  });
-
-  const packing = $derived(extremes && extremes.fits >= 2 ? extremes : null);
+  const pair = $derived(durationPair(report));
+  const packing = $derived(pair && pair.fits <= 48 && [pair.longest, pair.shortest].every(
+    track => songs.some(song => song.id === track.id),
+  ) ? pair : null);
+  const comparison = $derived(pair && durationComparison(pair.longest, pair.shortest, i18n.locale));
   const blockShare = $derived(packing ? packing.shortest.durationInMillis / packing.longest.durationInMillis : 0);
   const stepMs = $derived(packing ? Math.max(40, Math.min(110, Math.round(1100 / packing.fits))) : 0);
 
@@ -104,7 +101,7 @@
   const appleMusic = $derived(i18n.t('common.appleMusic'));
 
   usePagePoster('top-songs', page => topSongsPoster(page, {
-    songs, active, extremes, seconds,
+    songs, active, seconds,
   }));
 
   function markBroken(id: string) {
@@ -113,7 +110,7 @@
 
   $effect(() => {
     if (!active) return;
-    onTintOverride?.(buildSlidePalette(active.artwork));
+    onTintOverride?.(buildSlidePalette(active.artwork), active);
   });
 
   $effect(() => () => {
@@ -413,26 +410,7 @@
         <span class="hairline" style={`transform: scaleX(${activeProgress})`} aria-hidden="true"></span>
       </div>
     {/if}
-    {#if packing}
-      <div
-        class="total"
-        role="group"
-        aria-label={`${i18n.t('slide03.longestLead', { count: songs.length })} ${seconds(packing.longest)}, ${i18n.t('slide03.shortestBridge')} ${packing.fits} ${i18n.t('slide03.loopUnit')}`}
-      >
-        <p class="story-line" {@attach node => fitReading(node, i18n.locale, '', 'caption')}><ReadingText text={i18n.t('slide03.longestLead', { count: songs.length })} /></p>
-        <p class="duration tabular">{seconds(packing.longest)}</p>
-        <p class="story-bridge" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{i18n.t('slide03.shortestBridge')}</p>
-        <p class="multiplier">
-          <span class="times tabular">{packing.fits}</span>
-          <span class="times-unit">{i18n.t('slide03.loopUnit')}</span>
-        </p>
-      </div>
-    {:else if totalSeconds !== null}
-      <div class="total">
-        <p class="story-line" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{chartLabel}</p>
-        <p class="duration tabular">{runtime}</p>
-      </div>
-    {:else if active}
+    {#if active}
       <div class="selection" lang={catalogLang(i18n.locale, active.name, active.artistName)}>
         <p class="selected-song">{catalogLabel(active.name)}</p>
         {#if active.artistName}
@@ -502,29 +480,40 @@
       </GlassPanel>
     </div>
   {:else if totalSeconds !== null}
-    <div
-      bind:this={strip}
-      class="strip"
-      role="slider"
-      data-gesture="song-dial"
-      tabindex="0"
-      aria-label={chartLabel}
-      aria-valuemin={1}
-      aria-valuemax={songs.length}
-      aria-valuenow={activeIndex + 1}
-      aria-valuetext={active ? `#${active.rank} ${catalogLabel(active.name)}, ${seconds(active)}` : ''}
-      data-interactive
-      onpointerdown={down}
-      onpointermove={move}
-      onkeydown={key}
-      use:coverReveal={{ items: songCovers, cells: '.segment', size: 46, reach: 3, lift: 12 }}
-    >
-      <div class="segments">
-        {#each songs as song, index (song.id)}
-          <span class="segment" class:is-active={index === activeIndex} style={`flex-grow: ${song.durationInMillis}; background: ${tone(song)}`}></span>
-        {/each}
+    <div class="runtime-stage">
+      <div
+        bind:this={strip}
+        class="strip"
+        role="slider"
+        data-gesture="song-dial"
+        tabindex="0"
+        aria-label={chartLabel}
+        aria-valuemin={1}
+        aria-valuemax={songs.length}
+        aria-valuenow={activeIndex + 1}
+        aria-valuetext={active ? `#${active.rank} ${catalogLabel(active.name)}, ${seconds(active)}` : ''}
+        data-interactive
+        onpointerdown={down}
+        onpointermove={move}
+        onkeydown={key}
+        use:coverReveal={{ items: songCovers, cells: '.segment', size: 46, reach: 3, lift: 12 }}
+      >
+        <div class="segments">
+          {#each songs as song, index (song.id)}
+            <span class="segment" class:is-active={index === activeIndex} style={`flex-grow: ${song.durationInMillis}; background: ${tone(song)}`}></span>
+          {/each}
+        </div>
       </div>
+      {#if !comparison}
+        <p class="story-line total">
+          <span>{chartLabel}</span>
+          <span class="duration tabular">{runtime}</span>
+        </p>
+      {/if}
     </div>
+  {/if}
+  {#if comparison}
+    <p class="story-line" {@attach node => fitReading(node, i18n.locale, '', 'caption')}><ReadingText text={comparison} /></p>
   {/if}
 
   <div class="lineup">
@@ -559,7 +548,12 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: 22px;
+  }
+
+  .pack-stage,
+  .runtime-stage,
+  .lineup {
+    margin-top: 22px;
   }
 
   .hero {
@@ -681,54 +675,25 @@
     color: var(--text-secondary);
   }
 
-  .total {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  .story-line,
-  .story-bridge {
-    margin: 0;
-    font-family: var(--font-ui);
-    font-size: 12px;
-    line-height: 1.4;
+  .story-line {
+    margin: 12px 0 0;
+    padding-inline: var(--pack-inset);
+    font: 14px/1.45 var(--font-ui);
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
     color: var(--text-secondary);
   }
 
-  .story-bridge {
-    margin-top: 12px;
+  .story-line.total {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 2px 12px;
+    padding-inline: 0;
   }
 
   .duration {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: clamp(36px, 10.5vw, 50px);
-    line-height: 0.96;
-    letter-spacing: -0.02em;
     color: var(--text-primary);
-  }
-
-  .multiplier {
-    display: flex;
-    align-items: baseline;
-    gap: 4px;
-    margin: 0;
-  }
-
-  .times {
-    font-family: var(--font-display);
-    font-size: clamp(36px, 10.5vw, 50px);
-    line-height: 0.96;
-    letter-spacing: -0.02em;
-    color: var(--text-primary);
-  }
-
-  .times-unit {
-    font-family: var(--font-display);
-    font-size: 22px;
-    color: var(--text-secondary);
   }
 
   .pack-stage {

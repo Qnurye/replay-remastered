@@ -95,9 +95,7 @@
   }
 </script>
 
-{#if slide === 'share-poster'}
-  <span class="reserve" aria-hidden="true"></span>
-{:else}
+{#if slide !== 'share-poster'}
   <button
     data-action="poster-save"
     type="button"
@@ -127,22 +125,14 @@
 {/if}
 
 <style>
-  .reserve {
-    flex: none;
-    height: calc(var(--chrome-size) + var(--chrome-inset));
-  }
-
   .download {
-    position: sticky;
-    top: calc(3px + var(--chrome-inset));
-    z-index: 10;
+    position: relative;
     display: inline-flex;
     justify-content: center;
     align-items: center;
     flex: none;
     width: var(--chrome-size);
     height: var(--chrome-size);
-    margin: var(--chrome-inset) var(--chrome-gutter) 0 auto;
     padding: 0;
     border: 0;
     border-radius: 50%;
@@ -195,7 +185,8 @@
 
   [role='status']:not(:empty) {
     position: absolute;
-    right: calc(100% + 8px);
+    top: calc(100% + 8px);
+    right: 0;
     padding: 7px 12px;
     background: var(--bg);
     border-radius: 12px;

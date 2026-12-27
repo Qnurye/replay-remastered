@@ -14,10 +14,11 @@ import {
 import { LENS_CONTEXT, createLensMachine, stepLensMachine } from '../liquid-lens.worker';
 import { connectLens, segmentPress, settleOn, type LensMessage, type LensSettings } from '../liquid-lens-client';
 
+import { createSpring, retargetSpring, stepSpring } from '../../motion/spring';
 import {
-  advanceDockSimulation, createDockSimulation, createFlex, createLift, createSpring, fitDockSimulation, pressDock, pullDock,
-  releaseDock, retargetSpring, rubberBand, setLift, stepDockSimulation, stepFlex,
-  stepLift, stepSpring, stretchBar, targetDock,
+  advanceDockSimulation, createDockSimulation, createFlex, createLift, fitDockSimulation, pressDock, pullDock,
+  releaseDock, rubberBand, setLift, stepDockSimulation, stepFlex,
+  stepLift, stretchBar, targetDock,
 } from '../rida-physics';
 
 const tick = { type: 'tick', seconds: 1 / 120 } as const;

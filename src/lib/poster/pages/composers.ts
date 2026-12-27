@@ -20,11 +20,13 @@ export function composerPoster(page: PosterPage, story: ComposerStory) {
   page.text(name, 72, 258, 936, 102, {
     align: 'center', family: 'display', height: 210, lines: 2, minSize: 46,
   });
-  page.text(stats, 72, 476, 936, 40, { align: 'center', color: palette.textSecondary });
+  page.text(stats, 72, 470, 936, 40, {
+    align: 'center', height: 84, lines: 2, minSize: 30, color: palette.textSecondary,
+  });
 
   const count = Math.min(rows.length, 4);
   const rowHeight = count > 3 ? 127 : 156;
-  const height = Math.min(892, 1142 - count * rowHeight - (label ? 78 : 0));
+  const height = Math.min(892, 1094 - count * rowHeight - (label ? 78 : 0));
   const width = mosaic.length === 1 ? height : 936;
   const x = (1080 - width) / 2;
   const pitchX = (width + 10) / story.columns;
