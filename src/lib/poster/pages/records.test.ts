@@ -6,6 +6,7 @@ import { LOCALE_LIST, t, type Locale } from '../../i18n';
 import { comparisonRole } from '../../i18n/comparison';
 import { eraFocus } from '../../motion/era-focus';
 import { posterTheme } from '../edition';
+import { computePosterLayout } from '../render-poster';
 import { mockPage } from '../__tests__/mock-page';
 import { identityPoster, newVsOldPoster, releaseEraPoster } from './records';
 
@@ -124,7 +125,7 @@ it.each(LOCALE_LIST)('prints the flipped identity, lettering and reading without
   expect(page.draw).toHaveBeenCalledTimes(1);
 });
 
-it('leads a classical identity with the serif mark and keeps the closing programme cover', () => {
+it('carries the classical identity lettering to both closing programme covers', () => {
   const demo = loadDemoScenario('classical-archivist');
   if (demo.kind !== 'dataset') throw new Error('Missing classical chart');
   const report = buildReplayReport(demo.dataset, undefined, 'zh');
@@ -134,7 +135,18 @@ it('leads a classical identity with the serif mark and keeps the closing program
   const design = genreDesign(verdict);
 
   expect(design).toEqual({ name: 'Classical', treatment: 'classical' });
-  expect(posterTheme(report)).toEqual({ edition: 'programme', design: null, heavy: false });
+  expect(posterTheme(report)).toEqual({ edition: 'programme', design, heavy: false });
+  for (const side of ['a-front', 'b-front'] as const) {
+    const { blocks } = computePosterLayout(report, side, 'zh');
+    const marks = blocks.filter(block => block.kind === 'lettering');
+    expect(marks.map(block => block.design)).toEqual([design]);
+    const name = blocks.find(block => block.kind === 'text' && block.text === verdict.title);
+    if (!name) throw new Error('Missing listener title');
+    expect(marks[0].y + marks[0].height).toBeLessThan(name.y);
+    const covers = blocks.filter(block => block.kind === 'cover');
+    expect(covers).toHaveLength(2);
+    expect(name.y + name.height).toBeLessThanOrEqual(Math.min(...covers.map(block => block.y)));
+  }
   identityPoster(page, { title: verdict.title, portraitLine: verdict.aside, design, song, year: song.releaseYear });
   const [mark, , y, width, height] = page.lettering.mock.calls[0];
   expect(mark).toEqual(design);

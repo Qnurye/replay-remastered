@@ -166,7 +166,6 @@ export default {
   'github.invite': 'Ce bilan vous a plu ?',
   'github.star': 'Donner une étoile sur GitHub',
   'pulse.artist': 'Artiste',
-  'pulse.album': 'Album',
   'pulse.monthlyTitle': 'N°1 par mois',
   'pulse.monthTop': '{month} n° 1',
   'pulse.peak': '{month}, votre mois le plus musical',

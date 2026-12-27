@@ -909,7 +909,10 @@ describe('Apple Music extended summaries', () => {
         if (ids === 'prior,unavailable') return Response.json({ data: [song('prior', ' Ｆirst  Track ')] });
       }
       if (pathname === '/v1/catalog/cn/artists') return Response.json({ data: [
-        { id: ids, type: 'artists', attributes: { name: ids === 'past' ? 'Prior Artist' : 'Soloist' } },
+        { id: ids, type: 'artists', attributes: {
+          name: ids === 'past' ? 'Prior Artist' : 'Soloist',
+          artwork: { url: 'portrait/{w}x{h}.jpg' }, url: 'https://music.apple.com/cn/artist/123',
+        } },
       ] });
       if (pathname === '/v1/catalog/cn/albums') return Response.json({ data: [
         { id: 'record', type: 'albums', attributes: { name: ' LP  One ', artistName: ' Artist' } },
@@ -933,7 +936,10 @@ describe('Apple Music extended summaries', () => {
       monthly: [1, 11].map(month => ({
         month,
         topSong: { id: 'monthly', name: 'Highlight', artwork: { url: 'cover/1200x1200.jpg' } },
-        topArtist: { id: 'artist', name: 'Soloist' },
+        topArtist: {
+          id: 'artist', name: 'Soloist', artwork: { url: 'portrait/1200x1200.jpg' },
+          appleMusicUrl: 'https://music.apple.com/cn/artist/123',
+        },
       })),
       previousYear: {
         year: 2024, topSongIds: ['prior', 'unavailable'], topSongKeys: ['first track::artist'],

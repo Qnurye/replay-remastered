@@ -379,7 +379,7 @@ describe('year pulse', () => {
     expect(buildPortrait(data).cues['year-pulse']).toBeUndefined();
     data.extended.monthly.push({ month: 1, topSong: monthly[0].topSong });
     expect(buildPortrait(data).cues['year-pulse']).toBeUndefined();
-    data.extended.monthly.push({ month: 3, topSong: monthly[2].topSong });
+    data.extended.monthly.push({ month: 3, topArtist: monthly[2].topArtist });
     const { pulse, cues, facts } = buildPortrait(data);
     expect(pulse.monthly.map(item => item.month)).toEqual([1, 3, 8]);
     expect(data.extended.monthly.map(item => item.month)).toEqual([13, 2, 8, 1, 3]);

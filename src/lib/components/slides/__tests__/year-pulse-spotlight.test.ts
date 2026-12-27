@@ -19,7 +19,7 @@ function slide(report: ReplayReport) {
   return body;
 }
 
-it.each(LOCALE_LIST)('pairs each month with one named winner and one selectable radio in $value', ({ value: locale }) => {
+it.each(LOCALE_LIST)('pairs each month with its top artist and one selectable radio in $value', ({ value: locale }) => {
   setLocale(locale);
   const report = buildReplayReport(dataset, undefined, locale);
   for (const shown of [report, { ...report, insights: undefined }]) {
@@ -31,7 +31,8 @@ it.each(LOCALE_LIST)('pairs each month with one named winner and one selectable 
     const names = [...body.matchAll(/class="winner [^>]*>([\s\S]*?)<\/span>/g)]
       .map(([, name]) => name.replace(/<!--[\s\S]*?-->/g, '').trim());
     expect(names).toHaveLength(12);
-    expect(names.every(Boolean)).toBe(true);
+    expect(names).toEqual(report.portrait.pulse.monthly.map(entry => entry.topArtist?.name));
+    expect(body).not.toMatch(/data-action="(?:album|song)-link"/);
     expect(count(body, /class="[^"]*\bbar\b/g)).toBe(shown.insights ? 12 : 0);
     expect(body).toContain(t('chapter.year-pulse'));
     expect(count(body, /class="duration[ "]/g)).toBe(shown.insights ? 12 : 0);

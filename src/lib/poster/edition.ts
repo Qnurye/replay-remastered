@@ -35,7 +35,7 @@ export function posterEdition({ portrait }: ReplayReport): PosterEdition {
 export function posterTheme(report: ReplayReport) {
   const edition = posterEdition(report);
   const { verdict } = report.portrait;
-  const design = verdict.preference === 'classical' ? null : genreDesign(verdict);
+  const design = genreDesign(verdict);
   const heavy = design ? usesHeavyType(design) : edition === 'modern';
   return { edition, design, heavy };
 }

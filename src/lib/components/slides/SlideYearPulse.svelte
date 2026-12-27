@@ -30,16 +30,12 @@
   $effect(() => () => onTintOverride?.(null));
 
   $effect(() => {
-    const artwork = active?.pick?.artwork;
-    const song = active?.pick?.kind === 'song' && active.link
-      ? report.portrait.tracks.find(track => track.appleMusicUrl === active?.link)
-      : undefined;
-    onTintOverride?.(artwork && !artwork.isPlaceholder ? buildSlidePalette(artwork) : null, song);
+    const artwork = active?.artist?.artwork;
+    onTintOverride?.(artwork && !artwork.isPlaceholder ? buildSlidePalette(artwork) : null);
   });
 
-  function monthLabel({ label, pick, hours }: MonthRow) {
-    const kind = pick?.kind === 'artist' ? i18n.t('pulse.artist') : pick?.kind === 'album' ? i18n.t('pulse.album') : undefined;
-    return catalogLabel([label, kind, pick?.name, pick?.artistName, hours].filter(Boolean).join(', '));
+  function monthLabel({ label, artist, hours }: MonthRow) {
+    return catalogLabel([label, artist && i18n.t('pulse.artist'), artist?.name, hours].filter(Boolean).join(', '));
   }
 
   function step(event: KeyboardEvent) {
@@ -65,10 +61,10 @@
   <GlassPanel as="section" label={headline}>
     <div class="month-result" class:timed role="radiogroup" tabindex="-1" aria-labelledby={headingId} onkeydown={step}>
       {#each rows as row, index (row.month)}
-        {@const { pick, month, fraction, hours } = row}
+        {@const { artist, month, fraction, hours } = row}
         {@const activeRow = month === active?.month}
-        {@const artwork = pick?.artwork}
-        {@const name = catalogLabel(pick?.name ?? '')}
+        {@const artwork = artist?.artwork}
+        {@const name = catalogLabel(artist?.name ?? '')}
         <div class="entry">
           <button
             type="button"
@@ -82,7 +78,7 @@
             tabindex={activeRow ? 0 : -1}
             onclick={() => picked = month}
           >
-            <span class="month" class:portrait={row.portrait}>
+            <span class="month">
               {#if artwork?.url && !artwork.isPlaceholder}
                 <img class="month-cover" src={artworkThumb(artwork.url)} alt="" width="80" height="80"
                   decoding="async" draggable="false" style:background={normalizeHex(artwork.bgColor)} />
@@ -98,14 +94,14 @@
                 style:width={fraction > 0 ? `${fraction * 100}%` : undefined}
                 style:--delay={`${index * 30}ms`}
               >
-                <span class="winner" lang={catalogLang(i18n.locale, name, pick?.artistName)} title={name}>{name}</span>
+                <span class="winner" lang={catalogLang(i18n.locale, name)} title={name}>{name}</span>
               </span>
             </span>
             {#if timed}<span class="duration">{hours}</span>{/if}
           </button>
-          {#if activeRow && pick && appleMusicLink(row.link).href}
-            <a class="open" data-action={pick.kind === 'artist' ? 'artist-link' : pick.kind === 'album' ? 'album-link' : 'song-link'}
-              {...appleMusicLink(row.link)} aria-label={`${i18n.t('common.appleMusic')}: ${name}`} data-interactive></a>
+          {#if activeRow && artist && appleMusicLink(artist.appleMusicUrl).href}
+            <a class="open" data-action="artist-link"
+              {...appleMusicLink(artist.appleMusicUrl)} aria-label={`${i18n.t('common.appleMusic')}: ${name}`} data-interactive></a>
           {/if}
         </div>
       {/each}
@@ -181,7 +177,7 @@
 
   .month {
     padding: 3px;
-    border-radius: 10px;
+    border-radius: 50%;
     width: var(--side);
     height: var(--side);
     transition: background 220ms ease;
@@ -192,10 +188,6 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
-    border-radius: 7px;
-  }
-
-  .portrait, .portrait .month-cover {
     border-radius: 50%;
   }
 

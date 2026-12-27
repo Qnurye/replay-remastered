@@ -399,7 +399,9 @@ export async function fetchMusicSummaries(
           artwork: song.artwork,
           appleMusicUrl: song.appleMusicUrl,
         },
-        topArtist: artist && { id: artist.id, name: artist.name },
+        topArtist: artist && {
+          id: artist.id, name: artist.name, artwork: artist.artwork, appleMusicUrl: artist.appleMusicUrl,
+        },
       };
     });
   }

@@ -14,18 +14,18 @@ test('a triple winner leaves room for the song note and link on a short phone', 
   expect(gap).toBeGreaterThanOrEqual(0);
 });
 
-test('long classical titles end inside their listening bars on a narrow phone', async ({ page }) => {
+test('long classical artist names end inside their listening bars on a narrow phone', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await enter(page, 'classical');
   await turn(page, 'release-era');
   await expect(page.locator('.explain-host .sr-only')).toHaveText(/[^。]。$/);
   await turn(page, 'year-pulse');
-  const month = action(page, 'month-select').filter({ hasText: 'BWV 988' }).first();
+  const month = action(page, 'month-select').filter({ hasText: 'Jean-Yves Thibaudet' }).first();
   const title = month.locator('.winner');
   await expect(title).toHaveCSS('text-overflow', 'ellipsis');
   await expect(title).toHaveCSS('white-space', 'nowrap');
   const full = await title.innerText();
-  expect(full).toContain('Goldberg Variations');
+  expect(full).toBe('Jean-Yves Thibaudet');
   await expect(title).toHaveAttribute('title', full);
   expect(await month.getAttribute('aria-label')).toContain(full);
   const fits = await title.evaluate(node => {

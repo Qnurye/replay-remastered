@@ -4,6 +4,7 @@ import { plainSleeve } from './color';
 import { csvRows } from './csv-rows';
 import { derivePalette, generateArtwork, hashString } from './demo/artwork-generator';
 import { historyCollections, historyStorefront, localAlbumId } from './history-collections';
+import { ArtistTally } from './monthly-leaders';
 import { OVERVIEW_TRACKS, REPORT_YEAR } from './season';
 import { ListeningClock, type ActivityDetails } from './tier-b-activity';
 import type { TrackLibrary } from './tier-b-library';
@@ -765,21 +766,26 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
     const monthly: MonthlyHighlight[] = tierB.monthlyTop
       .map(entry => {
         const month = Number(entry.month.slice(5, 7)) || 1;
-        const winner = favorite(months.get(entry.month)!);
-        const matched = songByTrack.get(winner.id)!;
-        const artistName = matched.artistName;
+        const period = months.get(entry.month)!;
+        const matched = songByTrack.get(favorite(period).id)!;
+        const tally = new ArtistTally();
+        const timed = period.plays === period.timedPlays && period.ms > 0;
+        for (const { info, ms, plays } of period.tracks.values()) {
+          tally.add(songByTrack.get(info.id)?.artistName, timed ? ms : plays);
+        }
+        const artistName = tally.winner();
         return {
           month,
           topSong: {
             id: matched.id,
             name: entry.topTrack,
-            artistName,
+            artistName: matched.artistName,
             albumName: matched.albumName,
             durationInMillis: matched.estimatedDuration ? undefined : matched.durationInMillis,
             artwork: matched.artwork,
             appleMusicUrl: matched.appleMusicUrl,
           },
-          topArtist: artistName ? { id: `local-month-artist-${entry.month}`, name: artistName } : undefined,
+          topArtist: artistName ? { name: artistName } : undefined,
         };
       });
 

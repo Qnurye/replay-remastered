@@ -42,7 +42,16 @@ export async function prepareLogin(page: Page, chart: LoginChart = 'annual', ent
     const months = chart === 'monthly' ? songs.map((song, index) => ({
       id: REPORT_YEAR + '-' + (index + 1), type: 'music-summaries',
       attributes: { year: REPORT_YEAR, period: 'month', month: index + 1 },
-      views: { 'top-songs': { data: [song] } },
+      views: {
+        'top-songs': { data: [song] },
+        'top-artists': { data: [{
+          type: 'artists', id: String(501 + index),
+          attributes: {
+            name: `Monthly Artist ${index + 1}`, artwork: song.attributes.artwork,
+            url: `https://music.apple.com/us/artist/${501 + index}`,
+          },
+        }] },
+      },
     })) : [];
     const data = url.searchParams.get('filter[year]') === 'latest' ? [annual, ...months] : [];
     return route.fulfill({ json: { data }, headers: { 'Access-Control-Allow-Origin': '*' } });

@@ -166,7 +166,6 @@ export default {
   'github.invite': 'Enjoyed your recap?',
   'github.star': 'Star on GitHub',
   'pulse.artist': 'Artist',
-  'pulse.album': 'Album',
   'pulse.monthlyTitle': 'Monthly Favorites',
   'pulse.monthTop': '{month} #1',
   'pulse.peak': 'You listened longest in {month}',

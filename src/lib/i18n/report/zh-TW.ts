@@ -166,7 +166,6 @@ export default {
   'github.invite': '喜歡這份年報嗎？',
   'github.star': '去 GitHub 點個 Star',
   'pulse.artist': '藝人',
-  'pulse.album': '專輯',
   'pulse.monthlyTitle': '每月榜首',
   'pulse.monthTop': '{month} 榜首',
   'pulse.peak': '你在 {month}聽歌最久',

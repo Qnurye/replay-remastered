@@ -166,7 +166,6 @@ export default {
   'github.invite': '今年のまとめは気に入りましたか？',
   'github.star': 'GitHub でスターを付ける',
   'pulse.artist': 'アーティスト',
-  'pulse.album': 'アルバム',
   'pulse.monthlyTitle': '月間1位',
   'pulse.monthTop': '{month} 1位',
   'pulse.peak': 'いちばん聴いた月は{month}',

@@ -166,7 +166,6 @@ export default {
   'github.invite': '올해의 결산이 마음에 드나요?',
   'github.star': 'GitHub에서 스타 주기',
   'pulse.artist': '아티스트',
-  'pulse.album': '앨범',
   'pulse.monthlyTitle': '월별 1위',
   'pulse.monthTop': '{month} 1위',
   'pulse.peak': '가장 많이 들은 달은 {month}',

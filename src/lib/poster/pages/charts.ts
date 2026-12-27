@@ -102,7 +102,7 @@ export function yearPulsePoster(page: PosterPage, { headline, rows, month }: Pul
   if (!rows.length) return;
   const { textPrimary } = page.palette;
   const timed = rows.some(row => row.hours);
-  const illustrated = rows.some(row => row.pick);
+  const illustrated = rows.some(row => row.artist);
   const pitch = Math.min(158, 1380 / rows.length);
   const side = Math.round(pitch * 0.76);
   const label = LEFT + (illustrated ? side + 22 : 0);
@@ -112,13 +112,13 @@ export function yearPulsePoster(page: PosterPage, { headline, rows, month }: Pul
   const top = 1014 - pitch * rows.length / 2;
 
   page.text(headline, LEFT, top - 154, WIDTH, 82, { family: 'display', height: 108, minSize: 52 });
-  rows.forEach(({ month: index, label: name, pick, hours, fraction, portrait }, order) => {
+  rows.forEach(({ month: index, label: name, artist, hours, fraction }, order) => {
     const y = top + order * pitch + (pitch - side) / 2;
     const active = month === index;
     const weight = active ? '600' : '400';
-    if (pick?.artwork?.url && !pick.artwork.isPlaceholder) {
-      const radius = portrait ? side / 2 : 13;
-      page.cover(pick.artwork, LEFT, y, side, { radius, shadow: false });
+    if (artist?.artwork?.url && !artist.artwork.isPlaceholder) {
+      const radius = side / 2;
+      page.cover(artist.artwork, LEFT, y, side, { radius, shadow: false });
       page.draw(ctx => {
         ctx.strokeStyle = textPrimary;
         ctx.lineWidth = 2;
@@ -126,8 +126,8 @@ export function yearPulsePoster(page: PosterPage, { headline, rows, month }: Pul
         ctx.roundRect(LEFT + 1, y + 1, side - 2, side - 2, radius - 1);
         ctx.stroke();
       });
-    } else if (pick) {
-      page.text(Array.from(pick.name)[0], LEFT, y, side, 40, { height: side, align: 'center' });
+    } else if (artist) {
+      page.text(Array.from(artist.name)[0], LEFT, y, side, 40, { height: side, align: 'center' });
     }
     page.text(name, label, y, 103, 35, { height: side, weight, color: textPrimary, minSize: 26 });
     const barWidth = fraction * width;
@@ -144,9 +144,9 @@ export function yearPulsePoster(page: PosterPage, { headline, rows, month }: Pul
     const inset = Math.min(18, span * 0.12);
     const nameWidth = span - inset * 2;
     const nameSize = 36;
-    if (pick && nameWidth >= nameSize) {
-      page.text(pick.name, bar + inset, y, nameWidth, nameSize, {
-        height: side, weight: active ? '700' : '500', lines: 1, minSize: nameSize, catalogContext: pick.artistName ?? '',
+    if (artist && nameWidth >= nameSize) {
+      page.text(artist.name, bar + inset, y, nameWidth, nameSize, {
+        height: side, weight: active ? '700' : '500', lines: 1, minSize: nameSize, catalogContext: '',
       });
     }
     if (hours) {

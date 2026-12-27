@@ -96,20 +96,22 @@ export function computePosterLayout(
     text(title, left, nameY, width, size, heading, textPrimary,
       treatment === 'soul' ? 'right' : 'left', 1, modern ? '900' : '', 36);
 
+    const wideProgramme = programme && !shelf.length;
+    const margin = wideProgramme && duo ? 84 : 0;
     const artTop = markBelow ? 174 : nameBelow ? 424 : 568;
-    const artBottom = markBelow ? markY - 34 : nameBelow ? nameY - 30 : horizontal ? 1234 : 1192;
+    const artBottom = markBelow ? markY - 34 : nameBelow ? nameY - 30 : horizontal ? 1234 : wideProgramme ? 1220 : 1192;
     const offset = edition === 'modern' ? 148 : edition === 'vinyl' ? 92 : 0;
     const inset = collage ? 32 : treatment === 'rock' || treatment === 'metal' ? 19 : 0;
     const span = artBottom - artTop - inset * 2;
     const side = cinema ? width / 2 - 8 : Math.min(width - offset - inset * 2, span - (duo && treatment === 'jazz' ? 100 : 0));
-    const x = duo ? left + inset : left + (width - offset - side) / 2;
+    const x = duo ? left + margin + inset : left + (width - offset - side) / 2;
     const y = cinema ? artTop + (span - side) / 2 : artTop + inset;
     cover(front, x, y, side, false, inset ? -inset / 410 : 0);
     if (duo) {
       const ratio = treatment === 'jazz' ? 0.74 : collage ? 0.7 : horizontal ? 0.56 : 0.48;
       const smaller = cinema ? side : Math.round(side * ratio);
       const aligned = cinema || treatment === 'electronic' || treatment === 'cityPop';
-      cover(duo, right - smaller - inset, aligned ? y : artBottom - smaller - inset, smaller, true,
+      cover(duo, right - margin - smaller - inset, aligned ? y : artBottom - smaller - inset, smaller, true,
         collage ? 0.09 : edition === 'vinyl' && !cinema ? 0.056 : 0);
     }
   } else if (modern) {

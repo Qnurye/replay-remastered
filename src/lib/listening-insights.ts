@@ -1,7 +1,7 @@
 import { canonical } from './catalog-name';
 import { normalizeHex } from './color';
 import { classifyGenre, primaryGenre } from './listening-preference';
-import type { ClockSong, GenreSeason, GenreSeasons, GenreShift, ListeningInsights, MonthlyHighlight, RankedSong, ReplayReport, ResolvedArtwork } from './types';
+import type { ClockSong, GenreSeason, GenreSeasons, GenreShift, ListeningInsights, RankedSong, ReplayReport, ResolvedArtwork } from './types';
 
 const SEASON_GENRES = 5;
 const MIN_SEASON_SHARE = 0.04;
@@ -255,24 +255,4 @@ export function genreLead({ genres }: GenreSeasons) {
     }
   }
   return lead && { genre: lead, allYear: months === 12 };
-}
-
-export function monthlySongs(monthly: MonthlyHighlight[], tracks: RankedSong[], insights?: ListeningInsights) {
-  const songs = new Map<number, NonNullable<MonthlyHighlight['topSong']>>();
-  for (const { month, topSong } of monthly) {
-    if (topSong) songs.set(month - 1, topSong);
-  }
-  if (!insights || songs.size === 12) return songs;
-  insights.monthlyMs.forEach((ms, month) => {
-    if (!ms || songs.has(month)) return;
-    let longest = 0;
-    for (const track of tracks) {
-      const time = track.history?.months?.[month] ?? 0;
-      if (time > longest) {
-        longest = time;
-        songs.set(month, track);
-      }
-    }
-  });
-  return songs;
 }
