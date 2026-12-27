@@ -42,8 +42,13 @@ test('the Christmas preview keeps the narrow landing layout and waits for opt-in
   expect(await layout('/?theme=christmas')).toEqual(standard);
   await expect(tree).toHaveAttribute('aria-pressed', 'false');
   await expect(tree).toBeInViewport({ ratio: 1 });
-  const header = await page.locator('.masthead > *').evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON()));
-  expect(header.slice(1).every((rect, i) => rect.width >= 44 && rect.left >= header[i].right)).toBe(true);
+  const header = await page.locator('.masthead > *').evaluateAll(items => items.map(item => {
+    const { left, right, width } = item.getBoundingClientRect();
+    return { action: item.getAttribute('data-action'), left, right, width };
+  }));
+  const controls = header.slice(1);
+  expect(controls.map(item => item.action)).toEqual(['christmas-toggle', 'github-open', 'menu-open']);
+  expect(controls.every((rect, i) => rect.width >= 44 && rect.left >= header[i].right)).toBe(true);
   expect(requests).toEqual([]);
   const [image] = await Promise.all([page.waitForResponse(hat), tree.tap()]);
   expect(image.ok()).toBe(true);

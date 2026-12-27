@@ -143,6 +143,19 @@
 <main bind:this={landingEl} class="landing" class:fits data-surface="dark" aria-busy={isLoading} inert={isLoading} {@attach trackPress}>
   <header class="masthead">
     <p class="wordmark"><Wordmark /></p>
+    {#if showTree}
+      <button
+        data-action="christmas-toggle"
+        type="button"
+        class="icon-button tree"
+        aria-label={i18n.t('landing.christmas')}
+        title={i18n.t('landing.christmas')}
+        aria-pressed={christmas}
+        onclick={() => (christmas = !christmas)}
+      >
+        <GlassLens backdrop="floating" veil={66} />
+      </button>
+    {/if}
     <a
       data-action="github-open"
       class="icon-button"
@@ -170,19 +183,6 @@
         <path d="M5 9h14M5 15h14" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
       </svg>
     </button>
-    {#if showTree}
-      <button
-        data-action="christmas-toggle"
-        type="button"
-        class="icon-button tree"
-        aria-label={i18n.t('landing.christmas')}
-        title={i18n.t('landing.christmas')}
-        aria-pressed={christmas}
-        onclick={() => (christmas = !christmas)}
-      >
-        <GlassLens backdrop="floating" veil={66} />
-      </button>
-    {/if}
   </header>
 
   <CoverRibbon {covers} anchor={pitchEl} surface={landingEl} headline={questionEl} {christmas} {reducedMotion} covered={menuOpen || privacyOpen || importOpen || isLoading} />
