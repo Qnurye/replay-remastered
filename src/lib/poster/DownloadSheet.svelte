@@ -284,10 +284,10 @@
     {:else if !scene}
       <span class="pending" aria-busy={imagePending}></span>
     {/if}
-    {#if movieFailed && !scene}<span class="error" role="status">{i18n.t('export.videoFailed')}</span>{/if}
   </div>
 
   {#snippet footer()}
+    {#if movieFailed && !scene}<span class="error" role="status">{i18n.t('export.videoFailed')}</span>{/if}
     <div class="sheet-actions" class:two>
       <button
         type="button"
@@ -413,13 +413,11 @@
   }
 
   .error {
-    position: absolute;
-    bottom: 12px;
-    padding: 6px 12px;
-    border-radius: var(--radius-pill);
+    display: block;
+    margin-bottom: 10px;
     font-size: 13px;
-    color: var(--text-primary);
-    background: var(--bg);
+    text-align: center;
+    color: var(--text-secondary);
   }
 
   .sheet-actions {

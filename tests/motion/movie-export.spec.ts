@@ -218,6 +218,7 @@ test('a browser without a video encoder saves just the full PNG', async ({ page 
 });
 
 test('when a running encoder fails the original high-resolution photo is still available', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => false });
     if (typeof VideoEncoder === 'undefined') return;
@@ -230,7 +231,11 @@ test('when a running encoder fails the original high-resolution photo is still a
   await expect(photo).toHaveJSProperty('naturalWidth', 1080);
   const source = await photo.getAttribute('src');
   await action(page, 'save-video').click();
-  await expect(page.getByRole('status').filter({ hasText: '视频生成失败' })).toBeVisible();
+  const error = page.getByRole('status').filter({ hasText: '视频生成失败' });
+  await expect(error).toBeVisible();
+  const poster = (await photo.boundingBox())!;
+  expect((await error.boundingBox())!.y).toBeGreaterThanOrEqual(poster.y + poster.height);
+  await expect(action(page, 'save-photo')).toBeInViewport({ ratio: 0.99 });
   await expect(action(page, 'save-video')).toHaveCount(0);
   await expect(photo).toHaveAttribute('src', source!);
   await savePicture(page);
