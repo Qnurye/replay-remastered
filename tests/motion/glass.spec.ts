@@ -37,6 +37,7 @@ for (const fallback of [false, true]) {
     });
     const coverColors = ['ffffff', 'f5f2eb', '223344', 'ffffff'];
     await openLogin(page, { coverColors });
+    await expect(page.locator('.landing')).toHaveCount(0);
     await page.evaluate(() => window.dispatchEvent(new Event('accept-login')));
     await continueFromNotice(page);
     const layers = page.locator('.stage .glass.refractive .glass-material.is-live');
