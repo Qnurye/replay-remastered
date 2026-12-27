@@ -1,11 +1,26 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { APP_EDITION, APP_NAME, SITE_ORIGIN } from '../season';
+import { APP_EDITION, APP_NAME, isChristmasSeason, SITE_ORIGIN } from '../season';
 
 const page = readFileSync('index.html', 'utf8');
 
 it('renders the current season before the app bundle loads', () => {
   expect(page).toContain(`<strong>${APP_NAME}</strong> <span>${APP_EDITION}</span>`);
+});
+
+it('decorates the landing page from December 20 through December 31 in local time', () => {
+  expect(isChristmasSeason(new Date(2026, 11, 19, 23, 59), '')).toBe(false);
+  expect(isChristmasSeason(new Date(2026, 11, 20), '')).toBe(true);
+  expect(isChristmasSeason(new Date(2026, 11, 31, 23, 59), '')).toBe(true);
+  expect(isChristmasSeason(new Date(2027, 0, 1), '')).toBe(false);
+  expect(isChristmasSeason(new Date(2027, 10, 25), '')).toBe(false);
+  expect(isChristmasSeason(new Date(2027, 11, 25), '')).toBe(true);
+});
+
+it('allows a Christmas preview outside December only for the requested theme', () => {
+  const date = new Date(2027, 0, 1);
+  expect(isChristmasSeason(date, '?theme=christmas')).toBe(true);
+  expect(isChristmasSeason(date, '?utm_source=christmas')).toBe(false);
 });
 
 function dimensions(path: string) {

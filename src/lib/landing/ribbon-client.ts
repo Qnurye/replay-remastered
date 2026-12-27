@@ -1,20 +1,18 @@
 import { mountWorkerCanvas } from '../ui/worker-canvas';
 import { measureLenses } from './glass-lenses';
-import type { RibbonCover } from './ribbon-artwork';
-import type { RibbonInit, RibbonMessage, RibbonReply } from './ribbon-messages';
+import type { RibbonInit, RibbonMessage, RibbonReply, RibbonSettings } from './ribbon-messages';
 
-interface RibbonOptions {
+interface RibbonOptions extends RibbonSettings {
   surface: HTMLElement;
   headline: HTMLElement;
   anchor?: HTMLElement;
-  animated: boolean;
-  covers?: readonly RibbonCover[];
 }
 
-export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor, animated, covers }: RibbonOptions) {
+export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor, animated, christmas, covers }: RibbonOptions) {
   let covered = false;
   let syncVisibility: (() => void) | undefined;
   const artwork = covers?.map(({ art, tone }) => ({ art: art.startsWith('data:') ? '' : art, tone }));
+  const options = { animated, christmas, covers: artwork };
 
   const destroy = mountWorkerCanvas(host, () => new Worker(new URL('./ribbon.worker.ts', import.meta.url), { type: 'module' }), (canvas, worker) => {
     let rasterSize = 0;
@@ -46,14 +44,14 @@ export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor,
       send = message => worker.postMessage(message, message.type === 'artwork' ? [message.bitmap] : []);
       worker.onmessage = ({ data }: MessageEvent<RibbonReply>) => onReply(data);
       const offscreen = canvas.transferControlToOffscreen();
-      worker.postMessage({ type: 'init', canvas: offscreen, animated, covers: artwork } satisfies RibbonInit, [offscreen]);
+      worker.postMessage({ type: 'init', canvas: offscreen, ...options } satisfies RibbonInit, [offscreen]);
       return listen(send);
     }
 
     let disconnect: (() => void) | undefined;
     void import('./cover-ribbon').then(({ createRibbonRenderer }) => {
       if (canvas.parentElement !== host) return;
-      const renderer = createRibbonRenderer(canvas, { animated, covers: artwork }, onReply);
+      const renderer = createRibbonRenderer(canvas, options, onReply);
       if (!renderer) return canvas.remove();
       send = renderer.receive;
       const stop = listen(send);

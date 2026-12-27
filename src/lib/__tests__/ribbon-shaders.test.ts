@@ -88,6 +88,17 @@ it('leaves unrelated worker failures uncaught', async () => {
   expect(report).not.toHaveBeenCalled();
 });
 
+it.each([6, 7, 8])('keeps the covers when the optional lights fail at shader check %i', async index => {
+  const { canvas, live } = context(index);
+  vi.spyOn(canvas.getContext(), 'getParameter').mockReturnValue(4);
+  const { createRibbonRenderer } = await import('../landing/cover-ribbon');
+  const renderer = createRibbonRenderer(canvas, { animated: false, christmas: true }, vi.fn());
+  expect(renderer).toBeDefined();
+  expect(live.size).toBe(2);
+  renderer?.destroy();
+  expect(live.size).toBe(0);
+});
+
 it('does not blame the shader when the context is lost', async () => {
   const { init, postMessage } = await startWorker(context(1, true).canvas);
   expect(init).not.toThrow();

@@ -19,6 +19,32 @@ async function expectArtwork(page: Page, pattern: RegExp, perform: () => Promise
   await Promise.all([artwork, perform()]);
 }
 
+test('the Christmas preview preserves the narrow landing layout and only loads the hat on demand', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.clock.setFixedTime(new Date('2027-01-02T12:00:00Z'));
+  const hat = /\/santa-hat-[\w-]+\.svg$/;
+  const requests: string[] = [];
+  page.on('request', request => {
+    if (hat.test(request.url())) requests.push(request.url());
+  });
+
+  async function layout(url: string) {
+    await page.goto(url);
+    const heading = page.getByRole('heading', { level: 1 });
+    await expect(heading).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    return [await heading.innerText(), await heading.boundingBox(), await action(page, 'connect').boundingBox()];
+  }
+
+  const standard = await layout('/');
+  expect(requests).toEqual([]);
+  const [image, preview] = await Promise.all([page.waitForResponse(hat), layout('/?theme=christmas')]);
+  expect(image.ok()).toBe(true);
+  expect(preview).toEqual(standard);
+  await action(page, 'history-open').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+});
+
 test('returns to the listener’s covers and restores them without another chart request', async ({ page }) => {
   await openLogin(page);
   await page.evaluate(() => window.dispatchEvent(new Event('accept-login')));

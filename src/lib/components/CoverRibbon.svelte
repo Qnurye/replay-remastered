@@ -7,18 +7,19 @@
     anchor?: HTMLElement;
     surface?: HTMLElement;
     headline?: HTMLElement;
+    christmas: boolean;
     reducedMotion?: boolean;
     covered: boolean;
   }
 
-  let { covers, anchor, surface, headline, covered, reducedMotion = false }: Props = $props();
+  let { covers, anchor, surface, headline, christmas, covered, reducedMotion = false }: Props = $props();
 
   let host = $state<HTMLDivElement>();
   let ribbon = $state.raw<ReturnType<typeof mountCoverRibbon>>();
 
   $effect(() => {
     if (!host || !surface || !headline) return;
-    const mounted = mountCoverRibbon(host, { covers, anchor, surface, headline, animated: !reducedMotion });
+    const mounted = mountCoverRibbon(host, { covers, anchor, surface, headline, christmas, animated: !reducedMotion });
     ribbon = mounted;
     return mounted.destroy;
   });

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { GITHUB_REPO } from '../season';
+  import { GITHUB_REPO, isChristmasSeason } from '../season';
   import { embeddedBrowser } from '../embedded-browser';
   import { i18n } from '../i18n/store.svelte';
   import { observeReducedMotion, prefersReducedMotion } from '../motion/reduced-motion';
@@ -40,6 +40,7 @@
 
   const ACCENT = '#8f8a84';
   const embedded = embeddedBrowser(navigator.userAgent);
+  const christmas = isChristmasSeason(new Date(), location.search);
 
   let menuOpen = $state(false);
   let privacyOpen = $state(false);
@@ -170,11 +171,11 @@
     </button>
   </header>
 
-  <CoverRibbon {covers} anchor={pitchEl} surface={landingEl} headline={questionEl} {reducedMotion} covered={menuOpen || privacyOpen || importOpen || isLoading} />
+  <CoverRibbon {covers} anchor={pitchEl} surface={landingEl} headline={questionEl} {christmas} {reducedMotion} covered={menuOpen || privacyOpen || importOpen || isLoading} />
 
   <div class="hero">
     <div bind:this={pitchEl} class="pitch">
-      <h1 bind:this={questionEl} class="question" lang={i18n.meta.htmlLang}>{question}</h1>
+      <h1 bind:this={questionEl} class="question" lang={i18n.meta.htmlLang}><span class:christmas>{question}</span></h1>
     </div>
   </div>
 
@@ -411,6 +412,29 @@
     letter-spacing: -0.045em;
     text-wrap: balance;
     text-shadow: 0 0 30px rgb(9 8 7 / 72%);
+  }
+
+  .christmas {
+    position: relative;
+  }
+
+  .christmas::before {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    left: -0.4em;
+    top: -0.44em;
+    width: 1.17em;
+    aspect-ratio: 132 / 106;
+    background: url('../landing/santa-hat.svg?no-inline') center / contain no-repeat;
+    filter: drop-shadow(0 0.04em 0.035em rgb(25 5 0 / 36%));
+  }
+
+  @media (max-height: 579px), (min-aspect-ratio: 2 / 1) {
+    .christmas::before {
+      transform: scale(0.64);
+      transform-origin: 63% 77%;
+    }
   }
 
   .hero:lang(zh) {

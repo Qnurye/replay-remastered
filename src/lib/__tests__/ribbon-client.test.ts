@@ -26,9 +26,9 @@ it.each([true, false])('wakes a touch-only ribbon before any input, preserving a
   vi.stubGlobal('ResizeObserver', Observer);
   vi.stubGlobal('MutationObserver', Observer);
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {} }));
-  const client = mountCoverRibbon(surface, { surface, headline: surface, animated });
+  const client = mountCoverRibbon(surface, { surface, headline: surface, animated, christmas: true });
   try {
-    expect(messages[0]).toMatchObject({ type: 'init', animated });
+    expect(messages[0]).toMatchObject({ type: 'init', animated, christmas: true });
     expect(messages[1]).toEqual({ type: 'awake', value: true });
     client.setCovered(true);
     document.hidden = true;
