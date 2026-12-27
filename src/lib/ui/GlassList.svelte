@@ -1,5 +1,6 @@
 <script lang="ts" generics="T">
   import { catalogLabel } from '../copy/display-text';
+  import { appleMusicLink } from './apple-music-link';
   import ListExpansion from './ListExpansion.svelte';
   import GlassPanel from './GlassPanel.svelte';
   import { focusStep, revealScroll, type GlassListProps } from './glass-list';
@@ -73,7 +74,7 @@
   function roving(node: HTMLElement) {
     const roam = (event: KeyboardEvent) => {
       if (!pressable || event.altKey || event.metaKey || event.ctrlKey) return;
-      const rows = Array.from(node.children);
+      const rows = Array.from(node.children).filter(row => row.classList.contains('is-pressable'));
       const index = rows.findIndex((row) => row.contains(document.activeElement));
       const next = focusStep(event.key, index, rows.length);
       const target = next === null ? null : rows[next].querySelector<HTMLElement>(':scope > .main');
@@ -117,12 +118,13 @@
     >
       {#each items as item, index (key(item))}
         {@const isActive = current === index}
+        {@const link = href && appleMusicLink(href(item))}
         {@const detailId = `${listId}-detail-${index}`}
         <li
           class="glass-row"
           class:is-active={isActive}
           class:is-summary={disclosureProgress !== undefined && index === Math.max(0, current)}
-          class:is-pressable={pressable}
+          class:is-pressable={Boolean(onselect || link?.href)}
           data-key={key(item)}
           lang={lang?.(item)}
         >
@@ -138,8 +140,8 @@
             >
               {@render content(item, index)}
             </button>
-          {:else if href}
-            <a class="main" data-action={action} href={href(item)} target="_blank" rel="noopener noreferrer">
+          {:else if link?.href}
+            <a class="main" data-action={action} {...link}>
               {@render content(item, index)}
             </a>
           {:else}
@@ -151,9 +153,7 @@
             <a
               class="external"
               data-action={external.action}
-              href={external.href(item)}
-              target="_blank"
-              rel="noopener noreferrer"
+              {...appleMusicLink(external.href(item))}
               aria-label={catalogLabel(external.label(item))}
             >
               <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
@@ -414,7 +414,11 @@
     color: var(--text-muted);
   }
 
-  .external:hover,
+  .external[aria-disabled='true'] {
+    opacity: 0.4;
+  }
+
+  .external[href]:hover,
   .external:focus-visible {
     color: var(--text-primary);
   }

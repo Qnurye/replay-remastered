@@ -68,11 +68,11 @@ function leadCue({ tracks, lead }: Portrait, year: number) {
 
 function mixCue({ mix, tracks }: Portrait, song: SongAt) {
   const { totalSeconds, ranks, hourCrossIndex, longest, shortest, shortestFitsInLongest } = mix;
-  if (mix.missingRanks) return cue(`前十名里有 ${mix.missingRanks.length} 首歌的资料暂缺。`, null, ranks);
-  const front = frontLabel(ranks.length);
   if (totalSeconds === null || longest === null || shortest === null) {
-    return cue(`${front}从《${tracks[0].name}》开始，有几首缺少时长。`, null, ranks);
+    const [first] = tracks;
+    return cue(first.name, first.artistName || null, [first.rank]);
   }
+  const front = frontLabel(ranks.length);
   const long = song(longest);
   const short = song(shortest);
   if (shortestFitsInLongest >= 2) {

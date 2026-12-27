@@ -521,7 +521,7 @@
     aria-valuemin={1}
     aria-valuemax={stripes.length}
     aria-valuenow={center + 1}
-    aria-valuetext={active ? `#${active.song.rank} ${catalogLabel(active.song.name)}, ${catalogLabel(active.song.artistName)}` : ''}
+    aria-valuetext={active ? `#${active.song.rank} ${catalogLabel([active.song.name, active.song.artistName].filter(Boolean).join(', '))}` : ''}
     data-interactive
     bind:clientWidth={stageWidth}
     style={`--sleeve: ${sleeve}px; --spotlight: ${active?.hex ?? 'var(--accent)'}`}

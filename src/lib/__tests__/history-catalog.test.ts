@@ -170,7 +170,7 @@ it('uses only an explicit title lookup for activity without IDs and verifies the
   expect(fetch).not.toHaveBeenCalled();
   const result = await searchHistory(input.dataset, '/token', signal, progress);
   expect(result.songs[0]).toMatchObject({ id: '200', name: 'Song', artistName: 'One', rank: 1 });
-  expect(result.songs[1].artistName).toBe('Unknown Artist');
+  expect(result.songs[1]).toMatchObject({ artistName: '', appleMusicUrl: '' });
   expect(result.songs[1].artwork.url).toMatch(/^data:/);
   const searches = fetch.mock.calls.filter(([url]) => String(url).includes('/search?'));
   expect(searches.map(([url]) => new URL(String(url)).searchParams.get('term'))).toEqual(['Another Record', 'Song Record']);

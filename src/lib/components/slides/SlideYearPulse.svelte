@@ -9,6 +9,7 @@
   import { hasYearShape, monthlySongs, monthStory, peakMonth } from '../../listening-insights';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
   import GlassPanel from '../../ui/GlassPanel.svelte';
+  import { appleMusicLink } from '../../ui/apple-music-link';
   import MonthTicks from '../../ui/MonthTicks.svelte';
   import { monthlyLeaders } from '../../monthly-leaders';
   import { i18n } from '../../i18n/store.svelte';
@@ -224,14 +225,14 @@
               <div class="readout-text">
                 <span class="caption"><RollingNumber value={i18n.t('pulse.monthTop', { month: monthName(activeMonth, i18n.locale) })} /></span>
                 <span class="title" lang={catalogLang(i18n.locale, song.name, song.artistName)} title={songTitle}>{i18n.quote(songTitle)}</span>
-                <span class="artist" lang={catalogLang(i18n.locale, song.name, song.artistName)}>{catalogLabel(song.artistName)}</span>
+                {#if song.artistName}
+                  <span class="artist" lang={catalogLang(i18n.locale, song.name, song.artistName)}>{catalogLabel(song.artistName)}</span>
+                {/if}
               </div>
               <a
                 data-action="song-link"
                 class="readout-link"
-                href={song.appleMusicUrl}
-                target="_blank"
-                rel="noopener noreferrer"
+                {...appleMusicLink(song.appleMusicUrl)}
                 aria-label={`${i18n.t('common.appleMusic')}: ${songTitle}`}
                 data-interactive
                 onpointerdown={stop}
@@ -493,7 +494,11 @@
     transition: opacity 160ms ease;
   }
 
-  .readout-link:active {
+  .readout-link[aria-disabled='true'] {
+    opacity: 0.4;
+  }
+
+  .readout-link[href]:active {
     opacity: 0.65;
   }
 

@@ -3,15 +3,15 @@ import JSZip from 'jszip';
 import { REPORT_YEAR } from '../../src/lib/season';
 import { action, expect, frames } from './report';
 
-export async function importOfflineHistory(page: Page) {
+export async function importOfflineHistory(page: Page, csv?: string) {
   await action(page, 'history-open').click();
   await action(page, 'import-upload').click();
   await page.locator('.catalog input').first().uncheck();
-  const csv = [
+  const history = csv ?? [
     'Date Played,Play Duration Milliseconds,Track Description,Play Count',
     ...Array.from({ length: 12 }, (_, i) => [REPORT_YEAR * 10000 + (i + 1) * 100 + 15, 240000, `Artist ${i} - Song ${i}`, 2].join(',')),
   ].join('\n');
-  const zip = new JSZip().file('Apple Music - Play History Daily Tracks.csv', csv);
+  const zip = new JSZip().file('Apple Music - Play History Daily Tracks.csv', history);
   await page.locator('input[type=file]').setInputFiles({
     name: 'history.zip', mimeType: 'application/zip', buffer: await zip.generateAsync({ type: 'nodebuffer' }),
   });

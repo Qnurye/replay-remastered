@@ -44,11 +44,13 @@ function leadCue({ tracks: [a], lead }: Portrait, year: number) {
   return cue(`“${a.name}” topped your ${year} chart.`, a.artistName, [a.rank]);
 }
 
-function mixCue({ mix }: Portrait, song: SongAt) {
+function mixCue({ mix, tracks }: Portrait, song: SongAt) {
   const { totalSeconds, longest, shortest, shortestFitsInLongest, ranks, hourCrossIndex } = mix;
-  if (mix.missingRanks) return cue(`Details are missing for ${count(mix.missingRanks.length, 'track')} in your top ten.`, null, ranks);
+  if (totalSeconds === null || longest === null || shortest === null) {
+    const [first] = tracks;
+    return cue(first.name, first.artistName || null, [first.rank]);
+  }
   const front = `Your top ${ranks.length}`;
-  if (totalSeconds === null || longest === null || shortest === null) return cue(`${front} starts with “${song(ranks[0]).name}”.`, 'Some runtimes are missing', ranks);
   if (shortestFitsInLongest >= 2) {
     const runtime = (rank: number) => `#${rank} (${clock(Math.round(song(rank).durationInMillis / 1000))})`;
     return cue(`While #${longest} plays once, you could play #${shortest} ${shortestFitsInLongest} times.`,

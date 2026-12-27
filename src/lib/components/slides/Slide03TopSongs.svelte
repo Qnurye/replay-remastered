@@ -17,7 +17,8 @@
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { clock } from '../../report-tracks';
-  import { missingSongNotice } from '../../coverage';
+  import { validDuration } from '../../catalog-name';
+  import { chapterLabel } from '../../coverage';
   import { usePagePoster } from '../../poster/page';
   import { topSongsPoster } from '../../poster/pages/library';
 
@@ -64,17 +65,14 @@
   $effect(() => player?.subscribe((next) => (snapshot = next)));
 
   const songs = $derived(report.topSongs);
-  const missing = $derived(missingSongNotice(report, 'top-songs', i18n.locale));
-  const chartSize = $derived(songs.length + (report.portrait.mix.missingRanks?.length ?? 0));
   const totalMs = $derived(songs.reduce((sum, song) => sum + song.durationInMillis, 0));
   const totalSeconds = $derived(report.portrait.mix.totalSeconds);
-  const timedCount = $derived(songs.filter(song => song.durationInMillis > 0).length);
   const runtime = $derived(totalSeconds === null ? '' : `${songs.some(song => song.estimatedDuration) ? '≈' : ''}${clock(totalSeconds)}`);
-  const runtimeLabel = $derived(i18n.t('chapter.top-songs'));
+  const chartLabel = $derived(chapterLabel(report, 'top-songs', i18n.locale));
   const active = $derived(songs[Math.min(activeIndex, songs.length - 1)]);
-  const seconds = (song: RankedSong) => song.durationInMillis > 0
+  const seconds = (song: RankedSong) => validDuration(song)
     ? `${song.estimatedDuration ? '≈' : ''}${clock(song.durationInMillis / 1000)}`
-    : '-';
+    : '';
 
   const canPreviewActive = $derived(
     Boolean(player && active && ((report.source !== 'apple-music' && report.source !== 'local') || Boolean(active.previewUrl))),
@@ -106,7 +104,7 @@
   const appleMusic = $derived(i18n.t('common.appleMusic'));
 
   usePagePoster('top-songs', page => topSongsPoster(page, {
-    songs, active, timedCount, extremes, seconds,
+    songs, active, extremes, seconds,
   }));
 
   function markBroken(id: string) {
@@ -429,14 +427,16 @@
           <span class="times-unit">{i18n.t('slide03.loopUnit')}</span>
         </p>
       </div>
-    {:else}
+    {:else if totalSeconds !== null}
       <div class="total">
-        {#if totalSeconds === null}
-          <p class="story-line" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{i18n.t('slide03.timed')}</p>
-          <p class="duration tabular">{timedCount} / {chartSize}</p>
-        {:else}
-          <p class="story-line" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{runtimeLabel}</p>
-          <p class="duration tabular">{runtime}</p>
+        <p class="story-line" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{chartLabel}</p>
+        <p class="duration tabular">{runtime}</p>
+      </div>
+    {:else if active}
+      <div class="selection" lang={catalogLang(i18n.locale, active.name, active.artistName)}>
+        <p class="selected-song">{catalogLabel(active.name)}</p>
+        {#if active.artistName}
+          <p class="selected-artist">{catalogLabel(active.artistName)}</p>
         {/if}
       </div>
     {/if}
@@ -508,7 +508,7 @@
       role="slider"
       data-gesture="song-dial"
       tabindex="0"
-      aria-label={runtimeLabel}
+      aria-label={chartLabel}
       aria-valuemin={1}
       aria-valuemax={songs.length}
       aria-valuenow={activeIndex + 1}
@@ -528,16 +528,13 @@
   {/if}
 
   <div class="lineup">
-    {#if missing}
-      <p class="missing">{missing}</p>
-    {/if}
     <GlassList
       items={songs}
       key={(song) => song.id}
       name={(song) => song.name}
       meta={(song) => song.artistName}
       lang={(song) => catalogLang(i18n.locale, song.name, song.artistName)}
-      label={runtimeLabel}
+      label={chartLabel}
       active={(_, index) => index === activeIndex}
       action="song-select"
       onselect={(_, index) => focus(index)}
@@ -547,7 +544,9 @@
         <span class="tabular">{pad(song.rank)}</span>
       {/snippet}
       {#snippet trail(song)}
-        <span class="tabular">{seconds(song)}</span>
+        {#if validDuration(song)}
+          <span class="tabular">{seconds(song)}</span>
+        {/if}
       {/snippet}
     </GlassList>
   </div>
@@ -657,6 +656,29 @@
   .art.is-slot .mono,
   .art.is-pill-art .mono {
     font-size: 10px;
+  }
+
+  .selection p {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    margin: 0;
+  }
+
+  .selected-song {
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    font: 400 clamp(22px, 6vw, 26px)/1.14 var(--font-display);
+    text-wrap: balance;
+  }
+
+  .selection .selected-artist {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+    margin-top: 5px;
+    font: 14px/1.35 var(--font-ui);
+    color: var(--text-secondary);
   }
 
   .total {
@@ -981,14 +1003,6 @@
 
   .lineup {
     min-width: 0;
-  }
-
-  .missing {
-    margin: 0 0 10px;
-    font: 13px/1.5 var(--font-ui);
-    text-align: start;
-    text-wrap: pretty;
-    color: var(--text-secondary);
   }
 
   :global(.s03-flight) {

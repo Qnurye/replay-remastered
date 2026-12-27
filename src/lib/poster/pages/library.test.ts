@@ -1,7 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { buildReportState } from '../../analytics';
 import { loadDemoScenario } from '../../demo/datasets';
-import { t } from '../../i18n';
 import { mockPage } from '../__tests__/mock-page';
 import { artistsAlbumsPoster, colorRibbonPoster, topSongPoster, topSongsPoster } from './library';
 
@@ -52,7 +51,7 @@ it('shows both song lengths and whole repeats above the selected row without a t
     longest: { ...songs[4], durationInMillis: 517000 },
     shortest: { ...songs[0], durationInMillis: 142000 },
   };
-  topSongsPoster(page, { songs, active: songs[8], timedCount: 10, extremes, seconds: () => '≈4:12' });
+  topSongsPoster(page, { songs, active: songs[8], extremes, seconds: () => '≈4:12' });
   const rows = page.row.mock.calls.map(([row]) => row);
   expect(rows).toHaveLength(10);
   expect(rows.map(row => row.title)).toEqual(songs.map(song => song.name));
@@ -63,16 +62,22 @@ it('shows both song lengths and whole repeats above the selected row without a t
   ]);
 });
 
-it('reports duration coverage instead of inventing a runtime for partial charts', () => {
+it('shows only the title for a track without artist or duration', () => {
+  const active = { ...songs[1], artistName: '', albumName: '', durationInMillis: 0 };
+  const single = canvas();
+  topSongPoster(single, active, 'rank', false);
+  expect(single.text.mock.calls.map(([text]) => text)).toEqual(['rank', active.name]);
   const page = canvas();
   topSongsPoster(page, {
-    songs: songs.slice(0, 2), active: songs[1], timedCount: 1, extremes: null, seconds: () => '-',
+    songs: [songs[0], active], active, extremes: null, seconds: () => '3:00',
   });
-  expect(page.headline).toHaveBeenCalledWith('1 / 2', t('slide03.timed', undefined, 'zh'));
-  expect(page.cover.mock.calls[0][0]).toBe(songs[1].artwork);
+  expect(page.headline).not.toHaveBeenCalled();
+  expect(page.text.mock.calls.map(([text]) => text)).toEqual([active.name]);
+  expect(page.row.mock.calls.map(([row]) => row.trailing)).toEqual(['3:00', undefined]);
+  expect(page.cover.mock.calls[0][0]).toBe(active.artwork);
 });
 
-it('prints missing ranks and keeps duration comparisons outside the top ten off a partial chart', () => {
+it('shows the selected track and original ranks without a partial duration comparison', () => {
   const state = buildReportState({
     ...demo.dataset, source: 'apple-music',
     songs: demo.dataset.songs.filter(song => [4, 6, 10, 11, 17].includes(song.rank)),
@@ -82,10 +87,10 @@ it('prints missing ranks and keeps duration comparisons outside the top ten off 
   const songs = state.report.topSongs;
   const extra = state.report.portrait.tracks.at(-1)!;
   topSongsPoster(page, {
-    songs, active: songs[1], timedCount: 3, extremes: { longest: extra, shortest: songs[1] }, seconds: () => '3:00',
+    songs, active: songs[1], extremes: { longest: extra, shortest: songs[1] }, seconds: () => '3:00',
   });
-  expect(page.headline).toHaveBeenCalledWith('3 / 10', '已知时长的歌');
-  expect(page.text.mock.calls[0][0]).toBe('第 1–3、5、7–9 名的歌曲信息暂缺。');
+  expect(page.headline).not.toHaveBeenCalled();
+  expect(page.text.mock.calls.map(([text]) => text)).toEqual([songs[1].name, songs[1].artistName]);
   expect(page.row.mock.calls.map(([row]) => row.leading)).toEqual(['04', '06', '10']);
 });
 

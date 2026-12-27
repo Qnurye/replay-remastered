@@ -24,6 +24,8 @@ export function canonical(text = ''): string {
   canonicalCache.set(text, result);
   return result;
 }
+
+export const hasSongTitle = (song: Pick<RankedSong, 'name'>) => Boolean(song.name?.trim());
 export const validDuration = (song: RankedSong) => Number.isFinite(song.durationInMillis) && song.durationInMillis > 0;
 
 export function nameKey(name?: string) {

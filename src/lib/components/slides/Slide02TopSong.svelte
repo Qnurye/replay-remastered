@@ -11,7 +11,7 @@
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { resolveSides } from '../../report-tracks';
-  import { missingSongNotice } from '../../coverage';
+  import { appleMusicLink } from '../../ui/apple-music-link';
   import { usePagePoster } from '../../poster/page';
   import { topSongPoster } from '../../poster/pages/library';
 
@@ -51,7 +51,6 @@
   $effect(() => () => onTintOverride?.(null));
 
   const tripleFirst = $derived(report.portrait.lead.tripleFirst);
-  const missing = $derived(missingSongNotice(report, 'top-song', i18n.locale));
   const rankLabel = $derived(
     song.rank === 1
       ? i18n.t('slide02.topSong')
@@ -125,9 +124,8 @@
     <header class="title-block" {@attach node => fitReading(node, i18n.locale, '.title, .credit-title, .artist', 'title')}>
       <p class="rank-kicker">{rankLabel}</p>
       <h1 class="title is-song" lang={songLang}>{songTitle}</h1>
-      <p class="artist" lang={songLang}>{artistName}</p>
-      {#if missing}
-        <p class="missing">{missing}</p>
+      {#if artistName}
+        <p class="artist" lang={songLang}>{artistName}</p>
       {/if}
     </header>
   {/if}
@@ -136,9 +134,7 @@
     <a
       data-action="song-link"
       class="listen-link"
-      href={song.appleMusicUrl}
-      target="_blank"
-      rel="noopener noreferrer"
+      {...appleMusicLink(song.appleMusicUrl)}
       aria-label={`${songTitle}, ${openAppleMusic}`}
     >
       <GlassLens />
@@ -386,13 +382,6 @@
     color: var(--text-secondary);
   }
 
-  .missing {
-    margin: 0;
-    font: 13px/1.5 var(--font-ui);
-    color: var(--text-secondary);
-    text-wrap: pretty;
-  }
-
   .credit-title {
     margin: 2px 0 0;
     max-width: 100%;
@@ -425,6 +414,10 @@
     font-weight: 500;
     letter-spacing: 0.03em;
     color: var(--text-primary);
+  }
+
+  .listen-link[aria-disabled='true'] {
+    opacity: 0.4;
   }
 
   .listen-link:focus-visible {
