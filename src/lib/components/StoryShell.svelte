@@ -2,7 +2,7 @@
   import RollingNumber from '../ui/RollingNumber.svelte';
   import { nativeGlassOptics } from '../ui/glass-optics';
   import { lightweightReport } from '../report-recovery';
-  import { glassFaceColor } from '../ui/glass-surface';
+  import { floatingShadowOpacity, glassFaceColor } from '../ui/glass-surface';
   import { ribbonGradient, ribbonPosition } from '../analytics';
   import { analysisSlides } from '../portrait';
   import { chapterLabel } from '../coverage';
@@ -23,7 +23,7 @@
   import { reportTracker } from '../report-engagement';
   import type { PreviewPlayerController } from '../audio/preview-player';
   import { i18n } from '../i18n/store.svelte';
-  import { buildSlidePalette, paletteToCssVars, plainSleeve, sheetBackground } from '../color';
+  import { buildSlidePalette, paletteToCssVars, plainSleeve, relativeLuminance, sheetBackground } from '../color';
   import { acquireProMotionBoost } from '../motion/promotion';
   import { importWithRetry } from '../asset-recovery';
   import { loadFactsSheet } from '../preload';
@@ -306,7 +306,8 @@
   }
 
   const effectivePalette = $derived(tintedPalette(activeSlide));
-  const cssVars = $derived(paletteStyle(effectivePalette));
+  const shadowOpacity = $derived(floatingShadowOpacity(relativeLuminance(effectivePalette.bg)));
+  const cssVars = $derived(`${paletteStyle(effectivePalette)}; --glass-shadow-opacity: ${shadowOpacity}`);
   const sheetPalette = $derived({
     'data-surface': effectivePalette.isDark ? 'dark' : 'light',
     style: paletteStyle({

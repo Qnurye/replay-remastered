@@ -156,6 +156,21 @@
     --glass-body-opacity: 0.10;
   }
 
+  .refractive::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+    opacity: var(--glass-shadow-opacity, 0);
+    box-shadow:
+      0 1px 3px rgb(22 25 30 / 9%),
+      0 4px 11px -3px rgb(22 25 30 / 10%),
+      inset 0 0 3px -0.5px rgb(0 0 0 / 9%),
+      inset 0 -1px 3px -1px rgb(0 0 0 / 6%);
+    transition: opacity var(--glass-tone-fade);
+  }
+
   :global([data-glass-mixed]) .glass.refractive {
     --glass-body-opacity: 0.36;
   }
@@ -214,7 +229,8 @@
       border: 1px solid currentColor;
     }
 
-    .lens::after {
+    .lens::after,
+    .refractive::after {
       display: none;
     }
   }

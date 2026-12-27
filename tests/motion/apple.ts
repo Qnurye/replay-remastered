@@ -17,13 +17,17 @@ export async function importOfflineHistory(page: Page, csv?: string) {
   });
 }
 
-export async function prepareLogin(page: Page, chart: 'annual' | 'monthly' = 'annual', entry = '/') {
+type LoginChart = 'annual' | 'monthly' | { coverColors: readonly string[] };
+
+export async function prepareLogin(page: Page, chart: LoginChart = 'annual', entry = '/') {
+  const coverColors = typeof chart === 'string' ? [] : chart.coverColors;
+  const coverColor = (index: number) => coverColors[index] ?? '223344';
   await page.route('https://api.music.apple.com/**', route => {
     const url = new URL(route.request().url());
     const songs = Array.from({ length: 12 }, (_, index) => ({
       type: 'songs', id: String(101 + index),
       attributes: {
-        artwork: { width: 1200, height: 1200, bgColor: '223344', url: 'https://is1-ssl.mzstatic.com/art/' + index + '/{w}x{h}bb.{f}' },
+        artwork: { width: 1200, height: 1200, bgColor: coverColor(index), url: 'https://is1-ssl.mzstatic.com/art/' + index + '/{w}x{h}bb.{f}' },
         name: 'Song ' + index, artistName: 'Artist ' + index, albumName: 'Album ' + index,
         releaseDate: (REPORT_YEAR - index) + '-02-01', genreNames: ['Jazz'],
         ...(chart === 'monthly' && { durationInMillis: 180000 }),
@@ -59,11 +63,14 @@ export async function prepareLogin(page: Page, chart: 'annual' | 'monthly' = 'an
       },
     });
   });
-  await page.route('https://is1-ssl.mzstatic.com/art/**', route => route.fulfill({
-    contentType: 'image/svg+xml',
-    headers: { 'Access-Control-Allow-Origin': '*' },
-    body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#234"/></svg>',
-  }));
+  await page.route('https://is1-ssl.mzstatic.com/art/**', route => {
+    const index = Number(new URL(route.request().url()).pathname.split('/')[2]);
+    return route.fulfill({
+      contentType: 'image/svg+xml',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#${coverColor(index)}"/></svg>`,
+    });
+  });
   await page.route('**/token', route => route.fulfill({ json: { token: 'demo', expiresIn: 120 } }));
   await page.goto(entry);
   await page.locator('#startup').waitFor({ state: 'detached', timeout: 15_000 });
@@ -73,7 +80,7 @@ export async function prepareLogin(page: Page, chart: 'annual' | 'monthly' = 'an
   await expect(heading).not.toHaveCSS('color', 'rgba(0, 0, 0, 0)');
 }
 
-export async function openLogin(page: Page, chart: 'annual' | 'monthly' = 'annual', entry = '/') {
+export async function openLogin(page: Page, chart: LoginChart = 'annual', entry = '/') {
   await prepareLogin(page, chart, entry);
   await action(page, 'connect').first().click();
   await expect(page.locator('html')).toHaveAttribute('data-authorizing', 'true');

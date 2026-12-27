@@ -1,5 +1,66 @@
-import type { Locator } from '@playwright/test';
-import { action, enter, expect, saveFrames, test, turn, workerWebGL } from './report';
+import type { Locator, Page } from '@playwright/test';
+import { hexToRgb } from '../../src/lib/color';
+import { openLogin } from './apple';
+import { action, continueFromNotice, enter, expect, saveFrames, test, turn, workerWebGL } from './report';
+
+async function floatingShadows(page: Page, name: string) {
+  const png = await page.screenshot({ path: test.info().outputPath(name + '.png') });
+  return page.evaluate(async src => {
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(image, 0, 0);
+    const scale = image.width / innerWidth;
+    return ['.dock-pager', '.dock-menu', '.download'].map(selector => {
+      const box = document.querySelector(selector)!.getBoundingClientRect();
+      const x = Math.round((box.left + box.width / 2 - 2) * scale);
+      function brightness(offset: number) {
+        const y = Math.round((box.bottom + offset) * scale);
+        const pixels = ctx.getImageData(x, y, Math.round(4 * scale), Math.round(scale)).data;
+        let sum = 0;
+        for (let i = 0; i < pixels.length; i += 4) sum += pixels[i] + pixels[i + 1] + pixels[i + 2];
+        return sum / (pixels.length / 4 * 3);
+      }
+      return { selector, contrast: brightness(6) - brightness(1) };
+    });
+  }, 'data:image/png;base64,' + png.toString('base64'));
+}
+
+for (const fallback of [false, true]) {
+  test('floating glass separates from bright covers and sheds its shadow on dark covers' + (fallback ? ' without WebGL' : ''), async ({ page }) => {
+    if (fallback) await page.addInitScript(() => {
+      Object.defineProperty(window, 'OffscreenCanvas', { value: undefined });
+    });
+    const coverColors = ['ffffff', 'f5f2eb', '223344', 'ffffff'];
+    await openLogin(page, { coverColors });
+    await expect(page.locator('.landing')).toHaveCount(0);
+    await page.evaluate(() => window.dispatchEvent(new Event('accept-login')));
+    await continueFromNotice(page);
+    const layers = page.locator('.stage .glass.refractive .glass-material.is-live');
+    if (fallback || await workerWebGL(page)) await expect(layers).toHaveCount(fallback ? 0 : 3);
+    const sleeve = page.getByRole('slider');
+    await sleeve.press('Home');
+    for (const [i, color] of coverColors.entries()) {
+      if (i) await action(page, 'player-forward').tap();
+      await expect(sleeve).toHaveAttribute('aria-valuenow', String(i + 1));
+      const { r, g, b } = hexToRgb(color);
+      await expect(page.locator('.mesh-layer').first()).toHaveCSS('background-color', `rgb(${r}, ${g}, ${b})`);
+      const samples = await floatingShadows(page, i + '-' + color);
+      for (const { selector, contrast } of samples) {
+        const label = selector + ' on #' + color;
+        if (color === '223344') expect.soft(Math.abs(contrast), label).toBeLessThan(4);
+        else {
+          expect.soft(contrast, label).toBeGreaterThan(7);
+          expect.soft(contrast, label).toBeLessThan(40);
+        }
+      }
+    }
+  });
+}
 
 async function continuousGlass(card: Locator, offset: number) {
   await card.evaluate((node, fraction) => {

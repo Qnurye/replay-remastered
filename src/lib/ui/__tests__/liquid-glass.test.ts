@@ -341,6 +341,25 @@ describe('glass lighting field', () => {
     expect(node.dataset.glassTone).toBeUndefined();
   });
 
+  it('uses the local brightness until a slide moves and removes its override on release', () => {
+    const node = scene.element(dock);
+    const shadow = () => node.style.getPropertyValue('--glass-shadow-opacity');
+    const stop = glass.glassLighting(node as unknown as HTMLElement, 'floating');
+    scene.place(node, { backgroundColor: '#fff', hasAttribute: () => false });
+    scene.settle();
+    expect(Number(shadow())).toBe(1);
+    expect(node.dataset.glassTone).toBeUndefined();
+    const release = glass.prioritizeFloatingGlass();
+    expect(shadow()).toBe('');
+    scene.place(node, { backgroundColor: '#222', hasAttribute: () => false });
+    release();
+    scene.settle();
+    expect(shadow()).not.toBe('');
+    expect(Number(shadow())).toBe(0);
+    stop();
+    expect(shadow()).toBe('');
+  });
+
   it('hands a floating control back to the page as soon as the palette flips', () => {
     const node = scene.element(dock);
     scene.place(node, { backgroundColor: '#0c0c0e', hasAttribute: () => false });

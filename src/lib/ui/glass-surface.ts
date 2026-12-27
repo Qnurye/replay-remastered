@@ -194,6 +194,10 @@ const smoothstep = (edge0: number, edge1: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
+export function floatingShadowOpacity(luminance: number) {
+  return smoothstep(0.55, 0.95, luminance);
+}
+
 export function shouldUseCrystalGlass(env: CrystalCapabilityEnv): boolean {
   return env.hasWindow
     && env.hasOffscreenCanvas
