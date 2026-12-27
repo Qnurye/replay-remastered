@@ -127,6 +127,31 @@ test('WeChat offers the browser menu and a selectable clean homepage before open
   await expect(action(page, 'connect').first()).toBeEnabled();
 });
 
+test('browser handoff preserves a short link with or without clipboard access', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!location.search) return;
+    Object.defineProperty(navigator, 'userAgent', { value: navigator.userAgent + ' MicroMessenger/8.0' });
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (url: string) => {
+      const { dataset } = document.documentElement;
+      if (dataset.copied) throw new Error('denied');
+      dataset.copied = url;
+    } } });
+  });
+  await prepareLogin(page, 'annual', '/am/?ref=wechat&code=private#private');
+  expect(new URL(page.url()).pathname).toBe('/am/');
+  await action(page, 'connect').first().click();
+  const clean = new URL(page.url()).origin + '/am';
+  await action(page, 'copy-link').click();
+  await expect(page.locator('html')).toHaveAttribute('data-copied', clean);
+  await action(page, 'copy-link').click();
+  const manual = page.locator('dialog[data-screen="browser-guide"] input[readonly]');
+  await expect(manual).toHaveValue(clean);
+  await page.goto(await manual.inputValue());
+  await expect(page).toHaveURL(clean);
+  await action(page, 'connect').first().click();
+  await expect(page.locator('html')).toHaveAttribute('data-authorizing', 'true');
+});
+
 test('the browser guide releases the menu and restores an imported report without starting a login', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(() => {

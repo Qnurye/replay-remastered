@@ -1,11 +1,12 @@
 <script lang="ts">
   import { i18n } from '../i18n/store.svelte';
+  import { COPY_PATH } from '../season';
   import GlassLens from '../ui/GlassLens.svelte';
 
   let { primary = false }: { primary?: boolean } = $props();
   let copied = $state(false);
   let manual = $state(false);
-  const link = location.origin + '/';
+  const link = location.origin + COPY_PATH;
 
   async function copy() {
     try {

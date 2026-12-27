@@ -28,7 +28,7 @@
 
 ## 数据与隐私
 
-浏览器直接向 Apple 读取年度数据，并在本机完成分析和绘图。本站没有用户账户、报告数据库或在线海报库。所有海报印同一个短地址 [replay.qnury.es/26](https://replay.qnury.es/26)，它指向首页，无法借此取回任意一份报告。
+浏览器直接向 Apple 读取年度数据，并在本机完成分析和绘图。本站没有用户账户、报告数据库或在线海报库。海报默认印 [replay.qnury.es/26](https://replay.qnury.es/26)。通过[渠道短链接](docs/analytics.md#渠道短链接)打开时，海报沿用该地址。所有入口都打开首页，无法借此取回任意一份报告。
 
 | 数据 | 去向 |
 | --- | --- |
@@ -60,7 +60,7 @@
 | `poster_flip` | 每份当年个人报告首次切到海报 B 面 |
 | `poster_intent` / `poster_result` | 保存或分享的意图 / 同一次操作的结果。系统正常返回也无法证明用户实际发出或存入了相册 |
 | `poster_save` / `poster_share` / `poster_export_error` | 发起图片下载 / 主动选择分享且系统正常返回 / 渲染、下载或分享失败 |
-| `poster_visit` | 访问海报短地址 |
+| `poster_visit` | 访问默认海报地址 `/26`。渠道短链接用 `page_view` 的 `link_channel` 区分 |
 | `api_error` | Apple Music API 返回 401、403、429 或 5xx，按接口类别和实际影响区分 |
 | `$exception` | 初始化、模块、海报故障及未捕获的异常，附类型、构建版本和最多五个本站代码位置 |
 
@@ -228,7 +228,7 @@ pnpm run test:motion
 
 对外只用 `replay.qnury.es`。EdgeOne Pages 在境外区域托管静态文件，`/token`、`/artwork-proxy`、`/c` 和 `/26` 由边缘函数转到固定的 Cloudflare Worker。私钥和 PostHog 项目令牌只保存在 Worker 侧。浏览器直接向 Apple 请求个人播放数据。正式域名由 DNS 管理，Wrangler 不再注册自定义域名。
 
-在生产构建后运行 `pnpm run package:edgeone`，上传 `dist-edgeone` 到直传项目 `replay-eo`。GitHub Actions 使用 `EDGEONE_PAGES_API_TOKEN` 发布，未配置时跳过 EdgeOne 上传。工作流会对比正式站与本次构建的入口，避免把旧版本记为发布成功。
+在生产构建后运行 `pnpm run package:edgeone`，上传 `dist-edgeone` 到直传项目 `replay-eo`。[渠道表](src/lib/short-links.ts)同时生成 EdgeOne 的首页重写规则和 Worker 静态资源的 `_redirects`。GitHub Actions 使用 `EDGEONE_PAGES_API_TOKEN` 发布，未配置时跳过 EdgeOne 上传。工作流会对比正式站与本次构建的首页、渠道入口和指南，避免把旧版本记为发布成功。
 
 正式站还保留最近 24 个旧版本的带哈希脚本、样式、字体和图片。已打开的页面可以在新版发布后继续加载章节、生成海报。入口 HTML 和边缘函数只用当前版本。
 

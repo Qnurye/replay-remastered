@@ -139,7 +139,7 @@ describe('production counters', () => {
     };
     const body = {
       ...batch, ...touch, items, page_id: page_instance, page_kind: 'classical', ref_method: 'utm',
-      referrer_domain: 'news.ycombinator.com', first_touch: touch, last_touch: touch,
+      referrer_domain: 'news.ycombinator.com', first_touch: touch, last_touch: touch, link_code: 'am',
     };
     expect(JSON.stringify(body).length).toBeGreaterThan(1024);
     expect(JSON.stringify(body).length).toBeLessThanOrEqual(8192);
@@ -549,6 +549,18 @@ describe('native analytics compatibility', () => {
   const batch = { ...page, event: 'interaction_batch', page_instance: page_id, sent_ms: 2200 };
   const headers = { 'X-Replay-Delivery': crypto.randomUUID(), 'X-Replay-Time': String(Date.now()) };
 
+  it.each([
+    ['am', 'threads'], ['x', 'x'], ['v', 'v2ex'], ['j', 'jike'],
+    ['b', 'bonjour'], ['w', 'wechat'], ['s', 'sspai'], ['a', 'appinn'],
+  ])('derives the channel of /%s without replacing campaign attribution', async (link_code, link_channel) => {
+    expect((await worker.fetch(post({ ...visit, link_code }), env, ctx)).status).toBe(204);
+    for (const index of [0, 1]) {
+      expect(payload(0, index).properties).toMatchObject({
+        link_code, link_channel, ref: 'xhs', ref_method: 'utm', utm_source: 'xhs', $pathname: '/',
+      });
+    }
+  });
+
   it('keeps the legacy PV and emits one native pageview with the same safe attribution and session', async () => {
     const request = post(visit, { ...headers, Referer: SITE_ORIGIN + '/?private=secret' });
     Object.assign(request, { cf: { country: 'JP' } });
@@ -640,6 +652,8 @@ describe('native analytics compatibility', () => {
 
   it('rejects raw attribution, DOM text, arbitrary diagnostics and forged measurements', async () => {
     for (const invalid of [
+      { ...visit, link_code: 'am', link_channel: 'x' },
+      { ...visit, link_code: 'am?private' }, { ...visit, link_code: '26' }, { ...visit, link_code: '__proto__' },
       { ...visit, first_touch: { ref: 'direct', href: 'secret' } },
       { ...visit, last_touch: { ref: 'direct', utm_campaign: 'secret' } },
       { ...visit, referrer_domain: 'private.github.com' },

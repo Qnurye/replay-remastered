@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { linkPaths } from '../src/lib/short-links.ts';
 
 const production = 'https://replay.qnury.es';
 const origin = process.argv[2] ?? production;
@@ -34,8 +35,8 @@ async function released(path, local) {
   return released(path, local);
 }
 
-async function asset(path, type) {
-  const local = await readFile('dist' + path + (path.endsWith('/') ? 'index.html' : ''));
+async function asset(path, type, file = path) {
+  const local = await readFile('dist' + file + (file.endsWith('/') ? 'index.html' : ''));
   const { response, current } = await released(path, local);
   assert.equal(response.status, 200, path);
   assert.ok(current, 'Unexpected deployed contents for ' + path);
@@ -57,6 +58,7 @@ const pages = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, href]) => {
 });
 for (const page of ['/', '/guides/', '/zh-hant/guides/', '/en/guides/']) assert.ok(pages.includes(page), page);
 const documents = await Promise.all(pages.map(path => asset(path, /text\/html/)));
+await Promise.all(linkPaths.map(path => asset(path, /text\/html/, '/')));
 const html = documents.join('\n');
 const files = new Set([...html.matchAll(/(?:src|href)="(\/assets\/[\w.-]+\.(?:css|js))"/g)].map(match => match[1]));
 assert.ok([...files].some(file => file.endsWith('.js')) && [...files].some(file => file.endsWith('.css')));
@@ -85,4 +87,4 @@ for (const path of ['/26', '/26/']) {
   assert.equal(target.origin, origin);
   assert.equal(target.pathname, '/');
 }
-console.log('Verified deployed entry files, robots.txt, sitemap pages, poster, origin-bound token, artwork validation and private counter requests.');
+console.log('Verified deployed entry files, channel links, robots.txt, sitemap pages, poster, origin-bound token, artwork validation and private counter requests.');

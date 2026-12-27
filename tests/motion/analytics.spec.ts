@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { counterSchema, type BrowserCounter } from '../../src/lib/counter-schema';
 import { SITE_ORIGIN } from '../../src/lib/season';
+import { channelLink } from '../../src/lib/short-links';
 import { importOfflineHistory, openLogin } from './apple';
 import { action, continueFromNotice, expect, test, turn } from './report';
 
@@ -18,8 +19,9 @@ async function capture(page: Page) {
       events.push(counterSchema.parse(request.postDataJSON()));
       return route.fulfill({ status: 204 });
     }
-    if (request.method() !== 'GET' || !(url.pathname === '/' || url.pathname.startsWith('/assets/'))) return route.abort();
-    return route.fulfill({ path: url.pathname === '/' ? 'dist/index.html' : 'dist' + url.pathname });
+    const home = url.pathname === '/' || channelLink(url.pathname);
+    if (request.method() !== 'GET' || !(home || url.pathname.startsWith('/assets/'))) return route.abort();
+    return route.fulfill({ path: home ? 'dist/index.html' : 'dist' + url.pathname });
   });
   return events;
 }
@@ -48,6 +50,11 @@ test('stopping a pending login reports cancellation and keeps the retry availabl
 test('a mobile save and an explicit share keep separate outcomes throughout an Apple report', async ({ page }) => {
   const events = await capture(page);
   await page.addInitScript(() => {
+    const { fillText } = CanvasRenderingContext2D.prototype;
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
+      if (text.startsWith('replay.qnury.es')) document.documentElement.dataset.printed = text;
+      fillText.call(this, text, ...args);
+    };
     Object.defineProperties(navigator, {
       userActivation: { value: { isActive: true } },
       canShare: { value: () => true },
@@ -56,12 +63,14 @@ test('a mobile save and an explicit share keep separate outcomes throughout an A
       } },
     });
   });
-  await openLogin(page, 'monthly', SITE_ORIGIN + '/?utm_source=rednote&utm_content=sensitive');
+  await openLogin(page, 'monthly', SITE_ORIGIN + '/am?utm_source=rednote&utm_content=sensitive');
   await page.evaluate(() => window.dispatchEvent(new Event('accept-login')));
   await continueFromNotice(page);
   const save = nextEvent(page, 'poster_result');
   await action(page, 'poster-save').click();
   await save;
+  await expect(page.locator('html')).toHaveAttribute('data-printed', 'replay.qnury.es/am');
+  await page.locator('html').evaluate(node => node.removeAttribute('data-printed'));
   expect(events.some(event => event.event === 'poster_share')).toBe(false);
   const meter = page.locator('.stage [role="progressbar"][aria-valuemax]');
   await turn(page, Number(await meter.getAttribute('aria-valuemax')));
@@ -74,6 +83,7 @@ test('a mobile save and an explicit share keep separate outcomes throughout an A
   const share = nextEvent(page, 'poster_share');
   await action(page, 'poster-share').click();
   await Promise.all([done, share]);
+  await expect(page.locator('html')).toHaveAttribute('data-printed', 'replay.qnury.es/am');
   const views = events.filter(event => event.event === 'page_view');
   expect(views).toMatchObject([{ ref: 'xhs', ref_method: 'utm', entry: 'home' }]);
   const steps = events.filter(event => event.event === 'connect_progress');
@@ -90,6 +100,7 @@ test('a mobile save and an explicit share keep separate outcomes throughout an A
   ]);
   expect(events.filter(event => event.event === 'poster_share')).toHaveLength(1);
   expect(events.every(event => event.page_id === views[0].page_id)).toBe(true);
+  expect(events.every(event => event.link_code === 'am')).toBe(true);
 });
 
 test('a save with a missing script keeps the imported report, offers a reload and can be retried', async ({ page }) => {

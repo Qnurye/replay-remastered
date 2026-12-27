@@ -30,6 +30,7 @@ it.each([
 it.each([
   ['', 'direct'], ['https://t.co/private', 'x'], ['https://mobile.twitter.com/', 'x'],
   ['https://news.ycombinator.com/item?id=13', 'hn'], ['https://web.okjike.com/a', 'jike'],
+  ['https://bonjour.bio/private', 'bonjour'], ['https://x.appinn.com/', 'appinn'], ['https://meta.appinn.net/t/123', 'appinn'],
   ['https://www.v2ex.com/t/123', 'v2ex'], ['https://x.com.example.org/', 'other'],
   ['https://notgithub.com', 'other'], ['https://example.com/github.com', 'other'], ['invalid', 'other'],
 ])('reduces %s to a source category', (value, expected) => {

@@ -23,6 +23,7 @@ const sources = {
   'instagram.com': 'instagram', 'facebook.com': 'facebook', 'linkedin.com': 'linkedin',
   'youtube.com': 'youtube', 'discord.com': 'discord', 'whatsapp.com': 'whatsapp',
   'chatgpt.com': 'chatgpt', 'perplexity.ai': 'perplexity',
+  'bonjour.bio': 'bonjour', 'appinn.net': 'appinn', 'appinn.com': 'appinn',
 } as const satisfies Record<string, Channel>;
 
 export const referralDomains = Object.keys(sources) as (keyof typeof sources)[];

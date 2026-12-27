@@ -1,7 +1,8 @@
-import config from '../edgeone/edgeone.json';
+import config from '../edgeone/config.mjs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import onRequest from '../edgeone/relay.mjs';
 import worker from '../worker/src/index';
+import { linkPaths } from '../src/lib/short-links.ts';
 
 const production = 'https://replay.qnury.es';
 const staging = 'https://replay-eo.qnury.es';
@@ -193,10 +194,16 @@ it('recovers a stalled token before the browser gives up after ten seconds', asy
   }
 });
 
+it('serves only the exact channel paths as the homepage without redirecting', () => {
+  const paths = ['am', 'x', 'v', 'j', 'b', 'w', 's', 'a'].flatMap(code => ['/' + code, '/' + code + '/']);
+  expect(config.rewrites).toEqual(paths.map(source => ({ source, destination: '/index.html' })));
+  expect(config.headers.length).toBeLessThanOrEqual(30);
+});
+
 it('scopes caching to static files and keeps entry points revalidating', () => {
   const cache = Object.fromEntries(config.caches.map(({ source, cacheTtl }) => [source, cacheTtl]));
   expect(cache['/assets/*']).toBe(31536000);
-  const documents = ['/', '/index.html', '/guides/*', '/tools/*', '/zh-hant/*', '/en/*', '/robots.txt', '/sitemap.xml'];
+  const documents = ['/', '/index.html', '/guides/*', '/tools/*', '/zh-hant/*', '/en/*', '/robots.txt', '/sitemap.xml', ...linkPaths];
   for (const path of [...documents, '/token', '/c', '/26', '/26/']) {
     expect(cache[path]).toBe(0);
   }

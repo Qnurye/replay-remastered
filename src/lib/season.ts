@@ -1,4 +1,5 @@
 import type { DemoScenarioId } from './types';
+import { channelLink } from './short-links';
 
 export const REPORT_YEAR = 2026;
 export const RIBBON_ALBUMS = 24;
@@ -9,7 +10,9 @@ export const APP_TITLE = `${APP_NAME} ${APP_EDITION}`;
 export const SITE_ORIGIN = 'https://replay.qnury.es';
 export const GITHUB_REPO = 'https://github.com/Qnurye/replay-remastered';
 export const POSTER_PATH = '/26';
-export const POSTER_ADDRESS = new URL(SITE_ORIGIN).host + POSTER_PATH;
+const entry = channelLink(globalThis.location?.pathname);
+export const COPY_PATH = entry?.path ?? (globalThis.location?.hash === '#26' ? POSTER_PATH : '/');
+export const POSTER_ADDRESS = new URL(SITE_ORIGIN).host + (entry?.path ?? POSTER_PATH);
 
 export const sampleVariants = {
   'curator-2026': 'crate',
