@@ -64,7 +64,7 @@ export default {
   'chapter.composers': '最愛作曲人',
   'chapter.genre-map': '音樂流派',
   'chapter.genre-seasons': '曲風變遷',
-  'chapter.year-pulse': '年度軌跡',
+  'chapter.year-pulse': '每月回顧',
   'chapter.listening-clock': '聽歌時鐘',
   'chapter.identity': '聽歌畫像',
   'chapter.share-poster': '分享海報',

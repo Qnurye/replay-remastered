@@ -64,7 +64,7 @@ export default {
   'chapter.composers': 'Favorite Composers',
   'chapter.genre-map': 'Genres',
   'chapter.genre-seasons': 'Genre Seasons',
-  'chapter.year-pulse': 'Your Year in Music',
+  'chapter.year-pulse': 'Month by Month',
   'chapter.listening-clock': 'Listening Clock',
   'chapter.identity': 'Portrait',
   'chapter.share-poster': 'Poster',

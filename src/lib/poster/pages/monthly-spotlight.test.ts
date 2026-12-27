@@ -1,89 +1,67 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { buildReplayReport } from '../../analytics';
 import { loadDemoScenario } from '../../demo/datasets';
-import { formatMonth, LOCALE_LIST, quoteTitle, type Locale } from '../../i18n';
-import { monthlySongs } from '../../listening-insights';
-import { leaderNames, monthlyWinners } from '../../monthly-leaders';
-import { monthlySpotlights, type MonthlySpotlight } from '../../monthly-spotlight';
+import { formatMonth, LOCALE_LIST, t } from '../../i18n';
+import { monthlyChart } from '../../monthly-chart';
 import { mockPage } from '../__tests__/mock-page';
 import { yearPulsePoster } from './charts';
 
 const demo = loadDemoScenario('curator-2026');
 if (demo.kind !== 'dataset') throw new Error(demo.kind);
 const report = buildReplayReport(demo.dataset, undefined, 'en');
-const { tracks } = report.analysis;
-const { monthly } = report.portrait.pulse;
-const highlights = monthlySongs(monthly, tracks, report.insights);
-const winners = monthlyWinners(tracks, monthly);
-const leaders = leaderNames(winners);
-const spotlights = monthlySpotlights(winners, highlights);
-const levels = Array<number>(12).fill(1);
-const longTitle = 'The Assassination of Jesse James by the Coward Robert Ford (Original Motion Picture Soundtrack)';
 
-function print(locale: Locale, winners: readonly (MonthlySpotlight | undefined)[], bars = levels, month = 6) {
+it.each(LOCALE_LIST)('prints twelve aligned cover, month, bar, title and hours rows in $value', ({ value: locale }) => {
+  const rows = monthlyChart(report, locale);
   const page = mockPage(report, locale);
-  yearPulsePoster(page, {
-    headline: 'Year', levels: bars, peak: bars.length ? 6 : null, month, ms: bars.length ? 180000 : undefined,
-    leader: leaders[month], highlights, spotlights: winners,
-  });
-  const art = page.cover.mock.calls.map(([, x, y, width]) => ({ x, y, width, height: width }));
-  const text = page.text.mock.calls.map(([value, x, y, width, size, options]) =>
-    ({ value, x, y, width, height: options?.height ?? size * 1.2, options }));
-  return { art, text };
-}
-
-const shown = ({ kind, name }: MonthlySpotlight, locale: Locale) => kind === 'song' ? quoteTitle(name, locale) : name;
-
-it.each(LOCALE_LIST)('sets every monthly winner under its own month without collisions in $value', ({ value: locale }) => {
-  for (const bars of [levels, []]) {
-    for (const winners of [spotlights, spotlights.map(pick => pick && { ...pick, name: longTitle })]) {
-      const { art, text } = print(locale, winners, bars);
-      winners.forEach((pick, month) => {
-        const names = text.filter(item => item.value === shown(pick!, locale) && item.x === art[month].x + art[month].width + 20
-          && item.y >= art[month].y && item.y < art[month].y + art[month].height);
-        expect(names).toHaveLength(1);
-        const caption = text.find(item => item.x === names[0].x && item.y === art[month].y)!;
-        expect(caption.value.split('\u2003')[0]).toBe(formatMonth(month + 1, locale));
-        expect(names[0].y).toBeGreaterThanOrEqual(caption.y + caption.height);
-        expect(names[0].y + names[0].height).toBeLessThanOrEqual(art[month].y + art[month].height);
-        const smallest = names[0].options!.minSize!;
-        expect(smallest).toBeGreaterThanOrEqual(25);
-        expect(names[0].height).toBeGreaterThanOrEqual(2 * Math.ceil(smallest * 1.2));
-        expect(names[0].width).toBeGreaterThanOrEqual(12 * smallest);
-      });
-      const boxes = [...art, ...text.filter(item => item.value)];
-      for (const [index, a] of boxes.entries()) {
-        expect(a.x).toBeGreaterThanOrEqual(72);
-        expect(a.x + a.width).toBeLessThanOrEqual(1008.01);
-        expect(a.y).toBeGreaterThan(500);
-        expect(a.y + a.height).toBeLessThanOrEqual(1704);
-        for (const b of boxes.slice(index + 1)) {
-          const apart = a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
-          expect(apart).toBe(true);
-        }
-      }
-      expect(text.map(item => item.value).join('')).not.toContain(String.fromCodePoint(183));
+  const headline = t('chapter.year-pulse', undefined, locale);
+  yearPulsePoster(page, { rows, headline, month: 6 });
+  expect(page.text.mock.calls[0][0]).toBe(headline);
+  expect(page.text.mock.calls).toHaveLength(37);
+  expect(page.cover.mock.calls).toHaveLength(12);
+  const ctx = { beginPath: vi.fn(), roundRect: vi.fn(), fill: vi.fn(), stroke: vi.fn() };
+  for (const [paint] of page.draw.mock.calls) paint(ctx as unknown as CanvasRenderingContext2D);
+  const bars = ctx.roundRect.mock.calls.filter(([x]) => x > 100);
+  expect(bars).toHaveLength(12);
+  const max = Math.max(...bars.map(call => call[2]));
+  let bottom = 0;
+  rows.forEach(({ label, pick, hours, fraction, portrait }, i) => {
+    const [art, x, y, side, style] = page.cover.mock.calls[i];
+    const [month, title, duration] = page.text.mock.calls.slice(1 + i * 3);
+    const [left, top, width, height] = bars[i];
+    expect(art).toBe(pick?.artwork);
+    expect(style?.radius === side / 2).toBe(portrait);
+    expect(x + side).toBeLessThan(month[1]);
+    expect(month[0]).toBe(formatMonth(i + 1, locale));
+    expect(month[0]).toBe(label);
+    expect(month[1] + month[3]).toBeLessThan(left);
+    expect(top).toBe(y);
+    expect(height).toBe(side);
+    expect(width).toBeCloseTo(fraction * max);
+    expect(title[0]).toBe(pick?.name);
+    expect(title[1]).toBeGreaterThan(left);
+    expect(title[5]?.lines).toBe(2);
+    expect(title[1] + title[3]).toBeLessThan(duration[1]);
+    expect(duration[0]).toBe(hours);
+    expect(duration[5]?.align).toBe('right');
+    expect(duration[1] + duration[3]).toBe(1008);
+    expect(y).toBeGreaterThan(bottom);
+    for (const text of [month, title, duration]) {
+      expect(text[2]).toBe(y);
+      expect(text[5]?.height).toBe(side);
     }
-  }
-});
-
-it('leaves silent months out and gives the remaining winners the full width', () => {
-  const partial = spotlights.map((pick, month) => month < 3 ? pick : undefined);
-  const { art, text } = print('en', partial, levels, 1);
-  expect(art).toHaveLength(4);
-  expect(new Set(art.map(item => item.x))).toEqual(new Set([72]));
-  const named = text.filter(item => partial.some(pick => pick && shown(pick, 'en') === item.value && item.x < 200));
-  expect(named).toHaveLength(3);
-  for (const { width } of named) expect(width).toBeGreaterThan(700);
-});
-
-it('prints a reported artist without inventing artwork, a song or a duration', () => {
-  const page = mockPage(report, 'en');
-  yearPulsePoster(page, {
-    headline: 'Year', levels: [], peak: null, month: 4, leader: { artist: 'Reported', album: undefined },
-    highlights: new Map(),
-    spotlights: Array.from({ length: 12 }, (_, month) => month === 4 ? { kind: 'artist', name: 'Reported' } : undefined),
+    bottom = y + side;
   });
-  expect(page.cover.mock.calls.map(([art]) => art.url)).toEqual(['']);
-  expect(page.text.mock.calls.map(([value]) => value)).toEqual(['May\u2003Artist', 'Reported', 'May', 'Artist', 'Reported']);
+  expect(bottom).toBeLessThan(1720);
+});
+
+it('gives names the full right column for Apple charts with no measured hours', () => {
+  const page = mockPage(report, 'en');
+  const rows = monthlyChart({ ...report, insights: undefined }, 'en');
+  yearPulsePoster(page, { rows, headline: 'Monthly', month: 7 });
+  const ctx = { roundRect: vi.fn(), stroke: vi.fn() };
+  for (const [paint] of page.draw.mock.calls) paint(ctx as unknown as CanvasRenderingContext2D);
+  expect(ctx.stroke).toHaveBeenCalledTimes(12);
+  expect(page.text.mock.calls.slice(1).map(([value]) => value)).toEqual(rows.flatMap(row => [row.label, row.pick?.name]));
+  expect(page.text.mock.calls[2][1] + page.text.mock.calls[2][3]).toBeGreaterThan(980);
+  expect(page.text.mock.calls[16][5]?.weight).toBe('700');
 });

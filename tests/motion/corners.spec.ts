@@ -155,7 +155,7 @@ for (const width of [320, 1100]) {
         await concentric(slide.locator('.thumb-core'), '.thumb');
       }
       if (screen === 'year-pulse') {
-        await concentric(slide.locator('.column .bar'), '.column', 'bottom');
+        await concentric(slide.locator('.column .bar'), '.column', 'endcap');
         await concentric(slide.locator('.column .is-peak'), '.column');
       }
       if (screen === 'share-poster') await concentric(slide.locator('.proof .print'), '.proof');

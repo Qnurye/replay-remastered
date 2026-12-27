@@ -64,7 +64,7 @@ export default {
   'chapter.composers': '좋아하는 작곡가',
   'chapter.genre-map': '장르',
   'chapter.genre-seasons': '장르의 흐름',
-  'chapter.year-pulse': '올해의 음악 기록',
+  'chapter.year-pulse': '월별 기록',
   'chapter.listening-clock': '듣는 시간대',
   'chapter.identity': '청취 프로필',
   'chapter.share-poster': '공유 포스터',

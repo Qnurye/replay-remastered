@@ -64,7 +64,7 @@ export default {
   'chapter.composers': 'お気に入りの作曲家',
   'chapter.genre-map': 'ジャンル',
   'chapter.genre-seasons': 'ジャンルの移り変わり',
-  'chapter.year-pulse': 'この一年の記録',
+  'chapter.year-pulse': '月別の記録',
   'chapter.listening-clock': '聴く時間帯',
   'chapter.identity': 'リスナー像',
   'chapter.share-poster': 'ポスター',

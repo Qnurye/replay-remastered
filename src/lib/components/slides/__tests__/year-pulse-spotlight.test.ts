@@ -33,7 +33,10 @@ it.each(LOCALE_LIST)('pairs each month with one named winner and one selectable 
     expect(names).toHaveLength(12);
     expect(names.every(Boolean)).toBe(true);
     expect(count(body, /class="bar[ "]/g)).toBe(shown.insights ? 12 : 0);
-    expect(body).toContain(t('pulse.album'));
+    expect(body).toContain(t('chapter.year-pulse'));
+    expect(count(body, /class="duration[ "]/g)).toBe(shown.insights ? 12 : 0);
+    expect([...body.matchAll(/data-month="(\d+)"/g)].map(([, month]) => +month)).toEqual(Array.from({ length: 12 }, (_, i) => i));
+    expect(body).not.toMatch(/<p[ >]|class="(?:readout|winner-detail)/);
     expect(body).not.toContain(String.fromCodePoint(183));
   }
 });
