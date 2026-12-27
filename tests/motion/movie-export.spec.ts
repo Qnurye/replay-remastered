@@ -173,6 +173,7 @@ test('the selected portrait side starts the exported flip and returns focus to t
   await enter(page);
   await requireEncoder(page);
   await turn(page, 'identity');
+  const title = await page.locator('.persona .title').innerText();
   const flip = action(page, 'identity-flip');
   await flip.click();
   await expect(flip).toHaveAttribute('aria-pressed', 'true');
@@ -180,9 +181,11 @@ test('the selected portrait side starts the exported flip and returns focus to t
   await action(page, 'poster-save').click();
   await expect(action(page, 'save-video')).toBeEnabled();
   expect(await page.locator('html').getAttribute('data-preview')).toContain(song);
+  expect(await page.locator('html').getAttribute('data-preview')).not.toContain(title);
   await checkFile(page, 'identity', 6);
   const movie = await page.locator('html').getAttribute('data-movie');
   expect(movie).toContain(song);
+  expect(movie).not.toContain(title);
   expect(movie).toMatch(/B 面.*A 面/);
   await page.keyboard.press('Escape');
   await expect(action(page, 'poster-save')).toBeFocused();

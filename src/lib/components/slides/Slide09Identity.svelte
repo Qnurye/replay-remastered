@@ -108,17 +108,10 @@
     : span && formatRecordSpan(i18n.locale, span.yearA, span.yearB, span.gap));
   const activeLabel = $derived(i18n.t(flipped && sideB ? 'slide09.sideBMark' : 'slide09.sideAMark'));
 
-  usePagePoster('identity', page => {
-    const back = flipped && sideB ? sideA : sideB;
-    const year = shown.releaseYear;
-    identityPoster(page, { design, title, portraitLine, song: shown, back, year });
-    if (!back || shown.id === back.id) return;
-    return {
-      kind: 'identity', title, portraitLine,
-      front: { song: shown, year, side: flipped ? 'b' : 'a' },
-      back: { song: back, year: back.releaseYear, side: flipped ? 'a' : 'b' },
-    };
-  });
+  usePagePoster('identity', page => identityPoster(page, {
+    design, portraitLine, flipped,
+    song: shown, year: shown.releaseYear, back: flipped && sideB ? sideA : sideB,
+  }));
 
   function openRecord() {
     airborne = false;

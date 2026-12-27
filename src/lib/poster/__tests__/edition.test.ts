@@ -106,7 +106,7 @@ describe.each([
       for (const page of [front, back]) {
         const text = page.blocks.filter(block => block.kind === 'text').map(block => block.text);
         expect(text.join(' ')).not.toMatch(/Private|undefined|NaN/);
-        expect(text).toContain(report.portrait.verdict.title);
+        expect(text).not.toContain(report.portrait.verdict.title);
         expect(text.at(-1)).toBe('replay.qnury.es/26');
         const covers = page.blocks.filter(block => block.kind === 'cover');
         expect(covers.map(block => block.sleeve.side)).toEqual(page === front ? ['A', 'B'] : ['B', 'A']);
@@ -132,16 +132,18 @@ describe.each([
   });
 });
 
-it('gives the modern edition a large, tightly tracked headline below the lifted sleeves', () => {
+it('centres the modern sleeves between the wordmark and the tightly tracked listening total', () => {
   const report = buildReplayReport(dataset('singles-chaser'));
   const { blocks } = computePosterLayout(report);
   const [cover, inset] = blocks.filter(block => block.kind === 'cover');
   const labels = blocks.filter(block => block.kind === 'text');
-  const title = labels.find(block => block.text === report.portrait.verdict.title)!;
-  expect(cover.y).toBeLessThan(220);
-  expect(inset.y + inset.height).toBeLessThan(title.y);
-  expect(title.style.size).toBeGreaterThan(120);
-  for (const label of [labels[0], title, labels.find(block => block.text === formatNumber(report.insights!.totalMinutes))!]) {
+  const total = labels.find(block => block.text === formatNumber(report.insights!.totalMinutes))!;
+  const above = cover.y - (labels[0].y + labels[0].height);
+  const below = total.y - (inset.y + inset.height);
+  expect(above).toBeGreaterThan(0);
+  expect(Math.abs(above - below)).toBeLessThan(40);
+  expect(total.style.size).toBeGreaterThan(120);
+  for (const label of [labels[0], total]) {
     expect(label.style.weight).toBe('900');
     expect(label.style.tracking).toBeLessThan(0);
   }
@@ -165,7 +167,7 @@ it.each(['流行音乐', '流行樂', '華語流行', '粤语流行', 'K-Pop', '
       expect(report.identity.subtitle).toContain('Hollow Pines');
     }
     const text = computePosterLayout(report, 'a-front', locale).blocks.flatMap(block => block.kind === 'text' ? [block.text] : []);
-    expect(text).toContain(report.identity.label);
+    expect(text).not.toContain(report.identity.label);
   }
 });
 
@@ -190,7 +192,7 @@ it.each(LOCALE_LIST)('gives recent pop albums a consistent title in $value witho
     expect(report.identity.subtitle).toContain('20210310');
   }
   const copy = computePosterLayout(report, 'b-front', locale).blocks.flatMap(block => block.kind === 'text' ? [block.text] : []);
-  expect(copy).toContain(verdict.title);
+  expect(copy).not.toContain(verdict.title);
 });
 
 it('distinguishes a pop back catalogue from recent listening with reliable metadata', () => {

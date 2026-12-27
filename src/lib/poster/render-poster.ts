@@ -1,9 +1,8 @@
 import { featuredTracks } from '../report-tracks';
 import { sanitizeDisplayText as posterText } from '../copy/display-text';
 import { fontFamilies } from '../styles/font-stacks';
-import { getLocale, t, type Locale } from '../i18n';
+import { getLocale, type Locale } from '../i18n';
 import { summaryStats } from './summary-stats';
-import { listenerTitle } from '../i18n/listener-titles';
 import { buildSlidePalette } from '../color';
 import type { Sleeve } from '../pressing';
 import { featuredArtwork, sameCover, shelfAlbums, thumbnail } from './albums';
@@ -71,41 +70,34 @@ export function computePosterLayout(
     blocks.push({ kind: 'album', url, x, y, width: thumbnailSize, height: thumbnailSize });
   });
 
-  const title = listenerTitle(verdict, locale) ?? t('poster.personalTitle', undefined, locale);
   const duo = canFlip && back;
   const loyal = verdict.archetypeKey?.endsWith('-loyal');
   const programme = edition === 'programme';
+  const centerY = 688;
   const heading = modern ? heavy : display;
   const weight = modern ? '900' : '';
 
   addMasthead(blocks, report, locale, palette, width, modern);
-  if (!design && !modern) {
-    text(title, left, programme ? 1030 : 157, width, programme ? 113 : 115, display, textPrimary, 'left', 1, '', 46);
-  }
   if (design) {
     const { treatment } = design;
     const markBelow = treatment === 'hipHop' || treatment === 'pop' || treatment === 'soul';
-    const nameBelow = markBelow || treatment === 'rock' || treatment === 'metal';
-    const size = modern ? 110 : 98;
     const collage = treatment === 'pop' && duo;
     const cinema = treatment === 'cinema' && duo;
-    const markHeight = horizontal ? 250 : markBelow ? 211 : 236;
-    const markY = markBelow ? (horizontal ? 854 : 846) : 158;
-    const nameY = nameBelow ? (horizontal ? 1111 : 1078) : markY + markHeight + 10;
-    blocks.push({ kind: 'lettering', design, x: left, y: markY, width, height: markHeight });
-    text(title, left, nameY, width, size, heading, textPrimary,
-      treatment === 'soul' ? 'right' : 'left', 1, modern ? '900' : '', 36);
-
     const wideProgramme = programme && !shelf.length;
+    const bottom = horizontal ? 1234 : wideProgramme ? 1220 : 1192;
+    const markHeight = 300;
+    const markY = markBelow ? bottom - markHeight : 158;
+    blocks.push({ kind: 'lettering', design, x: left, y: markY, width, height: markHeight });
+
     const margin = wideProgramme && duo ? 84 : 0;
-    const artTop = markBelow ? 174 : nameBelow ? 424 : 568;
-    const artBottom = markBelow ? markY - 34 : nameBelow ? nameY - 30 : horizontal ? 1234 : wideProgramme ? 1220 : 1192;
+    const artTop = markBelow ? 174 : markY + markHeight + 64;
+    const artBottom = markBelow ? markY - 48 : bottom;
     const offset = edition === 'modern' ? 148 : edition === 'vinyl' ? 92 : 0;
     const inset = collage ? 32 : treatment === 'rock' || treatment === 'metal' ? 19 : 0;
     const span = artBottom - artTop - inset * 2;
     const side = cinema ? width / 2 - 8 : Math.min(width - offset - inset * 2, span - (duo && treatment === 'jazz' ? 100 : 0));
     const x = duo ? left + margin + inset : left + (width - offset - side) / 2;
-    const y = cinema ? artTop + (span - side) / 2 : artTop + inset;
+    const y = cinema || !duo ? (artTop + artBottom - side) / 2 : artTop + inset;
     cover(front, x, y, side, false, inset ? -inset / 410 : 0);
     if (duo) {
       const ratio = treatment === 'jazz' ? 0.74 : collage ? 0.7 : horizontal ? 0.56 : 0.48;
@@ -115,34 +107,33 @@ export function computePosterLayout(
         collage ? 0.09 : edition === 'vinyl' && !cinema ? 0.056 : 0);
     }
   } else if (modern) {
-    text(title, left, 968, width, 184, heavy, textPrimary, 'left', 1, '900', 42);
     const size = Math.min(740, width - 148);
     const x = Math.round(left + (width - size - 148) / 2);
-    cover(front, x, duo ? 184 : 560 - size / 2, size, false);
+    cover(front, x, duo ? centerY - 424 : centerY - size / 2, size, false);
     if (duo) {
       const inset = shelf.length ? 348 : 388;
-      cover(duo, right - inset, 936 - inset, inset, true);
+      cover(duo, right - inset, centerY + 424 - inset, inset, true);
     }
   } else if (programme) {
     const size = shelf.length ? 616 : 676;
     const x = Math.round(left + (width - size - (duo ? 100 : 0)) / 2);
-    cover(front, x, duo ? 226 : 278, size, false);
-    if (duo) cover(duo, x + size - 194, 658, 294, true);
+    cover(front, x, duo ? centerY - 394 : centerY - size / 2, size, false);
+    if (duo) cover(duo, x + size - 194, centerY + 100, 294, true);
   } else if (edition === 'gatefold' && !duo) {
     const size = Math.min(width, 788);
-    cover(front, left + (width - size) / 2, 746 - size / 2, size, false);
+    cover(front, left + (width - size) / 2, centerY - size / 2, size, false);
   } else if (edition === 'gatefold' && duo) {
     const inset = shelf.length ? 0 : 46;
     const first = (loyal ? 556 : 506) + inset;
     const second = (loyal ? 402 : 458) + inset;
     const x = left + inset;
-    cover(front, x, 342, first, false);
-    cover(duo, right - inset - second, 1150 - second, second, true);
+    cover(front, x, centerY - 404, first, false);
+    cover(duo, right - inset - second, centerY + 404 - second, second, true);
   } else {
     const size = shelf.length ? 660 : 716;
     const x = left + Math.round((width - size - 92) / 2);
-    cover(front, x, duo ? 362 : 406, size, false);
-    if (duo) cover(duo, x + size - 244, 802, 336, true);
+    cover(front, x, duo ? centerY - 388 : centerY - size / 2, size, false);
+    if (duo) cover(duo, x + size - 244, centerY + 52, 336, true);
   }
 
   const { lead, details } = summaryStats(report, locale);

@@ -163,8 +163,9 @@ test('each chapter has one export, preserves selections and keeps facts in the m
     Object.defineProperty(navigator, 'canShare', { value: () => false });
     const paint = CanvasRenderingContext2D.prototype.fillText;
     CanvasRenderingContext2D.prototype.fillText = function (value, x, y, ...width) {
-      if (this.canvas.width === 1080 && this.canvas.height === 1920 && value.includes(String.fromCodePoint(183))) {
-        document.documentElement.dataset.invalidCaption = value;
+      if (this.canvas.width === 1080 && this.canvas.height === 1920) {
+        const { dataset } = document.documentElement;
+        if (value.includes(String.fromCodePoint(183)) || value === dataset.portraitTitle) dataset.invalidCaption = value;
       }
       return paint.call(this, value, x, y, ...width);
     };
@@ -185,6 +186,11 @@ test('each chapter has one export, preserves selections and keeps facts in the m
       await expect(page.locator('.slide-frame')).not.toContainText(String.fromCodePoint(183));
       await expect(page.locator('[data-action="age-facts"]:visible')).toHaveCount(0);
 
+      if (screen === 'identity') {
+        await page.locator('.persona .title').evaluate(node => {
+          document.documentElement.dataset.portraitTitle = node.textContent!.trim();
+        });
+      }
       const initial = await downloadPoster(save, screen);
       expect(seen.has(initial), 'each chapter should have distinct artwork').toBe(false);
       seen.add(initial);

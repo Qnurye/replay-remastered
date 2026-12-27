@@ -318,7 +318,7 @@ export function buildPortraitCopy(portrait: Portrait, year: number, slides: Slid
     'genre-map': () => genreCue(portrait),
     ...listening,
     identity: () => cue(title, verdict.evidence || aside, ranks),
-    'share-poster': () => cue(posterLine, title, ranks),
+    'share-poster': () => cue(posterLine, null, ranks),
   };
   const cues: Portrait['cues'] = {};
   for (const slide of slides) cues[slide] = chapters[slide]();

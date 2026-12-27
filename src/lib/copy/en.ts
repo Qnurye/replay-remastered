@@ -220,7 +220,7 @@ export function buildPortraitCopyEn(portrait: Portrait, year: number, slides: Sl
     'genre-map': () => genreCue(portrait),
     ...listening,
     identity: () => cue(title, verdict.evidence || aside, ranks),
-    'share-poster': () => cue(b ? `Flip your #${a.rank} over for #${b.rank}.` : `Your #${a.rank} gets the whole poster.`, title, ranks),
+    'share-poster': () => cue(b ? `Flip your #${a.rank} over for #${b.rank}.` : `Your #${a.rank} gets the whole poster.`, null, ranks),
   };
   const cues: Portrait['cues'] = {};
   for (const slide of slides) cues[slide] = chapters[slide]();

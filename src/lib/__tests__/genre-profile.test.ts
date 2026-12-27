@@ -304,7 +304,7 @@ it.each(Object.keys(genreSamples) as GenreSampleId[])('keeps %s artwork legible 
       expect(mark[0].design).toEqual(design);
       const { description, palette } = posterSilhouette(report, side, value, null);
       expect(description).toContain(design.name);
-      expect(description).toContain(verdict.title);
+      expect(description).not.toContain(verdict.title);
       expect(description).not.toContain(report.topSong.name);
       expect(description).not.toContain(report.topSong.artistName);
       expect(description).not.toMatch(/Remastered|https|qnury/);

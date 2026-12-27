@@ -7,10 +7,11 @@ import { formatNumber, LOCALE_LIST, t, type Locale } from '../../i18n';
 import { clockRangeLabel } from '../../i18n/clock';
 import { hourPhrase, monthName } from '../../i18n/listening-copy';
 import { parsePlayHistoryCsvText } from '../../tier-b';
-import * as titles from '../../i18n/listener-titles';
 import { APP_TITLE, POSTER_ADDRESS } from '../../season';
 import type { ReplayReport } from '../../types';
 import { computePosterLayout, posterSides, posterSilhouette, posterText, renderSharePoster } from '../render-poster';
+import { posterTextWriter } from '../layout';
+import { renderPrint } from '../print';
 import type { PosterEdition } from '../edition';
 import { shelfAlbums, thumbnail } from '../albums';
 import { beginExport, canNativeShareFiles, canvasToPngBlob, exportPoster, prefersPhotoSave, sharePosterBlob } from '../share';
@@ -24,7 +25,6 @@ function fixture(scenario: 'curator-2026' | 'edge-sparse' = 'curator-2026') {
   const sparse = scenario === 'edge-sparse';
   report.portrait.sides = { a: 1, b: sparse ? 3 : 91, match: 'same', sideYearGap: sparse ? 0 : 9 };
   report.portrait.age.listeningAge = sparse ? 24 : 30;
-  report.portrait.verdict.title = '让我想想先放哪首';
   return report;
 }
 
@@ -141,9 +141,10 @@ describe.each(['a-front', 'b-front'] as const)('%s poster', variant => {
     const text = blocks.filter(block => block.kind === 'text').map(block => block.text);
     expect(text.filter(label => label.startsWith('#'))).toEqual([]);
     expect(text).toEqual(expect.arrayContaining([
-      APP_TITLE, '让我想想先放哪首', '示例', '37,895', '分钟', '听歌高峰', '7 月\u20032 PM',
+      APP_TITLE, '示例', '37,895', '分钟', '听歌高峰', '7 月\u20032 PM',
       '音乐年龄', '30 岁', 'replay.qnury.es/26',
     ]));
+    expect(text).not.toContain(report.portrait.verdict.title);
     expect(text).not.toContain('2026');
     expect(text.join(' ')).not.toMatch(/年度最常听|Feather|音乐年龄代表曲|Looped|2005|2014|作品跨度/);
     expect(text.join(' ')).not.toMatch(/猜|换你|与 Apple 无关|截止日|×/);
@@ -276,7 +277,7 @@ describe.each(['a-front', 'b-front'] as const)('%s poster', variant => {
   });
 });
 
-it.each(LOCALE_LIST)('prints only listener and listening stats on both sides in $value', ({ value: locale }) => {
+it.each(LOCALE_LIST)('prints only listening stats and branding on both sides in $value', ({ value: locale }) => {
   const report = fixture();
   report.insights = {
     totalMinutes: 12345,
@@ -294,7 +295,6 @@ it.each(LOCALE_LIST)('prints only listener and listening stats on both sides in 
       const copy = blocks.flatMap(block => block.kind === 'text' ? [block.text] : []);
       expect(copy).toEqual([
         APP_TITLE, ...(source === 'demo' ? [t('poster.demoTag', undefined, locale)] : []),
-        titles.listenerTitles[locale].mixed,
         formatNumber(12345, locale), t('slide01.heroUnit', undefined, locale),
         t('poster.peaks', undefined, locale), `${monthName(8, locale)}\u2003${midnight}`,
         t('poster.ageLabel', undefined, locale), t('poster.ageValue', { age: 30 }, locale),
@@ -308,7 +308,6 @@ it('counts distinct credits and albums across the song chart when minutes are mi
   const report = fixture();
   report.source = 'apple-music';
   delete report.insights;
-  report.portrait.verdict.title = '';
   report.analysis.tracks.forEach((song, index) => {
     song.artistName = ['Artist', ' artist ', 'Another', 'Unknown Artist'][index % 4];
     song.albumName = 'Same title';
@@ -316,9 +315,21 @@ it('counts distinct credits and albums across the song chart when minutes are mi
     song.durationInMillis = 300000;
   });
   expect(labels(report)).toEqual([
-    APP_TITLE, '让我想想先放哪首', '2', '组艺人上榜', '上榜专辑', '3', '上榜新歌', '22', '音乐年龄', '30 岁',
+    APP_TITLE, '2', '组艺人上榜', '上榜专辑', '3', '上榜新歌', '22', '音乐年龄', '30 岁',
     'https://', POSTER_ADDRESS,
   ]);
+});
+
+it('keeps the new releases count when its label matches the English portrait title', () => {
+  const demo = loadDemoScenario('singles-chaser');
+  if (demo.kind !== 'dataset') throw new Error('Missing recent chart');
+  const report = buildReplayReport(demo.dataset, undefined, 'en');
+  delete report.insights;
+  const title = report.portrait.verdict.title;
+  expect(title).toBe('New releases');
+  const copy = labels(report, 'en');
+  expect(copy.filter(label => label === title)).toHaveLength(1);
+  expect(copy[copy.indexOf(title) + 1]).toBe(String(report.newVsOld.currentYearCount));
 });
 
 it('keeps real minutes and month with no clock, skipping ties and empty distributions', () => {
@@ -332,7 +343,7 @@ it('keeps real minutes and month with no clock, skipping ties and empty distribu
   report.insights.monthlyMs[1] = 2;
   report.insights.hourlyMs = Array(24).fill(0);
   expect(labels(report, 'en')).toEqual([
-    APP_TITLE, titles.listenerTitles.en.mixed, '1', 'minute', 'Chart artists', '40', 'Chart albums', '41',
+    APP_TITLE, '1', 'minute', 'Chart artists', '40', 'Chart albums', '41',
     'https://', POSTER_ADDRESS,
   ]);
   report.insights.hourlyMs[0] = report.insights.hourlyMs[23] = 7;
@@ -366,7 +377,7 @@ it('uses a measured history total when it is the only time statistic', () => {
 it('prints just the track count for a local chart without names, dates, or listening time', () => {
   const { dataset, tierB } = parsePlayHistoryCsvText('Date Played,Track Description\n2026-03-12,Private', 'private.csv');
   const report = buildReplayReport(dataset, tierB);
-  expect(labels(report, 'en')).toEqual([APP_TITLE, 'My record of the year', '1', 'track on my chart', 'https://', POSTER_ADDRESS]);
+  expect(labels(report, 'en')).toEqual([APP_TITLE, '1', 'track on my chart', 'https://', POSTER_ADDRESS]);
 });
 
 const editions = ['modern', 'programme', 'gatefold', 'vinyl'] as const;
@@ -508,7 +519,7 @@ it('keeps long multilingual titles and artist names out of text and overflow dia
     const { canvas, ctx } = mockCanvas(true);
     expect((await renderSharePoster(canvas, report)).clippedText).toEqual([]);
     const printed = ctx.fillText.mock.calls.map(([value]) => value);
-    expect(printed).toContain('让我想想先放哪首');
+    expect(printed).not.toContain('让我想想先放哪首');
     expect(printed.join('')).not.toMatch(/交响乐团|another|夜曲|e\u0301|[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u200D\uFE0F\u20E3]/u);
   }
 });
@@ -516,30 +527,29 @@ it('keeps long multilingual titles and artist names out of text and overflow dia
 it('wraps a long CJK headline and clips only whole graphemes when it cannot fit', async () => {
   const report = fixture();
   const { canvas, ctx } = mockCanvas();
-  mockImages();
-  const title = vi.spyOn(titles, 'listenerTitle');
-  try {
-    const short = '夜曲'.repeat(25);
-    title.mockReturnValue(short);
-    expect((await renderSharePoster(canvas, report)).clippedText).toEqual([]);
-    const cjk = ctx.fillText.mock.calls.filter(([value]) => /^[夜曲]/u.test(value));
-    expect(cjk).toHaveLength(2);
-    expect(cjk.map(([value]) => value).join('')).toBe(short);
-    expect(cjk[0][2]).toBeLessThan(cjk[1][2]);
-    const long = 'e\u0301'.repeat(400);
-    title.mockReturnValue(long);
-    expect((await renderSharePoster(canvas, report)).clippedText).toEqual([long]);
-    const latin = ctx.fillText.mock.calls.filter(([value]) => /^e/u.test(value));
-    expect(latin).toHaveLength(2);
-    expect(latin[0][0]).toMatch(/^(e\u0301)+$/u);
-    expect(latin[1][0]).toMatch(/^(e\u0301)+…$/u);
-    for (const [value, x, , width] of [...cjk, ...latin]) {
-      ctx.font = value.startsWith('e') ? '46px serif' : '56px serif';
-      expect(ctx.measureText(value).width).toBeLessThanOrEqual(width);
-      expect(x + width).toBeLessThanOrEqual(824);
-    }
-  } finally {
-    title.mockRestore();
+  const print = (headline: string) => renderPrint(canvas, report, 'zh', () => {
+    const layout = computePosterLayout(report);
+    layout.blocks = [];
+    const text = posterTextWriter(layout.blocks, 'serif', '#fff', false);
+    text(headline, 72, 157, 752, 115, 'serif', '#fff', 'left', 1, '', 46);
+    return layout;
+  });
+  const short = '夜曲'.repeat(25);
+  expect((await print(short)).clippedText).toEqual([]);
+  const cjk = ctx.fillText.mock.calls.filter(([value]) => /^[夜曲]/u.test(value));
+  expect(cjk).toHaveLength(2);
+  expect(cjk.map(([value]) => value).join('')).toBe(short);
+  expect(cjk[0][2]).toBeLessThan(cjk[1][2]);
+  const long = 'e\u0301'.repeat(400);
+  expect((await print(long)).clippedText).toEqual([long]);
+  const latin = ctx.fillText.mock.calls.filter(([value]) => /^e/u.test(value));
+  expect(latin).toHaveLength(2);
+  expect(latin[0][0]).toMatch(/^(e\u0301)+$/u);
+  expect(latin[1][0]).toMatch(/^(e\u0301)+…$/u);
+  for (const [value, x, , width] of [...cjk, ...latin]) {
+    ctx.font = value.startsWith('e') ? '46px serif' : '56px serif';
+    expect(ctx.measureText(value).width).toBeLessThanOrEqual(width);
+    expect(x + width).toBeLessThanOrEqual(824);
   }
 });
 
@@ -804,7 +814,7 @@ describe('PNG export', () => {
   });
 });
 
-it('replaces the song-derived short-chart title even in the canvas description', async () => {
+it('omits both the short-chart title and its fallback from the poster and its description', async () => {
   const report = fixture('edge-sparse');
   report.source = 'apple-music';
   report.identity.label = report.portrait.verdict.title = '《Private Single》的选曲人';
@@ -812,9 +822,8 @@ it('replaces the song-derived short-chart title even in the canvas description',
   const { canvas, ctx } = mockCanvas(true);
   const requests = mockImages();
   const { description } = posterSilhouette(report, 'a-front', 'zh', ctx);
-  expect(description).toContain('新建播放列表');
-  expect(description).not.toMatch(/Private Single|B 面/);
+  expect(description).not.toMatch(/新建播放列表|Private Single|B 面/);
   await renderSharePoster(canvas, report);
   expect(requests).toContain(posterSides(report).a.artwork.url);
-  expect(ctx.fillText.mock.calls.map(([value]) => value)).toContain('新建播放列表');
+  expect(ctx.fillText.mock.calls.map(([value]) => value).join(' ')).not.toMatch(/新建播放列表|Private Single/);
 });

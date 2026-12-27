@@ -108,19 +108,25 @@ describe('new and older tracks', () => {
   });
 });
 
-it.each(LOCALE_LIST)('prints the flipped identity, lettering and reading without side marks in $value', ({ value }) => {
+it.each(LOCALE_LIST)('keeps the flipped record, genre and reading without the portrait title in $value', ({ value }) => {
   const page = fixture(value);
   const { verdict, tracks } = page.report.portrait;
   const [back, song] = tracks;
   const design = genreDesign(verdict);
-  identityPoster(page, {
-    title: verdict.title, portraitLine: verdict.aside, design, song, back, year: song.releaseYear,
+  const movie = identityPoster(page, {
+    portraitLine: verdict.aside, design, song, back, year: song.releaseYear, flipped: true,
   });
 
-  expect(page.lettering.mock.calls[0][0]).toEqual(design);
+  expect(movie).toMatchObject({
+    genre: design!.name, portraitLine: verdict.aside, front: { side: 'b' }, back: { side: 'a' },
+  });
+  const [mark, , y, width, height] = page.lettering.mock.calls[0];
+  expect(mark).toEqual(design);
+  expect(width).toBe(936);
+  expect(y + height).toBeLessThan(page.text.mock.calls[0][2]);
   expect(page.cover.mock.calls.map(([art]) => art)).toEqual([back.artwork, song.artwork]);
   expect(page.text.mock.calls.map(([text]) => text)).toEqual([
-    verdict.title, verdict.aside, song.name, `${song.artistName}\u2003${song.releaseYear}`,
+    verdict.aside, song.name, `${song.artistName}\u2003${song.releaseYear}`,
   ]);
   expect(page.draw).toHaveBeenCalledTimes(1);
 });
@@ -129,9 +135,7 @@ it('carries the classical identity lettering to both closing programme covers', 
   const demo = loadDemoScenario('classical-archivist');
   if (demo.kind !== 'dataset') throw new Error('Missing classical chart');
   const report = buildReplayReport(demo.dataset, undefined, 'zh');
-  const page = mockPage(report, 'zh');
   const { verdict } = report.portrait;
-  const song = report.topSong;
   const design = genreDesign(verdict);
 
   expect(design).toEqual({ name: 'Classical', treatment: 'classical' });
@@ -140,27 +144,37 @@ it('carries the classical identity lettering to both closing programme covers', 
     const { blocks } = computePosterLayout(report, side, 'zh');
     const marks = blocks.filter(block => block.kind === 'lettering');
     expect(marks.map(block => block.design)).toEqual([design]);
-    const name = blocks.find(block => block.kind === 'text' && block.text === verdict.title);
-    if (!name) throw new Error('Missing listener title');
-    expect(marks[0].y + marks[0].height).toBeLessThan(name.y);
     const covers = blocks.filter(block => block.kind === 'cover');
     expect(covers).toHaveLength(2);
-    expect(name.y + name.height).toBeLessThanOrEqual(Math.min(...covers.map(block => block.y)));
+    const gap = Math.min(...covers.map(block => block.y)) - (marks[0].y + marks[0].height);
+    expect(gap).toBeGreaterThan(0);
+    expect(gap).toBeLessThan(100);
   }
-  identityPoster(page, { title: verdict.title, portraitLine: verdict.aside, design, song, year: song.releaseYear });
-  const [mark, , y, width, height] = page.lettering.mock.calls[0];
-  expect(mark).toEqual(design);
-  expect(width).toBe(936);
-  expect(y + height).toBeLessThan(page.text.mock.calls[0][2]);
-  expect(page.text.mock.calls[0][0]).toBe(verdict.title);
-  expect(page.text.mock.calls[1][0]).toBe(verdict.aside);
+});
+
+it.each(LOCALE_LIST)('exports the reading alone when no genre leads in $value', ({ value }) => {
+  const demo = loadDemoScenario('curator-2026');
+  if (demo.kind !== 'dataset') throw new Error('Missing mixed chart');
+  const report = buildReplayReport(demo.dataset, undefined, value);
+  const page = mockPage(report, value);
+  const { verdict, tracks } = report.portrait;
+  const [song, back] = tracks;
+  const movie = identityPoster(page, {
+    portraitLine: verdict.aside, design: genreDesign(verdict), song, back, year: song.releaseYear,
+  });
+
+  expect(page.lettering).not.toHaveBeenCalled();
+  expect(page.text.mock.calls[0][0]).toBe(verdict.aside);
+  expect(page.text.mock.calls.map(([text]) => text)).not.toContain(verdict.title);
+  expect(movie).toMatchObject({ kind: 'identity', genre: null, portraitLine: verdict.aside });
+  expect(movie).not.toHaveProperty('title');
 });
 
 it('paints the solo black record with the captured sleeve color and no invented genre', () => {
   const page = fixture();
   const song = { ...page.report.topSong, artwork: { ...page.report.topSong.artwork, bgColor: 'f2a810' } };
-  const { title, evidence } = page.report.portrait.verdict;
-  identityPoster(page, { title, portraitLine: evidence, design: null, song, year: 0 });
+  const { evidence } = page.report.portrait.verdict;
+  identityPoster(page, { portraitLine: evidence, design: null, song, year: 0 });
 
   song.artwork.bgColor = 'aa0000';
   const fills: string[] = [];
@@ -175,5 +189,5 @@ it('paints the solo black record with the captured sleeve color and no invented 
   expect(fills).toContain('#f2a810');
   expect(page.lettering).not.toHaveBeenCalled();
   expect(page.cover).toHaveBeenCalledTimes(1);
-  expect(page.text.mock.calls.map(([text]) => text)).toEqual([title, evidence, song.name, song.artistName]);
+  expect(page.text.mock.calls.map(([text]) => text)).toEqual([evidence, song.name, song.artistName]);
 });

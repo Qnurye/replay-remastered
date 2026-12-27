@@ -180,8 +180,10 @@ function comparison({ panes, heading, seam }: Extract<MovieStory, { kind: 'new-v
 }
 
 function portrait(page: CapturedPage, story: Extract<MovieStory, { kind: 'identity' }>, type: Lettering, art: AlbumArt): Frame {
-  const title = type.line(story.title, 23, 79, 354, 44, { family: type.display, weight: type.weight, min: 21 });
-  const subtitle = type.line(story.portraitLine, 23, 126, 354, 15, { lines: 2, min: 12 });
+  const genre = story.genre && type.line(story.genre, 23, 79, 354, 44, { family: type.display, weight: type.weight, min: 21 });
+  const reading = genre
+    ? type.line(story.portraitLine, 23, 126, 354, 15, { lines: 2, min: 12 })
+    : type.line(story.portraitLine, 23, 96, 354, 21, { lines: 3, min: 12 });
   const faces = [story.front, story.back].map(({ song, year, side }) => {
     const mark = t(side === 'a' ? 'slide09.sideAMark' : 'slide09.sideBMark', undefined, page.locale);
     return { color: color(song), caption: type.caption(song, mark, year) };
@@ -191,8 +193,8 @@ function portrait(page: CapturedPage, story: Extract<MovieStory, { kind: 'identi
     if (turn === previous) return turn;
     backdrop(ctx, faces[0].color, faces[1].color, tint);
     type.header(ctx);
-    title.draw(ctx);
-    subtitle.draw(ctx);
+    if (genre) genre.draw(ctx);
+    reading.draw(ctx);
     drawSquare(ctx, art.disc, 234 - 50 * split, 271, 218 * (1 - 0.12 * split), -360 * turn);
     for (const i of [1 - front, front]) {
       const depth = i === 0 ? swap : 1 - swap;
