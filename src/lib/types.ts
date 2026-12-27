@@ -633,6 +633,7 @@ export interface Portrait {
     trait: ListeningTrait | null;
     title: string;
     aside: string;
+    summary?: string;
     evidence: string;
     example?: FactsSheetRow;
     recordRanks?: PortraitRank[];

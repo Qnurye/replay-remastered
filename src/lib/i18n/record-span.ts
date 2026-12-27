@@ -1,9 +1,9 @@
-import type { Locale } from './messages';
+import { t, type Locale } from './index';
 
 type SpanFormatter = (yearA: number, yearB: number, gap: number) => string;
 
 const APART: Record<Locale, SpanFormatter> = {
-  zh: (yearA, yearB, gap) => `A 面 ${yearA} 年与 B 面 ${yearB} 年相隔 ${gap} 年`,
+  zh: () => '正反两面不同年',
   'zh-TW': (yearA, yearB, gap) => `A 面 ${yearA} 年與 B 面 ${yearB} 年相隔 ${gap} 年`,
   en: (yearA, yearB, gap) => `Side A (${yearA}) and Side B (${yearB}) are ${gap} ${gap === 1 ? 'year' : 'years'} apart`,
   ja: (yearA, yearB, gap) => `A面（${yearA}年）と B面（${yearB}年）は ${gap} 年差`,
@@ -13,7 +13,7 @@ const APART: Record<Locale, SpanFormatter> = {
 };
 
 const SAME_YEAR: Record<Locale, (year: number) => string> = {
-  zh: (year) => `A 面与 B 面均发行于 ${year} 年`,
+  zh: () => '正反面的歌刚好同岁',
   'zh-TW': (year) => `A 面與 B 面均發行於 ${year} 年`,
   en: (year) => `Both Side A and Side B come from ${year}`,
   ja: (year) => `A面も B面も ${year} 年のリリース`,
@@ -24,4 +24,12 @@ const SAME_YEAR: Record<Locale, (year: number) => string> = {
 
 export function formatRecordSpan(locale: Locale, yearA: number, yearB: number, gap: number): string {
   return gap > 0 ? APART[locale](yearA, yearB, gap) : SAME_YEAR[locale](yearA);
+}
+
+const runnerUp: Partial<Record<Locale, string>> = {
+  zh: '榜眼当得心安理得',
+};
+
+export function formatRecordRank(locale: Locale, rank: number) {
+  return (rank === 2 ? runnerUp[locale] : undefined) ?? t('poster.songRank', { rank }, locale);
 }

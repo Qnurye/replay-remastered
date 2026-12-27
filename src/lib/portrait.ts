@@ -488,7 +488,7 @@ type ListenerProfile = Pick<Portrait, 'tracks' | 'overlap' | 'split' | 'repertoi
 
 function listenerReading(
   choice: ReturnType<typeof listeningPreference>, { tracks, overlap, split, credits, territories }: ListenerProfile,
-  lead: Group | undefined, year: number, locale: Locale, evidence: string,
+  lead: Group | undefined, year: number, locale: Locale, summary: string,
 ): Pick<Portrait['verdict'], 'aside' | 'example' | 'recordRanks'> {
   const notes = listenerNotes[locale];
   if (choice.key === 'older') return { aside: notes.oldies(choice.count) };
@@ -550,7 +550,7 @@ function listenerReading(
     const title = shortLabel(first.name);
     if (title) return { aside: notes.newLeader(title, split.current.length) };
   }
-  return { aside: evidence };
+  return { aside: summary };
 }
 
 function verdictFor(
@@ -614,21 +614,22 @@ function verdictFor(
     }
   }
 
-  const evidence = taste ? detail(taste) : '';
+  const evidence = taste ? detail(taste) : small
+    ? t('coverage.trackGap', { count: tracks.length, n: titleTrackMinimum - tracks.length }, locale)
+    : '';
+  const summary = notes.summary?.(preference, subgenre, top.length, small);
   const selected = style?.ranks ?? dominant?.ranks;
   const personal = genre && genre !== 'classical' && selected
     ? genreReading(genre, tracks, selected, subgenre, year, locale)
     : null;
   const trait = personal?.trait ?? null;
   const reading = taste
-    ? personal ?? listenerReading(taste, profile, top[0], year, locale, evidence)
-    : { aside: small
-        ? t('coverage.trackGap', { count: tracks.length, n: titleTrackMinimum - tracks.length }, locale)
-        : t('coverage.partial', undefined, locale) };
+    ? personal ?? listenerReading(taste, profile, top[0], year, locale, summary ?? evidence)
+    : { aside: summary ?? (evidence || t('coverage.partial', undefined, locale)) };
   return {
     format, recency, focus, focusNames: top.map(group => group.name), archetypeKey, preference,
     subgenre, trait, title: listenerTitle({ preference, trait, subgenre }, locale) ?? t('poster.personalTitle', undefined, locale),
-    aside: reading.aside, example: reading.example, recordRanks: reading.recordRanks, evidence,
+    aside: reading.aside, summary, example: reading.example, recordRanks: reading.recordRanks, evidence,
   };
 }
 

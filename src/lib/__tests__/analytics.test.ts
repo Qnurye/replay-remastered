@@ -211,7 +211,7 @@ it('preserves all twelve analytics buckets while describing shared tastes in pla
     }
   }
   expect(buckets.size).toBe(12);
-  expect(labels).toEqual(new Set(['什么都听', '爱听新歌']));
+  expect(labels).toEqual(new Set(['让我想想先放哪首', '就等巡演了']));
 });
 
 it.each([[3, 'archival'], [4, 'balanced'], [7, 'fresh']] as const)(

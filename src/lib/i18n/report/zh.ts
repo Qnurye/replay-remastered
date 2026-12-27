@@ -212,6 +212,6 @@ export default {
   'poster.chartAlbums': '上榜专辑',
   'poster.chartNew': '上榜新歌',
   'poster.demoTag': '示例',
-  'poster.personalTitle': '我的年度唱片',
+  'poster.personalTitle': '新建播放列表',
   'privacy.independent': '与 Apple 无关',
 } as const;

@@ -24,7 +24,7 @@ function fixture(scenario: 'curator-2026' | 'edge-sparse' = 'curator-2026') {
   const sparse = scenario === 'edge-sparse';
   report.portrait.sides = { a: 1, b: sparse ? 3 : 91, match: 'same', sideYearGap: sparse ? 0 : 9 };
   report.portrait.age.listeningAge = sparse ? 24 : 30;
-  report.portrait.verdict.title = '什么都听';
+  report.portrait.verdict.title = '让我想想先放哪首';
   return report;
 }
 
@@ -141,7 +141,7 @@ describe.each(['a-front', 'b-front'] as const)('%s poster', variant => {
     const text = blocks.filter(block => block.kind === 'text').map(block => block.text);
     expect(text.filter(label => label.startsWith('#'))).toEqual([]);
     expect(text).toEqual(expect.arrayContaining([
-      APP_TITLE, '什么都听', '示例', '37,895', '分钟', '听歌高峰', '7 月\u20032 PM',
+      APP_TITLE, '让我想想先放哪首', '示例', '37,895', '分钟', '听歌高峰', '7 月\u20032 PM',
       '音乐年龄', '30 岁', 'replay.qnury.es/26',
     ]));
     expect(text).not.toContain('2026');
@@ -316,7 +316,7 @@ it('counts distinct credits and albums across the song chart when minutes are mi
     song.durationInMillis = 300000;
   });
   expect(labels(report)).toEqual([
-    APP_TITLE, '什么都听', '2', '组艺人上榜', '上榜专辑', '3', '上榜新歌', '22', '音乐年龄', '30 岁',
+    APP_TITLE, '让我想想先放哪首', '2', '组艺人上榜', '上榜专辑', '3', '上榜新歌', '22', '音乐年龄', '30 岁',
     'https://', POSTER_ADDRESS,
   ]);
 });
@@ -496,7 +496,7 @@ it('keeps long multilingual titles and artist names out of text and overflow dia
   const report = fixture();
   const { a, b } = posterSides(report);
   const symbols = '\u{1F469}\u200D\u{1F3A4}\u{1F3FD}\uFE0F\u{1F1EF}\u{1F1F5}1\uFE0F\u20E3';
-  report.portrait.verdict.title = symbols + '什么都听';
+  report.portrait.verdict.title = symbols + '让我想想先放哪首';
   a.artistName = '交响乐团'.repeat(18) + symbols;
   a.name = symbols + '夜曲'.repeat(50);
   b!.name = 'e\u0301'.repeat(400) + symbols;
@@ -508,7 +508,7 @@ it('keeps long multilingual titles and artist names out of text and overflow dia
     const { canvas, ctx } = mockCanvas(true);
     expect((await renderSharePoster(canvas, report)).clippedText).toEqual([]);
     const printed = ctx.fillText.mock.calls.map(([value]) => value);
-    expect(printed).toContain('什么都听');
+    expect(printed).toContain('让我想想先放哪首');
     expect(printed.join('')).not.toMatch(/交响乐团|another|夜曲|e\u0301|[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u200D\uFE0F\u20E3]/u);
   }
 });
@@ -812,9 +812,9 @@ it('replaces the song-derived short-chart title even in the canvas description',
   const { canvas, ctx } = mockCanvas(true);
   const requests = mockImages();
   const { description } = posterSilhouette(report, 'a-front', 'zh', ctx);
-  expect(description).toContain('我的年度唱片');
+  expect(description).toContain('新建播放列表');
   expect(description).not.toMatch(/Private Single|B 面/);
   await renderSharePoster(canvas, report);
   expect(requests).toContain(posterSides(report).a.artwork.url);
-  expect(ctx.fillText.mock.calls.map(([value]) => value)).toContain('我的年度唱片');
+  expect(ctx.fillText.mock.calls.map(([value]) => value)).toContain('新建播放列表');
 });

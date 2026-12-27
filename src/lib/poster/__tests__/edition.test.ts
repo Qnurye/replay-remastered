@@ -4,6 +4,8 @@ import { buildSlidePalette, contrastRatio } from '../../color';
 import { loadDemoScenario } from '../../demo/datasets';
 import { formatNumber, LOCALE_LIST } from '../../i18n';
 import { genreLabels, listenerNotes } from '../../i18n/listener-notes';
+import { listenerTitles } from '../../i18n/listener-titles';
+import { identityTracks } from '../../report-tracks';
 import { APP_TITLE, POSTER_ADDRESS } from '../../season';
 import type { DemoScenarioId } from '../../types';
 import { posterEdition } from '../edition';
@@ -155,8 +157,13 @@ it.each(['流行音乐', '流行樂', '華語流行', '粤语流行', 'K-Pop', '
     expect(report.portrait.verdict.preference).toBe('pop');
     expect(report.portrait.verdict.title).toBe(report.identity.label);
     expect(report.portrait.verdict.evidence).toContain(listenerNotes[locale].genre(40, 100, genreLabels[locale].pop));
-    expect(report.identity.subtitle).toContain('Northbound');
-    expect(report.identity.subtitle).toContain('Hollow Pines');
+    expect(report.portrait.verdict.example).toMatchObject({ label: 'Northbound', detail: 'Hollow Pines' });
+    if (locale === 'zh') {
+      expect(report.identity.subtitle).toBe('只够听一首的话，就这首吧');
+    } else {
+      expect(report.identity.subtitle).toContain('Northbound');
+      expect(report.identity.subtitle).toContain('Hollow Pines');
+    }
     const text = computePosterLayout(report, 'a-front', locale).blocks.flatMap(block => block.kind === 'text' ? [block.text] : []);
     expect(text).toContain(report.identity.label);
   }
@@ -172,10 +179,16 @@ it.each(LOCALE_LIST)('gives recent pop albums a consistent title in $value witho
   const { verdict, split } = report.portrait;
   expect(split.current).toHaveLength(0);
   expect(verdict.archetypeKey).toBe('album-archival-open');
-  expect(verdict.title).toMatch(/pop|流行|ポップ|팝/i);
+  expect(verdict.title).toBe(listenerTitles[locale].pop);
   expect(verdict.evidence).toBe(listenerNotes[locale].genre(100, 100, genreLabels[locale].pop));
-  expect(report.identity.subtitle).toContain('坂本龍一');
-  expect(report.identity.subtitle).toContain('20210310');
+  expect(verdict.example?.label).toBe('坂本龍一');
+  expect(identityTracks(report).a).toMatchObject({ name: '20210310', artistName: '坂本龍一' });
+  if (locale === 'zh') {
+    expect(report.identity.subtitle).toBe('坂本龍一你是不是住这儿了');
+  } else {
+    expect(report.identity.subtitle).toContain('坂本龍一');
+    expect(report.identity.subtitle).toContain('20210310');
+  }
   const copy = computePosterLayout(report, 'b-front', locale).blocks.flatMap(block => block.kind === 'text' ? [block.text] : []);
   expect(copy).toContain(verdict.title);
 });

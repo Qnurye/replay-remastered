@@ -93,6 +93,8 @@ it('counts only reliable old releases, relative to the chart year', () => {
   const { verdict } = buildReplayReport(data).portrait;
   expect(verdict.preference).toBe('older');
   expect(verdict.evidence).toContain('50');
+  expect(verdict.aside).toBe('前奏一响，没有一首肯报年纪');
+  expect(verdict.summary).toBe('真羡慕最早听到它们的人');
 });
 
 it('uses the reporting year and distinguishes new releases from new recordings of classical music', () => {
@@ -102,6 +104,7 @@ it('uses the reporting year and distinguishes new releases from new recordings o
   data.songs[34].releaseYear = data.year;
   const fresh = buildReplayReport(data);
   expect(fresh.portrait.verdict.preference).toBe('fresh');
+  expect(fresh.portrait.verdict.summary).toBe('看到新歌就先加进来，好不好听再说。');
   expect(posterEdition(fresh)).toBe('modern');
   data.songs.forEach(song => song.genreNames = ['Classical']);
   const classical = buildReplayReport(data);
@@ -115,7 +118,9 @@ it('requires both breadth and coverage before describing mixed tastes', () => {
   data.songs.forEach((song, i) => song.genreNames = i < 79 ? [tags[i % 6]] : []);
   expect(buildReplayReport(data).portrait.verdict.preference).not.toBe('mixed');
   data.songs[79].genreNames = ['Country'];
-  expect(buildReplayReport(data).portrait.verdict.preference).toBe('mixed');
+  expect(buildReplayReport(data).portrait.verdict).toMatchObject({
+    preference: 'mixed', summary: '连我自己都好奇下一首会放什么。',
+  });
   data.songs.forEach((song, i) => song.genreNames = [i < 26 ? 'Rock' : tags[1 + i % 5]]);
   expect(buildReplayReport(data).portrait.verdict.preference).not.toBe('mixed');
 });
@@ -134,11 +139,29 @@ it('keeps music tastes independent of age and identifies repeated artists withou
   data.songs.forEach((song, i) => song.artistName = i < 40 ? 'Artist' : `Artist ${i}`);
   const report = buildReplayReport(data);
   expect(report.portrait.verdict.preference).toBe('favorites');
+  expect(report.portrait.verdict.summary).toBe('那几位一出新唱片，我还没听就想说好听。');
   const edition = posterEdition(report);
   report.portrait.age.listeningAge = 19;
   expect(posterEdition(report)).toBe(edition);
   report.portrait.age.listeningAge = 93;
   expect(posterEdition(report)).toBe(edition);
+});
+
+it('uses a neutral line when artist or release information is incomplete', () => {
+  const data = chart();
+  data.songs.forEach(song => song.releaseYear = 0);
+  const report = buildReplayReport(data, undefined, 'zh');
+  expect(report.portrait.verdict).toMatchObject({
+    preference: null, title: '新建播放列表', aside: '我不想被定义。',
+  });
+});
+
+it('does not describe five regular artists on charts with only one', () => {
+  const data = chart();
+  data.songs.forEach(song => song.artistName = 'Only Artist');
+  expect(buildReplayReport(data, undefined, 'zh').portrait.verdict).toMatchObject({
+    preference: 'favorites', aside: '声音一对味就点进去看是谁', evidence: '100 首歌，1 组艺人。',
+  });
 });
 
 it.each(LOCALE_LIST)('keeps short charts neutral in $value and never uses track names for the title', ({ value }) => {
@@ -150,6 +173,8 @@ it.each(LOCALE_LIST)('keeps short charts neutral in $value and never uses track 
   expect(report.portrait.verdict).toMatchObject({
     preference: null, archetypeKey: null, title: t('poster.personalTitle', undefined, value),
   });
-  expect(report.identity.subtitle).toBe(t('coverage.trackGap', { count: 19, n: 1 }, value));
+  const gap = t('coverage.trackGap', { count: 19, n: 1 }, value);
+  expect(report.identity.subtitle).toBe(value === 'zh' ? '口味的事改天再说' : gap);
+  expect(summarizeFacts(report, 'identity', value).paragraphs.join('')).toContain(gap);
   expect(report.identity.label).not.toContain('Private');
 });

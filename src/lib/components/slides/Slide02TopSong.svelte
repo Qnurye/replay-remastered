@@ -158,13 +158,13 @@
   }
 
   .sleeve-row {
+    --cover-size: min(340px, 100%);
     display: flex;
     justify-content: center;
   }
 
   .sleeve {
     position: relative;
-    --cover-size: min(340px, 100%);
     width: var(--cover-size);
     border-radius: var(--sleeve-radius);
     box-shadow: 0 30px 60px -30px rgba(0, 0, 0, 0.6);
@@ -288,6 +288,10 @@
   }
 
   @media (max-width: 719px) {
+    .slide {
+      container-type: inline-size;
+    }
+
     :global([data-edition='gatefold']) .title-block {
       order: -1;
     }
@@ -296,7 +300,7 @@
       justify-content: flex-start;
     }
 
-    :global([data-edition='programme']) .sleeve {
+    :global([data-edition='programme']) .sleeve-row {
       --cover-size: min(74vw, 35dvh, 310px);
     }
   }
@@ -333,17 +337,43 @@
       order: -1;
     }
 
+    :global([data-genre='rock']) .sleeve-row {
+      --cover-size: min(90cqi, 39dvh);
+    }
+
     :global([data-genre='rock']) .sleeve {
-      --cover-size: min(90%, 39dvh);
       rotate: -4deg;
     }
 
     :global([data-genre='pop']) .sleeve-row {
+      --cover-size: min(82cqi, 41dvh);
       justify-content: end;
     }
+  }
 
-    :global([data-genre='pop']) .sleeve {
-      --cover-size: min(82%, 41dvh);
+  @media (max-width: 719px) and (max-height: 760px) {
+    .slide {
+      height: 100%;
+      gap: clamp(10px, 5dvh - 20px, 18px);
+    }
+
+    .sleeve-row {
+      container-type: size;
+      flex: 1 0 140px;
+      max-height: min(var(--cover-size), 100cqi);
+      align-items: start;
+    }
+
+    .sleeve {
+      max-width: 100cqh;
+    }
+
+    .title-block {
+      gap: 6px;
+    }
+
+    .pills .pill {
+      padding-inline: 8px;
     }
   }
 

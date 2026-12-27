@@ -5,7 +5,7 @@
   import GenreMark from '../../ui/GenreMark.svelte';
   import { genreDesign } from '../../genre-design';
   import ReadingText from '../../ui/ReadingText.svelte';
-  import type { RankedSong, ReplayReport, SlideTintHandler } from '../../types';
+  import type { ReplayReport, SlideTintHandler } from '../../types';
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { turnRecord, type RecordTurn } from '../../motion/record-turn';
   import { heroCover } from '../../motion/ribbon-drop';
@@ -14,7 +14,7 @@
   import LiquidGlassRenderer from '../../ui/LiquidGlassRenderer.svelte';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
-  import { formatRecordSpan } from '../../i18n/record-span';
+  import { formatRecordRank, formatRecordSpan } from '../../i18n/record-span';
   import { identityTracks } from '../../report-tracks';
   import { usePagePoster } from '../../poster/page';
   import { identityPoster } from '../../poster/pages/records';
@@ -89,20 +89,22 @@
     onTintOverride?.(palette, shown);
   });
 
-  const portraitLine = $derived(verdict.recordRanks && !verdict.recordRanks.includes(shown.rank)
-    ? verdict.evidence : verdict.aside);
+  const portraitLine = $derived.by(() => {
+    const { recordRanks, aside, summary, evidence } = verdict;
+    if (recordRanks) return recordRanks.includes(shown.rank) ? aside : summary ?? evidence;
+    return flipped && sideB ? summary ?? aside : aside;
+  });
   const title = $derived(verdict.title);
 
-  const yearOf = (song: RankedSong) => report.analysis.age.effectiveYears[song.rank]?.year ?? report.portrait.age.effectiveYears[song.rank]?.year ?? song.releaseYear;
   const span = $derived.by(() => {
     if (!sideB) return null;
-    const yearA = yearOf(sideA);
-    const yearB = yearOf(sideB);
+    const yearA = sideA.releaseYear;
+    const yearB = sideB.releaseYear;
     if (yearA <= 0 || yearB <= 0) return null;
     return { yearA, yearB, gap: Math.abs(yearA - yearB) };
   });
   const spanNote = $derived(verdict.recordRanks
-    ? i18n.t('poster.songRank', { rank: shown.rank })
+    ? formatRecordRank(i18n.locale, shown.rank)
     : span && formatRecordSpan(i18n.locale, span.yearA, span.yearB, span.gap));
   const activeLabel = $derived(i18n.t(flipped && sideB ? 'slide09.sideBMark' : 'slide09.sideAMark'));
 
@@ -112,7 +114,7 @@
     portraitLine,
     song: shown,
     back: flipped && sideB ? sideA : sideB,
-    year: yearOf(shown),
+    year: shown.releaseYear,
   }));
 
   function openRecord() {
@@ -328,13 +330,12 @@
     <div class="readout" aria-live="polite">
       <LiquidGlassRenderer variant="card" />
       {#each faces as face}
-        {@const year = yearOf(face)}
         <div class="face" class:is-shown={face === shown} lang={catalogLang(i18n.locale, face.name, face.artistName)} aria-hidden={face !== shown}>
           <p class="readout-name">{catalogLabel(face.name)}</p>
           <p class="readout-meta tabular">
             <span class="readout-artist">{catalogLabel(face.artistName)}</span>
-            {#if year > 0 && !spanNote}
-              <span class="readout-year">{year}</span>
+            {#if face.releaseYear > 0 && (!spanNote || i18n.locale === 'zh')}
+              <span class="readout-year">{face.releaseYear}</span>
             {/if}
           </p>
         </div>
@@ -943,7 +944,7 @@
     }
 
     .slide.styled .persona .title:lang(zh) {
-      font-size: min(9cqi, 32px);
+      font-size: min(9cqi, 32px, 97cqi / var(--characters));
     }
 
     .slide.styled .face {

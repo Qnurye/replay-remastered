@@ -25,20 +25,22 @@ const afterHan = (name: string) => /^[a-z0-9]/i.test(name) ? ' ' + name : name;
 
 export const genreNotes: Record<Locale, GenreNotes> = {
   zh: {
-    pick: (album, song) => `《${album}》我站《${song}》，不接受调解。`,
+    pick: () => '要是店里突然放到这首，我会假装还没逛完。',
     style: (n, name) => `其中 ${n} 首是 ${name}。`,
-    recordings: (song, a, b) => `《${song}》二选一。我选${beforeHan(afterHan(a))}和${afterHan(b)}。`,
-    discography: (artist, n, albums) => `${artist}？就听过几首。数了下，${albums} 张专辑，${n} 首。`,
-    live: (n, song) => `${n} 首现场版上榜。听《${song}》这场不用抢票。`,
-    remix: (n, song) => `上榜 ${n} 首混音版。你也听《${song}》？咱俩先对一下括号。`,
-    long: (song, duration, rank) => rank === 1 ? `听得最多的《${song}》长 ${time(duration)}。谁先切歌谁请客。` : `《${song}》长 ${time(duration)}，在年榜排第 ${rank}。谁先切歌谁请客。`,
-    decades: (song, from, latest, to, old) => old
-      ? `${from} 年的《${song}》算老歌。等等，${to} 年的《${latest}》也算了？`
-      : `我的新歌是 ${to} 年的《${latest}》。我的老歌是 ${from} 年的《${song}》。`,
-    top: (artist, n, song) => `点了首《${song}》。再看前十，${beforeHan(artist)}还有 ${n - 1} 首在排队。`,
-    duet: (a, b, n) => `${beforeHan(a)}和${beforeHan(afterHan(b))}轮着接了 ${n} 首。谁把年榜排成了 Battle？`,
-    score: (album, n, song) => `《${album}》上榜 ${n} 首。考考你，《${song}》一响是哪一幕？`,
-    lead: (genre, song, artist) => `你最常听的${beforeHan(afterHan(genre))}是${beforeHan(afterHan(artist))}的《${song}》。`,
+    recordings: (song, a, b) => `同一首《${song}》，${beforeHan(a)}和${beforeHan(afterHan(b))}的两个版本今年都没少听，双双进了年榜。`,
+    discography: artist => `顺手催一下${beforeHan(afterHan(artist))}的新专辑`,
+    live: () => '录音室里哪有这股劲儿',
+    remix: () => '我以为这首歌我已经没什么好发现了，直到有人把它重新混了一遍。',
+    long: (song, duration, rank) => rank === 1
+      ? `《${song}》一首就有 ${time(duration)}，照样被我听到了今年单曲榜第一。`
+      : `听到《${song}》时要确认一下蓝牙耳机电量还够不够`,
+    decades: (song, _from, latest, _to, old) => old
+      ? `《${latest}》怎么也算老歌了，副歌我还没学会呢`
+      : `从《${song}》到《${latest}》，耳机线都没了`,
+    top: artist => `${beforeHan(artist)}你是不是住这儿了`,
+    duet: (a, b, n) => `从第 1 名起连着 ${n} 首，${a}、${beforeHan(b)}轮着上，跟打擂台似的。`,
+    score: () => '放到这首时，往窗外看一眼也像刚开场。',
+    lead: () => '只够听一首的话，就这首吧',
   },
   'zh-TW': {
     pick: (album, song) => `《${album}》我投《${song}》一票，不接受異議。`,

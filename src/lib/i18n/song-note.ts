@@ -13,11 +13,11 @@ interface SongNote {
 
 const notes: Record<Locale, SongNote> = {
   zh: {
-    album: n => `这张专辑上榜 ${n} 首。换你，哪首排第一？`,
-    encore: '安可不用喊，我自己按。',
-    returning: '没点错年份。去年这首也在。',
-    plays: n => `第 ${n} 次说「听完这遍就关」。`,
-    guest: artist => `年度歌手是${/^[a-z0-9]/i.test(artist) ? ' ' : ''}${artist}。这页你就当没看见。`,
+    album: () => '以后这张专辑干脆自己单开一张榜单算了',
+    encore: '好想把我的掌声也录进去。',
+    returning: '明年不会还是你吧',
+    plays: n => `一首歌放了 ${n} 遍，反正没听腻`,
+    guest: artist => `别告诉${/^[a-z0-9]/i.test(artist) ? ' ' : ''}${artist}`,
   },
   'zh-TW': {
     album: n => `這張專輯上榜 ${n} 首。換你，哪首排第一？`,

@@ -14,7 +14,7 @@ import { methods } from '../methods';
 import { reportEntry } from '../report-entry';
 import { factsSummaryCopy } from '../facts-summary';
 import { eraExplain } from '../era-explain';
-import { formatRecordSpan } from '../record-span';
+import { formatRecordRank, formatRecordSpan } from '../record-span';
 import { catalogLang } from '../catalog-language';
 import { APP_TITLE } from '../../season';
 
@@ -129,26 +129,45 @@ it.each([
 });
 
 it('spaces Latin composer names and counts credited chart entries', () => {
-  expect(listenerNotes.zh.composer('Bach', 17)).toBe('恭喜 Bach，17 首上榜。请本人上台领奖。');
+  expect(listenerNotes.zh.composer('Bach', 17)).toBe('不知道 Bach 自己听，会喜欢谁的那半秒停顿。');
   expect(listenerNotes['zh-TW'].composer('Bach', 17)).toBe('恭喜 Bach，17 首上榜。請本人上台領獎。');
   expect(listenerNotes['zh-TW'].composer('巴赫', 12)).toBe('恭喜巴赫，12 首上榜。請本人上台領獎。');
 });
 
+it('reserves the runner-up caption for the second song and reports actual ranks elsewhere', () => {
+  expect(formatRecordRank('zh', 2)).toBe('榜眼当得心安理得');
+  for (const rank of [1, 3, 17]) expect(formatRecordRank('zh', rank)).toBe(`年度单曲榜第 ${rank} 名`);
+  expect(formatRecordSpan('zh', 2020, 2016, 4)).toBe('正反两面不同年');
+  expect(formatRecordSpan('zh', 2016, 2016, 0)).toBe('正反面的歌刚好同岁');
+  for (const { value } of LOCALE_LIST) {
+    if (value !== 'zh') expect(formatRecordRank(value, 2)).toBe(t('poster.songRank', { rank: 2 }, value));
+  }
+});
+
 it.each(LOCALE_LIST)('uses actual counts and names for listening preferences in $value', ({ value: locale }) => {
   const notes = listenerNotes[locale];
-  for (const fact of [notes.genre(43, 82, 'R&B'), notes.mix(43, 82), notes.favorites(43, 82), notes.album('Example', 43, 82)]) {
+  for (const fact of [notes.genre(43, 82, 'R&B'), notes.mix(43, 82), notes.favorites(43, 82)]) {
     expect(fact).toContain('43');
     expect(fact).toContain('82');
     expect(fact).not.toMatch(/[{}·—]|undefined/);
   }
+  expect(notes.composer('Example Composer', 17)).toContain('Example Composer');
+  expect(notes.catalog('Example Artist')).toContain('Example Artist');
+  if (locale === 'zh') {
+    expect(notes.newLeader('Example Track', 25)).toBe('刚发出来就这么抓耳朵，明年得什么歌才压得住它？');
+    expect(notes.album('Example Album', 5, 50)).toBe('怎么往下翻老是这张封面？');
+    expect(notes.shuffle(13)).toBe('推荐算法大概已经放弃给我分类了');
+    expect(notes.oldies(76)).toBe('前奏一响，没有一首肯报年纪');
+    return;
+  }
+  expect(notes.album('Example', 43, 82)).toContain('43');
+  expect(notes.album('Example', 43, 82)).toContain('82');
   expect(notes.newLeader('Example Track', 25)).toContain('Example Track');
   expect(notes.newLeader('Example Track', 25)).toContain('25');
-  expect(notes.composer('Example Composer', 17)).toContain('Example Composer');
   expect(notes.composer('Example Composer', 17)).toContain('17');
   expect(notes.album('Example Album', 5, 50)).toContain('Example Album');
   expect(notes.shuffle(13)).toContain('13');
   expect(notes.oldies(76)).toContain('76');
-  expect(notes.catalog('Example Artist')).toContain('Example Artist');
 });
 
 it('states the report benefit before giving import instructions', () => {

@@ -1,7 +1,8 @@
-import type { ListeningGenre } from '../types';
+import type { ListeningGenre, ListeningPreference, Subgenre } from '../types';
 import type { Locale } from './messages';
 
 interface ListenerNotes {
+  summary?: (preference: ListeningPreference | null, style: Subgenre | null, artists: number, small: boolean) => string;
   genre: (count: number, total: number, name: string) => string;
   mix: (styles: number, most: number) => string;
   favorites: (count: number, total: number) => string;
@@ -66,12 +67,28 @@ export const listenerNotes: Record<Locale, ListenerNotes> = {
     genre: (n, total, name) => `你最常听的 ${total} 首歌里，有 ${n} 首是${afterHan(name)}。`,
     mix: (styles, most) => `榜单里有 ${styles} 种曲风，最多的一种也只有 ${most} 首。`,
     favorites: (n, total) => `${total} 首歌里，有 ${n} 首来自你最常听的五组艺人。`,
-    composer: (name, n) => `恭喜${afterHan(name)}，${n} 首上榜。请本人上台领奖。`,
-    album: (album, n, limit) => `《${album}》只选一首？光是前 ${limit} 名，我就选了 ${n} 首。`,
-    shuffle: n => `年榜里有 ${n} 种曲风。车上的蓝牙还给我连吗？`,
-    oldies: n => `${n} 首歌都满十岁了。换点新的？行，我开随机播放。`,
-    catalog: artist => `${beforeHan(artist)}发了新歌，怎么连几年前的也一起上榜了？`,
-    newLeader: (track, n) => `${n} 首新歌上榜。我先出《${track}》，该你了。`,
+    composer: name => `不知道${beforeHan(afterHan(name))}自己听，会喜欢谁的那半秒停顿。`,
+    album: () => '怎么往下翻老是这张封面？',
+    shuffle: () => '推荐算法大概已经放弃给我分类了',
+    oldies: () => '前奏一响，没有一首肯报年纪',
+    catalog: artist => `希望等${beforeHan(afterHan(artist))}下次发新歌的时候，我还在听以前的歌。`,
+    newLeader: () => '刚发出来就这么抓耳朵，明年得什么歌才压得住它？',
+    summary(preference, style, artists, small) {
+      switch (preference) {
+        case null: return small ? '口味的事改天再说' : '我不想被定义。';
+        case 'fresh': return '看到新歌就先加进来，好不好听再说。';
+        case 'older': return '真羡慕最早听到它们的人';
+        case 'mixed': return '连我自己都好奇下一首会放什么。';
+        case 'albums': return '歌和歌中间的空白也不想跳过';
+        case 'favorites':
+        case 'artists':
+          return preference === 'favorites' && artists >= 5
+            ? '那几位一出新唱片，我还没听就想说好听。'
+            : '声音一对味就点进去看是谁';
+        case 'classical': return '翻到熟曲子，我还是先看是哪版录音。';
+        default: return `提起${afterHan(style ?? genreLabels.zh[preference])}，朋友大概会直接转头看我。`;
+      }
+    },
   },
   'zh-TW': {
     genre: (n, total, name) => `你最常聽的 ${total} 首歌裡，有 ${n} 首是${afterHan(name)}。`,
