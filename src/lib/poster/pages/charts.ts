@@ -1,28 +1,17 @@
 import { STICKER_FRAME, streamBands, streamLayout } from '../../genre-stream';
-import { formatMonth, quoteTitle, t } from '../../i18n';
-import { monthName } from '../../i18n/listening-copy';
-import type { monthlySongs } from '../../listening-insights';
-import type { monthlyLeaders } from '../../monthly-leaders';
+import { formatMonth } from '../../i18n';
+import type { MonthRow } from '../../monthly-chart';
 import type { BandTone } from '../../ui/band-tones';
 import type { PosterPage } from '../page';
-import { chartMinutes } from './chart-clock';
 
 const LEFT = 72;
 const WIDTH = 936;
 
-function monthTicks(page: PosterPage, y: number, selected?: number) {
-  const ticks = [0, 3, 6, 9];
-  if (selected !== undefined && !ticks.includes(selected)) ticks.push(selected);
-  for (const month of ticks) {
-    const active = month === selected;
-    if (!active && selected !== undefined && Math.abs(month - selected) === 1) continue;
-    const position = selected === undefined ? month / 11 : (month + 0.5) / 12;
-    const width = selected !== undefined && (month === 0 || month === 11) ? WIDTH / 12 : 134;
-    const x = Math.max(0, WIDTH * position - width / 2);
-    page.text(formatMonth(month + 1, page.locale), LEFT + x, y, width, 32, {
-      align: position === 0 ? 'left' : 'center',
-      color: active ? page.palette.textPrimary : page.palette.textSecondary,
-      weight: active ? '600' : '400',
+function monthTicks(page: PosterPage, y: number) {
+  for (const month of [0, 3, 6, 9]) {
+    const x = Math.max(0, WIDTH * month / 11 - 67);
+    page.text(formatMonth(month + 1, page.locale), LEFT + x, y, 134, 32, {
+      align: month === 0 ? 'left' : 'center', color: page.palette.textSecondary, weight: '400',
     });
   }
 }
@@ -105,90 +94,58 @@ export function genreSeasonsPoster(page: PosterPage, headline: string, series: G
 
 interface PulsePoster {
   headline: string;
-  note?: string;
-  levels: number[];
-  peak: number | null;
-  month: number;
-  ms?: number;
-  leader: ReturnType<typeof monthlyLeaders>[number];
-  highlights: ReturnType<typeof monthlySongs>;
-  selectable: number[];
+  rows: readonly MonthRow[];
+  month?: number;
 }
 
-function monthlyBars(page: PosterPage, { levels, month, peak }: PulsePoster, bottom: number) {
-  const column = WIDTH / 12;
-  const ink = page.palette.textPrimary;
-  page.draw(ctx => {
-    ctx.fillStyle = ink;
-    levels.forEach((level, index) => {
-      const height = level * (bottom - 536);
-      if (!height) return;
-      ctx.globalAlpha = index === month ? 1 : index === peak ? 0.62 : 0.3;
-      ctx.beginPath();
-      ctx.roundRect(LEFT + (index + 0.22) * column, bottom - height, column * 0.56, height, 8);
-      ctx.fill();
-    });
-  });
-  monthTicks(page, bottom + 24, month);
-}
+export function yearPulsePoster(page: PosterPage, { headline, rows, month }: PulsePoster) {
+  if (!rows.length) return;
+  const { textPrimary } = page.palette;
+  const timed = rows.some(row => row.hours);
+  const illustrated = rows.some(row => row.pick);
+  const pitch = Math.min(158, 1380 / rows.length);
+  const side = Math.round(pitch * 0.76);
+  const label = LEFT + (illustrated ? side + 22 : 0);
+  const bar = label + 116;
+  const end = LEFT + WIDTH;
+  const width = end - bar - (timed ? 168 : 0);
+  const top = 1014 - pitch * rows.length / 2;
 
-function monthlyCovers(page: PosterPage, { selectable, month, highlights }: PulsePoster, bottom: number) {
-  const radius = 10;
-  const outlineOffset = 8;
-  const rows = Math.ceil(selectable.length / 6);
-  const columns = Math.ceil(selectable.length / rows);
-  const side = Math.min(276, WIDTH / columns - 30);
-  const stride = side + 30;
-  const top = (536 + bottom + 64 - rows * (side + 80)) / 2;
-  selectable.forEach((index, order) => {
-    const row = Math.floor(order / columns);
-    const count = Math.min(columns, selectable.length - row * columns);
-    const x = 540 - count * stride / 2 + order % columns * stride + 15;
-    const y = top + row * (side + 80);
+  page.text(headline, LEFT, top - 154, WIDTH, 82, { family: 'display', height: 108, minSize: 52 });
+  rows.forEach(({ month: index, label: name, pick, hours, fraction, portrait }, order) => {
+    const y = top + order * pitch + (pitch - side) / 2;
     const active = month === index;
-    if (active) {
-      const ink = page.palette.textPrimary;
+    const weight = active ? '600' : '400';
+    if (pick?.artwork?.url && !pick.artwork.isPlaceholder) {
+      const radius = portrait ? side / 2 : 13;
+      page.cover(pick.artwork, LEFT, y, side, { radius, shadow: false });
       page.draw(ctx => {
-        ctx.strokeStyle = ink;
-        ctx.lineWidth = 5;
-        ctx.beginPath();
-        const span = side + 2 * outlineOffset;
-        ctx.roundRect(x - outlineOffset, y - outlineOffset, span, span, radius + outlineOffset);
+        ctx.strokeStyle = textPrimary;
+        ctx.lineWidth = 2;
+        ctx.globalAlpha = 0.24;
+        ctx.roundRect(LEFT + 1, y + 1, side - 2, side - 2, radius - 1);
         ctx.stroke();
       });
+    } else if (pick) {
+      page.text(Array.from(pick.name)[0], LEFT, y, side, 40, { height: side, align: 'center' });
     }
-    page.cover(highlights.get(index)!.artwork, x, y, side, { radius, rank: index + 1 });
-    page.text(formatMonth(index + 1, page.locale), x, y + side + 14, side, 32, {
-      align: 'center', weight: active ? '600' : '400', color: active ? page.palette.textPrimary : page.palette.textSecondary,
-    });
-  });
-}
-
-export function yearPulsePoster(page: PosterPage, state: PulsePoster) {
-  const { locale, palette } = page;
-  const { headline, note, month, levels, highlights, leader, ms } = state;
-  const song = highlights.get(month);
-  const leaders: [string, string][] = [];
-  if (leader.artist) leaders.push([t('slide04.topArtist', undefined, locale), leader.artist]);
-  if (leader.album) leaders.push([t('slide04.topAlbum', undefined, locale), leader.album]);
-  const top = 1600 - (song ? 286 : 0) - leaders.length * 80;
-  page.headline(headline, note);
-  if (levels.length) monthlyBars(page, state, top - 148);
-  else monthlyCovers(page, state, top - 148);
-
-  const name = monthName(month, locale);
-  const caption = song ? t('pulse.monthTop', { month: name }, locale) : name;
-  page.text(caption, LEFT, top, ms ? 570 : WIDTH, 46, { weight: '600', height: 60 });
-  if (ms) page.text(chartMinutes(ms, locale), 656, top, 352, 41, { align: 'right', height: 60 });
-  if (song) {
-    page.cover(song.artwork, LEFT, top + 92, 236, { radius: 16, shadow: true, rank: month + 1 });
-    page.text(quoteTitle(song.name, locale), 350, top + 96, 658, 56, { catalogContext: song.artistName, lines: 2, height: 148, weight: '600' });
-    page.text(song.artistName, 350, top + 256, 658, 40, { catalogContext: song.name, color: palette.textSecondary, height: 72, lines: 2 });
-  }
-  const start = top + (song ? 378 : 92);
-  leaders.forEach(([label, value], index) => {
-    const y = start + index * 80;
-    page.text(label, LEFT, y, 270, 35, { height: 64, color: palette.textSecondary });
-    page.text(value, 362, y, 646, 40, { height: 64, lines: 2, weight: '500', align: 'right' });
+    page.text(name, label, y, 103, 35, { height: side, weight, color: textPrimary, minSize: 26 });
+    if (fraction > 0) {
+      page.draw(ctx => {
+        ctx.fillStyle = textPrimary;
+        ctx.globalAlpha = active ? 0.23 : 0.15;
+        ctx.beginPath();
+        ctx.roundRect(bar, y, width * fraction, side, 16);
+        ctx.fill();
+      });
+    }
+    if (pick) {
+      page.text(pick.name, bar + 18, y, width - 36, 37, {
+        height: side, weight: active ? '700' : '500', lines: 2, minSize: 29, catalogContext: pick.artistName ?? '',
+      });
+    }
+    if (hours) {
+      page.text(hours, end - 156, y, 156, 34, { height: side, align: 'right', minSize: 26, weight, color: textPrimary });
+    }
   });
 }

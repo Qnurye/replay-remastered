@@ -78,45 +78,45 @@ export function eraPosterLine(locale: Locale, { role, title, artist, year, rank,
         rank: traditional ? `年度單曲榜第 ${rank} 名是` : `年度单曲榜第 ${rank} 名是`,
         year: traditional ? `${year} 年的歌裡，你聽得最多的是` : `${year} 年的歌里，你听得最多的是`,
       }[role];
-      if (year <= 0 || role === 'year') return `${lead}${track}。`;
-      if (origin === 'composition') return `${lead}${track}，${traditional ? '作品寫於' : '作品写于'} ${year} 年。`;
+      if (year <= 0 || role === 'year') return `${lead}${track}`;
+      if (origin === 'composition') return `${lead}${track}，${traditional ? '作品寫於' : '作品写于'} ${year} 年`;
       const verb = origin === 'recording-title' ? (traditional ? '錄製' : '录制') : (traditional ? '發行' : '发行');
-      return `${lead}${credit}在 ${year} 年${verb}的《${title}》。`;
+      return `${lead}${credit}在 ${year} 年${verb}的《${title}》`;
     }
     case 'en': {
       const lead = {
         top: 'Your most played song was', representative: 'Your listening age sounds like',
         rank: `Your #${rank} song was`, year: `Your most played song from ${year} was`,
       }[role];
-      return `${lead} “${title}”${artist ? ' by ' + artist : ''}${role === 'year' ? '' : date}.`;
+      return `${lead} “${title}”${artist ? ' by ' + artist : ''}${role === 'year' ? '' : date}`;
     }
     case 'ja': {
       const lead = {
         top: 'いちばん聴いたのは', representative: '音楽年齢にいちばん近いのは',
         rank: `年間${rank}位は`, year: `${year}年の曲でいちばん聴いたのは`,
       }[role];
-      return `${lead}${artist ? artist + 'の' : ''}「${title}」${role === 'year' ? '' : date}。`;
+      return `${lead}${artist ? artist + 'の' : ''}「${title}」${role === 'year' ? '' : date}`;
     }
     case 'ko': {
       const lead = {
         top: '가장 많이 들은 곡은', representative: '음악 나이와 가장 잘 맞는 곡은',
         rank: `연간 ${rank}위는`, year: `${year}년 곡 중 가장 많이 들은 곡은`,
       }[role];
-      return `${lead} ${artist ? artist + '의 ' : ''}‘${title}’${role === 'year' ? '' : date}입니다.`;
+      return `${lead} ${artist ? artist + '의 ' : ''}‘${title}’${role === 'year' ? '' : date}입니다`;
     }
     case 'fr': {
       const lead = {
         top: 'Votre titre le plus écouté est', representative: 'Le titre qui reflète votre âge musical est',
         rank: `Votre numéro ${rank} est`, year: `Votre titre le plus écouté parmi les sorties de ${year} est`,
       }[role];
-      return `${lead} ${guillemets(title)}${artist ? ' de ' + artist : ''}${role === 'year' ? '' : date}.`;
+      return `${lead} ${guillemets(title)}${artist ? ' de ' + artist : ''}${role === 'year' ? '' : date}`;
     }
     case 'es': {
       const lead = {
         top: 'Tu canción más escuchada fue', representative: 'La canción que refleja tu edad musical es',
         rank: `Tu número ${rank} fue`, year: `La canción de ${year} que más escuchaste fue`,
       }[role];
-      return `${lead} «${title}»${artist ? ' de ' + artist : ''}${role === 'year' ? '' : date}.`;
+      return `${lead} «${title}»${artist ? ' de ' + artist : ''}${role === 'year' ? '' : date}`;
     }
   }
 }

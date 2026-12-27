@@ -2,7 +2,7 @@ import { RAIL_CELL_RADIUS } from '../cover-geometry';
 import { createSpringLoop } from '../motion/spring-rig';
 import { FRAME_SETTLED } from '../motion/stage-flight';
 import { observeReducedMotion } from '../motion/reduced-motion';
-import { createSpring, retargetSpring, stepSpring } from './rida-physics';
+import { createSpring, retargetSpring, stepSpring } from '../motion/spring';
 import { artworkThumb } from '../api/apple-artwork';
 import {
   cellCorners,

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import {
-  buildSlidePalette, contrastRatio, hexToRgb, hslToHex, normalizeHex, paletteToCssVars,
+  buildSlidePalette, contrastRatio, coverSwatch, hexToRgb, hslToHex, normalizeHex, paletteToCssVars,
   relativeLuminance, rgbToHsl,
 } from '../color';
 
@@ -38,4 +38,29 @@ it('keeps legible cover colors intact', () => {
   })).toMatchObject({
     bg: '#101112', textPrimary: '#fefcef', textSecondary: '#dfdad2', accent: '#ce9870', isDark: true,
   });
+});
+
+const inkedCover = {
+  url: 'cover', bgColor: '#151515', textColor1: '#FFFFFF', textColor2: '#DDD',
+  textColor3: 'b74529', textColor4: '#666',
+};
+
+it.each(['#151515', '#888888', '#ffffff'])('uses a vivid artwork ink on neutral %s paper', bgColor => {
+  const cover = { ...inkedCover, bgColor, textColor4: '#23bfff' };
+  const palette = buildSlidePalette(cover);
+  expect(coverSwatch(cover)).toBe('#23bfff');
+  expect(palette.sourceBg).toBe(bgColor);
+  expect(rgbToHsl(hexToRgb(palette.bg)).s).toBeGreaterThan(0.5);
+  expect(palette.contrastPrimary).toBeGreaterThanOrEqual(7);
+  expect(palette.contrastSecondary).toBeGreaterThanOrEqual(4.5);
+  expect(contrastRatio(palette.accent, palette.bg)).toBeGreaterThanOrEqual(3);
+});
+
+it('keeps genuine greys and placeholders out of the accent selection, in either cache order', () => {
+  expect(coverSwatch({ ...inkedCover, textColor3: '#d9a066' })).toBe('#151515');
+  expect(coverSwatch({ ...inkedCover, textColor3: 'eaeaea' })).toBe('#151515');
+  expect(coverSwatch({ ...inkedCover, bgColor: 'bogus' })).toBe('');
+  expect(buildSlidePalette({ ...inkedCover, isPlaceholder: true }).bg).toBe('#151515');
+  expect(buildSlidePalette(inkedCover).bg).not.toBe('#151515');
+  expect(buildSlidePalette({ ...inkedCover, hasSourceBg: false }).bg).toBe('#151515');
 });

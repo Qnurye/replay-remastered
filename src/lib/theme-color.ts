@@ -1,4 +1,4 @@
-import { normalizeHex } from './color';
+import { normalizeHex } from './color-rgb';
 
 export const DEFAULT_THEME_COLOR = '#11100f';
 

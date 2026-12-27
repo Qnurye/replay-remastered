@@ -6,13 +6,14 @@
   import { interruptDrag } from '../../motion/pointer-interruption';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { annualMinutes } from '../../listening-insights';
+  import { REPORT_YEAR } from '../../season';
   import { buildColorRibbon, ribbonGradient, ribbonSongStops } from '../../analytics';
   import { createSpringRig } from '../../motion/spring-rig';
   import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
-  import type { PreviewPlayerSnapshot, RankedSong, ReplayReport, SlidePalette } from '../../types';
+  import type { PreviewPlayerSnapshot, RankedSong, ReplayReport, SlideTintHandler } from '../../types';
   import { PREVIEW_SECONDS, isPlaybackEngaged, type PreviewPlayerController } from '../../audio/preview-player';
-  import { buildSlidePalette, normalizeHex } from '../../color';
+  import { buildSlidePalette, coverSwatch } from '../../color';
   import { CRATE_RADIUS, crateSlotStyle, sleeveSize } from '../../cover-geometry';
   import { observeReducedMotion } from '../../motion/transition';
   import { heroCover } from '../../motion/ribbon-drop';
@@ -25,7 +26,6 @@
   import LiquidGlassRenderer from '../../ui/LiquidGlassRenderer.svelte';
   import NowPlayingCard from '../../ui/NowPlayingCard.svelte';
   import { i18n } from '../../i18n/store.svelte';
-  import type { MessageKey } from '../../i18n';
   import { usePagePoster } from '../../poster/page';
   import { colorRibbonPoster } from '../../poster/pages/library';
 
@@ -33,7 +33,7 @@
     report: ReplayReport;
     entryOpen?: boolean;
     player?: PreviewPlayerController;
-    onTintOverride?: (palette: SlidePalette | null) => void;
+    onTintOverride?: SlideTintHandler;
   }
 
   let { report, player, entryOpen = false, onTintOverride }: Props = $props();
@@ -49,8 +49,6 @@
   const FOLLOW = { dampingRatio: 1, response: 0.13 };
   const EDGE_RESISTANCE = 0.3;
   const coarsePointer = new MediaQuery('(pointer: coarse)');
-
-  type Mood = ReplayReport['portrait']['light']['paletteMood'] | 'shelf';
 
   interface Stripe {
     song: RankedSong;
@@ -85,7 +83,6 @@
   let dragging = $state(false);
   let railActive = $state(false);
   let restIndex = $state(initialIndex);
-  let tintIndex = $state(initialIndex);
   let snapshot = $state<PreviewPlayerSnapshot>({
     activeSongId: null,
     isPlaying: false,
@@ -106,7 +103,7 @@
   const stripes = $derived<Stripe[]>(
     portrait.tracks.map((song) => ({
       song,
-      hex: normalizeHex(song.artwork.bgColor),
+      hex: coverSwatch(song.artwork) || '#808080',
     })),
   );
   const last = $derived(Math.max(0, stripes.length - 1));
@@ -125,29 +122,15 @@
   const railGradient = $derived(ribbonGradient(bands) ?? 'none');
   const thumbLight = $derived(0.6 + 0.4 * (lumaOfHex(active?.hex ?? '') ?? 0));
   const selectedStop = $derived(stops.find(stop => stop.rank === active?.song.rank));
-  const focusedSong = $derived(stripes[Math.min(last, Math.max(0, tintIndex))]?.song);
-  const palette = $derived(focusedSong ? buildSlidePalette(focusedSong.artwork) : null);
+  const palette = $derived(active ? buildSlidePalette(active.song.artwork) : null);
   const totalMinutes = $derived(annualMinutes(report));
   const minuteUnit = $derived(i18n.t(totalMinutes === 1 ? 'slide01.heroSingleUnit' : 'slide01.heroUnit'));
   const minutes = $derived(totalMinutes === undefined ? undefined : i18n.number(totalMinutes));
-  const mood = $derived<Mood>(portrait.light.validRanks.length ? portrait.light.paletteMood : 'shelf');
-
-  const MOOD_KEYS: Record<Mood, [MessageKey, MessageKey]> = {
-    shelf: ['slide01.shelfA', 'slide01.shelfB'],
-    muted: ['slide01.moodMutedA', 'slide01.moodMutedB'],
-    dark: ['slide01.moodDarkA', 'slide01.moodDarkB'],
-    light: ['slide01.moodLightA', 'slide01.moodLightB'],
-    warm: ['slide01.moodWarmA', 'slide01.moodWarmB'],
-    cool: ['slide01.moodCoolA', 'slide01.moodCoolB'],
-    balanced: ['slide01.moodBalancedA', 'slide01.moodBalancedB'],
-  };
-
-  const words = $derived(MOOD_KEYS[mood].map((key) => i18n.t(key)));
   const canPreview = $derived(canPreviewSong(active?.song));
   const hasPreviews = $derived(stripes.some(({ song }) => canPreviewSong(song)));
 
   usePagePoster('color-ribbon', page => {
-    const story = { tracks: portrait.tracks, center, bands, minutes, minuteUnit, words };
+    const story = { tracks: portrait.tracks, center, bands, minutes, minuteUnit };
     colorRibbonPoster(page, story);
     if (story.tracks.length > 1) return { kind: 'color-ribbon', ...story };
   });
@@ -156,7 +139,7 @@
 
   $effect(() => player?.subscribe((next) => (snapshot = next)));
 
-  $effect(() => { onTintOverride?.(palette); });
+  $effect(() => { onTintOverride?.(palette, active?.song); });
 
   $effect(() => {
     const surface = crateCtrlEl;
@@ -213,7 +196,6 @@
       if (position === targetPos) {
         windowStart = center;
         windowEnd = center;
-        if (!dragging && restIndex === position) tintIndex = restIndex;
       }
     }
     if (thumb) {
@@ -283,7 +265,6 @@
     destination = null;
     dragging = false;
     aim(restIndex);
-    if (displayPos === restIndex) tintIndex = restIndex;
     carryPlayback(restIndex);
   }
 
@@ -511,20 +492,20 @@
 
 <article class="slide" data-locale={i18n.locale}>
   <header class="copy">
-    {#if minutes !== undefined}
-      <h1 class="time">
+    <h1 class="hero">
+      {#if minutes !== undefined}
         <span class="lead">{i18n.t('slide01.heroLead')}</span>
         <span class="amount">
           <strong class="minutes"><RollingNumber value={minutes} from={0} paused={entryOpen} proportional /></strong>
           <span class="unit">{minuteUnit}</span>
         </span>
-      </h1>
-    {:else}
-      <h1 class="mood" style:--characters={Math.max(...words.map(word => [...word].length))}>
-        <span>{words[0]}</span>
-        <span>{words[1]}</span>
-      </h1>
-    {/if}
+      {:else}
+        {#if report.year !== REPORT_YEAR}
+          <span class="lead">{i18n.t('slide01.heroYear', { year: report.year })}</span>
+        {/if}
+        <span class="player-name">{i18n.t('slide01.heroPlayer')}</span>
+      {/if}
+    </h1>
   </header>
 
   <div
@@ -658,7 +639,7 @@
     container-type: inline-size;
   }
 
-  .time, .mood {
+  .hero {
     display: flex;
     flex-direction: column;
     margin: 0;
@@ -699,17 +680,13 @@
     font-size: min(18cqi, 12svh, 106px);
   }
 
-  .mood {
-    font-size: min(14cqi, 54px, 95cqi / var(--characters));
-    line-height: 1.05;
+  .player-name {
+    font: 600 min(13cqi, 9svh, 64px) / 1.15 var(--font-body);
+    letter-spacing: -0.02em;
+    white-space: nowrap;
   }
 
-  .mood span + span {
-    color: color-mix(in srgb, var(--text-primary) 74%, transparent);
-  }
-
-  :global([data-edition='modern']) .minutes,
-  :global([data-edition='modern']) .mood {
+  :global([data-edition='modern']) .minutes {
     font-family: var(--font-heavy);
     font-weight: 900;
   }
@@ -992,11 +969,6 @@
 
       .copy {
         grid-area: 1 / 2;
-      }
-
-      .mood {
-        flex-direction: row;
-        font-size: 32px;
       }
     }
   }

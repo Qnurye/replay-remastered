@@ -9,7 +9,7 @@ function shelf(count: number, center: number): RibbonStory {
   const demo = loadDemoScenario('singles-chaser');
   if (demo.kind !== 'dataset') throw new Error('No chart');
   const report = buildReplayReport(demo.dataset);
-  return { tracks: report.portrait.tracks.slice(0, count), center, bands: [], minuteUnit: '', words: [] };
+  return { tracks: report.portrait.tracks.slice(0, count), center, bands: [], minuteUnit: '' };
 }
 
 it('keeps a short window around the selected album, even when playing backwards from the last track', () => {

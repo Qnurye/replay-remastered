@@ -3,7 +3,7 @@
   import { flushSync, onMount, untrack } from 'svelte';
   import { fly } from 'svelte/transition';
   import type { ReportAction } from '../../metrics';
-  import type { PosterVariant, ReplayReport, SlidePalette } from '../../types';
+  import type { PosterVariant, ReplayReport, SlideTintHandler } from '../../types';
   import type { Locale } from '../../i18n';
   import { springValue } from '../../motion/spring-value.svelte';
   import { createImageLoader } from '../../poster/images';
@@ -32,7 +32,7 @@
     onOpenTierB?: () => void;
     onConnectAppleMusic: () => void;
     onReportAction: (event: ReportAction) => void;
-    onTintOverride?: (palette: SlidePalette | null) => void;
+    onTintOverride?: SlideTintHandler;
   }
 
   interface ReadyPrint {
@@ -98,7 +98,7 @@
   let imageUrl = $state<string>();
 
   $effect(() => {
-    if (current) onTintOverride?.(current.layout.palette);
+    if (current) onTintOverride?.(current.layout.palette, current.variant === 'b-front' ? sides.b : sides.a);
   });
 
   $effect(() => () => onTintOverride?.(null));

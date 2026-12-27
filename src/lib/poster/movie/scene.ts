@@ -1,6 +1,7 @@
 import { buildSlidePalette, hexToRgb, isDarkLuminance, luminanceRgb } from '../../color';
 import { crateSlot } from '../../cover-geometry';
 import { getLocaleMeta, t } from '../../i18n';
+import { REPORT_YEAR } from '../../season';
 import { prepareCanvasFonts } from '../../styles/font-loading';
 import { withCancellation } from '../../timeout';
 import type { RankedSong } from '../../types';
@@ -97,15 +98,16 @@ function crate(ctx: CanvasRenderingContext2D, art: AlbumArt, position: number, p
 }
 
 function shelf(page: CapturedPage, story: RibbonStory, route: ReturnType<typeof ribbonRoute>, type: Lettering, art: AlbumArt): Frame {
-  const { minutes, minuteUnit, words } = story;
+  const { minutes, minuteUnit } = story;
+  const showYear = minutes === undefined && page.report.year !== REPORT_YEAR;
   const { display: family, weight, line } = type;
   const lead = minutes !== undefined
     ? line(t('slide01.heroLead', undefined, page.locale), 23, 64, 354, 20, { weight: '600' })
-    : line(words[0], 23, 71, 354, 44, { family, weight });
+    : showYear ? line(t('slide01.heroYear', { year: page.report.year }, page.locale), 23, 66, 354, 20, { weight: '600' }) : null;
   const unit = line(minuteUnit, 0, 129, 100, 17, { weight: '600' });
   const value = minutes !== undefined
     ? line(minutes, 23, 112, 342 - unit.advance, page.heavy ? 70 : 74, { family, weight, min: 32 })
-    : line(words[1], 23, 122, 354, 44, { family, weight });
+    : line(t('slide01.heroPlayer', undefined, page.locale), 23, showYear ? 123 : 99, 354, 44, { family, weight });
   const labels = route.tracks.map(song => ({
     caption: type.caption(song, '#' + String(song.rank).padStart(2, '0')),
     color: color(song),
@@ -117,7 +119,7 @@ function shelf(page: CapturedPage, story: RibbonStory, route: ReturnType<typeof 
     const travel = Math.abs((position - stops[0]) / (stops[1] - stops[0]));
     backdrop(ctx, labels[from].color, labels[to].color, mix, lerp(312, 88, travel));
     type.header(ctx);
-    lead.draw(ctx);
+    lead?.draw(ctx);
     value.draw(ctx);
     if (minutes !== undefined) {
       ctx.save();

@@ -11,6 +11,7 @@ function surface(offsetTop = 0) {
   const animations: Animation[] = [];
   const node = Object.assign(new EventTarget(), {
     offsetTop,
+    offsetHeight: 457,
     style: { removeProperty: vi.fn() },
     animate: vi.fn(() => {
       const animation = { currentTime: 0, cancel: vi.fn() } as unknown as Animation;
@@ -27,6 +28,7 @@ describe('overlapping slides', () => {
     const scroll = pinExitingFrames([node], node, undefined, 102);
     expect(scroll).toBe(0);
     expect(node.style.top).toBe('-102px');
+    expect(node.style.height).toBe('457px');
   });
 
   it('restores a reversed slide and keeps both other exits at their viewport positions', () => {
@@ -39,6 +41,7 @@ describe('overlapping slides', () => {
     const scroll = pinExitingFrames([list, centered, latest], latest, list, 0);
     expect(scroll).toBe(102);
     expect(list.style.removeProperty).toHaveBeenCalledWith('top');
+    expect(list.style.removeProperty).toHaveBeenCalledWith('height');
     expect(parseFloat(centered.style.top) - scroll).toBe(65);
     expect(parseFloat(latest.style.top) - scroll).toBe(12);
   });

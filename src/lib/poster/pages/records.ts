@@ -149,13 +149,14 @@ export function identityPoster(page: PosterPage, selection: IdentitySelection) {
   const tilt = design && ['rock', 'metal'].includes(design.treatment) ? -0.06 : 0;
   const artY = artFirst ? 204 : design ? 846 : 744;
   const markY = artFirst ? 868 : 186;
-  const titleY = design ? markY + 244 : 230;
+  const titleY = design ? markY + 264 : 230;
+  const titleHeight = design ? 136 : 184;
   const label = normalizeHex(song.artwork.bgColor);
 
   if (design) page.lettering(design, 72, markY, 936, 218);
-  page.text(title, 72, titleY, 936, design ? 82 : 110, { family: 'display', lines: 2 });
-  page.text(portraitLine, 72, titleY + (design ? 204 : 272), 936, 38, {
-    lines: 4, color: page.palette.textSecondary,
+  page.text(title, 72, titleY, 936, design ? 82 : 110, { family: 'display', lines: 2, height: titleHeight });
+  page.text(portraitLine, 72, titleY + titleHeight + 12, 936, 38, {
+    lines: 4, height: 128, color: page.palette.textSecondary,
   });
   page.draw(ctx => paintDisc(ctx, { x: 716, y: artY + 300, radius: 280, material: 'vinyl', label }));
   sleeve(page, selection, 166, artY, 600, tilt);

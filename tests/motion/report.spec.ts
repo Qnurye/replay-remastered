@@ -239,7 +239,7 @@ test('a late font does not shift text that is already laid out', async ({ page }
   await enter(page);
   await turn(page, 'top-songs');
   await frames(page, 4);
-  const samples = await page.locator('.story-line, .story-bridge').evaluateAll(async nodes => {
+  const samples = await page.locator('.selected-song, .story-line').evaluateAll(async nodes => {
     const source = performance.getEntriesByType('resource').find(entry => new URL(entry.name).pathname.endsWith('.woff2'));
     if (!source) throw new Error('Expected a font in the production build');
     const font = new FontFace('Late test font', `url("${source.name}")`);
@@ -479,13 +479,24 @@ test('comparison, monthly leaders, clock and vinyl respond without moving their 
       (month as HTMLButtonElement).click();
       await new Promise(requestAnimationFrame);
       const box = document.querySelector('.month-result')!.getBoundingClientRect();
-      results.push({ height: box.height, y: box.top + scrollY, active: month.getAttribute('aria-checked') });
+      const cover = month.querySelector('.month-cover')!.getBoundingClientRect();
+      const label = month.querySelector('.month-label')!.getBoundingClientRect();
+      const bar = month.querySelector('.bar')!.getBoundingClientRect();
+      const name = month.querySelector('.winner')!.getBoundingClientRect();
+      const hours = month.querySelector('.duration')!.getBoundingClientRect();
+      results.push({
+        height: box.height, y: box.top + scrollY, active: month.getAttribute('aria-checked'),
+        month: month.getAttribute('data-month'), top: label.top + scrollY, right: hours.right,
+        aligned: cover.right <= label.left && label.right <= bar.left && bar.left <= name.left
+          && name.right <= hours.left && name.top >= bar.top - 1 && name.bottom <= bar.bottom + 1,
+      });
     }
     return results;
   });
   expect(data).toHaveLength(12);
   expect(data.every(row => row.active === 'true')).toBe(true);
-  for (const key of ['y', 'height'] as const) {
+  expect(data.every((row, i) => row.month === String(i) && row.aligned && (!i || row.top > data[i - 1].top))).toBe(true);
+  for (const key of ['y', 'height', 'right'] as const) {
     const values = data.map(row => row[key]);
     expect(Math.max(...values) - Math.min(...values)).toBeLessThan(1);
   }

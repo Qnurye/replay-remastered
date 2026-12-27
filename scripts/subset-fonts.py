@@ -158,7 +158,7 @@ def make_cjk(locale, region):
     headings = extract('landing.questionFallback')
     palette = extract('slide01.mood', 'slide01.shelf', 'slide01.hero') - headings
     units = extract('slide02.topSong', 'slide02.secondSong', 'slide02.thirdSong', 'slide02.nthSong',
-                    'slide03.loopUnit', 'slide04.countUnit', 'slide05.ageUnit', 'slide06.unitYears',
+                    'slide04.countUnit', 'slide05.ageUnit', 'slide06.unitYears',
                     'chapter.composers') - palette
     controls = extract('landing.connect', 'landing.openMine', 'landing.loading', 'landing.importHistory',
                        'landing.private', 'common.sessionSaved', 'common.signOut')
@@ -168,7 +168,7 @@ def make_cjk(locale, region):
                            'slide01.heroUnit', 'slide01.heroSingleUnit') | cjk(localized['listening-copy'] + ('월' if region == 'kr' else '月'))
     poster_headings = poster_stats | extract('pulse.peak', 'pulse.monthlyTitle', 'clock.peak', 'seasons.',
                                             'chapter.top-songs', 'chapter.composers', 'slide08.kicker',
-                                            'chapter.genre-map', 'chapter.listening-clock')
+                                            'chapter.genre-map', 'chapter.year-pulse', 'chapter.listening-clock')
     titles |= poster_headings
     genres = (root / 'src/lib/i18n/listener-notes.ts').read_text().split('export const genreLabels = {', 1)[1]
     genre_names = genres.split(f'\n  {key}: {{', 1)[1].split('\n  },', 1)[0]
@@ -180,7 +180,7 @@ def make_cjk(locale, region):
     sans = source / f'NotoSansCJK{region}-Regular.otf'
     serif = source / f'NotoSerifCJK{region}-Regular.otf'
     black = source / f'NotoSansCJK{region}-Black.otf'
-    bold_titles = cjk(localized['listener-titles']) | extract('slide01.mood', 'slide01.shelf', 'slide01.hero', 'slide05.ageUnit')
+    bold_titles = cjk(localized['listener-titles']) | extract('slide01.mood', 'slide01.shelf', 'slide01.hero', 'slide05.ageUnit', 'chapter.year-pulse')
     body = f'Replay Text {region.upper()}'
     display = f'Replay Display {region.upper()}'
     write(sans, f'sans-{region}-start', controls, body)

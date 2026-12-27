@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { shortLabel } from '../../genre-reading';
   import { catalogLabel } from '../../copy/display-text';
   import RollingNumber from '../../ui/RollingNumber.svelte';
   import { interruptDrag } from '../../motion/pointer-interruption';
@@ -8,7 +9,7 @@
   import ReadingText from '../../ui/ReadingText.svelte';
   import { createSpringRig } from '../../motion/spring-rig';
   import { untrack } from 'svelte';
-  import type { PreviewPlayerSnapshot, RankedAlbum, RankedArtist, RankedSong, ReplayReport, SlidePalette } from '../../types';
+  import type { PreviewPlayerSnapshot, RankedAlbum, RankedArtist, RankedSong, ReplayReport, SlideTintHandler } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { heroCover } from '../../motion/ribbon-drop';
@@ -28,7 +29,7 @@
   interface Props {
     report: ReplayReport;
     player?: PreviewPlayerController;
-    onTintOverride?: (palette: SlidePalette | null) => void;
+    onTintOverride?: SlideTintHandler;
   }
 
   interface Pose {
@@ -165,11 +166,11 @@
     selectedArtist ? catalogLabel(selectedArtist.name) : selectedAlbum ? i18n.quote(catalogLabel(selectedAlbum.name)) : '',
   );
   const heroMetaArtist = $derived(selectedArtist ? '' : catalogLabel(selectedAlbum?.artistName ?? ''));
-  const kicker = $derived(
-    selectedArtist
-      ? i18n.t('slide04.artistKicker', { base: eligibleCount })
-      : i18n.t('slide04.kicker', { base: eligibleCount }),
-  );
+  const kicker = $derived.by(() => {
+    const name = shortLabel(selectedArtist?.name ?? selectedAlbum?.name ?? '');
+    if (name) return i18n.t('slide04.namedKicker', { base: eligibleCount, name: heroTitle });
+    return i18n.t(selectedArtist ? 'slide04.artistKicker' : 'slide04.kicker', { base: eligibleCount });
+  });
   const countUnit = $derived(i18n.t('slide04.countUnit'));
   const appleMusic = $derived(i18n.t('common.appleMusic'));
 
@@ -215,7 +216,7 @@
   });
 
   $effect(() => {
-    if (heroArtwork) onTintOverride?.(buildSlidePalette(heroArtwork));
+    if (heroArtwork) onTintOverride?.(buildSlidePalette(heroArtwork), crateMode ? focusedTrack : spines[0]);
   });
 
   $effect(() => {

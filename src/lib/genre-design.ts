@@ -1,6 +1,7 @@
 import type { ListeningGenre, Portrait } from './types';
 
 const designs = {
+  classical: ['Classical', 'classical'],
   rock: ['ROCK', 'rock'],
   metal: ['METAL', 'metal'],
   alternative: ['ALTERNATIVE', 'rock'],
@@ -18,7 +19,7 @@ const designs = {
   country: ['Country', 'folk'],
   soundtrack: ['OST', 'cinema'],
   ambient: ['AMBIENT', 'ambient'],
-} as const satisfies Record<Exclude<ListeningGenre, 'classical'>, readonly [string, string]>;
+} as const satisfies Record<ListeningGenre, readonly [string, string]>;
 
 export type GenreDesign = {
   name: string;

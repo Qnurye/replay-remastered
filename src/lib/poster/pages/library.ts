@@ -1,8 +1,11 @@
-import { formatNumber, isZhLocale, quoteTitle, t, type Locale } from '../../i18n';
+import { ribbonSongStops } from '../../analytics';
+import { coverSwatch } from '../../color';
+import { quoteTitle, t } from '../../i18n';
 import { validDuration } from '../../catalog-name';
-import { trackAt } from '../../report-tracks';
-import type { RankedSong, ResolvedArtwork } from '../../types';
+import { REPORT_YEAR } from '../../season';
+import type { ColorRibbonStop, RankedSong, ResolvedArtwork } from '../../types';
 import { posterCaption, type PageText, type PosterPage, type RibbonStory } from '../page';
+import { stackText } from '../text-stack';
 
 function centered(page: PosterPage, value: string, top: number, size: number, options: PageText = {}) {
   page.text(value, 72, top, 936, size, { align: 'center', ...options });
@@ -28,122 +31,135 @@ function coverFan(page: PosterPage, tracks: RankedSong[], center: number) {
     const { artwork, rank } = sides[i];
     const side = i % 2 ? 1 : -1;
     const outer = i >= 2;
-    const size = outer ? 424 : 492;
-    const x = 540 - size / 2 + side * (outer ? 206 : 132);
-    page.cover(artwork, x, outer ? 780 : 716, size, { rank, rotation: side * (outer ? 0.21 : 0.105), shadow: true });
+    const size = outer ? 396 : 460;
+    const x = 540 - size / 2 + side * (outer ? 192 : 124);
+    page.cover(artwork, x, outer ? 764 : 702, size, { rank, rotation: side * (outer ? 0.21 : 0.105), shadow: true });
   }
-  page.cover(active.artwork, 240, 630, 600, { rank: active.rank, shadow: true });
+  page.cover(active.artwork, 260, 620, 560, { rank: active.rank, shadow: true });
 }
 
-export function colorRibbonPoster(page: PosterPage, { tracks, center, bands, minutes, minuteUnit, words }: RibbonStory) {
+function playerPanel(page: PosterPage, { name, artistName, rank }: RankedSong) {
+  const { textPrimary, textSecondary } = page.palette;
+  page.draw(ctx => {
+    ctx.roundRect(72, 1252, 936, 340, 56);
+    ctx.fillStyle = textPrimary;
+    ctx.globalAlpha = 0.07;
+    ctx.fill();
+  });
+  page.text(t('poster.songRank', { rank }, page.locale), 120, 1290, 840, 36, { color: textSecondary });
+  page.text(name, 120, 1342, 840, 66, { catalogContext: artistName, weight: '600', lines: 2, height: 160 });
+  if (artistName) page.text(artistName, 120, 1506, 840, 44, { catalogContext: name, color: textSecondary });
+}
+
+function playerRail(page: PosterPage, { artwork, rank }: RankedSong, bands: ColorRibbonStop[]) {
+  const selected = ribbonSongStops(bands).find(stop => stop.rank === rank);
+  const stripes = bands.map(({ hex, start, end }) => ({
+    hex, left: Math.round(start * 936), right: Math.round(end * 936),
+  }));
+  page.draw(ctx => {
+    ctx.save();
+    ctx.roundRect(72, 1662, 936, 56, 16);
+    ctx.clip();
+    for (const { hex, left, right } of stripes) {
+      ctx.fillStyle = hex;
+      ctx.fillRect(72 + left, 1662, right - left, 56);
+    }
+    ctx.strokeStyle = page.palette.textPrimary;
+    ctx.globalAlpha = 0.3;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.restore();
+    if (!selected) return;
+    const x = 72 + 936 * (selected.start + selected.end) / 2;
+    ctx.shadowColor = 'rgba(0,0,0,.4)';
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 5;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.roundRect(x - 26, 1644, 52, 92, 26);
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = coverSwatch(artwork) || '#808080';
+    ctx.beginPath();
+    ctx.roundRect(x - 16, 1654, 32, 72, 16);
+    ctx.fill();
+  });
+}
+
+export function colorRibbonPoster(page: PosterPage, { tracks, center, bands, minutes, minuteUnit }: RibbonStory) {
   const secondary = page.palette.textSecondary;
   if (minutes !== undefined) {
     centered(page, t('poster.totalTime', undefined, page.locale), 210, 52, { color: secondary });
     centered(page, minutes, 280, 182, { family: 'display' });
     centered(page, minuteUnit, 500, 54, { color: secondary });
   } else {
-    centered(page, words[0], 230, 126, { family: 'display' });
-    centered(page, words[1], 390, 112, { family: 'display', color: secondary });
+    const showYear = page.report.year !== REPORT_YEAR;
+    if (showYear) centered(page, t('slide01.heroYear', { year: page.report.year }, page.locale), 254, 52, { color: secondary });
+    centered(page, t('slide01.heroPlayer', undefined, page.locale), showYear ? 330 : 292, 128, { weight: '600' });
   }
 
   coverFan(page, tracks, center);
-  const active = tracks[center];
-  page.text(t('poster.songRank', { rank: active.rank }, page.locale), 72, 1286, 936, 36, { color: secondary });
-  page.text(active.name, 72, 1342, 936, 74, { catalogContext: active.artistName, family: 'display', lines: 2, height: 176 });
-  if (active.artistName) page.text(active.artistName, 72, 1532, 936, 46, { catalogContext: active.name, color: secondary });
-
-  const stripes = bands.map(({ hex, start, end }) => ({
-    hex, left: Math.round(start * 936), right: Math.round(end * 936),
-  }));
-  page.draw(ctx => {
-    for (const { hex, left, right } of stripes) {
-      ctx.fillStyle = hex;
-      ctx.fillRect(72 + left, 1648, right - left, 64);
-    }
-  });
+  playerPanel(page, tracks[center]);
+  playerRail(page, tracks[center], bands);
 }
 
-export function topSongPoster(page: PosterPage, song: RankedSong, rankLabel: string, tripleFirst: boolean) {
+export function topSongPoster(
+  page: PosterPage, song: RankedSong, rankLabel: string, tripleFirst: boolean, note: string | null = null,
+) {
   const { locale, palette } = page;
   page.cover(song.artwork, 104, 216, 872, { rank: song.rank, shadow: true });
+  const title = { family: 'display', size: 108, wrappedSize: 88, minSize: 48 } as const;
+  const closing = { value: note ?? '', size: 44, wrappedSize: 42, minSize: 28, gap: 36 };
   if (tripleFirst) {
     const accolades = [
       t('slide02.tripleSong', undefined, locale),
       t('slide02.tripleAlbum', undefined, locale),
       t('slide02.tripleArtist', undefined, locale),
     ];
-    centered(page, song.artistName, 1136, 108, { catalogContext: song.name, family: 'display', lines: 2, height: 254 });
-    centered(page, posterCaption(...accolades), 1410, 40, { color: palette.textSecondary, minSize: 24 });
-    centered(page, quoteTitle(song.name, locale), 1500, 66, { catalogContext: song.artistName, lines: 2 });
+    stackText(page, 1144, [
+      { ...title, value: song.artistName, catalogContext: song.name },
+      { value: posterCaption(...accolades), size: 40, minSize: 24, gap: 12, color: palette.textSecondary },
+      { value: quoteTitle(song.name, locale), catalogContext: song.artistName, size: 66, wrappedSize: 52, minSize: 36, gap: 16 },
+      closing,
+    ]);
   } else {
-    centered(page, rankLabel, 1160, 50, { color: palette.textSecondary });
-    centered(page, song.name, 1250, 108, { catalogContext: song.artistName, family: 'display', lines: 2, height: 254 });
-    if (song.artistName) centered(page, song.artistName, 1524, 60, { catalogContext: song.name, lines: 2, color: palette.textSecondary });
+    stackText(page, 1144, [
+      { value: rankLabel, size: 46, color: palette.textSecondary },
+      { ...title, value: song.name, catalogContext: song.artistName, gap: 8 },
+      { value: song.artistName, catalogContext: song.name, size: 56, wrappedSize: 48, minSize: 30, gap: 12, color: palette.textSecondary },
+      closing,
+    ]);
   }
 }
 
 interface LineupStory {
   songs: RankedSong[];
   active: RankedSong;
-  extremes: { longest: RankedSong; shortest: RankedSong } | null;
   seconds: (song: RankedSong) => string;
 }
 
-function durationComparison({ report }: PosterPage, { extremes }: LineupStory) {
-  if (report.portrait.mix.missingRanks?.length) return null;
-  const history = report.tierB?.chart?.durationComparison;
-  if (!history) return extremes;
-  const longest = trackAt(report.analysis, history.longestRank);
-  const shortest = trackAt(report.analysis, history.shortestRank);
-  return longest && shortest && validDuration(longest) && validDuration(shortest) ? { longest, shortest } : extremes;
-}
+export function topSongsPoster(page: PosterPage, { songs, active, seconds }: LineupStory) {
+  centered(page, t('slide03.chart', undefined, page.locale), 196, 64, { weight: '600' });
 
-function songLength(song: RankedSong, locale: Locale, seconds: LineupStory['seconds']) {
-  if (!isZhLocale(locale)) return seconds(song);
-  const total = Math.round(song.durationInMillis / 1000);
-  const minutes = Math.floor(total / 60);
-  const rest = total % 60;
-  const length = !minutes ? `${rest} 秒` : rest ? `${minutes} 分 ${rest} 秒` : `${minutes} ${t('slide01.heroUnit', undefined, locale)}`;
-  return (song.estimatedDuration ? '≈' : '') + length;
-}
-
-export function topSongsPoster(page: PosterPage, story: LineupStory) {
-  const { songs, active, seconds } = story;
-  const { locale, palette } = page;
-  const comparison = durationComparison(page, story);
-  const extra = comparison && !songs.some(song => song.id === comparison.longest.id) ? comparison.longest : null;
-  if (comparison) {
-    const { longest, shortest } = comparison;
-    const fits = Math.floor(longest.durationInMillis / shortest.durationInMillis);
-    centered(page, t('poster.longestSong', undefined, locale), 194, 40, { color: palette.textSecondary });
-    centered(page, songLength(longest, locale, seconds), 260, 96, { family: 'display' });
-    if (fits >= 2) {
-      const duration = songLength(shortest, locale, seconds);
-      const count = (longest.estimatedDuration || shortest.estimatedDuration ? '≈' : '') + formatNumber(fits, locale);
-      centered(page, t('slide03.fitsTimes', { duration, count }, locale), 410, 42);
-    }
-  } else {
-    caption(page, active.name, active.artistName, 210);
-  }
-
-  const rows = extra ? [...songs, extra] : songs;
-  const separation = extra ? 32 : 0;
-  const height = Math.min(156, Math.floor((1210 - separation) / rows.length));
-  const gap = 1210 - rows.length * height - separation;
-  const size = Math.min(720, gap - 88);
+  const area = { top: 330, height: 1360 };
+  const coverGap = 72;
+  const height = Math.min(168, Math.floor(area.height / songs.length));
+  const room = area.height - songs.length * height;
+  const size = Math.min(720, room - coverGap);
   const showCover = size >= 240;
+  let top = area.top + (room - (showCover ? size + coverGap : 0)) / 2;
   if (showCover) {
-    page.cover(active.artwork, 540 - size / 2, 524 + (gap - size) / 2, size, { rank: active.rank, shadow: true });
+    page.cover(active.artwork, 540 - size / 2, top, size, { rank: active.rank, shadow: true });
+    top += size + coverGap;
   }
-  const top = 524 + (showCover ? gap : gap / 2);
-  rows.forEach((song, index) => page.row({
+  songs.forEach((song, index) => page.row({
     leading: String(song.rank).padStart(2, '0'),
     artwork: song.artwork,
     title: song.name,
     detail: song.artistName || song.albumName,
     trailing: validDuration(song) ? seconds(song) : undefined,
     highlight: song.id === active.id,
-  }, top + index * height + (song === extra ? separation : 0), height));
+  }, top + index * height, height));
 }
 
 interface CollectionStory {

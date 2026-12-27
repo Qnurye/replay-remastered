@@ -3,13 +3,13 @@ import type { Locale } from './messages';
 
 export const listenerTitles = {
   zh: {
-    blues: '布鲁斯乐迷', reggae: '雷鬼乐迷', latin: '拉丁乐迷', alternative: '偏爱另类音乐', soul: '灵魂乐迷',
-    superfan: '铁杆歌迷', albumFan: '专辑党', liveFan: '偏爱现场版', remixFan: '偏爱混音版', nostalgic: '怀旧派',
-    classical: '古典乐迷', jazz: '爵士迷', rock: '摇滚乐迷', metal: '金属党',
-    hipHop: '说唱迷', electronic: '电音迷', dance: '舞曲爱好者', pop: '流行乐迷',
-    rnb: 'R&B 乐迷', folk: '民谣爱好者', country: '乡村乐迷', soundtrack: '原声带迷', ambient: '偏爱氛围音乐',
-    fresh: '爱听新歌', older: '爱听老歌', mixed: '什么都听', albums: '偏爱专辑',
-    favorites: '偏爱几位歌手', artists: '各种歌手都听',
+    blues: '三个和弦够用了', reggae: '在反拍上晒太阳', latin: '谁来教我数这个反拍', alternative: '千万别火啊', soul: '桌子又挨拍了',
+    superfan: '再来点，demo 也行', albumFan: '曲序我都能背了', liveFan: '忘词那版最好听', remixFan: '专挑带括号的', nostalgic: '差多少岁也能凑一块听',
+    classical: '指挥吸气了', jazz: '贝斯自己散步去了', rock: '前奏两下就坐不住了', metal: '词我都听清了',
+    hipHop: '嘴皮子打结也得跟完', electronic: '要来了要来了', dance: '去倒杯水都踩在拍子上', pop: '这首我居然会',
+    rnb: '一个字拐八个弯', folk: '唱这么轻是怕吵着谁啊', country: '皮卡后斗还有位子', soundtrack: '原声一上，路人都像在演戏', ambient: '我还以为是冰箱在响',
+    fresh: '就等巡演了', older: '别重制了，这样挺好', mixed: '让我想想先放哪首', albums: '拆成单曲听总觉得亏了',
+    favorites: '看见名字就点进去了', artists: '靠封面颜色认人',
   },
   'zh-TW': {
     blues: '藍調樂迷', reggae: '雷鬼樂迷', latin: '拉丁樂迷', alternative: '偏愛另類音樂', soul: '靈魂樂迷',
@@ -69,9 +69,9 @@ export const listenerTitles = {
 
 const styleTitles: Partial<Record<Locale, Partial<Record<Subgenre, string>>>> = {
   zh: {
-    Mandopop: '华语歌迷', Cantopop: '粤语歌迷', 'J-Pop': 'J-Pop 乐迷', 'K-Pop': 'K-Pop 粉丝',
-    'Post-Rock': '后摇乐迷', 'Indie Rock': '独立摇滚迷', Britpop: '英伦摇滚迷', Punk: '朋克乐迷',
-    'Indie Pop': '独立流行乐迷', 'Heavy Metal': '重金属乐迷', Disco: '迪斯科乐迷',
+    Mandopop: '放着歌回消息差点把词打进去', Cantopop: '唔该，开大声啲', 'J-Pop': '歌名全靠复制粘贴', 'K-Pop': '我唱的是发音',
+    'Post-Rock': '什么时候说词？', 'Indie Rock': '对，我想去小场子站着听', Britpop: '先说你站哪一队', Punk: '越糙越对',
+    'Indie Pop': '副歌也唱得这么小声', 'Heavy Metal': '鼓手的腿还好吗', Disco: '吸顶灯凑合也能当灯球',
   },
   'zh-TW': {
     Mandopop: '華語歌迷', Cantopop: '粵語歌迷', 'J-Pop': 'J-Pop 樂迷', 'K-Pop': 'K-Pop 粉絲',
