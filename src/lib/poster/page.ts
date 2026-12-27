@@ -2,7 +2,7 @@ import { getContext, onMount, setContext } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import type { GenreDesign } from '../genre-design';
 import type { Locale } from '../i18n';
-import type { ReplayReport, ResolvedArtwork, SlideId, SlidePalette } from '../types';
+import type { ColorRibbonStop, RankedSong, ReplayReport, ResolvedArtwork, SlideId, SlidePalette } from '../types';
 
 export function posterCaption(...parts: (string | number)[]) {
   return parts.filter(Boolean).join('\u2003');
@@ -51,7 +51,33 @@ export interface PosterPage {
   draw(paint: (ctx: CanvasRenderingContext2D) => void): void;
 }
 
-export type ComposePage = (page: PosterPage) => void;
+export interface RibbonStory {
+  tracks: RankedSong[];
+  center: number;
+  bands: ColorRibbonStop[];
+  minutes?: string;
+  minuteUnit: string;
+  words: string[];
+}
+
+export interface RecordSide {
+  song: RankedSong;
+  year: number;
+  side: 'a' | 'b';
+}
+
+export interface ComparisonPane {
+  song: RankedSong;
+  year: number;
+  role: string;
+}
+
+export type MovieStory =
+  | ({ kind: 'color-ribbon' } & RibbonStory)
+  | { kind: 'new-vs-old'; panes: [ComparisonPane, ComparisonPane]; heading: readonly [string, string, string]; seam: number }
+  | { kind: 'identity'; title: string; portraitLine: string; front: RecordSide; back: RecordSide };
+
+export type ComposePage = (page: PosterPage) => MovieStory | void;
 
 const registry = Symbol('page posters');
 

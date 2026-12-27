@@ -8,7 +8,14 @@ test.use({ reducedMotion: 'reduce', userAgent: devices['Desktop Chrome'].userAge
 
 async function downloadPng(save: Locator, screen: typeof reportScreens[number]) {
   const page = save.page();
-  const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15_000 }), save.click()]);
+  const preview = await save.getAttribute('aria-haspopup') === 'dialog';
+  if (preview) await save.click();
+  const button = preview ? action(page, 'save-photo') : save;
+  const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15_000 }), button.click()]);
+  if (preview) {
+    await action(page, 'sheet-close').click();
+    await expect(action(page, 'save-photo')).toHaveCount(0);
+  }
   expect(download.suggestedFilename()).toBe(`replay-remastered-${REPORT_YEAR}-${screen}.png`);
   const png = await readFile(await download.path());
   expect(png.toString('hex', 0, 8), 'image/png signature').toBe('89504e470d0a1a0a');
@@ -223,6 +230,7 @@ test('each chapter has one export, preserves selections and keeps facts in the m
 
 test('a slow PNG keeps the original chapter and a second click cannot start another download', async ({ page }) => {
   await enter(page);
+  await turn(page, 'top-song');
   await page.evaluate(() => {
     const encode = HTMLCanvasElement.prototype.toBlob;
     HTMLCanvasElement.prototype.toBlob = function (callback, type, quality) {
@@ -239,15 +247,15 @@ test('a slow PNG keeps the original chapter and a second click cannot start anot
   await expect(page.locator('html')).toHaveAttribute('data-encoding', 'true');
   await expect(save).toHaveAttribute('aria-busy', 'true');
   await save.evaluate(node => (node as HTMLButtonElement).click());
-  await turn(page, 'top-song');
+  await turn(page, 'top-songs');
   const ready = page.waitForEvent('download');
   await page.evaluate(() => window.dispatchEvent(new Event('resume-export')));
   await ready;
   await expect(save).toHaveAttribute('aria-busy', 'false');
-  await downloadPoster(save, 'top-song');
+  await downloadPoster(save, 'top-songs');
   expect(files).toEqual([
-    `replay-remastered-${REPORT_YEAR}-color-ribbon.png`,
     `replay-remastered-${REPORT_YEAR}-top-song.png`,
+    `replay-remastered-${REPORT_YEAR}-top-songs.png`,
   ]);
 });
 
@@ -266,9 +274,10 @@ test('an offline save asks for another try without offering a reload', async ({ 
   const save = action(page, 'poster-save');
   await page.context().setOffline(true);
   await save.click();
-  await expect(save.getByRole('status')).toHaveText('再试一次');
+  await expect(action(page, 'save-photo')).toHaveAccessibleName('再试一次');
   await expect(page.locator('dialog[open]')).toHaveCount(0);
   await page.context().setOffline(false);
   await page.unroute(renderer);
-  await downloadPoster(save, 'color-ribbon');
+  const [retry] = await Promise.all([page.waitForEvent('download'), action(page, 'save-photo').click()]);
+  expect(retry.suggestedFilename()).toBe(`replay-remastered-${REPORT_YEAR}-color-ribbon.png`);
 });

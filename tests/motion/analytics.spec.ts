@@ -68,7 +68,11 @@ test('a mobile save and an explicit share keep separate outcomes throughout an A
   await continueFromNotice(page);
   const save = nextEvent(page, 'poster_result');
   await action(page, 'poster-save').click();
+  await expect(action(page, 'save-photo')).toBeEnabled();
+  expect(events.some(event => event.event === 'poster_intent')).toBe(false);
+  await action(page, 'save-photo').click();
   await save;
+  await action(page, 'sheet-close').click();
   await expect(page.locator('html')).toHaveAttribute('data-printed', 'replay.qnury.es/am');
   await page.locator('html').evaluate(node => node.removeAttribute('data-printed'));
   expect(events.some(event => event.event === 'poster_share')).toBe(false);
@@ -114,6 +118,7 @@ test('a save with a missing script keeps the imported report, offers a reload an
   const save = action(page, 'poster-save');
   const failure = nextEvent(page, 'poster_export_error');
   await save.click();
+  await action(page, 'save-photo').click();
   await failure;
   const notice = page.getByRole('dialog', { name: '部分网站文件加载失败。刷新页面会关闭当前报告。' });
   await expect(notice.getByRole('button', { name: '刷新页面' })).toBeInViewport({ ratio: 1 });
@@ -122,7 +127,7 @@ test('a save with a missing script keeps the imported report, offers a reload an
   await expect(page.locator('.slide-frame')).toHaveAttribute('data-slide', 'color-ribbon');
   await page.unroute(renderer);
   const retry = nextEvent(page, 'poster_result');
-  await save.click();
+  await action(page, 'save-photo').click();
   await retry;
   await expect(page.getByRole('dialog', { name: '保存图片' }).getByRole('img')).toHaveJSProperty('naturalWidth', 1080);
   const intents = events.filter(event => event.event === 'poster_intent');

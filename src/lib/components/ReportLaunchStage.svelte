@@ -551,7 +551,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: max(3px, env(safe-area-inset-top)) var(--gutter) 3px;
+    padding: var(--chrome-inset) var(--gutter) 0;
   }
 
   .wordmark {
@@ -583,7 +583,7 @@
   .slide-frame {
     grid-area: 1 / 1;
     min-width: 0;
-    padding: 2px var(--gutter) 12px;
+    padding: 0 var(--gutter) 12px;
   }
 
   .slide {

@@ -28,7 +28,10 @@
   import { importWithRetry } from '../asset-recovery';
   import { loadFactsSheet } from '../preload';
   import { createPagePosters } from '../poster/page';
+  import '../ui/sheet-actions.css';
+  import { glassSource } from '../ui/glass-map';
   import PosterDownload from '../poster/PosterDownload.svelte';
+  import DownloadSheet, { type DownloadRequest } from '../poster/DownloadSheet.svelte';
   import { posterTheme } from '../poster/edition';
   import { DEFAULT_THEME_COLOR, syncThemeColor } from '../theme-color';
   import { attachStageGestures, observeReducedMotion, pageScrollsVertically } from '../motion/transition';
@@ -249,7 +252,8 @@
   $effect(() => {
     if (report.source === 'demo' && activeSlide === 'share-poster') onPrepareAppleMusic();
   });
-  const overlayOpen = $derived(factsOpen || menuOpen || entryOpen);
+  let download = $state.raw<DownloadRequest>();
+  const overlayOpen = $derived(factsOpen || menuOpen || entryOpen || !!download);
   const slideControlsDisabled = $derived(overlayOpen || !!pendingNavigation || dragging);
   const dockVeil = $derived(reducedMotion || lightweightReport() ? 90 : undefined);
   const reportIdentity = $derived(`${report.source}:${report.year}:${report.summaryCounts.songs}`);
@@ -342,7 +346,7 @@
     threadEngaged = engaged;
     if (!engaged) return;
     wavePlayed = true;
-    waveHandle?.release();
+    waveHandle?.stop();
   }
 
   function runWave(surface: HTMLElement) {
@@ -748,8 +752,9 @@
       size: 44,
       reach: 4.5,
       lift: 12,
+      hoverMargin: 44,
       cellRadius: 0,
-      disabled: !showChromaticThread,
+      disabled: !showChromaticThread || overlayOpen || dragging || !!pendingNavigation,
       onEngage: engageThread,
     }}
     bind:this={threadNode}
@@ -785,6 +790,12 @@
     </div>
     <PosterDownload
       bind:button={downloadButton}
+      expanded={!!download}
+      onOpen={request => {
+        player.stop();
+        downloadButton?.focus({ preventScroll: true });
+        download = request;
+      }}
       source={posters.get(activeSlide)}
       slide={activeSlide}
       label={activeLabel}
@@ -857,7 +868,7 @@
       dir="ltr"
       style:--dock-width="{DOCK_PROGRESS_WIDTH}px"
     >
-      <GlassLens backdrop="floating" refractive veil={dockVeil} />
+      <GlassLens backdrop="floating" refraction={glassSource} veil={dockVeil} />
       {#if currentIndex > 0}
         <button
           type="button"
@@ -956,7 +967,7 @@
       aria-expanded={menuOpen}
       onclick={() => (menuOpen = true)}
     >
-      <GlassLens backdrop="floating" refractive veil={dockVeil} />
+      <GlassLens backdrop="floating" refraction={glassSource} veil={dockVeil} />
       <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
         <path d="M4 9h16M4 15h16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" />
       </svg>
@@ -965,6 +976,8 @@
 </div>
 
 <div class="sheet-palette" {...sheetPalette}>
+  <DownloadSheet request={download} {reducedMotion} {onReportAction} onClose={() => (download = undefined)} />
+
   <NativeSheet analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} onClose={() => (menuOpen = false)}>
     <SheetMenu
       {onLoadError}
@@ -1005,6 +1018,10 @@
     background-color: transparent;
     color: var(--text-primary);
     transition: color var(--dur-color-bleed) var(--ease-color);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .stage { transition: none; }
   }
 
   @media (min-width: 560px) {
@@ -1062,17 +1079,13 @@
     top: 0;
     left: 0;
     right: 0;
-    height: 20px;
+    height: 24px;
   }
 
   @media (pointer: coarse) {
     .thread.is-revealable::after {
       height: 32px;
     }
-  }
-
-  .thread.is-revealable.is-engaged::after {
-    height: calc(100% + var(--reveal-reach, 56px) + 28px);
   }
 
   .thread-pulse {
@@ -1157,7 +1170,6 @@
 
   .chrome {
     --chrome-gutter: clamp(16px, 5vw, 24px);
-    --chrome-inset: max(3px, env(safe-area-inset-top));
     --chrome-size: 38px;
     display: contents;
   }
@@ -1234,7 +1246,7 @@
   .slide-frame {
     grid-area: 1 / 1;
     min-width: 0;
-    padding: 2px clamp(16px, 5vw, 24px) 12px;
+    padding: 0 clamp(16px, 5vw, 24px) 12px;
     will-change: transform;
     transition-property: none;
   }
@@ -1261,7 +1273,7 @@
 
     .slide-frame.has-era {
       align-self: start;
-      padding-top: clamp(8px, 50dvh - 24rem, 14dvh);
+      padding-top: calc(clamp(8px, 50dvh - 24rem, 14dvh) - 2px);
     }
 
     .slide-frame :global(article.slide) {

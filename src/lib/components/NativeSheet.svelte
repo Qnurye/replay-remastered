@@ -74,6 +74,7 @@
   import type { Overlay } from '../interaction-fields';
   import { interactions } from '../interactions';
   import { useSurfaceEffects } from '../ui/surface-effects.svelte';
+  import GlassLens from '../ui/GlassLens.svelte';
   import { acquireProMotionBoost } from '../motion/promotion';
 
   const effects = useSurfaceEffects();
@@ -279,6 +280,7 @@
   <div class="sheet-host" inert={!open} bind:this={host} data-pulling={pulling || undefined} {@attach holdPage}>
     <div
       class="sheet-backdrop"
+      class:soften={analysisScreen === 'poster-preview'}
       role="presentation"
       data-state={phase}
       data-sheet-dismiss
@@ -287,7 +289,7 @@
     ></div>
     <div class="sheet-positioner">
       <div
-        class="sheet"
+        class="sheet lg-surface lg-sheet"
         bind:this={sheet}
         role={analysisScreen === 'entry-notice' ? 'alertdialog' : 'dialog'}
         aria-modal="true"
@@ -306,7 +308,7 @@
           <div class="sheet-handle"><span class="grabber"></span></div>
         {/if}
         <header class="sheet-head">
-          <h2 class="sheet-title">{title}</h2>
+          {#if title}<h2 class="sheet-title">{title}</h2>{/if}
           <button
             data-action="sheet-close"
             type="button"
@@ -315,6 +317,7 @@
             bind:this={closeButton}
             onclick={onClose}
           >
+            {#if analysisScreen === 'poster-preview'}<GlassLens />{/if}
             <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
               <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
             </svg>
@@ -349,6 +352,11 @@
     transition: opacity 340ms var(--sheet-ease);
     touch-action: none;
     pointer-events: auto;
+  }
+
+  .sheet-backdrop.soften {
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
   }
 
   .sheet-host[data-pulling] .sheet[data-state='open'],
@@ -539,7 +547,53 @@
     .sheet-body, .sheet-footer { padding-bottom: var(--sheet-gutter); }
   }
 
+  .sheet-host .sheet[data-screen='poster-preview'] {
+    --sheet-radius: 30px;
+    --sheet-action-radius: var(--radius-pill);
+    --sheet-gutter: clamp(16px, 5vw, 24px);
+    --foot-safe: max(20px, env(safe-area-inset-bottom));
+    --preview-height: calc(88dvh - 140px - var(--foot-safe));
+    width: min(100%, 474px);
+    max-height: 100%;
+    overflow: clip;
+    padding-top: 50px;
+  }
+
+  [data-screen='poster-preview'] .sheet-handle {
+    position: absolute;
+    inset: 0 56px auto;
+    height: 49px;
+  }
+
+  [data-screen='poster-preview'] .sheet-head {
+    position: absolute;
+    padding: 0;
+    top: 4px;
+    right: calc(var(--sheet-gutter) - 7px);
+    z-index: 4;
+  }
+
+  [data-screen='poster-preview'] .sheet-close svg { width: 19px; height: 19px; }
+  [data-screen='poster-preview'] .sheet-close :global([data-glass-lens]) { inset: 6px; }
+  [data-screen='poster-preview'] .sheet-body:has(+ .sheet-footer) {
+    display: flex;
+    flex-direction: column;
+    padding-block: 0;
+    overflow: visible;
+  }
+  [data-screen='poster-preview'] .sheet-footer { padding-block: 19px var(--foot-safe); }
+
+  @media (max-height: 490px) {
+    .sheet-host .sheet[data-screen='poster-preview'] { --preview-height: calc(96dvh - 121px - var(--foot-safe)); }
+    [data-screen='poster-preview'] .sheet-footer { padding-top: 12px; }
+  }
+
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    .sheet-backdrop.soften {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+
     .sheet-host .sheet {
       --glass-fill: var(--lg-base);
     }

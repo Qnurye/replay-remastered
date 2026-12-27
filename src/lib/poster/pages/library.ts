@@ -1,8 +1,8 @@
 import { formatNumber, isZhLocale, quoteTitle, t, type Locale } from '../../i18n';
 import { validDuration } from '../../catalog-name';
 import { trackAt } from '../../report-tracks';
-import type { ColorRibbonStop, RankedSong, ResolvedArtwork } from '../../types';
-import { posterCaption, type PageText, type PosterPage } from '../page';
+import type { RankedSong, ResolvedArtwork } from '../../types';
+import { posterCaption, type PageText, type PosterPage, type RibbonStory } from '../page';
 
 function centered(page: PosterPage, value: string, top: number, size: number, options: PageText = {}) {
   page.text(value, 72, top, 936, size, { align: 'center', ...options });
@@ -33,15 +33,6 @@ function coverFan(page: PosterPage, tracks: RankedSong[], center: number) {
     page.cover(artwork, x, outer ? 780 : 716, size, { rank, rotation: side * (outer ? 0.21 : 0.105), shadow: true });
   }
   page.cover(active.artwork, 240, 630, 600, { rank: active.rank, shadow: true });
-}
-
-interface RibbonStory {
-  tracks: RankedSong[];
-  center: number;
-  bands: ColorRibbonStop[];
-  minutes?: string;
-  minuteUnit: string;
-  words: string[];
 }
 
 export function colorRibbonPoster(page: PosterPage, { tracks, center, bands, minutes, minuteUnit, words }: RibbonStory) {

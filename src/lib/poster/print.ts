@@ -108,7 +108,7 @@ function fitLines(ctx: CanvasRenderingContext2D, value: string, width: number, l
   return { lines, clipped };
 }
 
-function fontOf({ weight, family }: TextBlock['style'], size: number) {
+export function fontOf({ weight, family }: TextBlock['style'], size: number) {
   return `${weight ? `${weight} ` : ''}${size}px ${family}`;
 }
 
@@ -171,7 +171,7 @@ export function silhouetteOf(layout: PosterLayout, ctx: CanvasRenderingContext2D
   return shapes;
 }
 
-function posterFontRuns(blocks: PosterBlock[]) {
+export function posterFontRuns(blocks: PosterBlock[]) {
   const runs = new Map<string, string>();
   for (const block of blocks) {
     if (block.kind === 'lettering') runs.set(letteringFont(block.design), block.design.name);
