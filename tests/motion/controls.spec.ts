@@ -216,6 +216,20 @@ for (const width of [320, 1100]) {
   });
 }
 
+test('locking page scroll during a comparison drag keeps the dock in place', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 450 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await enter(page);
+  await turn(page, 'new-vs-old');
+  const dock = page.locator('.dock-bar');
+  const before = await dock.boundingBox();
+  await drag(page.locator('[data-gesture=compare-grip]'), 0.5, -0.35);
+  await expect(page.locator('.frame.is-dragging')).toHaveCount(1);
+  expect(await dock.boundingBox()).toEqual(before);
+  await page.mouse.up();
+  expect(await dock.boundingBox()).toEqual(before);
+});
+
 test('losing focus releases both kinds of lenses without a late selection', async ({ page }) => {
   await enter(page);
   await turn(page, 'release-era');

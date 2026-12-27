@@ -92,6 +92,35 @@ test('the dock keeps each arrow in place and only offers available directions', 
   await expect(progress).toHaveAttribute('aria-valuenow', '1');
 });
 
+test('swiping to a tall chapter keeps the dock in view before the first scroll', async ({ page }) => {
+  await enter(page);
+  await turn(page, 'top-song');
+  await page.addStyleTag({ content: 'html { overflow-y: auto; }' });
+  const progress = page.locator('.dock-pill');
+  const menu = action(page, 'menu-open');
+  const meter = await progress.boundingBox();
+  const button = (await menu.boundingBox())!;
+  await page.mouse.move(280, 108);
+  await page.mouse.down();
+  await page.mouse.move(90, 108, { steps: 8 });
+  await page.mouse.up();
+  await expect(progress).toHaveAttribute('aria-valuenow', '3');
+  await expect(page.locator('.slide-frame')).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight > innerHeight)).toBe(true);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  expect(await progress.boundingBox()).toEqual(meter);
+  expect(await menu.boundingBox()).toEqual(button);
+  await page.touchscreen.tap(button.x + button.width / 2, button.y + button.height / 2);
+  await expect(menu).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.sheet')).toHaveCount(0);
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  await frames(page);
+  const last = (await action(page, 'song-select').last().boundingBox())!;
+  expect(last.y + last.height).toBeLessThan(button.y);
+  expect(await menu.boundingBox()).toEqual(button);
+});
+
 test('cancelling a slow turn from the last chapter restores the previous button', async ({ page }) => {
   await page.clock.install();
   await page.emulateMedia({ reducedMotion: 'reduce' });

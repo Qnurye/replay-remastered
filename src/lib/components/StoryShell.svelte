@@ -738,7 +738,19 @@
 
 <AmbientMesh palette={effectivePalette} {reducedMotion} />
 
-<div class="stage" data-scroll-lock={slideFitsViewport && !overlayOpen} data-surface={effectivePalette.isDark ? 'dark' : 'light'} data-edition={edition} data-genre={design?.treatment} data-heavy={heavy || undefined} data-reveal-bounds style={cssVars} {@attach trackPress} {@attach stageGestures}>
+<div
+  class="stage"
+  data-scroll-lock={slideFitsViewport && !overlayOpen}
+  data-surface={effectivePalette.isDark ? 'dark' : 'light'}
+  data-edition={edition}
+  data-genre={design?.treatment}
+  data-heavy={heavy || undefined}
+  data-reveal-bounds
+  style={cssVars}
+  style:--dock-height="{DOCK_HEIGHT}px"
+  {@attach trackPress}
+  {@attach stageGestures}
+>
   <div
     class="thread"
     data-gesture="thread"
@@ -854,12 +866,7 @@
     {/each}
   </main>
 
-  <nav
-    class="dock-bar"
-    aria-label={i18n.t('common.reportControls')}
-    style:--dock-height="{DOCK_HEIGHT}px"
-    {@attach dockOptics}
-  >
+  <nav class="dock-bar" aria-label={i18n.t('common.reportControls')} {@attach dockOptics}>
     <div
       class="dock-pager"
       class:at-start={currentIndex === 0}
@@ -1006,11 +1013,13 @@
 
 <style>
   .stage {
+    --dock-inset: max(8px, env(safe-area-inset-bottom));
     position: relative;
     z-index: 1;
     max-width: var(--stage-max-width);
     touch-action: pan-y pinch-zoom;
     min-height: 100dvh;
+    padding-bottom: calc(8px + var(--dock-height) + var(--dock-inset));
     overflow-y: clip;
     margin: 0 auto;
     display: flex;
@@ -1313,13 +1322,16 @@
   }
 
   .dock-bar {
-    position: sticky;
-    bottom: 0;
+    position: fixed;
+    inset: auto 0 0;
+    width: inherit;
+    max-width: inherit;
+    margin-inline: auto;
     z-index: 8;
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 8px clamp(16px, 5vw, 24px) max(8px, env(safe-area-inset-bottom));
+    padding: 8px clamp(16px, 5vw, 24px) var(--dock-inset);
     pointer-events: none;
   }
 
