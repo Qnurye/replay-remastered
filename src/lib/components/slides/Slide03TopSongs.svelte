@@ -36,6 +36,7 @@
   const FLIGHT_MS = 600;
   const LAUNCH_GLOW_MS = 520;
   const THUD_MS = 320;
+  const MAX_BLOCKS = 48;
 
   type Slot = 'long' | 'short';
 
@@ -66,11 +67,19 @@
   $effect(() => player?.subscribe((next) => (snapshot = next)));
 
   const songs = $derived(report.topSongs);
+  const packing = $derived(durationPair(report));
+  const lineup = $derived.by(() => {
+    if (!packing) return songs;
+    const extra = [packing.longest, packing.shortest]
+      .filter(track => !songs.some(song => song.id === track.id))
+      .sort((a, b) => a.rank - b.rank);
+    return [...songs, ...extra];
+  });
   const totalMs = $derived(songs.reduce((sum, song) => sum + song.durationInMillis, 0));
   const totalSeconds = $derived(report.portrait.mix.totalSeconds);
   const runtime = $derived(totalSeconds === null ? '' : `${songs.some(song => song.estimatedDuration) ? '≈' : ''}${clock(totalSeconds)}`);
   const chartLabel = $derived(chapterLabel(report, 'top-songs', i18n.locale));
-  const active = $derived(songs[Math.min(activeIndex, songs.length - 1)]);
+  const active = $derived(lineup[Math.min(activeIndex, lineup.length - 1)]);
   const seconds = (song: RankedSong) => validDuration(song)
     ? `${song.estimatedDuration ? '≈' : ''}${clock(song.durationInMillis / 1000)}`
     : '';
@@ -85,13 +94,11 @@
       : 0,
   );
 
-  const pair = $derived(durationPair(report));
-  const packing = $derived(pair && pair.fits <= 48 && [pair.longest, pair.shortest].every(
-    track => songs.some(song => song.id === track.id),
-  ) ? pair : null);
-  const comparison = $derived(pair && durationComparison(pair.longest, pair.shortest, i18n.locale));
-  const blockShare = $derived(packing ? packing.shortest.durationInMillis / packing.longest.durationInMillis : 0);
-  const stepMs = $derived(packing ? Math.max(40, Math.min(110, Math.round(1100 / packing.fits))) : 0);
+  const comparison = $derived(packing && durationComparison(packing.longest, packing.shortest, i18n.locale));
+  const playsPerBlock = $derived(packing ? Math.ceil(packing.fits / MAX_BLOCKS) : 1);
+  const blockCount = $derived(packing ? Math.ceil(packing.fits / playsPerBlock) : 0);
+  const playShare = $derived(packing ? packing.shortest.durationInMillis / packing.longest.durationInMillis : 0);
+  const stepMs = $derived(blockCount ? Math.max(40, Math.min(110, Math.round(1100 / blockCount))) : 0);
 
   const hasArt = (song: RankedSong) => Boolean(song.artwork.url) && !brokenCoverIds[song.id];
   const monogram = (song: RankedSong) => (Array.from(catalogLabel(song.name).trim())[0] ?? '#').toUpperCase();
@@ -152,7 +159,7 @@
     if (prefersReducedMotion() || typeof document === 'undefined') {
       longLanded = true;
       shortLanded = true;
-      packed = plan.fits;
+      packed = blockCount;
       return;
     }
     longLanded = false;
@@ -170,7 +177,7 @@
       launch(plan.shortest, shortestSlotNode, () => {
         shortLanded = true;
         stamp('short');
-        pack(plan.fits, 1);
+        pack(1);
       }),
     );
   }
@@ -182,9 +189,9 @@
     });
   }
 
-  function pack(fits: number, count: number) {
+  function pack(count: number) {
     packed = count;
-    if (count < fits) later(stepMs, () => pack(fits, count + 1));
+    if (count < blockCount) later(stepMs, () => pack(count + 1));
   }
 
   function dim(row: HTMLElement) {
@@ -307,7 +314,7 @@
   }
 
   function focusSong(song: RankedSong) {
-    focus(songs.findIndex((entry) => entry.id === song.id));
+    focus(lineup.findIndex((entry) => entry.id === song.id));
   }
 
   function replay() {
@@ -449,10 +456,12 @@
                   <span class="trough" aria-hidden="true">
                     <span class="blocks">
                       {#each { length: packed } as _, index (index)}
+                        {@const start = index * playsPerBlock}
+                        {@const plays = Math.min(playsPerBlock, fits - start)}
                         <span
                           class="block"
-                          class:is-last={index === fits - 1}
-                          style={`left: ${(index * blockShare * 100).toFixed(3)}%; width: ${(blockShare * 100).toFixed(3)}%`}
+                          class:is-last={index === blockCount - 1}
+                          style={`left: ${(start * playShare * 100).toFixed(3)}%; width: ${(plays * playShare * 100).toFixed(3)}%`}
                         ></span>
                       {/each}
                     </span>
@@ -518,12 +527,12 @@
 
   <div class="lineup">
     <GlassList
-      items={songs}
+      items={lineup}
       key={(song) => song.id}
       name={(song) => song.name}
       meta={(song) => song.artistName}
       lang={(song) => catalogLang(i18n.locale, song.name, song.artistName)}
-      label={chartLabel}
+      label={lineup.length > songs.length ? i18n.t('slide03.chart') : chartLabel}
       active={(_, index) => index === activeIndex}
       action="song-select"
       onselect={(_, index) => focus(index)}

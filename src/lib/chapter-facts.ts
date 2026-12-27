@@ -6,7 +6,7 @@ import { methods } from './i18n/methods';
 import { analysisSlides } from './portrait';
 import { summaryStats } from './poster/summary-stats';
 import { shelfAlbums } from './poster/albums';
-import { clock, featuredTracks } from './report-tracks';
+import { clock, durationPair, featuredTracks } from './report-tracks';
 import type { FactsSheetRow, FactsSheetSection, ReplayReport, SlideId } from './types';
 
 export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Locale): FactsSheetSection {
@@ -41,13 +41,11 @@ export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Local
       if (source !== 'local') row(copy.chart, chart, copy.rank);
       break;
     case 'top-songs': {
-      if (mix.totalSeconds === null) break;
       const estimated = report.topSongs.filter(song => song.estimatedDuration).length;
-      row(title, (estimated ? '≈' : '') + clock(mix.totalSeconds), copy.mix);
-      if (mix.shortest && mix.longest) {
-        row(`#${mix.longest} ÷ #${mix.shortest}`, `×${mix.shortestFitsInLongest}`);
-      }
-      if (source === 'local' && estimated) row('≈', String(estimated), copy.estimated);
+      if (mix.totalSeconds !== null) row(title, (estimated ? '≈' : '') + clock(mix.totalSeconds), copy.mix);
+      const pair = durationPair(report);
+      if (pair) row(`#${pair.longest.rank} ÷ #${pair.shortest.rank}`, `×${pair.fits}`);
+      if (mix.totalSeconds !== null && source === 'local' && estimated) row('≈', String(estimated), copy.estimated);
       break;
     }
     case 'artists-albums':

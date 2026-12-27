@@ -1,3 +1,4 @@
+import { durationPair } from '../report-tracks';
 import { annualMinutes } from '../listening-insights';
 import { historyCountLabel, historyDates, historyNote } from '../history-summary';
 import { formatNumber, isZhLocale, t } from './index';
@@ -7,6 +8,7 @@ import type { ReplayReport, SlideId } from '../types';
 interface FactsSummaryCopy {
   source: Record<ReplayReport['source'], string>;
   chapters: Record<SlideId, string>;
+  importedPair: (longest: number, shortest: number) => string;
   chartPoster: string;
   history: string;
 }
@@ -38,6 +40,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       identity: '根据年榜里常听的曲风、发行年份、专辑和艺人判断听歌偏好。',
       'share-poster': '全年时长取自播放记录。收听高峰按累计时长计算。海报在本机绘制。',
     },
+    importedPair: (longest, shortest) => `导入的歌曲里，第 ${longest} 名最长，第 ${shortest} 名最短。`,
     chartPoster: '年榜里重复出现的艺人和专辑只计一次。海报在本机绘制。',
     history: '{from} 至 {to} 有 {days}的记录，最长连续 {streak}，{label} {count} 次。',
   },
@@ -62,6 +65,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       identity: '根據年榜裡常聽的曲風、發行年份、專輯和藝人判斷聽歌偏好。',
       'share-poster': '全年時長取自播放記錄。聆聽高峰按累計時長計算。海報在本機繪製。',
     },
+    importedPair: (longest, shortest) => `匯入的歌曲裡，第 ${longest} 名最長，第 ${shortest} 名最短。`,
     chartPoster: '年榜裡重複出現的藝人和專輯只計一次。海報在本機繪製。',
     history: '{from} 至 {to} 有 {days}的紀錄，最長連續 {streak}，{label} {count} 次。',
   },
@@ -86,6 +90,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       identity: 'Your top tracks show which genres, release years, albums and artists you return to.',
       'share-poster': 'Your listening history gives the total minutes. The month and hour with the most listening time are your peaks. The poster is drawn on this device.',
     },
+    importedPair: (longest, shortest) => `Of the tracks you imported, #${longest} is the longest and #${shortest} is the shortest.`,
     chartPoster: 'Each artist and album on your chart counts once. The poster is drawn on this device.',
     history: 'From {from} to {to}, you listened on {days}. Your longest streak lasted {streak}. {label} ({count}).',
   },
@@ -110,6 +115,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       identity: '年間ランキングのジャンル、発売年、アルバム、アーティストから好みを読み取ります。',
       'share-poster': '年間の再生時間は再生履歴の合計です。最も長く聴いた月と時間帯を集計します。ポスターはこの端末で作成します。',
     },
+    importedPair: (longest, shortest) => `読み込んだ曲のうち、最も長いのは${longest}位、最も短いのは${shortest}位の曲です。`,
     chartPoster: '年間チャートで同じアーティストやアルバムは一度だけ数えます。ポスターはこの端末で作成します。',
     history: '{from} から {to} までの{label}は {count} です。音楽を聴いたのは {days}、最長で {streak}連続でした。',
   },
@@ -134,6 +140,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       identity: '연간 순위에 오른 곡의 장르, 발매 연도, 앨범과 아티스트를 살펴봤어요.',
       'share-poster': '재생 기록에서 총 감상 시간을 더하고 가장 오래 들은 달과 시간대를 찾아요. 포스터는 이 기기에서 만들어요.',
     },
+    importedPair: (longest, shortest) => `가져온 곡 중 ${longest}위 곡이 가장 길고 ${shortest}위 곡이 가장 짧아요.`,
     chartPoster: '연간 차트에 여러 번 나온 아티스트와 앨범은 한 번만 세요. 포스터는 이 기기에서 만들어요.',
     history: '{from}부터 {to}까지의 기록입니다. {label} {count}회. 총 {days} 동안 들었고 최장 연속 기록은 {streak}입니다.',
   },
@@ -158,6 +165,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       identity: 'Vos goûts ressortent des genres, des années de sortie, des albums et des artistes de votre classement.',
       'share-poster': 'Le total provient de votre historique d’écoute. Les pics correspondent au mois et à l’heure où vous avez écouté le plus longtemps. L’affiche est créée sur cet appareil.',
     },
+    importedPair: (longest, shortest) => `Parmi les morceaux importés, le plus long est classé ${longest} et le plus court ${shortest}.`,
     chartPoster: 'Chaque artiste et chaque album du classement ne comptent qu’une fois. L’affiche est créée sur cet appareil.',
     history: 'Du {from} au {to}, votre historique indique {days} d’écoute. La plus longue série dure {streak}. {label} ({count}).',
   },
@@ -182,6 +190,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       identity: 'Tus preferencias se basan en los géneros, años de lanzamiento, álbumes y artistas de tu lista.',
       'share-poster': 'El total de minutos sale de tu historial. Los máximos indican el mes y la hora en que más tiempo escuchaste música. El póster se crea en este dispositivo.',
     },
+    importedPair: (longest, shortest) => `De las canciones importadas, la más larga ocupa el puesto ${longest} y la más corta el ${shortest}.`,
     chartPoster: 'Cada artista y cada álbum de tu lista anual cuentan una sola vez. El póster se crea en este dispositivo.',
     history: 'Del {from} al {to}, tu historial registra {days} de escucha, con una racha de {streak}. {label} ({count}).',
   },
@@ -207,14 +216,16 @@ export function summarizeFacts(report: ReplayReport, slide: SlideId, locale: Loc
     history = [summary, shared, historyNote(tierB, locale)].filter(Boolean).join(isZhLocale(locale) ? '' : ' ');
   }
   const source = copy.source[report.source];
+  const pair = slide === 'top-songs' && tierB?.chart?.durationComparison ? durationPair(report) : null;
   if ((slide === 'top-song' && report.topSong.rank !== 1)
-    || (slide === 'top-songs' && report.portrait.mix.totalSeconds === null)) {
+    || (slide === 'top-songs' && !pair && report.portrait.mix.totalSeconds === null)) {
     return { paragraphs: [source], history };
   }
   const { verdict } = report.portrait;
   const method = slide === 'identity' && verdict.preference === 'mixed' ? 'genre-map' : slide;
   const evidence = slide === 'identity' ? verdict.evidence : '';
-  const explanation = slide === 'share-poster' && !annualMinutes(report) ? copy.chartPoster : copy.chapters[method];
+  const explanation = pair ? copy.importedPair(pair.longest.rank, pair.shortest.rank)
+    : slide === 'share-poster' && !annualMinutes(report) ? copy.chartPoster : copy.chapters[method];
   const chapter = [explanation, evidence].filter(Boolean).join(isZhLocale(locale) ? '' : ' ');
   if (isZhLocale(locale)) {
     return { paragraphs: [chapter + source], history };

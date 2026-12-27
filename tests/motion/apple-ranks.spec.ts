@@ -105,6 +105,33 @@ for (const chart of ['id only', 'title only', 'recovered'] as const) {
   });
 }
 
+test('imported comparison tracks fly in from their original ranks after the top ten', async ({ page }) => {
+  await page.goto('/');
+  await importOfflineHistory(page, [
+    'Date Played,Track Identifier,Track Description,Play Count,Track Duration Milliseconds',
+    ...Array.from({ length: 37 }, (_, index) => {
+      const rank = index + 1;
+      const duration = rank === 37 ? 601000 : rank === 28 ? 12000 : 180000;
+      return [`${REPORT_YEAR}0101`, 1000 + rank, `Artist - Song ${rank}`, 38 - rank, duration].join(',');
+    }),
+  ].join('\n'));
+  await continueFromNotice(page);
+  await turn(page, 'top-songs');
+  const rows = action(page, 'song-select');
+  await expect(rows.locator('.lead')).toHaveText(['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '28', '37']);
+  await expect(page.locator('.story-line')).toContainText('可以循环《Song 28》50 次');
+  await action(page, 'mix-replay').click();
+  await expect(page.locator('.s03-flight-name', { hasText: 'Song 37' })).toBeVisible();
+  await expect(page.locator('.s03-flight-name', { hasText: 'Song 28' })).toBeVisible();
+  await expect(page.locator('.block.is-last')).toBeVisible();
+  await action(page, 'longest-select').click();
+  await expect(page.locator('.selected-song')).toHaveText('Song 37');
+  await expect(rows.last()).toHaveAttribute('aria-current', 'true');
+  await action(page, 'shortest-select').click();
+  await expect(page.locator('.selected-song')).toHaveText('Song 28');
+  await expect(rows.nth(10)).toHaveAttribute('aria-current', 'true');
+});
+
 test('offline history shows a title without inventing an artist or link', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await prepareLogin(page);

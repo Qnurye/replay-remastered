@@ -3,6 +3,7 @@ import { buildReplayReport } from '../analytics';
 import { chapterFacts } from '../chapter-facts';
 import { formatPercent, t } from '../i18n';
 import { durationComparison } from '../i18n/duration-comparison';
+import { summarizeFacts } from '../i18n/facts-summary';
 import { clock, durationPair } from '../report-tracks';
 import { mockPage } from '../poster/__tests__/mock-page';
 import { topSongsPoster } from '../poster/pages/library';
@@ -56,6 +57,24 @@ it('names the two extremes from the full import on screen but keeps the poster t
   expect(report.portrait.mix.totalSeconds).toBe(1800);
   expect(pair).toMatchObject({ longest: { rank: 160 }, shortest: { rank: 101 }, fits: 10 });
   expect(line).toBe('《Track 159》10 分 11 秒，可以循环《Track 100》10 次。');
+  expect(chapterFacts(report, 'top-songs', 'zh').rows).toContainEqual(
+    expect.objectContaining({ label: '#160 ÷ #101', value: '×10' }),
+  );
+  expect(summarizeFacts(report, 'top-songs', 'zh').paragraphs.join('')).toContain('第 160 名最长，第 101 名最短');
+});
+
+it('compares known imported tracks even when a top-ten rank is unavailable', () => {
+  const { imported } = history();
+  imported.dataset.songs = imported.dataset.songs.filter(song => song.rank !== 3);
+  for (const song of imported.dataset.songs) {
+    song.durationInMillis = song.rank === 28 ? 630000 : song.rank === 4 ? 90000 : 180000;
+  }
+  const { dataset, tierB } = historySources(imported);
+  const report = buildReplayReport(dataset, tierB, 'en');
+  expect(report.portrait.mix.missingRanks).toEqual([3]);
+  expect(durationPair(report)).toMatchObject({ longest: { rank: 28 }, shortest: { rank: 4 }, fits: 7 });
+  expect(durationPair(buildReplayReport(dataset, undefined, 'en'))).toBeNull();
+  expect(summarizeFacts(report, 'top-songs', 'en').paragraphs.join('')).toContain('#28 is the longest and #4 is the shortest');
 });
 
 it('skips the comparison if the shorter track only fits once', () => {
