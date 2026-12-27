@@ -8,11 +8,13 @@ interface RibbonOptions extends RibbonSettings {
   anchor?: HTMLElement;
 }
 
-export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor, animated, christmas, covers }: RibbonOptions) {
+export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor, animated, covers }: RibbonOptions) {
   let covered = false;
+  let lights = false;
+  let syncLights: (() => void) | undefined;
   let syncVisibility: (() => void) | undefined;
   const artwork = covers?.map(({ art, tone }) => ({ art: art.startsWith('data:') ? '' : art, tone }));
-  const options = { animated, christmas, covers: artwork };
+  const options = { animated, covers: artwork };
 
   const destroy = mountWorkerCanvas(host, () => new Worker(new URL('./ribbon.worker.ts', import.meta.url), { type: 'module' }), (canvas, worker) => {
     let rasterSize = 0;
@@ -64,6 +66,8 @@ export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor,
   });
 
   function listen(send: (message: RibbonMessage) => void) {
+    syncLights = () => send({ type: 'lights', value: lights });
+    if (lights) syncLights();
     const events = new AbortController();
     const passive = { passive: true, signal: events.signal };
     let lenses: HTMLElement[] = [];
@@ -155,6 +159,7 @@ export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor,
     return () => {
       events.abort();
       syncVisibility = undefined;
+      syncLights = undefined;
       viewport?.disconnect();
       controls.disconnect();
       sizes.disconnect();
@@ -163,6 +168,11 @@ export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor,
   }
 
   return {
+    setLights(value: boolean) {
+      if (lights === value) return;
+      lights = value;
+      syncLights?.();
+    },
     setCovered(value: boolean) {
       covered = value;
       syncVisibility?.();

@@ -210,7 +210,7 @@ function createTarget(gl: GL) {
 
 export function createRibbonRenderer(
   canvas: RibbonCanvas,
-  { animated, christmas, covers: personal }: RibbonSettings,
+  { animated, covers: personal }: RibbonSettings,
   reply: (message: RibbonReply) => void,
   onShaderError: (error: RibbonShaderError) => void = error => { throw error; },
 ) {
@@ -251,7 +251,8 @@ export function createRibbonRenderer(
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ribbon.indices, gl.STATIC_DRAW);
 
-  const lights = christmas && vertexBuffer ? createRibbonLights(gl, vertexBuffer) : undefined;
+  let lights: ReturnType<typeof createRibbonLights>;
+  let lightsOn = false;
   const compositeVao = gl.createVertexArray();
   gl.bindVertexArray(null);
 
@@ -371,6 +372,10 @@ export function createRibbonRenderer(
     return projected.angle;
   }
 
+  function resizeLights(projection = perspective(width / height)) {
+    lights?.resize(projection, Math.min(48, Math.max(28, height * 0.044)) * ratio);
+  }
+
   function resize(next: RibbonLayout) {
     layout = next;
     ({ width, height, ratio } = next);
@@ -385,7 +390,7 @@ export function createRibbonRenderer(
     }
     target.size(pixelWidth, pixelHeight);
     const projection = perspective(width / height);
-    lights?.resize(projection, Math.min(48, Math.max(28, height * 0.044)) * ratio);
+    resizeLights(projection);
     gl!.useProgram(ribbonProgram);
     gl!.uniformMatrix4fv(ribbonProjection, false, projection);
     gl!.useProgram(compositeProgram);
@@ -456,7 +461,7 @@ export function createRibbonRenderer(
     gl!.uniform4fv(shadeUniform, bounds);
     gl!.uniform3f(shadeStyleUniform, SHADE.reach, SHADE.strength, width / height);
     gl!.drawElements(gl!.TRIANGLES, ribbon.indices.length, gl!.UNSIGNED_SHORT, 0);
-    lights?.draw(bounds);
+    if (lightsOn) lights?.draw(bounds);
     target.blit();
 
     gl!.viewport(0, 0, canvas.width, canvas.height);
@@ -485,6 +490,13 @@ export function createRibbonRenderer(
 
   function receive(message: RibbonMessage) {
     switch (message.type) {
+      case 'lights':
+        lightsOn = message.value;
+        if (lightsOn && !lights && vertexBuffer) {
+          lights = createRibbonLights(gl!, vertexBuffer);
+          resizeLights();
+        }
+        break;
       case 'artwork':
         if (message.bitmap.width !== size || message.bitmap.height !== size) {
           message.bitmap.close();

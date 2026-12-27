@@ -40,7 +40,8 @@
 
   const ACCENT = '#8f8a84';
   const embedded = embeddedBrowser(navigator.userAgent);
-  const christmas = isChristmasSeason(new Date(), location.search);
+  const showTree = isChristmasSeason(new Date(), location.search);
+  let christmas = $state(false);
 
   let menuOpen = $state(false);
   let privacyOpen = $state(false);
@@ -169,6 +170,19 @@
         <path d="M5 9h14M5 15h14" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
       </svg>
     </button>
+    {#if showTree}
+      <button
+        data-action="christmas-toggle"
+        type="button"
+        class="icon-button tree"
+        aria-label={i18n.t('landing.christmas')}
+        title={i18n.t('landing.christmas')}
+        aria-pressed={christmas}
+        onclick={() => (christmas = !christmas)}
+      >
+        <GlassLens backdrop="floating" veil={66} />
+      </button>
+    {/if}
   </header>
 
   <CoverRibbon {covers} anchor={pitchEl} surface={landingEl} headline={questionEl} {christmas} {reducedMotion} covered={menuOpen || privacyOpen || importOpen || isLoading} />
@@ -389,6 +403,89 @@
     outline-offset: 2px;
   }
 
+  @media (max-width: 419px) {
+    .masthead:has(.tree) {
+      gap: 4px;
+    }
+
+    .masthead:has(.tree) .wordmark {
+      font-size: clamp(13px, 9vw - 14.6px, 22px);
+    }
+  }
+
+  .tree {
+    --glass-face: #0c2230;
+    overflow: hidden;
+  }
+
+  .tree[aria-pressed='true'] {
+    --glass-face: #462811;
+    box-shadow: inset 0 0 0 1.5px #ffd883, 0 0 16px #ffb43e52;
+  }
+
+  .tree::before,
+  .tree::after {
+    content: '';
+    pointer-events: none;
+  }
+
+  .tree::before {
+    width: 30px;
+    height: 32px;
+    background: url('../landing/christmas-tree.svg?no-inline') center / contain no-repeat;
+    filter: drop-shadow(0 1px 2px #03141699);
+  }
+
+  .tree::after {
+    position: absolute;
+    inset: -100% 0 0;
+    background:
+      radial-gradient(circle at 22% 8%, #fff 0.85px, transparent 1.35px),
+      radial-gradient(circle at 68% 14%, #fff9 0.55px, transparent 1px),
+      radial-gradient(circle at 88% 19%, #fffb 0.6px, transparent 1px),
+      radial-gradient(circle at 40% 30%, #fff 0.65px, transparent 1.1px),
+      radial-gradient(circle at 83% 37%, #fff 1px, transparent 1.45px),
+      radial-gradient(circle at 12% 46%, #fffc 0.6px, transparent 1px),
+      radial-gradient(circle at 64% 62%, #fffc 0.65px, transparent 1px),
+      radial-gradient(circle at 28% 71%, #fff 0.9px, transparent 1.3px),
+      radial-gradient(circle at 14% 82%, #fffb 0.7px, transparent 1.15px),
+      radial-gradient(circle at 92% 81%, #fffd 0.65px, transparent 1px),
+      radial-gradient(circle at 53% 90%, #fffd 0.5px, transparent 1px);
+    background-size: 100% 50%;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .tree {
+      transition: box-shadow 240ms ease;
+    }
+
+    .tree::after {
+      animation: snow 3.6s linear infinite;
+    }
+
+    .tree::before {
+      transition: scale 240ms var(--ease-tactile);
+    }
+
+    .tree:active::before {
+      scale: 0.9;
+    }
+
+    .christmas::before {
+      animation: hat-on 360ms var(--ease-tactile);
+    }
+  }
+
+  @keyframes hat-on {
+    from { opacity: 0; scale: 0.7; rotate: -15deg; }
+    65% { scale: 1.05; rotate: 3deg; }
+  }
+
+  @keyframes snow {
+    50% { transform: translate(1.5px, 25%); }
+    to { transform: translateY(50%); }
+  }
+
   .hero {
     flex: 1;
     display: grid;
@@ -426,6 +523,7 @@
     top: -0.44em;
     width: 1.17em;
     aspect-ratio: 132 / 106;
+    transform-origin: 63% 77%;
     background: url('../landing/santa-hat.svg?no-inline') center / contain no-repeat;
     filter: drop-shadow(0 0.04em 0.035em rgb(25 5 0 / 36%));
   }
@@ -433,7 +531,6 @@
   @media (max-height: 579px), (min-aspect-ratio: 2 / 1) {
     .christmas::before {
       transform: scale(0.64);
-      transform-origin: 63% 77%;
     }
   }
 

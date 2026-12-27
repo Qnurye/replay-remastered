@@ -8,7 +8,7 @@ it('renders the current season before the app bundle loads', () => {
   expect(page).toContain(`<strong>${APP_NAME}</strong> <span>${APP_EDITION}</span>`);
 });
 
-it('decorates the landing page from December 20 through December 31 in local time', () => {
+it('offers the Christmas toggle from December 20 through December 31 in local time', () => {
   expect(isChristmasSeason(new Date(2026, 11, 19, 23, 59), '')).toBe(false);
   expect(isChristmasSeason(new Date(2026, 11, 20), '')).toBe(true);
   expect(isChristmasSeason(new Date(2026, 11, 31, 23, 59), '')).toBe(true);

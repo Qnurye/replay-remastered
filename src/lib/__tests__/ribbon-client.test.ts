@@ -26,9 +26,9 @@ it.each([true, false])('wakes a touch-only ribbon before any input, preserving a
   vi.stubGlobal('ResizeObserver', Observer);
   vi.stubGlobal('MutationObserver', Observer);
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {} }));
-  const client = mountCoverRibbon(surface, { surface, headline: surface, animated, christmas: true });
+  const client = mountCoverRibbon(surface, { surface, headline: surface, animated });
   try {
-    expect(messages[0]).toMatchObject({ type: 'init', animated, christmas: true });
+    expect(messages[0]).toMatchObject({ type: 'init', animated });
     expect(messages[1]).toEqual({ type: 'awake', value: true });
     client.setCovered(true);
     document.hidden = true;
@@ -38,6 +38,10 @@ it.each([true, false])('wakes a touch-only ribbon before any input, preserving a
     document.hidden = false;
     document.dispatchEvent(new Event('visibilitychange'));
     expect(messages.slice(2)).toEqual([{ type: 'awake', value: false }, { type: 'awake', value: true }]);
+    client.setLights(true);
+    client.setLights(true);
+    client.setLights(false);
+    expect(messages.slice(4)).toEqual([{ type: 'lights', value: true }, { type: 'lights', value: false }]);
   } finally {
     client.destroy();
   }

@@ -19,10 +19,11 @@ async function expectArtwork(page: Page, pattern: RegExp, perform: () => Promise
   await Promise.all([artwork, perform()]);
 }
 
-test('the Christmas preview preserves the narrow landing layout and only loads the hat on demand', async ({ page }) => {
+test('the Christmas preview keeps the narrow landing layout and waits for opt-in', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await page.clock.setFixedTime(new Date('2027-01-02T12:00:00Z'));
-  const hat = /\/santa-hat-[\w-]+\.svg$/;
+  const tree = action(page, 'christmas-toggle');
+  const hat = /\/santa-hat(?:-[\w-]+)?\.svg(?:\?.*)?$/;
   const requests: string[] = [];
   page.on('request', request => {
     if (hat.test(request.url())) requests.push(request.url());
@@ -37,12 +38,42 @@ test('the Christmas preview preserves the narrow landing layout and only loads t
   }
 
   const standard = await layout('/');
+  await expect(tree).toHaveCount(0);
+  expect(await layout('/?theme=christmas')).toEqual(standard);
+  await expect(tree).toHaveAttribute('aria-pressed', 'false');
+  await expect(tree).toBeInViewport({ ratio: 1 });
+  const header = await page.locator('.masthead > *').evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON()));
+  expect(header.slice(1).every((rect, i) => rect.width >= 44 && rect.left >= header[i].right)).toBe(true);
   expect(requests).toEqual([]);
-  const [image, preview] = await Promise.all([page.waitForResponse(hat), layout('/?theme=christmas')]);
+  const [image] = await Promise.all([page.waitForResponse(hat), tree.tap()]);
   expect(image.ok()).toBe(true);
-  expect(preview).toEqual(standard);
+  await expect(tree).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.question .christmas')).toBeVisible();
+  expect(await page.getByRole('heading', { level: 1 }).boundingBox()).toEqual(standard[1]);
+  await tree.press('Space');
+  await expect(tree).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.question .christmas')).toHaveCount(0);
   await action(page, 'history-open').click();
   await expect(page.getByRole('dialog')).toBeVisible();
+});
+
+test('the seasonal tree respects reduced motion and toggles without replacing the ribbon', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-25T12:00:00Z'));
+  await page.goto('/');
+  const tree = action(page, 'christmas-toggle');
+  await expect(tree).toHaveAttribute('aria-pressed', 'false');
+  const snow = () => tree.evaluate(node => getComputedStyle(node, '::after').animationName);
+  expect(await snow()).toBe('none');
+  const supported = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'));
+  if (supported) await expect(page.locator('.landing')).toHaveAttribute('data-optics', 'scene');
+  const canvas = supported && await page.locator('.cover-ribbon canvas').elementHandle();
+  await tree.click();
+  await expect(tree).toHaveAttribute('aria-pressed', 'true');
+  await tree.click();
+  await expect(tree).toHaveAttribute('aria-pressed', 'false');
+  if (canvas) expect(await canvas.evaluate(node => node.isConnected)).toBe(true);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  expect(await snow()).toContain('snow');
 });
 
 test('returns to the listener’s covers and restores them without another chart request', async ({ page }) => {

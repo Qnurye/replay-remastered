@@ -19,12 +19,13 @@
 
   $effect(() => {
     if (!host || !surface || !headline) return;
-    const mounted = mountCoverRibbon(host, { covers, anchor, surface, headline, christmas, animated: !reducedMotion });
+    const mounted = mountCoverRibbon(host, { covers, anchor, surface, headline, animated: !reducedMotion });
     ribbon = mounted;
     return mounted.destroy;
   });
 
   $effect(() => ribbon?.setCovered(covered));
+  $effect(() => ribbon?.setLights(christmas));
 </script>
 
 <div bind:this={host} class="cover-ribbon" aria-hidden="true"></div>
