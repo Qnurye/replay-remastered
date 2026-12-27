@@ -55,6 +55,36 @@ afterEach(() => {
 });
 
 describe('attribution', () => {
+  it('keeps the channel of a shared link separate from the current source for this page only', () => {
+    location.pathname = '/am/';
+    browser.userAgent = 'MicroMessenger/8';
+    startVisit();
+    countPage();
+    count({ event: 'report_ready', source: 'apple-music' });
+    browser.userAgent = '';
+    location.pathname = '/am';
+    startVisit();
+    countPage();
+    location.pathname = '/';
+    startVisit();
+    countPage();
+    const [visit, report, reopened, home] = bodies();
+    for (const event of [visit, report]) {
+      expect(event).toMatchObject({ ref: 'wechat', ref_method: 'in-app', link_code: 'am' });
+    }
+    expect(reopened).toMatchObject({ ref: 'direct', link_code: 'am', last_touch: { ref: 'wechat' } });
+    expect(home).not.toHaveProperty('link_code');
+    expect(local.getItem(visitor)).not.toContain('link_code');
+  });
+
+  it.each(['/AM', '/am/private', '/%61m', '/26', '/constructor', '/__proto__'])('does not tag %s or allow query overrides', path => {
+    location.pathname = path;
+    location.search = '?link_code=am&link_channel=threads';
+    startVisit();
+    countPage();
+    expect(bodies()[0]).not.toHaveProperty('link_code');
+  });
+
   it('retains only allowlisted first and latest known touches over a direct visit and expires both with the visitor', () => {
     doc.referrer = 'https://sub.github.com/private?secret';
     startVisit();

@@ -49,6 +49,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
       lead: '为了解哪些页面好用、哪里出了问题，本站会把使用事件发送到自己的接口，再转交 PostHog。事件只关联一个随机编号，包括：',
       items: [
         '本浏览器最多保留 30 天的随机访客编号、首次访问来源和最近一次可识别的来源类别',
+        '本次访问的来源类别、推广标签和短链接对应的渠道',
         '粗略的听歌画像类别、页面版本及显示过的操作提示与预览',
         '前台停留时间、按钮与标签操作及其间隔',
         '粗网格上的手势轨迹',
@@ -95,6 +96,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
       lead: '為了解哪些頁面好用、哪裡出了問題，本站會將使用事件傳送到自己的端點，再轉交 PostHog。事件只與一個隨機編號關聯，包括：',
       items: [
         '本瀏覽器最多保留 30 天的隨機訪客編號、首次造訪來源和最近一次可辨識的來源類別',
+        '本次造訪的來源類別、推廣標籤和短網址對應的管道',
         '粗略的聆聽類型、頁面版本及顯示過的操作提示與預覽',
         '前景停留時間、按鈕與分頁操作及其間隔',
         '粗略網格上的手勢軌跡',
@@ -147,6 +149,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
       lead: 'To learn which pages work and where things break, this site sends usage events to its own endpoint, which forwards them to PostHog. Events are tied only to a random ID and include:',
       items: [
         'A random visitor ID, the first referral category and the latest known source, kept in this browser for up to 30 days',
+        'The referral category, campaign tags and channel assigned to the short link used for this visit',
         'Your broad listener category and which page versions, tips and previews appeared',
         'Foreground time, button and tab actions, and the intervals between them',
         'Gesture paths on a coarse grid',
@@ -193,6 +196,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
       lead: 'どのページが役立ち、どこで問題が起きているかを把握するため、利用イベントを当サイトのエンドポイントに送り、そこから PostHog に転送します。イベントはランダムな ID にのみ関連付けられ、次の情報を含みます。',
       items: [
         'このブラウザに最長 30 日間保存するランダムな訪問者 ID と、初回および直近に判別できた流入元の分類',
+        '今回の流入元の分類、キャンペーンタグ、短縮リンクに割り当てた配信先',
         '大まかなリスナーのタイプ、表示されたページの形式、操作ヒントやプレビューの表示状況',
         '前面での滞在時間、ボタンやタブの操作とその間隔',
         '粗いマス目で表したジェスチャーの軌跡',
@@ -239,6 +243,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
       lead: '어떤 페이지가 잘 작동하고 어디서 문제가 생기는지 파악하기 위해 사용 이벤트를 이 사이트의 엔드포인트로 보내 PostHog로 전달합니다. 이벤트는 임의 ID에만 연결되며 다음 정보를 포함합니다.',
       items: [
         '이 브라우저에 최대 30일간 저장하는 임의 방문자 ID, 최초 유입 경로와 가장 최근에 확인된 유입 경로의 유형',
+        '이번 방문의 유입 경로 유형, 캠페인 태그 및 단축 링크에 지정된 채널',
         '대략적인 청취 유형, 페이지 버전, 도움말과 미리보기 표시 여부',
         '화면에 머문 시간, 버튼과 탭 조작 및 조작 간격',
         '대략적인 격자로 표시한 제스처 경로',
@@ -291,6 +296,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
       lead: 'Pour savoir quelles pages fonctionnent et où surviennent les problèmes, ce site envoie des événements d’utilisation à son propre point de collecte, qui les transmet à PostHog. Ils ne sont liés qu’à un identifiant aléatoire et comprennent :',
       items: [
         'Un identifiant aléatoire et les catégories de la première et de la dernière source connue, conservés dans ce navigateur jusqu’à 30 jours',
+        'La catégorie de provenance de cette visite, les balises de campagne et le canal associé au lien court',
         'Votre profil d’écoute général, les versions des pages, les conseils et les aperçus affichés',
         'Le temps au premier plan, les actions sur les boutons et onglets, et leurs intervalles',
         'Le tracé des gestes sur une grille approximative',
@@ -343,6 +349,7 @@ export const privacyPolicy: Record<Locale, PrivacyPolicy> = {
       lead: 'Para saber qué páginas funcionan y dónde fallan, este sitio envía eventos de uso a un punto de recogida propio, que los reenvía a PostHog. Solo se vinculan a un identificador aleatorio e incluyen:',
       items: [
         'Un identificador aleatorio y las categorías del primer origen de visita y del último origen conocido, guardados hasta 30 días en este navegador',
+        'La categoría de origen de esta visita, las etiquetas de campaña y el canal asignado al enlace corto',
         'Tu tipo de oyente aproximado, las versiones de página, las sugerencias y las vistas previas que se mostraron',
         'El tiempo en primer plano, las acciones en botones y pestañas, y sus intervalos',
         'Los gestos en una cuadrícula aproximada',

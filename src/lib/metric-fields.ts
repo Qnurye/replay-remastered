@@ -1,6 +1,7 @@
 export const channels = ['v2ex', 'jike', 'x', 'hn', 'github', 'sspai', 'wechat', 'xhs', 'weibo', 'reddit', 'producthunt', 'telegram',
   'google', 'bing', 'baidu', 'duckduckgo', 'zhihu', 'douban', 'bilibili', 'douyin', 'juejin', 'coolapk',
   'bluesky', 'threads', 'instagram', 'facebook', 'linkedin', 'youtube', 'discord', 'whatsapp', 'chatgpt', 'perplexity',
+  'bonjour', 'appinn',
 ] as const;
 export const referrals = ['direct', 'poster', ...channels, 'other'] as const;
 export const campaigns = ['launch', 'launch26', 'replay-2026', 'followup', 'demo', 'poster', 'share'] as const;

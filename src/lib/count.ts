@@ -4,9 +4,11 @@ import { entryAttribution } from './attribution';
 import { deliver, discardDeliveries } from './counter-delivery';
 import type { Metric } from './metrics';
 import { SITE_ORIGIN, type DemoVariant } from './season';
+import { channelLink, type LinkCode } from './short-links';
 import { forgetVisitor, visitContext } from './visitor';
 
 let campaign = entryAttribution('', '', false, '');
+let linkCode: LinkCode | undefined;
 let kind: 'home' | 'poster' | DemoVariant | undefined;
 let pageId: string | undefined;
 let optedOut = false;
@@ -20,7 +22,8 @@ const startupIssues = new Set<string>();
 export function startVisit() {
   startupIssues.clear();
   optedOut = false;
-  const fromPoster = window.location.hash === '#26';
+  linkCode = channelLink(location.pathname)?.code;
+  const fromPoster = !linkCode && window.location.hash === '#26';
   if (fromPoster) history.replaceState(history.state, '', location.pathname + location.search);
   pageId = undefined;
   kind = undefined;
@@ -60,7 +63,7 @@ export function count(metric: Metric) {
     const visit = visitContext(metric.event === 'page_view' ? touch : undefined);
     const body: BrowserCounter = {
       ...metric, ...touch, ...visit, locale: getLocale(),
-      page_kind: kind, page_id: currentPageId(), ref_method, referrer_domain,
+      page_kind: kind, page_id: currentPageId(), ref_method, referrer_domain, link_code: linkCode,
       ipad: ipad || undefined, build: import.meta.env.VITE_BUILD_SHA || undefined,
     };
     deliver(body, canCount);

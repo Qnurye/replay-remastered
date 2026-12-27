@@ -10,6 +10,7 @@ import {
   posterIntents, posterOutcomes,
 } from './metric-fields';
 import { sampleVariants } from './season';
+import { linkCodes } from './short-links';
 
 const identity = z.strictObject({
   visitor: z.uuidv4(), session: z.uuidv7(), scope: z.enum(['browser', 'page']),
@@ -24,6 +25,7 @@ const touch = {
 const demo = z.enum(Object.values(sampleVariants));
 const context = {
   ...touch,
+  link_code: z.optional(z.enum(linkCodes)),
   ref_method: z.optional(z.enum(attributionMethods)),
   referrer_domain: z.optional(z.enum(referralDomains)),
   first_touch: z.optional(z.strictObject(touch)),

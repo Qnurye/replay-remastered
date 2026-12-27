@@ -1,6 +1,7 @@
-import { defineConfig, type IndexHtmlTransformContext } from 'vite';
+import { defineConfig, type IndexHtmlTransformContext, type PreviewServer, type ViteDevServer } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { publicPages } from './src/guides/plugin';
+import { linkPaths } from './src/lib/short-links';
 
 const reportComponents = new Set([
   'StoryShell', 'NowPlayingCard', 'CoverPlayButton', 'GlassList', 'GlassDisclosure', 'InsightSlide',
@@ -11,6 +12,17 @@ const proxy = {
   '/token': 'http://127.0.0.1:8787',
   '/artwork-proxy': 'http://127.0.0.1:8787',
 };
+
+function serveShortLinks(server: ViteDevServer | PreviewServer) {
+  server.middlewares.use((req, _res, next) => {
+    const url = req.url ?? '';
+    const path = url.split('?')[0];
+    if (linkPaths.includes(path) && (req.method === 'GET' || req.method === 'HEAD')) {
+      req.url = '/index.html' + url.slice(path.length);
+    }
+    next();
+  });
+}
 
 function moduleAssets({ bundle = {} }: IndexHtmlTransformContext, entry: string) {
   const paths = new Set<string>();
@@ -31,6 +43,18 @@ export default defineConfig({
   appType: 'mpa',
   plugins: [
     publicPages(),
+    {
+      name: 'replay-short-links',
+      configureServer: serveShortLinks,
+      configurePreviewServer: serveShortLinks,
+      generateBundle() {
+        this.emitFile({
+          type: 'asset',
+          fileName: '_redirects',
+          source: linkPaths.map(path => path + ' / 200').join('\n') + '\n',
+        });
+      },
+    },
     svelte(),
     {
       name: 'landing-assets',

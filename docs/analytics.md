@@ -55,6 +55,29 @@
 
 ## 推广链接
 
+### 渠道短链接
+
+每个平台固定用一条链接。所有入口直接返回首页，浏览器保留短路径。末尾加 `/` 也能打开。
+
+| 分发平台 | 发布地址 | `link_channel` |
+| --- | --- | --- |
+| X | `https://replay.qnury.es/x` | `x` |
+| Threads | `https://replay.qnury.es/am` | `threads` |
+| 即刻 | `https://replay.qnury.es/j` | `jike` |
+| Bonjour | `https://replay.qnury.es/b` | `bonjour` |
+| V2EX | `https://replay.qnury.es/v` | `v2ex` |
+| 微信 | `https://replay.qnury.es/w` | `wechat` |
+| 少数派 | `https://replay.qnury.es/s` | `sspai` |
+| 小众软件 | `https://replay.qnury.es/a` | `appinn` |
+
+从 App 内复制链接、手动复制或导出海报时，只保留[渠道表](../src/lib/short-links.ts)里的短路径，去掉末尾斜杠、查询参数和片段。下一位读者用这个地址生成的海报继续沿用它。即使关闭统计，这条规则也生效。单独打开首页会恢复默认海报地址 `/26`。
+
+浏览器在当前页面的事件中发送 `link_code`，Worker 据此生成 `link_channel`。平台转发不会改变分发渠道。例如在微信内打开 `/am`，若只有内置浏览器提示，记录 `link_code=am`、`link_channel=threads`、`ref=wechat`、`ref_method=in-app`。复制到 Safari 直接打开，仍保留 `am`，没有其他来源线索时记为 `ref=direct`。短路径不会覆盖首次或最近来源。
+
+[渠道短链接查询](posthog/gtm/short-links.sql)按分发渠道比较个人报告转化和导出。同一地址可出现在原帖、转发和多代海报里，无法据此确定转发次数、分享者或哪张海报带来了访问。
+
+### 推广参数
+
 例如小红书首发的示例链接可用 `https://replay.qnury.es/?demo=crate&utm_source=xhs&utm_campaign=launch26&utm_medium=social&utm_content=post`。参数值不区分大小写，每个参数只接受单个白名单值，重复项和未知值会被忽略。当前页面内沿用打开时的归因。
 
 | 参数 | 可选值 |
@@ -86,7 +109,7 @@
 | `poster_intent` / `poster_result` | 每次操作用随机 `export_id` 配对。按 `intent` 区分保存和分享，`surface` 区分章节、末页和预览。结果为 `web-share`、`download`、`preview`、`cancelled` 或 `failed` |
 | `poster_save` / `poster_share` | 发起 PNG 下载（含降级下载） / 主动分享且系统文件分享正常返回。手机「保存」借用系统分享时只记保存意图和系统返回，不增加 `poster_share` |
 | `poster_export_error` | 海报渲染或编码、下载、分享失败，分别记为 `render`、`download`、`share` |
-| `poster_visit` | 海报短链 GET 请求，排除 HEAD 和明确标记的预取。可能包含预览机器人 |
+| `poster_visit` | 默认海报地址 `/26` 的 GET 请求，排除 HEAD 和明确标记的预取。可能包含预览机器人。渠道短链接只按常规页面计数 |
 | `api_error` | Apple Music 返回 401、403、429 或 5xx。同一次主动连接内，按接口组和状态码去重 |
 | `$exception` | 经筛选的前端技术故障 |
 

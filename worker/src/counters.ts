@@ -4,6 +4,7 @@ import { counterSchema, type BrowserCounter } from '../../src/lib/counter-schema
 import { campaignTags, referralFor } from '../../src/lib/attribution';
 import type { ClientIssue, Referral } from '../../src/lib/metrics';
 import { POSTER_PATH, SITE_ORIGIN } from '../../src/lib/season';
+import { linkChannels } from '../../src/lib/short-links';
 import { audience, forwardedSite } from './audience';
 import { sendEvents, type CaptureEvent } from './posthog';
 import { clickProperties, vitalProperties, webProperties } from './web-properties';
@@ -74,6 +75,7 @@ function buildBatch(counter: Counter, request: Request, requestId: string, sent:
   const modern = counter.event !== 'poster_visit' && !!counter.page_id && !!identity;
   const context = {
     ...device, ...(modern && web),
+    link_channel: 'link_code' in payload && payload.link_code ? linkChannels[payload.link_code] : undefined,
     $geoip_disable: true,
     $session_id: identity?.session,
     visitor_scope,

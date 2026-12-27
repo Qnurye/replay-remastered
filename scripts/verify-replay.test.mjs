@@ -9,6 +9,7 @@ import { buffer, text } from 'node:stream/consumers';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import onRequest from '../edgeone/relay.mjs';
 import worker from '../worker/src/index';
+import { linkPaths } from '../src/lib/short-links.ts';
 
 const production = 'https://replay.qnury.es';
 const pages = ['/', '/guides/', '/zh-hant/guides/', '/en/guides/'];
@@ -46,7 +47,8 @@ async function respond(request) {
   requests.push(path);
   const override = edge[path]?.();
   if (override) return override;
-  if (files[path]) return new Response(files[path][1], { headers: { 'Content-Type': files[path][0] } });
+  const file = files[linkPaths.includes(path) ? '/' : path];
+  if (file) return new Response(file[1], { headers: { 'Content-Type': file[0] } });
   return onRequest({ request });
 }
 
@@ -110,6 +112,7 @@ it('accepts a healthy release without repeating or counting anything', async () 
   expect(code).toBe(0);
   expect(seen('/')).toBe(1);
   expect(seen('/c')).toBe(2);
+  for (const path of linkPaths) expect(seen(path)).toBe(1);
   expect(waitUntil).not.toHaveBeenCalled();
 });
 
@@ -135,6 +138,7 @@ it.each([
   ['/robots.txt', status(500), '500 !== 200'],
   ['/', () => new Response(files['/'][1], { headers: { 'Content-Type': 'text/html', 'X-Robots-Tag': 'noindex' } }), 'noindex'],
   ['/og.png', () => new Response(files['/og.png'][1], { headers: { 'Content-Type': 'text/html' } }), '/og.png'],
+  ['/am', () => Response.redirect(production), '302 !== 200'],
   ['/token', status(503), '503 !== 200'],
   ['/artwork-proxy', status(502), '502 !== 400'],
   ['/c', status(200), '200 !== 204'],

@@ -65,7 +65,7 @@ async function capture(metric) {
       'User-Agent': 'Mozilla/5.0 (Linux; Android 13; private) Chrome/121.0 Mobile Safari/537.36 MicroMessenger/8.0',
     },
     cf: { country: 'CN', region: 'Zhejiang', city: 'Hangzhou', timezone: 'Asia/Shanghai', asOrganization: 'private' },
-    body: JSON.stringify({ ...metric, identity, ref: 'wechat', locale: 'zh' }),
+    body: JSON.stringify({ ...metric, identity, ref: 'wechat', link_code: 'am', locale: 'zh' }),
   });
   assert.equal(response.status, 204);
   const sent = await Promise.race([delivery.promise, delay(5000, null, { ref: false })]);
@@ -75,6 +75,9 @@ async function capture(metric) {
   for (const { distinct_id, properties } of sent.batch) {
     assert.equal(distinct_id, identity.visitor);
     assert.equal(properties.$session_id, identity.session);
+    assert.equal(properties.ref, 'wechat');
+    assert.equal(properties.link_code, 'am');
+    assert.equal(properties.link_channel, 'threads');
     assert.equal(properties.$device_type, 'Mobile');
     assert.equal(properties.$os, 'Android');
     assert.equal(properties.$browser, 'WeChat');
