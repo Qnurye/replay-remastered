@@ -91,6 +91,27 @@ test('the selected Apple chart track opens the movie and the encoder is only req
   await expect(page.locator('html')).toHaveAttribute('data-movie', /Song 0\|Artist 0\|#01.*Song 5\|Artist 5\|#06/);
 });
 
+test('the shelf steps through a repeated album one song at a time but the preview reaches other covers', async ({ page }) => {
+  await inspectFrames(page);
+  await enablePreview(page);
+  await openLogin(page, {
+    albums: Array.from({ length: 48 }, (_, index) => Math.max(0, index - 24)),
+    coverColors: ['21465b', 'cc4b2c', '496d5e', 'e3b585', '4385ab', 'b02a54'],
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event('accept-login')));
+  await continueFromNotice(page);
+  const dial = page.locator('[data-gesture=ribbon-dial]');
+  await dial.press('Home');
+  await dial.press('ArrowRight');
+  await expect(dial).toHaveAttribute('aria-valuetext', '#2 Song 1, Artist 0');
+  await action(page, 'poster-save').click();
+  const preview = action(page, 'movie-preview');
+  await expect(preview).toHaveAccessibleName('播放预览');
+  await expect(page.locator('html')).toHaveAttribute('data-preview', /Song 1\|Artist 0\|#02/);
+  await preview.click();
+  await expect(page.locator('html')).toHaveAttribute('data-preview', /Artist [1-9]\d*\|#(2[6-9]|[34]\d)/);
+});
+
 test('the comparison movie starts at the selected split and uses both tracks and their actual release gap', async ({ page }) => {
   await inspectFrames(page);
   await openLogin(page, { coverColors: ['cc3311', '113355'] });

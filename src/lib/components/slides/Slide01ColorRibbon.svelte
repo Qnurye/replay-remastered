@@ -201,7 +201,7 @@
     return value;
   }
 
-  const rig = createSpringRig({ position: initialIndex, share: 0 }, ({ position, share }) => {
+  const rig = createSpringRig({ position: initialIndex, share: 0, pulse: 0 }, ({ position, share, pulse }) => {
     if (position !== displayPos) {
       const first = Math.floor(Math.min(displayPos, position)) - radius;
       const end = Math.ceil(Math.max(displayPos, position)) + radius;
@@ -216,13 +216,17 @@
         if (!dragging && restIndex === position) tintIndex = restIndex;
       }
     }
-    if (thumb) thumb.style.transform = `translate3d(${share * 100}%, 0, 0)`;
+    if (thumb) {
+      const lift = Math.min(1, pulse);
+      thumb.style.transform = `translate3d(${share * 100}%, 0, 0) scale(${1 + 0.34 * lift}, ${1 + 0.18 * lift})`;
+    }
   });
 
   $effect(() => {
     if (visibility !== 'hidden') return;
     untrack(() => {
       rig.destroy();
+      rig.set('pulse', 0);
       rig.set('position', rig.target('position'));
       rig.set('share', rig.target('share'));
     });
@@ -244,8 +248,17 @@
   }
 
   function moveThumb(share: number) {
-    if (reducedMotion || visibility === 'hidden') rig.set('share', share);
-    else rig.to('share', share, FOLLOW);
+    if (reducedMotion || visibility === 'hidden') {
+      rig.set('pulse', 0);
+      rig.set('share', share);
+      return;
+    }
+    const previous = rig.target('share');
+    const distance = Math.abs(previous - share);
+    if (!railActive && previous > 0 && distance > 0 && distance < 0.04) {
+      rig.kick('pulse', 40, { dampingRatio: 1, response: 0.36 });
+    }
+    rig.to('share', share, FOLLOW);
   }
 
   $effect(() => {
@@ -412,6 +425,7 @@
     dragging = true;
     destination = null;
     railActive = true;
+    rig.set('pulse', 0);
     railPointer = event.pointerId;
     railBounds = rail?.getBoundingClientRect();
     rail?.setPointerCapture(event.pointerId);
@@ -883,6 +897,7 @@
     position: absolute;
     inset: -5px 0;
     pointer-events: none;
+    transform-origin: left center;
     will-change: transform;
     transition: opacity 140ms ease;
   }
