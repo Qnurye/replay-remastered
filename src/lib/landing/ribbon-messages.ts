@@ -17,7 +17,6 @@ export type RibbonMessage =
   | { type: 'artwork'; index: number; bitmap: ImageBitmap }
   | { type: 'layout'; layout: RibbonLayout }
   | { type: 'awake'; value: boolean }
-  | { type: 'lights'; value: boolean }
   | { type: 'down' | 'move' | 'up' | 'cancel'; x: number; y: number; id: number; time: number; touch: boolean };
 
 export interface RibbonSettings {

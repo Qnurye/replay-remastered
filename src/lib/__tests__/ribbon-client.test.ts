@@ -38,10 +38,6 @@ it.each([true, false])('wakes a touch-only ribbon before any input, preserving a
     document.hidden = false;
     document.dispatchEvent(new Event('visibilitychange'));
     expect(messages.slice(2)).toEqual([{ type: 'awake', value: false }, { type: 'awake', value: true }]);
-    client.setLights(true);
-    client.setLights(true);
-    client.setLights(false);
-    expect(messages.slice(4)).toEqual([{ type: 'lights', value: true }, { type: 'lights', value: false }]);
   } finally {
     client.destroy();
   }
