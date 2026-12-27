@@ -2,6 +2,7 @@ export default {
   'common.demo': '範例',
   'common.reportControls': '報告操作',
   'common.readingProgress': '報告進度',
+  'common.previousSlide': '上一頁',
   'common.nextSlide': '下一頁',
   'common.cancelSlide': '取消載入',
   'common.langZh': '繁體中文',

@@ -293,18 +293,20 @@
           </div>
 
           <div class="dock-bar part" class:is-in={shows('dock')}>
-            <div class="dock-pill">
-              <span class="dock-count">
-                <span class="dock-current">1</span>
-                <span class="dock-slash">/</span>
-                <span class="bone dock-total"></span>
-              </span>
-              <span class="bone dock-track"></span>
-            </div>
-            <div class="dock-button">
-              <svg viewBox="0 0 24 24" width="23" height="23">
-                <path d="M4 12h16m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
+            <div class="dock-pager">
+              <div class="dock-pill">
+                <span class="dock-count">
+                  <span class="dock-current">1</span>
+                  <span class="dock-slash">/</span>
+                  <span class="bone dock-total"></span>
+                </span>
+                <span class="bone dock-track"></span>
+              </div>
+              <div class="dock-button">
+                <svg viewBox="0 0 24 24" width="23" height="23">
+                  <path d="M4 12h16m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </div>
             </div>
             <div class="dock-button dock-menu">
               <svg viewBox="0 0 24 24" width="23" height="23">
@@ -967,29 +969,38 @@
     padding: 8px var(--gutter) max(8px, env(safe-area-inset-bottom));
   }
 
-  .dock-pill,
+  .dock-pager,
   .dock-button {
     display: inline-flex;
     height: var(--dock-height);
     align-items: center;
     justify-content: center;
+  }
+
+  .dock-pager,
+  .dock-menu {
     color: rgba(255, 255, 255, 0.36);
     background: rgba(255, 255, 255, 0.045);
-    border: 1px solid rgba(255, 255, 255, 0.07);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+    border-radius: 999px;
+  }
+
+  .dock-pager {
+    width: var(--progress-width);
   }
 
   .dock-pill {
-    gap: 9px;
-    width: var(--progress-width);
-    border-radius: 999px;
-    font-family: var(--font-mono);
-    font-size: 12px;
+    flex: 1;
+    display: grid;
+    justify-items: center;
+    gap: 5px;
+    font: 500 13px/15px var(--font-ui);
     font-variant-numeric: tabular-nums;
   }
 
   .dock-track {
-    width: 44px;
-    height: 5px;
+    width: 92px;
+    height: 4px;
   }
 
   .dock-count {
@@ -1014,7 +1025,6 @@
 
   .dock-button {
     width: var(--dock-height);
-    border-radius: 50%;
   }
 
   .dock-menu {

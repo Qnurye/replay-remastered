@@ -124,18 +124,24 @@ test('a save with a missing script keeps the imported report, offers a reload an
   ]);
 });
 
-test('a tap on Next records one button turn from the current chapter', async ({ page }) => {
+test('each arrow records one click and one turn from the current chapter', async ({ page }) => {
   const events = await capture(page);
   await page.goto(SITE_ORIGIN + '/?demo=crate');
   await continueFromNotice(page);
-  const navigation = page.waitForResponse(response => response.url() === SITE_ORIGIN + '/c'
-    && response.request().postDataJSON().items?.some((item: { event: string }) => item.event === 'screen_navigation'));
-  await action(page, 'slide-next').tap();
-  await navigation;
-  const items = events.flatMap(event => event.event === 'interaction_batch' ? event.items : []);
-  expect(items.filter(item => item.event === 'ui_action' && item.control === 'slide-next')).toHaveLength(1);
+  for (const control of ['slide-next', 'slide-prev'] as const) {
+    const navigation = page.waitForResponse(response => response.url() === SITE_ORIGIN + '/c'
+      && response.request().postDataJSON().items?.some((item: { event: string }) => item.event === 'screen_navigation'));
+    await action(page, control).tap();
+    await navigation;
+  }
+  const items = events.flatMap(event => event.event === 'interaction_batch' ? event.items : []).sort((a, b) => a.seq - b.seq);
+  expect(items.filter(item => item.event === 'ui_action' && item.control.startsWith('slide-'))).toMatchObject([
+    { screen: 'color-ribbon', control: 'slide-next', element_kind: 'button' },
+    { screen: 'top-song', control: 'slide-prev', element_kind: 'button' },
+  ]);
   expect(items.filter(item => item.event === 'screen_navigation')).toMatchObject([
     { screen: 'color-ribbon', destination: 'top-song', method: 'button' },
+    { screen: 'top-song', destination: 'color-ribbon', method: 'button' },
   ]);
 });
 
