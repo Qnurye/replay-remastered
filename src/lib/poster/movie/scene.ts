@@ -12,24 +12,24 @@ import { angledCover, canvasContext, drawSquare, prepareArt, type AlbumArt } fro
 import { lettering, type Lettering } from './lettering';
 import {
   comparisonSeconds, comparisonSplit, identitySeconds, lerp, recordTurn,
-  ribbonMarker, ribbonMotion, ribbonRoute, ribbonSeconds,
+  ribbonMotion, ribbonRoute, ribbonSeconds,
 } from './timeline';
 
 type Color = ReturnType<typeof hexToRgb>;
-type Frame = (ctx: CanvasRenderingContext2D, seconds: number, previous?: number) => number;
+type Frame = (ctx: CanvasRenderingContext2D, seconds: number, previous?: number) => number | undefined;
 
 function color(song: RankedSong) {
   return hexToRgb(buildSlidePalette(song.artwork).bg);
 }
 
-function backdrop(ctx: CanvasRenderingContext2D, a: Color, b: Color, t: number) {
+function backdrop(ctx: CanvasRenderingContext2D, a: Color, b: Color, t: number, lightX = 312) {
   const r = Math.round(lerp(a.r, b.r, t));
   const g = Math.round(lerp(a.g, b.g, t));
   const blue = Math.round(lerp(a.b, b.b, t));
   const dark = isDarkLuminance(luminanceRgb(r, g, blue));
   ctx.fillStyle = `rgb(${r},${g},${blue})`;
   ctx.fillRect(0, 0, 400, 500);
-  const glow = ctx.createRadialGradient(312, 292, 0, 312, 292, 290);
+  const glow = ctx.createRadialGradient(lightX, 292, 0, lightX, 292, 290);
   glow.addColorStop(0, dark ? 'rgba(255,255,255,.19)' : 'rgba(255,255,255,.3)');
   glow.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = glow;
@@ -37,7 +37,8 @@ function backdrop(ctx: CanvasRenderingContext2D, a: Color, b: Color, t: number) 
   ctx.fillStyle = dark ? '#fff' : '#141310';
 }
 
-function rail(ctx: CanvasRenderingContext2D, { bands }: RibbonStory, marker?: { at: number; opacity: number }) {
+function rail(ctx: CanvasRenderingContext2D, { bands }: RibbonStory, press: number, marker?: { at: number; opacity: number }) {
+  const x = 23 + (marker?.at ?? 0) * 354;
   ctx.save();
   ctx.beginPath();
   ctx.roundRect(23, 458, 354, 20, 5);
@@ -47,14 +48,25 @@ function rail(ctx: CanvasRenderingContext2D, { bands }: RibbonStory, marker?: { 
     ctx.fillStyle = hex;
     ctx.fillRect(23 + start * 354, 458, (end - start) * 354 + 0.5, 20);
   }
+  if (marker && press > 0) {
+    const light = ctx.createLinearGradient(x - 48, 0, x + 48, 0);
+    light.addColorStop(0, 'rgba(255,255,255,0)');
+    light.addColorStop(0.5, 'rgba(255,255,255,.34)');
+    light.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.globalAlpha = marker.opacity * press;
+    ctx.fillStyle = light;
+    ctx.fillRect(x - 48, 458, 96, 20);
+  }
   ctx.restore();
   ctx.strokeStyle = 'rgba(255,255,255,.28)';
   ctx.lineWidth = 1;
   ctx.stroke();
   if (marker) {
+    const w = 16 + 6 * press;
+    const h = 32 + 6 * press;
     ctx.globalAlpha = marker.opacity;
     ctx.beginPath();
-    ctx.roundRect(15 + marker.at * 354, 452, 16, 32, 8);
+    ctx.roundRect(x - w / 2, 468 - h / 2, w, h, w / 2);
     ctx.lineWidth = 2.5;
     ctx.strokeStyle = 'rgba(255,255,255,.82)';
     ctx.shadowColor = 'rgba(0,0,0,.8)';
@@ -64,7 +76,7 @@ function rail(ctx: CanvasRenderingContext2D, { bands }: RibbonStory, marker?: { 
   ctx.restore();
 }
 
-function crate(ctx: CanvasRenderingContext2D, art: AlbumArt, position: number) {
+function crate(ctx: CanvasRenderingContext2D, art: AlbumArt, position: number, press: number, turn: number) {
   const slots = art.covers.map((cover, index) => ({ cover, ...crateSlot(index - position) }))
     .filter(slot => Math.abs(slot.offset) < 3.5).sort((a, b) => a.depth - b.depth);
   for (const { cover, shift, depth, rotateY, scale, peek, shade } of slots) {
@@ -78,9 +90,10 @@ function crate(ctx: CanvasRenderingContext2D, art: AlbumArt, position: number) {
     const right = 200 + (offset + half) / (1 - taper);
     if (right < -10 || left > 410) continue;
     const x = (left + right) / 2;
-    if (peek > 0) drawSquare(ctx, art.disc, x + 55 * peek, 266, size * 0.93, 40 * peek);
-    if (Math.abs(angle) < 0.01) drawSquare(ctx, cover, x, 266, size, 0);
-    else angledCover(ctx, cover, x, 266, right - left, size, taper, shade);
+    const y = 266 - 6 * press * scale;
+    if (peek > 0) drawSquare(ctx, art.disc, x + (55 + 10 * press) * peek, y, size * 0.93, 40 + turn + 24 * press);
+    if (Math.abs(angle) < 0.01) drawSquare(ctx, cover, x, y, size, 0);
+    else angledCover(ctx, cover, x, y, right - left, size, taper, shade);
   }
 }
 
@@ -95,16 +108,16 @@ function shelf(page: CapturedPage, story: RibbonStory, route: ReturnType<typeof 
   const value = minutes !== undefined
     ? line(minutes, 23, 112, 342 - unit.advance, page.heavy ? 70 : 74, { family, weight, min: 32 })
     : line(t('slide01.heroPlayer', undefined, page.locale), 23, showYear ? 123 : 99, 354, 44, { family, weight });
-  const marker = ribbonMarker(story.bands, route.tracks);
   const labels = route.tracks.map(song => ({
     caption: type.caption(song, '#' + String(song.rank).padStart(2, '0')),
     color: color(song),
   }));
-  const path = route.stops.map(stop => stop - route.first);
+  const { stops, marker } = route;
   return (ctx, seconds, previous) => {
-    const { from, to, mix, position } = ribbonMotion(path, seconds);
-    if (position === previous) return position;
-    backdrop(ctx, labels[from].color, labels[to].color, mix);
+    const { from, to, mix, position, press } = ribbonMotion(stops, seconds);
+    if (!press && position === previous) return position;
+    const travel = Math.abs((position - stops[0]) / (stops[1] - stops[0]));
+    backdrop(ctx, labels[from].color, labels[to].color, mix, lerp(312, 88, travel));
     type.header(ctx);
     lead?.draw(ctx);
     value.draw(ctx);
@@ -114,13 +127,16 @@ function shelf(page: CapturedPage, story: RibbonStory, route: ReturnType<typeof 
       unit.draw(ctx);
       ctx.restore();
     }
-    crate(ctx, art, position);
+    crate(ctx, art, position, press, 180 * travel);
     const nearest = Math.round(position);
-    ctx.globalAlpha = 1 - Math.abs(nearest - position) * 0.75;
+    const offset = nearest - position;
+    ctx.save();
+    ctx.translate(12 * offset, 0);
+    ctx.globalAlpha = 1 - 1.8 * offset * offset;
     labels[nearest].caption(ctx);
-    ctx.globalAlpha = 1;
-    rail(ctx, story, marker(position));
-    return position;
+    ctx.restore();
+    rail(ctx, story, press, marker(position));
+    return press ? undefined : position;
   };
 }
 

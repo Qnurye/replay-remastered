@@ -17,19 +17,20 @@ export async function importOfflineHistory(page: Page, csv?: string) {
   });
 }
 
-type LoginChart = 'annual' | 'monthly' | 'previews' | { coverColors: readonly string[] };
+type LoginChart = 'annual' | 'monthly' | 'previews' | { coverColors: readonly string[]; albums?: readonly number[] };
 
 export async function prepareLogin(page: Page, chart: LoginChart = 'annual', entry = '/') {
   const coverColors = typeof chart === 'string' ? [] : chart.coverColors;
+  const albums = (typeof chart === 'object' && chart.albums) || Array.from({ length: 12 }, (_, index) => index);
   const coverColor = (index: number) => coverColors[index] ?? '223344';
   await page.route('https://api.music.apple.com/**', route => {
     const url = new URL(route.request().url());
-    const songs = Array.from({ length: 12 }, (_, index) => ({
+    const songs = albums.map((album, index) => ({
       type: 'songs', id: String(101 + index),
       attributes: {
-        artwork: { width: 1200, height: 1200, bgColor: coverColor(index), url: 'https://is1-ssl.mzstatic.com/art/' + index + '/{w}x{h}bb.{f}' },
-        name: 'Song ' + index, artistName: 'Artist ' + index, albumName: 'Album ' + index,
-        releaseDate: (REPORT_YEAR - index) + '-02-01', genreNames: ['Jazz'],
+        artwork: { width: 1200, height: 1200, bgColor: coverColor(album), url: 'https://is1-ssl.mzstatic.com/art/' + album + '/{w}x{h}bb.{f}' },
+        name: 'Song ' + index, artistName: 'Artist ' + album, albumName: 'Album ' + album,
+        releaseDate: (REPORT_YEAR - album) + '-02-01', genreNames: ['Jazz'],
         ...(chart === 'monthly' && { durationInMillis: 180000 }),
         ...(chart === 'previews' && { previews: [{ url: 'https://preview.invalid/' + index }] }),
       },

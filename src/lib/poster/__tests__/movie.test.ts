@@ -3,7 +3,7 @@ import { buildColorRibbon, buildReplayReport } from '../../analytics';
 import { loadDemoScenario } from '../../demo/datasets';
 import type { RibbonStory } from '../page';
 import { movieConfig } from '../movie/config';
-import { comparisonSeconds, comparisonSplit, identitySeconds, recordTurn, ribbonMarker, ribbonMotion, ribbonRoute, ribbonSeconds } from '../movie/timeline';
+import { comparisonSeconds, comparisonSplit, identitySeconds, recordTurn, ribbonMotion, ribbonRoute, ribbonSeconds } from '../movie/timeline';
 
 function shelf(count: number, center: number): RibbonStory {
   const demo = loadDemoScenario('singles-chaser');
@@ -19,19 +19,67 @@ it('keeps a short window around the selected album, even when playing backwards 
     for (let center = 0; center < count; center++) {
       const route = ribbonRoute({ ...story, tracks, center });
       expect(route.tracks.length).toBeLessThanOrEqual(10);
-      expect(route.tracks[center - route.first]).toBe(tracks[center]);
-      expect(route.stops[0]).toBe(center);
-      expect(route.stops.at(-1)).toBe(center);
-      expect(route.stops[1]).not.toBe(center);
-      for (const stop of route.stops) expect(route.tracks).toContain(tracks[stop]);
+      expect(route.tracks[route.stops[0]]).toBe(tracks[center]);
+      expect(route.stops.at(-1)).toBe(route.stops[0]);
+      expect(route.stops[1]).not.toBe(route.stops[0]);
+      for (const stop of route.stops) expect(tracks).toContain(route.tracks[stop]);
     }
   }
 });
 
+function repeatedShelf(repeated: number, center: number) {
+  const story = shelf(1, center);
+  const [single] = story.tracks;
+  const tracks = Array.from({ length: 100 }, (_, index) => {
+    const album = Math.max(0, index - repeated + 1);
+    const artwork = { ...single.artwork, url: 'cover-' + album, bgColor: album % 2 ? '#cf673a' : '#314e69' };
+    return { ...single, id: String(index), albumId: String(album), rank: index + 1, artwork };
+  });
+  return { ...story, tracks, bands: buildColorRibbon(tracks) };
+}
+
+it.each([[25, 0], [25, 14], [100, 0], [100, 49], [100, 99]])(
+  'sweeps the actual ribbon when %i leading songs share one cover, starting at index %i', (repeated, center) => {
+    const story = repeatedShelf(repeated, center);
+    const { tracks, stops, marker } = ribbonRoute(story);
+    const [start, end, middle, finish] = stops;
+    expect(tracks.length).toBeLessThanOrEqual(10);
+    expect(new Set(tracks).size).toBe(tracks.length);
+    const ranks = tracks.map(song => song.rank);
+    expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+    expect(tracks[start]).toBe(story.tracks[center]);
+    expect(finish).toBe(start);
+    if (repeated < 100) expect(tracks[end].albumId).not.toBe(tracks[start].albumId);
+    const range = marker(end)!.at - marker(start)!.at;
+    expect(Math.abs(range)).toBeGreaterThan(0.45);
+    expect((marker(middle)!.at - marker(start)!.at) / range).toBeCloseTo(0.6, 1);
+    for (let index = Math.min(start, end); index <= Math.max(start, end); index++) {
+      const song = tracks[index];
+      expect(song).toBe(story.tracks[song.rank - 1]);
+      const band = story.bands.find(item => item.ranks.includes(song.rank))!;
+      const share = (band.ranks.indexOf(song.rank) + 0.5) / band.ranks.length;
+      expect(marker(index)!.at).toBeCloseTo(band.start + share * (band.end - band.start));
+      if (index < Math.max(start, end)) expect(marker(index + 1)!.at).toBeGreaterThan(marker(index)!.at);
+    }
+  },
+);
+
+it.each([1, 1000])('reaches the only different sleeve at the end of a chart with %i plays on that song', plays => {
+  const story = repeatedShelf(26, 0);
+  const tracks = story.tracks.slice(0, 27).map(song => ({
+    ...song, history: { plays: song.rank === 27 ? plays : 1, ms: 0 },
+  }));
+  const route = ribbonRoute({ ...story, tracks, bands: buildColorRibbon(tracks) });
+  const [start, end] = route.stops;
+  expect(route.tracks[end]).toBe(tracks[26]);
+  expect(route.marker(end)!.at - route.marker(start)!.at).toBeGreaterThan(0.45);
+  expect(route.stops.at(-1)).toBe(start);
+});
+
 it('fades out the marker for records outside the ribbon without pointing at a different album', () => {
-  const { tracks } = shelf(4, 0);
-  const [first, second] = tracks;
-  const marker = ribbonMarker(buildColorRibbon([first, second]), [first, tracks[2], tracks[3], second]);
+  const story = shelf(4, 0);
+  const [first, second, third, fourth] = story.tracks;
+  const { marker } = ribbonRoute({ ...story, tracks: [first, third, fourth, second], bands: buildColorRibbon([first, second]) });
   expect(marker(0)?.opacity).toBe(1);
   expect(marker(0.75)).toEqual({ at: marker(0)?.at, opacity: 0.25 });
   expect(marker(1)).toBeUndefined();
@@ -41,19 +89,20 @@ it('fades out the marker for records outside the ribbon without pointing at a di
 });
 
 it('eases between albums, holds the selected cover and closes the loop on the exact first frame', () => {
-  const { stops } = ribbonRoute(shelf(24, 4));
-  expect(stops).toEqual([4, 9, 7, 4]);
+  const { stops, tracks } = ribbonRoute(shelf(24, 4));
+  expect(stops.map(index => tracks[index].rank)).toEqual([5, 10, 8, 5]);
   const at = (seconds: number) => ribbonMotion(stops, seconds).position;
-  expect(at(0)).toBe(4);
-  expect(at(0.6)).toBe(4);
+  expect(at(0)).toBe(stops[0]);
+  expect(at(0.6)).toBe(stops[0]);
+  expect(ribbonMotion(stops, 0.6).press).toBeGreaterThan(0);
   expect(at(1.2) - at(1.1)).toBeGreaterThan(at(0.9) - at(0.8));
-  expect(at(2.2)).toBe(9);
-  expect(at(4.5)).toBe(7);
-  expect(at(ribbonSeconds - 1 / movieConfig.framerate)).toBe(at(0));
+  expect(at(2.2)).toBe(stops[1]);
+  expect(at(4.5)).toBe(stops[2]);
+  expect(ribbonMotion(stops, ribbonSeconds - 1 / movieConfig.framerate)).toMatchObject({ position: at(0), press: 0 });
   for (let frame = 0; frame < ribbonSeconds * movieConfig.framerate; frame++) {
     const pos = at(frame / movieConfig.framerate);
-    expect(pos).toBeGreaterThanOrEqual(4);
-    expect(pos).toBeLessThanOrEqual(9);
+    expect(pos).toBeGreaterThanOrEqual(stops[0]);
+    expect(pos).toBeLessThanOrEqual(stops[1]);
   }
 });
 

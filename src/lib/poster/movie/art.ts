@@ -69,18 +69,25 @@ export async function prepareArt(songs: RankedSong[], report: ReplayReport, sign
   }
   try {
     const covers: HTMLCanvasElement[] = [];
+    const painted = new Map<HTMLImageElement, HTMLCanvasElement>();
     const images = songs.map(({ artwork }) => artwork.isPlaceholder
       ? null
       : load(artworkThumb(artwork.url, pixels), true, report.source, !!report.tierB?.chart?.covers));
     let slice = performance.now();
     for (const [index, song] of songs.entries()) {
       const image = await images[index];
+      const cover = image && painted.get(image);
+      if (cover) {
+        covers.push(cover);
+        continue;
+      }
       if (performance.now() - slice >= 10) {
         await new Promise(resolve => setTimeout(resolve, 0));
         slice = performance.now();
       }
       const ctx = surface();
       paintCover(ctx, song, image, report);
+      if (image) painted.set(image, ctx.canvas);
       covers.push(ctx.canvas);
     }
     return { get disc() { return disc ??= makeDisc(); }, covers, dispose };

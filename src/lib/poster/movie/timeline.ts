@@ -14,24 +14,66 @@ export function lerp(a: number, b: number, t: number) {
   return a + (b - a) * t;
 }
 
-export function ribbonRoute({ tracks, center }: RibbonStory) {
+const sweepSteps = 5;
+const minimumSpan = 0.2;
+
+function shelfPath({ tracks, center }: RibbonStory, positions: Map<number, number>) {
   const last = tracks.length - 1;
   const direction = last - center >= center ? 1 : -1;
-  const travel = Math.min(5, direction === 1 ? last - center : center);
-  const end = center + direction * travel;
-  const middle = travel > 1 ? center + direction * Math.round(travel * 0.6) : last - end;
-  const stops = middle !== end && middle !== center ? [center, end, middle, center] : [center, end, center];
-  const first = Math.max(0, Math.min(...stops) - 2);
-  const past = Math.min(last + 1, Math.max(...stops) + 3);
-  return { stops, first, tracks: tracks.slice(first, past) };
+  const count = Math.min(sweepSteps, direction > 0 ? last - center : center);
+  const nearby = Array.from({ length: count + 1 }, (_, i) => center + direction * i);
+  const at = (index: number) => positions.get(tracks[index].rank);
+  const origin = at(center);
+  if (origin === undefined || tracks.length <= sweepSteps + 1) return nearby;
+  const locations = nearby.map(at).filter(value => value !== undefined);
+  const sameCover = (index: number) => tracks[index].artwork.url === tracks[center].artwork.url;
+  const span = Math.max(...locations) - Math.min(...locations);
+  if (span >= minimumSpan && !nearby.every(sameCover)) return nearby;
+
+  const toward = origin < 0.5 ? 1 : -1;
+  const room = toward > 0 ? 1 - origin : origin;
+  const spacing = 0.8 * room / sweepSteps;
+  const sweep = [center];
+  let previous = origin;
+  for (let i = center + toward; tracks[i] && sweep.length <= sweepSteps; i += toward) {
+    const share = at(i);
+    if (share === undefined || (share - previous) * toward < spacing) continue;
+    sweep.push(i);
+    previous = share;
+  }
+  if (sweep.every(sameCover)) {
+    for (let i = sweep[sweep.length - 1] + toward; tracks[i]; i += toward) {
+      const share = at(i);
+      if (share === undefined || (share - previous) * toward <= 0 || sameCover(i)) continue;
+      sweep[Math.min(sweepSteps, sweep.length)] = i;
+      previous = share;
+      break;
+    }
+  }
+  return Math.abs(previous - origin) > span ? sweep : nearby;
 }
 
-export function ribbonMarker(bands: RibbonStory['bands'], tracks: RibbonStory['tracks']) {
-  const stops = ribbonSongStops(bands);
-  const locations = tracks.map(song => {
-    const stop = stops.find(item => item.rank === song.rank);
-    if (stop) return (stop.start + stop.end) / 2;
-  });
+export function ribbonRoute(story: RibbonStory) {
+  const { tracks, center, bands } = story;
+  const positions = new Map(ribbonSongStops(bands).map(({ rank, start, end }) => [rank, (start + end) / 2]));
+  const path = shelfPath(story, positions);
+  const end = path[path.length - 1];
+  const middle = tracks.length === 3 && center === 1 ? 0 : path[Math.round((path.length - 1) * 0.6)];
+  const stops = middle === end ? [center, end, center] : [center, end, middle, center];
+  const first = Math.min(center, end);
+  const last = Math.max(center, end);
+  const before = tracks.slice(Math.max(0, first - 2), first);
+  const after = tracks.slice(last + 1, last + 3);
+  const ordered = center < end ? path : path.reverse();
+  const covers = [...before, ...ordered.map(index => tracks[index]), ...after];
+  return {
+    tracks: covers,
+    stops: stops.map(index => covers.indexOf(tracks[index])),
+    marker: ribbonMarker(covers.map(song => positions.get(song.rank))),
+  };
+}
+
+function ribbonMarker(locations: (number | undefined)[]) {
   return (position: number) => {
     const left = Math.floor(position);
     const a = locations[left];
@@ -45,12 +87,14 @@ export function ribbonMarker(bands: RibbonStory['bands'], tracks: RibbonStory['t
 
 export function ribbonMotion(stops: number[], seconds: number) {
   const count = stops.length - 1;
-  const step = Math.min(count - 1, Math.floor(seconds * count / ribbonSeconds));
-  const time = seconds - step * ribbonSeconds / count;
+  const duration = ribbonSeconds / count;
+  const step = Math.min(count - 1, Math.floor(seconds / duration));
+  const time = seconds - step * duration;
   const from = stops[step];
   const to = stops[step + 1];
-  const mix = slide((time - 0.68) / 1.46);
-  return { from, to, mix, position: lerp(from, to, mix) };
+  const mix = slide((time - 0.68) / (duration - 0.81));
+  const press = lift((time - 0.34) / 0.54) * settle((duration - time - 0.04) / 0.58);
+  return { from, to, mix, press, position: lerp(from, to, mix) };
 }
 
 export function comparisonSplit(seam: number, seconds: number) {
