@@ -1,6 +1,6 @@
 <script lang="ts" module>
   import type { SlidePalette } from '../types';
-  import { contrastRatio } from '../color';
+  import { contrastRatio } from '../color-rgb';
 
   const STAGE_BG = '#11100f';
   const STAGE_TEXT_PRIMARY = '#f1ebe2';

@@ -1,4 +1,4 @@
-import { hexToRgb } from './color';
+import { hexToRgb } from './color-rgb';
 import { concreteThemeColor } from './theme-color';
 import type { SlidePalette } from './types';
 

@@ -62,7 +62,7 @@ export const appChunks = [
   'Slide07Composers', 'Slide08GenreMap', 'Slide09Identity', 'SlideYearPulse', 'SlideGenreSeasons', 'SlideListeningClock',
   'InsightSlide', 'MonthTicks', 'CoverPlayButton', 'GlassList', 'GlassPanel', 'LiquidLensSegmented', 'PrivacyNotice', 'RollingNumber',
   'apple-music-link', 'artwork-generator', 'calculator', 'catalog-language', 'catalog-name', 'chart-clock', 'clock',
-  'count-label', 'counter-schema', 'coverage',
+  'color', 'count-label', 'counter-schema', 'coverage',
   'cover-ribbon', 'disc', 'display-text', 'dock-projection', 'facts-summary', 'genre-lettering', 'history-catalog', 'history-merge',
   'history-summary', 'liquid-lens.worker', 'listening-age', 'listening-preference', 'print', 'reading-measure', 'records', 'render-page',
   'ribbon.worker', 'surface-material', 'transport-glyphs', 'web-vitals', 'zh', 'zh-TW', 'en', 'ja', 'ko', 'fr', 'es',

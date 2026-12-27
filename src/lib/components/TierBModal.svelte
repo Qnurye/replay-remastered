@@ -10,7 +10,7 @@
   import { historyReminder } from '../i18n/history-reminder';
   import requestLink from '../assets/privacy/request-link.png';
   import mediaTitle from '../assets/privacy/media-title.png';
-  import mediaBox from '../assets/privacy/media-box.png';
+  import mediaBox from '../assets/privacy/media-box.png?no-inline';
   import completeRequest from '../assets/privacy/complete.png';
   import { i18n } from '../i18n/store.svelte';
   import { prefersReducedMotion } from '../motion/reduced-motion';

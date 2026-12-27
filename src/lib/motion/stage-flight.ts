@@ -1,4 +1,4 @@
-import { createSpring, retargetSpring, stepSpring } from '../ui/rida-physics';
+import { createSpring, retargetSpring, stepSpring } from './spring';
 import { prefersReducedMotion } from './reduced-motion';
 import type { SpringTuning } from './spring-rig';
 
