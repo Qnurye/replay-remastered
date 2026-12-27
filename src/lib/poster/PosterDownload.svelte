@@ -34,7 +34,7 @@
   let failed = $state<SlideId>();
   let reset: ReturnType<typeof setTimeout>;
   let disposed = false;
-  const offersPreview = $derived(slide === 'color-ribbon' || slide === 'identity');
+  const offersPreview = $derived(slide === 'color-ribbon' || slide === 'new-vs-old' || slide === 'identity');
   const title = $derived(i18n.t(saving ? 'slide10.saving' : offersPreview ? 'export.download' : 'slide10.save'));
   const loadRenderer = createModuleLoader(() => withModuleTimeout(import('./render-page'), 10_000));
 

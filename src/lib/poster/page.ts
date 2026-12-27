@@ -66,8 +66,15 @@ export interface RecordSide {
   side: 'a' | 'b';
 }
 
+export interface ComparisonPane {
+  song: RankedSong;
+  year: number;
+  role: string;
+}
+
 export type MovieStory =
   | ({ kind: 'color-ribbon' } & RibbonStory)
+  | { kind: 'new-vs-old'; panes: [ComparisonPane, ComparisonPane]; heading: readonly [string, string, string]; seam: number }
   | { kind: 'identity'; title: string; portraitLine: string; front: RecordSide; back: RecordSide };
 
 export type ComposePage = (page: PosterPage) => MovieStory | void;

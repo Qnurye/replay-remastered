@@ -170,13 +170,15 @@
     return () => { canvas.width = canvas.height = 0; };
   }
 
-  function peek(delay: number, touch = false) {
+  function peek(event: PointerEvent) {
+    holdOnly = false;
+    if (event.pointerType === 'mouse') return;
     if (!request || !photo || !scene) return;
     clearTimeout(held);
     held = setTimeout(() => {
-      holdOnly = touch;
+      holdOnly = true;
       peeking = true;
-    }, delay);
+    }, 280);
   }
 
   function endPeek() {
@@ -291,26 +293,26 @@
         type="button"
         class={two ? 'sheet-secondary' : 'sheet-primary'}
         disabled={imagePending}
+        aria-label={i18n.t(imageFailed ? 'common.retry' : 'slide10.save')}
+        aria-busy={imagePending}
         data-action="save-photo"
         onclick={savePhoto}
-        onpointerdown={event => {
-          holdOnly = false;
-          if (event.pointerType !== 'mouse') peek(280, true);
-        }}
+        onpointerdown={peek}
         onpointerup={endPeek}
         onpointercancel={endPeek}
-        onpointerenter={event => { if (event.pointerType === 'mouse') peek(140); }}
         onpointerleave={endPeek}
-        onfocus={event => { if (event.currentTarget.matches(':focus-visible')) peek(70); }}
         onblur={endPeek}
       >
-        <GlassLens prominent={!two} tone={two ? 'auto' : tone} />
-        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
-          <rect x="2.5" y="4" width="19" height="16" rx="3.5" />
-          <circle cx="8.2" cy="9.25" r="1.55" fill="currentColor" stroke="none"/>
-          <path d="m3.4 17.8 5.25-5a1.5 1.5 0 0 1 2.15 0l2.45 2.4m-2.2-2.2 3.5-3.4a1.6 1.6 0 0 1 2.3 0L21 14"/>
+        <GlassLens prominent={!two} tone={two ? 'auto' : tone} veil={two ? undefined : 12} />
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+          {#if imageFailed}
+            <path d="M4 10a8 8 0 1 1 1 6M4 4v6h6" />
+          {:else}
+            <rect x="2.5" y="4" width="19" height="16" rx="3.5" />
+            <circle cx="8.2" cy="9.25" r="1.55" fill="currentColor" stroke="none"/>
+            <path d="m3.4 17.8 5.25-5a1.5 1.5 0 0 1 2.15 0l2.45 2.4m-2.2-2.2 3.5-3.4a1.6 1.6 0 0 1 2.3 0L21 14"/>
+          {/if}
         </svg>
-        {i18n.t(imageFailed ? 'common.retry' : 'slide10.save')}
       </button>
       {#if two}
         <button
@@ -321,7 +323,7 @@
           data-action="save-video"
           onclick={saveVideo}
         >
-          <GlassLens prominent {tone} />
+          <GlassLens prominent {tone} veil={12} />
           {#if progress !== undefined}
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
               <circle cx="12" cy="12" r="9" opacity=".24" />
@@ -420,16 +422,21 @@
     background: var(--bg);
   }
 
-  .sheet-actions { gap: 12px; }
-  .sheet-actions.two { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
-  .sheet-actions.two:lang(es) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); }
+  .sheet-actions {
+    --action-size: 54px;
+    gap: 12px;
+    justify-content: center;
+    grid-template-columns: var(--action-size);
+  }
+
+  .sheet-actions.two { grid-template-columns: var(--action-size) minmax(0, 1fr); }
 
   .sheet-actions button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 7px;
-    min-height: 54px;
+    min-height: var(--action-size);
     font-size: 16px;
     line-height: 1.25;
     letter-spacing: -.012em;
@@ -438,16 +445,28 @@
     user-select: none;
     text-wrap: balance;
     padding: 0 8px;
+    box-shadow: var(--lg-shadow);
   }
 
-  .sheet-actions button:disabled { opacity: .65; cursor: default; }
+  .sheet-actions .sheet-primary {
+    background-color: var(--lg-base);
+  }
+
+  .sheet-actions [data-action="save-photo"] {
+    align-self: center;
+    height: var(--action-size);
+    padding: 0;
+    border-radius: 50%;
+  }
+
+  .sheet-actions button:disabled { cursor: progress; }
   .sheet-actions button svg { flex: none; }
   .sheet-actions button:active { transform: scale(.97); }
 
   @media (max-width: 374px) {
-    .sheet-actions { gap: 9px; }
-    .sheet-actions button { gap: 5px; padding: 0 4px; font-size: 14px; min-height: 50px; }
-    .sheet-actions button svg { width: 19px; }
+    .sheet-actions { --action-size: 50px; gap: 10px; }
+    .sheet-actions button { gap: 6px; font-size: 15px; }
+    .sheet-actions button svg { width: 21px; }
   }
 
   @media (prefers-reduced-motion: reduce) {

@@ -280,6 +280,7 @@
   <div class="sheet-host" inert={!open} bind:this={host} data-pulling={pulling || undefined} {@attach holdPage}>
     <div
       class="sheet-backdrop"
+      class:soften={analysisScreen === 'poster-preview'}
       role="presentation"
       data-state={phase}
       data-sheet-dismiss
@@ -288,7 +289,7 @@
     ></div>
     <div class="sheet-positioner">
       <div
-        class="sheet"
+        class="sheet lg-surface lg-sheet"
         bind:this={sheet}
         role={analysisScreen === 'entry-notice' ? 'alertdialog' : 'dialog'}
         aria-modal="true"
@@ -351,6 +352,11 @@
     transition: opacity 340ms var(--sheet-ease);
     touch-action: none;
     pointer-events: auto;
+  }
+
+  .sheet-backdrop.soften {
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
   }
 
   .sheet-host[data-pulling] .sheet[data-state='open'],
@@ -542,13 +548,14 @@
   }
 
   .sheet-host .sheet[data-screen='poster-preview'] {
-    --glass-tone-fade: 0s;
     --sheet-radius: 30px;
+    --sheet-action-radius: var(--radius-pill);
     --sheet-gutter: clamp(16px, 5vw, 24px);
     --foot-safe: max(20px, env(safe-area-inset-bottom));
     --preview-height: calc(88dvh - 140px - var(--foot-safe));
     width: min(100%, 474px);
     max-height: 100%;
+    overflow: clip;
     padding-top: 50px;
   }
 
@@ -582,6 +589,11 @@
   }
 
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    .sheet-backdrop.soften {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+
     .sheet-host .sheet {
       --glass-fill: var(--lg-base);
     }

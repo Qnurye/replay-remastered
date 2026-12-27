@@ -3,7 +3,7 @@ import { buildColorRibbon, buildReplayReport } from '../../analytics';
 import { loadDemoScenario } from '../../demo/datasets';
 import type { RibbonStory } from '../page';
 import { movieConfig } from '../movie/config';
-import { identitySeconds, recordTurn, ribbonMarker, ribbonMotion, ribbonRoute, ribbonSeconds } from '../movie/timeline';
+import { comparisonSeconds, comparisonSplit, identitySeconds, recordTurn, ribbonMarker, ribbonMotion, ribbonRoute, ribbonSeconds } from '../movie/timeline';
 
 function shelf(count: number, center: number): RibbonStory {
   const demo = loadDemoScenario('singles-chaser');
@@ -55,6 +55,14 @@ it('eases between albums, holds the selected cover and closes the loop on the ex
     expect(pos).toBeGreaterThanOrEqual(4);
     expect(pos).toBeLessThanOrEqual(9);
   }
+});
+
+it.each([4, 12, 44, 50, 76, 88, 96])('shows both songs and loops back to the selected %i%% split', seam => {
+  const at = (time: number) => comparisonSplit(seam, time);
+  expect(at(0)).toBe(seam / 100);
+  expect(at(0.9)).toBeCloseTo(seam >= 50 ? 0.96 : 0.04);
+  expect(at(comparisonSeconds / 2)).toBeCloseTo(seam >= 50 ? 0.04 : 0.96);
+  expect(at(comparisonSeconds - 1 / movieConfig.framerate)).toBe(at(0));
 });
 
 it('opens the two sleeves before moving the reverse side to the front, then returns to the selected face', () => {

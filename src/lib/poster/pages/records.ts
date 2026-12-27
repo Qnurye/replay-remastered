@@ -5,7 +5,7 @@ import { t } from '../../i18n';
 import { eraPosterLine, type EraFace } from '../../i18n/era-explain';
 import type { RankedSong } from '../../types';
 import { paintDisc } from '../disc';
-import { posterCaption, type PosterPage } from '../page';
+import { posterCaption, type ComparisonPane, type PosterPage } from '../page';
 
 type RecordFace = {
   song: RankedSong;
@@ -106,9 +106,7 @@ export function releaseEraPoster(page: PosterPage, selection: EraSelection) {
   if (showTimeline) timeline(page, selection);
 }
 
-type Pane = RecordFace & { role: string };
-
-export function newVsOldPoster(page: PosterPage, header: Metric, comparison: [Pane, Pane] | null, seam: number) {
+export function newVsOldPoster(page: PosterPage, header: Metric, comparison: [ComparisonPane, ComparisonPane] | null, seam: number) {
   metric(page, header);
   if (!comparison) {
     const song = page.report.analysis.tracks[0];

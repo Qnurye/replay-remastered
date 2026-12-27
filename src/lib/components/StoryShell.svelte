@@ -346,7 +346,7 @@
     threadEngaged = engaged;
     if (!engaged) return;
     wavePlayed = true;
-    waveHandle?.release();
+    waveHandle?.stop();
   }
 
   function runWave(surface: HTMLElement) {
@@ -738,7 +738,7 @@
 
 <AmbientMesh palette={effectivePalette} {reducedMotion} />
 
-<div class="stage" class:exporting={!!download} data-scroll-lock={slideFitsViewport && !overlayOpen} data-surface={effectivePalette.isDark ? 'dark' : 'light'} data-edition={edition} data-genre={design?.treatment} data-heavy={heavy || undefined} data-reveal-bounds style={cssVars} {@attach trackPress} {@attach stageGestures}>
+<div class="stage" data-scroll-lock={slideFitsViewport && !overlayOpen} data-surface={effectivePalette.isDark ? 'dark' : 'light'} data-edition={edition} data-genre={design?.treatment} data-heavy={heavy || undefined} data-reveal-bounds style={cssVars} {@attach trackPress} {@attach stageGestures}>
   <div
     class="thread"
     data-gesture="thread"
@@ -752,8 +752,9 @@
       size: 44,
       reach: 4.5,
       lift: 12,
+      hoverMargin: 44,
       cellRadius: 0,
-      disabled: !showChromaticThread,
+      disabled: !showChromaticThread || overlayOpen || dragging || !!pendingNavigation,
       onEngage: engageThread,
     }}
     bind:this={threadNode}
@@ -1016,15 +1017,7 @@
     flex-direction: column;
     background-color: transparent;
     color: var(--text-primary);
-    transition: color var(--dur-color-bleed) var(--ease-color), filter 210ms var(--ease-glass-settle);
-  }
-
-  .stage.exporting {
-    filter: blur(7px);
-  }
-
-  @media (prefers-reduced-transparency: reduce) {
-    .stage.exporting { filter: none; }
+    transition: color var(--dur-color-bleed) var(--ease-color);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -1086,17 +1079,13 @@
     top: 0;
     left: 0;
     right: 0;
-    height: 20px;
+    height: 24px;
   }
 
   @media (pointer: coarse) {
     .thread.is-revealable::after {
       height: 32px;
     }
-  }
-
-  .thread.is-revealable.is-engaged::after {
-    height: calc(100% + var(--reveal-reach, 56px) + 28px);
   }
 
   .thread-pulse {

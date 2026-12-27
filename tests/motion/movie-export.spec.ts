@@ -4,7 +4,7 @@ import { BufferSource, Input, MP4 } from 'mediabunny';
 import { REPORT_YEAR } from '../../src/lib/season';
 import { movieConfig } from '../../src/lib/poster/movie/config';
 import { importOfflineHistory, openLogin } from './apple';
-import { action, continueFromNotice, enter, expect, test, turn } from './report';
+import { action, continueFromNotice, enter, expect, frames, test, turn } from './report';
 
 test.use({ reducedMotion: 'reduce' });
 
@@ -89,6 +89,62 @@ test('the selected Apple chart track opens the movie and the encoder is only req
   await checkFile(page, 'color-ribbon', 6.8);
   expect(chunks).toHaveLength(1);
   await expect(page.locator('html')).toHaveAttribute('data-movie', /Song 0\|Artist 0\|#01.*Song 5\|Artist 5\|#06/);
+});
+
+test('the comparison movie starts at the selected split and uses both tracks and their actual release gap', async ({ page }) => {
+  await inspectFrames(page);
+  await openLogin(page, { coverColors: ['cc3311', '113355'] });
+  await page.evaluate(() => window.dispatchEvent(new Event('accept-login')));
+  await continueFromNotice(page);
+  await requireEncoder(page);
+  await turn(page, 5);
+  await expect(page.locator('[data-slide="new-vs-old"]')).toBeVisible();
+  const slider = page.locator('[data-gesture=compare-slider]');
+  await slider.press('End');
+  await expect(slider).toHaveAttribute('aria-valuenow', '12');
+  const names = await page.locator('.card-title').allTextContents();
+  const years = await page.locator('.card-year').allTextContents();
+  expect(names).toHaveLength(2);
+  const gap = String(Math.abs(Number(years[0]) - Number(years[1])));
+  await action(page, 'poster-save').click();
+  const preview = action(page, 'movie-preview');
+  await expect(preview).toHaveAccessibleName('播放预览');
+  const pixels = await preview.locator('canvas').first().evaluate(node => {
+    const ctx = (node as HTMLCanvasElement).getContext('2d')!;
+    const scale = ctx.canvas.width / 400;
+    return [80, 66 + 268 * 0.12, 200].map(x => Array.from(ctx.getImageData(x * scale, 254 * scale, 1, 1).data));
+  });
+  expect(pixels).toEqual([[204, 51, 17, 255], [255, 255, 255, 255], [17, 51, 85, 255]]);
+  await checkFile(page, 'new-vs-old', 6.2);
+  for (const output of ['data-preview', 'data-movie']) {
+    const text = await page.locator('html').getAttribute(output);
+    expect(text?.split('|')).toEqual(expect.arrayContaining([...names, ...years, gap]));
+  }
+});
+
+test('the download sheet keeps video visible across hover and focus and maintains a solid primary action', async ({ page }) => {
+  await enablePreview(page);
+  await enter(page);
+  await action(page, 'poster-save').click();
+  const photo = action(page, 'save-photo');
+  const video = action(page, 'save-video');
+  const preview = page.locator('.viewport');
+  await expect(video).toBeEnabled();
+  await expect(photo).toBeEnabled();
+  await expect(photo).toHaveAccessibleName('保存图片');
+  await expect(photo).toHaveText('');
+  const rect = (await photo.boundingBox())!;
+  expect(rect.width).toBeCloseTo(rect.height, 0);
+  expect(rect.width).toBeGreaterThanOrEqual(44);
+  await expect(page.locator('.stage')).toHaveCSS('filter', 'none');
+  await expect(video).toHaveCSS('background-color', 'rgb(17, 17, 20)');
+  await photo.hover();
+  await frames(page, 15);
+  await expect(preview).toHaveAttribute('data-kind', 'video');
+  await photo.focus();
+  await frames(page, 15);
+  await expect(preview).toHaveAttribute('data-kind', 'video');
+  await expect(video).toHaveCSS('background-color', 'rgb(17, 17, 20)');
 });
 
 test('the selected portrait side starts the exported flip and returns focus to the trigger', async ({ page }) => {

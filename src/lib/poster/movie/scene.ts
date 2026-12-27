@@ -9,7 +9,10 @@ import type { MovieStory, RibbonStory } from '../page';
 import { posterFontRuns } from '../print';
 import { angledCover, canvasContext, drawSquare, prepareArt, type AlbumArt } from './art';
 import { lettering, type Lettering } from './lettering';
-import { identitySeconds, lerp, recordTurn, ribbonMarker, ribbonMotion, ribbonRoute, ribbonSeconds } from './timeline';
+import {
+  comparisonSeconds, comparisonSplit, identitySeconds, lerp, recordTurn,
+  ribbonMarker, ribbonMotion, ribbonRoute, ribbonSeconds,
+} from './timeline';
 
 type Color = ReturnType<typeof hexToRgb>;
 type Frame = (ctx: CanvasRenderingContext2D, seconds: number, previous?: number) => number;
@@ -119,6 +122,45 @@ function shelf(page: CapturedPage, story: RibbonStory, route: ReturnType<typeof 
   };
 }
 
+function comparison({ panes, heading, seam }: Extract<MovieStory, { kind: 'new-vs-old' }>, type: Lettering, art: AlbumArt): Frame {
+  const title = type.gapTitle(...heading);
+  const focus = seam >= 50 ? 0 : 1;
+  const faces = panes.map((pane, index) => ({
+    color: color(pane.song),
+    caption: type.paneCaption(pane, index === 1),
+  }));
+  return (ctx, seconds, previous) => {
+    const split = comparisonSplit(seam, seconds);
+    if (split === previous) return split;
+    const x = 66 + 268 * split;
+    backdrop(ctx, faces[focus].color, faces[1 - focus].color, 0.2 * (focus === 0 ? 1 - split : split));
+    type.header(ctx);
+    title(ctx);
+    for (const [index, face] of faces.entries()) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(index === 0 ? 0 : x, 0, index === 0 ? x : 400 - x, 500);
+      ctx.clip();
+      drawSquare(ctx, art.covers[index], 200, 254, 268, 0);
+      ctx.restore();
+      ctx.globalAlpha = lerp(0.68, 1, index === 0 ? split : 1 - split);
+      face.caption(ctx);
+      ctx.globalAlpha = 1;
+    }
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,255,255,.8)';
+    ctx.fillRect(x - 0.7, 120, 1.4, 268);
+    ctx.fillStyle = '#fff';
+    ctx.shadowColor = 'rgba(0,0,0,.45)';
+    ctx.shadowBlur = 5;
+    ctx.beginPath();
+    ctx.arc(x, 254, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return split;
+  };
+}
+
 function portrait(page: CapturedPage, story: Extract<MovieStory, { kind: 'identity' }>, type: Lettering, art: AlbumArt): Frame {
   const title = type.line(story.title, 23, 79, 354, 44, { family: type.display, weight: type.weight, min: 21 });
   const subtitle = type.line(story.portraitLine, 23, 126, 354, 15, { lines: 2, min: 12 });
@@ -159,6 +201,13 @@ function composition(page: CapturedPage, story: MovieStory) {
       duration: ribbonSeconds,
       songs: route.tracks,
       layout: (type: Lettering, art: AlbumArt) => shelf(page, story, route, type, art),
+    };
+  }
+  if (story.kind === 'new-vs-old') {
+    return {
+      duration: comparisonSeconds,
+      songs: story.panes.map(pane => pane.song),
+      layout: (type: Lettering, art: AlbumArt) => comparison(story, type, art),
     };
   }
   return {

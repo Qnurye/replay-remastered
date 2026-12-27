@@ -58,12 +58,16 @@ export async function prepareArt(songs: RankedSong[], report: ReplayReport, sign
     for (const canvas of canvases) canvas.width = canvas.height = 0;
     canvases.length = 0;
   }
-  try {
-    const disc = surface();
-    paintDisc(disc, {
+  let disc: HTMLCanvasElement | undefined;
+  function makeDisc() {
+    const ctx = surface();
+    paintDisc(ctx, {
       x: edge / 2, y: edge / 2, radius: pixels / 2,
       material: posterEdition(report) === 'modern' ? 'optical' : 'vinyl',
     });
+    return ctx.canvas;
+  }
+  try {
     const covers: HTMLCanvasElement[] = [];
     const images = songs.map(({ artwork }) => artwork.isPlaceholder
       ? null
@@ -79,7 +83,7 @@ export async function prepareArt(songs: RankedSong[], report: ReplayReport, sign
       paintCover(ctx, song, image, report);
       covers.push(ctx.canvas);
     }
-    return { disc: disc.canvas, covers, dispose };
+    return { get disc() { return disc ??= makeDisc(); }, covers, dispose };
   } catch (error) {
     dispose();
     throw error;

@@ -15,3 +15,17 @@ const roles = {
 export function comparisonRole(locale: Locale, role: Role) {
   return roles[locale][role];
 }
+
+export function comparisonGap(locale: Locale, years: number) {
+  const labels = {
+    zh: ['两首歌相隔', '年'],
+    'zh-TW': ['兩首歌相隔', '年'],
+    en: ['', years === 1 ? 'year apart' : 'years apart'],
+    ja: ['2曲の差は', '年'],
+    ko: ['', '년 차이'],
+    fr: ['', years === 1 ? 'an d’écart' : 'ans d’écart'],
+    es: ['', years === 1 ? 'año de diferencia' : 'años de diferencia'],
+  } satisfies Record<Locale, [string, string]>;
+  const [lead, unit] = labels[locale];
+  return [lead, String(years), unit] as const;
+}

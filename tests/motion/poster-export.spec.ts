@@ -8,7 +8,7 @@ test.use({ reducedMotion: 'reduce', userAgent: devices['Desktop Chrome'].userAge
 
 async function downloadPng(save: Locator, screen: typeof reportScreens[number]) {
   const page = save.page();
-  const preview = screen === 'color-ribbon' || screen === 'identity';
+  const preview = await save.getAttribute('aria-haspopup') === 'dialog';
   if (preview) await save.click();
   const button = preview ? action(page, 'save-photo') : save;
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15_000 }), button.click()]);
@@ -274,7 +274,7 @@ test('an offline save asks for another try without offering a reload', async ({ 
   const save = action(page, 'poster-save');
   await page.context().setOffline(true);
   await save.click();
-  await expect(action(page, 'save-photo')).toHaveText('再试一次');
+  await expect(action(page, 'save-photo')).toHaveAccessibleName('再试一次');
   await expect(page.locator('dialog[open]')).toHaveCount(0);
   await page.context().setOffline(false);
   await page.unroute(renderer);

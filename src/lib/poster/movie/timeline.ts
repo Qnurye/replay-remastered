@@ -3,6 +3,7 @@ import { cubicBezier } from '../../motion/sonic-blast';
 import type { RibbonStory } from '../page';
 
 export const ribbonSeconds = 6.8;
+export const comparisonSeconds = 6.2;
 export const identitySeconds = 6;
 
 const slide = cubicBezier(0.42, 0, 0.32, 1);
@@ -50,6 +51,13 @@ export function ribbonMotion(stops: number[], seconds: number) {
   const to = stops[step + 1];
   const mix = slide((time - 0.68) / 1.46);
   return { from, to, mix, position: lerp(from, to, mix) };
+}
+
+export function comparisonSplit(seam: number, seconds: number) {
+  const time = Math.min(seconds, comparisonSeconds - seconds);
+  const edge = seam >= 50 ? 0.96 : 0.04;
+  const start = lerp(seam / 100, edge, slide((time - 0.18) / 0.68));
+  return lerp(start, 1 - edge, slide((time - 0.91) / 1.58));
 }
 
 export function recordTurn(seconds: number) {

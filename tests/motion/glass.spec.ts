@@ -3,7 +3,7 @@ import { hexToRgb } from '../../src/lib/color';
 import { openLogin } from './apple';
 import { action, continueFromNotice, enter, expect, saveFrames, test, turn, workerWebGL } from './report';
 
-async function floatingShadows(page: Page, name: string) {
+async function floatingGlass(page: Page, name: string) {
   const png = await page.screenshot({ path: test.info().outputPath(name + '.png') });
   return page.evaluate(async src => {
     const image = new Image();
@@ -17,18 +17,33 @@ async function floatingShadows(page: Page, name: string) {
     const scale = image.width / innerWidth;
     return ['.dock-pager', '.dock-menu', '.download'].map(selector => {
       const box = document.querySelector(selector)!.getBoundingClientRect();
-      const x = Math.round((box.left + box.width / 2 - 2) * scale);
-      function brightness(offset: number) {
+      function brightness(offset: number, width = 4, height = 1) {
+        const x = Math.round((box.left + (box.width - width) / 2) * scale);
         const y = Math.round((box.bottom + offset) * scale);
-        const pixels = ctx.getImageData(x, y, Math.round(4 * scale), Math.round(scale)).data;
+        const pixels = ctx.getImageData(x, y, Math.round(width * scale), Math.round(height * scale)).data;
         let sum = 0;
         for (let i = 0; i < pixels.length; i += 4) sum += pixels[i] + pixels[i + 1] + pixels[i + 2];
         return sum / (pixels.length / 4 * 3);
       }
-      return { selector, contrast: brightness(6) - brightness(1) };
+      const face = brightness(-box.height * 0.75, box.width * 0.7, box.height * 0.5);
+      return { selector, face, contrast: brightness(6) - brightness(1) };
     });
   }, 'data:image/png;base64,' + png.toString('base64'));
 }
+
+test('opening the download sheet dims the floating glass without turning the controls black', async ({ page }) => {
+  await page.setViewportSize({ width: 1120, height: 900 });
+  await enter(page);
+  const before = await floatingGlass(page, 'controls-before');
+  await action(page, 'poster-save').click();
+  await expect(action(page, 'save-photo')).toBeEnabled();
+  await expect(page.locator('.sheet-backdrop')).toHaveCSS('opacity', '1');
+  const open = await floatingGlass(page, 'controls-dimmed');
+  for (const [index, { selector, face }] of open.entries()) {
+    expect(face, selector).toBeGreaterThan(before[index].face * 0.4);
+    expect(face, selector).toBeLessThan(before[index].face * 0.95);
+  }
+});
 
 for (const fallback of [false, true]) {
   test('floating glass separates from bright covers and sheds its shadow on dark covers' + (fallback ? ' without WebGL' : ''), async ({ page }) => {
@@ -49,7 +64,7 @@ for (const fallback of [false, true]) {
       await expect(sleeve).toHaveAttribute('aria-valuenow', String(i + 1));
       const { r, g, b } = hexToRgb(color);
       await expect(page.locator('.mesh-layer').first()).toHaveCSS('background-color', `rgb(${r}, ${g}, ${b})`);
-      const samples = await floatingShadows(page, i + '-' + color);
+      const samples = await floatingGlass(page, i + '-' + color);
       for (const { selector, contrast } of samples) {
         const label = selector + ' on #' + color;
         if (color === '223344') expect.soft(Math.abs(contrast), label).toBeLessThan(4);
