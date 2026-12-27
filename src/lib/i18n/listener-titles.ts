@@ -80,10 +80,6 @@ const styleTitles: Partial<Record<Locale, Partial<Record<Subgenre, string>>>> = 
   },
 };
 
-export function printsListenerTitle(preference: ListeningPreference | null, locale: Locale) {
-  return locale !== 'zh' || preference !== 'classical';
-}
-
 export function listenerTitle({ preference, trait, subgenre }: Pick<Portrait['verdict'], 'preference' | 'trait' | 'subgenre'>, locale: Locale) {
   if (trait) return listenerTitles[locale][trait];
   if (subgenre) {

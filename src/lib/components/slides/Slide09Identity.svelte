@@ -109,7 +109,7 @@
   const activeLabel = $derived(i18n.t(flipped && sideB ? 'slide09.sideBMark' : 'slide09.sideAMark'));
 
   usePagePoster('identity', page => identityPoster(page, {
-    design, title, portraitLine, flipped,
+    design, portraitLine, flipped,
     song: shown, year: shown.releaseYear, back: flipped && sideB ? sideA : sideB,
   }));
 

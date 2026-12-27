@@ -1,12 +1,13 @@
 import { expect, it } from 'vitest';
 import { buildReplayReport } from '../analytics';
 import { loadDemoScenario } from '../demo/datasets';
+import { genreDesign } from '../genre-design';
 import { LOCALE_LIST, t } from '../i18n';
 import { summarizeFacts } from '../i18n/facts-summary';
 import { genreLabels } from '../i18n/listener-notes';
 import { listenerTitles } from '../i18n/listener-titles';
 import { posterEdition } from '../poster/edition';
-import { computePosterLayout } from '../poster/render-poster';
+import { computePosterLayout, posterSilhouette } from '../poster/render-poster';
 
 function chart() {
   const demo = loadDemoScenario('singles-chaser');
@@ -39,22 +40,29 @@ it.each([
   ['country', 'Country', 'vinyl'],
   ['ambient', 'Ambient', 'vinyl'],
   ['soundtrack', '原声音乐', 'vinyl'],
-] as const)('describes a strong %s preference in the report, explanation and poster', (key, genre, edition) => {
+] as const)('keeps the %s title on the portrait and only the genre on either poster in every language', (key, genre, edition) => {
   const data = chart();
   data.songs.forEach((song, i) => {
     song.genreNames = ['Music', '音乐', i < 54 ? genre : 'World', 'Jazz'];
   });
-  const report = buildReplayReport(data, undefined, 'zh');
-  const { verdict } = report.portrait;
-  expect(verdict.preference).toBe(key);
-  expect(report.identity.label).toBe(listenerTitles.zh[key]);
-  expect(verdict.evidence).toContain('54');
-  expect(verdict.evidence).toContain(genreLabels.zh[key]);
-  expect(summarizeFacts(report, 'identity', 'zh').paragraphs.join('')).toContain(verdict.evidence);
-  expect(posterEdition(report)).toBe(edition);
-  const translated = computePosterLayout(report, 'b-front', 'zh-TW');
-  expect(translated.edition).toBe(edition);
-  expect(translated.blocks).toContainEqual(expect.objectContaining({ text: listenerTitles['zh-TW'][key] }));
+  for (const { value: locale } of LOCALE_LIST) {
+    const report = buildReplayReport(data, undefined, locale);
+    const { verdict, cues } = report.portrait;
+    expect(verdict.preference).toBe(key);
+    expect(report.identity.label).toBe(listenerTitles[locale][key]);
+    expect(verdict.evidence).toContain('54');
+    expect(verdict.evidence).toContain(genreLabels[locale][key]);
+    expect(summarizeFacts(report, 'identity', locale).paragraphs.join('')).toContain(verdict.evidence);
+    expect(cues.identity?.line).toBe(verdict.title);
+    expect(cues['share-poster']?.proof).toBeNull();
+    expect(posterEdition(report)).toBe(edition);
+    const design = genreDesign(verdict)!;
+    for (const side of ['a-front', 'b-front'] as const) {
+      const { description } = posterSilhouette(report, side, locale, null);
+      expect(description).toContain(design.name);
+      expect(description).not.toContain(verdict.title);
+    }
+  }
 });
 
 it('groups aliases across locales and counts each song only once', () => {
@@ -177,4 +185,5 @@ it.each(LOCALE_LIST)('keeps short charts neutral in $value and never uses track 
   expect(report.identity.subtitle).toBe(value === 'zh' ? '口味的事改天再说。' : gap);
   expect(summarizeFacts(report, 'identity', value).paragraphs.join('')).toContain(gap);
   expect(report.identity.label).not.toContain('Private');
+  expect(posterSilhouette(report, 'a-front', value, null).description).not.toContain(report.identity.label);
 });

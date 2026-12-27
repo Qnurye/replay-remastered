@@ -193,7 +193,7 @@ it.each(LOCALE_LIST)('keeps titles, chart notices and poster text in $value', ({
   report.portrait.verdict.title = report.identity.label = 'Private track';
   const blocks = computePosterLayout(report, 'b-front', locale).blocks;
   const copy = blocks.flatMap(block => block.kind === 'text' ? [block.text] : []);
-  expect(copy).toContain(title);
+  expect(copy).not.toContain(title);
   expect(copy).not.toContain('Private track');
   const sparse = buildReportState(datasetFor('edge-sparse'), undefined, locale);
   if (sparse.kind !== 'sparse') throw new Error(sparse.kind);
