@@ -1,0 +1,60 @@
+import { expect, it } from 'vitest';
+import { buildReplayReport } from '../../analytics';
+import { loadDemoScenario } from '../../demo/datasets';
+import type { RibbonStory } from '../page';
+import { movieConfig } from '../movie/config';
+import { identitySeconds, recordTurn, ribbonMotion, ribbonRoute, ribbonSeconds } from '../movie/timeline';
+
+function shelf(count: number, center: number): RibbonStory {
+  const demo = loadDemoScenario('singles-chaser');
+  if (demo.kind !== 'dataset') throw new Error('No chart');
+  const report = buildReplayReport(demo.dataset);
+  return { tracks: report.portrait.tracks.slice(0, count), center, bands: [], minuteUnit: '', words: [] };
+}
+
+it('keeps a short window around the selected album, even when playing backwards from the last track', () => {
+  const story = shelf(24, 0);
+  for (let count = 2; count <= story.tracks.length; count++) {
+    const tracks = story.tracks.slice(0, count);
+    for (let center = 0; center < count; center++) {
+      const route = ribbonRoute({ ...story, tracks, center });
+      expect(route.tracks.length).toBeLessThanOrEqual(10);
+      expect(route.tracks[center - route.first]).toBe(tracks[center]);
+      expect(route.stops[0]).toBe(center);
+      expect(route.stops.at(-1)).toBe(center);
+      expect(route.stops[1]).not.toBe(center);
+      for (const stop of route.stops) expect(route.tracks).toContain(tracks[stop]);
+    }
+  }
+});
+
+it('eases between albums, holds the selected cover and closes the loop on the exact first frame', () => {
+  const { stops } = ribbonRoute(shelf(24, 4));
+  expect(stops).toEqual([4, 9, 7, 4]);
+  const at = (seconds: number) => ribbonMotion(stops, seconds).position;
+  expect(at(0)).toBe(4);
+  expect(at(0.6)).toBe(4);
+  expect(at(1.2) - at(1.1)).toBeGreaterThan(at(0.9) - at(0.8));
+  expect(at(2.2)).toBe(9);
+  expect(at(4.5)).toBe(7);
+  expect(at(ribbonSeconds - 1 / movieConfig.framerate)).toBe(at(0));
+  for (let frame = 0; frame < ribbonSeconds * movieConfig.framerate; frame++) {
+    const pos = at(frame / movieConfig.framerate);
+    expect(pos).toBeGreaterThanOrEqual(4);
+    expect(pos).toBeLessThanOrEqual(9);
+  }
+});
+
+it('opens the two sleeves before moving the reverse side to the front, then returns to the selected face', () => {
+  expect(recordTurn(0)).toMatchObject({ front: 0, split: 0, turn: 0, captions: [1, 0] });
+  expect(recordTurn(1.44).split).toBeCloseTo(1);
+  expect(recordTurn(identitySeconds / 2)).toMatchObject({ front: 1, split: 0, turn: 1, captions: [0, 1] });
+  expect(recordTurn(identitySeconds - 1 / movieConfig.framerate)).toEqual(recordTurn(0));
+  for (let frame = 0; frame < identitySeconds * movieConfig.framerate; frame++) {
+    const { split, swap, tint, turn, captions } = recordTurn(frame / movieConfig.framerate);
+    for (const value of [split, swap, tint, turn, ...captions]) {
+      expect(value).toBeGreaterThanOrEqual(0);
+      expect(value).toBeLessThanOrEqual(1);
+    }
+  }
+});

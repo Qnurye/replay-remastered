@@ -107,13 +107,13 @@
 | `report_ready` / `report_end` | 当年非空个人报告进入展示页 / 首次到达海报页。少于十首也计入。旧年份、空榜和示例不计入个人报告和海报操作 |
 | `poster_flip` | 每份报告第一次主动切到 B 面 |
 | `poster_intent` / `poster_result` | 每次操作用随机 `export_id` 配对。按 `intent` 区分保存和分享，`surface` 区分章节、末页和预览。结果为 `web-share`、`download`、`preview`、`cancelled` 或 `failed` |
-| `poster_save` / `poster_share` | 发起 PNG 下载（含降级下载） / 主动分享且系统文件分享正常返回。手机「保存」借用系统分享时只记保存意图和系统返回，不增加 `poster_share` |
-| `poster_export_error` | 海报渲染或编码、下载、分享失败，分别记为 `render`、`download`、`share` |
+| `poster_save` / `poster_share` | 发起 PNG 或 MP4 下载（含降级下载） / 主动分享且系统文件分享正常返回。手机「保存」借用系统分享时只记保存意图和系统返回，不增加 `poster_share` |
+| `poster_export_error` | 海报或视频渲染、编码失败记为 `render`，下载、分享失败分别记为 `download`、`share` |
 | `poster_visit` | 默认海报地址 `/26` 的 GET 请求，排除 HEAD 和明确标记的预取。可能包含预览机器人。渠道短链接只按常规页面计数 |
 | `api_error` | Apple Music 返回 401、403、429 或 5xx。同一次主动连接内，按接口组和状态码去重 |
 | `$exception` | 经筛选的前端技术故障 |
 
-旧版 `poster_share` 只说明系统面板正常返回，可能来自保存。渠道表把缺少 `page_id` 的旧记录列为 `legacy_panel_returns`。新记录按 `poster_intent` 计算意图，按 `poster_result` 计算结果。操作意图先于图片生成，渲染失败也有记录。系统接口返回、下载发起和长按预览均不能证实文件已保存或对外发布。示例、空榜和过期报告沿用原有的个人转化过滤规则。
+旧版 `poster_share` 只说明系统面板正常返回，可能来自保存。渠道表把缺少 `page_id` 的旧记录列为 `legacy_panel_returns`。新记录按 `poster_intent` 计算意图，按 `poster_result` 计算结果。唱片架和听歌画像只在点保存或分享时记录意图，打开下载抽屉和长按预览不计入。系统接口返回、下载发起和长按预览均不能证实文件已保存或对外发布。示例、空榜和过期报告沿用原有的个人转化过滤规则。
 
 在 Funnels 中按顺序设置以下事件，筛选 `visitor_scope = browser`。需要同一会话时将 `$session_id` 设为保持不变的属性。直接跳到海报页也会记到达，逐章阅读请看[章节统计](posthog/chapters.sql)。
 

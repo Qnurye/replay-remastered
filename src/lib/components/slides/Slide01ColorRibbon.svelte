@@ -146,9 +146,11 @@
   const canPreview = $derived(canPreviewSong(active?.song));
   const hasPreviews = $derived(stripes.some(({ song }) => canPreviewSong(song)));
 
-  usePagePoster('color-ribbon', page => colorRibbonPoster(page, {
-    tracks: portrait.tracks, center, bands, minutes, minuteUnit, words,
-  }));
+  usePagePoster('color-ribbon', page => {
+    const story = { tracks: portrait.tracks, center, bands, minutes, minuteUnit, words };
+    colorRibbonPoster(page, story);
+    if (story.tracks.length > 1) return { kind: 'color-ribbon', ...story };
+  });
 
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
 

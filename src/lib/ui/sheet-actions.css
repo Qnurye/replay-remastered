@@ -1,0 +1,47 @@
+.sheet-actions {
+  --focus-ring: color-mix(in srgb, var(--text-primary) 70%, transparent);
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+
+.sheet-primary,
+.sheet-secondary {
+  position: relative;
+  isolation: isolate;
+  min-height: 48px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: var(--sheet-action-radius);
+  background: none;
+  color: var(--lg-ink);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform var(--dur-glass-settle) var(--ease-glass-settle),
+    opacity 180ms ease;
+}
+
+.sheet-primary {
+  font-weight: 600;
+}
+
+.sheet-secondary {
+  min-height: 44px;
+}
+
+.sheet-primary:focus-visible,
+.sheet-secondary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet-primary,
+  .sheet-secondary {
+    transition: none;
+  }
+}

@@ -106,8 +106,8 @@ export function capturePage(context: PageContext, compose: ComposePage) {
       blocks.push({ kind: 'drawing', paint, x: 0, y: 0, width: POSTER_WIDTH, height: POSTER_HEIGHT });
     },
   };
-  compose(page);
-  return { ...context, blocks };
+  const movie = compose(page);
+  return { ...context, blocks, movie: movie || undefined };
 }
 
 export type CapturedPage = ReturnType<typeof capturePage>;

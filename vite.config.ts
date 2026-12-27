@@ -5,7 +5,7 @@ import { linkPaths } from './src/lib/short-links';
 
 const reportComponents = new Set([
   'StoryShell', 'NowPlayingCard', 'CoverPlayButton', 'GlassList', 'GlassDisclosure', 'InsightSlide',
-  'LiquidLensSegmented', 'LiquidLensHandle', 'PosterDownload', 'PosterSavePreview', 'ReportEntryNotice', 'FactsSheet',
+  'LiquidLensSegmented', 'LiquidLensHandle', 'PosterDownload', 'DownloadSheet', 'PosterSavePreview', 'ReportEntryNotice', 'FactsSheet',
 ]);
 
 const proxy = {
@@ -100,7 +100,7 @@ export default defineConfig({
           if (!id.endsWith('.css') || id.includes('/node_modules/')) return;
           if (id.includes('/fonts/catalog-tc/') || id.includes('/src/guides/')) return;
           const component = id.match(/\/([^/]+)\.svelte\?/)?.[1];
-          return id.includes('/components/slides/') || (component && reportComponents.has(component)) ? 'report' : 'ui';
+          return id.includes('/components/slides/') || id.endsWith('/ui/sheet-actions.css') || (component && reportComponents.has(component)) ? 'report' : 'ui';
         },
         assetFileNames: asset => asset.names.some(name => /\.woff2?$/.test(name))
           ? 'assets/fonts/[name]-[hash][extname]'

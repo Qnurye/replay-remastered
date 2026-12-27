@@ -29,8 +29,10 @@ test('Save shares a PNG for the selected chapter and poster face, with no downlo
   const chapterSave = action(page, 'poster-save');
   const root = page.locator('html');
   await chapterSave.click();
+  await action(page, 'save-photo').click();
   await expect(root).toHaveAttribute('data-file', `replay-remastered-${REPORT_YEAR}-color-ribbon.png`);
   await expect(root).toHaveAttribute('data-png', /.+/);
+  await action(page, 'sheet-close').click();
   const star = page.getByRole('link', { name: /GitHub/ });
   await expect(star).toHaveCount(0);
   await turn(page, 'share-poster');
@@ -149,6 +151,7 @@ test('a blocked share keeps the original image ready for a second tap', async ({
   });
   await enter(page);
   await action(page, 'poster-save').click();
+  await action(page, 'save-photo').click();
   const preview = page.getByRole('dialog', { name: '保存图片' });
   await expect(preview).toContainText('长按图片保存');
   await preview.getByRole('button', { name: '分享' }).click();
@@ -166,6 +169,7 @@ test.describe('Android without file sharing', () => {
     await enter(page);
     const save = action(page, 'poster-save').and(page.getByRole('button'));
     await save.click();
+    await action(page, 'save-photo').click();
     const preview = page.getByRole('dialog', { name: '保存图片' });
     const image = preview.getByRole('img', { name: '唱片架' });
     await expect(image).toBeInViewport({ ratio: 0.99 });

@@ -39,16 +39,16 @@ export async function canvasToPngBlob(
   }
 }
 
-function shareablePng(name: string, blob?: Blob) {
+function shareableFiles(name: string, blob?: Blob) {
   if (typeof navigator === 'undefined' || typeof File === 'undefined'
     || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') return;
-  const files = [new File(blob ? [blob] : [], name, { type: 'image/png' })];
+  const files = [new File(blob ? [blob] : [], name, { type: blob?.type || 'image/png' })];
   return navigator.canShare({ files }) ? files : undefined;
 }
 
 export function canNativeShareFiles(blob?: Blob) {
   try {
-    return !!shareablePng('poster.png', blob);
+    return !!shareableFiles(blob?.type === 'video/mp4' ? 'movie.mp4' : 'poster.png', blob);
   } catch {
     return false;
   }
@@ -82,8 +82,9 @@ export async function sharePosterBlob(
 ): Promise<ShareResult> {
   const fileName = posterText(name);
   try {
-    const files = shareablePng(fileName, blob);
-    if (fallback === 'preview' && (!files || navigator.userActivation?.isActive === false)) {
+    const files = shareableFiles(fileName, blob);
+    const preview = files ? navigator.userActivation?.isActive === false : blob.type !== 'video/mp4';
+    if (fallback === 'preview' && preview) {
       return { method: 'preview', fileName };
     }
     if (!files) return downloadPosterBlob(blob, fileName);

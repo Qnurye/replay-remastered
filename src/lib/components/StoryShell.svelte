@@ -28,7 +28,10 @@
   import { importWithRetry } from '../asset-recovery';
   import { loadFactsSheet } from '../preload';
   import { createPagePosters } from '../poster/page';
+  import '../ui/sheet-actions.css';
+  import { glassSource } from '../ui/glass-map';
   import PosterDownload from '../poster/PosterDownload.svelte';
+  import DownloadSheet, { type DownloadRequest } from '../poster/DownloadSheet.svelte';
   import { posterTheme } from '../poster/edition';
   import { DEFAULT_THEME_COLOR, syncThemeColor } from '../theme-color';
   import { attachStageGestures, observeReducedMotion, pageScrollsVertically } from '../motion/transition';
@@ -249,7 +252,8 @@
   $effect(() => {
     if (report.source === 'demo' && activeSlide === 'share-poster') onPrepareAppleMusic();
   });
-  const overlayOpen = $derived(factsOpen || menuOpen || entryOpen);
+  let download = $state.raw<DownloadRequest>();
+  const overlayOpen = $derived(factsOpen || menuOpen || entryOpen || !!download);
   const slideControlsDisabled = $derived(overlayOpen || !!pendingNavigation || dragging);
   const dockVeil = $derived(reducedMotion || lightweightReport() ? 90 : undefined);
   const reportIdentity = $derived(`${report.source}:${report.year}:${report.summaryCounts.songs}`);
@@ -734,7 +738,7 @@
 
 <AmbientMesh palette={effectivePalette} {reducedMotion} />
 
-<div class="stage" data-scroll-lock={slideFitsViewport && !overlayOpen} data-surface={effectivePalette.isDark ? 'dark' : 'light'} data-edition={edition} data-genre={design?.treatment} data-heavy={heavy || undefined} data-reveal-bounds style={cssVars} {@attach trackPress} {@attach stageGestures}>
+<div class="stage" class:exporting={!!download} data-scroll-lock={slideFitsViewport && !overlayOpen} data-surface={effectivePalette.isDark ? 'dark' : 'light'} data-edition={edition} data-genre={design?.treatment} data-heavy={heavy || undefined} data-reveal-bounds style={cssVars} {@attach trackPress} {@attach stageGestures}>
   <div
     class="thread"
     data-gesture="thread"
@@ -785,6 +789,12 @@
     </div>
     <PosterDownload
       bind:button={downloadButton}
+      expanded={!!download}
+      onOpen={request => {
+        player.stop();
+        downloadButton?.focus({ preventScroll: true });
+        download = request;
+      }}
       source={posters.get(activeSlide)}
       slide={activeSlide}
       label={activeLabel}
@@ -857,7 +867,7 @@
       dir="ltr"
       style:--dock-width="{DOCK_PROGRESS_WIDTH}px"
     >
-      <GlassLens backdrop="floating" refractive veil={dockVeil} />
+      <GlassLens backdrop="floating" refraction={glassSource} veil={dockVeil} />
       {#if currentIndex > 0}
         <button
           type="button"
@@ -956,7 +966,7 @@
       aria-expanded={menuOpen}
       onclick={() => (menuOpen = true)}
     >
-      <GlassLens backdrop="floating" refractive veil={dockVeil} />
+      <GlassLens backdrop="floating" refraction={glassSource} veil={dockVeil} />
       <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
         <path d="M4 9h16M4 15h16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" />
       </svg>
@@ -965,6 +975,8 @@
 </div>
 
 <div class="sheet-palette" {...sheetPalette}>
+  <DownloadSheet request={download} {reducedMotion} {onReportAction} onClose={() => (download = undefined)} />
+
   <NativeSheet analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} onClose={() => (menuOpen = false)}>
     <SheetMenu
       {onLoadError}
@@ -1004,7 +1016,19 @@
     flex-direction: column;
     background-color: transparent;
     color: var(--text-primary);
-    transition: color var(--dur-color-bleed) var(--ease-color);
+    transition: color var(--dur-color-bleed) var(--ease-color), filter 210ms var(--ease-glass-settle);
+  }
+
+  .stage.exporting {
+    filter: blur(7px);
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .stage.exporting { filter: none; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .stage { transition: none; }
   }
 
   @media (min-width: 560px) {
