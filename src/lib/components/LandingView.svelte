@@ -42,9 +42,17 @@
   const embedded = embeddedBrowser(navigator.userAgent);
   const showTree = isChristmasSeason(new Date(), location.search);
   let christmas = $state(false);
+  let branch = $state<HTMLSpanElement>();
+  let hat = $state.raw<Promise<typeof import('../landing/SantaHat.svelte')>>();
+
+  function toggleChristmas() {
+    hat ??= import('../landing/SantaHat.svelte');
+    christmas = !christmas;
+  }
 
   let menuOpen = $state(false);
   let privacyOpen = $state(false);
+  const covered = $derived(menuOpen || privacyOpen || importOpen || isLoading);
   let privacyContent = $state.raw<Promise<typeof import('./PrivacyNotice.svelte')>>();
   const measuring = import.meta.env.VITE_ENABLE_COUNTERS === 'true';
 
@@ -81,6 +89,7 @@
   const question = $derived(i18n.t('landing.questionFallback')
     .replace(/(\p{L})-(\p{L})/gu, '$1\u2011$2')
     .replace(/[，、]/u, '$&\n'));
+  const apple = $derived(Math.max(0, question.indexOf('Apple')));
   const primaryLabel = $derived(i18n.t(appleConnected ? 'landing.openMine' : 'landing.connect'));
 
   function openTierB() {
@@ -151,9 +160,12 @@
         aria-label={i18n.t('landing.christmas')}
         title={i18n.t('landing.christmas')}
         aria-pressed={christmas}
-        onclick={() => (christmas = !christmas)}
+        onclick={toggleChristmas}
       >
-        <GlassLens backdrop="floating" veil={66} />
+        <GlassLens backdrop="floating" veil={44} />
+        <span class="globe" aria-hidden="true">
+          <span class="tree-hat" bind:this={branch}></span>
+        </span>
       </button>
     {/if}
     <a
@@ -185,11 +197,32 @@
     </button>
   </header>
 
-  <CoverRibbon {covers} anchor={pitchEl} surface={landingEl} headline={questionEl} {christmas} {reducedMotion} covered={menuOpen || privacyOpen || importOpen || isLoading} />
+  <CoverRibbon {covers} anchor={pitchEl} surface={landingEl} headline={questionEl} {reducedMotion} {covered} />
 
   <div class="hero">
     <div bind:this={pitchEl} class="pitch">
-      <h1 bind:this={questionEl} class="question" lang={i18n.meta.htmlLang}><span class:christmas>{question}</span></h1>
+      <h1 bind:this={questionEl} class="question" lang={i18n.meta.htmlLang} aria-label={question}>
+        {question.slice(0, apple)}<span class="apple">{question.slice(apple)}
+          {#if hat && branch}
+            <span class="hat-home">
+              {#await hat then { default: SantaHat }}
+                <SantaHat {branch} {covered} {reducedMotion} bind:active={christmas} />
+              {:catch}
+                {#if christmas}
+                  <button
+                    type="button"
+                    class="still-hat"
+                    data-action="hat-return"
+                    aria-label={i18n.t('landing.christmas')}
+                    aria-pressed="true"
+                    onclick={toggleChristmas}
+                  ></button>
+                {/if}
+              {/await}
+            </span>
+          {/if}
+        </span>
+      </h1>
     </div>
   </div>
 
@@ -344,6 +377,7 @@
 
   .landing {
     --focus-ring: var(--text-primary);
+    --hat-art: url('../landing/santa-hat.svg?no-inline') center / contain no-repeat;
     --column: var(--stage-max-width);
     --gutter: clamp(16px, 5vw, 24px);
     position: relative;
@@ -404,41 +438,50 @@
   }
 
   @media (max-width: 419px) {
-    .masthead:has(.tree) {
-      gap: 4px;
-    }
-
     .masthead:has(.tree) .wordmark {
-      font-size: clamp(13px, 9vw - 14.6px, 22px);
+      font-size: clamp(13px, 9vw - 15.8px, 22px);
     }
   }
 
   .tree {
-    --glass-face: #0c2230;
+    padding: 9px;
+  }
+
+  .globe {
+    position: absolute;
+    inset: 0;
     overflow: hidden;
-  }
-
-  .tree[aria-pressed='true'] {
-    --glass-face: #462811;
-    box-shadow: inset 0 0 0 1.5px #ffd883, 0 0 16px #ffb43e52;
-  }
-
-  .tree::before,
-  .tree::after {
-    content: '';
+    border-radius: inherit;
     pointer-events: none;
   }
 
-  .tree::before {
-    width: 30px;
-    height: 32px;
+  .globe::before {
+    content: '';
+    position: absolute;
+    width: 22.5px;
+    height: 24px;
+    left: 50%;
+    top: 11.5px;
+    translate: -50% 0;
     background: url('../landing/christmas-tree.svg?no-inline') center / contain no-repeat;
-    filter: drop-shadow(0 1px 2px #03141699);
   }
 
-  .tree::after {
+  .tree-hat {
     position: absolute;
+    width: 18px;
+    aspect-ratio: 132 / 106;
+    top: 8px;
+    left: 10px;
+    background: var(--hat-art);
+    pointer-events: none;
+  }
+
+  .globe::after {
+    content: '';
+    position: absolute;
+    pointer-events: none;
     inset: -100% 0 0;
+    opacity: 0.88;
     background:
       radial-gradient(circle at 22% 8%, #fff 0.85px, transparent 1.35px),
       radial-gradient(circle at 68% 14%, #fff9 0.55px, transparent 1px),
@@ -455,35 +498,23 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .tree {
-      transition: box-shadow 240ms ease;
+    .globe::after {
+      animation: snow 4.5s linear infinite;
     }
-
-    .tree::after {
-      animation: snow 3.6s linear infinite;
-    }
-
-    .tree::before {
-      transition: scale 240ms var(--ease-tactile);
-    }
-
-    .tree:active::before {
-      scale: 0.9;
-    }
-
-    .christmas::before {
-      animation: hat-on 360ms var(--ease-tactile);
-    }
-  }
-
-  @keyframes hat-on {
-    from { opacity: 0; scale: 0.7; rotate: -15deg; }
-    65% { scale: 1.05; rotate: 3deg; }
   }
 
   @keyframes snow {
     50% { transform: translate(1.5px, 25%); }
     to { transform: translateY(50%); }
+  }
+
+  .landing :global(.landing-snow) {
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
   }
 
   .hero {
@@ -511,26 +542,41 @@
     text-shadow: 0 0 30px rgb(9 8 7 / 72%);
   }
 
-  .christmas {
+  .apple {
     position: relative;
   }
 
-  .christmas::before {
-    content: '';
+  .hat-home {
     position: absolute;
+    z-index: 2;
     pointer-events: none;
     left: -0.4em;
     top: -0.44em;
     width: 1.17em;
     aspect-ratio: 132 / 106;
-    transform-origin: 63% 77%;
-    background: url('../landing/santa-hat.svg?no-inline') center / contain no-repeat;
-    filter: drop-shadow(0 0.04em 0.035em rgb(25 5 0 / 36%));
+  }
+
+  .landing:has(.still-hat) .tree-hat {
+    visibility: hidden;
+  }
+
+  .still-hat {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    background: var(--hat-art);
+    border: none;
+    padding: 0;
+    pointer-events: auto;
+    cursor: pointer;
   }
 
   @media (max-height: 579px), (min-aspect-ratio: 2 / 1) {
-    .christmas::before {
-      transform: scale(0.64);
+    .hat-home {
+      left: -0.135em;
+      top: -0.18em;
+      width: 0.75em;
     }
   }
 
