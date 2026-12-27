@@ -41,8 +41,11 @@ for (const fallback of [false, true]) {
     await continueFromNotice(page);
     const layers = page.locator('.stage .glass.refractive .glass-material.is-live');
     if (fallback || await workerWebGL(page)) await expect(layers).toHaveCount(fallback ? 0 : 3);
+    const sleeve = page.getByRole('slider');
+    await sleeve.press('Home');
     for (const [i, color] of coverColors.entries()) {
       if (i) await action(page, 'player-forward').tap();
+      await expect(sleeve).toHaveAttribute('aria-valuenow', String(i + 1));
       const { r, g, b } = hexToRgb(color);
       await expect(page.locator('.mesh-layer').first()).toHaveCSS('background-color', `rgb(${r}, ${g}, ${b})`);
       const samples = await floatingShadows(page, i + '-' + color);
