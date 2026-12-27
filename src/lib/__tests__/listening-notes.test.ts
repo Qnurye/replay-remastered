@@ -20,7 +20,7 @@ describe('listening notes', () => {
     expect(monthStory([100, 92, 91, 40], 0, false)).toEqual({ kind: 'streak' });
     expect(monthStory([91, 30, 94, 100], 3, true)).toBeNull();
     expect(monthStory([98, 40, 99, 100], 3, true)).toEqual({ kind: 'close', runner: 2 });
-    expect(monthNote({ kind: 'close', runner: 7 }, 'zh')).toBe('差一点 8 月就追上了');
+    expect(monthNote({ kind: 'close', runner: 7 }, 'zh')).toBe('差一点 8 月就追上了。');
   });
 
   it('uses the approved time windows and never inserts a comma', () => {

@@ -8,3 +8,7 @@ export function sanitizeDisplayText(text: string): string {
     .replace(/[^\S\u2003]+/gu, ' ')
     .trim();
 }
+
+export function finishSentence(text: string, stop: '.' | '。' = '.') {
+  return /[.!?…。！？]$/u.test(text) ? text : text + stop;
+}

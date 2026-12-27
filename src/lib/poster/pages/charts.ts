@@ -130,18 +130,23 @@ export function yearPulsePoster(page: PosterPage, { headline, rows, month }: Pul
       page.text(Array.from(pick.name)[0], LEFT, y, side, 40, { height: side, align: 'center' });
     }
     page.text(name, label, y, 103, 35, { height: side, weight, color: textPrimary, minSize: 26 });
-    if (fraction > 0) {
+    const barWidth = fraction * width;
+    if (barWidth > 0) {
       page.draw(ctx => {
         ctx.fillStyle = textPrimary;
         ctx.globalAlpha = active ? 0.23 : 0.15;
         ctx.beginPath();
-        ctx.roundRect(bar, y, width * fraction, side, 16);
+        ctx.roundRect(bar, y, barWidth, side, 16);
         ctx.fill();
       });
     }
-    if (pick) {
-      page.text(pick.name, bar + 18, y, width - 36, 37, {
-        height: side, weight: active ? '700' : '500', lines: 2, minSize: 29, catalogContext: pick.artistName ?? '',
+    const span = barWidth || width;
+    const inset = Math.min(18, span * 0.12);
+    const nameWidth = span - inset * 2;
+    const nameSize = 36;
+    if (pick && nameWidth >= nameSize) {
+      page.text(pick.name, bar + inset, y, nameWidth, nameSize, {
+        height: side, weight: active ? '700' : '500', lines: 1, minSize: nameSize, catalogContext: pick.artistName ?? '',
       });
     }
     if (hours) {

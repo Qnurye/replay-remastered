@@ -92,10 +92,14 @@
             </span>
             <span class="month-label">{row.label}</span>
             <span class="column">
-              {#if fraction > 0}
-                <span class="bar" class:is-peak={fraction === 1} style:width={`${fraction * 100}%`} style:--delay={`${index * 30}ms`}></span>
-              {/if}
-              <span class="winner" lang={catalogLang(i18n.locale, name, pick?.artistName)} title={name}>{name}</span>
+              <span
+                class:bar={fraction > 0}
+                class:is-peak={fraction === 1}
+                style:width={fraction > 0 ? `${fraction * 100}%` : undefined}
+                style:--delay={`${index * 30}ms`}
+              >
+                <span class="winner" lang={catalogLang(i18n.locale, name, pick?.artistName)} title={name}>{name}</span>
+              </span>
             </span>
             {#if timed}<span class="duration">{hours}</span>{/if}
           </button>
@@ -212,32 +216,30 @@
   }
 
   .column {
-    position: relative;
-    display: flex;
-    align-items: center;
+    min-width: 0;
     height: var(--side);
     border-radius: 8px;
   }
 
-  .bar {
-    position: absolute;
-    inset: 0 auto 0 0;
+  .column > span {
+    display: flex;
+    align-items: center;
+    height: 100%;
+    overflow: hidden;
     border-radius: inherit;
+  }
+
+  .bar {
     background: color-mix(in srgb, currentColor 15%, transparent);
     transition: background 230ms ease;
-    transform-origin: left;
     animation: fill 460ms var(--ease-editorial) var(--delay) both;
   }
 
   .winner {
-    position: relative;
-    padding-inline: 8px;
+    margin-inline: min(8px, 12%);
     overflow: hidden;
-    overflow-wrap: anywhere;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   .row[aria-checked='true'] {
@@ -260,8 +262,8 @@
   }
 
   @keyframes fill {
-    from { opacity: 0; transform: scaleX(0); }
-    to { opacity: 1; transform: scaleX(1); }
+    from { opacity: 0; clip-path: inset(0 100% 0 0 round 8px); }
+    to { opacity: 1; clip-path: inset(0 round 8px); }
   }
 
   @media (max-width: 359px) {
@@ -271,7 +273,7 @@
     }
 
     .winner {
-      padding-inline: 5px;
+      margin-inline: min(5px, 12%);
     }
   }
 

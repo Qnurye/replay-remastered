@@ -4,6 +4,8 @@ import { loadDemoScenario } from '../../demo/datasets';
 import { formatMonth, LOCALE_LIST, t } from '../../i18n';
 import { monthlyChart } from '../../monthly-chart';
 import { mockPage } from '../__tests__/mock-page';
+import { capturePage } from '../compose-page';
+import { setText } from '../print';
 import { yearPulsePoster } from './charts';
 
 const demo = loadDemoScenario('curator-2026');
@@ -39,7 +41,10 @@ it.each(LOCALE_LIST)('prints twelve aligned cover, month, bar, title and hours r
     expect(width).toBeCloseTo(fraction * max);
     expect(title[0]).toBe(pick?.name);
     expect(title[1]).toBeGreaterThan(left);
-    expect(title[5]?.lines).toBe(2);
+    expect(title[5]?.lines).toBe(1);
+    expect(title[5]?.minSize).toBe(title[4]);
+    expect(title[1] + title[3]).toBeLessThan(left + width);
+    expect(title[1] - left).toBeCloseTo(left + width - title[1] - title[3]);
     expect(title[1] + title[3]).toBeLessThan(duration[1]);
     expect(duration[0]).toBe(hours);
     expect(duration[5]?.align).toBe('right');
@@ -52,6 +57,28 @@ it.each(LOCALE_LIST)('prints twelve aligned cover, month, bar, title and hours r
     bottom = y + side;
   });
   expect(bottom).toBeLessThan(1720);
+});
+
+it('ellipsizes a long title within a short bar and skips text when even the ellipsis cannot fit', () => {
+  const [row] = monthlyChart(report, 'en');
+  const name = 'Goldberg Variations, BWV 988: Variation 25';
+  const pick = { ...row.pick!, name };
+  const rows = [
+    { ...row, pick, fraction: 0.4 },
+    { ...row, pick, month: 2, label: 'Feb', hours: '<0.1 h', fraction: 0.001 },
+  ];
+  const { blocks } = capturePage({ report, locale: 'en', palette: report.masterPalette, heavy: false },
+    page => yearPulsePoster(page, { rows, headline: 'Monthly', month: 1 }));
+  const titles = blocks.filter(block => block.kind === 'text' && block.text === name);
+  expect(titles).toHaveLength(1);
+  expect(blocks.some(block => block.kind === 'text' && block.text === '<0.1 h')).toBe(true);
+  const [title] = titles;
+  if (title.kind !== 'text') throw new Error('Missing monthly title');
+  const ctx = { measureText: (value: string) => ({ width: value.length * 18 }) } as CanvasRenderingContext2D;
+  const { lines } = setText(ctx, title);
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toMatch(/^Goldberg.*…$/);
+  expect(ctx.measureText(lines[0]).width).toBeLessThanOrEqual(title.width);
 });
 
 it('gives names the full right column for Apple charts with no measured hours', () => {

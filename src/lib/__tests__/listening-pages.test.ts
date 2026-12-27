@@ -49,7 +49,7 @@ describe('report listening pages', () => {
     const report = buildReplayReport(apple, undefined, 'en');
     expect(report.slides.slice(-4)).toEqual(['genre-map', 'year-pulse', 'identity', 'share-poster']);
     expect(report.portrait.cues['year-pulse']?.line).toBe('Monthly Favorites');
-    expect(summarizeFacts(report, 'year-pulse', 'en').paragraphs).toEqual(['Your top artist, album or song each month']);
+    expect(summarizeFacts(report, 'year-pulse', 'en').paragraphs).toEqual(['Your top artist, album or song each month.']);
     const first = apple.extended!.monthly[0];
     apple.extended!.monthly = [first, first];
     expect(buildReplayReport(apple).slides).not.toContain('year-pulse');

@@ -181,7 +181,7 @@
     const explanation = eraExplain(i18n.locale, face, origin === 'composition' ? 'composition' : 'release', title, year);
     if (!i18n.isZh) return explanation;
     const basis = i18n.t('slide05.avgYear', { year: sides.birthYear });
-    return readingUnits(`${basis}，${explanation}。`);
+    return readingUnits(`${basis}，${explanation}`);
   }
 
   const frontYear = $derived(effectiveYear(front));
