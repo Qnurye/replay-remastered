@@ -39,6 +39,7 @@ export interface CoverRevealOptions {
   size?: number;
   reach?: number;
   lift?: number;
+  hoverMargin?: number;
   cellRadius?: number;
   open?: boolean;
   hot?: number | null;
@@ -72,6 +73,7 @@ const CATCH_TUNING = { dampingRatio: 1, response: 0.16 };
 const EMPHASIS_TUNING = { dampingRatio: 0.68, response: 0.28 };
 const GROW_IN_TUNING = { dampingRatio: 0.68, response: 0.32 };
 const GROW_OUT_TUNING = { dampingRatio: 0.86, response: 0.38 };
+const THREAD_TUNING = { dampingRatio: 1, response: 0.32 };
 const LEAVE_GRACE_MS = 90;
 const GAP = 6;
 const MARGIN = 10;
@@ -195,7 +197,8 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
       settle(engage, target);
     } else {
       if (open.target !== target) retargetSpring(open, target, target ? OPEN_TUNING : CLOSE_TUNING);
-      if (engage.target !== target) retargetSpring(engage, target, target ? GROW_IN_TUNING : GROW_OUT_TUNING);
+      const grow = options.hoverMargin ? THREAD_TUNING : target ? GROW_IN_TUNING : GROW_OUT_TUNING;
+      if (engage.target !== target) retargetSpring(engage, target, grow);
     }
     if (engaged !== (target === 1)) {
       engaged = target === 1;
@@ -216,7 +219,7 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
     leaveTimer = setTimeout(() => {
       leaveTimer = null;
       if (!hovering && pressId === null) setOpen(false);
-    }, LEAVE_GRACE_MS);
+    }, options.hoverMargin ? 150 : LEAVE_GRACE_MS);
   }
 
   function haunt(next: RevealGhost | null) {
@@ -267,12 +270,13 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
 
   function onLeave(event: PointerEvent) {
     if (event.pointerType !== 'mouse' || controlled()) return;
+    if (options.hoverMargin && event.relatedTarget && keepHover(event, event.relatedTarget)) return;
     hovering = false;
     if (pressId === null) leaveSoon();
   }
 
   function onMove(event: PointerEvent) {
-    if (controlled() || options.disabled) return;
+    if (controlled() || options.disabled || options.hoverMargin) return;
     if (event.pointerType === 'mouse' && hovering && pressId === null) aim(event.clientX);
   }
 
@@ -307,12 +311,18 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
     window.removeEventListener('pointercancel', onPressEnd, true);
   }
 
+  function dismiss() {
+    hovering = false;
+    endPress();
+    setOpen(false);
+  }
+
   function onPressEnd(event: PointerEvent) {
     if (event.pointerId !== pressId) return;
     endPress();
     if (event.pointerType === 'mouse' && event.type === 'pointerup') {
       const over = document.elementFromPoint(event.clientX, event.clientY);
-      hovering = Boolean(over && node.contains(over));
+      hovering = Boolean(over && (node.contains(over) || keepHover(event, over)));
       if (!hovering) leaveSoon();
       return;
     }
@@ -333,8 +343,35 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
     return { left: left - HOVER_SLOP, right: right + HOVER_SLOP, top: top - HOVER_SLOP, bottom: bottom + HOVER_SLOP };
   }
 
+  function keepHover(event: PointerEvent, target: EventTarget | null) {
+    if (!options.hoverMargin || !geometry || !engaged) return false;
+    if (target instanceof Element && target.closest('button, a, [role="button"]')) return false;
+    const { left, right, top, bottom } = geometry.strip;
+    const reach = size() + (options.lift ?? 10) + options.hoverMargin;
+    return event.clientX >= left - options.hoverMargin && event.clientX <= right + options.hoverMargin
+      && event.clientY >= top - HOVER_SLOP && event.clientY <= bottom + reach;
+  }
+
+  function releaseHover() {
+    if (!hovering || pressId !== null) return;
+    hovering = false;
+    leaveSoon();
+  }
+
+  function onExit(event: PointerEvent) {
+    if (!event.relatedTarget && event.pointerType === 'mouse') releaseHover();
+  }
+
   function onGlobalMove(event: PointerEvent) {
     if (event.pointerType !== 'mouse') return;
+    if (options.hoverMargin && !controlled()) {
+      if (pressId !== null) return;
+      if (!keepHover(event, event.target)) return releaseHover();
+      hovering = true;
+      cancelLeave();
+      aim(event.clientX);
+      return;
+    }
     const frame = geometry;
     if (!frame) return;
     const box = revealBox(frame);
@@ -346,22 +383,28 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
   function onGlobalDown(event: PointerEvent) {
     const target = event.target;
     if (target instanceof Node && (node.contains(target) || layer?.contains(target))) return;
-    options.onDismiss?.();
+    if (controlled()) options.onDismiss?.();
+    else dismiss();
   }
 
-  let globalBound = false;
+  let globalEvents: AbortController | undefined;
 
   function syncGlobalListeners() {
-    const wanted = controlled() && open.target === 1 && Boolean(options.onDismiss);
-    if (wanted === globalBound) return;
-    globalBound = wanted;
+    const wanted = open.target === 1 && Boolean(controlled() ? options.onDismiss : options.hoverMargin);
+    if (wanted === !!globalEvents) return;
     insideReveal = false;
-    if (wanted) {
-      window.addEventListener('pointermove', onGlobalMove, { capture: true, passive: true });
-      document.addEventListener('pointerdown', onGlobalDown, true);
-    } else {
-      window.removeEventListener('pointermove', onGlobalMove, true);
-      document.removeEventListener('pointerdown', onGlobalDown, true);
+    if (!wanted) {
+      globalEvents?.abort();
+      globalEvents = undefined;
+      return;
+    }
+    globalEvents = new AbortController();
+    const { signal } = globalEvents;
+    window.addEventListener('pointermove', onGlobalMove, { capture: true, passive: true, signal });
+    document.addEventListener('pointerdown', onGlobalDown, { capture: true, signal });
+    if (!controlled()) {
+      window.addEventListener('blur', dismiss, { signal });
+      window.addEventListener('pointerout', onExit, { capture: true, signal });
     }
   }
 
@@ -514,8 +557,9 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
     const x = pose.x - pose.width * (scale - 1) / 2;
     const y = pose.y - (direction() === 'up' ? pose.height * (scale - 1) : 0);
     root.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${scale * pose.width / size()}, ${scale * pose.height / size()})`;
-    root.style.opacity = (smoothstep(0, 0.12, weight) * smoothstep(0.15, 0.45, pose.presence)).toFixed(3);
-    const artworkOpacity = smoothstep(0.28, 0.85, weight);
+    const opacity = direction() === 'down' ? smoothstep(0.28, 0.58, weight) : smoothstep(0, 0.12, weight);
+    root.style.opacity = (opacity * smoothstep(0.15, 0.45, pose.presence)).toFixed(3);
+    const artworkOpacity = direction() === 'down' ? 1 : smoothstep(0.28, 0.85, weight);
     art.style.opacity = artworkOpacity.toFixed(3);
     tile.swatch.style.opacity = (1 - artworkOpacity).toFixed(3);
     art.style.outline = marked && accent ? `2px solid ${accent}` : '';
@@ -598,10 +642,6 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
     return false;
   }
 
-  function setReach() {
-    node.style.setProperty('--reveal-reach', `${(options.lift ?? 10) + size()}px`);
-  }
-
   function resetTiles() {
     for (const tile of tiles.values()) tile.root.remove();
     tiles = new Map();
@@ -621,7 +661,6 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
   const slideFrame = node.closest('.slide-frame');
   slideFrame?.addEventListener(FRAME_SETTLED, refreshGeometry);
   refreshGeometry();
-  setReach();
   ghosts.set(node, {
     haunt,
     extent,
@@ -636,14 +675,11 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
     update(next: CoverRevealOptions) {
       const previous = options;
       options = next;
-      setReach();
       if (!sameItems(next.items, previous.items) || next.size !== previous.size) resetTiles();
       if (next.disabled !== previous.disabled || next.items !== previous.items || next.track !== previous.track || next.cells !== previous.cells) refreshGeometry();
       if (next.disabled && !previous.disabled) {
         ghost = null;
-        hovering = false;
-        endPress();
-        setOpen(false);
+        dismiss();
       } else if (controlled() && next.open !== previous.open) {
         setOpen(Boolean(next.open));
       } else {
@@ -659,11 +695,7 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
       endPress();
       stopReduced();
       ghosts.delete(node);
-      if (globalBound) {
-        window.removeEventListener('pointermove', onGlobalMove, true);
-        document.removeEventListener('pointerdown', onGlobalDown, true);
-        globalBound = false;
-      }
+      globalEvents?.abort();
       node.removeEventListener('pointerenter', onEnter);
       node.removeEventListener('pointerleave', onLeave);
       node.removeEventListener('pointermove', onMove);
@@ -673,7 +705,6 @@ export function coverReveal(node: HTMLElement, initial: CoverRevealOptions) {
       node.style.removeProperty('--reveal-open');
       node.style.removeProperty('--reveal-rise');
       node.style.removeProperty('--reveal-engage');
-      node.style.removeProperty('--reveal-reach');
       layer?.remove();
       layer = null;
       tiles = new Map();

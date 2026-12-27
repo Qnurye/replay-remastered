@@ -4,7 +4,7 @@ import { quoteTitle, t } from '../../i18n';
 import { validDuration } from '../../catalog-name';
 import { REPORT_YEAR } from '../../season';
 import type { ColorRibbonStop, RankedSong, ResolvedArtwork } from '../../types';
-import { posterCaption, type PageText, type PosterPage } from '../page';
+import { posterCaption, type PageText, type PosterPage, type RibbonStory } from '../page';
 import { stackText } from '../text-stack';
 
 function centered(page: PosterPage, value: string, top: number, size: number, options: PageText = {}) {
@@ -84,14 +84,6 @@ function playerRail(page: PosterPage, { artwork, rank }: RankedSong, bands: Colo
     ctx.roundRect(x - 16, 1654, 32, 72, 16);
     ctx.fill();
   });
-}
-
-interface RibbonStory {
-  tracks: RankedSong[];
-  center: number;
-  bands: ColorRibbonStop[];
-  minutes?: string;
-  minuteUnit: string;
 }
 
 export function colorRibbonPoster(page: PosterPage, { tracks, center, bands, minutes, minuteUnit }: RibbonStory) {

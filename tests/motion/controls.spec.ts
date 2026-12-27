@@ -17,6 +17,41 @@ async function drag(control: Locator, from: number, to: number) {
   await expect(control).toHaveAttribute('data-pointer', /\d+/);
 }
 
+test.describe('desktop progress strip', () => {
+  test.use({ isMobile: false, hasTouch: false, viewport: { width: 1100, height: 860 }, deviceScaleFactor: 1 });
+
+  test('keeps covers open near the edge without stealing clicks from the download button', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await enter(page);
+    await turn(page, 'new-vs-old');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const strip = page.locator('[data-gesture=thread]');
+    const box = (await strip.boundingBox())!;
+    const x = box.x + box.width / 2;
+    await strip.evaluate(node => {
+      new MutationObserver(() => {
+        node.dataset.changes = (node.dataset.changes ?? '') + (node.classList.contains('is-engaged') ? '+' : '-');
+      }).observe(node, { attributes: true, attributeFilter: ['class'] });
+    });
+    await page.mouse.move(x, box.y + 1);
+    await expect(strip).toHaveClass(/is-engaged/);
+    await page.mouse.move(x, box.y + 91);
+    await frames(page, 16);
+    await expect(strip).toHaveClass(/is-engaged/);
+    await page.mouse.move(x, box.y + 38);
+    await page.mouse.move(x, box.y + 8);
+    await page.mouse.move(x, box.y + 180);
+    await expect(strip).not.toHaveClass(/is-engaged/);
+    await expect(strip).not.toHaveAttribute('style', /--reveal-engage/);
+    await expect(strip).toHaveAttribute('data-changes', '+-');
+    await page.mouse.move(x, box.y + 1);
+    await expect(strip).toHaveClass(/is-engaged/);
+    await action(page, 'poster-save').click();
+    await expect(action(page, 'save-photo')).toBeVisible();
+    await expect(strip).not.toHaveClass(/is-engaged/);
+  });
+});
+
 test('long titles unwrap in place and reverse with exactly one copy visible', async ({ page }) => {
   await enter(page, 'classical');
   const expand = action(page, 'player-expand');

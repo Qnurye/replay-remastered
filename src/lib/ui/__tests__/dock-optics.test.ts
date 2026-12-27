@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flyFrame, framePose, holdFrame, isFlying, RESTING_POSE } from '../../motion/stage-flight';
 import { DOCK_HEIGHT, DOCK_PROGRESS_WIDTH } from '../dock-optics';
 import { projectDock } from '../dock-projection';
-import { GLASS_SCALE, glassBand, glassDisplacement, glassMap } from '../glass-optics';
+import { GLASS_SCALE, glassBand, glassDisplacement } from '../glass-optics';
+import { glassMap } from '../glass-map';
 import { LENS_EDGE_SCALE, LENS_FALLOFF, LENS_SPLIT } from '../lens-optics';
 
 vi.mock('../dock-refraction', () => ({ refractDock: vi.fn() }));

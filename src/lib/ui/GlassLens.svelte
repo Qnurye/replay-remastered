@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { BackdropKind } from './glass-backdrop';
-  import { glassDisplacement, glassSource, watchNativeGlass, GLASS_SCALE, type GlassShape } from './glass-optics';
+  import { glassDisplacement, watchNativeGlass, GLASS_SCALE, type GlassShape } from './glass-optics';
   import { LENS_CHROMA } from './lens-optics';
   import { surfaceRadius } from './glass-surface';
   import { useSurfaceEffects } from './surface-effects.svelte';
@@ -10,10 +10,10 @@
     tone?: 'auto' | 'light' | 'dark';
     veil?: number;
     prominent?: boolean;
-    refractive?: boolean;
+    refraction?: (shape: GlassShape) => string | null;
   }
 
-  let { backdrop = 'surface', tone = 'auto', veil, prominent = false, refractive = false }: Props = $props();
+  let { backdrop = 'surface', tone = 'auto', veil, prominent = false, refraction }: Props = $props();
 
   const effects = useSurfaceEffects();
   const id = $props.id();
@@ -22,11 +22,12 @@
   let native = $state(false);
   let enabled = $state(false);
   let rim = $state.raw<Uint8Array>();
+  const refractive = $derived(!!refraction);
   const project = $derived(refractive && enabled && !native);
   let bounds = $state.raw<GlassShape | null>(null);
 
   const shape = $derived(native || project ? bounds : null);
-  const map = $derived(shape && native ? glassSource(shape) : null);
+  const map = $derived(shape && native ? refraction?.(shape) : null);
   const displacement = $derived(shape && native ? glassDisplacement(shape) : null);
 
   $effect(() => watchNativeGlass((value, allowed) => {

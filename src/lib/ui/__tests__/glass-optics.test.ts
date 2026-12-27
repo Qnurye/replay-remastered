@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { GLASS_SCALE, glassBand, glassDisplacement, glassMap } from '../glass-optics';
+import { GLASS_SCALE, glassBand, glassDisplacement } from '../glass-optics';
+import { glassMap } from '../glass-map';
 
 describe.each([
   { width: 320, height: 52, radius: 999 },

@@ -62,6 +62,7 @@
 
   --stage-max-width: 430px;
   --stage-min-height: 100dvh;
+  --chrome-inset: calc(max(3px, env(safe-area-inset-top)) + 5px);
 
   --bg: #11100f;
   --bg-elevated: #1c1a18;

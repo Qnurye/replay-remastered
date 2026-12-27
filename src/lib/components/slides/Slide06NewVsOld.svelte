@@ -20,10 +20,10 @@
   import { prefersReducedMotion } from '../../motion/reduced-motion';
   import { lockScroll } from '../../motion/scroll-lock';
   import { trackAt } from '../../report-tracks';
-  import { usePagePoster } from '../../poster/page';
+  import { usePagePoster, type ComparisonPane } from '../../poster/page';
   import { newVsOldPoster } from '../../poster/pages/records';
   import { i18n } from '../../i18n/store.svelte';
-  import { comparisonRole } from '../../i18n/comparison';
+  import { comparisonGap, comparisonRole } from '../../i18n/comparison';
   import { formatPercent } from '../../i18n';
   import { catalogLang } from '../../i18n/catalog-language';
 
@@ -269,9 +269,14 @@
   const paneLabel = (song: RankedSong) => catalogLabel([role(song), comparisonYear(song), song.name, song.artistName].filter(Boolean).join(', '));
 
   const posterPane = (song: RankedSong) => ({ song, role: role(song), year: comparisonYear(song) });
-  usePagePoster('new-vs-old', page => newVsOldPoster(page, header,
-    comparison ? [posterPane(comparison[0]), posterPane(comparison[1])] : null, seam,
-  ));
+  usePagePoster('new-vs-old', page => {
+    const panes: [ComparisonPane, ComparisonPane] | null = comparison
+      ? [posterPane(comparison[0]), posterPane(comparison[1])] : null;
+    newVsOldPoster(page, header, panes, seam);
+    if (!panes || panes[0].song.id === panes[1].song.id || !panes.every(pane => pane.year > 0)) return;
+    const heading = comparisonGap(i18n.locale, Math.abs(panes[0].year - panes[1].year));
+    return { kind: 'new-vs-old', panes, heading, seam: clampSeam(seam) };
+  });
 
   const pointerHold = (pointerId: number) => `pointer:${pointerId}`;
 

@@ -6,12 +6,15 @@
   import { createModuleLoader, withModuleTimeout } from '../preload';
   import type { ReplayReport, SlideId, SlidePalette } from '../types';
   import GlassLens from '../ui/GlassLens.svelte';
+  import { glassSource } from '../ui/glass-map';
   import { capturePage } from './compose-page';
+  import type { DownloadRequest } from './DownloadSheet.svelte';
   import type { ComposePage } from './page';
   import PosterSavePreview from './PosterSavePreview.svelte';
   import { beginExport, exportPoster } from './share';
 
   interface Props {
+    button?: HTMLButtonElement;
     source?: ComposePage;
     slide: SlideId;
     label: string;
@@ -19,17 +22,20 @@
     report: ReplayReport;
     heavy: boolean;
     disabled: boolean;
+    expanded: boolean;
+    onOpen: (request: DownloadRequest) => void;
     onReportAction: (event: ReportAction) => void;
     onReloadNotice: () => void;
   }
 
-  let { source, slide, label, palette, report, heavy, disabled, onReportAction, onReloadNotice }: Props = $props();
+  let { button = $bindable(), source, slide, label, palette, report, heavy, disabled, expanded, onOpen, onReportAction, onReloadNotice }: Props = $props();
   let preview = $state.raw<{ blob: Blob; fileName: string; label: string; screen: SlideId }>();
   let saving = $state(false);
   let failed = $state<SlideId>();
   let reset: ReturnType<typeof setTimeout>;
   let disposed = false;
-  const title = $derived(saving ? i18n.t('slide10.saving') : i18n.t('slide10.save'));
+  const offersPreview = $derived(slide === 'color-ribbon' || slide === 'new-vs-old' || slide === 'identity');
+  const title = $derived(i18n.t(saving ? 'slide10.saving' : offersPreview ? 'export.download' : 'slide10.save'));
   const loadRenderer = createModuleLoader(() => withModuleTimeout(import('./render-page'), 10_000));
 
   onMount(() => void loadRenderer().catch(() => {}));
@@ -42,13 +48,30 @@
     if (!source || saving || disabled) return;
     const id = slide;
     const chapter = label;
-    const finish = beginExport('save', id, 'chapter', onReportAction);
+    const finish = offersPreview ? undefined : beginExport('save', id, 'chapter', onReportAction);
     const fileName = `replay-remastered-${report.year}-${id}.png`;
     let missingRenderer = false;
-    saving = true;
+    saving = !!finish;
     failed = undefined;
     try {
       const page = capturePage({ report, palette, locale: i18n.locale, heavy }, source);
+      const showPhoto = (blob: Blob) => {
+        preview = { blob, fileName, label: chapter, screen: id };
+      };
+      if (!finish) {
+        onOpen({
+          page, screen: id, label: chapter, fileName, showPhoto,
+          async render(signal, retry) {
+            const renderer = await loadRenderer().catch(error => {
+              if (retry && navigator.onLine && !signal.aborted) onReloadNotice();
+              throw error;
+            });
+            if (signal.aborted) throw signal.reason;
+            return renderer.pagePng(page, signal);
+          },
+        });
+        return;
+      }
       const { pagePng } = await loadRenderer().catch(error => {
         missingRenderer = true;
         throw error;
@@ -57,10 +80,10 @@
       if (disposed) return finish('cancelled');
       const result = await exportPoster('save', blob, fileName, i18n.t('app.title'), onReportAction, finish);
       if (result === 'failed') failed = id;
-      if (result === 'preview') preview = { blob, fileName, label: chapter, screen: id };
+      if (result === 'preview') showPhoto(blob);
     } catch (error) {
-      if (disposed) return finish('cancelled');
-      finish('failed');
+      if (disposed) return finish?.('cancelled');
+      finish?.('failed');
       onReportAction({ event: 'poster_export_error', stage: 'render', ...diagnostics('poster', error) });
       if (missingRenderer && navigator.onLine) onReloadNotice();
       else failed = id;
@@ -77,15 +100,18 @@
     data-action="poster-save"
     type="button"
     class="download"
+    bind:this={button}
     {title}
     aria-label={`${title}, ${label}`}
     aria-busy={saving}
     aria-disabled={saving}
-    disabled={disabled || !source}
+    aria-haspopup={offersPreview ? 'dialog' : undefined}
+    aria-expanded={offersPreview ? expanded : undefined}
+    disabled={(disabled && !expanded) || !source}
     data-interactive
     onclick={save}
   >
-    <GlassLens backdrop="floating" refractive />
+    <GlassLens backdrop="floating" refraction={glassSource} />
     <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path class="arrow" d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15" />
       <path class="spinner" d="M21 12a9 9 0 1 1-9-9" />

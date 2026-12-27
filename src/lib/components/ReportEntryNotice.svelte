@@ -122,14 +122,14 @@
       {#if listenHint}<small id={hintId}>{listenHint}</small>{/if}
     </span>
   </label>
-  <div class="entry-actions">
+  <div class="sheet-actions">
     {#if offerFullscreen}
-      <button data-action="entry-fullscreen" type="button" class="entry-primary" onclick={enterFullscreen}>
+      <button data-action="entry-fullscreen" type="button" class="sheet-primary" onclick={enterFullscreen}>
         <GlassLens tone="light" prominent />
         {copy.enter}
       </button>
     {/if}
-    <button data-action="entry-continue" type="button" class={offerFullscreen ? 'entry-secondary' : 'entry-primary'} onclick={proceed}>
+    <button data-action="entry-continue" type="button" class={offerFullscreen ? 'sheet-secondary' : 'sheet-primary'} onclick={proceed}>
       <GlassLens tone={offerFullscreen ? 'auto' : 'light'} prominent={!offerFullscreen} />
       {offerFullscreen ? copy.skip : copy.start}
     </button>
@@ -214,53 +214,5 @@
   .entry-listen small {
     display: block;
     font-size: 13px;
-  }
-
-  .entry-actions {
-    --focus-ring: color-mix(in srgb, var(--text-primary) 70%, transparent);
-    display: grid;
-    gap: 8px;
-    width: 100%;
-  }
-
-  .entry-primary,
-  .entry-secondary {
-    position: relative;
-    isolation: isolate;
-    min-height: 48px;
-    padding: 0 20px;
-    border: 0;
-    border-radius: var(--sheet-action-radius);
-    background: none;
-    color: var(--lg-ink);
-    font-family: var(--font-ui);
-    font-size: 15px;
-    font-weight: 500;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-    transition:
-      transform var(--dur-glass-settle) var(--ease-glass-settle),
-      opacity 180ms ease;
-  }
-
-  .entry-primary {
-    font-weight: 600;
-  }
-
-  .entry-secondary {
-    min-height: 44px;
-  }
-
-  .entry-primary:focus-visible,
-  .entry-secondary:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .entry-primary,
-    .entry-secondary {
-      transition: none;
-    }
   }
 </style>
