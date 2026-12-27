@@ -87,8 +87,10 @@ test('the seasonal tree respects reduced motion and toggles without replacing th
   await tree.click();
   await expect(pageSnow).toBeVisible();
   await tree.click();
-  await expect(pageSnow).toHaveCount(0);
+  await expect(tree).toHaveAttribute('aria-pressed', 'false');
   expect(await snow()).toContain('snow');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(pageSnow).toHaveCount(0);
 });
 
 test('returns to the listener’s covers and restores them without another chart request', async ({ page }) => {

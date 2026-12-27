@@ -515,11 +515,6 @@
     width: 100%;
     height: 100%;
     pointer-events: none;
-    animation: snowfall-in 620ms ease-out;
-  }
-
-  @keyframes snowfall-in {
-    from { opacity: 0; }
   }
 
   .hero {

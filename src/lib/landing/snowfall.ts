@@ -62,10 +62,18 @@ export function mountSnowfall(surface: HTMLElement, heading: HTMLElement, onMelt
     canvas.width = Math.ceil(width * ratio);
     canvas.height = Math.ceil(height * ratio);
     ctx!.setTransform(ratio, 0, 0, ratio, 0, 0);
-    field = snowField(width, height, [
+    const next = snowField(width, height, [
       ...letterBanks(heading, origin),
       ...buttons.map(button => buttonBank(button.getBoundingClientRect(), origin)),
     ]);
+    if (field) {
+      for (const flake of field.flakes) {
+        flake.x *= width / field.width;
+        flake.y *= height / field.height;
+        next.flakes.push(flake);
+      }
+    }
+    field = next;
     caps.clear();
     dirty = false;
   }
@@ -73,10 +81,8 @@ export function mountSnowfall(surface: HTMLElement, heading: HTMLElement, onMelt
   function paint(context: CanvasRenderingContext2D) {
     context.clearRect(0, 0, field.width + 1, field.height + 1);
     for (const flake of field.flakes) {
-      const { life } = flake;
-      if (!life) continue;
-      const r = flake.radius * (0.65 + 0.7 * life);
-      context.globalAlpha = flake.opacity * life * life * (3 - 2 * life);
+      const r = flake.radius * 1.35;
+      context.globalAlpha = flake.opacity;
       context.drawImage(sprite, flake.x - r, flake.y - r, 2 * r, 2 * r);
       if (flake.clump) {
         const angle = flake.phase + flake.y / 28;
@@ -99,9 +105,9 @@ export function mountSnowfall(surface: HTMLElement, heading: HTMLElement, onMelt
 
   function tick(now: number) {
     const elapsed = now - previous;
-    if ((dirty && snowing) || elapsed >= 31) {
-      if (dirty && snowing) measure();
-      if (!field || !field.advance(Math.max(0, Math.min(0.06, elapsed / 1000)), snowing)) return onMelt();
+    if (dirty || elapsed >= 31) {
+      if (dirty) measure();
+      if (!field.advance(Math.max(0, Math.min(0.06, elapsed / 1000)), snowing)) return onMelt();
       previous = now;
       paint(ctx!);
     }
@@ -125,7 +131,6 @@ export function mountSnowfall(surface: HTMLElement, heading: HTMLElement, onMelt
   return {
     update(active: boolean, covered: boolean) {
       snowing = active;
-      canvas.style.animationPlayState = active ? 'running' : 'paused';
       if (paused === covered) return;
       paused = covered;
       sync();

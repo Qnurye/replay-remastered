@@ -28,7 +28,7 @@ async function center(target: Locator) {
   return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
 }
 
-test('snow expands from the tree to the page until the hat is tapped', async ({ page }) => {
+test('snow enters from the top and finishes falling after the hat is tapped', async ({ page }) => {
   const { tree, branch, hat } = await openLanding(page);
   const title = page.getByRole('heading', { level: 1 });
   const heading = await title.boundingBox();
@@ -45,11 +45,16 @@ test('snow expands from the tree to the page until the hat is tapped', async ({ 
   await expect(pageSnow).toBeVisible();
   expect(await hat.evaluate(node => getComputedStyle(node, '::before').animationName)).toContain('breathe');
   await expect(pageSnow).toHaveCSS('pointer-events', 'none');
+  await expect(pageSnow).toHaveCSS('animation-name', 'none');
   expect(await pageSnow.boundingBox()).toEqual(await page.locator('.landing').boundingBox());
-  expect(await pageSnow.evaluate(node => {
+  const snowBands = () => pageSnow.evaluate(node => {
     const canvas = node as HTMLCanvasElement;
-    return canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data.some(value => value > 0);
-  })).toBe(true);
+    const { width, height } = canvas;
+    const pixels = canvas.getContext('2d')!.getImageData(0, 0, width, height).data;
+    const middle = Math.floor(height / 2) * width * 4;
+    return [pixels.subarray(0, middle).some(Boolean), pixels.subarray(middle).some(Boolean)];
+  });
+  expect(await snowBands()).toEqual([true, false]);
   const a = await title.locator('.apple').evaluate(node => {
     const range = new Range();
     const text = document.createTreeWalker(node, NodeFilter.SHOW_TEXT).nextNode()!;
@@ -66,15 +71,15 @@ test('snow expands from the tree to the page until the hat is tapped', async ({ 
   await hat.tap();
   await expect(tree).toHaveAttribute('aria-pressed', 'false');
   await expect(pageSnow).toBeVisible();
-  await expect(pageSnow).toHaveCount(0);
   expect(await snow()).toContain('snow');
   await expect(hat).toBeHidden();
   await expect(branch).toBeVisible();
   expect(await title.boundingBox()).toEqual(heading);
   expect(await hat.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
+  await expect(pageSnow).toHaveCount(0, { timeout: 35_000 });
 });
 
-test('turning snow back on during the melt keeps the same canvas alive', async ({ page }) => {
+test('turning snow back on while the last flakes fall keeps the same canvas alive', async ({ page }) => {
   const { tree, hat } = await openLanding(page);
   const snow = page.locator('.landing-snow');
   await tree.tap();
@@ -86,8 +91,6 @@ test('turning snow back on during the melt keeps the same canvas alive', async (
   await land(hat);
   await expect(snow).toHaveCount(1);
   expect(await snow.evaluate((node, first) => node === first, original)).toBe(true);
-  await tree.tap();
-  await expect(snow).toHaveCount(0);
   await original.dispose();
 });
 

@@ -53,14 +53,14 @@ function melt(bank: Snowbank, dt: number) {
 
 function newFlake(width: number, height: number, random: () => number) {
   const size = random() ** 1.6;
+  const radius = (0.74 + size * 2.03) * Math.min(1.25, Math.max(1, width / 920));
   return {
     x: random() * width,
-    y: random() * height - 6,
+    y: -radius * 1.35,
     vx: 0,
-    vy: 38 + size * 74 + random() * 23,
-    radius: (0.74 + size * 2.03) * Math.min(1.25, Math.max(1, width / 920)),
+    vy: Math.max(480, height) * (0.082 + size * 0.077 + random() * 0.018),
+    radius,
     opacity: 0.48 + size * 0.44,
-    life: 1,
     phase: random() * 2 * Math.PI,
     settles: size > 0.08 && size < (width < 640 ? 0.72 : 0.86),
     clump: false,
@@ -98,23 +98,27 @@ export function snowField(width: number, height: number, banks: Snowbank[], rand
   for (const bank of banks) {
     for (let x = bank.left; x < bank.left + bank.edge.length; x++) columns[x]?.push(bank);
   }
-  const count = Math.round(Math.min(320, Math.sqrt(width * height) * 0.25));
-  const flakes = Array.from({ length: count }, () => newFlake(width, height, random));
+  const limit = Math.max(1, Math.round(Math.min(320, Math.sqrt(width * height) * 0.25)));
+  const interval = 7.5 * Math.min(1, height / 480) / limit;
+  const flakes: Flake[] = [];
+  let untilNext = 0;
   let time = 0;
 
   function advance(dt: number, snowing = true) {
+    if (snowing) {
+      untilNext -= dt;
+      while (untilNext <= 0 && flakes.length < limit) {
+        flakes.push(newFlake(width, height, random));
+        untilNext += interval * (0.5 + random());
+      }
+      untilNext = Math.max(0, untilNext);
+    } else {
+      untilNext = 0;
+    }
     time += dt;
     const wind = 10 * Math.sin(time * 0.71) + 5 * Math.cos(time * 0.29);
-    let remaining = snowing;
-    for (let i = 0; i < flakes.length; i++) {
+    for (let i = flakes.length - 1; i >= 0; i--) {
       const flake = flakes[i];
-      if (!snowing) {
-        flake.life = Math.max(0, flake.life - dt / (0.54 + Math.min(0.7, flake.radius * 0.2)));
-        if (!flake.life) continue;
-        remaining = true;
-      } else if (flake.life < 1) {
-        flake.life = Math.min(1, flake.life + dt * 2);
-      }
       const before = flake.y + flake.radius;
       if (flake.clump) {
         flake.vy += gravity * dt;
@@ -122,29 +126,31 @@ export function snowField(width: number, height: number, banks: Snowbank[], rand
         flake.vx = wind + Math.sin(time * 1.8 + flake.phase) * (8 + flake.radius * 5);
       }
       flake.y += flake.vy * dt;
-      flake.x = (flake.x + flake.vx * dt + width) % width;
-      if (!snowing) continue;
-      const x = Math.floor(flake.x);
-      const bottom = flake.y + flake.radius;
-      if (flake.y > height + 6) {
-        flakes[i] = newFlake(width, 0, random);
+      flake.x += flake.vx * dt;
+      const margin = 3 * flake.radius;
+      if (flake.y > height + margin || flake.x < -margin || flake.x > width + margin) {
+        flakes.splice(i, 1);
         continue;
       }
       if (!flake.settles) continue;
+      const x = Math.floor(flake.x);
+      if (x < 0 || x >= width) continue;
+      const bottom = flake.y + flake.radius;
       for (const bank of columns[x]) {
         if (flake.clump && !bank.button) continue;
         const at = x - bank.left;
         const surface = bank.edge[at] - bank.depth[at];
         if (bottom < surface || before > surface + 1) continue;
         if (deposit(bank, at, flake.radius)) dislodge(flake, bank, buttons);
-        else flakes[i] = newFlake(width, 0, random);
+        else flakes.splice(i, 1);
         break;
       }
     }
-    if (!snowing) {
-      for (const bank of banks) {
-        if (melt(bank, dt)) remaining = true;
-      }
+    if (snowing) return true;
+    const highest = flakes.reduce((top, flake) => Math.min(top, flake.y - flake.radius), Infinity);
+    let remaining = flakes.length > 0;
+    for (const bank of banks) {
+      if (highest > bank.edge[0] && melt(bank, dt)) remaining = true;
     }
     return remaining;
   }
