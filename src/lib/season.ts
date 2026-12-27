@@ -14,6 +14,11 @@ const entry = channelLink(globalThis.location?.pathname);
 export const COPY_PATH = entry?.path ?? (globalThis.location?.hash === '#26' ? POSTER_PATH : '/');
 export const POSTER_ADDRESS = new URL(SITE_ORIGIN).host + (entry?.path ?? POSTER_PATH);
 
+export function isChristmasSeason(date: Date, search: string) {
+  return (date.getMonth() === 11 && date.getDate() >= 20)
+    || new URLSearchParams(search).get('theme') === 'christmas';
+}
+
 export const sampleVariants = {
   'curator-2026': 'crate',
   'classical-archivist': 'classical',

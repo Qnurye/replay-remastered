@@ -7,11 +7,12 @@
     anchor?: HTMLElement;
     surface?: HTMLElement;
     headline?: HTMLElement;
+    christmas: boolean;
     reducedMotion?: boolean;
     covered: boolean;
   }
 
-  let { covers, anchor, surface, headline, covered, reducedMotion = false }: Props = $props();
+  let { covers, anchor, surface, headline, christmas, covered, reducedMotion = false }: Props = $props();
 
   let host = $state<HTMLDivElement>();
   let ribbon = $state.raw<ReturnType<typeof mountCoverRibbon>>();
@@ -24,6 +25,7 @@
   });
 
   $effect(() => ribbon?.setCovered(covered));
+  $effect(() => ribbon?.setLights(christmas));
 </script>
 
 <div bind:this={host} class="cover-ribbon" aria-hidden="true"></div>

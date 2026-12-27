@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 64">
+  <defs>
+    <linearGradient id="pine" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#a4f6c8"/>
+      <stop offset=".52" stop-color="#39bf8a"/>
+      <stop offset="1" stop-color="#076956"/>
+    </linearGradient>
+    <linearGradient id="star" x1="0" y1="0" x2=".4" y2="1">
+      <stop stop-color="#fffbd1"/>
+      <stop offset=".55" stop-color="#ffdc69"/>
+      <stop offset="1" stop-color="#ff9526"/>
+    </linearGradient>
+    <g id="bough">
+      <path fill="url(#pine)" d="M30 19Q23 34 6 49Q3 52 8 54Q30 62 52 54Q57 52 54 49Q37 34 30 19"/>
+      <path fill="#efffff" d="M15 40Q11 46 6 49Q3 52 8 54Q13 56 17 53Q22 56 26 53Q31 51 34 54Q40 57 45 53Q51 55 54 52Q56 50 49 45Q49 49 44 48Q40 51 34 49Q28 47 23 49Q18 51 14 48Q11 47 15 40"/>
+    </g>
+  </defs>
+  <rect x="26" y="48" width="8" height="15" rx="2" fill="#d29752"/>
+  <use href="#bough"/>
+  <use href="#bough" transform="translate(6 -2) scale(.8)"/>
+  <use href="#bough" transform="translate(12 -3) scale(.6)"/>
+  <path fill="url(#star)" d="M30 0L33 6L40 7L35 12L36 19L30 15.5L24 19L25 12L20 7L27 6Z"/>
+  <g fill="#ff5148" stroke="#9c252c" stroke-width=".7">
+    <circle cx="36" cy="25" r="3.1"/>
+    <circle cx="23" cy="37" r="3.6"/>
+    <circle cx="40" cy="49" r="3.5"/>
+  </g>
+  <g fill="#ffe276">
+    <circle cx="26" cy="23" r="2"/>
+    <circle cx="39" cy="36" r="2.7"/>
+    <circle cx="16" cy="49" r="2.8"/>
+    <circle cx="29" cy="45" r="2.1"/>
+  </g>
+</svg>

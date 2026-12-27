@@ -1,20 +1,20 @@
 import { mountWorkerCanvas } from '../ui/worker-canvas';
 import { measureLenses } from './glass-lenses';
-import type { RibbonCover } from './ribbon-artwork';
-import type { RibbonInit, RibbonMessage, RibbonReply } from './ribbon-messages';
+import type { RibbonInit, RibbonMessage, RibbonReply, RibbonSettings } from './ribbon-messages';
 
-interface RibbonOptions {
+interface RibbonOptions extends RibbonSettings {
   surface: HTMLElement;
   headline: HTMLElement;
   anchor?: HTMLElement;
-  animated: boolean;
-  covers?: readonly RibbonCover[];
 }
 
 export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor, animated, covers }: RibbonOptions) {
   let covered = false;
+  let lights = false;
+  let syncLights: (() => void) | undefined;
   let syncVisibility: (() => void) | undefined;
   const artwork = covers?.map(({ art, tone }) => ({ art: art.startsWith('data:') ? '' : art, tone }));
+  const options = { animated, covers: artwork };
 
   const destroy = mountWorkerCanvas(host, () => new Worker(new URL('./ribbon.worker.ts', import.meta.url), { type: 'module' }), (canvas, worker) => {
     let rasterSize = 0;
@@ -46,14 +46,14 @@ export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor,
       send = message => worker.postMessage(message, message.type === 'artwork' ? [message.bitmap] : []);
       worker.onmessage = ({ data }: MessageEvent<RibbonReply>) => onReply(data);
       const offscreen = canvas.transferControlToOffscreen();
-      worker.postMessage({ type: 'init', canvas: offscreen, animated, covers: artwork } satisfies RibbonInit, [offscreen]);
+      worker.postMessage({ type: 'init', canvas: offscreen, ...options } satisfies RibbonInit, [offscreen]);
       return listen(send);
     }
 
     let disconnect: (() => void) | undefined;
     void import('./cover-ribbon').then(({ createRibbonRenderer }) => {
       if (canvas.parentElement !== host) return;
-      const renderer = createRibbonRenderer(canvas, { animated, covers: artwork }, onReply);
+      const renderer = createRibbonRenderer(canvas, options, onReply);
       if (!renderer) return canvas.remove();
       send = renderer.receive;
       const stop = listen(send);
@@ -66,6 +66,8 @@ export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor,
   });
 
   function listen(send: (message: RibbonMessage) => void) {
+    syncLights = () => send({ type: 'lights', value: lights });
+    if (lights) syncLights();
     const events = new AbortController();
     const passive = { passive: true, signal: events.signal };
     let lenses: HTMLElement[] = [];
@@ -157,6 +159,7 @@ export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor,
     return () => {
       events.abort();
       syncVisibility = undefined;
+      syncLights = undefined;
       viewport?.disconnect();
       controls.disconnect();
       sizes.disconnect();
@@ -165,6 +168,11 @@ export function mountCoverRibbon(host: HTMLElement, { surface, headline, anchor,
   }
 
   return {
+    setLights(value: boolean) {
+      if (lights === value) return;
+      lights = value;
+      syncLights?.();
+    },
     setCovered(value: boolean) {
       covered = value;
       syncVisibility?.();

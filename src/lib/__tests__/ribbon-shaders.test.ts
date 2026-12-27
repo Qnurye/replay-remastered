@@ -88,6 +88,35 @@ it('leaves unrelated worker failures uncaught', async () => {
   expect(report).not.toHaveBeenCalled();
 });
 
+it('creates the lights on first use and reuses them until the ribbon is destroyed', async () => {
+  const { canvas, live } = context();
+  const gl = canvas.getContext();
+  vi.spyOn(gl, 'getParameter').mockReturnValue(4);
+  const programs = vi.spyOn(gl, 'createProgram');
+  const { createRibbonRenderer } = await import('../landing/cover-ribbon');
+  const renderer = createRibbonRenderer(canvas, { animated: false }, vi.fn());
+  expect(programs).toHaveBeenCalledTimes(2);
+  renderer?.receive({ type: 'lights', value: true });
+  expect(live.size).toBe(3);
+  renderer?.receive({ type: 'lights', value: false });
+  renderer?.receive({ type: 'lights', value: true });
+  expect(programs).toHaveBeenCalledTimes(3);
+  renderer?.destroy();
+  expect(live.size).toBe(0);
+});
+
+it.each([6, 7, 8])('keeps the covers when the optional lights fail at shader check %i', async index => {
+  const { canvas, live } = context(index);
+  vi.spyOn(canvas.getContext(), 'getParameter').mockReturnValue(4);
+  const { createRibbonRenderer } = await import('../landing/cover-ribbon');
+  const renderer = createRibbonRenderer(canvas, { animated: false }, vi.fn());
+  expect(renderer).toBeDefined();
+  renderer?.receive({ type: 'lights', value: true });
+  expect(live.size).toBe(2);
+  renderer?.destroy();
+  expect(live.size).toBe(0);
+});
+
 it('does not blame the shader when the context is lost', async () => {
   const { init, postMessage } = await startWorker(context(1, true).canvas);
   expect(init).not.toThrow();

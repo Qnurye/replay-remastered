@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 132 106">
+  <defs>
+    <radialGradient id="velvet" cx=".52" cy=".18" r=".77">
+      <stop stop-color="#ff695a"/>
+      <stop offset=".32" stop-color="#f53630"/>
+      <stop offset=".67" stop-color="#d61224"/>
+      <stop offset=".88" stop-color="#a20c20"/>
+      <stop offset="1" stop-color="#740a20"/>
+    </radialGradient>
+    <linearGradient id="fold" x1="0" y1="0" x2="1" y2=".45">
+      <stop stop-color="#ff6b59"/>
+      <stop offset=".32" stop-color="#ed2429"/>
+      <stop offset=".8" stop-color="#94091d"/>
+      <stop offset="1" stop-color="#5b081a"/>
+    </linearGradient>
+    <linearGradient id="fur" x1=".44" y1=".32" x2=".57" y2=".81">
+      <stop stop-color="#fffef4"/>
+      <stop offset=".51" stop-color="#fff6e5"/>
+      <stop offset=".84" stop-color="#eedbc9"/>
+      <stop offset="1" stop-color="#c7a798"/>
+    </linearGradient>
+    <radialGradient id="pom" cx=".38" cy=".23" r=".77">
+      <stop stop-color="#fffef6"/>
+      <stop offset=".62" stop-color="#fff2dc"/>
+      <stop offset=".88" stop-color="#ecd3bd"/>
+      <stop offset="1" stop-color="#caab9e"/>
+    </radialGradient>
+    <pattern id="knit" width="5" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-16)">
+      <path d="M.6 0Q.6 2 2.5 3.8Q4.4 2 4.4 0" stroke="#ffe7bf" stroke-width="1.4" fill="none"/>
+    </pattern>
+    <path id="cap" d="M13 47C16 25 30 11 51 6Q73-1 88 14C94 20 100 24 105 32Q114 34 115 44L122 52L41 87Q34 79 38 69C33 60 41 41 31 37L24 51Z"/>
+  </defs>
+  <use href="#cap" fill="url(#velvet)"/>
+  <path d="M13 47C16 26 31 11 51 6C34 15 42 28 41 39Q41 54 36 62Q38 42 31 37L24 51Z" fill="url(#fold)"/>
+  <path d="M36 63Q38 49 49 30Q43 48 46 57L58 42Q52 61 38 69Z" fill="#800a1e" opacity=".42"/>
+  <path d="M68 21Q98 36 105 32Q92 41 68 21" fill="#a80a1d" opacity=".59"/>
+  <path d="M74 12Q81 14 91 24Q74 17 62 16Z" fill="#ff9c7d" opacity=".44"/>
+  <use href="#cap" fill="url(#knit)" opacity=".2"/>
+  <path d="M38 70Q75 39 115 44L122 54L41 87Z" fill="#770414" opacity=".46"/>
+  <path fill="url(#fur)" d="M34 82Q31 75 39 71Q40 67 46 66Q47 62 54 62Q57 57 64 57Q66 53 73 53Q78 49 85 50Q90 46 97 47Q102 43 108 45Q114 42 118 46Q124 45 126 51Q131 54 129 60Q132 65 128 69Q126 74 121 73Q117 76 110 75Q106 79 99 78Q94 82 87 81Q83 86 77 85Q74 89 67 90Q66 94 59 95Q56 100 51 100Q46 104 40 99Q35 98 35 92Q30 88 34 82Z"/>
+  <path d="M40 80Q70 55 117 53" fill="none" stroke="#fffef9" stroke-width="8" stroke-linecap="round" stroke-dasharray="1 7" opacity=".6"/>
+  <path fill="url(#pom)" d="M4 49Q2 43 8 42Q10 37 15 39Q19 35 23 39Q29 38 30 44Q35 47 33 52Q37 57 32 61Q32 67 26 67Q23 72 18 70Q12 73 9 68Q3 68 4 62Q-1 58 3 55Q0 51 4 49Z"/>
+</svg>

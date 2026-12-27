@@ -17,7 +17,13 @@ export type RibbonMessage =
   | { type: 'artwork'; index: number; bitmap: ImageBitmap }
   | { type: 'layout'; layout: RibbonLayout }
   | { type: 'awake'; value: boolean }
+  | { type: 'lights'; value: boolean }
   | { type: 'down' | 'move' | 'up' | 'cancel'; x: number; y: number; id: number; time: number; touch: boolean };
 
-export type RibbonInit = { type: 'init'; canvas: OffscreenCanvas; animated: boolean; covers?: readonly RibbonCover[] };
+export interface RibbonSettings {
+  animated: boolean;
+  covers?: readonly RibbonCover[];
+}
+
+export type RibbonInit = RibbonSettings & { type: 'init'; canvas: OffscreenCanvas };
 export type RibbonReply = 'unavailable' | 'painted' | { type: 'rasterize'; side: number };

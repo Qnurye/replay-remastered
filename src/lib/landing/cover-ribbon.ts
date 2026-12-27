@@ -2,12 +2,14 @@ import { hexToRgb } from '../color';
 import { landingCovers } from './covers';
 import { RIBBON_CELLS, type RibbonCover } from './ribbon-artwork';
 import { createWebGLFrameLoop } from '../ui/webgl-frame-loop';
-import type { RibbonInit, RibbonLayout, RibbonMessage, RibbonRect, RibbonReply } from './ribbon-messages';
+import type { RibbonLayout, RibbonMessage, RibbonRect, RibbonReply, RibbonSettings } from './ribbon-messages';
 import { createRibbon, landingKnot, VERTEX_FLOATS, type RibbonPose } from './ribbon-geometry';
 import { createRibbonMotion, projectPointer } from './ribbon-motion';
 import {
   compositeFragment,
   compositeVertex,
+  lightsFragment,
+  lightsVertex,
   MAX_COVERS,
   ribbonFragment,
   ribbonVertex,
@@ -34,7 +36,7 @@ interface RibbonCanvas {
 }
 
 export class RibbonShaderError extends Error {
-  constructor(readonly program: 'ribbon' | 'composite', readonly stage: 'allocation' | 'vertex' | 'fragment' | 'link', log?: string | null) {
+  constructor(readonly program: 'ribbon' | 'composite' | 'lights', readonly stage: 'allocation' | 'vertex' | 'fragment' | 'link', log?: string | null) {
     super(log ?? program + ' ' + stage);
   }
 }
@@ -61,6 +63,59 @@ function link(gl: GL, name: RibbonShaderError['program'], vertex: string, fragme
   if (!failure) return program;
   gl.deleteProgram(program);
   return failure;
+}
+
+function createRibbonLights(gl: GL, vertices: WebGLBuffer) {
+  const program = link(gl, 'lights', lightsVertex, lightsFragment);
+  if (program instanceof RibbonShaderError) return;
+  const vao = gl.createVertexArray();
+  const indices = gl.createBuffer();
+  if (!vao || !indices) {
+    gl.deleteVertexArray(vao);
+    gl.deleteBuffer(indices);
+    gl.deleteProgram(program);
+    return;
+  }
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
+  const stride = VERTEX_FLOATS * Float32Array.BYTES_PER_ELEMENT;
+  for (const side of [0, 1]) {
+    gl.enableVertexAttribArray(side);
+    gl.vertexAttribPointer(side, 3, gl.FLOAT, false, stride * 2, stride * side);
+  }
+  const rowsPerCover = SUBDIVISIONS + 1;
+  const bulbsPerCover = 2;
+  const bulbs = Uint16Array.from({ length: RIBBON_CELLS * bulbsPerCover }, (_, i) =>
+    Math.floor((i + 0.5) * rowsPerCover / bulbsPerCover));
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, bulbs, gl.STATIC_DRAW);
+  const projection = gl.getUniformLocation(program, 'uProjection');
+  const size = gl.getUniformLocation(program, 'uSize');
+  const shade = gl.getUniformLocation(program, 'uShade');
+  const bulb = gl.getUniformLocation(program, 'uBulb');
+  return {
+    resize(matrix: Float32Array, pixelSize: number) {
+      gl.useProgram(program);
+      gl.uniformMatrix4fv(projection, false, matrix);
+      gl.uniform1f(size, pixelSize);
+    },
+    draw(bounds: number[]) {
+      gl.useProgram(program);
+      gl.bindVertexArray(vao);
+      gl.depthMask(false);
+      gl.uniform4fv(shade, bounds);
+      gl.uniform1i(bulb, 0);
+      gl.drawArrays(gl.LINE_LOOP, 0, RIBBON_CELLS * rowsPerCover);
+      gl.uniform1i(bulb, 1);
+      gl.drawElements(gl.POINTS, bulbs.length, gl.UNSIGNED_SHORT, 0);
+      gl.depthMask(true);
+    },
+    destroy() {
+      gl.deleteVertexArray(vao);
+      gl.deleteBuffer(indices);
+      gl.deleteProgram(program);
+    },
+  };
 }
 
 function createPrograms(gl: GL) {
@@ -155,7 +210,7 @@ function createTarget(gl: GL) {
 
 export function createRibbonRenderer(
   canvas: RibbonCanvas,
-  { animated, covers: personal }: Pick<RibbonInit, 'animated' | 'covers'>,
+  { animated, covers: personal }: RibbonSettings,
   reply: (message: RibbonReply) => void,
   onShaderError: (error: RibbonShaderError) => void = error => { throw error; },
 ) {
@@ -196,6 +251,8 @@ export function createRibbonRenderer(
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ribbon.indices, gl.STATIC_DRAW);
 
+  let lights: ReturnType<typeof createRibbonLights>;
+  let lightsOn = false;
   const compositeVao = gl.createVertexArray();
   gl.bindVertexArray(null);
 
@@ -315,6 +372,10 @@ export function createRibbonRenderer(
     return projected.angle;
   }
 
+  function resizeLights(projection = perspective(width / height)) {
+    lights?.resize(projection, Math.min(48, Math.max(28, height * 0.044)) * ratio);
+  }
+
   function resize(next: RibbonLayout) {
     layout = next;
     ({ width, height, ratio } = next);
@@ -329,6 +390,7 @@ export function createRibbonRenderer(
     }
     target.size(pixelWidth, pixelHeight);
     const projection = perspective(width / height);
+    resizeLights(projection);
     gl!.useProgram(ribbonProgram);
     gl!.uniformMatrix4fv(ribbonProjection, false, projection);
     gl!.useProgram(compositeProgram);
@@ -395,9 +457,11 @@ export function createRibbonRenderer(
     gl!.bindBuffer(gl!.ARRAY_BUFFER, vertexBuffer);
     gl!.bufferSubData(gl!.ARRAY_BUFFER, 0, built.vertices);
     gl!.uniform4fv(tonesUniform, tones);
-    gl!.uniform4fv(shadeUniform, shade());
+    const bounds = shade();
+    gl!.uniform4fv(shadeUniform, bounds);
     gl!.uniform3f(shadeStyleUniform, SHADE.reach, SHADE.strength, width / height);
     gl!.drawElements(gl!.TRIANGLES, ribbon.indices.length, gl!.UNSIGNED_SHORT, 0);
+    if (lightsOn) lights?.draw(bounds);
     target.blit();
 
     gl!.viewport(0, 0, canvas.width, canvas.height);
@@ -426,6 +490,13 @@ export function createRibbonRenderer(
 
   function receive(message: RibbonMessage) {
     switch (message.type) {
+      case 'lights':
+        lightsOn = message.value;
+        if (lightsOn && !lights && vertexBuffer) {
+          lights = createRibbonLights(gl!, vertexBuffer);
+          resizeLights();
+        }
+        break;
       case 'artwork':
         if (message.bitmap.width !== size || message.bitmap.height !== size) {
           message.bitmap.close();
@@ -465,6 +536,7 @@ export function createRibbonRenderer(
     loader?.abort();
     clearDecoded();
     target.dispose();
+    lights?.destroy();
     gl!.deleteTexture(texture);
     gl!.deleteBuffer(vertexBuffer);
     gl!.deleteBuffer(indexBuffer);
