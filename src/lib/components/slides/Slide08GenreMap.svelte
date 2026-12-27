@@ -6,6 +6,7 @@
   import { buildSlidePalette, hexToRgb, hslToHex, normalizeHex, relativeLuminance, rgbToHsl } from '../../color';
   import { dropFromRibbon } from '../../motion/ribbon-drop';
   import GlassList from '../../ui/GlassList.svelte';
+  import { appleMusicLink } from '../../ui/apple-music-link';
   import { genreTreemap, type CoverTile, type Rect } from '../../genre-treemap';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
@@ -289,13 +290,15 @@
           <ol class="strip" aria-label={genre.name}>
             {#each genre.songs.slice(0, 3) as song (song.id)}
               <li>
-                <a data-action="song-link" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
+                <a data-action="song-link" {...appleMusicLink(song.appleMusicUrl)}>
                   <img data-artwork-color={song.artwork.bgColor} src={artworkThumb(song.artwork.url)} alt="" width="40" height="40" loading="lazy" decoding="async" />
                   <span class="track" lang={catalogLang(i18n.locale, song.name, song.artistName)}>
                     <span class="track-name">{catalogLabel(song.name)}</span>
                     <span class="track-meta track-meta-row">
                       <span class="tabular">#{song.rank}</span>
-                      <span class="track-artist">{catalogLabel(song.artistName)}</span>
+                      {#if song.artistName}
+                        <span class="track-artist">{catalogLabel(song.artistName)}</span>
+                      {/if}
                     </span>
                   </span>
                   <span class="track-link">
@@ -625,7 +628,11 @@
     padding: 8px 0;
   }
 
-  .strip a:hover .track-name,
+  .strip a[aria-disabled='true'] .track-link {
+    opacity: 0.4;
+  }
+
+  .strip a[href]:hover .track-name,
   .strip a:focus-visible .track-name {
     text-decoration: underline;
     text-underline-offset: 3px;

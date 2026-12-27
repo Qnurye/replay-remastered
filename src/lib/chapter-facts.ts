@@ -1,4 +1,4 @@
-import { chapterLabel, missingSongNotice, monthCoverage, reportCoverage } from './coverage';
+import { chapterLabel, monthCoverage, reportCoverage } from './coverage';
 import { albumMinimum, artistMinimum, datedMinimum, titleTrackMinimum } from './eligibility';
 import { formatPercent, t, type Locale } from './i18n';
 import { clockHeadline, seasonsHeadline } from './i18n/listening-copy';
@@ -6,7 +6,7 @@ import { methods } from './i18n/methods';
 import { analysisSlides } from './portrait';
 import { summaryStats } from './poster/summary-stats';
 import { shelfAlbums } from './poster/albums';
-import { featuredTracks } from './report-tracks';
+import { clock, featuredTracks } from './report-tracks';
 import type { FactsSheetRow, FactsSheetSection, ReplayReport, SlideId } from './types';
 
 export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Locale): FactsSheetSection {
@@ -31,7 +31,6 @@ export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Local
   const newShare = share(split.current.length, split.current.length + split.earlier.length);
   const overlapShare = share(overlap.hits.length, overlap.eligible.length);
   const chart = t('slide05.songsCount', { count: total }, locale);
-  const timed = report.topSongs.filter(song => song.durationInMillis > 0);
   const years = age.effectiveYears;
   switch (slide) {
     case 'color-ribbon':
@@ -39,18 +38,18 @@ export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Local
       break;
     case 'top-song':
       row(sides.a === 1 ? `#1 / ${total}` : `#${sides.a}`, report.topSong.name, report.topSong.artistName);
-      if (source !== 'local') row(copy.chart, chart, missingSongNotice(report, slide, locale) || copy.rank);
+      if (source !== 'local') row(copy.chart, chart, copy.rank);
       break;
-    case 'top-songs':
-      row(t('slide03.timed', undefined, locale), `${timed.length} / ${mix.ranks.length + (mix.missingRanks?.length ?? 0)}`,
-        missingSongNotice(report, slide, locale) || copy.mix);
-      if (mix.shortest && mix.longest && mix.totalSeconds !== null) {
+    case 'top-songs': {
+      if (mix.totalSeconds === null) break;
+      const estimated = report.topSongs.filter(song => song.estimatedDuration).length;
+      row(title, (estimated ? '≈' : '') + clock(mix.totalSeconds), copy.mix);
+      if (mix.shortest && mix.longest) {
         row(`#${mix.longest} ÷ #${mix.shortest}`, `×${mix.shortestFitsInLongest}`);
       }
-      if (source === 'local' && (timed.some(track => track.estimatedDuration) || mix.totalSeconds === null)) {
-        row('≈', String(timed.filter(track => track.estimatedDuration).length), copy.estimated);
-      }
+      if (source === 'local' && estimated) row('≈', String(estimated), copy.estimated);
       break;
+    }
     case 'artists-albums':
       row(copy.catalog, overlapShare, copy.overlap);
       break;

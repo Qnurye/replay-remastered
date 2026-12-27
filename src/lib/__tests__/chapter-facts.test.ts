@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { buildReplayReport } from '../analytics';
 import { chapterFacts } from '../chapter-facts';
-import { chapterLabel, missingSongNotice, monthCoverage, reportCoverage } from '../coverage';
+import { chapterLabel, monthCoverage, reportCoverage } from '../coverage';
 import { loadDemoScenario } from '../demo/datasets';
 import { LOCALE_LIST, t } from '../i18n';
 import { factsSummaryCopy, summarizeFacts } from '../i18n/facts-summary';
@@ -39,19 +39,21 @@ function posterHead(report: ReplayReport) {
     .map(item => item.kind === 'text' && item.text);
 }
 
-it.each(LOCALE_LIST)('keeps missing chart ranks visible in the chapter and explanation in $value', ({ value }) => {
+it.each(LOCALE_LIST)('keeps original ranks without narrating gaps in $value', ({ value }) => {
   const data = sample();
   data.source = 'apple-music';
   data.songs = data.songs.filter(song => [4, 6, 10, 11, 14, 15, 16, 17].includes(song.rank));
   const report = buildReplayReport(data, undefined, value);
   expect(chapterLabel(report, 'top-song', value)).toContain('4');
-  const lead = missingSongNotice(report, 'top-song', value);
-  const list = missingSongNotice(report, 'top-songs', value);
-  expect(lead).toContain('1–3');
-  expect(list).toMatch(/1–3.+5.+7–9/);
-  expect(summarizeFacts(report, 'top-song', value).paragraphs.join('')).toContain(lead);
-  expect(summarizeFacts(report, 'top-songs', value).paragraphs.join('')).toContain(list);
-  expect(chapterFacts(report, 'top-songs', value).rows[0]).toMatchObject({ value: '3 / 10', detail: list });
+  expect(chapterLabel(report, 'top-songs', value)).toBe(t('slide03.chart', undefined, value));
+  expect(report.portrait.mix.missingRanks).toEqual([1, 2, 3, 5, 7, 8, 9]);
+  for (const slide of ['top-song', 'top-songs'] as const) {
+    expect(summarizeFacts(report, slide, value).paragraphs).toEqual([factsSummaryCopy[value].source['apple-music']]);
+  }
+  expect(chapterFacts(report, 'top-songs', value).rows).toHaveLength(1);
+  expect(report.portrait.cues['top-songs']).toMatchObject({
+    line: report.topSong.name, proof: report.topSong.artistName, ranks: [4],
+  });
   expect(chapterFacts(report, 'top-song', value).title).toBe(chapterLabel(report, 'top-song', value));
 });
 
@@ -64,8 +66,8 @@ it('keeps a known winner without claiming the shortest runtime across a gap', ()
   const report = buildReplayReport(data);
   expect(report.topSong.rank).toBe(1);
   expect(report.portrait.lead.shortest).toBe(false);
-  expect(missingSongNotice(report, 'top-song', 'zh')).toBe('');
-  expect(missingSongNotice(report, 'top-songs', 'zh')).toBe('第 2 名的歌曲信息暂缺。');
+  expect(chapterLabel(report, 'top-song', 'zh')).toBe('年度第一');
+  expect(report.portrait.mix.missingRanks).toEqual([2]);
   expect(report.portrait.mix.totalSeconds).toBeNull();
 });
 
@@ -75,18 +77,18 @@ it('distinguishes short charts from unavailable final ranks and handles an entir
   const short = { ...data, songs: data.songs.filter(song => song.rank <= 4) };
   const complete = buildReplayReport(short);
   expect(complete.portrait.mix.totalSeconds).toBeGreaterThan(0);
-  expect(missingSongNotice(complete, 'top-songs', 'zh')).toBe('');
+  expect(chapterLabel(complete, 'top-songs', 'zh')).toBe('前十时长');
   const partial = buildReplayReport({ ...short, unavailableSongs: [{ rank: 5 }] });
   expect(partial.portrait.mix.missingRanks).toEqual([5]);
   expect(partial.portrait.mix.totalSeconds).toBeNull();
-  expect(chapterFacts(partial, 'top-songs', 'zh').rows[0].value).toBe('4 / 5');
+  expect(chapterFacts(partial, 'top-songs', 'zh').rows).toHaveLength(1);
   const later = { ...data, songs: data.songs.filter(song => song.rank > 10) };
   for (const locale of ['zh', 'en'] as const) {
     const report = buildReplayReport(later, undefined, locale);
     expect(report.topSong.rank).toBe(11);
     expect(report.slides).not.toContain('top-songs');
     expect(report.topSongs).toEqual([]);
-    expect(missingSongNotice(report, 'top-song', locale)).toContain('1–10');
+    expect(chapterLabel(report, 'top-song', locale)).toContain('11');
     expect(computePosterLayout(report).blocks.length).toBeGreaterThan(0);
   }
 });
@@ -218,7 +220,8 @@ it('preserves unknown albums, colors and durations in a short import instead of 
   const missing = buildReplayReport(dataset, tierB);
   expect(missing.portrait.mix.totalSeconds).toBeNull();
   expect(missing.topSong.durationInMillis).toBe(0);
-  expect(chapterFacts(missing, 'top-songs', 'en').rows[0].value).toBe('0 / 2');
+  expect(chapterFacts(missing, 'top-songs', 'en').rows).toHaveLength(1);
+  expect(summarizeFacts(missing, 'top-songs', 'en').paragraphs).toEqual([factsSummaryCopy.en.source.local]);
 });
 
 it('keeps decorative emoji out of interface text, translations and artwork code', () => {

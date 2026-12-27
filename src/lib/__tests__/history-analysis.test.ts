@@ -37,7 +37,7 @@ it('appends the longest song without changing the top ten order or total', () =>
   const page = mockPage(report, 'zh');
   const songs = report.topSongs;
   expect(report.portrait.mix.totalSeconds).toBe(1800);
-  topSongsPoster(page, { songs, active: songs[1], timedCount: 10, extremes: null, seconds: song => clock(song.durationInMillis / 1000) });
+  topSongsPoster(page, { songs, active: songs[1], extremes: null, seconds: song => clock(song.durationInMillis / 1000) });
   expect(page.text.mock.calls.map(([text]) => text)).toEqual([
     '最长的一首', '10 分 11 秒', '最短的一首 1 分 1 秒，可以循环 10 次',
   ]);
@@ -62,7 +62,7 @@ it('includes rank 37 even if the shortest song would only fit once', () => {
   const page = mockPage(report, 'zh');
   const songs = report.topSongs;
   topSongsPoster(page, {
-    songs, active: songs[0], timedCount: 10, extremes: null, seconds: song => clock(song.durationInMillis / 1000),
+    songs, active: songs[0], extremes: null, seconds: song => clock(song.durationInMillis / 1000),
   });
   expect(page.row.mock.calls[10][0]).toMatchObject({ leading: '37', trailing: '3:20' });
   expect(page.text.mock.calls.map(([text]) => text)).toEqual(['最长的一首', '3 分 20 秒']);
@@ -76,7 +76,7 @@ it('prints the longest imported track only once when it already appears in the t
   const report = buildReplayReport(dataset, tierB, 'zh');
   const page = mockPage(report, 'zh');
   const songs = report.topSongs;
-  topSongsPoster(page, { songs, active: songs[1], timedCount: 10, extremes: null, seconds: song => clock(song.durationInMillis / 1000) });
+  topSongsPoster(page, { songs, active: songs[1], extremes: null, seconds: song => clock(song.durationInMillis / 1000) });
   expect(page.row).toHaveBeenCalledTimes(10);
   expect(page.text.mock.calls.map(([text]) => text)).toEqual([
     '最长的一首', '7 分 20 秒', '最短的一首 3 分钟，可以循环 2 次',
@@ -95,7 +95,7 @@ it('labels estimated durations without inventing a top ten total or printing the
   const page = mockPage(report, 'zh');
   const songs = report.topSongs;
   topSongsPoster(page, {
-    songs, active: songs[0], timedCount: 0, extremes: null,
+    songs, active: songs[0], extremes: null,
     seconds: song => song.estimatedDuration ? '≈' + clock(song.durationInMillis / 1000) : '-',
   });
   expect(page.text.mock.calls.map(([text]) => text)).toEqual([

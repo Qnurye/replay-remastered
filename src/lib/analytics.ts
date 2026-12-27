@@ -1,4 +1,5 @@
 import { OVERVIEW_TRACKS, RIBBON_ALBUMS } from './season';
+import { hasSongTitle } from './catalog-name';
 import { getLocale, t, type Locale } from './i18n';
 import { buildSlidePalette, hexToRgb, normalizeHex, rgbToHsl } from './color';
 import { sanitizeDisplayText } from './copy/zh';
@@ -387,7 +388,7 @@ function clockView(insights: ListeningInsights | undefined, slides: SlideId[], p
 
 export function buildReplayReport(dataset: ReplayDataset, tierB?: TierBEnrichment, locale: Locale = getLocale()): ReplayReport {
   const { year, expectedYear, source } = dataset;
-  if (!dataset.songs.length) throw new RangeError(t('edge.emptyTitle', undefined, locale));
+  if (!dataset.songs.some(hasSongTitle)) throw new RangeError(t('edge.emptyTitle', undefined, locale));
   const allTracks = dataset.songs.length > OVERVIEW_TRACKS ? rankedTracks(dataset) : undefined;
   const chart = allTracks ? { ...dataset, songs: allTracks.slice(0, OVERVIEW_TRACKS) } : dataset;
   const bands = genreBands(genreSeasons(allTracks ?? rankedTracks(dataset)));
@@ -418,7 +419,7 @@ export function buildReplayReport(dataset: ReplayDataset, tierB?: TierBEnrichmen
 
 export function buildReportState(dataset: ReplayDataset, tierB?: TierBEnrichment, locale: Locale = getLocale()): ReportState {
   const { year, expectedYear } = dataset;
-  if (!dataset.songs.length) {
+  if (!dataset.songs.some(hasSongTitle)) {
     return {
       kind: 'empty', year,
       message: t('edge.emptyTitle', undefined, locale),

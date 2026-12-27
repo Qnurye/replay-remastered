@@ -1,5 +1,5 @@
 import { catalogImage } from './api/apple-artwork';
-import { canonical, creditAliases, isCatalogId, nameKey, validDuration } from './catalog-name';
+import { canonical, creditAliases, hasSongTitle, isCatalogId, nameKey, validDuration } from './catalog-name';
 import { historyCollections } from './history-collections';
 import type { PlayHistoryImportResult } from './tier-b-csv';
 import type { MonthlyHighlight, RankedArtist, RankedSong, ReplayDataset } from './types';
@@ -21,12 +21,12 @@ function historyCoverage({ songs }: ReplayDataset, rankOf = (song: RankedSong) =
   let shortest: RankedSong | undefined;
   let longest: RankedSong | undefined;
   for (const song of songs) {
-    if (validDuration(song)) {
+    if (hasSongTitle(song) && validDuration(song)) {
       if (!shortest || song.durationInMillis < shortest.durationInMillis) shortest = song;
       if (!longest || song.durationInMillis > longest.durationInMillis
         || (song.durationInMillis === longest.durationInMillis && rankOf(song) < rankOf(longest))) longest = song;
     }
-    if (song.name.trim() && song.name !== '未命名曲目' && nameKey(song.artistName) && nameKey(song.albumName)
+    if (hasSongTitle(song) && song.name !== '未命名曲目' && nameKey(song.artistName) && nameKey(song.albumName)
       && song.genreNames.some(nameKey) && song.releaseYear && song.durationInMillis > 0 && !song.estimatedDuration) details++;
     if (!originalCover(song)) {
       missingArtwork.add(song.id);
@@ -214,7 +214,7 @@ function restoreChartSongs(history: ReplayDataset, official: ReplayDataset) {
   for (const entry of official.unavailableSongs) {
     const { id, rank } = entry;
     const song = id && byId.get(id);
-    if (!song || ranks.has(rank)) {
+    if (!song || !hasSongTitle(song) || ranks.has(rank)) {
       unavailableSongs.push(entry);
       continue;
     }

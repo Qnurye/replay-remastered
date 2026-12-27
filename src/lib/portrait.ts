@@ -1,4 +1,4 @@
-import { canonical, nameKey, validDuration } from './catalog-name';
+import { canonical, hasSongTitle, nameKey, validDuration } from './catalog-name';
 import { formatCountryName, getLocale, t, type Locale } from './i18n';
 import { albumMinimum, artistMinimum, datedMinimum, titleTrackMinimum } from './eligibility';
 import { genreNotes } from './i18n/genre-notes';
@@ -57,8 +57,9 @@ export function localizeGenres<T extends { genreNames: string[] }>(item: T, loca
 export function rankedTracks(dataset: ReplayDataset) {
   const ranks = new Set<number>();
   const ids = new Set<string>();
-  return [...dataset.songs].sort(byRank).filter(({ rank, id }) => {
-    if (ranks.has(rank) || ids.has(id)) return false;
+  return [...dataset.songs].sort(byRank).filter(song => {
+    const { rank, id } = song;
+    if (!hasSongTitle(song) || ranks.has(rank) || ids.has(id)) return false;
     ranks.add(rank);
     ids.add(id);
     return true;
@@ -138,8 +139,8 @@ function leadProfile(tracks: RankedSong[], artist: string, album?: RankedAlbum):
 function mixProfile(tracks: RankedSong[], dataset: ReplayDataset): Portrait['mix'] {
   const songs = tracks.filter(song => song.rank <= 10);
   const ranks = songs.map(rankOf);
-  const last = Math.max(tracks.at(-1)?.rank ?? 0, dataset.unavailableSongs?.at(-1)?.rank ?? 0);
-  const missingRanks = dataset.source === 'apple-music'
+  const last = dataset.songs.reduce((end, song) => Math.max(end, song.rank), dataset.unavailableSongs?.at(-1)?.rank ?? 0);
+  const missingRanks = dataset.source !== 'demo'
     ? Array.from({ length: Math.min(last, 10) }, (_, index) => index + 1).filter(rank => !ranks.includes(rank)) : [];
   if (missingRanks.length || !songs.length || !songs.every(validDuration)) {
     return {
@@ -357,6 +358,7 @@ function pulseProfile(tracks: RankedSong[], artists: RankedArtist[], extended?: 
   if (!extended) return { available: false, monthly: [], previousYear: null, signals, recentRotation: [] };
 
   const monthly = extended.monthly
+    .map(entry => entry.topSong && !hasSongTitle(entry.topSong) ? { ...entry, topSong: undefined } : entry)
     .filter(({ month, topSong, topArtist }) => Number.isInteger(month) && month >= 1 && month <= 12 && (topSong || topArtist))
     .sort((a, b) => a.month - b.month);
   const recentRotation = extended.recentRotation.slice(0, 6);

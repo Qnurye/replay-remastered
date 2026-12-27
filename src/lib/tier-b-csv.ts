@@ -417,6 +417,9 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
     if (!info) {
       info = { id: nextTrackId++, name, artist };
       trackByKey.set(key, info);
+    } else {
+      info.name ||= name;
+      info.artist ||= artist;
     }
     return info;
   }
@@ -471,7 +474,6 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
         name = parts.join(' - ');
       }
     }
-    if (!name) name = '未命名曲目';
     const info = { artist, name };
     if (descCache.size < 8192) descCache.set(rawDesc, info);
     return info;
@@ -532,8 +534,10 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
     }
     const description = row[header.description];
     const meta = description && description !== 'N/A' ? parseDescription(description) : undefined;
-    const name = row[header.title] || meta?.name || '未命名曲目';
-    const artist = row[header.artist] || meta?.artist || '';
+    const title = row[header.title];
+    const credit = row[header.artist];
+    const name = title && title !== 'N/A' ? title : meta?.name || '';
+    const artist = credit && credit !== 'N/A' ? credit : meta?.artist || '';
     if (header.recordKind === 'plays' || header.recordKind === 'recent') activity?.completed?.exclude(date, name);
     if (!plays) return;
     const ms = duration ?? 0;
@@ -568,6 +572,8 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
       const month = Number(date.slice(5, 7)) - 1;
       const existing = allTracks.get(info.id);
       if (existing) {
+        existing.name ||= name;
+        existing.artist ||= artist;
         existing.months[month] += ms;
         existing.ms += ms;
         existing.plays += plays;
@@ -719,7 +725,7 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
       const releaseYear = track.releaseYear || metadata?.releaseYear || 0;
       const releaseDate = !track.releaseYear && metadata?.releaseDate
         ? metadata.releaseDate : releaseYear ? `${releaseYear}-01-01` : '';
-      const artistName = track.artist || observed?.artist || 'Unknown Artist';
+      const artistName = track.artist || observed?.artist || '';
       const albumName = track.album.trim() || metadata?.album || observed?.album || '';
       const title = albumName || track.name;
       const key = `${artistName}\0${title}`;
@@ -738,7 +744,7 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
         artistName,
         albumName,
         albumId: track.albumId ?? (observed && canonical(observed.album) === canonical(albumName) ? observed.albumId : undefined)
-          ?? (albumName && artistName !== 'Unknown Artist' ? localAlbumId(artistName, albumName) : undefined),
+          ?? (albumName && artistName ? localAlbumId(artistName, albumName) : undefined),
         composerName: composer || undefined,
         workName: metadata?.workName,
         movementName: metadata?.movementName,
@@ -749,7 +755,7 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
         genreNames: genres,
         durationInMillis: duration,
         estimatedDuration: !knownDuration && duration > 0,
-        appleMusicUrl: appleSearchUrl(`${track.name} ${artistName}`),
+        appleMusicUrl: track.name && artistName ? appleSearchUrl(`${track.name} ${artistName}`) : '',
         artwork,
         audioSeed: hashString(`${artistName}\0${track.name}`),
       };
@@ -759,9 +765,9 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
     const monthly: MonthlyHighlight[] = tierB.monthlyTop
       .map(entry => {
         const month = Number(entry.month.slice(5, 7)) || 1;
-        const artistName = entry.topArtist || 'Unknown Artist';
         const winner = favorite(months.get(entry.month)!);
         const matched = songByTrack.get(winner.id)!;
+        const artistName = matched.artistName;
         return {
           month,
           topSong: {
@@ -773,7 +779,7 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
             artwork: matched.artwork,
             appleMusicUrl: matched.appleMusicUrl,
           },
-          topArtist: { id: `local-month-artist-${entry.month}`, name: artistName },
+          topArtist: artistName ? { id: `local-month-artist-${entry.month}`, name: artistName } : undefined,
         };
       });
 

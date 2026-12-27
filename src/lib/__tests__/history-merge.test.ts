@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { buildReplayReport } from '../analytics';
+import { buildReplayReport, buildReportState } from '../analytics';
 import { historySources, parsePlayHistoryCsvText } from '../tier-b';
 import { summarizeFacts } from '../i18n/facts-summary';
 import { LOCALE_LIST } from '../i18n';
@@ -133,6 +133,44 @@ it('keeps Apple-only songs in the full analysis', () => {
   expect(report.analysis.tracks.map(song => song.id)).toEqual(['444', '111', '222', '333']);
   expect(report.topSong.id).toBe('444');
   expect(report.tierB?.totalPlays).toBe(8);
+});
+
+it('omits untitled plays from the chart while keeping their rank, play counts and recoverable IDs', () => {
+  const input = parsePlayHistoryCsvText([
+    'Date Played,Track Identifier,Track Description,Play Count,Track Duration Milliseconds',
+    '20260101,111,,5,200000',
+    '20260202,222,夜班电车,3,180000',
+    '20260303,333,Artist - Song,1,160000',
+  ].join('\n'), 'history.csv');
+  const { dataset, tierB } = historySources(input);
+  const report = buildReplayReport(dataset, tierB, 'zh');
+  expect(tierB.totalPlays).toBe(9);
+  expect(report.topSongs.map(song => song.rank)).toEqual([2, 3]);
+  expect(report.topSong).toMatchObject({ name: '夜班电车', artistName: '', appleMusicUrl: '' });
+  expect(report.topSongs[1].appleMusicUrl).toContain('/search?term=Song%20Artist');
+  expect(report.portrait.mix.totalSeconds).toBeNull();
+  expect(report.portrait.pulse.monthly.map(entry => entry.month)).toEqual([2, 3]);
+  expect(report.portrait.pulse.monthly[0].topArtist).toBeUndefined();
+  expect(report.portrait.pulse.monthly[0].topSong).toMatchObject({ name: '夜班电车', artistName: '', appleMusicUrl: '' });
+  expect(buildReportState({ ...dataset, songs: [dataset.songs[0]] }).kind).toBe('empty');
+  const official = live([track('444', 2)]);
+  official.unavailableSongs = [{ id: '111', rank: 1 }];
+  const unresolved = historySources(input, official);
+  expect(unresolved.dataset.unavailableSongs).toEqual(official.unavailableSongs);
+  expect(buildReplayReport(unresolved.dataset).topSong.rank).toBe(2);
+  const restored = historySources(input, live([track('111', 1, 'First')]));
+  expect(buildReplayReport(restored.dataset).topSong).toMatchObject({ name: 'First', rank: 1, history: { plays: 5 } });
+});
+
+it('uses a later title and artist for plays with the same local track ID', () => {
+  const { dataset, tierB } = parsePlayHistoryCsvText([
+    'Date Played,Track Identifier,Track Description,Play Count',
+    '20260101,111,N/A,5',
+    '20260202,111,Artist - Song,2',
+  ].join('\n'), 'history.csv');
+  expect(dataset.songs).toMatchObject([{ name: 'Song', artistName: 'Artist', history: { plays: 7 } }]);
+  expect(tierB.busiestDay.topTrack).toBe('Song');
+  expect(tierB.monthlyTop.map(item => item.topTrack)).toEqual(['Song', 'Song']);
 });
 
 it('restores a missing Replay position only from its exact imported ID and reserves unresolved trailing ranks', () => {

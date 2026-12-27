@@ -1,5 +1,5 @@
 import { formatNumber, isZhLocale, quoteTitle, t, type Locale } from '../../i18n';
-import { missingSongNotice } from '../../coverage';
+import { validDuration } from '../../catalog-name';
 import { trackAt } from '../../report-tracks';
 import type { ColorRibbonStop, RankedSong, ResolvedArtwork } from '../../types';
 import { posterCaption, type PageText, type PosterPage } from '../page';
@@ -87,24 +87,24 @@ export function topSongPoster(page: PosterPage, song: RankedSong, rankLabel: str
   } else {
     centered(page, rankLabel, 1160, 50, { color: palette.textSecondary });
     centered(page, song.name, 1250, 108, { catalogContext: song.artistName, family: 'display', lines: 2, height: 254 });
-    centered(page, song.artistName, 1524, 60, { catalogContext: song.name, lines: 2, color: palette.textSecondary });
+    if (song.artistName) centered(page, song.artistName, 1524, 60, { catalogContext: song.name, lines: 2, color: palette.textSecondary });
   }
 }
 
 interface LineupStory {
   songs: RankedSong[];
   active: RankedSong;
-  timedCount: number;
   extremes: { longest: RankedSong; shortest: RankedSong } | null;
   seconds: (song: RankedSong) => string;
 }
 
 function durationComparison({ report }: PosterPage, { extremes }: LineupStory) {
+  if (report.portrait.mix.missingRanks?.length) return null;
   const history = report.tierB?.chart?.durationComparison;
   if (!history) return extremes;
   const longest = trackAt(report.analysis, history.longestRank);
   const shortest = trackAt(report.analysis, history.shortestRank);
-  return longest && shortest ? { longest, shortest } : extremes;
+  return longest && shortest && validDuration(longest) && validDuration(shortest) ? { longest, shortest } : extremes;
 }
 
 function songLength(song: RankedSong, locale: Locale, seconds: LineupStory['seconds']) {
@@ -117,10 +117,9 @@ function songLength(song: RankedSong, locale: Locale, seconds: LineupStory['seco
 }
 
 export function topSongsPoster(page: PosterPage, story: LineupStory) {
-  const { songs, active, timedCount, seconds } = story;
+  const { songs, active, seconds } = story;
   const { locale, palette } = page;
-  const missing = missingSongNotice(page.report, 'top-songs', locale);
-  const comparison = missing ? null : durationComparison(page, story);
+  const comparison = durationComparison(page, story);
   const extra = comparison && !songs.some(song => song.id === comparison.longest.id) ? comparison.longest : null;
   if (comparison) {
     const { longest, shortest } = comparison;
@@ -133,9 +132,7 @@ export function topSongsPoster(page: PosterPage, story: LineupStory) {
       centered(page, t('slide03.fitsTimes', { duration, count }, locale), 410, 42);
     }
   } else {
-    const chartSize = songs.length + (page.report.portrait.mix.missingRanks?.length ?? 0);
-    page.headline(`${timedCount} / ${chartSize}`, t('slide03.timed', undefined, locale));
-    if (missing) centered(page, missing, 460, 32, { color: palette.textSecondary, minSize: 22 });
+    caption(page, active.name, active.artistName, 210);
   }
 
   const rows = extra ? [...songs, extra] : songs;
@@ -153,7 +150,7 @@ export function topSongsPoster(page: PosterPage, story: LineupStory) {
     artwork: song.artwork,
     title: song.name,
     detail: song.artistName || song.albumName,
-    trailing: seconds(song),
+    trailing: validDuration(song) ? seconds(song) : undefined,
     highlight: song.id === active.id,
   }, top + index * height + (song === extra ? separation : 0), height));
 }
