@@ -4,6 +4,8 @@ import { loadDemoScenario } from '../../demo/datasets';
 import { formatMonth, LOCALE_LIST, t } from '../../i18n';
 import { monthlyChart } from '../../monthly-chart';
 import { mockPage } from '../__tests__/mock-page';
+import { capturePage } from '../compose-page';
+import { setText } from '../print';
 import { yearPulsePoster } from './charts';
 
 const demo = loadDemoScenario('curator-2026');
@@ -24,12 +26,12 @@ it.each(LOCALE_LIST)('prints twelve aligned cover, month, bar, title and hours r
   expect(bars).toHaveLength(12);
   const max = Math.max(...bars.map(call => call[2]));
   let bottom = 0;
-  rows.forEach(({ label, pick, hours, fraction, portrait }, i) => {
+  rows.forEach(({ label, artist, hours, fraction }, i) => {
     const [art, x, y, side, style] = page.cover.mock.calls[i];
     const [month, title, duration] = page.text.mock.calls.slice(1 + i * 3);
     const [left, top, width, height] = bars[i];
-    expect(art).toBe(pick?.artwork);
-    expect(style?.radius === side / 2).toBe(portrait);
+    expect(art).toBe(artist?.artwork);
+    expect(style?.radius).toBe(side / 2);
     expect(x + side).toBeLessThan(month[1]);
     expect(month[0]).toBe(formatMonth(i + 1, locale));
     expect(month[0]).toBe(label);
@@ -37,9 +39,13 @@ it.each(LOCALE_LIST)('prints twelve aligned cover, month, bar, title and hours r
     expect(top).toBe(y);
     expect(height).toBe(side);
     expect(width).toBeCloseTo(fraction * max);
-    expect(title[0]).toBe(pick?.name);
+    expect(title[0]).toBe(artist?.name);
+    expect(title[0]).toBe(report.portrait.pulse.monthly[i].topArtist?.name);
     expect(title[1]).toBeGreaterThan(left);
-    expect(title[5]?.lines).toBe(2);
+    expect(title[5]?.lines).toBe(1);
+    expect(title[5]?.minSize).toBe(title[4]);
+    expect(title[1] + title[3]).toBeLessThan(left + width);
+    expect(title[1] - left).toBeCloseTo(left + width - title[1] - title[3]);
     expect(title[1] + title[3]).toBeLessThan(duration[1]);
     expect(duration[0]).toBe(hours);
     expect(duration[5]?.align).toBe('right');
@@ -54,6 +60,28 @@ it.each(LOCALE_LIST)('prints twelve aligned cover, month, bar, title and hours r
   expect(bottom).toBeLessThan(1720);
 });
 
+it('ellipsizes a long title within a short bar and skips text when even the ellipsis cannot fit', () => {
+  const [row] = monthlyChart(report, 'en');
+  const name = 'Orchestre Philharmonique de Radio France';
+  const artist = { ...row.artist!, name };
+  const rows = [
+    { ...row, artist, fraction: 0.4 },
+    { ...row, artist, month: 2, label: 'Feb', hours: '<0.1 h', fraction: 0.001 },
+  ];
+  const { blocks } = capturePage({ report, locale: 'en', palette: report.masterPalette, heavy: false },
+    page => yearPulsePoster(page, { rows, headline: 'Monthly', month: 1 }));
+  const titles = blocks.filter(block => block.kind === 'text' && block.text === name);
+  expect(titles).toHaveLength(1);
+  expect(blocks.some(block => block.kind === 'text' && block.text === '<0.1 h')).toBe(true);
+  const [title] = titles;
+  if (title.kind !== 'text') throw new Error('Missing monthly title');
+  const ctx = { measureText: (value: string) => ({ width: value.length * 18 }) } as CanvasRenderingContext2D;
+  const { lines } = setText(ctx, title);
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toMatch(/^Orchestr.*…$/);
+  expect(ctx.measureText(lines[0]).width).toBeLessThanOrEqual(title.width);
+});
+
 it('gives names the full right column for Apple charts with no measured hours', () => {
   const page = mockPage(report, 'en');
   const rows = monthlyChart({ ...report, insights: undefined }, 'en');
@@ -61,7 +89,7 @@ it('gives names the full right column for Apple charts with no measured hours', 
   const ctx = { roundRect: vi.fn(), stroke: vi.fn() };
   for (const [paint] of page.draw.mock.calls) paint(ctx as unknown as CanvasRenderingContext2D);
   expect(ctx.stroke).toHaveBeenCalledTimes(12);
-  expect(page.text.mock.calls.slice(1).map(([value]) => value)).toEqual(rows.flatMap(row => [row.label, row.pick?.name]));
+  expect(page.text.mock.calls.slice(1).map(([value]) => value)).toEqual(rows.flatMap(row => [row.label, row.artist?.name]));
   expect(page.text.mock.calls[2][1] + page.text.mock.calls[2][3]).toBeGreaterThan(980);
   expect(page.text.mock.calls[16][5]?.weight).toBe('700');
 });

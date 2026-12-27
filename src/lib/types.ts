@@ -195,6 +195,13 @@ export interface RankedArtist {
   artwork: ResolvedArtwork;
 }
 
+export interface MonthlyArtist {
+  name: string;
+  id?: string;
+  artwork?: ResolvedArtwork;
+  appleMusicUrl?: string;
+}
+
 export interface MonthlyHighlight {
   month: number;
   topSong?: {
@@ -207,10 +214,7 @@ export interface MonthlyHighlight {
     artwork: ResolvedArtwork;
     appleMusicUrl: string;
   };
-  topArtist?: {
-    id: string;
-    name: string;
-  };
+  topArtist?: MonthlyArtist;
 }
 
 export interface PreviousYearSummary {

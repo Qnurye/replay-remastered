@@ -6,6 +6,7 @@ import { LOCALE_LIST, t, type Locale } from '../../i18n';
 import { comparisonRole } from '../../i18n/comparison';
 import { eraFocus } from '../../motion/era-focus';
 import { posterTheme } from '../edition';
+import { computePosterLayout } from '../render-poster';
 import { mockPage } from '../__tests__/mock-page';
 import { identityPoster, newVsOldPoster, releaseEraPoster } from './records';
 
@@ -23,8 +24,8 @@ describe('listening age poster', () => {
     page.report.analysis.age.effectiveYears[1] = { year: 1969, source: 'release' };
     releaseEraPoster(page, { song, face: 'a', year: 1969, activeYear: 1969, ageGap: '', tones: [] });
     const copy = page.text.mock.calls.map(([text]) => text);
-    expect(copy).toContain(`作品平均年龄为 ${page.report.analysis.age.recordingAge} 年`);
-    const line = '播放最多的是 Miles Davis 在 1969 年发行的《Peaceful》';
+    expect(copy).toContain(`作品平均年龄为 ${page.report.analysis.age.recordingAge} 年。`);
+    const line = '播放最多的是 Miles Davis 在 1969 年发行的《Peaceful》。';
     expect(copy).toContain(line);
     expect(copy).not.toContain(song.name);
     expect(copy).not.toContain(song.artistName);
@@ -40,7 +41,7 @@ describe('listening age poster', () => {
     page.report.analysis.sides.match = 'nearest';
     page.report.analysis.age.effectiveYears[3] = { year: 1741, source: 'composition' };
     releaseEraPoster(page, { song, face: 'b', year: 1741, activeYear: 2009, ageGap: '', tones: [] });
-    expect(page.text.mock.calls.map(([text]) => text)).toContain('最能代表你音乐年龄的是《Aria》，作品写于 1741 年');
+    expect(page.text.mock.calls.map(([text]) => text)).toContain('最能代表你音乐年龄的是《Aria》，作品写于 1741 年。');
   });
 
   it('keeps a pinned release above the chosen sleeve and highlights its year in the distribution', () => {
@@ -55,7 +56,7 @@ describe('listening age poster', () => {
 
     expect(page.cover.mock.calls.map(([art]) => art)).toEqual([front.artwork, song.artwork]);
     const copy = page.text.mock.calls.map(([text]) => text);
-    expect(copy).toContain(`Your most played song from ${activeYear} was “${song.name}” by ${song.artistName}`);
+    expect(copy).toContain(`Your most played song from ${activeYear} was “${song.name}” by ${song.artistName}.`);
     expect(copy).toContain(t('slide05.timelineTitle', undefined, page.locale));
     expect(copy.join(' ')).toContain(String(page.report.analysis.age.listeningAge));
     const fillRect = vi.fn<CanvasRenderingContext2D['fillRect']>();
@@ -75,7 +76,7 @@ describe('listening age poster', () => {
     const ageGap = t('coverage.ageGap', { n: 2 }, page.locale);
     releaseEraPoster(page, { song, face: 'a', year: 0, activeYear: 0, ageGap, tones: [] });
     expect(page.headline).toHaveBeenCalledWith(t('slide05.kicker', undefined, page.locale), ageGap);
-    expect(page.text.mock.calls.map(([text]) => text)).toEqual([`Votre titre le plus écouté est «\u202f${song.name}\u202f» de ${song.artistName}`]);
+    expect(page.text.mock.calls.map(([text]) => text)).toEqual([`Votre titre le plus écouté est «\u202f${song.name}\u202f» de ${song.artistName}.`]);
     expect(page.draw).not.toHaveBeenCalled();
   });
 });
@@ -124,7 +125,7 @@ it.each(LOCALE_LIST)('prints the flipped identity, lettering and reading without
   expect(page.draw).toHaveBeenCalledTimes(1);
 });
 
-it('leads a classical identity with the serif mark and keeps the closing programme cover', () => {
+it('carries the classical identity lettering to both closing programme covers', () => {
   const demo = loadDemoScenario('classical-archivist');
   if (demo.kind !== 'dataset') throw new Error('Missing classical chart');
   const report = buildReplayReport(demo.dataset, undefined, 'zh');
@@ -134,7 +135,18 @@ it('leads a classical identity with the serif mark and keeps the closing program
   const design = genreDesign(verdict);
 
   expect(design).toEqual({ name: 'Classical', treatment: 'classical' });
-  expect(posterTheme(report)).toEqual({ edition: 'programme', design: null, heavy: false });
+  expect(posterTheme(report)).toEqual({ edition: 'programme', design, heavy: false });
+  for (const side of ['a-front', 'b-front'] as const) {
+    const { blocks } = computePosterLayout(report, side, 'zh');
+    const marks = blocks.filter(block => block.kind === 'lettering');
+    expect(marks.map(block => block.design)).toEqual([design]);
+    const name = blocks.find(block => block.kind === 'text' && block.text === verdict.title);
+    if (!name) throw new Error('Missing listener title');
+    expect(marks[0].y + marks[0].height).toBeLessThan(name.y);
+    const covers = blocks.filter(block => block.kind === 'cover');
+    expect(covers).toHaveLength(2);
+    expect(name.y + name.height).toBeLessThanOrEqual(Math.min(...covers.map(block => block.y)));
+  }
   identityPoster(page, { title: verdict.title, portraitLine: verdict.aside, design, song, year: song.releaseYear });
   const [mark, , y, width, height] = page.lettering.mock.calls[0];
   expect(mark).toEqual(design);

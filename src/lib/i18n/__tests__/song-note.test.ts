@@ -16,13 +16,13 @@ function fixture() {
 it('only treats an actual previous-year appearance as a return', () => {
   const report = fixture();
   const [first, second] = report.portrait.tracks;
-  expect(topSongNote(report, first, 'zh')).toBe('明年不会还是你吧');
+  expect(topSongNote(report, first, 'zh')).toBe('明年不会还是你吧。');
   expect(topSongNote(report, second, 'zh')).toBeNull();
   report.portrait.pulse.previousYear!.year -= 1;
-  expect(topSongNote(report, first, 'zh')).not.toBe('明年不会还是你吧');
+  expect(topSongNote(report, first, 'zh')).not.toBe('明年不会还是你吧。');
   report.portrait.pulse.previousYear!.year = report.year - 1;
   report.portrait.pulse.previousYear!.returningSongRanks = [2];
-  expect(topSongNote(report, first, 'zh')).not.toBe('明年不会还是你吧');
+  expect(topSongNote(report, first, 'zh')).not.toBe('明年不会还是你吧。');
 });
 
 it('finds album mates by release and keeps namesakes and collaborators out of the joke', () => {
@@ -38,9 +38,11 @@ it('finds album mates by release and keeps namesakes and collaborators out of th
   first.artistName = 'Miles Davis & Friends';
   expect(topSongNote(report, first, 'zh')).toBeNull();
   first.artistName = 'Another Band';
-  expect(topSongNote(report, first, 'zh')).toBe('别告诉 Miles Davis');
+  expect(topSongNote(report, first, 'zh')).toBe('别告诉 Miles Davis。');
+  artist.name = 'R.E.M.';
+  expect(topSongNote(report, first, 'en')).toBe('Don’t show this page to my top artist, R.E.M.');
   third.albumId = 'a';
-  expect(topSongNote(report, first, 'zh')).toBe('《Modal Soul》干脆单开一张榜算了');
+  expect(topSongNote(report, first, 'zh')).toBe('《Modal Soul》干脆单开一张榜算了。');
 });
 
 it.each(LOCALE_LIST)('prints the same live take in the story and PNG for $value', ({ value }) => {
@@ -53,7 +55,7 @@ it.each(LOCALE_LIST)('prints the same live take in the story and PNG for $value'
   const note = topSongNote(report, first, value);
   expect(note).toBeTruthy();
   expect(note).not.toBe(plain);
-  if (value === 'zh') expect(note).toBe('好想把我的掌声也录进去');
+  if (value === 'zh') expect(note).toBe('好想把我的掌声也录进去。');
   const page = mockPage(report, value);
   topSongPoster(page, first, '1', true, note);
   expect(page.text.mock.calls.at(-1)?.[0]).toBe(note);
@@ -64,7 +66,7 @@ it('uses counts from a play-history file and never turns activity rows into play
   const { dataset, tierB } = parsePlayHistoryCsvText(csv, 'plays.csv');
   const report = buildReplayReport(dataset, tierB, 'zh');
   const first = report.portrait.tracks[0];
-  expect(topSongNote(report, first, 'zh')).toBe('一首歌放了 612 遍，反正没听腻');
+  expect(topSongNote(report, first, 'zh')).toBe('一首歌放了 612 遍，反正没听腻。');
   for (const { value } of LOCALE_LIST) expect(topSongNote(report, first, value)).toContain('612');
   report.tierB!.recordKind = 'activity';
   expect(topSongNote(report, first, 'zh')).toBeNull();

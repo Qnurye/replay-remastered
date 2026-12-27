@@ -1,3 +1,4 @@
+import { reportedArtist } from './monthly-leaders';
 import { canonical, hasSongTitle, nameKey, validDuration } from './catalog-name';
 import { formatCountryName, getLocale, t, type Locale } from './i18n';
 import { albumMinimum, artistMinimum, datedMinimum, titleTrackMinimum } from './eligibility';
@@ -642,7 +643,7 @@ interface ListeningSignals {
 
 export function visibleSlides(portrait: Portrait, hasAlbums: boolean, { insights, seasons }: ListeningSignals = {}): SlideId[] {
   const { tracks, credits, territories, age, split } = portrait;
-  const showPulse = hasYearShape(insights) || new Set(portrait.pulse.monthly.filter(entry => entry.topSong).map(entry => entry.month)).size >= 2;
+  const showPulse = hasYearShape(insights) || new Set(portrait.pulse.monthly.filter(reportedArtist).map(entry => entry.month)).size >= 2;
   const showClock = hasClock(insights);
   if (tracks.length === 1) {
     const slides: SlideId[] = ['top-song'];

@@ -517,7 +517,7 @@ test('comparison, monthly leaders, clock and vinyl respond without moving their 
         height: box.height, y: box.top + scrollY, active: month.getAttribute('aria-checked'),
         month: month.getAttribute('data-month'), top: label.top + scrollY, right: hours.right,
         aligned: cover.right <= label.left && label.right <= bar.left && bar.left <= name.left
-          && name.right <= hours.left && name.top >= bar.top - 1 && name.bottom <= bar.bottom + 1,
+          && name.right <= bar.right && bar.right <= hours.left && name.top >= bar.top - 1 && name.bottom <= bar.bottom + 1,
       });
     }
     return results;

@@ -109,10 +109,10 @@ it.each(LOCALE_LIST)('keeps the top songs heading and most played labels indepen
 it.each([
   ['zh',
     '前 50 首里，来自同一张专辑的有', '前 50 首里，来自同一位艺人的有',
-    '其中听得最多的是来自 2020 年的《Track》', '其中最能代表你音乐年龄的是来自 2020 年的《Track》'],
+    '其中听得最多的是来自 2020 年的《Track》。', '其中最能代表你音乐年龄的是来自 2020 年的《Track》。'],
   ['zh-TW',
     '前 50 首裡，來自同一張專輯的有', '前 50 首裡，來自同一位藝人的有',
-    '其中聽得最多的是來自 2020 年的《Track》', '其中最能代表你音樂年齡的是來自 2020 年的《Track》'],
+    '其中聽得最多的是來自 2020 年的《Track》。', '其中最能代表你音樂年齡的是來自 2020 年的《Track》。'],
 ] as const)('connects chart counts and listening age in %s', (locale, album, artist, most, age) => {
   expect(t('slide04.namedKicker', { base: 50, name: '《Modal Soul》' }, locale)).toBe(
     locale === 'zh' ? '前 50 首里，《Modal Soul》占' : '前 50 首裡，《Modal Soul》佔',
@@ -126,16 +126,16 @@ it.each([
 });
 
 it('spaces Latin composer names and counts credited chart entries', () => {
-  expect(listenerNotes.zh.composer('Bach', 17)).toBe('不知道 Bach 自己听，会喜欢谁的那半秒停顿');
-  expect(listenerNotes['zh-TW'].composer('Bach', 17)).toBe('恭喜 Bach，17 首上榜。請本人上台領獎');
-  expect(listenerNotes['zh-TW'].composer('巴赫', 12)).toBe('恭喜巴赫，12 首上榜。請本人上台領獎');
+  expect(listenerNotes.zh.composer('Bach', 17)).toBe('不知道 Bach 自己听，会喜欢谁的那半秒停顿。');
+  expect(listenerNotes['zh-TW'].composer('Bach', 17)).toBe('恭喜 Bach，17 首上榜。請本人上台領獎。');
+  expect(listenerNotes['zh-TW'].composer('巴赫', 12)).toBe('恭喜巴赫，12 首上榜。請本人上台領獎。');
 });
 
 it('reserves the runner-up caption for the second song and reports actual ranks elsewhere', () => {
-  expect(formatRecordRank('zh', 2)).toBe('榜眼当得心安理得');
+  expect(formatRecordRank('zh', 2)).toBe('榜眼当得心安理得。');
   for (const rank of [1, 3, 17]) expect(formatRecordRank('zh', rank)).toBe(`年度单曲榜第 ${rank} 名`);
-  expect(formatRecordSpan('zh', 2020, 2016, 4)).toBe('正反两面不同年');
-  expect(formatRecordSpan('zh', 2016, 2016, 0)).toBe('正反面的歌刚好同岁');
+  expect(formatRecordSpan('zh', 2020, 2016, 4)).toBe('正反两面不同年。');
+  expect(formatRecordSpan('zh', 2016, 2016, 0)).toBe('正反面的歌刚好同岁。');
   for (const { value } of LOCALE_LIST) {
     if (value !== 'zh') expect(formatRecordRank(value, 2)).toBe(t('poster.songRank', { rank: 2 }, value));
   }
@@ -153,8 +153,8 @@ it.each(LOCALE_LIST)('uses actual counts and names for listening preferences in 
   if (locale === 'zh') {
     expect(notes.newLeader('Example Track', 25)).toBe('刚发出来就这么抓耳朵，明年得什么歌才压得住它？');
     expect(notes.album('Example Album', 5, 50)).toBe('怎么往下翻老是《Example Album》的封面？');
-    expect(notes.shuffle(13)).toBe('推荐算法大概已经放弃给我分类了');
-    expect(notes.oldies(76)).toBe('前奏一响，没有一首肯报年纪');
+    expect(notes.shuffle(13)).toBe('推荐算法大概已经放弃给我分类了。');
+    expect(notes.oldies(76)).toBe('前奏一响，没有一首肯报年纪。');
     return;
   }
   expect(notes.album('Example', 43, 82)).toContain('43');

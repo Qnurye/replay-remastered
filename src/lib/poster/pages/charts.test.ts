@@ -55,8 +55,8 @@ it('lays out stream labels and distinct album covers even before the viewer meas
 it('keeps sparse months in calendar order without inventing songs or time', () => {
   const page = poster();
   const rows = [
-    { month: 1, label: 'Feb', fraction: 0, hours: '', portrait: true, pick: { name: 'Artist', kind: 'artist' as const } },
-    { month: 10, label: 'Nov', fraction: 1, hours: '37 h', portrait: false },
+    { month: 1, label: 'Feb', fraction: 0, hours: '', artist: { name: 'Artist' } },
+    { month: 10, label: 'Nov', fraction: 1, hours: '37 h' },
   ];
   yearPulsePoster(page, { headline: 'Monthly', rows, month: 10 });
   expect(page.text.mock.calls.map(([value]) => value)).toEqual(['Monthly', 'A', 'Feb', 'Artist', 'Nov', '37 h']);

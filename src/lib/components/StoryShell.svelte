@@ -317,7 +317,7 @@
       case 'listening-clock':
         return report.listeningClock?.palette ?? report.masterPalette;
       case 'year-pulse': {
-        const artwork = report.portrait.pulse.monthly[0]?.topSong?.artwork;
+        const artwork = report.portrait.pulse.monthly[0]?.topArtist?.artwork;
         return artwork ? buildSlidePalette(artwork) : report.masterPalette;
       }
       case 'identity':

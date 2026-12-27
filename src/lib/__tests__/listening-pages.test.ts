@@ -6,7 +6,7 @@ import { streamBands } from '../genre-stream';
 import { LOCALE_LIST } from '../i18n';
 import { summarizeFacts } from '../i18n/facts-summary';
 import { clockHeadline, hourPhrase, pulseHeadline, seasonsHeadline } from '../i18n/listening-copy';
-import { coverColor, genreBands, genreSeasons, genreShift, MIN_GENRE_COVERAGE, monthlySongs } from '../listening-insights';
+import { coverColor, genreBands, genreSeasons, genreShift, MIN_GENRE_COVERAGE } from '../listening-insights';
 import { buildPortrait, visibleSlides } from '../portrait';
 import { bandTones } from '../ui/band-tones';
 
@@ -42,14 +42,14 @@ describe('report listening pages', () => {
     expect(visibleSlides(base, true, { insights: empty })).toEqual(visibleSlides(base, true));
   });
 
-  it('keeps the Apple monthly chart without history and requires two distinct song months', () => {
+  it('keeps the Apple monthly chart without history and requires two distinct artist months', () => {
     const apple = sample();
     delete apple.insights;
     for (const song of apple.songs) delete song.history;
     const report = buildReplayReport(apple, undefined, 'en');
     expect(report.slides.slice(-4)).toEqual(['genre-map', 'year-pulse', 'identity', 'share-poster']);
     expect(report.portrait.cues['year-pulse']?.line).toBe('Monthly Favorites');
-    expect(summarizeFacts(report, 'year-pulse', 'en').paragraphs).toEqual(['Your top artist, album or song each month']);
+    expect(summarizeFacts(report, 'year-pulse', 'en').paragraphs).toEqual(['Your top artist each month.']);
     const first = apple.extended!.monthly[0];
     apple.extended!.monthly = [first, first];
     expect(buildReplayReport(apple).slides).not.toContain('year-pulse');
@@ -91,16 +91,14 @@ describe('report listening pages', () => {
     }
   });
 
-  it('prefers reported songs, fills missing months from timed tracks and skips silent months', () => {
-    const [first, second] = data.songs;
-    const timed = { ...insights, monthlyMs: [30, 20, 0] };
-    const tracks = [first, second].map((entry, i) => ({
-      ...entry, history: { plays: 1, ms: 25, months: i ? [20, 5, 0] : [10, 15, 0] },
-    }));
-    const monthly = [{ month: 1, topSong: first }];
-    expect(monthlySongs(monthly, tracks, timed)).toEqual(new Map([[0, first], [1, tracks[0]]]));
-    expect(monthlySongs([], tracks, timed).get(0)?.id).toBe(second.id);
-    expect(monthlySongs([], tracks).size).toBe(0);
+  it('requires artist rankings instead of substituting the artists credited on top songs', () => {
+    const apple = sample();
+    delete apple.insights;
+    const [first, second] = apple.extended!.monthly;
+    apple.extended!.monthly = [first, { month: second.month, topSong: second.topSong }];
+    expect(buildReplayReport(apple).slides).not.toContain('year-pulse');
+    apple.extended!.monthly = [first, { month: second.month, topArtist: first.topArtist }];
+    expect(buildReplayReport(apple).slides).toContain('year-pulse');
   });
 });
 

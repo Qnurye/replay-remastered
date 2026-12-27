@@ -108,7 +108,7 @@ describe('genre and listening habits', () => {
     source.songs.slice(0, 4).forEach(song => { song.artistName = 'One Voice'; });
     const verdict = buildReplayReport(source, undefined, 'zh').portrait.verdict;
     expect(verdict.preference).toBe('hipHop');
-    expect(verdict.aside).toBe('只够听一首的话，就《Song 1》吧');
+    expect(verdict.aside).toBe('只够听一首的话，就《Song 1》吧。');
     expect(verdict.example).toMatchObject({ label: 'Song 1', value: '#2' });
     expect(verdict.recordRanks).toEqual([2]);
   });
@@ -123,7 +123,7 @@ describe('genre and listening habits', () => {
     const report = buildReplayReport(source);
     const { verdict } = report.portrait;
     expect(verdict.trait).toBe('albumFan');
-    expect(verdict.aside).toBe('要是店里突然放到《Song 10》，我会假装还没逛完');
+    expect(verdict.aside).toBe('要是店里突然放到《Song 10》，我会假装还没逛完。');
     expect(verdict.example).toMatchObject({ label: 'Reunion', value: '11 首' });
     expect(identityTracks(report).a).toMatchObject({ rank: 11, name: 'Song 10' });
   });
@@ -137,7 +137,7 @@ describe('genre and listening habits', () => {
     const verdict = () => buildReplayReport(source, undefined, 'zh').portrait.verdict;
     expect(verdict()).toMatchObject({ subgenre: 'Techno', trait: null, example: { label: 'Song 25' } });
     source.songs[25].name = '{bad}';
-    expect(verdict().aside).toBe('提起 Techno，朋友大概会直接转头看我');
+    expect(verdict().aside).toBe('提起 Techno，朋友大概会直接转头看我。');
     expect(verdict().recordRanks).toBeUndefined();
     expect(verdict().aside).not.toContain('Other favorite');
   });
@@ -146,8 +146,8 @@ describe('genre and listening habits', () => {
     const report = buildReplayReport(data('kpop'), undefined, 'zh');
     const { a } = identityTracks(report);
     expect(a).toMatchObject({ rank: 2, name: 'Lemon Soda', albumName: 'Sugar High' });
-    expect(report.identity.subtitle).toBe('要是店里突然放到《Lemon Soda》，我会假装还没逛完');
-    expect(report.portrait.verdict.summary).toBe('提起 K-Pop，朋友大概会直接转头看我');
+    expect(report.identity.subtitle).toBe('要是店里突然放到《Lemon Soda》，我会假装还没逛完。');
+    expect(report.portrait.verdict.summary).toBe('提起 K-Pop，朋友大概会直接转头看我。');
     expect(report.identity.palette).toEqual(buildSlidePalette(a.artwork));
     expect(featuredTracks(report).a.name).toBe('Away');
     expect(report.topSong.name).toBe('Away');
@@ -219,11 +219,11 @@ describe('genre and listening habits', () => {
     song.name = 'Night Drive';
     song.durationInMillis = 485000;
     const report = buildReplayReport(source, undefined, 'zh');
-    expect(report.identity.subtitle).toBe('听到《Night Drive》时要确认一下蓝牙耳机电量还够不够');
+    expect(report.identity.subtitle).toBe('听到《Night Drive》时要确认一下蓝牙耳机电量还够不够。');
     expect(identityTracks(report).a.rank).toBe(4);
     source.songs[0].durationInMillis = 483000;
     expect(buildReplayReport(source, undefined, 'zh').identity.subtitle)
-      .toBe('《Song 0》一首就有 8 分 3 秒，照样被我听到了今年单曲榜第一');
+      .toBe('《Song 0》一首就有 8 分 3 秒，照样被我听到了今年单曲榜第一。');
   });
 
   it('names the two records spanning decades even when they are not chart leaders', () => {
@@ -233,7 +233,7 @@ describe('genre and listening habits', () => {
     source.songs[8].releaseYear = source.year;
     source.songs[8].name = '晴天';
     const report = buildReplayReport(source, undefined, 'zh');
-    expect(report.identity.subtitle).toBe('从《海风》到《晴天》，耳机线都没了');
+    expect(report.identity.subtitle).toBe('从《海风》到《晴天》，耳机线都没了。');
     expect(report.portrait.verdict.recordRanks).toEqual([7, 9]);
   });
 
@@ -256,7 +256,7 @@ describe('genre and listening habits', () => {
     const verdict = () => buildReplayReport(source, undefined, 'zh').portrait.verdict;
     expect(verdict().trait).not.toBe('liveFan');
     source.songs[19].name += ' (Live)';
-    expect(verdict().aside).toBe('录音室里哪有这股劲儿');
+    expect(verdict().aside).toBe('录音室里哪有这股劲儿。');
     expect(verdict().example?.value).toBe('21 首');
     expect(verdict().example?.detail).toContain('#81');
   });
@@ -270,7 +270,7 @@ describe('genre and listening habits', () => {
     });
     source.songs[80].artistName = 'The Band';
     const { verdict } = buildReplayReport(source, undefined, 'zh').portrait;
-    expect(verdict.aside).toBe('顺手催一下 The Band 的新专辑');
+    expect(verdict.aside).toBe('顺手催一下 The Band 的新专辑。');
     expect(verdict.example).toMatchObject({ label: 'The Band', value: '13 首' });
     expect(new Set(source.songs.filter(song => song.artistName === 'The Band').map(song => song.albumId)).size).toBe(4);
     expect(verdict.example?.detail).toContain('#81');
@@ -285,7 +285,7 @@ describe('genre and listening habits', () => {
     expect(verdict().trait).toBeNull();
     source.songs[19].name = 'Track (Remix)';
     expect(verdict().trait).toBe('remixFan');
-    expect(verdict().aside).toBe('我以为《1》已经听够了，直到有人把它重新混了一遍');
+    expect(verdict().aside).toBe('我以为《1》已经听够了，直到有人把它重新混了一遍。');
   });
 });
 

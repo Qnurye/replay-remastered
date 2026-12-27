@@ -55,7 +55,7 @@ it('names the two extremes from the full import on screen but keeps the poster t
   const { report, pair, line } = importedLineup({ 101: 61000, 160: 610999 });
   expect(report.portrait.mix.totalSeconds).toBe(1800);
   expect(pair).toMatchObject({ longest: { rank: 160 }, shortest: { rank: 101 }, fits: 10 });
-  expect(line).toBe('《Track 159》10 分 11 秒，可以循环《Track 100》10 次');
+  expect(line).toBe('《Track 159》10 分 11 秒，可以循环《Track 100》10 次。');
 });
 
 it('skips the comparison if the shorter track only fits once', () => {
@@ -71,7 +71,7 @@ it('keeps a long top-ten song and its duration in the original row', () => {
 it('marks estimated lengths in the comparison and omits unknown durations on the poster', () => {
   const { rows, line } = importedLineup({ 11: 30000, 14: 125000 }, 0, 14);
   expect(rows.every(row => row.trailing === undefined)).toBe(true);
-  expect(line).toBe('《Track 013》≈2 分 5 秒，可以循环《Track 010》≈4 次');
+  expect(line).toBe('《Track 013》≈2 分 5 秒，可以循环《Track 010》≈4 次。');
 });
 
 it('uses every imported song once across year, recency, composer and genre charts', () => {

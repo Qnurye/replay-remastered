@@ -195,6 +195,10 @@ test('reports without play history keep the duration strip and month covers alig
     await turn(page, i);
     if (await slide.getAttribute('data-slide') === 'year-pulse') break;
   }
+  await expect(slide.locator('.winner')).toHaveText(Array.from({ length: 12 }, (_, i) => `Monthly Artist ${i + 1}`));
+  await expect(slide.locator('.duration')).toHaveCount(0);
+  await expect(slide.locator('.open')).toHaveAttribute('data-action', 'artist-link');
+  await expect(slide.locator('.open')).toHaveAttribute('href', 'https://music.apple.com/us/artist/512');
   await expect(slide.locator('.month-cover')).toHaveCount(12);
   await concentric(slide.locator('.month-cover'), '.month', 'top');
 });

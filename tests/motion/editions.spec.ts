@@ -14,6 +14,28 @@ test('a triple winner leaves room for the song note and link on a short phone', 
   expect(gap).toBeGreaterThanOrEqual(0);
 });
 
+test('long classical artist names end inside their listening bars on a narrow phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await enter(page, 'classical');
+  await turn(page, 'release-era');
+  await expect(page.locator('.explain-host .sr-only')).toHaveText(/[^。]。$/);
+  await turn(page, 'year-pulse');
+  const month = action(page, 'month-select').filter({ hasText: 'Jean-Yves Thibaudet' }).first();
+  const title = month.locator('.winner');
+  await expect(title).toHaveCSS('text-overflow', 'ellipsis');
+  await expect(title).toHaveCSS('white-space', 'nowrap');
+  const full = await title.innerText();
+  expect(full).toBe('Jean-Yves Thibaudet');
+  await expect(title).toHaveAttribute('title', full);
+  expect(await month.getAttribute('aria-label')).toContain(full);
+  const fits = await title.evaluate(node => {
+    const bar = node.closest('.bar')!.getBoundingClientRect();
+    const text = node.getBoundingClientRect();
+    return node.clientWidth < node.scrollWidth && text.left > bar.left && text.right < bar.right;
+  });
+  expect(fits).toBe(true);
+});
+
 test('the record label shows the release year of the recording', async ({ page }) => {
   await enter(page, 'classical');
   await turn(page, 'identity');
@@ -34,8 +56,8 @@ test('an album pick keeps the rank and changes the caption on the other side', a
   const flip = action(page, 'identity-flip');
   await expect(flip).toBeVisible();
   await expect(flip).not.toHaveClass(/is-airborne|is-tucked|is-revealing/);
-  await expect(page.locator('.span-note')).toHaveText('榜眼当得心安理得');
-  await expect(page.locator('.portrait')).toHaveText('要是店里突然放到《Lemon Soda》，我会假装还没逛完');
+  await expect(page.locator('.span-note')).toHaveText('榜眼当得心安理得。');
+  await expect(page.locator('.portrait')).toHaveText('要是店里突然放到《Lemon Soda》，我会假装还没逛完。');
   await flip.press('Enter');
   await expect(flip).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.span-note')).toHaveText('年度单曲榜第 5 名');

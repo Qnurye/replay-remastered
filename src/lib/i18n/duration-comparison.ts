@@ -25,31 +25,31 @@ function spelledLength([hour, minute, second]: readonly string[], separator: str
 const copy: Record<Locale, ComparisonCopy> = {
   zh: {
     length: spelledLength([' 小时', ' 分', ' 秒'], ' ', ' 分钟'),
-    line: (longest, length, count, shortest) => `《${longest}》${length}，可以循环《${shortest}》${count} 次`,
+    line: (longest, length, count, shortest) => `《${longest}》${length}，可以循环《${shortest}》${count} 次。`,
   },
   'zh-TW': {
     length: spelledLength([' 小時', ' 分', ' 秒'], ' ', ' 分鐘'),
-    line: (longest, length, count, shortest) => `《${longest}》${length}，可以循環《${shortest}》${count} 次`,
+    line: (longest, length, count, shortest) => `《${longest}》${length}，可以循環《${shortest}》${count} 次。`,
   },
   en: {
     length: clock,
-    line: (longest, length, count, shortest) => `“${longest}” runs ${length}, long enough to play “${shortest}” ${count} times`,
+    line: (longest, length, count, shortest) => `“${longest}” runs ${length}, long enough to play “${shortest}” ${count} times.`,
   },
   ja: {
     length: spelledLength(['時間', '分', '秒'], ''),
-    line: (longest, length, count, shortest) => `「${longest}」は${length}、「${shortest}」を${count}回聴ける長さ`,
+    line: (longest, length, count, shortest) => `「${longest}」は${length}、「${shortest}」を${count}回聴ける長さ。`,
   },
   ko: {
     length: spelledLength(['시간', '분', '초'], ' '),
-    line: (longest, length, count, shortest) => `‘${longest}’ ${length}, ‘${shortest}’ ${count}번 들을 수 있는 시간`,
+    line: (longest, length, count, shortest) => `‘${longest}’ ${length}, ‘${shortest}’ ${count}번 들을 수 있는 시간.`,
   },
   fr: {
     length: clock,
-    line: (longest, length, count, shortest) => `«\u202f${longest}\u202f» dure ${length}, de quoi écouter «\u202f${shortest}\u202f» ${count} fois`,
+    line: (longest, length, count, shortest) => `«\u202f${longest}\u202f» dure ${length}, de quoi écouter «\u202f${shortest}\u202f» ${count} fois.`,
   },
   es: {
     length: clock,
-    line: (longest, length, count, shortest) => `«${longest}» dura ${length}, suficiente para escuchar «${shortest}» ${count} veces`,
+    line: (longest, length, count, shortest) => `«${longest}» dura ${length}, suficiente para escuchar «${shortest}» ${count} veces.`,
   },
 };
 
