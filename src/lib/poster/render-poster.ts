@@ -3,7 +3,7 @@ import { sanitizeDisplayText as posterText } from '../copy/display-text';
 import { fontFamilies } from '../styles/font-stacks';
 import { getLocale, t, type Locale } from '../i18n';
 import { summaryStats } from './summary-stats';
-import { listenerTitle } from '../i18n/listener-titles';
+import { listenerTitle, printsListenerTitle } from '../i18n/listener-titles';
 import { buildSlidePalette } from '../color';
 import type { Sleeve } from '../pressing';
 import { featuredArtwork, sameCover, shelfAlbums, thumbnail } from './albums';
@@ -84,21 +84,24 @@ export function computePosterLayout(
   }
   if (design) {
     const { treatment } = design;
+    const showTitle = printsListenerTitle(verdict.preference, locale);
     const markBelow = treatment === 'hipHop' || treatment === 'pop' || treatment === 'soul';
     const nameBelow = markBelow || treatment === 'rock' || treatment === 'metal';
     const size = modern ? 110 : 98;
     const collage = treatment === 'pop' && duo;
     const cinema = treatment === 'cinema' && duo;
-    const markHeight = horizontal ? 250 : markBelow ? 211 : 236;
+    const markHeight = !showTitle ? 300 : horizontal ? 250 : markBelow ? 211 : 236;
     const markY = markBelow ? (horizontal ? 854 : 846) : 158;
     const nameY = nameBelow ? (horizontal ? 1111 : 1078) : markY + markHeight + 10;
     blocks.push({ kind: 'lettering', design, x: left, y: markY, width, height: markHeight });
-    text(title, left, nameY, width, size, heading, textPrimary,
-      treatment === 'soul' ? 'right' : 'left', 1, modern ? '900' : '', 36);
+    if (showTitle) {
+      text(title, left, nameY, width, size, heading, textPrimary,
+        treatment === 'soul' ? 'right' : 'left', 1, modern ? '900' : '', 36);
+    }
 
     const wideProgramme = programme && !shelf.length;
     const margin = wideProgramme && duo ? 84 : 0;
-    const artTop = markBelow ? 174 : nameBelow ? 424 : 568;
+    const artTop = markBelow ? 174 : nameBelow ? 424 : showTitle ? 568 : markY + markHeight + 64;
     const artBottom = markBelow ? markY - 34 : nameBelow ? nameY - 30 : horizontal ? 1234 : wideProgramme ? 1220 : 1192;
     const offset = edition === 'modern' ? 148 : edition === 'vinyl' ? 92 : 0;
     const inset = collage ? 32 : treatment === 'rock' || treatment === 'metal' ? 19 : 0;

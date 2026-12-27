@@ -716,6 +716,6 @@ export function buildPortrait(
   const copy = locale === 'zh' || locale === 'zh-TW' ? buildPortraitCopy : buildPortraitCopyEn;
   const bands = seasons ?? genreBands(genreSeasons(ranked));
   const ids = slides ?? visibleSlides(portrait, !!albums.length, { insights: dataset.insights, seasons: bands });
-  const { cues, facts } = copy(portrait, dataset.year, ids, tierB, listeningChapters(locale, dataset.insights, bands));
+  const { cues, facts } = copy(portrait, dataset.year, ids, tierB, listeningChapters(locale, dataset.insights, bands), locale);
   return { ...portrait, cues, facts };
 }

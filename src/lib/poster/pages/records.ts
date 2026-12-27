@@ -3,9 +3,10 @@ import { normalizeHex } from '../../color';
 import type { GenreDesign } from '../../genre-design';
 import { t } from '../../i18n';
 import { eraPosterLine, type EraFace } from '../../i18n/era-explain';
+import { printsListenerTitle } from '../../i18n/listener-titles';
 import type { RankedSong } from '../../types';
 import { paintDisc } from '../disc';
-import { posterCaption, type ComparisonPane, type PosterPage } from '../page';
+import { posterCaption, type ComparisonPane, type MovieStory, type PosterPage } from '../page';
 
 type RecordFace = {
   song: RankedSong;
@@ -141,24 +142,35 @@ type IdentitySelection = RecordFace & {
   design: GenreDesign | null;
   title: string;
   portraitLine: string;
+  flipped?: boolean;
 };
 
-export function identityPoster(page: PosterPage, selection: IdentitySelection) {
-  const { design, title, portraitLine, song } = selection;
+export function identityPoster(page: PosterPage, selection: IdentitySelection): MovieStory | void {
+  const { design, title, portraitLine, song, year, back, flipped } = selection;
+  const showTitle = !design || printsListenerTitle(page.report.portrait.verdict.preference, page.locale);
+  const twoHeadings = design && showTitle;
   const artFirst = design && ['soul', 'pop', 'hipHop'].includes(design.treatment);
   const tilt = design && ['rock', 'metal'].includes(design.treatment) ? -0.06 : 0;
-  const artY = artFirst ? 204 : design ? 846 : 744;
+  const artY = artFirst ? 204 : twoHeadings ? 846 : 744;
   const markY = artFirst ? 868 : 186;
-  const titleY = design ? markY + 264 : 230;
-  const titleHeight = design ? 136 : 184;
+  const markHeight = showTitle ? 218 : 300;
+  const titleY = design ? markY + markHeight + 46 : 230;
+  const titleHeight = !showTitle ? 0 : design ? 136 : 184;
   const label = normalizeHex(song.artwork.bgColor);
 
-  if (design) page.lettering(design, 72, markY, 936, 218);
-  page.text(title, 72, titleY, 936, design ? 82 : 110, { family: 'display', lines: 2, height: titleHeight });
+  if (design) page.lettering(design, 72, markY, 936, markHeight);
+  if (showTitle) page.text(title, 72, titleY, 936, design ? 82 : 110, { family: 'display', lines: 2, height: titleHeight });
   page.text(portraitLine, 72, titleY + titleHeight + 12, 936, 38, {
     lines: 4, height: 128, color: page.palette.textSecondary,
   });
   page.draw(ctx => paintDisc(ctx, { x: 716, y: artY + 300, radius: 280, material: 'vinyl', label }));
   sleeve(page, selection, 166, artY, 600, tilt);
-  caption(page, selection, design ? 1508 : 1412);
+  caption(page, selection, twoHeadings ? 1508 : 1412);
+
+  if (!back || song.id === back.id) return;
+  return {
+    kind: 'identity', title: showTitle ? title : design.name, portraitLine,
+    front: { song, year, side: flipped ? 'b' : 'a' },
+    back: { song: back, year: back.releaseYear, side: flipped ? 'a' : 'b' },
+  };
 }

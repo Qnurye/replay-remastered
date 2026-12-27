@@ -1,4 +1,6 @@
 import { listeningChapters } from '../i18n/listening-copy';
+import { printsListenerTitle } from '../i18n/listener-titles';
+import type { Locale } from '../i18n';
 import { historyCountLabel, historyNote } from '../history-summary';
 import { sanitizeDisplayText } from './display-text';
 import type { FactsSheetSection, Portrait, PortraitCue, SlideId, TierBEnrichment } from '../types';
@@ -295,7 +297,10 @@ function factsFor({ tracks, verdict, age, credits, sides, light, pulse, craft }:
   return sections;
 }
 
-export function buildPortraitCopy(portrait: Portrait, year: number, slides: SlideId[], tierB?: TierBEnrichment, listening = listeningChapters('zh')) {
+export function buildPortraitCopy(
+  portrait: Portrait, year: number, slides: SlideId[], tierB?: TierBEnrichment,
+  listening = listeningChapters('zh'), locale: Locale = 'zh',
+) {
   const { tracks, sides, verdict } = portrait;
   const index = new Map(tracks.map(track => [track.rank, track]));
   const song: SongAt = rank => index.get(rank)!;
@@ -318,7 +323,7 @@ export function buildPortraitCopy(portrait: Portrait, year: number, slides: Slid
     'genre-map': () => genreCue(portrait),
     ...listening,
     identity: () => cue(title, verdict.evidence || aside, ranks),
-    'share-poster': () => cue(posterLine, title, ranks),
+    'share-poster': () => cue(posterLine, printsListenerTitle(verdict.preference, locale) ? title : null, ranks),
   };
   const cues: Portrait['cues'] = {};
   for (const slide of slides) cues[slide] = chapters[slide]();

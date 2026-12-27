@@ -36,14 +36,19 @@ test('long classical artist names end inside their listening bars on a narrow ph
   expect(fits).toBe(true);
 });
 
-test('the record label shows the release year of the recording', async ({ page }) => {
+test('the classical portrait keeps its title and recording year while the poster uses the genre alone', async ({ page }) => {
   await enter(page, 'classical');
   await turn(page, 'identity');
   await expect(page.locator('.genre-mark')).toHaveAccessibleName('Classical');
   await expect(page.locator('.genre-mark')).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('heading', { name: '指挥吸气了' })).toBeVisible();
   const face = page.locator('.readout .is-shown');
   await expect(face.locator('.readout-artist')).toHaveText('Glenn Gould');
   await expect(face.locator('.readout-year')).toHaveText('1982');
+  await turn(page, 'share-poster');
+  const poster = page.locator('.sheet[aria-hidden="false"] canvas');
+  await expect(poster).toHaveAttribute('aria-label', /Classical/);
+  await expect(poster).not.toHaveAttribute('aria-label', /指挥吸气/);
 });
 
 test('an album pick keeps the rank and changes the caption on the other side', async ({ page }) => {
