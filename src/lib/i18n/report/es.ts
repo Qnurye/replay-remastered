@@ -2,6 +2,7 @@ export default {
   'common.demo': 'Demo',
   'common.reportControls': 'Navegación del informe',
   'common.readingProgress': 'Progreso de lectura',
+  'common.previousSlide': 'Página anterior',
   'common.nextSlide': 'Página siguiente',
   'common.cancelSlide': 'Cancelar la carga del capítulo',
   'common.langZh': '中文',

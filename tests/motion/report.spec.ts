@@ -45,29 +45,85 @@ async function captureTurn(page: Page, selector?: string) {
   }, selector);
 }
 
-test('the dock advances one chapter per tap and stops at the end of the report', async ({ page }) => {
+test('the dock keeps each arrow in place and only offers available directions', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await enter(page);
   const progress = page.getByRole('progressbar', { name: '报告进度' });
+  const previous = page.getByRole('button', { name: '上一页', exact: true });
   const next = page.getByRole('button', { name: '下一页' });
+  await expect(action(page, 'slide-prev')).toHaveCount(0);
   const meter = (await progress.boundingBox())!;
   const target = (await next.boundingBox())!;
-  expect(target.x).toBeGreaterThan(meter.x + meter.width);
+  expect(target.x).toBeGreaterThanOrEqual(meter.x + meter.width);
   expect(target.y).toBeCloseTo(meter.y);
   expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44);
+  const tapNext = () => page.touchscreen.tap(target.x + target.width / 2, target.y + target.height / 2);
   for (const [index, screen] of reportScreens.entries()) {
     await expect(progress).toHaveAttribute('aria-valuenow', String(index + 1));
     await expect(page.locator('.slide-frame:not([inert])')).toHaveAttribute('data-slide', screen);
     if (index === reportScreens.length - 1) break;
     await expect(next).toBeInViewport({ ratio: 1 });
-    await page.touchscreen.tap(target.x + target.width / 2, target.y + target.height / 2);
+    expect(await next.boundingBox()).toEqual(target);
+    await tapNext();
   }
-  await expect(next).toHaveCount(0);
-  await page.keyboard.press('ArrowLeft');
-  await expect(next).toBeEnabled();
+  await expect(action(page, 'slide-next')).toHaveCount(0);
+  const back = (await previous.boundingBox())!;
+  expect(back.x + back.width).toBeLessThanOrEqual((await progress.boundingBox())!.x);
+  expect(back.y).toBeCloseTo(target.y);
+  expect(Math.min(back.width, back.height)).toBeGreaterThanOrEqual(44);
+  const tapPrevious = () => page.touchscreen.tap(back.x + back.width / 2, back.y + back.height / 2);
+  await tapNext();
+  for (let index = reportScreens.length - 1; index > 0; index--) {
+    await expect(progress).toHaveAttribute('aria-valuenow', String(index + 1));
+    await expect(previous).toBeInViewport({ ratio: 1 });
+    expect(await previous.boundingBox()).toEqual(back);
+    await tapPrevious();
+  }
+  await expect(action(page, 'slide-prev')).toHaveCount(0);
+  await tapPrevious();
+  await expect(progress).toHaveAttribute('aria-valuenow', '1');
   await next.press('Enter');
+  await expect(progress).toHaveAttribute('aria-valuenow', '2');
+  await previous.press('Enter');
+  await expect(progress).toHaveAttribute('aria-valuenow', '1');
+  await expect(progress).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(progress).toHaveAttribute('aria-valuenow', '1');
+});
+
+test('cancelling a slow turn from the last chapter restores the previous button', async ({ page }) => {
+  await page.clock.install();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const chapter = '**/assets/Slide09Identity-*.js';
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route(chapter, async route => {
+    await pending;
+    await route.continue();
+  });
+  const previous = action(page, 'slide-prev');
+  const progress = page.getByRole('progressbar', { name: '报告进度' });
+  const response = page.waitForResponse(chapter);
+  try {
+    await enter(page);
+    await page.keyboard.press('End');
+    await expect(progress).toHaveAttribute('aria-valuenow', String(reportScreens.length));
+    await previous.tap();
+    await expect(previous).toBeDisabled();
+    await expect(action(page, 'slide-next')).toHaveCount(0);
+    await page.clock.fastForward(3100);
+    await action(page, 'slide-cancel').tap();
+    await expect(previous).toBeEnabled();
+    await expect(previous).toBeFocused();
+  } finally {
+    release();
+  }
+  await (await response).finished();
+  await frames(page);
   await expect(progress).toHaveAttribute('aria-valuenow', String(reportScreens.length));
+  await previous.tap();
+  await expect(progress).toHaveAttribute('aria-valuenow', String(reportScreens.length - 1));
 });
 
 test('the next button cannot skip a chapter while it is loading', async ({ page }) => {

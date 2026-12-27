@@ -2,6 +2,7 @@ export default {
   'common.demo': 'デモ',
   'common.reportControls': 'レポート操作',
   'common.readingProgress': '現在のページ',
+  'common.previousSlide': '前のページ',
   'common.nextSlide': '次のページ',
   'common.cancelSlide': 'チャプターの読み込みをキャンセル',
   'common.langZh': '中文',

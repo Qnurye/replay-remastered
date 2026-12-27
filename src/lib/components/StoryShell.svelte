@@ -181,6 +181,8 @@
   let activeIndex = $state(0);
   let pendingNavigation = $state.raw<{ index: number; slide: SlideId; method?: Navigation } | null>(null);
   let slowNavigation = $state(false);
+  let progressMeter = $state<HTMLDivElement>();
+  let previousButton = $state<HTMLButtonElement>();
   let nextButton = $state<HTMLButtonElement>();
   let cancelButton = $state<HTMLButtonElement>();
   let menuButton = $state<HTMLButtonElement>();
@@ -249,6 +251,7 @@
   });
   const overlayOpen = $derived(factsOpen || menuOpen || entryOpen);
   const slideControlsDisabled = $derived(overlayOpen || !!pendingNavigation || dragging);
+  const dockVeil = $derived(reducedMotion || lightweightReport() ? 90 : undefined);
   const reportIdentity = $derived(`${report.source}:${report.year}:${report.summaryCounts.songs}`);
   const activeLabel = $derived(chapterLabel(report, activeSlide, i18n.locale));
   const { edition, design, heavy } = $derived(posterTheme(report));
@@ -507,16 +510,18 @@
     };
   }
 
-  function focusDock() {
-    (nextButton?.isConnected ? nextButton : menuButton)?.focus({ preventScroll: true });
+  function focusDock(backward: boolean) {
+    const target = backward ? previousButton : nextButton;
+    (target?.isConnected ? target : menuButton)?.focus({ preventScroll: true });
   }
 
   $effect(() => {
     if (!pendingNavigation) return;
+    const backward = pendingNavigation.index < currentIndex;
     const timer = setTimeout(() => (slowNavigation = true), SLOW_NAVIGATION_MS);
     return () => {
       clearTimeout(timer);
-      if (cancelButton && document.activeElement === cancelButton) focusDock();
+      if (cancelButton && document.activeElement === cancelButton) focusDock(backward);
       slowNavigation = false;
     };
   });
@@ -542,6 +547,8 @@
     }
     pendingNavigation = null;
     if (target === currentIndex) return;
+    const leavingButton = (target === 0 && document.activeElement === previousButton)
+      || (target === lastIndex && document.activeElement === nextButton);
     if (method) interactions()?.navigate(slide, method);
     if (PLAYER_SLIDES.includes(activeSlide)) player.stop();
     holdMotion();
@@ -561,6 +568,7 @@
     if (returningNode) flyFrame(returningNode, RESTING_POSE, { onSettle: motionSettled });
     void tick().then(() => {
       if (turn !== navigation) return;
+      if (leavingButton) progressMeter?.focus({ preventScroll: true });
       measureSlide();
       runCoverTransition(outgoing);
       if (dragging) carryCoverWithFrame();
@@ -840,70 +848,93 @@
     style:--dock-height="{DOCK_HEIGHT}px"
     {@attach dockOptics}
   >
-    {#if slowNavigation}
-      <button
-        type="button"
-        class="dock-button dock-cancel"
-        data-action="slide-cancel"
-        bind:this={cancelButton}
-        style:--dock-width="{DOCK_PROGRESS_WIDTH}px"
-        aria-label="{i18n.t('landing.loading')}… {i18n.t('common.cancelSlide')}"
-        title={i18n.t('common.cancelSlide')}
-        disabled={overlayOpen || dragging}
-        onclick={() => {
-          pendingNavigation = null;
-          focusDock();
-        }}
-      >
-        <GlassLens backdrop="floating" refractive />
-        {i18n.t('landing.loading')}
-        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-          <path d="M6 6l12 12M6 18 18 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-        </svg>
-      </button>
-    {:else}
-      <div
-        class="dock-pill"
-        data-interactive
-        dir="ltr"
-        role="progressbar"
-        aria-label={i18n.t('common.readingProgress')}
-        aria-valuemin={1}
-        aria-valuemax={slides.length}
-        aria-valuenow={currentIndex + 1}
-        aria-valuetext={`${currentIndex + 1} / ${slides.length}, ${activeLabel}`}
-        style:--dock-width="{DOCK_PROGRESS_WIDTH}px"
-      >
-        <GlassLens backdrop="floating" refractive />
-        <span class="dock-count">
-          <span class="dock-current"><RollingNumber value={currentIndex + 1} columns={String(slides.length).length} /></span>
-          <span class="dock-slash">/</span>
-          <span class="dock-total"><RollingNumber value={slides.length} /></span>
-        </span>
-        <span class="dock-track" class:is-loading={!!pendingNavigation} aria-hidden="true">
-          <span style:transform={`scaleX(${(requestedIndex + 1) / slides.length})`}></span>
-        </span>
-      </div>
-    {/if}
-    {#if currentIndex < lastIndex}
-      <button
-        data-action="slide-next"
-        bind:this={nextButton}
-        type="button"
-        class="dock-button"
-        aria-label={i18n.t('common.nextSlide')}
-        title={i18n.t('common.nextSlide')}
-        aria-disabled={slideControlsDisabled}
-        onclick={() => {
-          if (!slideControlsDisabled) step(1, 'button');
-        }}
-      >
-        <GlassLens backdrop="floating" refractive />
-        <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
-          <path d="M4 12h16m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-      </button>
-    {/if}
+    <div
+      class="dock-pager"
+      class:at-start={currentIndex === 0}
+      class:at-end={currentIndex === lastIndex}
+      data-interactive
+      dir="ltr"
+      style:--dock-width="{DOCK_PROGRESS_WIDTH}px"
+    >
+      <GlassLens backdrop="floating" refractive veil={dockVeil} />
+      {#if currentIndex > 0}
+        <button
+          type="button"
+          class="dock-turn dock-prev"
+          data-action="slide-prev"
+          bind:this={previousButton}
+          aria-label={i18n.t('common.previousSlide')}
+          title={i18n.t('common.previousSlide')}
+          aria-disabled={slideControlsDisabled}
+          onclick={() => {
+            if (!slideControlsDisabled) step(-1, 'button');
+          }}
+        >
+          <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
+            <path d="M20 12H4m7-7-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+      {/if}
+      {#if slowNavigation}
+        <button
+          type="button"
+          class="dock-cancel"
+          data-action="slide-cancel"
+          bind:this={cancelButton}
+          aria-label="{i18n.t('landing.loading')}… {i18n.t('common.cancelSlide')}"
+          title={i18n.t('common.cancelSlide')}
+          disabled={overlayOpen || dragging}
+          onclick={() => {
+            focusDock(requestedIndex < currentIndex);
+            pendingNavigation = null;
+          }}
+        >
+          {i18n.t('landing.loading')}
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <path d="M6 6l12 12M6 18 18 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          </svg>
+        </button>
+      {:else}
+        <div
+          class="dock-pill"
+          bind:this={progressMeter}
+          tabindex="-1"
+          role="progressbar"
+          aria-label={i18n.t('common.readingProgress')}
+          aria-valuemin={1}
+          aria-valuemax={slides.length}
+          aria-valuenow={currentIndex + 1}
+          aria-valuetext={`${currentIndex + 1} / ${slides.length}, ${activeLabel}`}
+        >
+          <span class="dock-count">
+            <span class="dock-current"><RollingNumber value={currentIndex + 1} columns={String(slides.length).length} /></span>
+            <span class="dock-slash">/</span>
+            <span class="dock-total"><RollingNumber value={slides.length} /></span>
+          </span>
+          <span class="dock-track" class:is-loading={!!pendingNavigation} aria-hidden="true">
+            <span style:transform={`scaleX(${(requestedIndex + 1) / slides.length})`}></span>
+          </span>
+        </div>
+      {/if}
+      {#if currentIndex < lastIndex}
+        <button
+          type="button"
+          class="dock-turn dock-next"
+          data-action="slide-next"
+          bind:this={nextButton}
+          aria-label={i18n.t('common.nextSlide')}
+          title={i18n.t('common.nextSlide')}
+          aria-disabled={slideControlsDisabled}
+          onclick={() => {
+            if (!slideControlsDisabled) step(1, 'button');
+          }}
+        >
+          <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
+            <path d="M4 12h16m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+      {/if}
+    </div>
     {#if hintVisible}
       <span
         class="swipe-hint"
@@ -918,13 +949,13 @@
       data-action="menu-open"
       bind:this={menuButton}
       type="button"
-      class="dock-button dock-menu"
+      class="dock-menu"
       aria-label={i18n.t('common.menu')}
       aria-haspopup="dialog"
       aria-expanded={menuOpen}
       onclick={() => (menuOpen = true)}
     >
-      <GlassLens backdrop="floating" refractive />
+      <GlassLens backdrop="floating" refractive veil={dockVeil} />
       <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
         <path d="M4 9h16M4 15h16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" />
       </svg>
@@ -1279,76 +1310,120 @@
     pointer-events: none;
   }
 
-  .dock-pill,
-  .dock-button {
+  .dock-pager,
+  .dock-menu {
     position: relative;
     isolation: isolate;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 9px;
     flex: none;
     width: var(--dock-width, var(--dock-height));
     height: var(--dock-height);
-    padding: 0;
-    border: 0;
     border-radius: 999px;
-    background: none;
     color: var(--lg-ink);
     text-shadow: 0 1px 3px var(--lg-base);
-    cursor: pointer;
     pointer-events: auto;
     touch-action: manipulation;
     transition: transform var(--dur-glass-settle) var(--ease-glass-settle), color var(--glass-ink-fade);
   }
 
-  @media (prefers-reduced-motion: no-preference) {
-    .dock-track.is-loading span {
-      animation: loading 740ms ease-in-out 150ms alternate infinite;
-    }
-
-    .dock-track span {
-      transition: transform var(--dur-chapter) var(--ease-stage);
-    }
+  .dock-bar button {
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    touch-action: manipulation;
   }
 
-  @keyframes loading {
-    to { opacity: 0.4; }
+  .dock-menu {
+    margin-inline-start: auto;
   }
 
-  .dock-track {
-    width: 44px;
-    height: 5px;
-    border-radius: 999px;
-    background: color-mix(in srgb, currentColor 22%, transparent);
+  .dock-turn {
+    --glass-press-scale: 0.9;
+    position: absolute;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: var(--dock-height);
+    height: var(--dock-height);
+    border-radius: 50%;
+    color: inherit;
   }
 
-  .dock-track span {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-    transform-origin: left center;
+  .dock-prev {
+    left: 0;
+  }
+
+  .dock-next {
+    right: 0;
+  }
+
+  .dock-turn[aria-disabled='true'] {
+    cursor: default;
+    opacity: 0.4;
+  }
+
+  .dock-turn::before {
+    content: '';
+    position: absolute;
+    inset: 4px;
+    border-radius: 50%;
     background: currentColor;
+    opacity: 0;
+    transition: opacity var(--dur-glass-glow-fall);
+  }
+
+  @media (hover: hover) {
+    .dock-turn[aria-disabled='false']:hover::before {
+      opacity: 0.09;
+    }
+  }
+
+  .dock-turn[aria-disabled='false']:active::before {
+    opacity: 0.16;
+    transition: none;
+  }
+
+  .dock-pill:focus-visible,
+  .dock-bar button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -4px;
   }
 
   .dock-pill,
-  .dock-button[aria-disabled='true'] {
-    cursor: default;
+  .dock-cancel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    margin-inline: var(--dock-height);
+    gap: 5px;
+    border-radius: 999px;
+    color: inherit;
+  }
+
+  .at-start :is(.dock-pill, .dock-cancel) {
+    margin-left: 0;
+  }
+
+  .at-end :is(.dock-pill, .dock-cancel) {
+    margin-right: 0;
   }
 
   .dock-cancel {
-    font: 500 12px/16px var(--font-ui);
+    font: 500 11px/14px var(--font-ui);
   }
 
   .dock-count {
-    min-width: 3.5em;
-    justify-content: flex-end;
-    font-family: var(--font-ui);
     display: inline-flex;
     align-items: baseline;
     gap: 3px;
-    font-size: 12px;
-    font-weight: 500;
+    font: 500 13px/15px var(--font-ui);
     font-variant-numeric: tabular-nums;
   }
 
@@ -1360,13 +1435,46 @@
     opacity: 0.78;
   }
 
-  .dock-menu {
-    margin-inline-start: auto;
+  .dock-track {
+    width: min(92px, 100% - 24px);
+    height: 4px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: color-mix(in srgb, currentColor 22%, transparent);
   }
 
-  .dock-button:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
-    outline-offset: 2px;
+  .dock-track span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    transform-origin: left center;
+    background: currentColor;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .dock-pill {
+      transition: margin 240ms var(--ease-stage);
+    }
+
+    .dock-turn {
+      animation: show-turn 160ms ease-out;
+    }
+
+    .dock-track.is-loading span {
+      animation: loading 740ms ease-in-out 150ms alternate infinite;
+    }
+
+    .dock-track span {
+      transition: transform var(--dur-chapter) var(--ease-stage);
+    }
+  }
+
+  @keyframes show-turn {
+    from { opacity: 0; }
+  }
+
+  @keyframes loading {
+    to { opacity: 0.4; }
   }
 
   .sheet-palette {
