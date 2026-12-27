@@ -70,47 +70,6 @@ void main() {
   outColor = vec4(color * alpha, alpha);
 }`;
 
-export const lightsVertex = `#version 300 es
-layout(location = 0) in vec3 aInside;
-layout(location = 1) in vec3 aOutside;
-uniform mat4 uProjection;
-uniform vec4 uShade;
-uniform float uSize;
-out float vBrightness;
-out float vWarmth;
-void main() {
-  float index = float(gl_VertexID);
-  vec3 pos = mix(aInside, aOutside, -0.04 + 0.05 * cos(index * 0.357));
-  gl_Position = uProjection * vec4(pos, 1.0);
-  gl_Position.z -= 0.0025;
-  vec2 screen = gl_Position.xy / gl_Position.w;
-  vec2 reach = max(abs(screen - (uShade.xy + uShade.zw) * 0.5) - abs(uShade.zw - uShade.xy) * 0.5, 0.0);
-  float clear = smoothstep(0.0, 0.23, length(reach));
-  float depth = smoothstep(-0.75, 0.6, pos.z);
-  vWarmth = 0.5 + 0.5 * sin(index * 1.68);
-  vBrightness = mix(0.22, 1.0, clear) * mix(0.55, 1.0, depth);
-  gl_PointSize = uSize * (0.75 + depth * 0.35 + 0.1 * vWarmth);
-}`;
-
-export const lightsFragment = `#version 300 es
-precision highp float;
-uniform bool uBulb;
-in float vBrightness;
-in float vWarmth;
-out vec4 outColor;
-void main() {
-  if (!uBulb) {
-    outColor = vec4(0.54, 0.36, 0.16, 0.7) * vBrightness;
-    return;
-  }
-  float d = length(gl_PointCoord - 0.5) * 2.0;
-  float glow = exp(-5.0 * d) * (1.0 - smoothstep(0.7, 1.0, d));
-  float core = 1.0 - smoothstep(0.1, 0.17, d);
-  vec3 amber = mix(vec3(1.0, 0.31, 0.06), vec3(1.0, 0.73, 0.28), vWarmth);
-  vec3 light = mix(amber, vec3(1.0, 0.98, 0.83), core);
-  outColor = vec4(light, 1.0) * max(core, glow * 0.94) * vBrightness;
-}`;
-
 export const compositeVertex = `#version 300 es
 void main() {
   vec2 corner = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));

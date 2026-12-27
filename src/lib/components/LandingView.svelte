@@ -42,6 +42,13 @@
   const embedded = embeddedBrowser(navigator.userAgent);
   const showTree = isChristmasSeason(new Date(), location.search);
   let christmas = $state(false);
+  let branch = $state<HTMLSpanElement>();
+  let hat = $state.raw<Promise<typeof import('../landing/SantaHat.svelte')>>();
+
+  function toggleChristmas() {
+    hat ??= import('../landing/SantaHat.svelte');
+    christmas = !christmas;
+  }
 
   let menuOpen = $state(false);
   let privacyOpen = $state(false);
@@ -152,9 +159,9 @@
         aria-label={i18n.t('landing.christmas')}
         title={i18n.t('landing.christmas')}
         aria-pressed={christmas}
-        onclick={() => (christmas = !christmas)}
+        onclick={toggleChristmas}
       >
-        <GlassLens backdrop="floating" veil={66} />
+        <span class="tree-hat" aria-hidden="true" bind:this={branch}></span>
       </button>
     {/if}
     <a
@@ -166,7 +173,9 @@
       rel="noopener noreferrer"
     >
       <GlassLens backdrop="floating" veil={44} />
-      <span class="github-mark" aria-hidden="true"></span>
+      <svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true">
+        <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.4 7.4 0 0 1 8 3.86c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+      </svg>
     </a>
     <button
       data-action="menu-open"
@@ -184,18 +193,27 @@
     </button>
   </header>
 
-  <CoverRibbon {covers} anchor={pitchEl} surface={landingEl} headline={questionEl} {christmas} {reducedMotion} covered={menuOpen || privacyOpen || importOpen || isLoading} />
+  <CoverRibbon {covers} anchor={pitchEl} surface={landingEl} headline={questionEl} {reducedMotion} covered={menuOpen || privacyOpen || importOpen || isLoading} />
 
   <div class="hero">
     <div bind:this={pitchEl} class="pitch">
       <h1 bind:this={questionEl} class="question" lang={i18n.meta.htmlLang} aria-label={question}>
-        {question.slice(0, apple)}<span class:christmas>{question.slice(apple)}
-          {#if christmas}
+        {question.slice(0, apple)}<span class="apple">{question.slice(apple)}
+          {#if hat && branch}
             <span class="hat-home">
-              {#await import('../landing/SantaHat.svelte') then { default: SantaHat }}
-                <SantaHat />
+              {#await hat then { default: SantaHat }}
+                <SantaHat {branch} {reducedMotion} bind:active={christmas} />
               {:catch}
-                <span class="still-hat"></span>
+                {#if christmas}
+                  <button
+                    type="button"
+                    class="still-hat"
+                    data-action="hat-return"
+                    aria-label={i18n.t('landing.christmas')}
+                    aria-pressed="true"
+                    onclick={toggleChristmas}
+                  ></button>
+                {/if}
               {/await}
             </span>
           {/if}
@@ -355,6 +373,7 @@
 
   .landing {
     --focus-ring: var(--text-primary);
+    --hat-art: url('../landing/santa-hat.svg?no-inline') center / contain no-repeat;
     --column: var(--stage-max-width);
     --gutter: clamp(16px, 5vw, 24px);
     position: relative;
@@ -409,13 +428,6 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  .github-mark {
-    width: 18px;
-    height: 18px;
-    background: currentColor;
-    mask: url('../landing/github.svg?inline') center / contain no-repeat;
-  }
-
   .icon-button:focus-visible {
     outline: 2px solid color-mix(in srgb, var(--text-primary) 70%, transparent);
     outline-offset: 2px;
@@ -432,30 +444,36 @@
   }
 
   .tree {
-    --glass-face: #0c2230;
     overflow: hidden;
-  }
-
-  .tree[aria-pressed='true'] {
-    --glass-face: #462811;
-    box-shadow: inset 0 0 0 1.5px #ffd883, 0 0 16px #ffb43e52;
-  }
-
-  .tree::before,
-  .tree::after {
-    content: '';
-    pointer-events: none;
+    background: linear-gradient(150deg, #203541, #0b171e);
+    box-shadow: inset 0 0 0 1px #ffffff17;
+    transform: none;
+    transition: none;
   }
 
   .tree::before {
+    content: '';
+    position: absolute;
     width: 30px;
     height: 32px;
+    top: 8px;
     background: url('../landing/christmas-tree.svg?no-inline') center / contain no-repeat;
-    filter: drop-shadow(0 1px 2px #03141699);
   }
 
-  .tree::after {
+  .tree-hat {
     position: absolute;
+    width: 24px;
+    aspect-ratio: 132 / 106;
+    top: 3px;
+    left: 6px;
+    background: var(--hat-art);
+    pointer-events: none;
+  }
+
+  .tree[aria-pressed='true']::after {
+    content: '';
+    position: absolute;
+    pointer-events: none;
     inset: -100% 0 0;
     background:
       radial-gradient(circle at 22% 8%, #fff 0.85px, transparent 1.35px),
@@ -473,30 +491,9 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .tree {
-      transition: box-shadow 240ms ease;
-    }
-
-    .tree::after {
+    .tree[aria-pressed='true']::after {
       animation: snow 3.6s linear infinite;
     }
-
-    .tree::before {
-      transition: scale 240ms var(--ease-tactile);
-    }
-
-    .tree:active::before {
-      scale: 0.9;
-    }
-
-    .hat-home {
-      animation: hat-on 360ms var(--ease-tactile);
-    }
-  }
-
-  @keyframes hat-on {
-    from { opacity: 0; scale: 0.7; rotate: -15deg; }
-    65% { scale: 1.05; rotate: 3deg; }
   }
 
   @keyframes snow {
@@ -529,12 +526,11 @@
     text-shadow: 0 0 30px rgb(9 8 7 / 72%);
   }
 
-  .christmas {
+  .apple {
     position: relative;
   }
 
   .hat-home {
-    --hat-art: url('../landing/santa-hat.svg?no-inline') center / contain no-repeat;
     position: absolute;
     z-index: 2;
     pointer-events: none;
@@ -542,17 +538,22 @@
     top: -0.44em;
     width: 1.17em;
     aspect-ratio: 132 / 106;
-    transform-origin: 63% 77%;
   }
 
-  .hat-home:empty, .still-hat {
-    background: var(--hat-art);
-    filter: drop-shadow(0 0.04em 0.035em rgb(25 5 0 / 36%));
+  .landing:has(.still-hat) .tree-hat {
+    visibility: hidden;
   }
 
   .still-hat {
     position: absolute;
     inset: 0;
+    width: 100%;
+    height: 100%;
+    background: var(--hat-art);
+    border: none;
+    padding: 0;
+    pointer-events: auto;
+    cursor: pointer;
   }
 
   @media (max-height: 579px), (min-aspect-ratio: 2 / 1) {

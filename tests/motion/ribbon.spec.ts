@@ -23,7 +23,7 @@ test('the Christmas preview keeps the narrow landing layout and waits for opt-in
   await page.setViewportSize({ width: 320, height: 568 });
   await page.clock.setFixedTime(new Date('2027-01-02T12:00:00Z'));
   const tree = action(page, 'christmas-toggle');
-  const hat = /\/santa-hat(?:-[\w-]+)?\.svg(?:\?.*)?$/;
+  const hat = /\/SantaHat(?:-[\w-]+\.js|\.svelte)(?:\?.*)?$/;
   const requests: string[] = [];
   page.on('request', request => {
     if (hat.test(request.url())) requests.push(request.url());
@@ -50,14 +50,14 @@ test('the Christmas preview keeps the narrow landing layout and waits for opt-in
   expect(controls.map(item => item.action)).toEqual(['christmas-toggle', 'github-open', 'menu-open']);
   expect(controls.every((rect, i) => rect.width >= 44 && rect.left >= header[i].right)).toBe(true);
   expect(requests).toEqual([]);
-  const [image] = await Promise.all([page.waitForResponse(hat), tree.tap()]);
-  expect(image.ok()).toBe(true);
+  const [script] = await Promise.all([page.waitForResponse(hat), tree.tap()]);
+  expect(script.ok()).toBe(true);
   await expect(tree).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.question .christmas')).toBeVisible();
+  await expect(action(page, 'hat-return')).toBeVisible();
   expect(await page.getByRole('heading', { level: 1 }).boundingBox()).toEqual(standard[1]);
   await tree.press('Space');
   await expect(tree).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.locator('.question .christmas')).toHaveCount(0);
+  await expect(action(page, 'hat-return')).toBeHidden();
   await action(page, 'history-open').click();
   await expect(page.getByRole('dialog')).toBeVisible();
 });
@@ -74,11 +74,17 @@ test('the seasonal tree respects reduced motion and toggles without replacing th
   const canvas = supported && await page.locator('.cover-ribbon canvas').elementHandle();
   await tree.click();
   await expect(tree).toHaveAttribute('aria-pressed', 'true');
+  await expect(action(page, 'hat-return')).toBeVisible();
+  expect(await snow()).toBe('none');
   await tree.click();
   await expect(tree).toHaveAttribute('aria-pressed', 'false');
   if (canvas) expect(await canvas.evaluate(node => node.isConnected)).toBe(true);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+  expect(await snow()).toBe('none');
+  await tree.click();
   expect(await snow()).toContain('snow');
+  await tree.click();
+  expect(await snow()).toBe('none');
 });
 
 test('returns to the listener’s covers and restores them without another chart request', async ({ page }) => {
