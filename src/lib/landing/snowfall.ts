@@ -17,7 +17,7 @@ function snowCap({ left, edge, depth }: Snowbank) {
       i++;
     }
     path.lineTo(left + i + 0.5, edge[i - 1]);
-    for (let j = i - 1; j >= start; j--) path.lineTo(left + j + 0.5, edge[j] + 0.45);
+    for (let j = i - 1; j >= start; j--) path.lineTo(left + j + 0.5, edge[j] + Math.min(0.45, depth[j] / 2));
     path.closePath();
   }
   return path;
@@ -37,7 +37,7 @@ function snowSprite() {
   return sprite;
 }
 
-export function mountSnowfall(surface: HTMLElement, heading: HTMLElement) {
+export function mountSnowfall(surface: HTMLElement, heading: HTMLElement, onMelt: () => void) {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -50,6 +50,7 @@ export function mountSnowfall(surface: HTMLElement, heading: HTMLElement) {
   let field: ReturnType<typeof snowField>;
   let frame = 0;
   let previous = 0;
+  let snowing = true;
   let paused = true;
   let dirty = true;
 
@@ -72,8 +73,10 @@ export function mountSnowfall(surface: HTMLElement, heading: HTMLElement) {
   function paint(context: CanvasRenderingContext2D) {
     context.clearRect(0, 0, field.width + 1, field.height + 1);
     for (const flake of field.flakes) {
-      const r = flake.radius * 1.35;
-      context.globalAlpha = flake.opacity;
+      const { life } = flake;
+      if (!life) continue;
+      const r = flake.radius * (0.65 + 0.7 * life);
+      context.globalAlpha = flake.opacity * life * life * (3 - 2 * life);
       context.drawImage(sprite, flake.x - r, flake.y - r, 2 * r, 2 * r);
       if (flake.clump) {
         const angle = flake.phase + flake.y / 28;
@@ -95,13 +98,14 @@ export function mountSnowfall(surface: HTMLElement, heading: HTMLElement) {
   }
 
   function tick(now: number) {
-    frame = requestAnimationFrame(tick);
     const elapsed = now - previous;
-    if (!dirty && elapsed < 31) return;
-    if (dirty) measure();
-    field.advance(Math.max(0, Math.min(0.06, elapsed / 1000)));
-    previous = now;
-    paint(ctx!);
+    if ((dirty && snowing) || elapsed >= 31) {
+      if (dirty && snowing) measure();
+      if (!field || !field.advance(Math.max(0, Math.min(0.06, elapsed / 1000)), snowing)) return onMelt();
+      previous = now;
+      paint(ctx!);
+    }
+    frame = requestAnimationFrame(tick);
   }
 
   function sync() {
@@ -119,8 +123,11 @@ export function mountSnowfall(surface: HTMLElement, heading: HTMLElement) {
   document.fonts.addEventListener('loadingdone', invalidate);
   document.addEventListener('visibilitychange', sync);
   return {
-    setPaused(value: boolean) {
-      paused = value;
+    update(active: boolean, covered: boolean) {
+      snowing = active;
+      canvas.style.animationPlayState = active ? 'running' : 'paused';
+      if (paused === covered) return;
+      paused = covered;
       sync();
     },
     destroy() {

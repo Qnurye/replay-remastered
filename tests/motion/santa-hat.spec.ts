@@ -65,12 +65,30 @@ test('snow expands from the tree to the page until the hat is tapped', async ({ 
   expect(home.y + home.height).toBeGreaterThan(a.y);
   await hat.tap();
   await expect(tree).toHaveAttribute('aria-pressed', 'false');
+  await expect(pageSnow).toBeVisible();
   await expect(pageSnow).toHaveCount(0);
   expect(await snow()).toContain('snow');
   await expect(hat).toBeHidden();
   await expect(branch).toBeVisible();
   expect(await title.boundingBox()).toEqual(heading);
   expect(await hat.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
+});
+
+test('turning snow back on during the melt keeps the same canvas alive', async ({ page }) => {
+  const { tree, hat } = await openLanding(page);
+  const snow = page.locator('.landing-snow');
+  await tree.tap();
+  await land(hat);
+  const original = await snow.elementHandle();
+  await tree.tap();
+  await frames(page, 5);
+  await tree.tap();
+  await land(hat);
+  await expect(snow).toHaveCount(1);
+  expect(await snow.evaluate((node, first) => node === first, original)).toBe(true);
+  await tree.tap();
+  await expect(snow).toHaveCount(0);
+  await original.dispose();
 });
 
 test('the snow pauses behind sheets and stops if reduced motion is turned on', async ({ page }) => {
@@ -120,7 +138,33 @@ test('a mouse drag follows the pointer and returns the hat to the tree on releas
   await grab();
   await page.keyboard.press('Escape');
   await page.mouse.up();
+  await land(hat);
   expect(await center(hat)).toEqual(home);
+  await grab();
+  const recovery = await hat.evaluate(node => {
+    const position = () => {
+      const rect = node.getBoundingClientRect();
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    };
+    const held = position();
+    window.dispatchEvent(new Event('blur'));
+    const motion = node.getAnimations()[0];
+    motion.pause();
+    motion.currentTime = 0;
+    const start = position();
+    motion.currentTime = Number(motion.effect!.getTiming().duration) / 5;
+    const moving = position();
+    motion.play();
+    return { held, start, moving };
+  });
+  await page.mouse.up();
+  expect(recovery.start.x).toBeCloseTo(recovery.held.x, 0);
+  expect(recovery.start.y).toBeCloseTo(recovery.held.y, 0);
+  expect(recovery.moving.x).toBeLessThan(recovery.held.x);
+  expect(recovery.moving.x).toBeGreaterThan(home.x);
+  await land(hat);
+  expect(await center(hat)).toEqual(home);
+  await expect(tree).toHaveAttribute('aria-pressed', 'true');
   await grab();
   await page.mouse.up();
   await expect(tree).toHaveAttribute('aria-pressed', 'false');

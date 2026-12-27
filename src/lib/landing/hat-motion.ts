@@ -29,6 +29,21 @@ function bezier(a: number, b: number, c: number, d: number, t: number) {
   return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d;
 }
 
+export function recoverHat(from: HatPose) {
+  const distance = Math.hypot(from.x, from.y);
+  const rebound = Math.min(0.05, 7 / Math.max(1, distance));
+  const keys: FlightKey[] = [
+    { pose: from, offset: 0, easing: 'cubic-bezier(.24,.58,.3,1)' },
+    {
+      pose: { ...restingHat, x: -from.x * rebound, y: -from.y * rebound, angle: -from.angle * 0.08 },
+      offset: 0.7,
+      easing: 'cubic-bezier(.34,0,.26,1)',
+    },
+    { pose: restingHat, offset: 1, easing: 'linear' },
+  ];
+  return { keys, duration: Math.min(460, 165 + Math.sqrt(distance) * 12) };
+}
+
 export function hatFlight(from: HatPose, to: HatPose, falling: boolean, width: number, flick = 0) {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
@@ -37,9 +52,9 @@ export function hatFlight(from: HatPose, to: HatPose, falling: boolean, width: n
   const direction = Math.sign(Math.abs(flick) > 0.4 ? flick : dx) || (falling ? -1 : 1);
   const turns = distance < 60 ? 0 : direction * (Math.abs(flick) > 1.4 && distance > 320 ? 2 : 1);
   const finish = { ...to, angle: to.angle + turns * 360 };
-  const windup = strength * (falling ? 96 : 64) / (1 + Math.abs(flick));
-  const airtime = Math.min(820, 145 + Math.sqrt(distance) * 29) * (falling ? 1.08 : 0.94);
-  const recovery = (falling ? 305 : 235) * strength;
+  const windup = strength * (falling ? 44 : 38) / (1 + Math.abs(flick));
+  const airtime = Math.min(495, 104 + Math.sqrt(distance) * (falling ? 16 : 15)) + (Math.abs(turns) === 2 ? 65 : 0);
+  const recovery = (falling ? 196 : 165) * strength;
   const duration = windup + airtime + recovery;
   const keys: FlightKey[] = [];
   const at = (time: number, pose: HatPose, easing = 'linear') => keys.push({ pose, offset: time / duration, easing });
@@ -53,12 +68,15 @@ export function hatFlight(from: HatPose, to: HatPose, falling: boolean, width: n
   if (windup) at(0, from, 'cubic-bezier(.28,0,.63,1)');
   at(windup, release);
 
-  const lift = Math.min(18, Math.abs(dy) * 0.085);
+  const travelY = to.y - release.y;
+  const height = Math.abs(travelY);
+  const headerClearance = Math.max(0, Math.min(height * 1.1, (220 - height) / 3));
+  const lift = Math.min(18, height * 0.085);
   const throwX = Math.max(-95, Math.min(95, flick * 54));
-  const cx1 = from.x + dx * (falling ? -0.045 : 0.34) + throwX;
-  const cy1 = release.y + (to.y - release.y) * (falling ? 0.27 : 0.61);
-  const cx2 = to.x + (falling ? -0.06 * dx : Math.sign(dx) * Math.min(38, Math.abs(dx) * 0.21));
-  const cy2 = falling ? release.y + dy * 0.27 : to.y - lift;
+  const cx1 = falling ? from.x : from.x + dx * 0.36 + throwX;
+  const cy1 = release.y + (falling ? travelY * 0.12 + headerClearance : travelY * 0.61 + headerClearance / 2);
+  const cx2 = to.x + (falling ? -0.09 * dx : Math.sign(dx) * Math.min(38, Math.abs(dx) * 0.21));
+  const cy2 = falling ? release.y + travelY * 0.45 + headerClearance * 0.4 : to.y - lift + headerClearance;
   const impact = direction * strength * (falling ? 11 : 15);
   const steps = Math.ceil(airtime / 15);
   for (let i = 1; i <= steps; i++) {

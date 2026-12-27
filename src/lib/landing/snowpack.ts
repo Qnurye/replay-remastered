@@ -37,6 +37,20 @@ export function deposit(bank: Snowbank, at: number, radius: number) {
   return true;
 }
 
+function melt(bank: Snowbank, dt: number) {
+  const { depth, limit } = bank;
+  const rate = bank.button ? 1.35 : 1.6;
+  let remaining = false;
+  for (let i = 0; i < depth.length; i++) {
+    if (!depth[i]) continue;
+    const exposure = 1 + 0.12 * Math.sin((bank.left + i) / 5);
+    depth[i] = Math.max(0, depth[i] - dt * exposure * (depth[i] * rate + limit * 0.16));
+    bank.changed = true;
+    if (depth[i] > 0) remaining = true;
+  }
+  return remaining;
+}
+
 function newFlake(width: number, height: number, random: () => number) {
   const size = random() ** 1.6;
   return {
@@ -46,6 +60,7 @@ function newFlake(width: number, height: number, random: () => number) {
     vy: 38 + size * 74 + random() * 23,
     radius: (0.74 + size * 2.03) * Math.min(1.25, Math.max(1, width / 920)),
     opacity: 0.48 + size * 0.44,
+    life: 1,
     phase: random() * 2 * Math.PI,
     settles: size > 0.08 && size < (width < 640 ? 0.72 : 0.86),
     clump: false,
@@ -87,11 +102,19 @@ export function snowField(width: number, height: number, banks: Snowbank[], rand
   const flakes = Array.from({ length: count }, () => newFlake(width, height, random));
   let time = 0;
 
-  function advance(dt: number) {
+  function advance(dt: number, snowing = true) {
     time += dt;
     const wind = 10 * Math.sin(time * 0.71) + 5 * Math.cos(time * 0.29);
+    let remaining = snowing;
     for (let i = 0; i < flakes.length; i++) {
       const flake = flakes[i];
+      if (!snowing) {
+        flake.life = Math.max(0, flake.life - dt / (0.54 + Math.min(0.7, flake.radius * 0.2)));
+        if (!flake.life) continue;
+        remaining = true;
+      } else if (flake.life < 1) {
+        flake.life = Math.min(1, flake.life + dt * 2);
+      }
       const before = flake.y + flake.radius;
       if (flake.clump) {
         flake.vy += gravity * dt;
@@ -100,6 +123,7 @@ export function snowField(width: number, height: number, banks: Snowbank[], rand
       }
       flake.y += flake.vy * dt;
       flake.x = (flake.x + flake.vx * dt + width) % width;
+      if (!snowing) continue;
       const x = Math.floor(flake.x);
       const bottom = flake.y + flake.radius;
       if (flake.y > height + 6) {
@@ -117,6 +141,12 @@ export function snowField(width: number, height: number, banks: Snowbank[], rand
         break;
       }
     }
+    if (!snowing) {
+      for (const bank of banks) {
+        if (melt(bank, dt)) remaining = true;
+      }
+    }
+    return remaining;
   }
   return { banks, flakes, advance, width, height };
 }

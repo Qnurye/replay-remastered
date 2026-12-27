@@ -46,3 +46,47 @@ it('keeps long-running snow drifts shallow and uneven on a button', () => {
   expect(bank.depth[0]).toBeLessThan(bank.depth[10]);
   expect(bank.depth[30]).not.toEqual(bank.depth[70]);
 });
+
+it('keeps flakes drifting without respawning while shallow snow melts before thick drifts', () => {
+  const ridge = snowbank(40, [65, 65, 65], 6);
+  const button = snowbank(40, [130, 130, 130], 6, true);
+  const field = snowField(200, 200, [ridge, button], () => 0.5);
+  ridge.depth.set([0.35, 3, 6]);
+  button.depth.fill(6);
+  const [small, large, leaving] = field.flakes;
+  Object.assign(small, { y: 10, radius: 1 });
+  Object.assign(large, { y: 10, radius: 3 });
+  leaving.y = 205;
+  expect(field.advance(0.04, false)).toBe(true);
+  expect(small.y).toBeGreaterThan(10);
+  expect(small.life).toBeGreaterThan(0);
+  expect(small.life).toBeLessThan(large.life);
+  expect(large.life).toBeLessThan(1);
+  expect(field.flakes[2].y).toBeGreaterThan(205);
+  expect(ridge.changed && button.changed).toBe(true);
+  for (let i = 0; i < 10; i++) field.advance(0.04, false);
+  expect(ridge.depth[0]).toBe(0);
+  expect(ridge.depth[1]).toBeGreaterThan(0);
+  expect(ridge.depth[2]).toBeLessThan(button.depth[2]);
+  expect(button.depth[2]).toBeLessThan(6);
+  for (let i = 0; i < 40; i++) field.advance(0.04, false);
+  expect(field.advance(0.04, false)).toBe(false);
+  expect(field.flakes.every(flake => !flake.life)).toBe(true);
+  expect(field.banks.every(bank => bank.depth.every(value => value === 0))).toBe(true);
+});
+
+it('resumes a partly melted scene from the same depth and flake positions', () => {
+  const bank = snowbank(40, [60, 60, 60], 6);
+  const field = snowField(200, 300, [bank], () => 0.5);
+  bank.depth.fill(5);
+  for (let frame = 0; frame < 12; frame++) field.advance(0.04, false);
+  const depth = bank.depth[1];
+  const { y, life } = field.flakes[0];
+  expect(depth).toBeGreaterThan(0);
+  expect(depth).toBeLessThan(5);
+  expect(field.advance(0.04, true)).toBe(true);
+  expect(bank.depth[1]).toBe(depth);
+  expect(field.flakes[0].life).toBeGreaterThan(life);
+  expect(field.flakes[0].life).toBeLessThan(1);
+  expect(field.flakes[0].y - y).toBeCloseTo(field.flakes[0].vy * 0.04);
+});

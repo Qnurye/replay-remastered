@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { hatFlight, restingHat, treePose } from '../landing/hat-motion';
+import { hatFlight, recoverHat, restingHat, treePose } from '../landing/hat-motion';
 
 const branch = { left: 244, top: 14, width: 18, height: 14.45 };
 
@@ -14,6 +14,10 @@ it.each([
   const drop = hatFlight(tree, restingHat, true, home.width);
   const back = hatFlight(restingHat, tree, false, home.width);
   expect(back.duration).toBeLessThan(drop.duration);
+  const descent = drop.keys.slice(1, -4);
+  expect(descent.at(-1)!.offset * drop.duration).toBeLessThan(500);
+  const speeds = descent.slice(1).map((key, i) => key.pose.y - descent[i].pose.y);
+  expect(speeds.every((speed, i) => !i || speed > speeds[i - 1])).toBe(true);
   for (const [flight, from, to] of [[drop, tree, restingHat], [back, restingHat, tree]] as const) {
     expect(flight.keys[0].pose).toEqual(from);
     expect(flight.keys[0].offset).toBe(0);
@@ -27,6 +31,29 @@ it.each([
     expect(poses.at(-4)!.stretch).toBeLessThan(1);
     expect(poses.at(-3)!.y).toBeLessThan(to.y);
   }
+});
+
+it('clears the masthead before crossing a short landscape screen in either direction', () => {
+  const tree = { x: 218, y: -46, angle: 0, scale: 18 / 42 };
+  const drop = hatFlight(tree, restingHat, true, 42);
+  const back = hatFlight(restingHat, tree, false, 42);
+  for (const { keys } of [drop, back]) {
+    const underTitle = keys.filter(key => key.pose.x <= tree.x - 38);
+    expect(underTitle.length).toBeGreaterThan(0);
+    expect(underTitle.every(key => key.pose.y > tree.y + 30)).toBe(true);
+  }
+});
+
+it('springs back from the exact pose of an interrupted drag with a small overshoot', () => {
+  const held = { x: 185, y: 126, angle: -16, scale: 0.91, stretch: 1.03 };
+  const { keys, duration } = recoverHat(held);
+  expect(keys[0].pose).toEqual(held);
+  expect(keys[1].pose.x).toBeLessThan(0);
+  expect(keys[1].pose.y).toBeLessThan(0);
+  expect(Math.hypot(keys[1].pose.x, keys[1].pose.y)).toBeCloseTo(7);
+  expect(keys.at(-1)!.pose).toEqual(restingHat);
+  expect(duration).toBeGreaterThan(200);
+  expect(duration).toBeLessThan(450);
 });
 
 it('matches a flick direction and preserves the pose on a reversal', () => {

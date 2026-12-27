@@ -3,7 +3,7 @@
   import { i18n } from '../i18n/store.svelte';
   import type { Locale } from '../i18n';
   import { mountSnowfall } from './snowfall';
-  import { hatFlight, hatTransform, restingHat, treePose, type HatPose } from './hat-motion';
+  import { hatFlight, hatTransform, recoverHat, restingHat, treePose, type HatPose } from './hat-motion';
 
   const labels = {
     zh: '把圣诞帽放回树上',
@@ -24,6 +24,7 @@
 
   let hat: HTMLButtonElement;
   let flight: Animation | undefined;
+  let snow: ReturnType<typeof mountSnowfall>;
   let perched = $state(false);
   let flick = 0;
   let drag: { id: number; pose: HatPose; x: number; y: number; lastX: number; time: number } | undefined;
@@ -68,7 +69,9 @@
     const home = hat.parentElement!.getBoundingClientRect();
     const tree = treePose(home, branch.getBoundingClientRect());
     const start = hat.hidden ? tree : pose();
-    const { keys, duration } = hatFlight(start, on ? restingHat : tree, on, home.width, flick);
+    const { keys, duration } = on && drag
+      ? recoverHat(start)
+      : hatFlight(start, on ? restingHat : tree, on, home.width, flick);
     stop();
     hat.hidden = false;
     branch.style.visibility = 'hidden';
@@ -82,14 +85,19 @@
 
   $effect(() => travel(active, reducedMotion));
 
+  function clearSnow() {
+    snow?.destroy();
+    snow = undefined;
+  }
+
   $effect(() => {
-    if (!active || reducedMotion) return;
-    const snow = mountSnowfall(hat.closest('main')!, hat.closest('h1')!);
-    $effect(() => snow?.setPaused(covered));
-    return () => snow?.destroy();
+    if (reducedMotion) return clearSnow();
+    if (active) snow ??= mountSnowfall(hat.closest('main')!, hat.closest('h1')!, clearSnow);
+    snow?.update(active, covered);
   });
 
   onDestroy(() => {
+    clearSnow();
     flight?.cancel();
     branch.style.removeProperty('visibility');
   });
@@ -125,7 +133,7 @@
   }
 
   function cancel(event?: PointerEvent) {
-    if (drag && (!event || drag.id === event.pointerId)) settle(active);
+    if (drag && (!event || drag.id === event.pointerId)) travel(active, reducedMotion);
   }
 </script>
 
