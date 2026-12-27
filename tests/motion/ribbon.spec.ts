@@ -67,7 +67,8 @@ test('the seasonal tree respects reduced motion and toggles without replacing th
   await page.goto('/');
   const tree = action(page, 'christmas-toggle');
   await expect(tree).toHaveAttribute('aria-pressed', 'false');
-  const snow = () => tree.evaluate(node => getComputedStyle(node, '::after').animationName);
+  const snow = () => tree.locator('.globe').evaluate(node => getComputedStyle(node, '::after').animationName);
+  const pageSnow = page.locator('.landing-snow');
   expect(await snow()).toBe('none');
   const supported = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'));
   if (supported) await expect(page.locator('.landing')).toHaveAttribute('data-optics', 'scene');
@@ -75,16 +76,19 @@ test('the seasonal tree respects reduced motion and toggles without replacing th
   await tree.click();
   await expect(tree).toHaveAttribute('aria-pressed', 'true');
   await expect(action(page, 'hat-return')).toBeVisible();
+  await expect(pageSnow).toHaveCount(0);
   expect(await snow()).toBe('none');
   await tree.click();
   await expect(tree).toHaveAttribute('aria-pressed', 'false');
   if (canvas) expect(await canvas.evaluate(node => node.isConnected)).toBe(true);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  expect(await snow()).toBe('none');
-  await tree.click();
   expect(await snow()).toContain('snow');
+  await expect(pageSnow).toHaveCount(0);
   await tree.click();
-  expect(await snow()).toBe('none');
+  await expect(pageSnow).toBeVisible();
+  await tree.click();
+  await expect(pageSnow).toHaveCount(0);
+  expect(await snow()).toContain('snow');
 });
 
 test('returns to the listener’s covers and restores them without another chart request', async ({ page }) => {

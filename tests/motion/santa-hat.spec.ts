@@ -7,7 +7,8 @@ async function openLanding(page: Page) {
   const branch = tree.locator('.tree-hat');
   const hat = action(page, 'hat-return');
   await expect(tree).toHaveAttribute('aria-pressed', 'false');
-  await expect(tree.locator('[data-glass-lens]')).toHaveCount(0);
+  await expect(tree.locator('[data-glass-lens]')).toHaveCount(1);
+  await expect(page.locator('.landing-snow')).toHaveCount(0);
   await expect(branch).toBeVisible();
   await expect(hat).toHaveCount(0);
   await page.evaluate(() => document.fonts.ready);
@@ -17,7 +18,7 @@ async function openLanding(page: Page) {
 async function land(hat: Locator) {
   await expect(hat).toBeVisible();
   await hat.evaluate(async node => {
-    await Promise.allSettled(node.getAnimations().map(animation => animation.finished));
+    await Promise.allSettled(node.getAnimations().filter(a => a.effect!.getTiming().iterations !== Infinity).map(a => a.finished));
   });
   await frames(hat.page());
 }
@@ -27,17 +28,28 @@ async function center(target: Locator) {
   return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
 }
 
-test('the tree drops its hat on Apple and tapping the hat turns the scene off for good', async ({ page }) => {
+test('snow expands from the tree to the page until the hat is tapped', async ({ page }) => {
   const { tree, branch, hat } = await openLanding(page);
   const title = page.getByRole('heading', { level: 1 });
   const heading = await title.boundingBox();
-  const snow = () => tree.evaluate(node => getComputedStyle(node, '::after').animationName);
-  expect(await snow()).toBe('none');
+  const snow = () => tree.locator('.globe').evaluate(node => getComputedStyle(node, '::after').animationName);
+  const pageSnow = page.locator('.landing-snow');
+  expect(await snow()).toContain('snow');
+  const icon = (await tree.boundingBox())!;
+  const cap = (await branch.boundingBox())!;
+  expect(cap.y - icon.y).toBeGreaterThanOrEqual(8);
   await tree.tap();
   await land(hat);
   await expect(tree).toHaveAttribute('aria-pressed', 'true');
   await expect(branch).toBeHidden();
-  expect(await snow()).toContain('snow');
+  await expect(pageSnow).toBeVisible();
+  expect(await hat.evaluate(node => getComputedStyle(node, '::before').animationName)).toContain('breathe');
+  await expect(pageSnow).toHaveCSS('pointer-events', 'none');
+  expect(await pageSnow.boundingBox()).toEqual(await page.locator('.landing').boundingBox());
+  expect(await pageSnow.evaluate(node => {
+    const canvas = node as HTMLCanvasElement;
+    return canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data.some(value => value > 0);
+  })).toBe(true);
   const a = await title.locator('.apple').evaluate(node => {
     const range = new Range();
     const text = document.createTreeWalker(node, NodeFilter.SHOW_TEXT).nextNode()!;
@@ -53,13 +65,42 @@ test('the tree drops its hat on Apple and tapping the hat turns the scene off fo
   expect(home.y + home.height).toBeGreaterThan(a.y);
   await hat.tap();
   await expect(tree).toHaveAttribute('aria-pressed', 'false');
-  expect(await snow()).toBe('none');
+  await expect(pageSnow).toHaveCount(0);
+  expect(await snow()).toContain('snow');
   await expect(hat).toBeHidden();
   await expect(branch).toBeVisible();
   expect(await title.boundingBox()).toEqual(heading);
-  for (const element of [tree, hat]) {
-    expect(await element.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
-  }
+  expect(await hat.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
+});
+
+test('the snow pauses behind sheets and stops if reduced motion is turned on', async ({ page }) => {
+  const { tree, hat } = await openLanding(page);
+  await tree.tap();
+  await land(hat);
+  const canvas = page.locator('.landing-snow');
+  const draws = await canvas.evaluateHandle(node => {
+    const context = (node as HTMLCanvasElement).getContext('2d')!;
+    const clear = context.clearRect.bind(context);
+    let count = 0;
+    context.clearRect = (...args) => {
+      count++;
+      clear(...args);
+    };
+    return () => count;
+  });
+  await action(page, 'menu-open').tap();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  const count = await draws.evaluate(read => read());
+  await frames(page, 10);
+  expect(await draws.evaluate(read => read())).toBe(count);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await frames(page, 10);
+  expect(await draws.evaluate(read => read())).toBeGreaterThan(count);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(canvas).toHaveCount(0);
+  await expect(hat).toBeVisible();
+  await draws.dispose();
 });
 
 test('a mouse drag follows the pointer and returns the hat to the tree on release', async ({ page }) => {
@@ -143,9 +184,12 @@ test('closing before the first download finishes leaves the hat on the tree', as
     await download;
     await route.continue();
   });
-  await Promise.all([page.waitForRequest(script), tree.tap()]);
-  await tree.tap();
-  release();
+  try {
+    await Promise.all([page.waitForRequest(script), tree.tap()]);
+    await tree.tap();
+  } finally {
+    release();
+  }
   await expect(hat).toBeAttached();
   await frames(page);
   await expect(hat).toBeHidden();

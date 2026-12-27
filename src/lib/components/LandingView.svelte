@@ -52,6 +52,7 @@
 
   let menuOpen = $state(false);
   let privacyOpen = $state(false);
+  const covered = $derived(menuOpen || privacyOpen || importOpen || isLoading);
   let privacyContent = $state.raw<Promise<typeof import('./PrivacyNotice.svelte')>>();
   const measuring = import.meta.env.VITE_ENABLE_COUNTERS === 'true';
 
@@ -161,7 +162,10 @@
         aria-pressed={christmas}
         onclick={toggleChristmas}
       >
-        <span class="tree-hat" aria-hidden="true" bind:this={branch}></span>
+        <GlassLens backdrop="floating" veil={44} />
+        <span class="globe" aria-hidden="true">
+          <span class="tree-hat" bind:this={branch}></span>
+        </span>
       </button>
     {/if}
     <a
@@ -193,7 +197,7 @@
     </button>
   </header>
 
-  <CoverRibbon {covers} anchor={pitchEl} surface={landingEl} headline={questionEl} {reducedMotion} covered={menuOpen || privacyOpen || importOpen || isLoading} />
+  <CoverRibbon {covers} anchor={pitchEl} surface={landingEl} headline={questionEl} {reducedMotion} {covered} />
 
   <div class="hero">
     <div bind:this={pitchEl} class="pitch">
@@ -202,7 +206,7 @@
           {#if hat && branch}
             <span class="hat-home">
               {#await hat then { default: SantaHat }}
-                <SantaHat {branch} {reducedMotion} bind:active={christmas} />
+                <SantaHat {branch} {covered} {reducedMotion} bind:active={christmas} />
               {:catch}
                 {#if christmas}
                   <button
@@ -434,47 +438,50 @@
   }
 
   @media (max-width: 419px) {
-    .masthead:has(.tree) {
-      gap: 4px;
-    }
-
     .masthead:has(.tree) .wordmark {
-      font-size: clamp(13px, 9vw - 14.6px, 22px);
+      font-size: clamp(13px, 9vw - 15.8px, 22px);
     }
   }
 
   .tree {
-    overflow: hidden;
-    background: linear-gradient(150deg, #203541, #0b171e);
-    box-shadow: inset 0 0 0 1px #ffffff17;
-    transform: none;
-    transition: none;
+    padding: 9px;
   }
 
-  .tree::before {
+  .globe {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
+  .globe::before {
     content: '';
     position: absolute;
-    width: 30px;
-    height: 32px;
-    top: 8px;
+    width: 22.5px;
+    height: 24px;
+    left: 50%;
+    top: 11.5px;
+    translate: -50% 0;
     background: url('../landing/christmas-tree.svg?no-inline') center / contain no-repeat;
   }
 
   .tree-hat {
     position: absolute;
-    width: 24px;
+    width: 18px;
     aspect-ratio: 132 / 106;
-    top: 3px;
-    left: 6px;
+    top: 8px;
+    left: 10px;
     background: var(--hat-art);
     pointer-events: none;
   }
 
-  .tree[aria-pressed='true']::after {
+  .globe::after {
     content: '';
     position: absolute;
     pointer-events: none;
     inset: -100% 0 0;
+    opacity: 0.88;
     background:
       radial-gradient(circle at 22% 8%, #fff 0.85px, transparent 1.35px),
       radial-gradient(circle at 68% 14%, #fff9 0.55px, transparent 1px),
@@ -491,14 +498,28 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .tree[aria-pressed='true']::after {
-      animation: snow 3.6s linear infinite;
+    .globe::after {
+      animation: snow 4.5s linear infinite;
     }
   }
 
   @keyframes snow {
     50% { transform: translate(1.5px, 25%); }
     to { transform: translateY(50%); }
+  }
+
+  .landing :global(.landing-snow) {
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    animation: snowfall-in 620ms ease-out;
+  }
+
+  @keyframes snowfall-in {
+    from { opacity: 0; }
   }
 
   .hero {

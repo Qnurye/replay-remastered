@@ -3,9 +3,11 @@ export interface HatPose {
   y: number;
   angle: number;
   scale: number;
+  stretch?: number;
 }
 
 type Bounds = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>;
+type FlightKey = { pose: HatPose; offset: number; easing: string };
 
 export const restingHat: HatPose = { x: 0, y: 0, angle: 0, scale: 1 };
 
@@ -18,30 +20,76 @@ export function treePose(home: Bounds, branch: Bounds): HatPose {
   };
 }
 
-export function hatTransform({ x, y, angle, scale }: HatPose) {
-  return `translate3d(${x}px, ${y}px, 0) rotate(${angle}deg) scale(${scale})`;
+export function hatTransform({ x, y, angle, scale, stretch = 1 }: HatPose) {
+  return `translate3d(${x}px, ${y}px, 0) rotate(${angle}deg) scale(${scale}, ${scale * stretch})`;
 }
 
-export function hatFlight(from: HatPose, to: HatPose, falling: boolean) {
+function bezier(a: number, b: number, c: number, d: number, t: number) {
+  const u = 1 - t;
+  return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d;
+}
+
+export function hatFlight(from: HatPose, to: HatPose, falling: boolean, width: number, flick = 0) {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   const distance = Math.hypot(dx, dy);
-  const duration = Math.min(620, 210 + Math.sqrt(distance) * 18) * (falling ? 1 : 0.78);
-  const tilt = Math.sign(dx) * Math.min(14, distance / 16);
-  const steps = 32;
-  const poses = Array.from({ length: steps + 1 }, (_, index) => {
-    if (index === 0) return from;
-    if (index === steps) return to;
-    const t = index / steps;
-    const smooth = t * t * (3 - 2 * t);
-    const drop = t * (0.7 + t * (1.4 - 1.1 * t));
-    const lift = t * (1.3 - 0.3 * t);
-    return {
-      x: from.x + dx * smooth,
-      y: from.y + dy * (falling ? drop : lift),
-      angle: from.angle * (1 - smooth) + to.angle * smooth + tilt * Math.sin(Math.PI * t),
-      scale: from.scale + (to.scale - from.scale) * smooth,
+  const strength = Math.min(1, distance / 160);
+  const direction = Math.sign(Math.abs(flick) > 0.4 ? flick : dx) || (falling ? -1 : 1);
+  const turns = distance < 60 ? 0 : direction * (Math.abs(flick) > 1.4 && distance > 320 ? 2 : 1);
+  const finish = { ...to, angle: to.angle + turns * 360 };
+  const windup = strength * (falling ? 96 : 64) / (1 + Math.abs(flick));
+  const airtime = Math.min(820, 145 + Math.sqrt(distance) * 29) * (falling ? 1.08 : 0.94);
+  const recovery = (falling ? 305 : 235) * strength;
+  const duration = windup + airtime + recovery;
+  const keys: FlightKey[] = [];
+  const at = (time: number, pose: HatPose, easing = 'linear') => keys.push({ pose, offset: time / duration, easing });
+  const release = {
+    x: from.x,
+    y: from.y + width * from.scale * 0.04 * strength,
+    angle: from.angle - direction * strength * 12,
+    scale: from.scale * (1 + 0.055 * strength),
+    stretch: 1 - 0.18 * strength,
+  };
+  if (windup) at(0, from, 'cubic-bezier(.28,0,.63,1)');
+  at(windup, release);
+
+  const lift = Math.min(18, Math.abs(dy) * 0.085);
+  const throwX = Math.max(-95, Math.min(95, flick * 54));
+  const cx1 = from.x + dx * (falling ? -0.045 : 0.34) + throwX;
+  const cy1 = release.y + (to.y - release.y) * (falling ? 0.27 : 0.61);
+  const cx2 = to.x + (falling ? -0.06 * dx : Math.sign(dx) * Math.min(38, Math.abs(dx) * 0.21));
+  const cy2 = falling ? release.y + dy * 0.27 : to.y - lift;
+  const impact = direction * strength * (falling ? 11 : 15);
+  const steps = Math.ceil(airtime / 15);
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const arc = Math.sin(Math.PI * t);
+    const spin = bezier(0, 0.14, 0.78, 1, t);
+    const growth = falling ? bezier(0, 0.18, 1, 1, t) : bezier(0, 0.45, 1, 1, t);
+    at(windup + t * airtime, {
+      x: bezier(release.x, cx1, cx2, to.x, t),
+      y: bezier(release.y, cy1, cy2, to.y, t),
+      angle: release.angle + (finish.angle + impact - release.angle) * spin,
+      scale: release.scale + (to.scale - release.scale) * growth,
+      stretch: 1 + (release.stretch - 1) * (1 - t) ** 9 + 0.07 * arc * strength,
+    });
+  }
+
+  const size = width * to.scale * strength;
+  if (recovery) {
+    const land = (t: number, dy: number, tilt: number, squash: number, easing: string) => {
+      at(windup + airtime + t * recovery, {
+        ...finish,
+        y: to.y + dy * size,
+        angle: finish.angle + impact * tilt,
+        scale: to.scale * (1 + squash * 0.36 * strength),
+        stretch: 1 - squash * strength,
+      }, easing);
     };
-  });
-  return { poses, duration };
+    land(0.16, 0.043, 0.62, 0.2, 'cubic-bezier(.16,.66,.36,1)');
+    land(0.5, -0.108, -0.52, -0.055, 'cubic-bezier(.48,0,.84,.46)');
+    land(0.77, 0.009, 0.13, 0.05, 'cubic-bezier(.16,1,.3,1)');
+    at(duration, finish);
+  }
+  return { keys, duration };
 }
