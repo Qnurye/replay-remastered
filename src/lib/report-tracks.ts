@@ -1,3 +1,4 @@
+import { validDuration } from './catalog-name';
 import type { RankedSong, ReplayReport, SongAnalysis } from './types';
 
 const indices = new WeakMap<RankedSong[], Map<number, RankedSong>>();
@@ -12,6 +13,17 @@ export function trackAt({ tracks }: Pick<SongAnalysis, 'tracks'>, rank?: number 
     indices.set(tracks, index);
   }
   return index.get(rank) ?? null;
+}
+
+export function durationPair(report: ReplayReport) {
+  const { mix } = report.portrait;
+  if (mix.missingRanks?.length) return null;
+  const history = report.tierB?.chart?.durationComparison;
+  const longest = trackAt(report.analysis, history?.longestRank ?? mix.longest);
+  const shortest = trackAt(report.analysis, history?.shortestRank ?? mix.shortest);
+  if (!longest || !shortest || longest.id === shortest.id || !validDuration(longest) || !validDuration(shortest)) return null;
+  const fits = Math.floor(longest.durationInMillis / shortest.durationInMillis);
+  return fits >= 2 ? { longest, shortest, fits } : null;
 }
 
 export function resolveSides(profile: SongAnalysis) {

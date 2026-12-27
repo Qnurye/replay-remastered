@@ -230,7 +230,7 @@
   <span class="vinyl-sheen" style={`transform: ${vinylShift}`} aria-hidden="true"></span>
 {/snippet}
 
-<article class="slide" class:styled={!!design}>
+<article class="slide" class:styled={!!design} class:classical={design?.treatment === 'classical'}>
   <header class="persona">
     {#if design}
       <GenreMark {design} {palette} />
@@ -875,6 +875,7 @@
     margin-bottom: 7px;
   }
 
+  .slide.classical .persona .title,
   :global(:is([data-genre='soul'], [data-genre='folk'], [data-genre='cityPop'], [data-genre='jazz'], [data-genre='ambient'])) .slide.styled .persona .title {
     font-family: var(--font-display);
     font-weight: 400;

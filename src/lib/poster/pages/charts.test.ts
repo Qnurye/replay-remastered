@@ -54,7 +54,8 @@ it('lays out stream labels and distinct album covers even before the viewer meas
 
 const pulse = {
   headline: 'Your year', month: 3, peak: 0, levels: [1, 0, 0, 0.5, ...Array<number>(8).fill(0)],
-  selectable: [0, 3], highlights: new Map([[0, first], [3, second]]),
+  spotlights: [{ ...first, kind: 'song' as const }, undefined, undefined, { ...second, kind: 'song' as const }],
+  highlights: new Map([[0, first], [3, second]]),
   leader: { artist: 'Monthly artist', album: 'Monthly album' },
 };
 
@@ -62,7 +63,7 @@ it('pairs the chosen month with its own time, top song and independently ranked 
   const page = poster();
   yearPulsePoster(page, { ...pulse, ms: 180000, note: 'Reading' });
   expect(page.headline).toHaveBeenCalledWith(pulse.headline, 'Reading');
-  expect(page.cover.mock.calls.map(([art]) => art)).toEqual([second.artwork]);
+  expect(page.cover.mock.calls.map(([art]) => art)).toEqual([first.artwork, second.artwork, second.artwork]);
   expect(page.text.mock.calls.map(([value]) => value)).toEqual(expect.arrayContaining([
     'April #1', '3 min', second.name, second.artistName, pulse.leader.artist, pulse.leader.album,
   ]));
@@ -82,7 +83,7 @@ it.each([1, 2, 7, 12])('keeps the selection outline concentric with the artwork 
   const selectable = Array.from({ length: count }, (_, index) => index);
   const month = count - 1;
   const highlights = new Map(selectable.map(index => [index, first]));
-  yearPulsePoster(page, { ...pulse, month, selectable, highlights, levels: [], peak: null });
+  yearPulsePoster(page, { ...pulse, month, spotlights: selectable.map(() => ({ ...first, kind: 'song' })), highlights, levels: [], peak: null });
   const ctx = { roundRect: vi.fn(), beginPath: vi.fn(), stroke: vi.fn() };
   for (const [draw] of page.draw.mock.calls) draw(ctx as unknown as CanvasRenderingContext2D);
   expect(ctx.roundRect).toHaveBeenCalledTimes(1);
@@ -98,7 +99,7 @@ it.each([1, 2, 7, 12])('keeps the selection outline concentric with the artwork 
 
 it('keeps the busiest month and duration when no songs are identified', () => {
   const page = poster();
-  yearPulsePoster(page, { ...pulse, month: 0, ms: 12000, highlights: new Map(), selectable: [],
+  yearPulsePoster(page, { ...pulse, month: 0, ms: 12000, highlights: new Map(), spotlights: [],
     leader: { artist: undefined, album: undefined } });
   expect(page.cover).not.toHaveBeenCalled();
   expect(page.text.mock.calls.map(([value]) => value)).toContain('<1 min');

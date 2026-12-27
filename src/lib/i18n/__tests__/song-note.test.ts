@@ -40,7 +40,7 @@ it('finds album mates by release and keeps namesakes and collaborators out of th
   first.artistName = 'Another Band';
   expect(topSongNote(report, first, 'zh')).toBe('别告诉 Miles Davis');
   third.albumId = 'a';
-  expect(topSongNote(report, first, 'zh')).toBe('以后这张专辑干脆自己单开一张榜单算了');
+  expect(topSongNote(report, first, 'zh')).toBe('《Modal Soul》干脆单开一张榜算了');
 });
 
 it.each(LOCALE_LIST)('prints the same live take in the story and PNG for $value', ({ value }) => {
@@ -53,7 +53,7 @@ it.each(LOCALE_LIST)('prints the same live take in the story and PNG for $value'
   const note = topSongNote(report, first, value);
   expect(note).toBeTruthy();
   expect(note).not.toBe(plain);
-  if (value === 'zh') expect(note).toBe('好想把我的掌声也录进去。');
+  if (value === 'zh') expect(note).toBe('好想把我的掌声也录进去');
   const page = mockPage(report, value);
   topSongPoster(page, first, '1', true, note);
   expect(page.text.mock.calls.at(-1)?.[0]).toBe(note);

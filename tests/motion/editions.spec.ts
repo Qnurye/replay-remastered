@@ -17,6 +17,8 @@ test('a triple winner leaves room for the song note and link on a short phone', 
 test('the record label shows the release year of the recording', async ({ page }) => {
   await enter(page, 'classical');
   await turn(page, 'identity');
+  await expect(page.locator('.genre-mark')).toHaveAccessibleName('Classical');
+  await expect(page.locator('.genre-mark')).toBeInViewport({ ratio: 1 });
   const face = page.locator('.readout .is-shown');
   await expect(face.locator('.readout-artist')).toHaveText('Glenn Gould');
   await expect(face.locator('.readout-year')).toHaveText('1982');
@@ -33,7 +35,7 @@ test('an album pick keeps the rank and changes the caption on the other side', a
   await expect(flip).toBeVisible();
   await expect(flip).not.toHaveClass(/is-airborne|is-tucked|is-revealing/);
   await expect(page.locator('.span-note')).toHaveText('榜眼当得心安理得');
-  await expect(page.locator('.portrait')).toHaveText('要是店里突然放到这首，我会假装还没逛完。');
+  await expect(page.locator('.portrait')).toHaveText('要是店里突然放到《Lemon Soda》，我会假装还没逛完');
   await flip.press('Enter');
   await expect(flip).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.span-note')).toHaveText('年度单曲榜第 5 名');

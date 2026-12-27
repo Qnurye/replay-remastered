@@ -618,7 +618,6 @@ export interface Portrait {
     unknown: PortraitRank[];
     aGenre: string | null;
     bGenre: string | null;
-    island: { name: string; rank: PortraitRank } | null;
   };
   pulse: PortraitPulse;
   craft: PortraitCraft;

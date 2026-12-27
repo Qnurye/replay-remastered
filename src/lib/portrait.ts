@@ -333,14 +333,12 @@ function genreProfile(
   const programme = age.basis === 'composition' || (total >= 5 && classical >= total / 2);
   const groups = [...genres.values()].sort(byCount);
   const genreAt = (rank: number | null) => groups.find(group => rank !== null && group.ranks.includes(rank))?.name ?? null;
-  const island = groups.find(group => group.ranks.length === 1);
   return {
     families,
     isClassical: total > 0 && classicalAndScores / total >= 0.4,
     repertoire: programme ? 'classical' : recentPop ? 'recent-pop' : null,
     territories: {
       groups, unknown, aGenre: genreAt(sides.a), bGenre: genreAt(sides.b),
-      island: island ? { name: island.name, rank: island.ranks[0] } : null,
     },
   };
 }

@@ -63,7 +63,7 @@ function leadCue({ tracks, lead }: Portrait, year: number) {
   }
   if (a.releaseYear === year) return cue('今年刚发的新歌，直接成了你的年度单曲第一。', null, [a.rank]);
   if (a.releaseYear > 1900) return cue(`${a.releaseYear} 年发行的老歌，成了你 ${year} 年听得最多的一首。`, null, [a.rank]);
-  return cue(`今年单曲榜的第一名，是这首《${a.name}》。`, null, [a.rank]);
+  return cue(`今年单曲榜第一名是《${a.name}》`, null, [a.rank]);
 }
 
 function mixCue({ mix, tracks }: Portrait, song: SongAt) {
@@ -76,11 +76,7 @@ function mixCue({ mix, tracks }: Portrait, song: SongAt) {
   const long = song(longest);
   const short = song(shortest);
   if (shortestFitsInLongest >= 2) {
-    if (long.name.length + short.name.length > 24) {
-      return cue(`听得最多的 ${ranks.length} 首歌里，最长一首够循环播放最短这首 ${shortestFitsInLongest} 次。`,
-        `#${long.rank}《${long.name}》${songClock(long)} 对比 #${short.rank}《${short.name}》${songClock(short)}`, [long.rank, short.rank]);
-    }
-    return cue(`听一遍《${long.name}》的时间，够听 ${shortestFitsInLongest} 遍《${short.name}》。`,
+    return cue(`《${long.name}》${songClock(long)}，可以循环《${short.name}》${shortestFitsInLongest} 次`,
       `#${long.rank} ${songClock(long)} 对比 #${short.rank} ${songClock(short)}`, [long.rank, short.rank]);
   }
   const proof = `${front.replace('前', '')}连播 ${clock(totalSeconds)}`;

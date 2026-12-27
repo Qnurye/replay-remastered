@@ -1,4 +1,4 @@
-import { annualMinutes, hasYearShape } from '../listening-insights';
+import { annualMinutes } from '../listening-insights';
 import { historyCountLabel, historyDates, historyNote } from '../history-summary';
 import { formatNumber, isZhLocale, t } from './index';
 import type { Locale } from './messages';
@@ -33,7 +33,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       composers: '按署名统计作曲人。每首歌对同一人只计一次，合作曲计入每位作者。',
       'genre-map': '每首歌只取第一个具体流派，再按歌曲数归组。',
       'genre-seasons': '每个月里，各流派占你收听时长的比例。',
-      'year-pulse': '按月份看收听时长，以及每个月最常听的歌。',
+      'year-pulse': '每月从艺人、专辑和单曲的榜首里，优先选出在其他月份登顶次数最少的那一个。',
       'listening-clock': '一年的收听时长，按当地时间分到一天中的每个小时。',
       identity: '根据年榜里常听的曲风、发行年份、专辑和艺人判断听歌偏好。',
       'share-poster': '全年时长取自播放记录。收听高峰按累计时长计算。海报在本机绘制。',
@@ -57,7 +57,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       composers: '依署名統計作曲人。每首歌對同一人只計一次，合作曲計入每位作者。',
       'genre-map': '每首歌只取第一個具體曲風，再依歌曲數歸組。',
       'genre-seasons': '每個月裡，各曲風占你聆聽時長的比例。',
-      'year-pulse': '依月份看聆聽時長，以及每個月最常聽的歌。',
+      'year-pulse': '每月從藝人、專輯和單曲的榜首裡，優先選出在其他月份奪冠次數最少的那一個。',
       'listening-clock': '一年的聆聽時長，依當地時間分到一天中的每個小時。',
       identity: '根據年榜裡常聽的曲風、發行年份、專輯和藝人判斷聽歌偏好。',
       'share-poster': '全年時長取自播放記錄。聆聽高峰按累計時長計算。海報在本機繪製。',
@@ -81,7 +81,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       composers: 'Composers come from credits. Each person counts once per track, and co-writes credit everyone.',
       'genre-map': 'Each track keeps its first specific genre, grouped by song count.',
       'genre-seasons': 'How your listening time split across genres, month by month.',
-      'year-pulse': 'Your listening time by month, and the song you played most in each.',
+      'year-pulse': 'Of each month’s top artist, album and song, we feature the one that topped the fewest other months.',
       'listening-clock': 'A year of listening, spread across the hours of the day in your local time.',
       identity: 'Your top tracks show which genres, release years, albums and artists you return to.',
       'share-poster': 'Your listening history gives the total minutes. The month and hour with the most listening time are your peaks. The poster is drawn on this device.',
@@ -105,7 +105,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       composers: 'クレジットから作曲者を集計します。1 曲につき同じ人は 1 回、共作は全員に数えます。',
       'genre-map': '各曲の最初の具体的なジャンルを使い、曲数でまとめます。',
       'genre-seasons': '月ごとに、再生時間がどのジャンルに分かれたかを示します。',
-      'year-pulse': '月ごとの再生時間と、その月にいちばん聴いた曲です。',
+      'year-pulse': '月ごとにアーティスト、アルバム、曲の各1位から、ほかの月で1位になった回数が最も少ないものを選びました。',
       'listening-clock': '一年分の再生時間を、現地時刻で一日の各時間に振り分けています。',
       identity: '年間ランキングのジャンル、発売年、アルバム、アーティストから好みを読み取ります。',
       'share-poster': '年間の再生時間は再生履歴の合計です。最も長く聴いた月と時間帯を集計します。ポスターはこの端末で作成します。',
@@ -129,7 +129,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       composers: '크레디트로 작곡가를 집계합니다. 한 곡에서 같은 사람은 한 번, 공동 작곡은 모두에게 셉니다.',
       'genre-map': '곡마다 첫 번째 구체적 장르를 쓰고, 곡 수로 묶습니다.',
       'genre-seasons': '달마다 들은 시간이 장르별로 어떻게 나뉘었는지 보여 줍니다.',
-      'year-pulse': '달마다 들은 시간과, 그달 가장 많이 들은 곡입니다.',
+      'year-pulse': '매달 아티스트, 앨범, 곡 부문 1위 중 다른 달에 1위를 가장 적게 한 항목을 골랐어요.',
       'listening-clock': '1년 동안 들은 시간을 현지 시각 기준으로 하루의 시간대에 나눴습니다.',
       identity: '연간 순위에 오른 곡의 장르, 발매 연도, 앨범과 아티스트를 살펴봤어요.',
       'share-poster': '재생 기록에서 총 감상 시간을 더하고 가장 오래 들은 달과 시간대를 찾아요. 포스터는 이 기기에서 만들어요.',
@@ -153,7 +153,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       composers: 'Les compositeurs viennent des crédits. Une personne compte une fois par titre, chaque coauteur est crédité.',
       'genre-map': 'Chaque titre garde son premier genre précis, regroupé par nombre de titres.',
       'genre-seasons': 'La part de chaque genre dans votre temps d’écoute, mois par mois.',
-      'year-pulse': 'Votre temps d’écoute mois par mois, et le titre le plus écouté de chaque mois.',
+      'year-pulse': 'Parmi les artistes, albums et titres en tête chaque mois, on retient celui qui a été numéro un le moins souvent les autres mois.',
       'listening-clock': 'Une année d’écoute répartie sur les heures de la journée, à l’heure locale.',
       identity: 'Vos goûts ressortent des genres, des années de sortie, des albums et des artistes de votre classement.',
       'share-poster': 'Le total provient de votre historique d’écoute. Les pics correspondent au mois et à l’heure où vous avez écouté le plus longtemps. L’affiche est créée sur cet appareil.',
@@ -177,7 +177,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
       composers: 'Los compositores salen de los créditos. Cada persona cuenta una vez por canción y las coautorías suman a todos.',
       'genre-map': 'Cada canción usa su primer género concreto, agrupado por número de canciones.',
       'genre-seasons': 'Cómo se repartió tu tiempo de escucha entre géneros, mes a mes.',
-      'year-pulse': 'Tu tiempo de escucha mes a mes y la canción que más sonó en cada uno.',
+      'year-pulse': 'De cada artista, álbum y canción que lideraron el mes, destacamos el que menos veces llegó al primer puesto en otros meses.',
       'listening-clock': 'Un año de escucha repartido por las horas del día, en tu hora local.',
       identity: 'Tus preferencias se basan en los géneros, años de lanzamiento, álbumes y artistas de tu lista.',
       'share-poster': 'El total de minutos sale de tu historial. Los máximos indican el mes y la hora en que más tiempo escuchaste música. El póster se crea en este dispositivo.',
@@ -190,9 +190,7 @@ export const factsSummaryCopy: Record<Locale, FactsSummaryCopy> = {
 export function summarizeFacts(report: ReplayReport, slide: SlideId, locale: Locale): FactsSummary {
   const copy = factsSummaryCopy[locale];
   if (slide === 'genre-seasons' || slide === 'listening-clock' || slide === 'year-pulse') {
-    const chapter = slide === 'year-pulse' && !hasYearShape(report.insights)
-      ? t('pulse.monthlyTitle', undefined, locale) : copy.chapters[slide];
-    return { paragraphs: [chapter], history: null };
+    return { paragraphs: [copy.chapters[slide]], history: null };
   }
   const { tierB } = report;
   let history: string | null = null;

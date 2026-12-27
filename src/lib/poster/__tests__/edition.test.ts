@@ -159,7 +159,7 @@ it.each(['流行音乐', '流行樂', '華語流行', '粤语流行', 'K-Pop', '
     expect(report.portrait.verdict.evidence).toContain(listenerNotes[locale].genre(40, 100, genreLabels[locale].pop));
     expect(report.portrait.verdict.example).toMatchObject({ label: 'Northbound', detail: 'Hollow Pines' });
     if (locale === 'zh') {
-      expect(report.identity.subtitle).toBe('只够听一首的话，就这首吧');
+      expect(report.identity.subtitle).toBe('只够听一首的话，就《Northbound》吧');
     } else {
       expect(report.identity.subtitle).toContain('Northbound');
       expect(report.identity.subtitle).toContain('Hollow Pines');

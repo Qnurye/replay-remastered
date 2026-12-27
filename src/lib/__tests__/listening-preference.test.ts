@@ -104,7 +104,7 @@ it('uses the reporting year and distinguishes new releases from new recordings o
   data.songs[34].releaseYear = data.year;
   const fresh = buildReplayReport(data);
   expect(fresh.portrait.verdict.preference).toBe('fresh');
-  expect(fresh.portrait.verdict.summary).toBe('看到新歌就先加进来，好不好听再说。');
+  expect(fresh.portrait.verdict.summary).toBe('看到新歌就先加进来，好不好听再说');
   expect(posterEdition(fresh)).toBe('modern');
   data.songs.forEach(song => song.genreNames = ['Classical']);
   const classical = buildReplayReport(data);
@@ -119,7 +119,7 @@ it('requires both breadth and coverage before describing mixed tastes', () => {
   expect(buildReplayReport(data).portrait.verdict.preference).not.toBe('mixed');
   data.songs[79].genreNames = ['Country'];
   expect(buildReplayReport(data).portrait.verdict).toMatchObject({
-    preference: 'mixed', summary: '连我自己都好奇下一首会放什么。',
+    preference: 'mixed', summary: '连我自己都好奇下一首会放什么',
   });
   data.songs.forEach((song, i) => song.genreNames = [i < 26 ? 'Rock' : tags[1 + i % 5]]);
   expect(buildReplayReport(data).portrait.verdict.preference).not.toBe('mixed');
@@ -139,7 +139,7 @@ it('keeps music tastes independent of age and identifies repeated artists withou
   data.songs.forEach((song, i) => song.artistName = i < 40 ? 'Artist' : `Artist ${i}`);
   const report = buildReplayReport(data);
   expect(report.portrait.verdict.preference).toBe('favorites');
-  expect(report.portrait.verdict.summary).toBe('那几位一出新唱片，我还没听就想说好听。');
+  expect(report.portrait.verdict.summary).toBe('那几位一出新唱片，我还没听就想说好听');
   const edition = posterEdition(report);
   report.portrait.age.listeningAge = 19;
   expect(posterEdition(report)).toBe(edition);
@@ -152,7 +152,7 @@ it('uses a neutral line when artist or release information is incomplete', () =>
   data.songs.forEach(song => song.releaseYear = 0);
   const report = buildReplayReport(data, undefined, 'zh');
   expect(report.portrait.verdict).toMatchObject({
-    preference: null, title: '新建播放列表', aside: '我不想被定义。',
+    preference: null, title: '新建播放列表', aside: '我不想被定义',
   });
 });
 

@@ -4,7 +4,6 @@
   import { fitReading } from '../../ui/reading-layout';
   import type { RankedSong, ReplayReport, SlidePalette, SlideTintHandler } from '../../types';
   import { buildSlidePalette, hexToRgb, hslToHex, normalizeHex, relativeLuminance, rgbToHsl } from '../../color';
-  import { dropFromRibbon } from '../../motion/ribbon-drop';
   import GlassList from '../../ui/GlassList.svelte';
   import { appleMusicLink } from '../../ui/apple-music-link';
   import { genreTreemap, type CoverTile, type Rect } from '../../genre-treemap';
@@ -95,14 +94,6 @@
 
   let brokenCovers = $state<Record<string, boolean>>({});
 
-  const island = $derived.by(() => {
-    const found = report.analysis.territories.island;
-    if (found) return found;
-    const lone = allGenres.find((genre) => genre.key !== OTHER_KEY && genre.count === 1 && genre.songs.length === 1);
-    return lone ? { name: lone.name, rank: lone.songs[0].rank } : null;
-  });
-  const islandTrack = $derived(island ? trackAt(report.analysis, island.rank) : null);
-
   const share = (value: number, span: number) => `${((value / span) * 100).toFixed(3)}%`;
   const placeIn = (rect: Rect, frame: Rect) =>
     `left: ${share(rect.x - frame.x, frame.width)}; top: ${share(rect.y - frame.y, frame.height)}; width: ${share(rect.width, frame.width)}; height: ${share(rect.height, frame.height)}`;
@@ -172,9 +163,6 @@
     allGenres,
     total,
     selectedKey,
-    island: island && islandTrack
-      ? { title: i18n.t('slide08.loneTrack', { genre: island.name }), song: islandTrack }
-      : undefined,
   }));
 </script>
 
@@ -313,32 +301,6 @@
       </GlassList>
     </div>
   {/if}
-
-  {#if island && islandTrack}
-    {@const title = i18n.t('slide08.loneTrack', { genre: island.name })}
-    {@const genre = allGenres.find(item => item.key === island.name)}
-    <GlassList
-      items={[islandTrack]}
-      ordered={false}
-      label={title}
-      key={song => song.id}
-      name={() => title}
-      meta={song => `#${song.rank} ${i18n.quote(catalogLabel(song.name))} ${catalogLabel(song.artistName)}`}
-      action="song-link"
-      href={song => song.appleMusicUrl}
-    >
-      {#snippet lead(song)}
-        {@render marker(toneFor(genre?.color ?? song.artwork.bgColor, palette))}
-      {/snippet}
-      {#snippet trail(song)}
-        <span class="stack" aria-hidden="true">
-          <span class="sleeve" style:--i={0} use:dropFromRibbon={{ rank: song.rank, hex: song.artwork.bgColor, delay: 120 }}>
-            <img data-artwork-color={song.artwork.bgColor} src={artworkThumb(song.artwork.url)} alt="" width="34" height="34" decoding="async" />
-          </span>
-        </span>
-      {/snippet}
-    </GlassList>
-  {/if}
 </article>
 
 <style>
@@ -372,6 +334,8 @@
   }
 
   .slogan-em {
+    display: inline-block;
+    max-width: 100%;
     color: var(--text-primary);
     font-size: 1.18em;
   }
@@ -717,7 +681,7 @@
     }
 
     .genres {
-      grid-area: 1 / 2 / 4 / 3;
+      grid-area: 1 / 2 / 3 / 3;
       align-self: center;
     }
   }

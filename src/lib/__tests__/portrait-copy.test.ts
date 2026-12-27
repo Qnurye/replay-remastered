@@ -85,7 +85,7 @@ it('keeps the three personas distinct in every shared chapter', () => {
     { label: '近期常听', value: '4 首' },
   ]);
   expect(curator.identity.subtitle).toBe('推荐算法大概已经放弃给我分类了');
-  expect(classical.identity.subtitle).toBe('不知道巴赫自己听，会喜欢谁的那半秒停顿。');
+  expect(classical.identity.subtitle).toBe('不知道巴赫自己听，会喜欢谁的那半秒停顿');
   expect(singles.identity.subtitle).toBe('刚发出来就这么抓耳朵，明年得什么歌才压得住它？');
   expect(curator.portrait.cues.identity?.proof).toBe('榜单里有 13 种曲风，最多的一种也只有 16 首。');
   expect(classical.portrait.cues.identity?.proof).toBe('你最常听的 100 首歌里，有 83 首是古典音乐。');
@@ -117,7 +117,7 @@ it('keeps the three personas distinct in every shared chapter', () => {
   });
   expect(curator.portrait.cues['artists-albums']?.line).toBe('年度前 50 首单曲里，这两张专辑各占了 6 首。');
   expect(curator.portrait.cues['top-songs']).toMatchObject({
-    line: '听一遍《20210310》的时间，够听 3 遍《Feather》。', proof: '#3 7:31 对比 #1 2:22',
+    line: '《20210310》7:31，可以循环《Feather》3 次', proof: '#3 7:31 对比 #1 2:22',
   });
   expect(curator.portrait.cues['new-vs-old']).toMatchObject({
     line: '今年榜单里 2026 年新歌占 22%（22 首）。', proof: '第 2 名起出现 2026 年新歌',
@@ -159,7 +159,7 @@ it('finds different details for two listeners with the same title', () => {
   const classical = reportFor(dataset('classical-archivist'));
   const regular = reportFor(dataset('edge-outdated-year'));
   expect(regular.identity.label).not.toBe(classical.identity.label);
-  expect(regular.identity.subtitle).toBe('怎么往下翻老是这张封面？');
+  expect(regular.identity.subtitle).toBe('怎么往下翻老是《丑奴儿》的封面？');
   expect(regular.portrait.verdict.example).toMatchObject({ label: '丑奴儿', value: '5 首' });
   expect(regular.portrait.overlap.eligible).toHaveLength(40);
   const other = dataset('classical-archivist');
@@ -167,12 +167,12 @@ it('finds different details for two listeners with the same title', () => {
     song.composerName = song.composerName === 'Johann Sebastian Bach' ? 'Claude Debussy' : undefined;
   }
   expect(reportFor(other).identity.label).toBe(classical.identity.label);
-  expect(reportFor(other).identity.subtitle).toBe('不知道德彪西自己听，会喜欢谁的那半秒停顿。');
+  expect(reportFor(other).identity.subtitle).toBe('不知道德彪西自己听，会喜欢谁的那半秒停顿');
   expect(reportFor(other).portrait.verdict.example?.value).toContain('17 首');
   for (const song of other.songs) {
     if (song.artistName !== 'Glenn Gould') song.composerName = undefined;
   }
-  expect(reportFor(other).identity.subtitle).toBe('翻到熟曲子，我还是先看是哪版录音。');
+  expect(reportFor(other).identity.subtitle).toBe('翻到熟曲子，我还是先看是哪版录音');
 });
 
 it('bases the shuffle line on distinct ranked genres, never track titles or missing genres', () => {
@@ -203,7 +203,7 @@ it('only describes an artist spanning releases when they have both old and new s
   expect(reportFor(data).identity.subtitle).toBe(listenerNotes.zh.newLeader('Northbound', first.portrait.split.current.length - 1));
   older.releaseYear = data.year - 8;
   const mixed = reportFor(data);
-  expect(mixed.identity.subtitle).toBe('希望等杨乃文下次发新歌的时候，我还在听以前的歌。');
+  expect(mixed.identity.subtitle).toBe('希望等杨乃文下次发新歌的时候，我还在听以前的歌');
   expect(mixed.portrait.verdict.example).toMatchObject({ label: '#1, #10', value: '2026, 2018' });
 });
 
@@ -675,11 +675,11 @@ it('distinguishes the playback position from rank and crosses the hour strictly 
   });
   const [long, , short] = data.songs;
   expect(portrait.cues['top-songs']).toMatchObject({
-    line: `听一遍《${long.name}》的时间，够听 3607 遍《${short.name}》。`, proof: '#2 30:00 对比 #8 0:00',
+    line: `《${long.name}》30:00，可以循环《${short.name}》3607 次`, proof: '#2 30:00 对比 #8 0:00',
   });
   long.name = 'A song title longer than twenty-four characters';
   const line = reportFor(data).portrait.cues['top-songs']?.line ?? '';
-  expect(line).toBe('听得最多的 3 首歌里，最长一首够循环播放最短这首 3607 次。');
+  expect(line).toBe(`《${long.name}》30:00，可以循环《${short.name}》3607 次`);
   expect(hanCount(line)).toBeLessThanOrEqual(26);
   data.songs[2].durationInMillis = 1000000;
   expect(reportFor(data).portrait.cues['top-songs']).toMatchObject({

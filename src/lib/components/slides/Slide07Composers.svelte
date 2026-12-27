@@ -5,6 +5,7 @@
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { countLabel } from '../../i18n/count-label';
+  import { creditLine, creditPhrases, type CreditDetail } from '../../i18n/credit-line';
   import { canonical } from '../../catalog-name';
   import type { PortraitComposerAlbum, RankedSong, ReplayReport, SlideTintHandler } from '../../types';
   import { observeReducedMotion } from '../../motion/transition';
@@ -14,7 +15,7 @@
   import ListExpansion from '../../ui/ListExpansion.svelte';
   import GlassList from '../../ui/GlassList.svelte';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
-  import { posterCaption, usePagePoster } from '../../poster/page';
+  import { usePagePoster } from '../../poster/page';
   import { composerPoster } from '../../poster/pages/composers';
   import { trackAt } from '../../report-tracks';
 
@@ -88,9 +89,8 @@
   let userChose = $state(false);
   let focusName = $state<string | null>(null);
   let albumsOpen = $state(true);
-  let detailTab = $state<'tracks' | 'performers' | null>(null);
+  let detailTab = $state<CreditDetail | null>(null);
   let detailOpen = $state(false);
-  const expanded = $derived(view === 'credit' && detailOpen);
 
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
 
@@ -124,6 +124,8 @@
 
   const lead = $derived<Credit | undefined>(credits[0]);
   const focus = $derived<Credit | undefined>(credits.find((credit) => credit.name === focusName) ?? lead);
+  const phrases = $derived(focus ? creditPhrases(focus.songs.length, focus.artists.length, i18n.locale) : []);
+  const expanded = $derived(view === 'credit' && detailOpen && phrases.some((phrase) => phrase.detail === detailTab));
   const tiles = $derived(focus ? mosaicOf(focus.songs) : []);
 
   const bloom = $derived(normalizeHex(focus?.albums[0]?.bgColor ?? focus?.songs[0]?.artwork.bgColor ?? '#8a7f72'));
@@ -177,7 +179,7 @@
     focusName = credit.name;
   }
 
-  function toggleDetail(tab: 'tracks' | 'performers', event: MouseEvent) {
+  function toggleDetail(tab: CreditDetail, event: MouseEvent) {
     event.stopPropagation();
     detailOpen = !detailOpen || detailTab !== tab;
     detailTab = tab;
@@ -283,7 +285,7 @@
     if (!focus) return;
     composerPoster(page, {
       name: focus.name,
-      stats: posterCaption(songCount(focus.songs.length), countLabel('slide07.performers', { count: focus.artists.length })),
+      stats: creditLine(focus.songs.length, focus.artists.length, i18n.locale),
       mosaic: tiles,
       columns: MOSAIC_COLUMNS,
       bands: MOSAIC_ROWS,
@@ -331,30 +333,25 @@
                 {/if}
               </span>
             {/key}
-            <div class="credit-stats">
-              <button
-                data-action="credit-tracks"
-                type="button"
-                class="credit-stat tabular"
-                aria-controls={detailId}
-                aria-expanded={expanded && detailTab === 'tracks'}
-                onclick={(event) => toggleDetail('tracks', event)}
-              >
-                <span><RollingNumber value={songCount(focus.songs.length)} /></span>
-                <span class="stat-caret" class:is-open={expanded && detailTab === 'tracks'} aria-hidden="true"></span>
-              </button>
-              <button
-                data-action="credit-performers"
-                type="button"
-                class="credit-stat tabular"
-                aria-controls={detailId}
-                aria-expanded={expanded && detailTab === 'performers'}
-                onclick={(event) => toggleDetail('performers', event)}
-              >
-                <span><RollingNumber value={countLabel('slide07.performers', { count: focus.artists.length })} /></span>
-                <span class="stat-caret" class:is-open={expanded && detailTab === 'performers'} aria-hidden="true"></span>
-              </button>
-            </div>
+            <p class="credit-line">
+              {#each phrases as { text, detail }}
+                {#if detail}
+                  <button
+                    data-action={detail === 'tracks' ? 'credit-tracks' : 'credit-performers'}
+                    type="button"
+                    class="credit-stat tabular"
+                    aria-controls={detailId}
+                    aria-expanded={expanded && detailTab === detail}
+                    onclick={(event) => toggleDetail(detail, event)}
+                  >
+                    <RollingNumber value={text} />
+                    <span class="stat-caret" class:is-open={expanded && detailTab === detail} aria-hidden="true"></span>
+                  </button>
+                {:else}
+                  {text}
+                {/if}
+              {/each}
+            </p>
           </div>
         </div>
       </div>
@@ -663,32 +660,39 @@
     bottom: -4px;
   }
 
-  .credit-stats {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 8px;
+  .credit-line {
+    isolation: isolate;
+    max-width: 100%;
+    margin: 0;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    line-height: 26px;
+    color: var(--text-secondary);
+    text-wrap: balance;
   }
 
   .credit-stat {
     position: relative;
-    isolation: isolate;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    min-height: 44px;
-    padding: 7px 6px;
+    gap: 5px;
+    padding: 0 4px 0 0;
     border: 0;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-xs);
     background: none;
-    font-family: var(--font-ui);
-    font-size: 12px;
-    font-weight: 500;
-    letter-spacing: 0.03em;
+    font: inherit;
+    font-weight: 600;
     color: var(--lg-ink);
     white-space: nowrap;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  .credit-stat::after {
+    content: '';
+    position: absolute;
+    inset: -9px -4px;
+    z-index: -1;
   }
 
   .credit-stat[aria-expanded='true'] {

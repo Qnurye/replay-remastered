@@ -3,6 +3,7 @@
   import RollingNumber from '../../ui/RollingNumber.svelte';
   import { interruptDrag } from '../../motion/pointer-interruption';
   import InsightSlide from '../../ui/InsightSlide.svelte';
+  import { artworkThumb } from '../../api/apple-artwork';
   import { canonical } from '../../catalog-name';
   import type { ReplayReport, SlideTintHandler } from '../../types';
   import { buildSlidePalette, normalizeHex } from '../../color';
@@ -11,7 +12,9 @@
   import GlassPanel from '../../ui/GlassPanel.svelte';
   import { appleMusicLink } from '../../ui/apple-music-link';
   import MonthTicks from '../../ui/MonthTicks.svelte';
-  import { monthlyLeaders } from '../../monthly-leaders';
+  import { leaderNames, monthlyWinners } from '../../monthly-leaders';
+  import { monthlySpotlights, type MonthlySpotlight } from '../../monthly-spotlight';
+  import { prefersReducedMotion } from '../../motion/reduced-motion';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { monthName } from '../../i18n/listening-copy';
@@ -31,10 +34,12 @@
   const shape = $derived(hasYearShape(report.insights) ? report.insights : null);
   const peak = $derived(shape && peakMonth(shape));
   const highlights = $derived(monthlySongs(report.portrait.pulse.monthly, report.analysis.tracks, shape ?? undefined));
-  const leaders = $derived(monthlyLeaders(report.analysis.tracks, report.portrait.pulse.monthly));
+  const winners = $derived(monthlyWinners(report.analysis.tracks, report.portrait.pulse.monthly));
+  const leaders = $derived(leaderNames(winners));
+  const spotlights = $derived(monthlySpotlights(winners, highlights));
   const hasArtist = $derived(leaders.some(month => month.artist));
   const hasAlbum = $derived(leaders.some(month => month.album));
-  const selectable = $derived([...highlights.keys()].sort((a, b) => a - b));
+  const selectable = $derived(spotlights.flatMap((winner, month) => winner ? [month] : []));
   const levels = $derived.by(() => {
     if (!shape) return [];
     const loudest = Math.max(...shape.monthlyMs);
@@ -43,9 +48,9 @@
   const headline = $derived(report.portrait.cues['year-pulse']!.line);
   const story = $derived(shape && peak !== null ? monthStory(shape.monthlyMs, peak, highlights.has(peak)) : null);
 
-  const defaultMonth = $derived(peak !== null && highlights.has(peak) ? peak : selectable.at(-1) ?? null);
+  const defaultMonth = $derived(peak !== null && spotlights[peak] ? peak : selectable.at(-1) ?? null);
   let picked = $state<number | null>(null);
-  const activeMonth = $derived(picked !== null && highlights.has(picked) ? picked : defaultMonth);
+  const activeMonth = $derived(picked !== null && spotlights[picked] ? picked : defaultMonth);
   const active = $derived(activeMonth === null ? undefined : highlights.get(activeMonth));
   const note = $derived(story ? monthNote(story, i18n.locale) : undefined);
   const hideNote = $derived(story?.kind === 'song' && activeMonth !== peak);
@@ -55,7 +60,7 @@
     if (month === null) return;
     yearPulsePoster(page, {
       headline, note: hideNote ? undefined : note, levels, peak, month,
-      ms: shape?.monthlyMs[month], leader: leaders[month], highlights, selectable,
+      ms: shape?.monthlyMs[month], leader: leaders[month], highlights, spotlights,
     });
   });
 
@@ -70,40 +75,50 @@
     if (matches.length === 1) return matches[0];
   });
 
-  let rail = $state<HTMLElement>();
+  let timeline = $state<HTMLElement>();
   let scrub: { left: number; width: number; moved: boolean } | null = null;
 
   $effect(() => () => onTintOverride?.(null));
 
   $effect(() => {
-    if (active) onTintOverride?.(buildSlidePalette(active.artwork), activeMatch);
+    const art = active?.artwork ?? (activeMonth !== null && spotlights[activeMonth]?.artwork);
+    onTintOverride?.(art ? buildSlidePalette(art) : null, activeMatch);
+  });
+
+  $effect(() => {
+    const card = timeline?.querySelector<HTMLElement>(`[data-month="${activeMonth}"]`);
+    if (!timeline || !card) return;
+    timeline.scrollTo({
+      left: card.offsetLeft - (timeline.clientWidth - card.offsetWidth) / 2,
+      behavior: picked === null || prefersReducedMotion() ? 'instant' : 'smooth',
+    });
   });
 
   function select(month: number) {
-    if (highlights.has(month)) picked = month;
+    if (spotlights[month]) picked = month;
   }
 
-  function beginScrub(event: PointerEvent) {
+  function beginScrub(event: PointerEvent & { currentTarget: HTMLElement }) {
     event.stopPropagation();
-    if (!rail || !event.isPrimary || event.button !== 0) return;
-    const box = rail.getBoundingClientRect();
-    scrub = { left: box.left, width: box.width, moved: false };
+    if (!event.isPrimary || event.button !== 0) return;
+    const { left, width } = event.currentTarget.getBoundingClientRect();
+    scrub = { left, width, moved: false };
   }
 
-  function moveScrub(event: PointerEvent) {
-    if (!scrub || !scrub.width) return;
+  function scrubTo(event: PointerEvent) {
+    if (!scrub?.width) return;
     const month = Math.min(11, Math.max(0, Math.floor((event.clientX - scrub.left) / scrub.width * 12)));
-    if (month === activeMonth || !highlights.has(month)) return;
+    if (month === activeMonth || !spotlights[month]) return;
     scrub.moved = true;
     select(month);
   }
 
-  function endScrub() {
-    if (scrub?.moved) {
-      if (rail?.contains(document.activeElement)) {
-        rail.querySelector<HTMLElement>('[aria-checked="true"]')?.focus({ preventScroll: true });
-      }
-    }
+  function endScrub(event: PointerEvent) {
+    if (!scrub?.moved) scrubTo(event);
+    scrub = null;
+  }
+
+  function cancelScrub() {
     scrub = null;
   }
 
@@ -115,7 +130,7 @@
     const next = selectable[Math.max(0, Math.min(selectable.length - 1, index + (event.key === 'ArrowRight' ? 1 : -1)))];
     if (next === undefined) return;
     select(next);
-    rail?.querySelector<HTMLElement>(`[data-month="${next}"]`)?.focus();
+    timeline?.querySelector<HTMLElement>(`[data-month="${next}"]`)?.focus({ preventScroll: true });
   }
 
   const monthLabel = (month: number) => {
@@ -134,121 +149,135 @@
   </svg>
 {/snippet}
 
+{#snippet spotlight({ kind, name, artistName, artwork }: MonthlySpotlight, month: number)}
+  {@const lang = catalogLang(i18n.locale, name, artistName)}
+  {@const label = catalogLabel(name)}
+  <span class="month-label">{i18n.month(month + 1)}</span>
+  <span class="month" class:is-active={month === activeMonth}>
+    {#if artwork}
+      <img class="month-cover" src={artworkThumb(artwork.url)} alt="" width="80" height="80" loading="lazy" decoding="async" draggable="false" style:background={normalizeHex(artwork.bgColor)} />
+    {:else}
+      <span class="month-cover is-initial" aria-hidden="true">{Array.from(label)[0]}</span>
+    {/if}
+  </span>
+  <span class="winner" {lang}>{kind === 'song' ? i18n.quote(label) : label}</span>
+  {#if kind !== 'song'}
+    <span class="winner-detail">{i18n.t(kind === 'artist' ? 'pulse.artist' : 'pulse.album')}</span>
+  {:else if artistName}
+    <span class="winner-detail" {lang}>{catalogLabel(artistName)}</span>
+  {/if}
+{/snippet}
+
 <InsightSlide {headline} {note} {hideNote}>
   {#snippet children(headingId)}
     <div class="body">
       {#if shape}
         <figure class="chart">
           <div
-            bind:this={rail}
             class="bars"
-            role={selectable.length ? 'radiogroup' : 'img'}
+            role="img"
             aria-labelledby={headingId}
-            tabindex="-1"
             data-interactive={selectable.length ? '' : undefined}
             data-gesture={selectable.length ? 'month-rail' : undefined}
             onpointerdown={selectable.length ? beginScrub : undefined}
-            onpointermove={moveScrub}
+            onpointermove={scrubTo}
             onpointerup={endScrub}
-            {@attach interruptDrag(endScrub)}
-            onpointerleave={endScrub}
-            onkeydown={step}
+            {@attach interruptDrag(cancelScrub)}
+            onpointerleave={cancelScrub}
           >
             {#each levels as level, month (month)}
-              {#if highlights.has(month)}
-                <button
-                  data-action="month-select"
-                  type="button"
-                  class="column"
-                  class:is-active={month === activeMonth}
-                  role="radio"
-                  aria-checked={month === activeMonth}
-                  aria-label={monthLabel(month)}
-                  tabindex={month === activeMonth ? 0 : -1}
-                  data-month={month}
-                  onclick={() => select(month)}
-                >
-                  <span class="bar" class:is-peak={month === peak} style:--level={level} style:--delay={`${month * 40}ms`}></span>
-                </button>
-              {:else}
-                <span class="column">
-                  <span class="bar" class:is-peak={month === peak} style:--level={level} style:--delay={`${month * 40}ms`}></span>
-                </span>
-              {/if}
+              <span class="column" class:is-active={month === activeMonth} class:is-selectable={Boolean(spotlights[month])}>
+                <span class="bar" class:is-peak={month === peak} style:--level={level} style:--delay={`${month * 40}ms`}></span>
+              </span>
             {/each}
           </div>
           <MonthTicks at={month => (month + 0.5) / 12} />
         </figure>
-      {:else if selectable.length}
-        <div class="covers" role="radiogroup" aria-labelledby={headingId} tabindex="-1" bind:this={rail} onkeydown={step}>
-          {#each selectable as month (month)}
-            {@const song = highlights.get(month)!}
-            <button
-              data-action="month-select"
-              type="button"
-              class="month"
-              class:is-active={month === activeMonth}
-              role="radio"
-              aria-checked={month === activeMonth}
-              aria-label={monthLabel(month)}
-              tabindex={month === activeMonth ? 0 : -1}
-              data-month={month}
-              data-interactive
-              onclick={() => select(month)}
-            >
-              <img class="month-cover" src={song.artwork.url} alt="" width="48" height="48" loading="lazy" decoding="async" draggable="false" style:background={normalizeHex(song.artwork.bgColor)} />
-              <span class="month-label">{i18n.month(month + 1)}</span>
-            </button>
+      {/if}
+
+      {#if selectable.length}
+        <div
+          bind:this={timeline}
+          class="timeline"
+          role="radiogroup"
+          aria-labelledby={headingId}
+          tabindex="-1"
+          data-local-drag
+          onkeydown={step}
+        >
+          {#each spotlights as winner, month (month)}
+            {#if winner}
+              <button
+                data-action="month-select"
+                type="button"
+                class="card"
+                class:is-active={month === activeMonth}
+                role="radio"
+                aria-checked={month === activeMonth}
+                aria-label={monthLabel(month)}
+                tabindex={month === activeMonth ? 0 : -1}
+                data-month={month}
+                data-interactive
+                onclick={() => select(month)}
+              >
+                {@render spotlight(winner, month)}
+              </button>
+            {/if}
           {/each}
         </div>
       {/if}
 
-      {#if active && activeMonth !== null}
-        {@const song = active}
-        {@const songTitle = catalogLabel(song.name)}
+      {#if activeMonth !== null}
         {@const leader = leaders[activeMonth]}
-        <GlassPanel as="section" label={i18n.t('pulse.monthTop', { month: monthName(activeMonth, i18n.locale) })}>
+        {@const title = i18n.t('pulse.monthTop', { month: monthName(activeMonth, i18n.locale) })}
+        <GlassPanel as="section" label={title}>
           <div class="month-result" style:--result-height={hasArtist && hasAlbum ? '169px' : hasArtist || hasAlbum ? '143px' : undefined} aria-live="polite" aria-atomic="true">
-            <div class="readout">
-              <img
-                class="readout-cover"
-                src={song.artwork.url}
-                alt={catalogLabel(song.albumName)}
-                width="56"
-                height="56"
-                decoding="async"
-                style:background={normalizeHex(song.artwork.bgColor)}
-                use:dropFromRibbon={{ rank: activeMatch?.rank ?? 1, hex: song.artwork.bgColor, disabled: picked !== null || !activeMatch }}
-              />
-              <div class="readout-text">
-                <span class="caption"><RollingNumber value={i18n.t('pulse.monthTop', { month: monthName(activeMonth, i18n.locale) })} /></span>
-                <span class="title" lang={catalogLang(i18n.locale, song.name, song.artistName)} title={songTitle}>{i18n.quote(songTitle)}</span>
-                {#if song.artistName}
-                  <span class="artist" lang={catalogLang(i18n.locale, song.name, song.artistName)}>{catalogLabel(song.artistName)}</span>
-                {/if}
+            {#if active}
+              {@const song = active}
+              {@const songTitle = catalogLabel(song.name)}
+              <div class="readout">
+                <img
+                  class="readout-cover"
+                  src={song.artwork.url}
+                  alt={catalogLabel(song.albumName)}
+                  width="56"
+                  height="56"
+                  decoding="async"
+                  style:background={normalizeHex(song.artwork.bgColor)}
+                  use:dropFromRibbon={{ rank: activeMatch?.rank ?? 1, hex: song.artwork.bgColor, disabled: picked !== null || !activeMatch }}
+                />
+                <div class="readout-text">
+                  <span class="caption"><RollingNumber value={title} /></span>
+                  <span class="title" lang={catalogLang(i18n.locale, song.name, song.artistName)} title={songTitle}>{i18n.quote(songTitle)}</span>
+                  {#if song.artistName}
+                    <span class="artist" lang={catalogLang(i18n.locale, song.name, song.artistName)}>{catalogLabel(song.artistName)}</span>
+                  {/if}
+                </div>
+                <a
+                  data-action="song-link"
+                  class="readout-link"
+                  {...appleMusicLink(song.appleMusicUrl)}
+                  aria-label={`${i18n.t('common.appleMusic')}: ${songTitle}`}
+                  data-interactive
+                  onpointerdown={stop}
+                >
+                  <span>{i18n.t('common.appleMusic')}</span>
+                  {@render arrow()}
+                </a>
               </div>
-              <a
-                data-action="song-link"
-                class="readout-link"
-                {...appleMusicLink(song.appleMusicUrl)}
-                aria-label={`${i18n.t('common.appleMusic')}: ${songTitle}`}
-                data-interactive
-                onpointerdown={stop}
-              >
-                <span>{i18n.t('common.appleMusic')}</span>
-                {@render arrow()}
-              </a>
-            </div>
-            {#if hasArtist || hasAlbum}
+            {:else}
+              <div class="readout">{title}</div>
+            {/if}
+            {#if leader.artist || leader.album}
               <dl class="leaders">
                 {#if leader.artist}
                   {@const artistName = catalogLabel(leader.artist)}
-                  <dt>{i18n.t('slide04.topArtist')}</dt>
+                  <dt>{i18n.t('pulse.artist')}</dt>
                   <dd lang={catalogLang(i18n.locale, leader.artist)} title={artistName}>{artistName}</dd>
                 {/if}
                 {#if leader.album}
                   {@const albumName = catalogLabel(leader.album)}
-                  <dt>{i18n.t('slide04.topAlbum')}</dt>
+                  <dt>{i18n.t('pulse.album')}</dt>
                   <dd lang={catalogLang(i18n.locale, leader.album)} title={albumName}>{albumName}</dd>
                 {/if}
               </dl>
@@ -274,22 +303,20 @@
   }
 
   .column,
-  .month {
+  .card {
     --month-radius: var(--radius-sm);
     --month-inset: clamp(4px, 1.7cqi, 7px);
     --mark-radius: max(0px, calc(var(--month-radius) - var(--month-inset)));
-    border-radius: var(--month-radius);
   }
 
   .bars {
     display: grid;
     grid-template-columns: repeat(12, minmax(0, 1fr));
     gap: 2px;
-    height: clamp(116px, 25svh, 220px);
+    height: clamp(72px, 14svh, 132px);
     touch-action: pan-y;
     user-select: none;
     -webkit-user-select: none;
-    outline: none;
   }
 
   .column {
@@ -298,32 +325,21 @@
     display: block;
     min-width: 0;
     height: 100%;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
   }
 
-  span.column {
-    cursor: default;
+  .column.is-selectable {
+    cursor: pointer;
   }
 
   .column,
   .month {
+    border-radius: var(--month-radius);
     transition: background-color 180ms var(--ease-editorial);
   }
 
   .column.is-active,
   .month.is-active {
     background-color: color-mix(in srgb, currentColor 12%, transparent);
-  }
-
-  .column:focus-visible,
-  .month:focus-visible {
-    outline: 2px solid var(--text-primary);
-    outline-offset: -2px;
   }
 
   .bar {
@@ -348,28 +364,47 @@
     }
   }
 
-  .covers {
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 4px;
-    margin: 0 -6px;
+  .timeline {
+    position: relative;
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    touch-action: pan-x pan-y;
     outline: none;
   }
 
-  .month {
-    position: relative;
-    isolation: isolate;
+  .timeline::-webkit-scrollbar {
+    display: none;
+  }
+
+  .card {
+    flex: 0 0 clamp(90px, 28cqi, 112px);
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: 5px;
     min-width: 0;
-    padding: var(--month-inset);
+    padding: 0;
     border: 0;
     background: none;
     color: inherit;
-    cursor: pointer;
+    text-align: start;
     -webkit-tap-highlight-color: transparent;
+    cursor: pointer;
+  }
+
+  .card:focus-visible {
+    outline: none;
+  }
+
+  .card:focus-visible .month {
+    outline: 2px solid var(--text-primary);
+    outline-offset: -2px;
+  }
+
+  .month {
+    display: block;
+    padding: var(--month-inset);
   }
 
   .month-cover {
@@ -382,11 +417,44 @@
     pointer-events: none;
   }
 
-  .month-label {
+  .month-cover.is-initial {
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    font: 500 28px/1 var(--font-ui);
+  }
+
+  .month-label,
+  .winner,
+  .winner-detail {
+    overflow: hidden;
+    margin-inline: var(--month-inset);
     font-family: var(--font-ui);
-    font-size: 10px;
-    line-height: 1;
+  }
+
+  .month-label,
+  .winner-detail {
+    font-size: 12px;
+    line-height: 17px;
+    text-overflow: ellipsis;
     white-space: nowrap;
+    color: var(--text-secondary);
+  }
+
+  .card.is-active .month-label {
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .winner {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 17px;
+    overflow-wrap: anywhere;
     color: var(--text-primary);
   }
 
@@ -523,9 +591,17 @@
     }
   }
 
+  @media (max-width: 719px) {
+    .timeline {
+      --bleed: clamp(16px, 5vw, 24px);
+      margin-inline: calc(-1 * var(--bleed));
+      padding-inline: var(--bleed);
+    }
+  }
+
   @media (min-width: 720px) {
     .bars {
-      height: clamp(180px, 32dvh, 260px);
+      height: clamp(112px, 20dvh, 200px);
     }
   }
 </style>

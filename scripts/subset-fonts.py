@@ -158,7 +158,7 @@ def make_cjk(locale, region):
     headings = extract('landing.questionFallback')
     palette = extract('slide01.mood', 'slide01.shelf', 'slide01.hero') - headings
     units = extract('slide02.topSong', 'slide02.secondSong', 'slide02.thirdSong', 'slide02.nthSong',
-                    'slide03.loopUnit', 'slide04.countUnit', 'slide05.ageUnit', 'slide06.unitYears',
+                    'slide04.countUnit', 'slide05.ageUnit', 'slide06.unitYears',
                     'chapter.composers') - palette
     controls = extract('landing.connect', 'landing.openMine', 'landing.loading', 'landing.importHistory',
                        'landing.private', 'common.sessionSaved', 'common.signOut')

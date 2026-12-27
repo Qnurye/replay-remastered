@@ -2,7 +2,8 @@ import { expect, it } from 'vitest';
 import { buildReplayReport } from '../analytics';
 import { chapterFacts } from '../chapter-facts';
 import { formatPercent, t } from '../i18n';
-import { clock } from '../report-tracks';
+import { durationComparison } from '../i18n/duration-comparison';
+import { clock, durationPair } from '../report-tracks';
 import { mockPage } from '../poster/__tests__/mock-page';
 import { topSongsPoster } from '../poster/pages/library';
 import { computePosterLayout, posterSides } from '../poster/render-poster';
@@ -27,80 +28,50 @@ function history(size = 160) {
   return historySources(input);
 }
 
-it('appends the longest song without changing the top ten order or total', () => {
+function importedLineup(durations: Record<number, number>, fallback = 180000, estimated?: number) {
   const { imported } = history();
-  for (const song of imported.dataset.songs) song.durationInMillis = 180000;
-  imported.dataset.songs[100].durationInMillis = 61000;
-  imported.dataset.songs[159].durationInMillis = 610999;
+  for (const song of imported.dataset.songs) {
+    song.durationInMillis = durations[song.rank] ?? fallback;
+    song.estimatedDuration = song.rank === estimated;
+  }
   const { dataset, tierB } = historySources(imported);
   const report = buildReplayReport(dataset, tierB, 'zh');
   const page = mockPage(report, 'zh');
   const songs = report.topSongs;
+  topSongsPoster(page, {
+    songs, active: songs[1],
+    seconds: song => (song.estimatedDuration ? '≈' : '') + clock(song.durationInMillis / 1000),
+  });
+  expect(page.text.mock.calls.map(([text]) => text)).toEqual(['单曲榜']);
+  const rows = page.row.mock.calls.map(([row]) => row);
+  expect(rows.map(row => row.title)).toEqual(songs.map(song => song.name));
+  expect(rows).toHaveLength(10);
+  const pair = durationPair(report);
+  const line = pair && durationComparison(pair.longest, pair.shortest, 'zh');
+  return { rows, pair, line, report };
+}
+
+it('names the two extremes from the full import on screen but keeps the poster to ten songs', () => {
+  const { report, pair, line } = importedLineup({ 101: 61000, 160: 610999 });
   expect(report.portrait.mix.totalSeconds).toBe(1800);
-  topSongsPoster(page, { songs, active: songs[1], extremes: null, seconds: song => clock(song.durationInMillis / 1000) });
-  expect(page.text.mock.calls.map(([text]) => text)).toEqual([
-    '最长的一首', '10 分 11 秒', '最短的一首 1 分 1 秒，可以循环 10 次',
-  ]);
-  const rows = page.row.mock.calls;
-  expect(rows).toHaveLength(11);
-  expect(rows.slice(0, 10).map(([row]) => row.title)).toEqual(songs.map(song => song.name));
-  const [extra, top, height] = rows[10];
-  const song = dataset.songs[159];
-  expect(extra).toMatchObject({
-    title: song.name, detail: song.artistName, artwork: song.artwork, leading: '160', trailing: '10:11',
-  });
-  expect(top).toBeGreaterThan(rows[9][1] + rows[9][2]);
-  expect(top + height).toBeLessThan(1808);
+  expect(pair).toMatchObject({ longest: { rank: 160 }, shortest: { rank: 101 }, fits: 10 });
+  expect(line).toBe('《Track 159》10 分 11 秒，可以循环《Track 100》10 次');
 });
 
-it('includes rank 37 even if the shortest song would only fit once', () => {
-  const { imported } = history(40);
-  for (const song of imported.dataset.songs) song.durationInMillis = 180000;
-  imported.dataset.songs[36].durationInMillis = 200000;
-  const { dataset, tierB } = historySources(imported);
-  const report = buildReplayReport(dataset, tierB, 'zh');
-  const page = mockPage(report, 'zh');
-  const songs = report.topSongs;
-  topSongsPoster(page, {
-    songs, active: songs[0], extremes: null, seconds: song => clock(song.durationInMillis / 1000),
-  });
-  expect(page.row.mock.calls[10][0]).toMatchObject({ leading: '37', trailing: '3:20' });
-  expect(page.text.mock.calls.map(([text]) => text)).toEqual(['最长的一首', '3 分 20 秒']);
+it('skips the comparison if the shorter track only fits once', () => {
+  expect(importedLineup({ 37: 200000 }).pair).toBeNull();
 });
 
-it('prints the longest imported track only once when it already appears in the top ten', () => {
-  const { imported } = history(37);
-  for (const song of imported.dataset.songs) song.durationInMillis = 180000;
-  imported.dataset.songs[4].durationInMillis = 440000;
-  const { dataset, tierB } = historySources(imported);
-  const report = buildReplayReport(dataset, tierB, 'zh');
-  const page = mockPage(report, 'zh');
-  const songs = report.topSongs;
-  topSongsPoster(page, { songs, active: songs[1], extremes: null, seconds: song => clock(song.durationInMillis / 1000) });
-  expect(page.row).toHaveBeenCalledTimes(10);
-  expect(page.text.mock.calls.map(([text]) => text)).toEqual([
-    '最长的一首', '7 分 20 秒', '最短的一首 3 分钟，可以循环 2 次',
-  ]);
+it('keeps a long top-ten song and its duration in the original row', () => {
+  const { rows, pair } = importedLineup({ 5: 440000 });
+  expect(rows[4]).toMatchObject({ leading: '05', trailing: '7:20' });
+  expect(pair).toMatchObject({ longest: { rank: 5 }, fits: 2 });
 });
 
-it('labels estimated durations without inventing a top ten total or printing the import size', () => {
-  const { imported } = history(14);
-  const tracks = imported.dataset.songs;
-  for (const song of tracks) song.durationInMillis = 0;
-  tracks[10].durationInMillis = 30000;
-  tracks[13].durationInMillis = 125000;
-  tracks[13].estimatedDuration = true;
-  const { dataset, tierB } = historySources(imported);
-  const report = buildReplayReport(dataset, tierB, 'zh');
-  const page = mockPage(report, 'zh');
-  const songs = report.topSongs;
-  topSongsPoster(page, {
-    songs, active: songs[0], extremes: null,
-    seconds: song => song.estimatedDuration ? '≈' + clock(song.durationInMillis / 1000) : '-',
-  });
-  expect(page.text.mock.calls.map(([text]) => text)).toEqual([
-    '最长的一首', '≈2 分 5 秒', '最短的一首 30 秒，可以循环 ≈4 次',
-  ]);
+it('marks estimated lengths in the comparison and omits unknown durations on the poster', () => {
+  const { rows, line } = importedLineup({ 11: 30000, 14: 125000 }, 0, 14);
+  expect(rows.every(row => row.trailing === undefined)).toBe(true);
+  expect(line).toBe('《Track 013》≈2 分 5 秒，可以循环《Track 010》≈4 次');
 });
 
 it('uses every imported song once across year, recency, composer and genre charts', () => {

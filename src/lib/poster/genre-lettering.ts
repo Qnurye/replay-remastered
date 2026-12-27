@@ -7,7 +7,7 @@ const serif = '400 200px "Instrument Serif", Georgia, serif';
 const black = '900 200px Inter, "Arial Black", sans-serif';
 
 export function letteringFont({ treatment }: GenreDesign) {
-  return ['jazz', 'soul', 'folk', 'cityPop', 'ambient'].includes(treatment) ? serif : black;
+  return ['classical', 'jazz', 'soul', 'folk', 'cityPop', 'ambient'].includes(treatment) ? serif : black;
 }
 
 export function paintGenre(
@@ -43,6 +43,11 @@ export function paintGenre(
   }
 
   switch (treatment) {
+    case 'classical':
+      ctx.transform(1, 0, -0.16, 1, 32, 0);
+      ctx.letterSpacing = '-6px';
+      line(name, 0, 10, 954, 280);
+      break;
     case 'rock':
     case 'metal': {
       const metal = treatment === 'metal';

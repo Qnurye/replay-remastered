@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { shortLabel } from '../../genre-reading';
   import { catalogLabel } from '../../copy/display-text';
   import RollingNumber from '../../ui/RollingNumber.svelte';
   import { interruptDrag } from '../../motion/pointer-interruption';
@@ -165,11 +166,11 @@
     selectedArtist ? catalogLabel(selectedArtist.name) : selectedAlbum ? i18n.quote(catalogLabel(selectedAlbum.name)) : '',
   );
   const heroMetaArtist = $derived(selectedArtist ? '' : catalogLabel(selectedAlbum?.artistName ?? ''));
-  const kicker = $derived(
-    selectedArtist
-      ? i18n.t('slide04.artistKicker', { base: eligibleCount })
-      : i18n.t('slide04.kicker', { base: eligibleCount }),
-  );
+  const kicker = $derived.by(() => {
+    const name = shortLabel(selectedArtist?.name ?? selectedAlbum?.name ?? '');
+    if (name) return i18n.t('slide04.namedKicker', { base: eligibleCount, name: heroTitle });
+    return i18n.t(selectedArtist ? 'slide04.artistKicker' : 'slide04.kicker', { base: eligibleCount });
+  });
   const countUnit = $derived(i18n.t('slide04.countUnit'));
   const appleMusic = $derived(i18n.t('common.appleMusic'));
 
