@@ -59,13 +59,17 @@ function clearLighting(node: HTMLElement) {
   for (const name of LIGHT_VAR_NAMES) node.style.removeProperty(name);
 }
 
-function showBackdrop(node: HTMLElement, { tone, mixed }: GlassBackdrop) {
+function showBackdrop(node: HTMLElement, { tone, mixed, shadowOpacity }: GlassBackdrop) {
   const override = tone && tone !== sceneTone(node) ? tone : undefined;
   if (node.dataset.glassTone !== override) {
     if (override) node.dataset.glassTone = override;
     else delete node.dataset.glassTone;
   }
   node.toggleAttribute('data-glass-mixed', mixed);
+  const shadow = shadowOpacity?.toFixed(3) ?? '';
+  if (node.style.getPropertyValue('--glass-shadow-opacity') !== shadow) {
+    node.style.setProperty('--glass-shadow-opacity', shadow);
+  }
 }
 
 function followScene() {
@@ -257,6 +261,7 @@ function register(node: HTMLElement, kind: BackdropKind, onRim?: RimListener) {
       surfaces.delete(node);
       field?.unobserve(node);
       clearLighting(node);
+      node.style.removeProperty('--glass-shadow-opacity');
       delete node.dataset.glassTone;
       node.removeAttribute('data-glass-mixed');
       if (surfaces.size) return;

@@ -1,5 +1,6 @@
 import { contrastFromLum, isDarkLuminance, luminanceRgb } from '../color';
 import { artworkSampler, parseColor, parseHex, type GlassRect, type Rgb, type Rgba } from './glass-lighting';
+import { floatingShadowOpacity } from './glass-surface';
 
 export type GlassTone = 'dark' | 'light';
 export type BackdropKind = 'surface' | 'artwork' | 'floating';
@@ -7,6 +8,7 @@ export type BackdropKind = 'surface' | 'artwork' | 'floating';
 export interface GlassBackdrop {
   tone?: GlassTone;
   mixed: boolean;
+  shadowOpacity?: number;
 }
 
 interface Probe {
@@ -35,12 +37,15 @@ export function declaredTone(image: HTMLImageElement | null | undefined): GlassT
   return color && toneOfLuminance(luminanceOf(color));
 }
 
-export function resolveBackdrop(samples: readonly number[]): Required<GlassBackdrop> {
+export function resolveBackdrop(samples: readonly number[], kind: BackdropKind = 'surface'): GlassBackdrop {
   const dark = samples.filter(isDarkLuminance).length;
   const mean = samples.reduce((sum, value) => sum + value, 0) / samples.length;
   const tone = dark * 2 === samples.length ? toneOfLuminance(mean) : dark * 2 > samples.length ? 'dark' : 'light';
   const weakest = Math.min(...samples.map((value) => contrastFromLum(value, INK_LUMINANCE[tone])));
-  return { tone, mixed: weakest < LEGIBLE_CONTRAST };
+  return {
+    tone, mixed: weakest < LEGIBLE_CONTRAST,
+    shadowOpacity: kind === 'floating' ? floatingShadowOpacity(mean) : undefined,
+  };
 }
 
 export function createBackdropSampler() {
@@ -118,8 +123,9 @@ export function createBackdropSampler() {
       known &&= probe?.known ?? true;
       samples.push(probe?.luminance ?? bare);
     }
-    if (!content) return { mixed: false };
-    if (known) return resolveBackdrop(samples);
-    return { tone: informed ? resolveBackdrop(samples).tone : undefined, mixed: true };
+    if (!informed) return { mixed: content };
+    const backdrop = resolveBackdrop(samples, kind);
+    if (!known) backdrop.mixed = true;
+    return backdrop;
   };
 }

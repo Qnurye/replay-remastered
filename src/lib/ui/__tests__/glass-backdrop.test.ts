@@ -113,6 +113,18 @@ describe('glass tone', () => {
     expect(resolveBackdrop([0.17]).tone).toBe('dark');
     expect(resolveBackdrop([0.19]).tone).toBe('light');
   });
+
+  it('fades in a floating shadow only as the measured background approaches white', () => {
+    const opacity = (sample: number) => resolveBackdrop([sample], 'floating').shadowOpacity;
+    expect(opacity(0)).toBe(0);
+    expect(opacity(0.55)).toBe(0);
+    expect(opacity(0.75)).toBeCloseTo(0.5);
+    expect(opacity(0.95)).toBe(1);
+    expect(opacity(1)).toBe(1);
+    expect(resolveBackdrop([0.6, 0.9], 'floating').shadowOpacity).toBeCloseTo(0.5);
+    expect(resolveBackdrop([1], 'artwork').shadowOpacity).toBeUndefined();
+    expect(resolveBackdrop([1], 'surface').shadowOpacity).toBeUndefined();
+  });
 });
 
 describe('glass backdrop', () => {
@@ -131,8 +143,8 @@ describe('glass backdrop', () => {
     const bright = layer('color(srgb 1 1 1)');
     useScene(x => [bright, icon, sheen, x < 160 ? dark : bright]);
     const sample = createBackdropSampler();
-    expect(sample(node, box, 'floating')).toEqual({ tone: 'dark', mixed: false });
-    expect(sample(node, { ...box, left: 200 }, 'floating')).toEqual({ tone: 'light', mixed: false });
+    expect(sample(node, box, 'floating')).toEqual({ tone: 'dark', mixed: false, shadowOpacity: 0 });
+    expect(sample(node, { ...box, left: 200 }, 'floating')).toEqual({ tone: 'light', mixed: false, shadowOpacity: 1 });
     expect(parseColor('#fff0')?.alpha).toBe(0);
     expect(parseColor('#00000080')?.alpha).toBeCloseTo(0.5);
   });
@@ -148,7 +160,7 @@ describe('glass backdrop', () => {
     const { node, icon } = surface('#e6c84f');
     const cover = new Picture('readable-dark-cover', '#e6c84f');
     useScene(() => [icon, cover], () => flat(12));
-    expect(createBackdropSampler()(node, box, 'floating')).toEqual({ tone: 'dark', mixed: false });
+    expect(createBackdropSampler()(node, box, 'floating')).toEqual({ tone: 'dark', mixed: false, shadowOpacity: 0 });
   });
 
   it('keeps its own veil over a dark cross-origin cover whose pixels cannot be read', () => {
@@ -156,8 +168,10 @@ describe('glass backdrop', () => {
     const cover = new Picture('https://is1-ssl.mzstatic.com/dark-cover.jpg', '#e6c84f');
     const reads = useScene(() => [icon, cover], () => null);
     const sample = createBackdropSampler();
-    expect(sample(node, box, 'floating')).toEqual({ tone: 'light', mixed: true });
-    expect(sample(node, box, 'floating')).toEqual({ tone: 'light', mixed: true });
+    const result = sample(node, box, 'floating');
+    expect(result).toMatchObject({ tone: 'light', mixed: true });
+    expect(result.shadowOpacity).toBeGreaterThan(0);
+    expect(sample(node, box, 'floating')).toEqual(result);
     expect(reads).toHaveBeenCalledTimes(1);
   });
 
