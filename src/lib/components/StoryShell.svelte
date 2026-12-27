@@ -1170,7 +1170,6 @@
 
   .chrome {
     --chrome-gutter: clamp(16px, 5vw, 24px);
-    --chrome-inset: max(3px, env(safe-area-inset-top));
     --chrome-size: 38px;
     display: contents;
   }
@@ -1247,7 +1246,7 @@
   .slide-frame {
     grid-area: 1 / 1;
     min-width: 0;
-    padding: 2px clamp(16px, 5vw, 24px) 12px;
+    padding: 0 clamp(16px, 5vw, 24px) 12px;
     will-change: transform;
     transition-property: none;
   }
@@ -1274,7 +1273,7 @@
 
     .slide-frame.has-era {
       align-self: start;
-      padding-top: clamp(8px, 50dvh - 24rem, 14dvh);
+      padding-top: calc(clamp(8px, 50dvh - 24rem, 14dvh) - 2px);
     }
 
     .slide-frame :global(article.slide) {

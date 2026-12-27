@@ -129,7 +129,7 @@
 <style>
   .reserve {
     flex: none;
-    height: calc(var(--chrome-size) + var(--chrome-inset) + 3px);
+    height: calc(var(--chrome-size) + var(--chrome-inset));
   }
 
   .download {
@@ -142,7 +142,7 @@
     flex: none;
     width: var(--chrome-size);
     height: var(--chrome-size);
-    margin: var(--chrome-inset) var(--chrome-gutter) 3px auto;
+    margin: var(--chrome-inset) var(--chrome-gutter) 0 auto;
     padding: 0;
     border: 0;
     border-radius: 50%;
