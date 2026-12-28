@@ -124,7 +124,7 @@ test('a mobile save and an explicit share keep separate outcomes throughout an A
   expect(events.some(event => event.event === 'poster_intent')).toBe(false);
   await action(page, 'save-photo').click();
   await save;
-  await action(page, 'sheet-close').click();
+  await page.keyboard.press('Escape');
   await expect(page.locator('html')).toHaveAttribute('data-printed', 'replay.qnury.es/am');
   await page.locator('html').evaluate(node => node.removeAttribute('data-printed'));
   expect(events.some(event => event.event === 'poster_share')).toBe(false);

@@ -13,7 +13,7 @@ async function downloadPng(save: Locator, screen: typeof reportScreens[number]) 
   const button = preview ? action(page, 'save-photo') : save;
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15_000 }), button.click()]);
   if (preview) {
-    await action(page, 'sheet-close').click();
+    await page.keyboard.press('Escape');
     await expect(action(page, 'save-photo')).toHaveCount(0);
   }
   expect(download.suggestedFilename()).toBe(`replay-remastered-${REPORT_YEAR}-${screen}.png`);

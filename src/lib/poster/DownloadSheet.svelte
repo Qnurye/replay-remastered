@@ -43,13 +43,14 @@
   let movieFailed = $state(false);
   let shareReady = $state(false);
   let progress = $state<number>();
-  let paused = $state(false);
+  let playing = $state(false);
   let hidden = $state(false);
   let peeking = $state(false);
   let held: ReturnType<typeof setTimeout>;
   let holdOnly = false;
   let job = $state.raw<AbortController>();
   let tone = $state<'light' | 'dark'>('dark');
+  const paused = $derived(reducedMotion && !playing);
   const two = $derived(moviePending || !!scene);
   const showPhoto = $derived(!scene || peeking);
   const busy = $derived(!!job);
@@ -98,7 +99,7 @@
     session = new AbortController();
     const { signal } = session;
     tone = item.page.palette.isDark ? 'light' : 'dark';
-    paused = reducedMotion;
+    playing = false;
     movieFailed = false;
     shareReady = false;
     holdOnly = false;
@@ -125,10 +126,6 @@
   $effect.pre(() => {
     const item = request;
     if (item) return untrack(() => start(item));
-  });
-
-  $effect(() => {
-    if (reducedMotion) paused = true;
   });
 
   function preview(canvas: HTMLCanvasElement) {
@@ -255,9 +252,9 @@
   }
 </script>
 
-<NativeSheet analysisScreen="poster-preview" open={!!request} title="" ariaLabel={i18n.t('export.download')} {onClose}>
+<NativeSheet analysisScreen="poster-preview" open={!!request} title="" ariaLabel={i18n.t('export.download')} showClose={false} {onClose}>
   <div class="viewport" class:single={!two} data-kind={showPhoto ? 'image' : 'video'}>
-    {#if scene}
+    {#if scene && reducedMotion}
       <button
         type="button"
         class="preview"
@@ -266,18 +263,14 @@
         aria-hidden={showPhoto}
         tabindex={showPhoto ? -1 : 0}
         aria-label={i18n.t(paused ? 'export.play' : 'export.pause')}
-        onclick={() => (paused = !paused)}
+        onclick={() => (playing = !playing)}
       >
         <canvas width="576" height="720" {@attach preview}></canvas>
-        {#if paused}
-          <span class="resume">
-            <GlassLens tone="dark" />
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M6 5.4c0-2 1.5-2.8 3.1-1.8l11.1 6.6q3 1.8 0 3.6L9.1 20.4C7.5 21.4 6 20.6 6 18.6Z"/>
-            </svg>
-          </span>
-        {/if}
       </button>
+    {:else if scene}
+      <div class="preview" class:invisible={showPhoto} role="img" aria-label={request?.label} aria-hidden={showPhoto}>
+        <canvas width="576" height="720" {@attach preview}></canvas>
+      </div>
     {/if}
     {#if photoUrl}
       <img class="photo" class:invisible={!showPhoto} alt={request?.label ?? ''} aria-hidden={!showPhoto} src={photoUrl} />
@@ -384,10 +377,10 @@
     border-radius: 18px;
     background: none;
     aspect-ratio: 4 / 5;
-    cursor: pointer;
     isolation: isolate;
   }
 
+  button.preview { cursor: pointer; }
   .preview:focus-visible { outline: 2px solid var(--lg-ink); outline-offset: 2px; }
   .invisible { opacity: 0; transform: scale(.97); pointer-events: none; }
   .pending { box-shadow: none; background: var(--glass-panel-fill); }
@@ -397,19 +390,6 @@
     width: 100%;
     height: 100%;
     pointer-events: none;
-  }
-
-  .resume {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    width: 56px;
-    height: 56px;
-    margin: auto;
-    isolation: isolate;
-    border-radius: 50%;
-    color: white;
   }
 
   .error {

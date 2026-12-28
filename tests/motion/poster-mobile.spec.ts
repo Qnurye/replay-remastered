@@ -32,7 +32,7 @@ test('Save shares a PNG for the selected chapter and poster face, with no downlo
   await action(page, 'save-photo').click();
   await expect(root).toHaveAttribute('data-file', `replay-remastered-${REPORT_YEAR}-color-ribbon.png`);
   await expect(root).toHaveAttribute('data-png', /.+/);
-  await action(page, 'sheet-close').click();
+  await page.keyboard.press('Escape');
   const star = page.getByRole('link', { name: /GitHub/ });
   await expect(star).toHaveCount(0);
   await turn(page, 'share-poster');
