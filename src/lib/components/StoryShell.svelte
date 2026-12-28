@@ -21,6 +21,7 @@
   import { reportTracker } from '../report-engagement';
   import type { PreviewPlayerController } from '../audio/preview-player';
   import { reportPreview, watchPreview } from '../audio/preview-opt-in';
+  import { applyFullscreen, fullscreenAction, type FullscreenAction } from '../report-fullscreen';
   import { reportEntry } from '../i18n/report-entry';
   import { i18n } from '../i18n/store.svelte';
   import { buildSlidePalette, paletteToCssVars, plainSleeve, relativeLuminance, sheetBackground } from '../color';
@@ -204,6 +205,7 @@
   let factsOpen = $state(false);
   let entryOpen = $state(entryNoticeDue());
   let menuOpen = $state(false);
+  let fullscreen = $state<FullscreenAction>();
   let reducedMotion = $state(false);
   let pulses = $state<(RibbonPulseEvent & { id: number })[]>([]);
   let navigation = 0;
@@ -260,7 +262,7 @@
   const activeLabel = $derived(chapterLabel(report, activeSlide, i18n.locale));
   const { edition, design, heavy } = $derived(posterTheme(report));
 
-  const listenCopy = $derived(reportEntry[i18n.locale]);
+  const entryCopy = $derived(reportEntry[i18n.locale]);
   const focusedTrack = $derived.by(() => {
     const focus = slideTints[activeSlide];
     if (focus?.identity === reportIdentity) return focus.song ?? null;
@@ -721,6 +723,16 @@
     action();
   }
 
+  function openMenu() {
+    fullscreen = fullscreenAction();
+    menuOpen = true;
+  }
+
+  function toggleFullscreen() {
+    menuOpen = false;
+    if (fullscreen) void applyFullscreen(fullscreen);
+  }
+
   function openTierB() {
     menuOpen = false;
     factsOpen = false;
@@ -829,8 +841,8 @@
           data-action="preview-toggle"
           type="button"
           class="listen-toggle"
-          title={listenCopy.listen}
-          aria-label={listenCopy.listen}
+          title={entryCopy.listen}
+          aria-label={entryCopy.listen}
           aria-pressed={previewing}
           data-interactive
           disabled={slideControlsDisabled}
@@ -1003,7 +1015,7 @@
       aria-label={i18n.t('common.menu')}
       aria-haspopup="dialog"
       aria-expanded={menuOpen}
-      onclick={() => (menuOpen = true)}
+      onclick={openMenu}
     >
       <GlassLens backdrop="floating" refraction={glassSource} veil={dockVeil} />
       <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
@@ -1020,6 +1032,7 @@
     <SheetMenu
       {onLoadError}
       disabled={!menuOpen}
+      fullscreen={fullscreen && { label: entryCopy[fullscreen], run: toggleFullscreen }}
       onFacts={openFactsFromMenu}
       onHistory={openTierB}
       hasHistory={!!report.tierB}

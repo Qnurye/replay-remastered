@@ -1,27 +1,6 @@
 <script lang="ts" module>
   const STORAGE_KEY = 'replay-remastered:entry-notice:v1';
 
-  type FullscreenRoot = Partial<Pick<HTMLElement, 'requestFullscreen'>> & { webkitRequestFullscreen?: () => Promise<void> | void };
-
-  function isImmersive() {
-    return Boolean(
-      document.fullscreenElement ||
-      (document as Document & { webkitFullscreenElement?: Element }).webkitFullscreenElement ||
-      window.matchMedia?.('(display-mode: standalone)').matches ||
-      (navigator as Navigator & { standalone?: boolean }).standalone
-    );
-  }
-
-  function isIPhoneOrIPod() {
-    return /iPhone|iPod/i.test(navigator.userAgent);
-  }
-
-  export function canRequestFullscreen(): boolean {
-    if (isImmersive() || isIPhoneOrIPod()) return false;
-    const root = document.documentElement as FullscreenRoot;
-    return Boolean((root.requestFullscreen || root.webkitRequestFullscreen) && (document.fullscreenEnabled ?? true));
-  }
-
   let dismissedThisPage = false;
 
   export function entryNoticeDue(): boolean {
@@ -42,6 +21,7 @@
 </script>
 
 <script lang="ts">
+  import { showToolbarTip } from '../report-fullscreen';
   import { fitReading } from '../ui/reading-layout';
   import ReadingText from '../ui/ReadingText.svelte';
   import { reportEntry } from '../i18n/report-entry';
@@ -74,14 +54,12 @@
     dismiss();
   }
 
-  let offerFullscreen = $state(false);
   let showIosTip = $state(false);
 
   $effect(() => {
     if (!open) return;
     function updateOptions() {
-      offerFullscreen = canRequestFullscreen();
-      showIosTip = isIPhoneOrIPod() && !isImmersive();
+      showIosTip = showToolbarTip();
     }
     updateOptions();
     document.addEventListener('fullscreenchange', updateOptions);
@@ -91,24 +69,12 @@
       document.removeEventListener('webkitfullscreenchange', updateOptions);
     };
   });
-
-  async function enterFullscreen() {
-    if (listen) onListen();
-    const root = document.documentElement as FullscreenRoot;
-    try {
-      if (root.requestFullscreen) await root.requestFullscreen({ navigationUI: 'hide' });
-      else await root.webkitRequestFullscreen?.();
-    } catch {}
-    dismiss();
-  }
 </script>
 
 <NativeSheet analysisScreen="entry-notice" {open} title={copy.title} describedBy={descriptionId} onClose={proceed}>
   <div id={descriptionId} class="entry-body" {@attach node => fitReading(node, i18n.locale, 'p')}>
     <p class="entry-warning"><ReadingText text={copy.warning} /></p>
-    {#if offerFullscreen}
-      <p class="entry-hint">{copy.fullscreen}</p>
-    {:else if showIosTip}
+    {#if showIosTip}
       <p class="entry-hint"><ReadingText text={copy.iosTip} /></p>
     {/if}
   </div>
@@ -128,15 +94,9 @@
     </button>
   {/if}
   <div class="sheet-actions">
-    {#if offerFullscreen}
-      <button data-action="entry-fullscreen" type="button" class="sheet-primary" onclick={enterFullscreen}>
-        <GlassLens tone="light" prominent />
-        {copy.enter}
-      </button>
-    {/if}
-    <button data-action="entry-continue" data-initial-focus type="button" class={offerFullscreen ? 'sheet-secondary' : 'sheet-primary'} onclick={proceed}>
-      <GlassLens tone={offerFullscreen ? 'auto' : 'light'} prominent={!offerFullscreen} />
-      {offerFullscreen ? copy.skip : copy.start}
+    <button data-action="entry-continue" data-initial-focus type="button" class="sheet-primary" onclick={proceed}>
+      <GlassLens tone="light" prominent />
+      {copy.start}
     </button>
   </div>
 </NativeSheet>

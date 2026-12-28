@@ -24,7 +24,7 @@ async function openNotice(page: Page, demo: 'crate' | 'classical' = 'crate') {
 }
 
 for (const width of [320, 390, 1100]) {
-  test('the notice pairs its handle with one start button and holds the corner music button back at ' + width, async ({ page }) => {
+  test('the notice and report leave out music controls when there is no preview at ' + width, async ({ page }) => {
     await page.setViewportSize({ width, height: width < 720 ? 700 : 780 });
     await page.addInitScript(userAgent => {
       Object.defineProperty(navigator, 'userAgent', { value: userAgent });
@@ -32,20 +32,17 @@ for (const width of [320, 390, 1100]) {
     await openNotice(page);
     const sheet = notice(page);
     await expect(sheet.locator('.sheet-handle')).toHaveAccessibleName('关闭');
-    await expect(sheet.getByRole('button')).toHaveText(['', '开启音乐', '开始观看']);
+    await expect(sheet.getByRole('button')).toHaveText(['', '开始观看']);
     await expect(sheet.locator('.entry-hint')).toHaveText('为获得更好的观看体验，可在 Safari 中隐藏工具栏，或将本页添加到主屏幕。');
     await expect(sheet).not.toContainText('Apple Music');
-    await expect(sheet.getByRole('button', { name: '开启音乐' })).toBeDisabled();
+    await expect(sheet.locator('.entry-listen')).toHaveCount(0);
     await expect(cornerMusic(page)).toBeHidden();
     await expect(action(page, 'entry-continue')).toBeFocused();
     await expect(action(page, 'entry-continue')).toBeInViewport({ ratio: 1 });
-    const music = (await sheet.locator('.entry-listen').boundingBox())!;
-    const start = (await action(page, 'entry-continue').boundingBox())!;
-    expect(music.y + music.height).toBeLessThanOrEqual(start.y);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.keyboard.press('Enter');
     await expect(sheet).toHaveCount(0);
-    await expect(cornerMusic(page)).toBeVisible();
+    await expect(cornerMusic(page)).toHaveCount(0);
   });
 }
 
@@ -54,19 +51,28 @@ test('full screen stays a separate choice from starting', async ({ page }) => {
     Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (Linux; Android 15) Chrome/140.0 Mobile Safari/537.36' });
     Object.defineProperty(document, 'fullscreenEnabled', { value: true });
     Object.defineProperty(HTMLElement.prototype, 'requestFullscreen', {
-      value: async () => { document.documentElement.dataset.fullscreen = 'asked'; },
+      value: async () => {
+        Object.defineProperty(document, 'fullscreenElement', { value: document.documentElement, configurable: true });
+      },
+    });
+    Object.defineProperty(document, 'exitFullscreen', {
+      value: async () => {
+        Object.defineProperty(document, 'fullscreenElement', { value: null });
+      },
     });
   });
   await openNotice(page);
-  await expect(notice(page).getByRole('button')).toHaveText(['', '开启音乐', '全屏进入', '直接开始']);
+  await expect(notice(page).getByRole('button')).toHaveText(['', '开始观看']);
   await action(page, 'entry-continue').click();
   await expect(notice(page)).toHaveCount(0);
-  await expect(page.locator('html')).not.toHaveAttribute('data-fullscreen', 'asked');
-  await page.evaluate(() => sessionStorage.clear());
-  await openNotice(page);
-  await action(page, 'entry-fullscreen').click();
-  await expect(notice(page)).toHaveCount(0);
-  await expect(page.locator('html')).toHaveAttribute('data-fullscreen', 'asked');
+  expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+  for (const [label, active] of [['全屏观看', true], ['退出全屏', false]] as const) {
+    await action(page, 'menu-open').click();
+    await expect(action(page, 'entry-fullscreen')).toHaveText(label);
+    await action(page, 'entry-fullscreen').click();
+    await expect(menu(page)).toHaveCount(0);
+    expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(active);
+  }
 });
 
 for (const leave of ['escape', 'backdrop', 'handle', 'pull'] as const) {
@@ -84,7 +90,7 @@ for (const leave of ['escape', 'backdrop', 'handle', 'pull'] as const) {
     }
     await expect(notice(page)).toHaveCount(0);
     await expect(page.locator('.sheet-backdrop')).toHaveCount(0);
-    await expect(cornerMusic(page)).toBeVisible();
+    await expect(cornerMusic(page)).toHaveCount(0);
     await expect(action(page, 'menu-open')).toBeEnabled();
   });
 }
@@ -99,8 +105,11 @@ test('Tab stays inside the notice', async ({ page }) => {
     return node.closest('.sheet') ? node.dataset.action ?? 'sheet' : 'outside';
   });
   await expect(cornerMusic(page)).toBeHidden();
+  const music = (await notice(page).locator('.entry-listen').boundingBox())!;
+  const start = (await action(page, 'entry-continue').boundingBox())!;
+  expect(music.y + music.height).toBeLessThanOrEqual(start.y);
   const order = await notice(page).locator('button:enabled').evaluateAll(nodes => nodes.map(node => (node as HTMLElement).dataset.action!));
-  expect(order.slice(0, 2)).toEqual(['sheet-close', 'preview-toggle']);
+  expect(order).toEqual(['sheet-close', 'preview-toggle', 'entry-continue']);
   await notice(page).evaluate(sheet => (sheet as HTMLElement).focus());
   expect(await focused()).toBe('sheet');
   await page.keyboard.press('Shift+Tab');
@@ -124,7 +133,7 @@ test('the report menu closes from its handle and gives every row an icon', async
     const label = node.querySelector('.lang-title, .option-title')!.getBoundingClientRect();
     return { first: node.firstElementChild!.localName, width: icon.width, icon: icon.left, label: label.left };
   }));
-  expect(rows).toHaveLength(4);
+  expect(rows).toHaveLength(4 + await sheet.locator('[data-action="entry-fullscreen"]').count());
   for (const row of rows) expect(row).toEqual({ first: 'svg', width: 20, icon: rows[0].icon, label: rows[0].label });
   await action(page, 'sheet-close').click();
   await expect(page.locator('.sheet')).toHaveCount(0);
@@ -183,12 +192,13 @@ for (const [browser, locale] of languages) {
       await openNotice(page);
       const entry = reportEntry[locale];
       await expect(notice(page).locator('.entry-hint')).toHaveText(entry.iosTip);
-      await expect(notice(page).getByRole('button')).toHaveText(['', entry.listen, entry.start]);
-      await expect(notice(page)).not.toContainText(entry.connectToListen);
+      await expect(notice(page).getByRole('button')).toHaveText(['', entry.start]);
+      await expect(notice(page)).not.toContainText(entry.listen);
       await expect(action(page, 'entry-continue')).toBeInViewport({ ratio: 1 });
       await continueFromNotice(page);
       await action(page, 'menu-open').click();
       await settle(page);
+      await expect(action(page, 'entry-fullscreen')).toHaveCount(0);
       await expect(menu(page).locator('[data-action="facts-open"]')).toHaveText(MESSAGES[locale]['common.howItWorks']);
       await expect(menu(page).locator('[data-action="home"]')).toHaveText(MESSAGES[locale]['common.home']);
       await frames(page);

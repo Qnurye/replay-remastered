@@ -6,6 +6,7 @@
   interface Props {
     onHistory: () => void;
     onFacts?: () => void;
+    fullscreen?: { label: string; run: () => void };
     onLoadError?: (error: unknown) => void;
     onHome?: () => void;
     onConnect?: () => void;
@@ -15,6 +16,7 @@
   }
 
   const icons = {
+    'entry-fullscreen': 'M9 4H4v5m11-5h5v5m0 6v5h-5M9 20H4v-5',
     'facts-open': 'M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM12 11v5M12 8h.01',
     'history-open': 'M4 12a8 8 0 1 0 2.5-5.8L4 8.5M4 4v4.5h4.5M12 8v4.5l3 1.8',
     home: 'M4 11l8-7 8 7M6 9.5V19a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V9.5M10 20v-5.5h4V20',
@@ -22,7 +24,7 @@
     'sign-out': 'M10 4H6a1.5 1.5 0 0 0-1.5 1.5v13A1.5 1.5 0 0 0 6 20h4M15.5 8l4 4-4 4M19.5 12H10',
   } satisfies Partial<Record<Control, string>>;
 
-  let { onHistory, onFacts, onLoadError, onHome, onConnect, onSignOut, hasHistory, disabled = false }: Props = $props();
+  let { onHistory, onFacts, fullscreen, onLoadError, onHome, onConnect, onSignOut, hasHistory, disabled = false }: Props = $props();
 </script>
 
 {#snippet option(action: keyof typeof icons, label: string, onclick: () => void)}
@@ -53,6 +55,9 @@
 </div>
 
 <ul class="group">
+  {#if fullscreen}
+    {@render option('entry-fullscreen', fullscreen.label, fullscreen.run)}
+  {/if}
   {#if onFacts}
     {@render option('facts-open', i18n.t('common.howItWorks'), onFacts)}
   {/if}
