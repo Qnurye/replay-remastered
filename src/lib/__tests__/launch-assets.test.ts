@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { APP_EDITION, APP_NAME, isChristmasSeason, SITE_ORIGIN } from '../season';
+import { APP_EDITION, APP_NAME, APP_TITLE, isChristmasSeason, SITE_ORIGIN } from '../season';
 
 const page = readFileSync('index.html', 'utf8');
 
@@ -30,7 +31,10 @@ function dimensions(path: string) {
 }
 
 it('points both social cards to the real, full-size production image', () => {
-  const url = SITE_ORIGIN + '/og.png';
+  const version = createHash('sha256').update(readFileSync('public/og.png')).digest('hex').slice(0, 8);
+  const url = SITE_ORIGIN + '/og.png?v=' + version;
+  expect(page).toContain(`property="og:title" content="${APP_TITLE}"`);
+  expect(page).toContain(`name="twitter:title" content="${APP_TITLE}"`);
   const [width, height] = dimensions('/og.png');
   expect([width, height]).toEqual([1200, 630]);
   expect(page).toContain(`property="og:image" content="${url}"`);

@@ -7,17 +7,17 @@ const navigation = {
   zh: {
     guides: '听歌指南', tools: '音乐工具', breadcrumb: '页面位置',
     home: '年度报告首页', credit: 'Remastered 是第三方工具。',
-    image: '年度榜第一名和第 91 名组成的双面唱片示例',
+    image: '专辑封面组成的飘带环绕 Replay ’26 Remastered 字标',
   },
   'zh-TW': {
     guides: '聽歌指南', tools: '音樂工具', breadcrumb: '頁面位置',
     home: '年度回顧首頁', credit: 'Remastered 是第三方工具。',
-    image: '年度排行榜第一名和第 91 名組成的雙面唱片範例',
+    image: '專輯封面組成的飄帶環繞 Replay ’26 Remastered 字樣',
   },
   en: {
     guides: 'Guides', tools: 'Tools', breadcrumb: 'Breadcrumb',
     home: 'Report home', credit: 'Remastered is independent of Apple.',
-    image: 'A sample record with the songs ranked 1 and 91',
+    image: 'A ribbon of album covers around the Replay ’26 Remastered wordmark',
   },
 };
 
@@ -99,7 +99,7 @@ export function renderPage(id: PageId, language: Language) {
   <meta property="og:title" content="${title}">
   <meta property="og:description" content="${description}">
   <meta property="og:url" content="${url}">
-  <meta property="og:image" content="${SITE_ORIGIN}/og.png">
+  <meta property="og:image" content="${SITE_ORIGIN}/og.png?v=cd073a8d">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="${labels.image}">
