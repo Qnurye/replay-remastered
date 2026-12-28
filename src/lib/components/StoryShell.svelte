@@ -1548,6 +1548,16 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .dock-current:has(:global(.roll-cell.empty)) {
+    margin-inline-start: -1ch;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .dock-current {
+      transition: margin-inline-start 180ms ease-out;
+    }
+  }
+
   .dock-slash {
     opacity: 0.55;
   }

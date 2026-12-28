@@ -149,6 +149,7 @@
     display: flex;
     flex-direction: column;
     gap: 22px;
+    padding-block-start: 10px;
   }
 
   .sleeve-row {

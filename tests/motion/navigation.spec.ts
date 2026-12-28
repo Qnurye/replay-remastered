@@ -33,6 +33,8 @@ async function dockLayout(page: Page) {
     const part = (selector: string) => pager.querySelector(selector)?.getBoundingClientRect();
     const track = part('.dock-track')!;
     const count = part('.dock-count')!;
+    const first = part('.dock-current .roll-cell:not(.empty)')!;
+    const last = part('.dock-total')!;
     const arrows = ['.dock-prev svg', '.dock-next svg'].map(part).filter(rect => rect !== undefined);
     const glyphInset = 23 / 24 * 3;
     const left = Math.min(track.left, ...arrows.map(rect => rect.left + glyphInset));
@@ -40,6 +42,7 @@ async function dockLayout(page: Page) {
     return {
       gap: count.top - track.bottom,
       countOffset: count.left + count.width / 2 - track.left - track.width / 2,
+      digitsOffset: (first.left + last.right - track.left - track.right) / 2,
       groupOffset: (track.top + count.bottom) / 2 - middle,
       arrowOffsets: arrows.map(rect => rect.top + rect.height / 2 - middle),
       sideOffset: left - box.left - (box.right - right),
@@ -59,6 +62,7 @@ for (const viewport of viewports) {
       expect(layout.inside).toBe(true);
       expect(layout.gap).toBeGreaterThanOrEqual(4);
       expect(Math.abs(layout.countOffset)).toBeLessThan(0.75);
+      expect(Math.abs(layout.digitsOffset)).toBeLessThan(0.75);
       expect(Math.abs(layout.groupOffset)).toBeLessThanOrEqual(1);
       for (const offset of layout.arrowOffsets) expect(Math.abs(offset)).toBeLessThan(0.75);
       expect(Math.abs(layout.sideOffset)).toBeLessThanOrEqual(1);

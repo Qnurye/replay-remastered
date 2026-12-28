@@ -272,12 +272,12 @@
           <div class="dock-bar part" class:is-in={shows('dock')}>
             <div class="dock-pager">
               <div class="dock-pill">
+                <span class="bone dock-track"></span>
                 <span class="dock-count">
                   <span class="dock-current">1</span>
                   <span class="dock-slash">/</span>
                   <span class="bone dock-total"></span>
                 </span>
-                <span class="bone dock-track"></span>
               </div>
               <div class="dock-button">
                 <svg viewBox="0 0 24 24" width="23" height="23">
