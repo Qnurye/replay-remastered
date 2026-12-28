@@ -83,6 +83,18 @@ it('finds yearly artwork and links by ID or by name and retains the monthly name
   expect(other.leader?.appleMusicUrl).toBeUndefined();
 });
 
+it('credits the album artist rather than a track guest unless a monthly chart supplies its own credit', () => {
+  const guest = {
+    ...report.topSong, albumName: album.name, albumId: album.id, artistName: 'Band & Guest',
+    history: { plays: 1, ms: 1000, months: [1000] },
+  };
+  const [local] = rows('albums', [], undefined, [guest]);
+  expect(local.leader).toMatchObject({ name: album.name, artistName: album.artistName });
+  const topAlbum = { id: album.id, name: album.name, artistName: 'Localized' };
+  const [apple] = rows('albums', [{ month: 1, topAlbum }], undefined, [guest]);
+  expect(apple.leader).toMatchObject(topAlbum);
+});
+
 it('never substitutes a winning track, its performer, its album or its artwork for missing data', () => {
   const monthly = [
     { month: 1, topSong: report.topSong },

@@ -1,5 +1,5 @@
 import { canonical, hasSongTitle, isCatalogId, nameKey } from './catalog-name';
-import type { MonthlyAlbum, MonthlyArtist, MonthlyHighlight, RankedSong } from './types';
+import type { MonthlyAlbum, MonthlyArtist, MonthlyHighlight, RankedAlbum, RankedSong } from './types';
 
 export class Tally<T> {
   private readonly totals = new Map<string, { value: T; total: number }>();
@@ -77,7 +77,7 @@ export function albumLabel({ name, artistName }: Pick<MonthlyAlbum, 'name' | 'ar
   return nameKey(name) && `${canonical(artistName)}\n${canonical(name)}`;
 }
 
-export function monthlyAlbums(tracks: readonly RankedSong[], monthly: readonly MonthlyHighlight[]) {
+export function monthlyAlbums(tracks: readonly RankedSong[], monthly: readonly MonthlyHighlight[], albums: readonly RankedAlbum[] = []) {
   const labelOf = ({ albumName, artistName }: RankedSong) => albumLabel({ name: albumName, artistName });
   const catalogIds = new Map<string, string>();
   for (const song of tracks) {
@@ -87,5 +87,8 @@ export function monthlyAlbums(tracks: readonly RankedSong[], monthly: readonly M
   return completeMonths<MonthlyAlbum>(byMonth(monthly, reportedAlbum), tracks, song => {
     const label = labelOf(song);
     return label && isCatalogId(song.albumId) ? song.albumId : catalogIds.get(label) ?? label;
-  }, ({ albumId, albumName, artistName, artwork }) => ({ id: albumId, name: albumName, artistName, artwork }));
+  }, ({ albumId, albumName, artistName, artwork }) => {
+    const album = albumId && albums.find(item => item.id === albumId);
+    return { id: albumId, name: albumName, artistName: album && nameKey(album.artistName) ? album.artistName : artistName, artwork };
+  });
 }

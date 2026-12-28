@@ -318,9 +318,13 @@ function addTrackToPeriod(period: Period, info: TrackInfo, duration: number | un
   }
 }
 
-function favorite(period: Period) {
+function favorite(period: Period, preferNamed = false) {
   let best: TrackStats | undefined;
   for (const track of period.tracks.values()) {
+    if (preferNamed && best && hasSongTitle(best.info) !== hasSongTitle(track.info)) {
+      if (hasSongTitle(track.info)) best = track;
+      continue;
+    }
     if (!best || track.plays > best.plays || (track.plays === best.plays && track.ms > best.ms)) {
       best = track;
     }
@@ -728,7 +732,7 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
       busiestDay: { date: busiest, minutes: completeTime ? minutes(bestDay.ms) : null, plays: bestDay.plays, topTrack: favorite(bestDay).name },
       monthlyTop: [...months.keys()].sort().map(month => {
         const period = months.get(month)!;
-        const top = favorite(period);
+        const top = favorite(period, true);
         return { month, minutes: period.timedPlays === period.plays ? minutes(period.ms) : null, topTrack: top.name, topArtist: top.artist };
       }),
     };
@@ -836,7 +840,7 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
       .map(entry => {
         const month = Number(entry.month.slice(5, 7)) || 1;
         const period = months.get(entry.month)!;
-        const matched = songByTrack.get(favorite(period).id)!;
+        const matched = songByTrack.get(favorite(period, true).id)!;
         const tally = new Tally<string>();
         const timed = hasFullTime(period);
         for (const { info, ms, plays } of period.tracks.values()) {

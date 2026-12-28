@@ -109,6 +109,16 @@ it('keeps the play-count winner of a history that covers a single month', () => 
   expect(names(monthlySongs(dataset.songs, dataset.extended!.monthly), 2)).toEqual(['Often', undefined]);
 });
 
+it('still ranks named tracks by plays if the most played recording has no title', () => {
+  const { dataset } = parsePlayHistoryCsvText([
+    'Date Played,Track Identifier,Track Description,Play Count,Play Duration Milliseconds',
+    '20260101,101,N/A,8,1000000',
+    '20260102,111,Solo - Long,1,900000',
+    '20260103,222,Band - Often,3,300000',
+  ].join('\n'), 'plays.csv');
+  expect(monthlySongs(dataset.songs, dataset.extended!.monthly)[0]?.name).toBe('Often');
+});
+
 it('needs two distinct months of the same kind of leader', () => {
   const topArtist = { id: '1', name: 'Artist' };
   const topAlbum = { id: '2', name: 'Album', artistName: 'Artist' };

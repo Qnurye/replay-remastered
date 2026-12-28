@@ -62,7 +62,7 @@ export function monthlyViews(report: ReplayReport, locale: Locale): MonthlyView[
   const leaders: Record<Exclude<MonthlyViewKind, 'time'>, (MonthLeader | undefined)[]> = {
     artists: withDetails(monthlyArtists(tracks, monthly), artists, item => nameKey(item.name)),
     songs: monthlySongs(tracks, monthly),
-    albums: withDetails(monthlyAlbums(tracks, monthly), albums, albumLabel),
+    albums: withDetails(monthlyAlbums(tracks, monthly, albums), albums, albumLabel),
   };
   const columns = [times, ...Object.values(leaders)];
   const months = Array.from({ length: 12 }, (_, month) => month);
