@@ -100,6 +100,36 @@ for (const viewport of viewports) {
   });
 }
 
+test('the top strip keeps its touch area clear of stale controls after a turn', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/?demo=soundtrack');
+  await continueFromNotice(page);
+  await turn(page, 'top-song');
+  await expect(page.locator('.thread-wave')).toHaveCount(0);
+  await turn(page, 'top-songs');
+  await expect(page.locator('.pack .block.is-last')).toHaveCount(1);
+  await expect(page.locator('.s03-flight')).toHaveCount(0);
+  await frames(page, 3);
+  const strip = page.locator('.thread');
+  expect(await strip.evaluate(node => node.contains(document.elementFromPoint(160, 28)))).toBe(true);
+  const png = await page.screenshot({ scale: 'css' });
+  const sharpEdges = await page.evaluate(async src => {
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(image, 0, 0);
+    const { data, width } = ctx.getImageData(0, 6, 220, 13);
+    let count = 0;
+    for (let i = width * 4; i < data.length; i += 4) {
+      if (Math.abs(data[i + 1] - data[i - width * 4 + 1]) > 24) count++;
+    }
+    return count;
+  }, 'data:image/png;base64,' + png.toString('base64'));
+  expect(sharpEdges).toBe(0);
+});
+
 test('a slow chapter keeps the edge progress and centres the cancel button', async ({ page }) => {
   await page.clock.install();
   await page.emulateMedia({ reducedMotion: 'reduce' });

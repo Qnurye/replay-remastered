@@ -1133,6 +1133,7 @@
     left: 0;
     right: 0;
     height: 24px;
+    transform: translateZ(0);
   }
 
   @media (pointer: coarse) {
