@@ -51,6 +51,13 @@ export async function prepareLogin(page: Page, chart: LoginChart = 'annual', ent
             url: `https://music.apple.com/us/artist/${501 + index}`,
           },
         }] },
+        ...(index % 2 === 0 && { 'top-albums': { data: [{
+          type: 'albums', id: String(701 + index),
+          attributes: {
+            name: `Monthly Album ${index + 1}`, artistName: `Monthly Artist ${index + 1}`, artwork: song.attributes.artwork,
+            url: `https://music.apple.com/us/album/${701 + index}`,
+          },
+        }] } }),
       },
     })) : [];
     const data = url.searchParams.get('filter[year]') === 'latest' ? [annual, ...months] : [];

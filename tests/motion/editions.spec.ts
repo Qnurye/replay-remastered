@@ -26,26 +26,29 @@ test('a triple winner names each entity and leaves room for the song note on a s
   expect(gaps.below).toBeGreaterThanOrEqual(0);
 });
 
-test('long classical artist names end inside their listening bars on a narrow phone', async ({ page }) => {
+test('long classical titles end inside the monthly panel on a narrow phone', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await enter(page, 'classical');
   await turn(page, 'release-era');
   await expect(page.locator('.explain-host .sr-only')).toHaveText(/[^。]。$/);
   await turn(page, 'year-pulse');
-  const month = action(page, 'month-select').filter({ hasText: 'Jean-Yves Thibaudet' }).first();
-  const title = month.locator('.winner');
-  await expect(title).toHaveCSS('text-overflow', 'ellipsis');
-  await expect(title).toHaveCSS('white-space', 'nowrap');
-  const full = await title.innerText();
-  expect(full).toBe('Jean-Yves Thibaudet');
-  await expect(title).toHaveAttribute('title', full);
-  expect(await month.getAttribute('aria-label')).toContain(full);
-  const fits = await title.evaluate(node => {
-    const bar = node.closest('.bar')!.getBoundingClientRect();
+  await expect(page.locator('.month-result .winner')).toHaveCount(0);
+  await page.locator('.lens-opt[value=songs]').click();
+  const titles = page.locator('.month-result .winner');
+  await expect(titles).toHaveCount(12);
+  const long = await titles.evaluateAll(nodes => nodes.map(node => {
+    const panel = node.closest('.month-result')!.getBoundingClientRect();
     const text = node.getBoundingClientRect();
-    return node.clientWidth < node.scrollWidth && text.left > bar.left && text.right < bar.right;
-  });
-  expect(fits).toBe(true);
+    const entry = node.closest('.entry')!;
+    return {
+      cut: node.clientWidth < node.scrollWidth, overflow: getComputedStyle(node).textOverflow,
+      inside: text.left > panel.left && text.right < panel.right,
+      named: entry.querySelector('[role=radio]')!.getAttribute('aria-label')!.includes(node.textContent!)
+        && node.closest('.leader')!.getAttribute('title') === node.textContent,
+    };
+  }));
+  expect(long.some(title => title.cut)).toBe(true);
+  expect(long.every(title => title.inside && title.named && title.overflow === 'ellipsis')).toBe(true);
 });
 
 test('the classical portrait keeps its title and recording year while the poster uses the genre alone', async ({ page }) => {

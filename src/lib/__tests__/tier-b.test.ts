@@ -176,6 +176,7 @@ it('reports total time from timed plays only when they cover nearly every play',
     totalMinutes: 20, monthlyMs: [1140000, 0, 60000, 0, 0, 0, 0, 0, 0, 0, 0, 0], hourlyMs: null,
   });
   expect(nearly.dataset.songs[0].history).toEqual({ plays: 20, ms: 1200000, months: nearly.dataset.insights?.monthlyMs });
+  expect(nearly.dataset.songs[1].history?.monthWeights).toEqual([0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
   const partial = parsePlayHistoryCsvText(rows(2), 'partial.csv');
   expect(partial.tierB).toMatchObject({ totalPlays: 22, timedPlays: 20, totalMinutes: null });
   expect(partial.dataset.insights).toBeUndefined();

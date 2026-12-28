@@ -1,11 +1,11 @@
 import { appleSearchUrl } from './api/apple-search';
-import { canonical, hasSongTitle, isCatalogId } from './catalog-name';
+import { canonical, hasSongTitle, isCatalogId, nameKey } from './catalog-name';
 import { plainSleeve } from './color';
 import { csvRows } from './csv-rows';
 import { derivePalette, generateArtwork, hashString } from './demo/artwork-generator';
 import { historyCollections, historyStorefront, localAlbumId } from './history-collections';
 import { foldEarlierSongs, withEarlierCredits } from './history-merge';
-import { ArtistTally } from './monthly-leaders';
+import { Tally } from './monthly-leaders';
 import { OVERVIEW_TRACKS, REPORT_YEAR } from './season';
 import { ListeningClock, type ActivityDetails } from './tier-b-activity';
 import type { TrackLibrary } from './tier-b-library';
@@ -330,6 +330,10 @@ function favorite(period: Period) {
 
 function mostPlayed(a: DatasetTrack, b: DatasetTrack) {
   return b.plays - a.plays || b.ms - a.ms || a.name.localeCompare(b.name);
+}
+
+function hasFullTime({ plays, timedPlays, ms }: Period) {
+  return plays === timedPlays && ms > 0;
 }
 
 function parseYear(value: string): number {
@@ -729,9 +733,13 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
       }),
     };
   }
+  function calendar() {
+    return Array.from({ length: 12 }, (_, index) => months.get(prefix + String(index + 1).padStart(2, '0')));
+  }
+
   function listeningInsights({ totalMinutes }: TierBEnrichment): ListeningInsights | undefined {
     if (!totalMinutes) return;
-    const monthlyMs = Array.from({ length: 12 }, (_, index) => months.get(prefix + String(index + 1).padStart(2, '0'))?.ms ?? 0);
+    const monthlyMs = calendar().map(period => period?.ms ?? 0);
     const clockSongs = clock.songs();
     return { totalMinutes, monthlyMs, hourlyMs: clock.hours(), ...(clockSongs.length && { clockSongs }) };
   }
@@ -773,6 +781,9 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
         plays: 0, ms: 0, timedPlays: 0, months: [],
       });
     }
+    const untimed = calendar().map(period => period && !hasFullTime(period) ? period.tracks : undefined);
+    const weights = ({ id, months: times }: { id: number; months: number[] }) =>
+      untimed.some(tracks => tracks?.has(id)) && { monthWeights: times.map((ms, month) => untimed[month]?.get(id)?.plays ?? ms) };
     const sleeves = new Map<string, ResolvedArtwork>();
     function toSong(track: DatasetTrack, index: number): RankedSong {
       const metadata = library?.get(track.identifier);
@@ -795,7 +806,7 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
       const genres = genre ? [genre] : [];
       return {
         rank: index + 1,
-        history: track.plays ? { plays: track.plays, ms: track.ms, months: track.months } : undefined,
+        history: track.plays ? { plays: track.plays, ms: track.ms, months: track.months, ...weights(track) } : undefined,
         id: isCatalogId(track.identifier) ? track.identifier : `local-song-${index + 1}-${hashString(`${artistName}\0${track.name}`)}`,
         name: track.name,
         artistName,
@@ -826,10 +837,11 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
         const month = Number(entry.month.slice(5, 7)) || 1;
         const period = months.get(entry.month)!;
         const matched = songByTrack.get(favorite(period).id)!;
-        const tally = new ArtistTally();
-        const timed = period.plays === period.timedPlays && period.ms > 0;
+        const tally = new Tally<string>();
+        const timed = hasFullTime(period);
         for (const { info, ms, plays } of period.tracks.values()) {
-          tally.add(songByTrack.get(info.id)?.artistName, timed ? ms : plays);
+          const artist = songByTrack.get(info.id)?.artistName;
+          if (artist) tally.add(nameKey(artist), artist, timed ? ms : plays);
         }
         const artistName = tally.winner();
         return {
@@ -858,16 +870,7 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
       ...(earlierSongs?.length && { earlierSongs }),
       ...(insights && { insights }),
       ...historyCollections(songs),
-      extended:
-        monthly.length >= 2
-          ? {
-              monthly,
-              songSignals: {},
-              ratingsAvailable: false,
-              libraryAvailable: false,
-              recentRotation: [],
-            }
-          : undefined,
+      extended: { monthly, songSignals: {}, ratingsAvailable: false, libraryAvailable: false, recentRotation: [] },
     };
   }
 

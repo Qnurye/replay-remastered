@@ -53,6 +53,7 @@ export const surfaces = [
 export const tabs = {
   'release-era': ['a', 'b'],
   composers: ['performers', 'credit'],
+  'year-pulse': ['time', 'artists', 'songs', 'albums'],
   'share-poster': ['a-front', 'b-front'],
 } as const;
 export const batchLimit = 8;

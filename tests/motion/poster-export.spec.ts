@@ -210,6 +210,10 @@ test('each chapter has one export, preserves selections and keeps facts in the m
         const selected = await downloadPoster(save, screen);
         expect(selected !== initial, 'changing month should change the poster').toBe(true);
         await expect(next).toBeChecked();
+        await page.locator('.lens-opt[value=songs]').click();
+        const songs = await downloadPoster(save, screen);
+        expect(songs !== selected, 'changing view should change the poster').toBe(true);
+        await expect(next).toBeChecked();
       }
       if (screen === 'listening-clock') {
         const [start, end] = await page.locator('.hours select').all();

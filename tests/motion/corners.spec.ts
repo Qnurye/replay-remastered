@@ -141,7 +141,7 @@ for (const width of [320, 1100]) {
       if (['top-songs', 'artists-albums', 'composers', 'genre-map'].includes(screen)) {
         await concentric(slide.locator('.glass-row'), '.glass-panel', 'inline');
       }
-      if (['release-era', 'composers', 'share-poster'].includes(screen)) {
+      if (['release-era', 'composers', 'year-pulse', 'share-poster'].includes(screen)) {
         await concentric(slide.locator('.seg-thumb'), '.lens-seg', 'endcap');
         const misalignment = await slide.locator('.lens-seg').evaluate(bar => {
           const active = bar.querySelector('[aria-pressed="true"]')!.getBoundingClientRect();
@@ -156,8 +156,11 @@ for (const width of [320, 1100]) {
         await concentric(slide.locator('.thumb-core'), '.thumb');
       }
       if (screen === 'year-pulse') {
-        await concentric(slide.locator('.column .bar'), '.column', 'endcap');
-        await concentric(slide.locator('.column .is-peak'), '.column');
+        for (const view of ['artists', 'songs', 'albums']) {
+          await slide.locator(`.lens-opt[value=${view}]`).click();
+          await expect(slide.locator('.month-cover')).toHaveCount(12);
+          await concentric(slide.locator('.month-cover'), '.month');
+        }
       }
       if (screen === 'share-poster') await concentric(slide.locator('.proof .print'), '.proof');
     }
@@ -196,12 +199,25 @@ test('reports without play history keep the duration strip and month covers alig
     await turn(page, i);
     if (await slide.getAttribute('data-slide') === 'year-pulse') break;
   }
+  const tab = (value: string) => slide.locator(`.lens-opt[value=${value}]`);
+  await expect(slide.locator('.lens-opt')).toHaveText(['艺人', '单曲', '专辑']);
+  await expect(tab('artists')).toHaveAttribute('aria-pressed', 'true');
   await expect(slide.locator('.winner')).toHaveText(Array.from({ length: 12 }, (_, i) => `Monthly Artist ${i + 1}`));
-  await expect(slide.locator('.duration')).toHaveCount(0);
-  await expect(slide.locator('.open')).toHaveAttribute('data-action', 'artist-link');
-  await expect(slide.locator('.open')).toHaveAttribute('href', 'https://music.apple.com/us/artist/512');
+  await expect(slide.locator('.duration, .bar')).toHaveCount(0);
+  await expect(action(page, 'artist-link').last()).toHaveAttribute('href', 'https://music.apple.com/us/artist/512');
   await expect(slide.locator('.month-cover')).toHaveCount(12);
   await concentric(slide.locator('.month-cover'), '.month', 'top');
+  const height = (await slide.locator('.month-result').boundingBox())!.height;
+  await tab('songs').click();
+  await expect(slide.locator('.winner')).toHaveText(Array.from({ length: 12 }, (_, i) => `Song ${i}`));
+  await expect(action(page, 'song-link')).toHaveCount(0);
+  await tab('albums').click();
+  await expect(slide.locator('.winner')).toHaveText([1, 3, 5, 7, 9, 11].map(month => `Monthly Album ${month}`));
+  await expect(slide.locator('.missing')).toHaveText(Array(6).fill('暂无记录'));
+  await expect(action(page, 'month-select')).toHaveCount(6);
+  await expect(action(page, 'month-select').last()).toBeChecked();
+  await expect(action(page, 'album-link').first()).toHaveAttribute('href', 'https://music.apple.com/us/album/701');
+  expect((await slide.locator('.month-result').boundingBox())!.height).toBeCloseTo(height);
 });
 
 async function paintedCorners(material: Locator) {

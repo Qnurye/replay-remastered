@@ -6,7 +6,7 @@ import { LOCALE_LIST, formatMonth, t, type Locale } from '../../i18n';
 import { clockLabels, clockRangeLabel } from '../../i18n/clock';
 import { listeningNotes } from '../../i18n/listening-notes';
 import { clockRange, clockSelection, genreShift } from '../../listening-insights';
-import { monthlyChart } from '../../monthly-chart';
+import { monthlyViews } from '../../monthly-chart';
 import { mockPage } from '../__tests__/mock-page';
 import { chartMinutes, clockSpokes, listeningClockPoster } from './chart-clock';
 import { genreSeasonsPoster, yearPulsePoster } from './charts';
@@ -57,28 +57,34 @@ it('lays out stream labels and distinct album covers even before the viewer meas
   });
 });
 
-it('keeps sparse months in calendar order without inventing songs or time', () => {
-  const page = poster();
-  const rows = [
-    { month: 1, label: 'Feb', fraction: 0, hours: '', artist: { name: 'Artist' } },
-    { month: 10, label: 'Nov', fraction: 1, hours: '37 h' },
-  ];
-  yearPulsePoster(page, { headline: 'Monthly', rows, month: 10 });
-  expect(page.text.mock.calls.map(([value]) => value)).toEqual(['Monthly', 'A', 'Feb', 'Artist', 'Nov', '37 h']);
-  expect(page.cover).not.toHaveBeenCalled();
-  expect(page.draw).toHaveBeenCalledTimes(1);
+it('marks missing months in calendar order without inventing songs or time', () => {
+  const copy = { headline: 'Monthly', missing: 'No data', month: 10 };
+  const leaders = poster();
+  yearPulsePoster(leaders, { ...copy, title: 'Artists', view: { kind: 'artists', rows: [
+    { month: 1, label: 'Feb', leader: { name: 'Artist' } }, { month: 2, label: 'Mar' },
+  ] } });
+  expect(leaders.text.mock.calls.map(([value]) => value)).toEqual(['Monthly', 'Artists', 'Feb', 'A', 'Artist', 'Mar', 'No data']);
+  expect(leaders.cover).not.toHaveBeenCalled();
+  expect(leaders.draw).not.toHaveBeenCalled();
+  const time = poster();
+  yearPulsePoster(time, { ...copy, title: 'Time', view: { kind: 'time', rows: [
+    { month: 9, label: 'Oct' }, { month: 10, label: 'Nov', time: { fraction: 1, hours: '37 h' } },
+  ] } });
+  expect(time.text.mock.calls.map(([value]) => value)).toEqual(['Monthly', 'Oct', 'No data', 'Nov', '37 h']);
+  expect(time.draw).toHaveBeenCalledTimes(1);
 });
 
 it('keeps an hours-only chart when there is no catalog match', () => {
   const page = poster();
-  const rows = monthlyChart({
+  const [view, ...others] = monthlyViews({
     ...report, analysis: { ...report.analysis, tracks: [] },
     portrait: { ...report.portrait, pulse: { ...report.portrait.pulse, monthly: [] } },
   }, 'en');
-  yearPulsePoster(page, { headline: 'Monthly', rows });
+  expect(others).toEqual([]);
+  yearPulsePoster(page, { headline: 'Monthly', title: 'Time', view, missing: 'No data' });
   expect(page.draw).toHaveBeenCalledTimes(12);
   expect(page.cover).not.toHaveBeenCalled();
-  expect(page.text.mock.calls.map(([value]) => value)).toEqual(['Monthly', ...rows.flatMap(row => [row.label, row.hours])]);
+  expect(page.text.mock.calls.map(([value]) => value)).toEqual(['Monthly', ...view.rows.flatMap(row => [row.label, row.time?.hours])]);
 });
 
 function clock(selected: number[], locale: Locale = 'en') {

@@ -1,4 +1,4 @@
-import { reportedArtist } from './monthly-leaders';
+import { hasMonthlyLeaders } from './monthly-leaders';
 import { canonical, hasSongTitle, nameKey, validDuration } from './catalog-name';
 import { formatCountryName, getLocale, t, type Locale } from './i18n';
 import { albumMinimum, artistMinimum, datedMinimum, titleTrackMinimum } from './eligibility';
@@ -364,7 +364,7 @@ function pulseProfile(tracks: RankedSong[], artists: RankedArtist[], extended?: 
 
   const monthly = extended.monthly
     .map(entry => entry.topSong && !hasSongTitle(entry.topSong) ? { ...entry, topSong: undefined } : entry)
-    .filter(({ month, topSong, topArtist }) => Number.isInteger(month) && month >= 1 && month <= 12 && (topSong || topArtist))
+    .filter(({ month, topSong, topArtist, topAlbum }) => Number.isInteger(month) && month >= 1 && month <= 12 && (topSong || topArtist || topAlbum))
     .sort((a, b) => a.month - b.month);
   const recentRotation = extended.recentRotation.slice(0, 6);
   const prev = extended.previousYear;
@@ -659,7 +659,7 @@ export function visibleSlides(
     librarySlides.push('composers');
   }
   if (territories.groups.length >= 2) librarySlides.push('genre-map');
-  const showPulse = hasYearShape(insights) || new Set(portrait.pulse.monthly.filter(reportedArtist).map(entry => entry.month)).size >= 2;
+  const showPulse = hasYearShape(insights) || hasMonthlyLeaders(portrait.pulse.monthly);
   const showClock = hasClock(insights);
   if (tracks.length === 1) {
     const slides: SlideId[] = ['top-song'];

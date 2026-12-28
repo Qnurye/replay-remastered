@@ -139,6 +139,7 @@ export interface SongHistory {
   plays: number;
   ms: number;
   months?: number[];
+  monthWeights?: number[];
 }
 
 export interface RankedSong {
@@ -204,6 +205,10 @@ export interface MonthlyArtist {
   appleMusicUrl?: string;
 }
 
+export interface MonthlyAlbum extends MonthlyArtist {
+  artistName: string;
+}
+
 export interface MonthlyHighlight {
   month: number;
   topSong?: {
@@ -217,6 +222,7 @@ export interface MonthlyHighlight {
     appleMusicUrl: string;
   };
   topArtist?: MonthlyArtist;
+  topAlbum?: MonthlyAlbum;
 }
 
 export interface PreviousYearSummary {

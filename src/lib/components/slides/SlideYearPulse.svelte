@@ -4,109 +4,169 @@
   import { catalogLabel } from '../../copy/display-text';
   import { catalogLang } from '../../i18n/catalog-language';
   import { i18n } from '../../i18n/store.svelte';
-  import { monthlyChart, type MonthRow } from '../../monthly-chart';
+  import { leaderCover, monthlyViews, type MonthlyViewKind, type MonthRow } from '../../monthly-chart';
   import { usePagePoster } from '../../poster/page';
   import { yearPulsePoster } from '../../poster/pages/charts';
   import type { ReplayReport, SlideTintHandler } from '../../types';
   import { appleMusicLink } from '../../ui/apple-music-link';
   import GlassPanel from '../../ui/GlassPanel.svelte';
+  import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
 
   interface Props {
     report: ReplayReport;
     onTintOverride?: SlideTintHandler;
   }
 
+  const linkActions = { artists: 'artist-link', songs: 'song-link', albums: 'album-link' } as const;
+
   let { report, onTintOverride }: Props = $props();
   const headline = $derived(i18n.t('chapter.year-pulse'));
-  const rows = $derived(monthlyChart(report, i18n.locale));
-  const timed = $derived(rows.some(row => row.hours));
-  const peak = $derived(rows.find(row => row.fraction === 1) ?? rows.at(-1));
+  const missing = $derived(i18n.t('pulse.missing'));
+  const views = $derived(monthlyViews(report, i18n.locale));
+  const options = $derived(views.map(({ kind }) => ({ value: kind, label: i18n.t(`pulse.${kind}`) })));
+  let chosen = $state<MonthlyViewKind>();
+  const view = $derived(views.find(({ kind }) => kind === chosen) ?? views[0]);
+  const recorded = $derived(view?.rows.filter(row => row.time ?? row.leader) ?? []);
+  const peak = $derived(views[0]?.rows.find(row => row.time?.fraction === 1)?.month);
   let picked = $state<number>();
-  const active = $derived(rows.find(row => row.month === picked) ?? peak);
-  const headingId = $props.id();
+  const active = $derived(rowAt(recorded, picked) ?? rowAt(recorded, peak) ?? recorded.at(-1));
+  const cover = $derived([view, ...views].map(item => leaderCover(item && rowAt(item.rows, active?.month)?.leader)).find(Boolean));
 
-  usePagePoster('year-pulse', page => yearPulsePoster(page, { headline, rows, month: active?.month }));
+  usePagePoster('year-pulse', page => {
+    if (view) yearPulsePoster(page, { headline, title: i18n.t(`pulse.${view.kind}`), view, missing, month: active?.month });
+  });
 
   $effect(() => () => onTintOverride?.(null));
 
-  $effect(() => {
-    const artwork = active?.artist?.artwork;
-    onTintOverride?.(artwork && !artwork.isPlaceholder ? buildSlidePalette(artwork) : null);
-  });
+  $effect(() => onTintOverride?.(cover ? buildSlidePalette(cover) : null));
 
-  function monthLabel({ label, artist, hours }: MonthRow) {
-    return catalogLabel([label, artist && i18n.t('pulse.artist'), artist?.name, hours].filter(Boolean).join(', '));
+  function rowAt(rows: MonthRow[], month?: number) {
+    return rows.find(row => row.month === month);
+  }
+
+  function show(value: string) {
+    if (value === view.kind) return 'reselect';
+    chosen = value as MonthlyViewKind;
+    return 'switch';
+  }
+
+  function describe(...parts: (string | undefined)[]) {
+    return catalogLabel(parts.filter(Boolean).join(', '));
   }
 
   function step(event: KeyboardEvent) {
-    const index = active ? rows.indexOf(active) : 0;
+    const index = active ? recorded.indexOf(active) : 0;
     let next: number;
     switch (event.key) {
-      case 'ArrowUp': next = (index + rows.length - 1) % rows.length; break;
-      case 'ArrowDown': next = (index + 1) % rows.length; break;
+      case 'ArrowUp': next = (index + recorded.length - 1) % recorded.length; break;
+      case 'ArrowDown': next = (index + 1) % recorded.length; break;
       case 'Home': next = 0; break;
-      case 'End': next = rows.length - 1; break;
+      case 'End': next = recorded.length - 1; break;
       default: return;
     }
     event.preventDefault();
     event.stopPropagation();
-    picked = rows[next].month;
+    picked = recorded[next].month;
     const group = event.currentTarget as HTMLElement;
     group.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next].focus();
   }
 </script>
 
+{#snippet leaderText({ name, artistName }: NonNullable<MonthRow['leader']>)}
+  <span class="winner">{catalogLabel(name)}</span>
+  {#if artistName}<span class="credit">{catalogLabel(artistName)}</span>{/if}
+{/snippet}
+
 <article class="slide">
-  <h1 id={headingId}>{headline}</h1>
-  <GlassPanel as="section" label={headline}>
-    <div class="month-result" class:timed role="radiogroup" tabindex="-1" aria-labelledby={headingId} onkeydown={step}>
-      {#each rows as row, index (row.month)}
-        {@const { artist, month, fraction, hours } = row}
-        {@const activeRow = month === active?.month}
-        {@const artwork = artist?.artwork}
-        {@const name = catalogLabel(artist?.name ?? '')}
-        <div class="entry">
-          <button
-            type="button"
-            class="row"
-            data-action="month-select"
-            data-month={month}
-            data-interactive
-            role="radio"
-            aria-checked={activeRow}
-            aria-label={monthLabel(row)}
-            tabindex={activeRow ? 0 : -1}
-            onclick={() => picked = month}
-          >
-            <span class="month">
-              {#if artwork?.url && !artwork.isPlaceholder}
-                <img class="month-cover" src={artworkThumb(artwork.url)} alt="" width="80" height="80"
-                  decoding="async" draggable="false" style:background={normalizeHex(artwork.bgColor)} />
-              {:else if name}
-                <span class="month-cover initial" aria-hidden="true">{Array.from(name)[0]}</span>
-              {/if}
-            </span>
-            <span class="month-label">{row.label}</span>
-            <span class="column">
-              <span
-                class:bar={fraction > 0}
-                class:is-peak={fraction === 1}
-                style:width={fraction > 0 ? `${fraction * 100}%` : undefined}
-                style:--delay={`${index * 30}ms`}
-              >
-                <span class="winner" lang={catalogLang(i18n.locale, name)} title={name}>{name}</span>
-              </span>
-            </span>
-            {#if timed}<span class="duration">{hours}</span>{/if}
-          </button>
-          {#if activeRow && artist && appleMusicLink(artist.appleMusicUrl).href}
-            <a class="open" data-action="artist-link"
-              {...appleMusicLink(artist.appleMusicUrl)} aria-label={`${i18n.t('common.appleMusic')}: ${name}`} data-interactive></a>
-          {/if}
-        </div>
-      {/each}
+  <h1 class="report-lead">{headline}</h1>
+  {#if view && options.length > 1}
+    <div class="views">
+      <LiquidLensSegmented bar="year-pulse" {options} value={view.kind} ariaLabel={headline} onChange={show} fill />
     </div>
-  </GlassPanel>
+  {/if}
+  {#if view}
+    <GlassPanel as="section" label={headline}>
+      {#key view.kind}
+        <div
+          class="month-result"
+          class:timed={view.kind === 'time'}
+          class:round={view.kind === 'artists'}
+          role="radiogroup"
+          tabindex="-1"
+          aria-label={i18n.t(`pulse.${view.kind}`)}
+          onkeydown={step}
+        >
+          {#each view.rows as row, index (row.month)}
+            {@const { month, label, time, leader } = row}
+            {@const checked = month === active?.month}
+            <div class="entry" class:checked>
+              {#if time || leader}
+                {@const artwork = leaderCover(leader)}
+                <button
+                  type="button"
+                  class="row"
+                  data-action="month-select"
+                  data-month={month}
+                  data-interactive
+                  role="radio"
+                  aria-checked={checked}
+                  aria-label={describe(label, time?.hours, leader?.name, leader?.artistName)}
+                  tabindex={checked ? 0 : -1}
+                  onclick={() => picked = month}
+                >
+                  <span class="month-label">{label}</span>
+                  {#if time}
+                    <span class="column" style:--fraction={time.fraction}>
+                      <span class="bar" style:--delay={`${index * 30}ms`}></span>
+                      <span class="duration">{time.hours}</span>
+                    </span>
+                  {:else}
+                    <span class="month">
+                      {#if artwork}
+                        <img class="month-cover" src={artworkThumb(artwork.url)} alt="" width="80" height="80"
+                          decoding="async" draggable="false" style:background={normalizeHex(artwork.bgColor)} />
+                      {:else if leader}
+                        <span class="month-cover initial" aria-hidden="true">{Array.from(catalogLabel(leader.name))[0]}</span>
+                      {/if}
+                    </span>
+                  {/if}
+                </button>
+                {#if leader && view.kind !== 'time'}
+                  {@const link = appleMusicLink(leader.appleMusicUrl)}
+                  {@const lang = catalogLang(i18n.locale, leader.name, leader.artistName)}
+                  {#if link.href}
+                    <a
+                      class="leader"
+                      data-action={linkActions[view.kind]}
+                      data-interactive
+                      draggable="false"
+                      href={link.href}
+                      target={link.target}
+                      rel={link.rel}
+                      {lang}
+                      title={catalogLabel(leader.name)}
+                      aria-label={`${i18n.t('common.appleMusic')}: ${describe(leader.name, leader.artistName)}`}
+                      tabindex={checked ? 0 : -1}
+                    >{@render leaderText(leader)}</a>
+                  {:else}
+                    <span class="leader" {lang} title={catalogLabel(leader.name)} aria-hidden="true">{@render leaderText(leader)}</span>
+                  {/if}
+                {/if}
+              {:else}
+                <div class="row">
+                  <span class="month-label">{label}</span>
+                  {#if view.kind !== 'time'}
+                    <span class="month"><span class="month-cover initial"></span></span>
+                  {/if}
+                  <span class="missing">{missing}</span>
+                </div>
+              {/if}
+            </div>
+          {/each}
+        </div>
+      {/key}
+    </GlassPanel>
+  {/if}
 </article>
 
 <style>
@@ -119,24 +179,28 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  h1, .slide :global(.glass-panel) {
+  h1, .views, .slide :global(.glass-panel) {
     grid-column: 1 / -1;
   }
 
   h1 {
     margin: clamp(10px, 2.4svh, 24px) 0 0;
-    font: var(--display-weight, 400) clamp(27px, 8vw, 37px)/1.16 var(--font-display);
-    letter-spacing: var(--display-tracking, -0.015em);
     text-wrap: balance;
   }
 
+  .views {
+    width: min(100%, 420px);
+    margin-inline: auto;
+    font-family: var(--font-ui);
+  }
+
   .month-result {
-    --pitch: clamp(44px, calc((100svh - 248px) / 12), 57px);
+    --pitch: clamp(44px, calc((100svh - 290px) / 12), 57px);
     --side: min(44px, var(--pitch) - 4px);
     --label: clamp(33px, 9vw, 46px);
-    --space: clamp(5px, 1.7vw, 12px);
-    padding: 10px clamp(10px, 3vw, 18px);
-    font: 500 clamp(13px, 3.5vw, 16px)/1.16 var(--font-ui);
+    --space: clamp(8px, 2.6vw, 14px);
+    padding: 10px clamp(12px, 3.6vw, 20px);
+    font: 500 clamp(14px, 3.7vw, 16px)/1.2 var(--font-ui);
     font-variant-numeric: tabular-nums;
   }
 
@@ -144,17 +208,30 @@
     --label: 46px;
   }
 
+  .entry, .row {
+    display: grid;
+    grid-template-columns: var(--label) var(--side) minmax(0, 1fr);
+    align-items: center;
+    column-gap: var(--space);
+  }
+
+  .timed :is(.entry, .row) {
+    grid-template-columns: var(--label) minmax(0, 1fr);
+  }
+
   .entry {
-    position: relative;
+    height: var(--pitch);
+    transition: transform 160ms var(--ease-editorial);
+  }
+
+  .entry:has(> button:active) {
+    transform: scale(1.015);
   }
 
   .row {
-    display: grid;
-    grid-template-columns: var(--side) var(--label) minmax(0, 1fr);
-    align-items: center;
-    gap: var(--space);
+    grid-area: 1 / 1 / 2 / -1;
     width: 100%;
-    height: var(--pitch);
+    height: 100%;
     border: 0;
     padding: 0;
     color: inherit;
@@ -163,23 +240,18 @@
     font-variant-numeric: inherit;
     text-align: start;
     border-radius: 10px;
+  }
+
+  button.row {
     cursor: pointer;
-    transition: transform 160ms var(--ease-editorial);
-  }
-
-  .timed .row {
-    grid-template-columns: var(--side) var(--label) minmax(0, 1fr) 3.65em;
-  }
-
-  .row:active {
-    transform: scale(1.015);
   }
 
   .month {
+    --corner: 6px;
     padding: 3px;
-    border-radius: 50%;
     width: var(--side);
     height: var(--side);
+    border-radius: calc(var(--corner) + 3px);
     transition: background 220ms ease;
   }
 
@@ -188,6 +260,10 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+    border-radius: var(--corner);
+  }
+
+  .round :is(.month, .month-cover) {
     border-radius: 50%;
   }
 
@@ -197,80 +273,115 @@
     background: color-mix(in srgb, currentColor 12%, transparent);
   }
 
-  .month-label, .duration {
+  .month-label {
     font-size: 0.93em;
     white-space: nowrap;
     opacity: 0.8;
   }
 
-  .duration {
-    text-align: end;
-  }
-
   .column {
-    min-width: 0;
-    height: var(--side);
-    border-radius: 8px;
-  }
-
-  .column > span {
+    --value: 3.9em;
     display: flex;
     align-items: center;
-    height: 100%;
-    overflow: hidden;
-    border-radius: inherit;
+    gap: 10px;
+    min-width: 0;
   }
 
   .bar {
-    background: color-mix(in srgb, currentColor 15%, transparent);
+    flex: none;
+    width: calc(var(--fraction) * (100% - var(--value) - 10px));
+    min-width: 3px;
+    height: clamp(20px, calc(var(--pitch) * 0.52), 28px);
+    border-radius: 7px;
+    background: color-mix(in srgb, currentColor 22%, transparent);
     transition: background 230ms ease;
     animation: fill 460ms var(--ease-editorial) var(--delay) both;
   }
 
-  .winner {
-    margin-inline: min(8px, 12%);
+  .duration {
+    white-space: nowrap;
+  }
+
+  .leader {
+    position: relative;
+    grid-area: 1 / 3;
+    justify-self: start;
+    display: grid;
+    align-content: center;
+    gap: 2px;
+    max-width: 100%;
+    height: 100%;
+    border-radius: 8px;
+  }
+
+  span.leader {
+    pointer-events: none;
+  }
+
+  .winner, .credit {
+    min-width: 0;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
 
-  .row[aria-checked='true'] {
+  .credit {
+    font-size: 0.8em;
+    font-weight: 400;
+    color: var(--text-secondary);
+  }
+
+  .missing {
+    font-weight: 400;
+    opacity: 0.72;
+  }
+
+  .month, .leader, .missing {
+    animation: arrive 260ms ease both;
+  }
+
+  .checked :is(.month-label, .winner, .duration) {
     font-weight: 650;
-  }
-
-  .row[aria-checked='true'] .bar, .row[aria-checked='true'] .month {
-    background: color-mix(in srgb, currentColor 24%, transparent);
-  }
-
-  .row[aria-checked='true'] :is(.month-label, .duration) {
     opacity: 1;
   }
 
-  .open {
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: 44px;
-    border-radius: 10px;
+  .checked .bar {
+    background: color-mix(in srgb, currentColor 46%, transparent);
+  }
+
+  .checked .month {
+    background: color-mix(in srgb, currentColor 24%, transparent);
   }
 
   @keyframes fill {
-    from { opacity: 0; clip-path: inset(0 100% 0 0 round 8px); }
-    to { opacity: 1; clip-path: inset(0 round 8px); }
+    from { opacity: 0; clip-path: inset(0 100% 0 0 round 7px); }
+    to { opacity: 1; clip-path: inset(0 round 7px); }
+  }
+
+  @keyframes arrive {
+    from { opacity: 0; }
+  }
+
+  @media (hover: hover) {
+    a.leader:hover .winner {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
   }
 
   @media (max-width: 359px) {
     .month-result {
-      --space: 4px;
-      padding-inline: 8px;
+      --space: 7px;
+      padding-inline: 10px;
     }
 
-    .winner {
-      margin-inline: min(5px, 12%);
+    .views:lang(ja) :global(.lens-opt) {
+      font-size: 11px;
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .row, .month, .bar {
+    .entry, .month, .leader, .missing, .bar {
       animation: none;
       transition: none;
     }

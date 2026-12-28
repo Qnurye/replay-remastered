@@ -416,7 +416,7 @@ test('tap, drag past the edge and reverse on each shared tab bar', async ({ page
   await enter(page);
   const webgl = await workerWebGL(page);
   const canvases = await page.evaluateHandle(() => new Set<Element>());
-  for (const screen of ['release-era', 'composers', 'share-poster'] as const) {
+  for (const screen of ['release-era', 'composers', 'year-pulse', 'share-poster'] as const) {
     await turn(page, screen);
     const tab = page.locator('.lens-seg');
     if (browserName === 'chromium' || webgl) await expect(tab).toHaveClass(/active/);
@@ -425,11 +425,11 @@ test('tap, drag past the edge and reverse on each shared tab bar', async ({ page
     await checkPaintedLabels(tab, screen + '-initial');
     if (webgl) {
       await tab.locator('.lens-canvas').evaluate((canvas, seen) => { seen.add(canvas); }, canvases);
-      await checkRefraction(tab, screen);
+      if (screen !== 'year-pulse') await checkRefraction(tab, screen);
     }
     const choice = tab.locator('button[aria-pressed=true]');
     const initial = await choice.getAttribute('value');
-    await tab.locator('button[aria-pressed=false]').first().click();
+    await tab.locator('button[aria-pressed=false]').last().click();
     await expect(choice).not.toHaveAttribute('value', initial!);
     await expect(choice).toHaveCount(1);
     const box = (await tab.boundingBox())!;
@@ -508,16 +508,14 @@ test('comparison, monthly leaders, clock and vinyl respond without moving their 
       (month as HTMLButtonElement).click();
       await new Promise(requestAnimationFrame);
       const box = document.querySelector('.month-result')!.getBoundingClientRect();
-      const cover = month.querySelector('.month-cover')!.getBoundingClientRect();
       const label = month.querySelector('.month-label')!.getBoundingClientRect();
       const bar = month.querySelector('.bar')!.getBoundingClientRect();
-      const name = month.querySelector('.winner')!.getBoundingClientRect();
       const hours = month.querySelector('.duration')!.getBoundingClientRect();
       results.push({
         height: box.height, y: box.top + scrollY, active: month.getAttribute('aria-checked'),
-        month: month.getAttribute('data-month'), top: label.top + scrollY, right: hours.right,
-        aligned: cover.right <= label.left && label.right <= bar.left && bar.left <= name.left
-          && name.right <= bar.right && bar.right <= hours.left && name.top >= bar.top - 1 && name.bottom <= bar.bottom + 1,
+        month: month.getAttribute('data-month'), top: label.top + scrollY, left: bar.left,
+        aligned: label.right <= bar.left && bar.right <= hours.left && hours.right <= box.right
+          && !month.querySelector('img, .winner'),
       });
     }
     return results;
@@ -525,10 +523,21 @@ test('comparison, monthly leaders, clock and vinyl respond without moving their 
   expect(data).toHaveLength(12);
   expect(data.every(row => row.active === 'true')).toBe(true);
   expect(data.every((row, i) => row.month === String(i) && row.aligned && (!i || row.top > data[i - 1].top))).toBe(true);
-  for (const key of ['y', 'height', 'right'] as const) {
+  for (const key of ['y', 'height', 'left'] as const) {
     const values = data.map(row => row[key]);
     expect(Math.max(...values) - Math.min(...values)).toBeLessThan(1);
   }
+  await months.nth(2).click();
+  await page.locator('.lens-opt[value=artists]').click();
+  await expect(page.locator('.month-result .month-cover')).toHaveCount(12);
+  await expect(page.locator('.month-result .bar, .month-result .duration')).toHaveCount(0);
+  await expect(months.nth(2)).toBeChecked();
+  await months.nth(2).press('ArrowDown');
+  await expect(months.nth(3)).toBeChecked();
+  await expect(months.nth(3)).toBeFocused();
+  await page.locator('.lens-opt[value=time]').click();
+  await expect(page.locator('.month-result .bar')).toHaveCount(12);
+  await expect(months.nth(3)).toBeChecked();
   await turn(page, 'listening-clock');
   const dial = page.locator('.dial');
   const hours = page.locator('.hours select');
