@@ -173,6 +173,9 @@ test('imported history fits the catalog actions to the summary card', async ({ p
   await action(page, 'menu-open').click();
   await action(page, 'history-open').click();
   const options = page.locator('.chart-summary .option');
+  await expect(options).toHaveCount(1);
+  await concentric(options.first(), '.chart-summary', 'top');
+  await action(page, 'facts-more').click();
   await expect(options).toHaveCount(2);
   await concentric(options.first(), '.chart-summary', 'top');
   await concentric(options.last(), '.chart-summary', 'bottom');

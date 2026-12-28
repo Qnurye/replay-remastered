@@ -49,6 +49,7 @@
   const PRIVACY_HOST = 'privacy.apple.com';
 
   let step = $state<Step>('guide');
+  let detailsOpen = $state(false);
   let isDragging = $state(false);
   let lookingUp = $state(false);
   let reminder = $state<Date | 'failed'>();
@@ -62,6 +63,7 @@
   $effect(() => {
     if (open) {
       step = existing ? 'upload' : 'guide';
+      detailsOpen = false;
       isDragging = false;
       byName = false;
       reminder = undefined;
@@ -109,6 +111,7 @@
 
   async function goTo(next: Step) {
     step = next;
+    detailsOpen = false;
     await tick();
     flow?.closest('.sheet-body')?.scrollTo({ top: 0 });
     const target = next === 'upload' ? 'input[type="file"]' : '[data-action="import-upload"]';
@@ -265,7 +268,7 @@
           {#if existing}
             {#await loadTierBParser() then { HistoryDetails }}
               <HistoryDetails
-                {existing} {isParsing} {catalogAvailable} loadingCatalog={loadingCatalog && lookingUp}
+                {existing} bind:expanded={detailsOpen} {isParsing} {catalogAvailable} loadingCatalog={loadingCatalog && lookingUp}
                 {catalogProgress} onFillCatalog={fillCatalog} {onConnectAppleMusic} {onClearTierB}
               />
             {/await}
@@ -323,16 +326,18 @@
             </label>
           </div>
 
-          <button
-            data-action="import-guide"
-            type="button"
-            class="guide-back"
-            disabled={isParsing}
-            onclick={() => goTo('guide')}
-          >
-            <GlassLens />
-            <span>{i18n.t('tierB.backToGuide')}</span>
-          </button>
+          {#if !existing || detailsOpen}
+            <button
+              data-action="import-guide"
+              type="button"
+              class="guide-back"
+              disabled={isParsing}
+              onclick={() => goTo('guide')}
+            >
+              <GlassLens />
+              <span>{i18n.t('tierB.backToGuide')}</span>
+            </button>
+          {/if}
         </div>
       {/if}
     </ListExpansion>

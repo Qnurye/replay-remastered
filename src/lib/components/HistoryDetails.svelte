@@ -8,6 +8,7 @@
 
   interface Props {
     existing: TierBEnrichment;
+    expanded: boolean;
     isParsing: boolean;
     catalogAvailable: boolean;
     loadingCatalog: boolean;
@@ -18,19 +19,18 @@
   }
 
   let {
-    existing, isParsing, catalogAvailable, loadingCatalog, catalogProgress,
+    existing, expanded = $bindable(), isParsing, catalogAvailable, loadingCatalog, catalogProgress,
     onFillCatalog, onConnectAppleMusic, onClearTierB,
   }: Props = $props();
 
   const id = $props.id();
   let confirming = $state(false);
-  let expanded = $state(false);
 
   const chart = $derived(existing.chart);
   const stats = $derived(historyStats(existing, i18n.locale).filter(({ value }) => value !== '-'));
   const headlines = $derived(existing.totalMinutes === null ? 1 : 2);
   const canConnect = $derived(catalogAvailable && chart?.shared === undefined);
-  const canLookUp = $derived(catalogAvailable && !!(chart?.canRetry || chart?.canSearch));
+  const canLookUp = $derived(expanded && catalogAvailable && !!(chart?.canRetry || chart?.canSearch));
   const notes = $derived([
     historyNote(existing, i18n.locale),
     chart && i18n.t('tierB.coverage', {

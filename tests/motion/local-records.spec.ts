@@ -44,12 +44,19 @@ test('shows time, plays and coverage first and keeps the other figures behind on
   await expect(records.locator('.headline dt')).toHaveText(['总时长', '共播放']);
   await expect(records.locator('.coverage dt')).toHaveText([/封面/, /曲目信息/]);
   await expect(records.locator('.stats')).toHaveCount(0);
+  await expect(action(page, 'import-lookup')).toHaveCount(0);
+  await expect(action(page, 'import-guide')).toHaveCount(0);
+  await expect(page.locator('.chart-summary [data-action="connect"]')).toBeVisible();
   await action(page, 'facts-more').click();
   await expect(action(page, 'facts-more')).toHaveAttribute('aria-expanded', 'true');
+  await expect(action(page, 'import-lookup')).toBeVisible();
+  await expect(action(page, 'import-guide')).toBeVisible();
   await expect(records.locator('.stats dt')).toHaveText(['听得最久的一天', '收听天数', '最长连听']);
   await expect(records.locator('.details')).toContainText('艺人、专辑、流派、发行年和曲长');
   await action(page, 'facts-more').click();
   await expect(records.locator('.stats')).toHaveCount(0);
+  await expect(action(page, 'import-guide')).toHaveCount(0);
+  await expect(action(page, 'import-lookup')).toHaveCount(0);
 });
 
 test('leads with the record count when the file has no durations', async ({ page }) => {
@@ -174,6 +181,7 @@ test('looking up covers by title waits for its own button and reports progress t
   });
   try {
     const lookup = action(page, 'import-lookup');
+    await action(page, 'facts-more').click();
     await expect(lookup).toContainText('发给 Apple');
     expect(requests).toEqual([]);
     await lookup.click();
