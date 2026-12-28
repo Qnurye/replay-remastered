@@ -14,6 +14,11 @@ interface GenreNotes {
   top: (artist: string, n: number, song: string, rank: number) => string;
   score: (album: string, n: number, song: string) => string;
   lead: (genre: string, song: string, artist: string) => string;
+  facts?: {
+    discography: (artist: string, n: number, albums: number) => string;
+    live: (n: number) => string;
+    remix: (n: number) => string;
+  };
 }
 
 const time = (duration: string, unit = '分钟') => {
@@ -42,6 +47,11 @@ export const genreNotes: Record<Locale, GenreNotes> = {
     duet: (a, b, n) => `从第 1 名起连着 ${n} 首，${a}、${beforeHan(b)}轮着上，跟打擂台似的。`,
     score: (_, __, song) => `《${song}》一响，往窗外看一眼也像刚开场。`,
     lead: (_, song) => `只够听一首的话，就《${song}》吧。`,
+    facts: {
+      discography: (artist, n, albums) => `${beforeHan(artist)}有 ${n} 首歌上榜，来自 ${albums} 张专辑。`,
+      live: n => `有 ${n} 首现场版上榜。`,
+      remix: n => `有 ${n} 首混音版上榜。`,
+    },
   },
   'zh-TW': {
     pick: (album, song) => `《${album}》我投《${song}》一票，不接受異議。`,

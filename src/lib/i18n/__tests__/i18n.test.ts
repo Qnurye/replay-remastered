@@ -14,7 +14,7 @@ import { methods } from '../methods';
 import { reportEntry } from '../report-entry';
 import { factsSummaryCopy } from '../facts-summary';
 import { eraExplain } from '../era-explain';
-import { formatRecordRank, formatRecordSpan } from '../record-span';
+import { formatRecordRank } from '../record-rank';
 import { catalogLang } from '../catalog-language';
 import { APP_TITLE } from '../../season';
 
@@ -127,18 +127,19 @@ it.each([
 });
 
 it('spaces Latin composer names and counts credited chart entries', () => {
-  expect(listenerNotes.zh.composer('Bach', 17)).toBe('不知道 Bach 自己听，会喜欢谁的那半秒停顿。');
+  expect(listenerNotes.zh.composer('Bach', 17)).toBe('不知道 Bach 自己听会更喜欢谁的版本。');
   expect(listenerNotes['zh-TW'].composer('Bach', 17)).toBe('恭喜 Bach，17 首上榜。請本人上台領獎。');
   expect(listenerNotes['zh-TW'].composer('巴赫', 12)).toBe('恭喜巴赫，12 首上榜。請本人上台領獎。');
 });
 
-it('reserves the runner-up caption for the second song and reports actual ranks elsewhere', () => {
-  expect(formatRecordRank('zh', 2)).toBe('榜眼当得心安理得。');
-  for (const rank of [1, 3, 17]) expect(formatRecordRank('zh', rank)).toBe(`年度单曲榜第 ${rank} 名`);
-  expect(formatRecordSpan('zh', 2020, 2016, 4)).toBe('正反两面不同年。');
-  expect(formatRecordSpan('zh', 2016, 2016, 0)).toBe('正反面的歌刚好同岁。');
+it('only displays genuine annual ranks and distinguishes recording and release years', () => {
+  for (const rank of [1, 2, 3, 17]) expect(formatRecordRank('zh', rank)).toBe(`年度单曲榜第 ${rank} 名`);
   for (const { value } of LOCALE_LIST) {
-    if (value !== 'zh') expect(formatRecordRank(value, 2)).toBe(t('poster.songRank', { rank: 2 }, value));
+    expect(formatRecordRank(value)).toBe('');
+    expect(formatRecordRank(value, 2)).toBe(t('poster.songRank', { rank: 2 }, value));
+    const years = (['slide09.recorded', 'slide09.released'] as const).map(key => t(key, { year: 1981 }, value));
+    expect(years.every(label => label.includes('1981') && label !== '1981')).toBe(true);
+    expect(new Set(years).size).toBe(2);
   }
 });
 
@@ -333,6 +334,7 @@ it('keeps middle dots and em dashes out of every locale bundle', () => {
   for (const { value: locale } of LOCALE_LIST) {
     expect(eraExplain(locale, 'a', 'release', 'Track', 2020)).not.toMatch(/[·—]/);
     expect(eraExplain(locale, 'b', 'composition', 'Work', 1741)).not.toMatch(/[·—]/);
-    expect(formatRecordSpan(locale, 2020, 1741, 279)).not.toMatch(/[·—]/);
+    expect(formatRecordRank(locale, 2)).not.toContain('—');
+    expect(formatRecordRank(locale, 2)).not.toContain(String.fromCodePoint(183));
   }
 });

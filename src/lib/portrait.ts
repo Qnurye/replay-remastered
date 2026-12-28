@@ -494,7 +494,7 @@ type ListenerProfile = Pick<Portrait, 'tracks' | 'overlap' | 'split' | 'repertoi
 function listenerReading(
   choice: ReturnType<typeof listeningPreference>, { tracks, overlap, split, credits, territories }: ListenerProfile,
   lead: Group | undefined, year: number, locale: Locale, summary: string,
-): Pick<Portrait['verdict'], 'aside' | 'example' | 'recordRanks'> {
+): Pick<Portrait['verdict'], 'aside' | 'example' | 'recordRanks'> & { fact?: string } {
   const notes = listenerNotes[locale];
   if (choice.key === 'older') return { aside: notes.oldies(choice.count) };
   const preference = choice.key;
@@ -508,6 +508,7 @@ function listenerReading(
       const performers = t('slide07.performers', { count: writer.artists.length }, locale);
       return {
         aside: notes.composer(composer, writer.ranks.length), recordRanks: writer.ranks,
+        fact: notes.facts?.composer(composer, writer.ranks.length, writer.artists.length),
         example: {
           label: composer, value: `${count}, ${performers}`,
           detail: writer.artists.slice(0, 3).map(artist => sanitizeDisplayText(artist.name)).join(', '),
@@ -628,13 +629,15 @@ function verdictFor(
     ? genreReading(genre, tracks, selected, subgenre, year, locale)
     : null;
   const trait = personal?.trait ?? null;
-  const reading = taste
+  const basis = evidence || t('coverage.partial', undefined, locale);
+  const reading: ReturnType<typeof listenerReading> = taste
     ? personal ?? listenerReading(taste, profile, top[0], year, locale, summary ?? evidence)
-    : { aside: summary ?? (evidence || t('coverage.partial', undefined, locale)) };
+    : { aside: summary ?? basis };
   return {
     format, recency, focus, focusNames: top.map(group => group.name), archetypeKey, preference,
     subgenre, trait, title: listenerTitle({ preference, trait, subgenre }, locale) ?? t('poster.personalTitle', undefined, locale),
     aside: reading.aside, summary, example: reading.example, recordRanks: reading.recordRanks, evidence,
+    fact: [reading.fact, basis].find(text => text && text !== reading.aside) ?? '',
   };
 }
 

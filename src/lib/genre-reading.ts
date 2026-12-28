@@ -40,7 +40,7 @@ export function albumKey(song: RankedSong) {
   return song.albumId || (artist ? JSON.stringify([artist, name]) : '');
 }
 
-type Reading = Pick<Portrait['verdict'], 'aside' | 'example' | 'recordRanks'> & { trait?: ListeningTrait };
+type Reading = Pick<Portrait['verdict'], 'aside' | 'example' | 'recordRanks'> & { trait?: ListeningTrait; fact?: string };
 
 const live = /(?:[(（\[]|\s[-–]\s)(?:live\b|现场版?|現場版?|ライブ|라이브|en vivo|en directo)/iu;
 const remix = /(?:[(（\[]|\s[-–]\s)[^()（）\[\]]*(?:\bremix\b|混音版|リミックス|리믹스)/iu;
@@ -84,12 +84,15 @@ export function genreReading(
     }
   }
 
-  for (const [trait, pattern, describe] of [['remixFan', remix, notes.remix], ['liveFan', live, notes.live]] as const) {
+  for (const [trait, pattern, version] of [['remixFan', remix, 'remix'], ['liveFan', live, 'live']] as const) {
     const versions = tracks.filter(song => pattern.test(song.name));
     const matching = versions.filter(song => selected.has(song.rank));
     if (matching.length < Math.max(5, songs.length / 3) || versions[0] !== matching[0]) continue;
     const title = shortLabel(versions[0].name.split(pattern)[0].trim());
-    if (title) return { trait, aside: describe(versions.length, title), ...examples(title, versions, [versions[0]]) };
+    if (title) return {
+      trait, aside: notes[version](versions.length, title), fact: notes.facts?.[version](versions.length),
+      ...examples(title, versions, [versions[0]]),
+    };
   }
 
   if (genre === 'hipHop' && songs.length >= 5) {
@@ -114,7 +117,8 @@ export function genreReading(
     const pictured = known.filter(song => selected.has(song.rank));
     const albums = new Set(known.map(albumKey));
     if (albums.size >= 3 && pictured.length >= 5) return {
-      trait: 'superfan', aside: notes.discography(artist, known.length, albums.size), ...examples(artist, known, pictured),
+      trait: 'superfan', aside: notes.discography(artist, known.length, albums.size),
+      fact: notes.facts?.discography(artist, known.length, albums.size), ...examples(artist, known, pictured),
     };
   }
 
@@ -136,10 +140,13 @@ export function genreReading(
   const first = dated.reduce<RankedSong | undefined>((a, b) => !a || b.releaseYear < a.releaseYear ? b : a, undefined);
   const last = dated.reduce<RankedSong | undefined>((a, b) => !a || b.releaseYear > a.releaseYear ? b : a, undefined);
   if (first && last && last.releaseYear - first.releaseYear >= 15 && nameKey(first.name) !== nameKey(last.name)) {
-    const old = songs.filter(song => song.releaseYear > 1900 && song.releaseYear <= year - olderReleaseAge);
-    const nostalgic = old.length >= songs.length * 0.75;
+    const isOld = (song: RankedSong) => song.releaseYear > 1900 && song.releaseYear <= year - olderReleaseAge;
+    const nostalgic = songs.filter(isOld).length >= songs.length * 0.75;
     if (nostalgic || ['rock', 'metal', 'blues', 'folk', 'country', 'alternative'].includes(genre)) return {
       trait: nostalgic ? 'nostalgic' : undefined,
+      fact: nostalgic ? t('slide09.earlier', {
+        total: tracks.length, count: tracks.filter(isOld).length, year: year - olderReleaseAge + 1,
+      }, locale) : undefined,
       aside: notes.decades(shortLabel(first.name), first.releaseYear, shortLabel(last.name), last.releaseYear, last.releaseYear <= year - olderReleaseAge),
       example: rankedPair(first, last), recordRanks: [first.rank, last.rank],
     };
@@ -162,10 +169,12 @@ export function genreReading(
     const limit = Math.min(50, tracks.length);
     if ((genre !== 'hipHop' || !hit) && featured.length >= Math.max(5, limit * 0.18)) {
       const front = album.filter(song => song.rank <= 50);
+      const listener = listenerNotes[locale];
       const aside = pick && nameKey(title) !== nameKey(pick)
         ? notes.pick(title, pick)
-        : listenerNotes[locale].album(title, front.length, limit);
-      return { trait: 'albumFan', aside, ...examples(title, front, [album[0]]) };
+        : listener.album(title, front.length, limit);
+      const fact = (listener.facts ?? listener).album(title, front.length, limit);
+      return { trait: 'albumFan', aside, fact, ...examples(title, front, [album[0]]) };
     }
   }
 

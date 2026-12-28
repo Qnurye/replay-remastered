@@ -156,6 +156,8 @@ export default {
   'slide09.sideAMark': 'Face A',
   'slide09.sideBMark': 'Face B',
   'slide09.flip': 'Retourner',
+  'slide09.recorded': 'Enregistré en {year}',
+  'slide09.released': 'Sorti en {year}',
   'slide09.gapYears': '{gap} ans d’écart',
   'slide09.sameYear': 'Même année',
   'slide10.coverOne': 'Le plus écouté',

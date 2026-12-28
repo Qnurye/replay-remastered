@@ -647,6 +647,7 @@ export interface Portrait {
     aside: string;
     summary?: string;
     evidence: string;
+    fact: string;
     example?: FactsSheetRow;
     recordRanks?: PortraitRank[];
   };

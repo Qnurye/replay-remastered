@@ -51,19 +51,24 @@ test('long classical titles end inside the monthly panel on a narrow phone', asy
   expect(long.every(title => title.inside && title.named && title.overflow === 'ellipsis')).toBe(true);
 });
 
-test('the classical portrait keeps its title and recording year while the poster uses the genre alone', async ({ page }) => {
+test('the classical portrait explains its title and keeps the card brief while the poster uses the genre alone', async ({ page }) => {
   await enter(page, 'classical');
   await turn(page, 'identity');
   await expect(page.locator('.genre-mark')).toHaveAccessibleName('Classical');
   await expect(page.locator('.genre-mark')).toBeInViewport({ ratio: 1 });
-  await expect(page.getByRole('heading', { name: '指挥吸气了' })).toBeVisible();
+  await expect(page.locator('.page-title')).toHaveText('听歌画像');
+  await expect(page.getByRole('heading', { name: '先看是谁演奏的' })).toBeVisible();
+  await expect(page.locator('.portrait')).toHaveText('不知道巴赫自己听会更喜欢谁的版本。');
+  await expect(page.locator('.fact')).toHaveText('巴赫有 17 首上榜，由 3 组艺人演奏。');
   const face = page.locator('.readout .is-shown');
   await expect(face.locator('.readout-artist')).toHaveText('Glenn Gould');
-  await expect(face.locator('.readout-year')).toHaveText('1982');
+  await expect(face.locator('.readout-name')).toHaveText('Goldberg Variations: Variation 1');
+  await expect(face.locator('.readout-year')).toHaveCount(0);
+  await expect(page.locator('.is-shown .record-rank')).toHaveText('年度单曲榜第 1 名');
   await turn(page, 'share-poster');
   const poster = page.locator('.sheet[aria-hidden="false"] canvas');
   await expect(poster).toHaveAttribute('aria-label', /Classical/);
-  await expect(poster).not.toHaveAttribute('aria-label', /指挥吸气/);
+  await expect(poster).not.toHaveAttribute('aria-label', /先看是谁/);
 });
 
 test('an album pick keeps the rank and changes the caption on the other side', async ({ page }) => {
@@ -76,11 +81,11 @@ test('an album pick keeps the rank and changes the caption on the other side', a
   const flip = action(page, 'identity-flip');
   await expect(flip).toBeVisible();
   await expect(flip).not.toHaveClass(/is-airborne|is-tucked|is-revealing/);
-  await expect(page.locator('.span-note')).toHaveText('榜眼当得心安理得。');
+  await expect(page.locator('.is-shown .record-rank')).toHaveText('年度单曲榜第 2 名');
   await expect(page.locator('.portrait')).toHaveText('要是店里突然放到《Lemon Soda》，我会假装还没逛完。');
   await flip.press('Enter');
   await expect(flip).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.span-note')).toHaveText('年度单曲榜第 5 名');
+  await expect(page.locator('.is-shown .record-rank')).toHaveText('年度单曲榜第 5 名');
   await expect(page.locator('.portrait')).toContainText('K-Pop');
 });
 

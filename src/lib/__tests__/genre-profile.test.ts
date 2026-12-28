@@ -61,6 +61,27 @@ describe('genre and listening habits', () => {
   });
 
   it.each([
+    ['rock', 'superfan', '路边野餐有 30 首歌上榜，来自 '],
+    ['kpop', 'albumFan', '前 50 首里，《Sugar High》占了 10 首。'],
+    ['rnb', 'liveFan', '有 20 首现场版上榜。'],
+    ['cantopop', 'nostalgic', '首在 2017 年之前就发行了。'],
+  ] as const)('backs the %s title with the habit it names', (id, trait, fact) => {
+    const { verdict } = buildReplayReport(data(id), undefined, 'zh').portrait;
+    expect(verdict.trait).toBe(trait);
+    expect(verdict.fact).toContain(fact);
+  });
+
+  it.each(LOCALE_LIST)('gives every sample a separate fact in $value', ({ value }) => {
+    for (const id of Object.keys(genreSamples) as GenreSampleId[]) {
+      const { verdict } = buildReplayReport(data(id), undefined, value).portrait;
+      expect(verdict.fact, id).toMatch(/\d/);
+      expect(verdict.fact, id).not.toBe(verdict.aside);
+      expect(verdict.fact, id).not.toMatch(/undefined|NaN|[—{}]/u);
+      expect(verdict.fact, id).not.toContain(String.fromCodePoint(183));
+    }
+  });
+
+  it.each([
     ['韩国流行乐', 'K-Pop'], ['J-Pop', 'J-Pop'], ['國語流行', 'Mandopop'], ['粵語流行', 'Cantopop'],
     ['独立流行', 'Indie Pop'], ['Synthpop', 'Synth Pop'], ['後搖滾', 'Post-Rock'], ['独立摇滚', 'Indie Rock'],
     ['英伦摇滚', 'Britpop'], ['朋克', 'Punk'], ['Grunge', 'Grunge'], ['盯鞋', 'Shoegaze'],
@@ -286,6 +307,7 @@ describe('genre and listening habits', () => {
     source.songs[19].name = 'Track (Remix)';
     expect(verdict().trait).toBe('remixFan');
     expect(verdict().aside).toBe('我以为《1》已经听够了，直到有人把它重新混了一遍。');
+    expect(verdict().fact).toBe('有 20 首混音版上榜。');
   });
 });
 

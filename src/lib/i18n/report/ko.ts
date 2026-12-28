@@ -156,6 +156,8 @@ export default {
   'slide09.sideAMark': 'A면',
   'slide09.sideBMark': 'B면',
   'slide09.flip': '뒤집기',
+  'slide09.recorded': '{year}년 녹음',
+  'slide09.released': '{year}년 발매',
   'slide09.gapYears': '{gap}년 차이',
   'slide09.sameYear': '같은 해',
   'slide10.coverOne': '최다 재생',

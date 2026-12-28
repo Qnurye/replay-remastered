@@ -14,7 +14,8 @@
   import LiquidGlassRenderer from '../../ui/LiquidGlassRenderer.svelte';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
-  import { formatRecordRank, formatRecordSpan } from '../../i18n/record-span';
+  import { formatRecordRank } from '../../i18n/record-rank';
+  import { recordingTitle, versionYear } from '../../recording-title';
   import { identityTracks } from '../../report-tracks';
   import { usePagePoster } from '../../poster/page';
   import { identityPoster } from '../../poster/pages/records';
@@ -80,7 +81,13 @@
 
   const { a: sideA, b: sideB } = $derived(identityTracks(report));
   const shown = $derived(flipped && sideB ? sideB : sideA);
-  const faces = $derived(sideB ? [sideA, sideB] : [sideA]);
+  const faces = $derived((sideB ? [sideA, sideB] : [sideA]).map(song => ({
+    song,
+    name: catalogLabel(recordingTitle(song, report.analysis.tracks)),
+    version: versionYear(song, report.analysis.tracks),
+    chartPosition: formatRecordRank(i18n.locale, song.appleRank),
+  })));
+  const shownName = $derived(faces.find(face => face.song === shown)?.name ?? catalogLabel(shown.name));
   const verdict = $derived(report.portrait.verdict);
   const design = $derived(genreDesign(verdict));
   const palette = $derived(buildSlidePalette(shown.artwork));
@@ -96,16 +103,6 @@
   });
   const title = $derived(verdict.title);
 
-  const span = $derived.by(() => {
-    if (!sideB) return null;
-    const yearA = sideA.releaseYear;
-    const yearB = sideB.releaseYear;
-    if (yearA <= 0 || yearB <= 0) return null;
-    return { yearA, yearB, gap: Math.abs(yearA - yearB) };
-  });
-  const spanNote = $derived(verdict.recordRanks
-    ? formatRecordRank(i18n.locale, shown.rank)
-    : span && formatRecordSpan(i18n.locale, span.yearA, span.yearB, span.gap));
   const activeLabel = $derived(i18n.t(flipped && sideB ? 'slide09.sideBMark' : 'slide09.sideAMark'));
 
   usePagePoster('identity', page => identityPoster(page, {
@@ -227,12 +224,17 @@
 {/snippet}
 
 <article class="slide" class:styled={!!design} class:classical={design?.treatment === 'classical'}>
+  <p class="page-title report-lead">{i18n.t('chapter.identity')}</p>
+
   <header class="persona">
     {#if design}
       <GenreMark {design} {palette} />
     {/if}
     <h1 class="title" style:--characters={[...title].length} {@attach node => fitReading(node, i18n.locale, '', 'title')}>{title}</h1>
     <p class="portrait" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={portraitLine} /></p>
+    {#if verdict.fact}
+      <p class="fact" class:is-spoken={verdict.fact === portraitLine} {@attach node => fitReading(node, i18n.locale)}><ReadingText text={verdict.fact} /></p>
+    {/if}
   </header>
 
   <section class="record" aria-label={i18n.t('slide09.doubleSide')}>
@@ -251,7 +253,7 @@
           class:is-settle={phase === 'settle'}
           style:--phase-duration={phase ? `${PHASE_MS[phase]}ms` : null}
           aria-pressed={flipped}
-          aria-label={`${activeLabel}: ${catalogLabel(shown.name)}, ${i18n.t('slide09.flip')}`}
+          aria-label={`${activeLabel}: ${shownName}, ${i18n.t('slide09.flip')}`}
           data-interactive
           data-local-drag
           onpointerdown={recordDown}
@@ -325,20 +327,20 @@
 
     <div class="readout" aria-live="polite">
       <LiquidGlassRenderer variant="card" />
-      {#each faces as face}
-        <div class="face" class:is-shown={face === shown} lang={catalogLang(i18n.locale, face.name, face.artistName)} aria-hidden={face !== shown}>
-          <p class="readout-name">{catalogLabel(face.name)}</p>
+      {#each faces as { song, name, version, chartPosition }}
+        <div class="face" class:is-shown={song === shown} lang={catalogLang(i18n.locale, song.name, song.artistName)} aria-hidden={song !== shown}>
+          <p class="readout-name">{name}</p>
           <p class="readout-meta tabular">
-            <span class="readout-artist">{catalogLabel(face.artistName)}</span>
-            {#if face.releaseYear > 0 && (!spanNote || i18n.locale === 'zh')}
-              <span class="readout-year">{face.releaseYear}</span>
+            <span class="readout-artist">{catalogLabel(song.artistName)}</span>
+            {#if version}
+              <span class="readout-year" lang={i18n.meta.htmlLang}>{i18n.t(`slide09.${version.kind}`, { year: version.year })}</span>
             {/if}
           </p>
+          {#if chartPosition}
+            <p class="record-rank tabular" lang={i18n.meta.htmlLang} {@attach node => fitReading(node, i18n.locale, '', 'caption')}><ReadingText text={chartPosition} /></p>
+          {/if}
         </div>
       {/each}
-      {#if spanNote}
-        <p class="span-note tabular" {@attach node => fitReading(node, i18n.locale, '', 'caption')}><ReadingText text={spanNote} /></p>
-      {/if}
     </div>
   </section>
 </article>
@@ -348,6 +350,10 @@
     display: flex;
     flex-direction: column;
     gap: 26px;
+  }
+
+  .page-title {
+    margin: 0;
   }
 
   .persona {
@@ -383,6 +389,20 @@
     word-break: normal;
     overflow-wrap: break-word;
     line-break: strict;
+  }
+
+  .fact {
+    margin: 0;
+    max-width: 32em;
+    font-family: var(--font-ui);
+    font-size: 14px;
+    line-height: 1.5;
+    color: color-mix(in srgb, var(--lg-ink) 88%, var(--lg-base));
+    text-wrap: pretty;
+  }
+
+  .fact.is-spoken {
+    visibility: hidden;
   }
 
   .record {
@@ -567,7 +587,7 @@
   .readout {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    row-gap: 10px;
+    align-items: center;
     align-self: stretch;
     min-width: 0;
     padding: 14px 16px;
@@ -624,8 +644,8 @@
     flex: none;
   }
 
-  .span-note {
-    margin: 0;
+  .record-rank {
+    margin: 2px 0 0;
     font-family: var(--font-ui);
     font-size: 12px;
     line-height: 1.5;
@@ -634,18 +654,19 @@
     text-wrap: pretty;
   }
 
-  .portrait:lang(zh) {
+  .portrait:lang(zh),
+  .fact:lang(zh) {
     text-wrap: wrap;
     text-rendering: auto;
     text-autospace: no-autospace;
   }
 
   .readout-meta:lang(zh),
-  .span-note:lang(zh) {
+  .record-rank:lang(zh) {
     line-height: 1.55;
   }
 
-  .span-note:lang(zh) {
+  .record-rank:lang(zh) {
     font-size: 13px;
     letter-spacing: normal;
   }
@@ -735,6 +756,11 @@
       display: contents;
     }
 
+    .page-title {
+      order: -2;
+      margin-bottom: calc(-1 * clamp(0px, 3dvh - 15px, 10px));
+    }
+
     :global([data-edition='modern']) .sleeve-row {
       order: -1;
       padding: 6px 16% 0 2%;
@@ -776,7 +802,6 @@
     }
 
     .readout {
-      row-gap: 6px;
       padding: 10px 14px;
     }
   }
@@ -793,6 +818,11 @@
     .portrait {
       margin-top: 0;
       font-size: 14px;
+      line-height: 1.45;
+    }
+
+    .fact {
+      font-size: 13px;
       line-height: 1.45;
     }
 
@@ -816,12 +846,37 @@
 
   @media (min-width: 720px) {
     .slide {
+      grid-template-rows: 1fr auto auto 1fr;
+      row-gap: 0;
       align-items: center;
+    }
+
+    .page-title,
+    .persona {
+      grid-column: 1;
+    }
+
+    .page-title {
+      grid-row: 2;
+      margin-bottom: clamp(12px, 3dvh, 24px);
+    }
+
+    .persona {
+      grid-row: 3;
+    }
+
+    .record {
+      grid-column: 2;
+      grid-row: 1 / -1;
+    }
+
+    :global([data-edition='modern']) .page-title,
+    :global([data-edition='modern']) .persona {
+      grid-column: 2;
     }
 
     :global([data-edition='modern']) .record {
       grid-column: 1;
-      grid-row: 1;
     }
 
     :global([data-edition='modern']) .deck {
@@ -902,11 +957,19 @@
     }
 
     :global([data-edition='modern']) .styled .deck {
-      width: min(63vw, 29dvh, 260px);
+      width: min(63vw, 27dvh, 260px);
     }
 
     :global([data-edition='gatefold']) .styled .sleeve-row:has(button) {
       --size: min(48vw, 23dvh, 206px);
+    }
+
+    :global([data-edition='programme']) .styled .deck:not(:lang(zh)) {
+      width: min(62vw, 24dvh);
+    }
+
+    :global([data-edition='gatefold']) .styled .sleeve-row:has(button):not(:lang(zh)) {
+      --size: min(48vw, 20dvh);
     }
 
     :global([data-genre='jazz']) .styled .sleeve-row:has(button) {
@@ -935,6 +998,42 @@
       font-size: min(9cqi, 34px);
     }
   }
+  @media (max-width: 719px) and (max-height: 710px) {
+    :global(:is([data-edition='programme'], [data-edition='modern'])) .slide.styled .deck {
+      width: min(54vw, 25dvh);
+    }
+
+    :global([data-edition='vinyl']) .sleeve-row {
+      --size: min(54cqi, 27dvh);
+    }
+
+    :global([data-edition='gatefold']) .sleeve-row:has(button) {
+      --size: min(48vw, 24dvh);
+    }
+
+    :global([data-edition='gatefold']) .styled .sleeve-row:has(button) {
+      --size: min(44vw, 20dvh);
+    }
+
+    .slide .portrait:not(:lang(zh)) {
+      font-size: 14px;
+      line-height: 1.4;
+    }
+
+    .slide .fact:not(:lang(zh)) {
+      font-size: 13px;
+      line-height: 1.4;
+    }
+
+    :global(:is([data-edition='programme'], [data-edition='modern'])) .slide.styled .deck:not(:lang(zh)) {
+      width: min(50vw, 22dvh);
+    }
+
+    :global([data-edition='gatefold']) .slide .sleeve-row:has(button):not(:lang(zh)) {
+      --size: min(42vw, 19dvh);
+    }
+  }
+
   @media (max-width: 719px) and (max-height: 630px) {
     .slide.styled {
       gap: 10px;
@@ -949,6 +1048,10 @@
       flex-wrap: wrap;
       align-items: baseline;
       gap: 0 8px;
+    }
+
+    .slide.styled .record-rank {
+      flex: 1 0 100%;
     }
 
     .slide.styled .sleeve-row {

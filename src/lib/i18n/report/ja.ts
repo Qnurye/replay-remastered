@@ -156,6 +156,8 @@ export default {
   'slide09.sideAMark': 'A面',
   'slide09.sideBMark': 'B面',
   'slide09.flip': '裏返す',
+  'slide09.recorded': '{year}年録音',
+  'slide09.released': '{year}年リリース',
   'slide09.gapYears': '{gap} 年差',
   'slide09.sameYear': '同年',
   'slide10.coverOne': '最多再生',
