@@ -84,10 +84,13 @@ export function monthlyAlbums(tracks: readonly RankedSong[], monthly: readonly M
     const label = labelOf(song);
     if (label && isCatalogId(song.albumId) && !catalogIds.has(label)) catalogIds.set(label, song.albumId);
   }
+  const catalogId = (song: RankedSong) => isCatalogId(song.albumId) ? song.albumId : catalogIds.get(labelOf(song));
   return completeMonths<MonthlyAlbum>(byMonth(monthly, reportedAlbum), tracks, song => {
     const label = labelOf(song);
-    return label && isCatalogId(song.albumId) ? song.albumId : catalogIds.get(label) ?? label;
-  }, ({ albumId, albumName, artistName, artwork }) => {
+    return label && (catalogId(song) ?? label);
+  }, song => {
+    const { albumName, artistName, artwork } = song;
+    const albumId = catalogId(song) ?? song.albumId;
     const album = albumId && albums.find(item => item.id === albumId);
     return { id: albumId, name: albumName, artistName: album && nameKey(album.artistName) ? album.artistName : artistName, artwork };
   });

@@ -230,8 +230,15 @@ export function hasGenreSeasons(bands: GenreSeasons | null | undefined): bands i
 
 function monthLeader(genres: readonly GenreSeason[], month: number) {
   let leader: GenreSeason | undefined;
+  let best = 0;
   for (const genre of genres) {
-    if (genre.share[month] > (leader?.share[month] ?? 0)) leader = genre;
+    const share = genre.share[month];
+    if (share > best) {
+      best = share;
+      leader = genre;
+    } else if (share === best) {
+      leader = undefined;
+    }
   }
   return leader;
 }
@@ -253,7 +260,9 @@ export function genreShift({ genres }: GenreSeasons): GenreShift | null {
     const run = end - index;
     if (run >= MIN_SHIFT_MONTHS) {
       if (previous && previous !== leader && run > longestRun) {
-        shift = { month, from: previous, to: leader };
+        let crossing = month;
+        while (crossing > 0 && leader.share[crossing - 1] > previous.share[crossing - 1]) crossing--;
+        shift = { month: crossing, from: previous, to: leader };
         longestRun = run;
       }
       previous = leader;
@@ -272,6 +281,8 @@ export function genreLead({ genres }: GenreSeasons) {
     if (count > months) {
       lead = genre;
       months = count;
+    } else if (count === months) {
+      lead = null;
     }
   }
   return lead && { genre: lead, allYear: months === 12 };

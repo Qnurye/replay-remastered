@@ -79,6 +79,12 @@ it('joins catalog and local tracks of one record without merging namesakes or ed
   expect(monthlyAlbums(tracks, [])[0]).toMatchObject({ id: '900', artistName: 'A' });
 });
 
+it('resolves a local track to its catalog album even when it is listed first', () => {
+  const tracks = [record('Live', 'Guest', [80], 'local-album-1'), record('Live', 'Guest', [10], '900')];
+  const album = { ...sample.dataset.albums[0], id: '900', name: 'Live', artistName: 'Band' };
+  expect(monthlyAlbums(tracks, [], [album])[0]).toMatchObject({ id: '900', name: 'Live', artistName: 'Band' });
+});
+
 it('counts only tracks with a known album and lets the Apple chart win', () => {
   const tracks = [record('', 'Solo', [500, 500]), record('Unknown Album', 'Solo', [400, 400]), record('Known', 'Band', [5, 5])];
   const topAlbum = { id: '7', name: 'Charted', artistName: 'Solo' };

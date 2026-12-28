@@ -88,7 +88,7 @@ describe('genreSeasons', () => {
     expect(seasons.genres[0].share.slice(0, 3)).toEqual([1, 1, 0]);
   });
 
-  it('breaks equal listening by the better chart rank and keeps the earlier genre on tied months', () => {
+  it('orders equal totals by chart rank without declaring a shift on tied months', () => {
     const seasons = genreSeasons([
       song(4, ['Jazz'], year({ 0: 30, 1: 10 })),
       song(2, ['Rock'], year({ 0: 30, 1: 10 })),

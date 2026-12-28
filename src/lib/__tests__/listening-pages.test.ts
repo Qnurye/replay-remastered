@@ -124,6 +124,22 @@ describe('listening headlines', () => {
     for (let hour = 0; hour < 24; hour++) expect(clockHeadline(hour, locale)).not.toMatch(/undefined|NaN|[{}]/);
   });
 
+  it('marks the first month the new leader stayed ahead of the previous one', () => {
+    const bands = genreBands(genreSeasons([
+      track(1, 'Pop', [90, 90, 90, 20, 5, 5, 5]),
+      track(2, 'Rock', [5, 5, 5, 35, 90, 90, 90]),
+      track(3, 'Jazz', [5, 5, 5, 45, 5, 5, 5]),
+    ]));
+    expect(genreShift(bands)).toMatchObject({ month: 3, from: { key: 'pop' }, to: { key: 'rock' } });
+    expect(seasonsHeadline(bands, 'en')).toBe('In April, rock overtook pop');
+  });
+
+  it('keeps the headline neutral when no genre led more months', () => {
+    const pair = (pop: number[], rock: number[]) => genreSeasons([track(1, 'Pop', pop), track(2, 'Rock', rock)]);
+    expect(seasonsHeadline(pair([10, 0], [0, 10]), 'en')).toBe('Genre Seasons');
+    expect(seasonsHeadline(pair([10, 10], [10, 10]), 'en')).toBe('Genre Seasons');
+  });
+
   it('selects the peak and the two sustained leaders', () => {
     expect(hourPhrase(13, 'es')).toBe('a la 1 de la tarde');
     expect(clockHeadline(15, 'zh')).toBe('你在下午三点听得最多');
