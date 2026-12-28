@@ -540,13 +540,14 @@ test('comparison, monthly leaders, clock and vinyl respond without moving their 
   await expect(months.nth(3)).toBeChecked();
   await turn(page, 'listening-clock');
   const dial = page.locator('.dial');
-  const hours = page.locator('.hours select');
-  const place = await page.locator('.hours').boundingBox();
-  await hours.first().selectOption({ label: '晚上11点' });
-  for (const [label, count] of [['午夜', 1], ['凌晨1点', 2], ['凌晨2点', 3], ['凌晨1点', 2]] as const) {
-    await hours.last().selectOption({ label });
+  const end = dial.getByRole('slider', { name: '结束时间' });
+  const place = await dial.boundingBox();
+  await dial.getByRole('slider', { name: '开始时间' }).press('End');
+  await end.press('Home');
+  for (const [key, count] of [['ArrowRight', 2], ['ArrowRight', 3], ['ArrowLeft', 2]] as const) {
+    await end.press(key);
     await expect(dial.locator('.spoke.chosen')).toHaveCount(count);
-    expect(await page.locator('.hours').boundingBox()).toEqual(place);
+    expect(await dial.boundingBox()).toEqual(place);
   }
   await expect(dial.locator('.readout strong')).toHaveText('晚上11点至凌晨1点');
   await turn(page, 'identity');

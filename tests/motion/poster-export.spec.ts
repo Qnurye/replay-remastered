@@ -216,9 +216,10 @@ test('each chapter has one export, preserves selections and keeps facts in the m
         await expect(next).toBeChecked();
       }
       if (screen === 'listening-clock') {
-        const [start, end] = await page.locator('.hours select').all();
-        await start.selectOption('23');
-        await end.selectOption('2');
+        await page.getByRole('slider', { name: '开始时间' }).press('End');
+        const end = page.getByRole('slider', { name: '结束时间' });
+        await end.press('Home');
+        await end.press('ArrowRight');
         const range = page.locator('.dial .readout strong');
         await expect(range).toHaveText('晚上11点至凌晨1点');
         const overnight = await downloadPoster(save, screen);

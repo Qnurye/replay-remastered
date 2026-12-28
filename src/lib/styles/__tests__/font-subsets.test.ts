@@ -133,7 +133,7 @@ it.each([
     ...Object.values(listeningNotes[locale]),
     ...Array.from({ length: 24 }, (_, hour) => clockRangeLabel([hour], locale)),
     clockRangeLabel([23, 0], locale),
-    ...Object.values(clockLabels[locale]),
+    ...Object.entries(clockLabels[locale]).filter(([key]) => key !== 'start' && key !== 'end').map(([, text]) => text),
   ].join('');
   expect(eastAsian(bodyCopy).filter(c => !start.has(c) && !body.has(c))).toEqual([]);
 });

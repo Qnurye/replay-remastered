@@ -61,8 +61,20 @@ export interface ClockSpan {
   length: number;
 }
 
-export function moveClockStart({ start, length }: ClockSpan, next: number): ClockSpan {
-  return { start: next, length: length === 1 ? 1 : (start + length - next + 24) % 24 || 24 };
+export type ClockEdge = 'start' | 'end';
+
+const hourOfDay = (hour: number) => (hour % 24 + 24) % 24;
+
+export function dragClock({ start, length }: ClockSpan, edge: ClockEdge, hours: number): ClockSpan {
+  const reach = Math.min(24, length + (edge === 'end' ? hours : -hours));
+  const next = edge === 'end' ? start + Math.min(0, reach - 1) : start + length - reach;
+  return { start: hourOfDay(next), length: Math.max(1, reach) };
+}
+
+export function placeClockEdge({ start, length }: ClockSpan, edge: ClockEdge, hour: number): ClockSpan {
+  return edge === 'end'
+    ? { start, length: hourOfDay(hour - start) || 24 }
+    : { start: hour, length: hourOfDay(start + length - hour) || 24 };
 }
 
 export function clockSongUrl(song: ClockSong, tracks: readonly RankedSong[]) {

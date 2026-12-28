@@ -39,19 +39,17 @@ test('clock digits reverse in place and stop instantly for reduced motion', asyn
   await expect(page.locator('[data-reel]')).toHaveCount(0);
   await turn(page, 'listening-clock');
   const dial = page.locator('.dial');
-  const start = page.locator('.hours select').first();
-  await start.selectOption('0');
-  await start.selectOption('14');
+  const start = page.getByRole('slider', { name: '开始时间' });
+  const end = page.getByRole('slider', { name: '结束时间' });
   const label = dial.locator('.readout strong');
   await expect(label).toHaveText('下午 2 至 3 点');
   await expect(dial.locator('[data-reel]')).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await frames(page);
   const trace = await dial.evaluate(async node => {
-    const select = node.parentElement!.querySelector('select')!;
-    const move = async (hour: number) => {
-      select.value = String(hour);
-      select.dispatchEvent(new Event('change', { bubbles: true }));
+    const [start, end] = node.querySelectorAll('[role=slider]');
+    const move = async (handle: Element, key: string) => {
+      handle.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key }));
       await Promise.resolve();
       await Promise.resolve();
     };
@@ -67,13 +65,13 @@ test('clock digits reverse in place and stop instantly for reduced motion', asyn
       });
       return { label: root.textContent, top: root.getBoundingClientRect().top, digits };
     };
-    await move(15);
-    const start = sample(0);
+    await move(start, 'ArrowRight');
+    const forward = sample(0);
     const up = sample(0.16);
-    await move(14);
+    await move(end, 'ArrowLeft');
     const reverse = sample(0);
     const down = sample(0.28);
-    return { start, up, reverse, down };
+    return { start: forward, up, reverse, down };
   });
   await saveFrames('clock-reversal', trace);
   expect(trace.start.label).toBe('下午 3 至 4 点');
@@ -87,8 +85,9 @@ test('clock digits reverse in place and stop instantly for reduced motion', asyn
   }
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(page.locator('[data-reel]')).toHaveCount(0);
-  await start.selectOption('23');
-  await page.locator('.hours select').last().selectOption('2');
+  await start.press('End');
+  await end.press('Home');
+  await end.press('ArrowRight');
   await expect(label).toHaveText('晚上11点至凌晨1点');
   expect(Math.abs((await label.boundingBox())!.y - trace.start.top)).toBeLessThan(1);
   await expect(page.locator('[data-reel]')).toHaveCount(0);

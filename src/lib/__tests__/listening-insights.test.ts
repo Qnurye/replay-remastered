@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clockRange, clockSelection, clockSongUrl, genreSeasons, genreShift, MIN_GENRE_COVERAGE, moveClockStart, peakHour, peakMonth } from '../listening-insights';
+import { clockRange, clockSelection, clockSongUrl, dragClock, genreSeasons, genreShift, MIN_GENRE_COVERAGE, peakHour, peakMonth, placeClockEdge } from '../listening-insights';
 import type { ListeningInsights, RankedSong } from '../types';
 
 const MINUTE = 60000;
@@ -18,18 +18,29 @@ it('ranks by total time across the selected hours in either direction around mid
   expect(ranked(1)).toEqual(['4', '0', '1']);
 });
 
-it('moves one hour as a whole but keeps the end of a longer range', () => {
-  expect(moveClockStart({ start: 14, length: 1 }, 15)).toEqual({ start: 15, length: 1 });
-  expect(moveClockStart({ start: 23, length: 1 }, 0)).toEqual({ start: 0, length: 1 });
-  expect(moveClockStart({ start: 20, length: 6 }, 23)).toEqual({ start: 23, length: 3 });
-  expect(moveClockStart({ start: 20, length: 6 }, 1)).toEqual({ start: 1, length: 1 });
-  expect(moveClockStart({ start: 14, length: 24 }, 20)).toEqual({ start: 20, length: 18 });
-  const day = Array.from({ length: 24 }, (_, hour) => hour);
-  const broken = day.flatMap(start => day.slice(1).flatMap(extra => day.filter(next => {
-    const moved = moveClockStart({ start, length: extra + 1 }, next);
-    return moved.length < 1 || moved.length > 24 || (moved.start + moved.length) % 24 !== (start + extra + 1) % 24;
-  })));
-  expect(broken).toEqual([]);
+it('moves only the dragged end of a range until the ends meet, then carries one hour along', () => {
+  const night = { start: 20, length: 6 };
+  expect(dragClock(night, 'start', 3)).toEqual({ start: 23, length: 3 });
+  expect(dragClock(night, 'start', -2)).toEqual({ start: 18, length: 8 });
+  expect(dragClock(night, 'end', 2)).toEqual({ start: 20, length: 8 });
+  expect(dragClock(night, 'end', -5)).toEqual({ start: 20, length: 1 });
+  expect(dragClock(night, 'start', 7)).toEqual({ start: 3, length: 1 });
+  expect(dragClock(night, 'end', -7)).toEqual({ start: 18, length: 1 });
+  expect(dragClock({ start: 23, length: 1 }, 'start', 1)).toEqual({ start: 0, length: 1 });
+  expect(dragClock({ start: 0, length: 1 }, 'end', -1)).toEqual({ start: 23, length: 1 });
+});
+
+it('stops at a full day from either end and can shrink again', () => {
+  for (const hours of [18, 20, 41]) expect(dragClock({ start: 20, length: 6 }, 'end', hours)).toEqual({ start: 20, length: 24 });
+  expect(dragClock({ start: 20, length: 6 }, 'start', -30)).toEqual({ start: 2, length: 24 });
+  expect(dragClock({ start: 20, length: 24 }, 'end', -1)).toEqual({ start: 20, length: 23 });
+  expect(dragClock({ start: 20, length: 24 }, 'start', 1)).toEqual({ start: 21, length: 23 });
+});
+
+it('places either end on a named hour while keeping the other end', () => {
+  expect(placeClockEdge({ start: 14, length: 1 }, 'start', 23)).toEqual({ start: 23, length: 16 });
+  expect(placeClockEdge({ start: 23, length: 16 }, 'end', 0)).toEqual({ start: 23, length: 1 });
+  expect(placeClockEdge({ start: 0, length: 5 }, 'end', 0)).toEqual({ start: 0, length: 24 });
 });
 
 it('links a clock song only when the report holds one matching Apple Music page', () => {
