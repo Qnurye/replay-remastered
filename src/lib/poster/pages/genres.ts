@@ -1,4 +1,4 @@
-import { genreTreemap } from '../../genre-treemap';
+import { coverSamples, genreTreemap } from '../../genre-treemap';
 import { formatPercent, t } from '../../i18n';
 import type { RankedSong } from '../../types';
 import { POSTER_WIDTH } from '../layout';
@@ -83,10 +83,10 @@ export function genrePoster(page: PosterPage, { genres, allGenres = genres, tota
   }
 
   if (selection) {
-    const songs = selection.songs.slice(0, 3);
+    const songs = coverSamples(selection.songs);
     const top = 1290 + (3 - songs.length) * 62;
     songs.forEach((song, index) => page.row({
-      title: song.name, detail: song.artistName, artwork: song.artwork, leading: String(song.rank).padStart(2, '0'),
+      title: song.name, detail: song.artistName, artwork: song.artwork,
     }, top + 146 * index, 146));
     return;
   }

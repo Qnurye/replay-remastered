@@ -126,6 +126,16 @@ export function albumKey(song: CoverSong) {
   return `rank:${song.rank}`;
 }
 
+export function coverSamples<S extends CoverSong>(songs: readonly S[], limit = 3): S[] {
+  const samples = new Map<string, S>();
+  for (const song of songs) {
+    if (samples.size === limit) break;
+    const key = albumKey(song);
+    if (!samples.has(key)) samples.set(key, song);
+  }
+  return [...samples.values()];
+}
+
 export function coverUnits<S extends CoverSong>(songs: readonly S[], trackTotal: number): Unit<S>[] {
   const units = new Map<string, { song: S; tracks: number }>();
   for (const song of [...songs].sort((a, b) => a.rank - b.rank)) {

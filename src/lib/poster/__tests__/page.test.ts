@@ -152,6 +152,7 @@ it('prints only the selected genre’s titles with its real share and the full a
   const labels = page.blocks.flatMap(b => b.kind === 'text' ? [b.text] : []);
   expect(labels).toEqual(expect.arrayContaining(['原声', '音乐流派 20%', songs[8].name, songs[9].name]));
   expect(labels).not.toContain(songs[0].name);
+  expect(labels.filter(label => /^#?\d+$/.test(label))).toEqual([]);
   const colors = new Set<string>();
   const ctx = { fillStyle: '', roundRect: vi.fn(), fill() { colors.add(this.fillStyle); } };
   for (const layer of page.blocks) {

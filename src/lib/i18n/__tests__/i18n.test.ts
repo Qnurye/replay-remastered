@@ -91,10 +91,8 @@ it('matches all translation keys, values and placeholders across every locale', 
     for (const key of keys) {
       const zh = MESSAGES.zh[key];
       const localized = bundle[key];
-      if (key !== 'slide08.sloganAfter') {
-        expect(zh.trim(), key).toBeTruthy();
-        expect(localized.trim(), `${locale}.${key}`).toBeTruthy();
-      }
+      expect(zh.trim(), key).toBeTruthy();
+      expect(localized.trim(), `${locale}.${key}`).toBeTruthy();
       expect(placeholders(localized), `${locale}.${key}`).toEqual(placeholders(zh));
     }
   }

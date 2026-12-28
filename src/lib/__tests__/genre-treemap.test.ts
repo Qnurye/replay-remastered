@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { albumKey, coverUnits, genreTreemap, shapeCost, squarify, type CoverSong, type Rect } from '../genre-treemap';
+import { albumKey, coverSamples, coverUnits, genreTreemap, shapeCost, squarify, type CoverSong, type Rect } from '../genre-treemap';
 
 const EPSILON = 1e-6;
 const area = (rect: Rect) => rect.width * rect.height;
@@ -35,6 +35,14 @@ function song(rank: number, album: string, url = `https://covers.test/${album}.j
 function genre(key: string, songs: CoverSong[]) {
   return { key, count: songs.length, songs };
 }
+
+it('samples the first song of up to three different covers in listening order', () => {
+  const songs = [song(4, 'a'), song(7, 'a'), song(9, 'b'), song(12, 'c'), song(20, 'd')];
+  expect(coverSamples(songs).map(({ rank }) => rank)).toEqual([4, 9, 12]);
+  expect(coverSamples(songs.slice(0, 2)).map(({ rank }) => rank)).toEqual([4]);
+  expect(coverSamples([song(1, 'x', ''), song(2, 'y', '')])).toHaveLength(2);
+  expect(coverSamples([])).toEqual([]);
+});
 
 describe('squarify', () => {
   const frame = { x: 0, y: 0, width: 6, height: 4 };
