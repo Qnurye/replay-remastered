@@ -39,7 +39,7 @@ export const clockLabels = {
     end: 'End time',
     empty: 'No listening recorded at this time',
     unknown: 'Too little track information for this time range',
-    songs: 'Most played in these hours',
+    songs: 'Top songs by listening time',
     day: 'All day',
     midnight: 'midnight',
   },

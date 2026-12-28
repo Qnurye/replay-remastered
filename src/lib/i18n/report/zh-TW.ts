@@ -187,7 +187,7 @@ export default {
   'pulse.artists': '藝人',
   'pulse.songs': '單曲',
   'pulse.albums': '專輯',
-  'pulse.missing': '暫無記錄',
+  'pulse.missing': '暫無紀錄',
   'pulse.monthlyTitle': '每月榜首',
   'pulse.monthTop': '{month} 榜首',
   'pulse.peak': '你在 {month}聽歌最久',
