@@ -115,6 +115,10 @@
     text-wrap: pretty;
   }
 
+  .entry-body:lang(ko) {
+    word-break: keep-all;
+  }
+
   .entry-warning {
     color: var(--text-primary);
   }
