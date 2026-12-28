@@ -69,10 +69,13 @@ test('picking up the year off centre keeps it selected until it is dragged', asy
   await turn(page, 'release-era');
   const slider = rail(page);
   await slider.press('End');
-  await expect(page.locator('.bay').evaluate(node => Promise.all(node.getAnimations({ subtree: true }).map(effect => effect.finished)))).resolves.toBeTruthy();
   const last = (await slider.getAttribute('aria-valuemax'))!;
   await slider.scrollIntoViewIfNeeded();
-  const handle = (await page.locator('.handle').boundingBox())!;
+  await page.waitForFunction(track => {
+    const tab = track.querySelector('.handle')!;
+    return Math.abs(track.getBoundingClientRect().right - tab.getBoundingClientRect().right) < 0.1;
+  }, await slider.elementHandle());
+  const handle = (await slider.locator('.handle').boundingBox())!;
   const x = handle.x + 8;
   const y = handle.y + handle.height / 2;
   await page.mouse.move(x, y);

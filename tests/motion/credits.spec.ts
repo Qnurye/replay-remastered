@@ -130,6 +130,8 @@ test('a multi-year import lists every track, performer and album without inventi
   const albums = page.locator('.roster .albums').first();
   await expect(albums.locator('li')).toHaveCount(new Set(
     Array.from({ length: trackCount }, (_, index) => `${index % albumCount} ${index % performerCount}`)).size);
+  await albums.scrollIntoViewIfNeeded();
+  await expect(albums.locator('li').last()).not.toBeInViewport();
   await albums.focus();
   await page.keyboard.press('End');
   await expect(albums).toBeFocused();
