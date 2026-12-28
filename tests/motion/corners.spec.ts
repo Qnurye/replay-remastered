@@ -177,9 +177,12 @@ test('imported history fits the catalog actions to the summary card', async ({ p
   await continueFromNotice(page);
   await action(page, 'menu-open').click();
   await action(page, 'history-open').click();
-  const cta = page.locator('.chart-summary .primary-btn');
-  await expect(cta).toBeVisible();
-  await concentric(cta, '.existing', 'bottom');
+  const options = page.locator('.chart-summary .option');
+  await expect(options).toHaveCount(2);
+  await concentric(options.first(), '.chart-summary', 'top');
+  await concentric(options.last(), '.chart-summary', 'bottom');
+  await concentric(action(page, 'import-clear-arm'), '.existing', 'top-end');
+  if (page.viewportSize()!.width >= 720) await concentric(page.locator('.existing, .chart-summary'), '.sheet', 'inline');
 });
 
 test('reports without play history keep the duration strip and month covers aligned', async ({ page }) => {
