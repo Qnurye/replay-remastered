@@ -772,6 +772,7 @@ it.each([
 
 it.each(['authorize', 'open'])('restores window.open when %s throws', async source => {
   const { instance, options, nativeOpen, safari } = await openSafariLogin();
+  const originalListen = safari.addEventListener;
   const error = new TypeError('Failed to fetch');
   let during: unknown;
   if (source === 'open') nativeOpen.mockImplementation(() => { throw error; });
@@ -783,7 +784,53 @@ it.each(['authorize', 'open'])('restores window.open when %s throws', async sour
   await expect(authorizeAppleMusic('/token', options)).rejects.toThrow('network');
   expect(during).not.toBe(nativeOpen);
   expect(safari.open).toBe(nativeOpen);
+  expect(safari.addEventListener).toBe(originalListen);
   expect(nativeOpen).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('does not replace a read-only message listener API', async () => {
+  const { safari, options, complete } = await openSafariLogin();
+  const listen = safari.addEventListener;
+  Object.defineProperty(safari, 'addEventListener', { value: listen });
+  const login = authorizeAppleMusic('/token', options);
+  complete('fresh');
+  await expect(login).resolves.toMatchObject({ musicUserToken: 'fresh' });
+  expect(safari.addEventListener).toBe(listen);
+});
+
+it('removes only the preceding MusicKit reply handler before a new authorization', async () => {
+  const { instance, safari, options, controller, userActivation, complete } = await openSafariLogin();
+  const listen = safari.addEventListener;
+  const open = instance.authorize.getMockImplementation()!;
+  const previous = vi.fn();
+  const current = vi.fn();
+  const unrelated = vi.fn();
+  instance.authorize.mockImplementationOnce(() => {
+    const result = open();
+    safari.addEventListener('focus', unrelated);
+    safari.addEventListener('message', previous);
+    safari.addEventListener('message', unrelated);
+    return result;
+  }).mockImplementationOnce(() => {
+    const result = open();
+    safari.addEventListener('message', current);
+    return result;
+  });
+  const first = expect(authorizeAppleMusic('/token', options)).rejects.toThrow('cancelled');
+  expect(safari.addEventListener).toBe(listen);
+  controller.abort();
+  await first;
+  userActivation.isActive = true;
+  const second = authorizeAppleMusic('/token');
+  expect(safari.addEventListener).toBe(listen);
+  safari.dispatchEvent(new Event('focus'));
+  safari.dispatchEvent(new Event('message'));
+  expect(previous).not.toHaveBeenCalled();
+  expect(current).toHaveBeenCalledOnce();
+  expect(unrelated).toHaveBeenCalledTimes(2);
+  complete('fresh');
+  await expect(second).resolves.toMatchObject({ musicUserToken: 'fresh' });
   expect(vi.getTimerCount()).toBe(0);
 });
 
@@ -848,6 +895,17 @@ it('ignores only retired Apple callbacks if the browser refuses to close the old
   status(1);
   await denied;
   expect(tabs[1].close).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('does not treat a setup message from the new tab as an authorization result', async () => {
+  const { browser, login, tabs, status, complete } = await openOutlivedLogin();
+  browser.dispatchEvent(Object.assign(new Event('message'), {
+    source: tabs[1], origin: 'https://authorize.music.apple.com', data: { method: 'thirdPartyInfo' },
+  }));
+  status(-1);
+  complete('fresh');
+  await expect(login).resolves.toMatchObject({ musicUserToken: 'fresh' });
   expect(vi.getTimerCount()).toBe(0);
 });
 
@@ -970,6 +1028,42 @@ it('lets MusicKit finish an approved login after its tab closes', async () => {
   expect(options.onWaiting).not.toHaveBeenCalled();
   complete('fresh');
   await expect(login).resolves.toMatchObject({ musicUserToken: 'fresh' });
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each([false, true])('waits for MusicKit to verify account details after an Apple approval (retry %s)', async retry => {
+  const first = retry ? await openOutlivedLogin() : await openSafariLogin();
+  const { browser, options, tabs, status, authorized, fail, localStorage } = first;
+  const login = 'login' in first ? first.login : authorizeAppleMusic('/token', options);
+  const tab = tabs.at(-1)!;
+  browser.dispatchEvent(Object.assign(new Event('message'), {
+    source: tab, origin: 'https://authorize.music.apple.com', data: { method: 'authorize' },
+  }));
+  authorized('provisional');
+  status(3);
+  tab.closed = true;
+  browser.dispatchEvent(new Event('focus'));
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(localStorage.setItem).not.toHaveBeenCalled();
+  fail('Storefront Country Code error.');
+  await expect(login).rejects.toThrow('account-info');
+  expect(localStorage.setItem).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('keeps a late approval in progress while MusicKit verifies the account without a status event', async () => {
+  const { browser, options, tabs, complete, localStorage } = await openSafariLogin();
+  const login = authorizeAppleMusic('/token', options);
+  tabs[0].closed = true;
+  browser.dispatchEvent(new Event('focus'));
+  await vi.advanceTimersByTimeAsync(1_500);
+  browser.dispatchEvent(Object.assign(new Event('message'), {
+    source: tabs[0], origin: 'https://authorize.music.apple.com', data: { method: 'authorize' },
+  }));
+  await vi.advanceTimersByTimeAsync(4_000);
+  expect(localStorage.setItem).not.toHaveBeenCalled();
+  complete('verified');
+  await expect(login).resolves.toMatchObject({ musicUserToken: 'verified' });
   expect(vi.getTimerCount()).toBe(0);
 });
 

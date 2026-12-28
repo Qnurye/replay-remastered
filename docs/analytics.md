@@ -176,6 +176,8 @@
 
 本站点击取消记为 `cancelled`。窗口已关闭记为 `popup-closed`，SDK 报告流程中断记为 `aborted`，只有通用拒绝信息时保留 `unauthorized` 或 `authorization-error`。这些信号无法判断 Apple 页面是否出现订阅、设备或地区提示。已停止的登录窗口不能为新连接提供确认。
 
+收到当前窗口的授权确认后，本站会等待 MusicKit 完成账户信息读取再保存登录状态。此阶段的账户信息错误记为 `account-info`，即使已有 `authorized` 状态，也不能据此判断年度榜单是否为空。
+
 `auth_activation` 记录最后一次调用 MusicKit 授权时浏览器是否仍有临时用户激活。`auth_page` 记录整次授权期间本站页面是否曾隐藏（`hidden`）、仅失焦（`blurred`）或未观察到变化（`unchanged`）。复用会话、未调用授权或浏览器不支持时相应字段留空。
 
 `auth_status` 保留本轮观察到的 MusicKit 状态，忽略授权开始前残留的失败值。状态 `-1` 记作 `unavailable`，可能来自 Apple 的订阅引导。单凭该值无法判断订阅、地区或服务状态。`denied` 表示拒绝授权，`restricted` 在取得有效用户凭证后仍可生成报告，`authorized` 只代表 SDK 已授权。`undetermined` 表示结果未定，无法读取时留空。

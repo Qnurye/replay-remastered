@@ -60,7 +60,7 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
       }
 
       function recover() {
-        if (!canObserve() || stopped() || !options.isCurrent()) return false;
+        if (!canObserve() || login?.verifyingAccount || stopped() || !options.isCurrent()) return false;
         try {
           const token = options.readToken();
           if (token) {
@@ -92,7 +92,7 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
           status = currentStatus();
           if (status === 'unavailable' || status === 'denied') return reject(new AppleAuthError('authorize', status));
           if (recover()) return;
-          if (pendingFailure.inferredClose && (status === 'authorized' || status === 'restricted')) {
+          if (pendingFailure.inferredClose && (login?.verifyingAccount || status === 'authorized' || status === 'restricted')) {
             pendingFailure = undefined;
             return;
           }
@@ -123,7 +123,7 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
       }
 
       function checkLoginTab() {
-        if (pendingFailure || !login?.tab?.closed || stopped()) return;
+        if (pendingFailure || login?.verifyingAccount || !login?.tab?.closed || stopped()) return;
         const current = currentStatus();
         if (current && current !== 'undetermined') return;
         pendingFailure = { error: new AppleAuthError('authorize', 'popup-closed'), inferredClose: true };
@@ -173,7 +173,7 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
       }
 
       function canOpen() {
-        return !pendingFailure && !leftPage && launches < 2 && (!status || status === 'undetermined');
+        return !pendingFailure && !login?.verifyingAccount && !leftPage && launches < 2 && (!status || status === 'undetermined');
       }
 
       function startClock() {

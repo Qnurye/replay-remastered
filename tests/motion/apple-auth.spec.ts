@@ -43,6 +43,8 @@ async function openHome(page: Page) {
         rejectOnClose ??= reject;
         window.addEventListener('message', event => {
           if (event.origin !== origin) return;
+          const count = Number(sessionStorage.getItem('apple-replies') ?? 0);
+          sessionStorage.setItem('apple-replies', String(count + 1));
           if (event.data === 'unavailable' || event.data === 'decline') {
             const authorizationStatus = event.data === 'unavailable' ? -1 : 1;
             instance.dispatchEvent(Object.assign(new Event('authorizationStatusDidChange'), { authorizationStatus }));
@@ -132,6 +134,7 @@ test('cancelling retires the earlier Apple window and its messages', async ({ pa
   const current = await openApple(page, 'retry');
   await page.evaluate(() => window.dispatchEvent(new Event('previous-result')));
   await finishApple(page, current);
+  expect(await page.evaluate(() => sessionStorage.getItem('apple-replies'))).toBe('1');
 });
 
 test('the current Apple window can still report unavailable after cancellation', async ({ page }) => {
