@@ -271,6 +271,10 @@
   });
   const openingPreview = $derived(reportPreview(report, appleConnected, focusedTrack));
 
+  $effect(() => {
+    if (previewing && appleConnected && report.source !== 'demo' && !openingPreview) player.stop();
+  });
+
   function startPreviews() {
     if (openingPreview && !previewing) void player.toggle(openingPreview, { allowSynth: false });
   }

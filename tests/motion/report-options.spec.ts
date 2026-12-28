@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { openLogin } from './apple';
-import { action, continueFromNotice, expect, test } from './report';
+import { action, continueFromNotice, expect, test, turn } from './report';
 
 test('the export guide shows local screenshots and downloads a reminder without opening the file picker', async ({ page }) => {
   await page.goto('/');
@@ -32,7 +32,9 @@ async function silenceAudio(page: Page) {
         state.playing = this.src;
         return Promise.resolve();
       }
-      pause() {}
+      pause() {
+        delete document.documentElement.dataset.playing;
+      }
       load() {}
       removeAttribute() {}
     }
@@ -109,4 +111,14 @@ test('an Apple chart without imported history plays catalog previews and disable
   await expect(play).toBeDisabled();
   await expect(card).not.toContainText('#');
   await expect(page.locator('html')).toHaveAttribute('data-plays', '1');
+  await turn(page, 'top-songs');
+  const music = page.locator('.chrome .listen-toggle');
+  await music.click();
+  await expect(page.locator('html')).toHaveAttribute('data-playing', 'https://preview.invalid/catalog');
+  await action(page, 'song-select').nth(1).click();
+  await expect(music).toHaveCount(0);
+  await expect(page.locator('html')).not.toHaveAttribute('data-playing');
+  await action(page, 'song-select').first().click();
+  await expect(music).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('html')).toHaveAttribute('data-plays', '2');
 });
