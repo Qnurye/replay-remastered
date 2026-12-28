@@ -1261,6 +1261,7 @@
     z-index: 10;
     display: flex;
     flex: none;
+    min-height: var(--chrome-size);
     gap: var(--chrome-gap);
     margin: var(--chrome-inset) var(--chrome-gutter) 0 auto;
   }

@@ -1,5 +1,19 @@
 import { action, continueFromNotice, enter, expect, saveFrames, test, turn } from './report';
 
+test('the poster switch stays below the wordmark when neither header action is available', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/?demo=soundtrack');
+  await continueFromNotice(page);
+  await page.keyboard.press('End');
+  await expect(page.locator('.poster .lens-seg')).toBeVisible();
+  await expect(page.locator('.chrome-actions button')).toHaveCount(0);
+  await expect(page.locator('.slide-frame')).toHaveCount(1);
+  const wordmark = (await page.locator('.chrome-left > .wordmark').boundingBox())!;
+  const controls = (await page.locator('.poster .lens-seg').boundingBox())!;
+  expect(controls.y).toBeGreaterThanOrEqual(wordmark.y + wordmark.height);
+});
+
 test('the annual winner cover stays centered in its column independently of the caption', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await enter(page);
