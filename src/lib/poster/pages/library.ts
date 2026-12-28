@@ -176,7 +176,7 @@ interface CollectionStory {
 export function artistsAlbumsPoster(page: PosterPage, story: CollectionStory) {
   const { kicker, countUnit, artwork, title, artist, tracks, focus, outlier } = story;
   const secondary = page.palette.textSecondary;
-  centered(page, kicker, 184, 46, { lines: 2, height: 110, color: secondary });
+  centered(page, kicker, 184, 46, { lines: 2, height: 110 });
   const unit = tracks.length === 1 ? countUnit.replace(/s$/, '') : countUnit;
   centered(page, `${tracks.length} ${unit}`.trim(), 300, 118, { family: 'display' });
   if (outlier) centered(page, t('slide04.onlyOneException', undefined, page.locale), 450, 36, { color: secondary });

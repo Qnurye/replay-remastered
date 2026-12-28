@@ -108,17 +108,18 @@ it.each(LOCALE_LIST)('keeps the top songs heading and most played labels indepen
 
 it.each([
   ['zh',
-    '前 50 首里，来自同一张专辑的有', '前 50 首里，来自同一位艺人的有',
+    '听得最多的 50 首单曲里，来自同一张专辑的有', '听得最多的 50 首单曲里，来自同一位艺人的有',
     '其中听得最多的是来自 2020 年的《Track》。', '其中最能代表你音乐年龄的是来自 2020 年的《Track》。'],
   ['zh-TW',
-    '前 50 首裡，來自同一張專輯的有', '前 50 首裡，來自同一位藝人的有',
+    '聽得最多的 50 首單曲裡，來自同一張專輯的有', '聽得最多的 50 首單曲裡，來自同一位藝人的有',
     '其中聽得最多的是來自 2020 年的《Track》。', '其中最能代表你音樂年齡的是來自 2020 年的《Track》。'],
 ] as const)('connects chart counts and listening age in %s', (locale, album, artist, most, age) => {
-  expect(t('slide04.namedKicker', { base: 50, name: '《Modal Soul》' }, locale)).toBe(
-    locale === 'zh' ? '前 50 首里，《Modal Soul》占' : '前 50 首裡，《Modal Soul》佔',
+  const scope = t('slide04.mostHeard', { base: 50 }, locale);
+  expect(t('slide04.namedKicker', { scope, name: '《Modal Soul》' }, locale)).toBe(
+    locale === 'zh' ? '听得最多的 50 首单曲里，来自专辑《Modal Soul》的有' : '聽得最多的 50 首單曲裡，來自專輯《Modal Soul》的有',
   );
-  expect(t('slide04.kicker', { base: 50 }, locale)).toBe(album);
-  expect(t('slide04.artistKicker', { base: 50 }, locale)).toBe(artist);
+  expect(t('slide04.kicker', { scope }, locale)).toBe(album);
+  expect(t('slide04.artistKicker', { scope }, locale)).toBe(artist);
   expect(eraExplain(locale, 'a', 'release', 'Track', 2020)).toBe(most);
   for (const origin of ['release', 'composition'] as const) {
     expect(eraExplain(locale, 'b', origin, 'Track', 2020)).toBe(age);

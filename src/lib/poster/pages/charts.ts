@@ -1,22 +1,26 @@
-import { STICKER_FRAME, streamBands, streamLayout } from '../../genre-stream';
+import { STICKER_FRAME, monthTicks as tickMonths, streamBands, streamLayout, streamTakeover } from '../../genre-stream';
 import { formatMonth } from '../../i18n';
 import type { MonthRow } from '../../monthly-chart';
+import type { GenreShift } from '../../types';
 import type { BandTone } from '../../ui/band-tones';
 import type { PosterPage } from '../page';
 
 const LEFT = 72;
 const WIDTH = 936;
 
-function monthTicks(page: PosterPage, y: number) {
-  for (const month of [0, 3, 6, 9]) {
+function monthTicks(page: PosterPage, y: number, mark?: number) {
+  for (const month of tickMonths(mark)) {
     const x = Math.max(0, WIDTH * month / 11 - 67);
     page.text(formatMonth(month + 1, page.locale), LEFT + x, y, 134, 32, {
-      align: month === 0 ? 'left' : 'center', color: page.palette.textSecondary, weight: '400',
+      align: month === 0 ? 'left' : 'center',
+      color: month === mark ? page.palette.textPrimary : page.palette.textSecondary,
+      weight: month === mark ? '600' : '400',
     });
   }
 }
 
 interface GenreSeries {
+  key: string;
   name: string;
   share: number[];
   tone?: BandTone | null;
@@ -25,19 +29,31 @@ interface GenreSeries {
   minRoom: number;
 }
 
-export function genreSeasonsPoster(page: PosterPage, headline: string, series: GenreSeries[], labelWidths: number[]) {
+export function genreSeasonsPoster(
+  page: PosterPage, headline: string, series: GenreSeries[], labelWidths: number[], shift?: GenreShift | null,
+) {
   page.headline(headline);
   const { bg, textPrimary } = page.palette;
   const top = 548;
   const scale = 3;
   const width = WIDTH / scale;
-  const height = 348;
+  const total = 348;
+  const duel = shift ? 76 : 0;
+  const gap = shift ? 10 : 0;
+  const height = total - duel - gap;
+  const takeover = shift && streamTakeover(shift.from.share, shift.to.share, shift.month, width, duel);
   const bands = streamBands(series.map(item => item.share), width, height);
   const widths = series.map((item, index) => {
     if (bands[index].label.room < item.minRoom * height) return 0;
     return Math.min(width * 0.46, labelWidths[index] || Array.from(item.name).length * 12 + 4);
   });
-  const { labels, stickers } = streamLayout(bands, widths, series.map(item => item.albums), width, height);
+  const { labels, stickers } = streamLayout(bands, widths, series.map(item => item.albums), width, height, takeover?.x);
+  const fill = (ctx: CanvasRenderingContext2D, { tone, mono }: GenreSeries, path: Path2D) => {
+    ctx.fillStyle = tone?.fill ?? textPrimary;
+    ctx.globalAlpha = tone ? 1 : mono / 100;
+    ctx.fill(path);
+    ctx.globalAlpha = 1;
+  };
   page.draw(ctx => {
     ctx.translate(LEFT, top);
     ctx.scale(scale, scale);
@@ -45,14 +61,23 @@ export function genreSeasonsPoster(page: PosterPage, headline: string, series: G
     ctx.lineJoin = 'round';
     ctx.strokeStyle = bg;
     bands.forEach((band, index) => {
-      const { tone, mono } = series[index];
       const path = new Path2D(band.path);
-      ctx.fillStyle = tone?.fill ?? textPrimary;
-      ctx.globalAlpha = tone ? 1 : mono / 100;
-      ctx.fill(path);
-      ctx.globalAlpha = 1;
+      fill(ctx, series[index], path);
       ctx.stroke(path);
     });
+    if (shift && takeover) {
+      ctx.save();
+      ctx.translate(0, height + gap);
+      for (const side of ['from', 'to'] as const) {
+        fill(ctx, series.find(item => item.key === shift[side].key)!, new Path2D(takeover[side]));
+      }
+      ctx.stroke(new Path2D(takeover.edges));
+      ctx.restore();
+      ctx.fillStyle = bg;
+      ctx.fillRect(takeover.x - 3, -8, 6, total + 14);
+      ctx.fillStyle = textPrimary;
+      ctx.fillRect(takeover.x - 1, -8, 2, total + 14);
+    }
     labels.forEach((label, index) => {
       if (!label) return;
       const { x, y, width, height } = label;
@@ -89,7 +114,7 @@ export function genreSeasonsPoster(page: PosterPage, headline: string, series: G
         size, { rotation: tilt * Math.PI / 180, radius, rank: index + 1 });
     }
   });
-  monthTicks(page, top + height * scale + 24);
+  monthTicks(page, top + total * scale + 24, shift?.month);
 }
 
 interface PulsePoster {
