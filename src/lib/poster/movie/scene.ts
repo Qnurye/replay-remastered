@@ -2,7 +2,7 @@ import { buildSlidePalette, hexToRgb, isDarkLuminance, luminanceRgb } from '../.
 import { crateSlot } from '../../cover-geometry';
 import { getLocaleMeta, t } from '../../i18n';
 import { REPORT_YEAR } from '../../season';
-import { prepareCanvasFonts } from '../../styles/font-loading';
+import { prepareCanvasFonts } from '../../styles/canvas-fonts';
 import { withCancellation } from '../../timeout';
 import type { RankedSong } from '../../types';
 import { chartPosition } from '../../report-tracks';

@@ -37,7 +37,7 @@ def write(source_path, target, chars, family, style='normal', ranges=None, weigh
     font = TTFont(source_path, recalcTimestamp=False)
     options = subset.Options()
     options.hinting = False
-    options.desubroutinize = family.startswith(('Replay Catalog', 'Replay Extended')) and family.endswith(' TC')
+    options.desubroutinize = family.startswith(('Replay Catalog ', 'Replay Extended '))
     options.name_IDs = [0, 1, 2, 3, 4, 5, 6, 13, 14]
     options.layout_features = ['ccmp', 'kern', 'locl', 'liga', 'mark', 'mkmk', 'clig', 'rlig', 'calt', 'tnum', 'lnum', 'pnum']
     cutter = subset.Subsetter(options=options)
@@ -126,22 +126,38 @@ def big5_ideographs():
     return characters
 
 
-def make_traditional_catalogs(primary):
-    folder = output / 'catalog-tc'
-    folder.mkdir(exist_ok=True)
+def make_catalog(region, role, filename, family, package, weight, characters, size=256):
+    folder = f'catalog-{region}'
+    (output / folder).mkdir(exist_ok=True)
+    faces = {}
+    for url, points in catalog_faces(package, weight).items():
+        if region == 'sc':
+            points = {point for point in points if chr(point) in characters}
+        if points:
+            register_face(family, weight, url, unicode_ranges(points))
+            faces[url] = points
+    missing = sorted(characters - fontsource_characters(package, weight))
+    for index in range(0, len(missing), size):
+        target = f'{folder}/{role}-{index // size:02d}'
+        batch = missing[index:index + size]
+        write(source / filename, target, batch, family, weight=weight)
+        faces[f'../{target}.woff2'] = set(map(ord, batch))
+    return faces
+
+
+def make_traditional_catalogs(primary, sc_serif):
     characters = big5_ideographs() - primary
     for role, filename, family, package, weight in [
         ('regular', 'NotoSansCJKtc-Regular.otf', 'Replay Extended TC', 'noto-sans-tc', 400),
         ('black', 'NotoSansCJKtc-Black.otf', 'Replay Extended Black TC', 'noto-sans-tc', 900),
         ('serif', 'NotoSerifCJKtc-Regular.otf', 'Replay Extended Serif TC', 'noto-serif-tc', 400),
     ]:
-        for url, points in catalog_faces(package, weight).items():
-            register_face(family, weight, url, unicode_ranges(points))
-        missing = sorted(characters - fontsource_characters(package, weight))
-        size = 256
-        for index in range(0, len(missing), size):
-            target = f'catalog-tc/{role}-{index // size:02d}'
-            write(source / filename, target, missing[index:index + size], family, weight=weight)
+        faces = make_catalog('tc', role, filename, family, package, weight, characters)
+        if role == 'serif':
+            covered = set(map(ord, primary)).union(*faces.values())
+            for url, points in sc_serif.items():
+                if extra := points - covered:
+                    register_face(family, weight, url, unicode_ranges(extra))
         finish_sheet(f'catalog-tc/{role}')
 
 
@@ -188,6 +204,8 @@ def make_cjk(locale, region):
     write(serif, f'serif-{region}-ribbon', palette, display)
     write(serif, f'serif-{region}-stats', units, display)
     write(serif, f'serif-{region}', titles - palette - units, display)
+    if region == 'sc':
+        write(serif, 'serif-sc-copy', text - titles - palette - units, display)
     write(black, f'black-{region}-start', headings, f'Replay Black {region.upper()}', weight=900)
     write(black, f'black-{region}', bold_titles - headings, f'Replay Black {region.upper()}', weight=900)
     write(black, f'black-{region}-poster', poster_headings - bold_titles - headings, f'Replay Black {region.upper()}', weight=900)
@@ -204,8 +222,14 @@ interface_chars = {code: make_cjk(language, code) for language, code in locales.
 
 demo = root / 'src/lib/demo'
 works = cjk((demo / 'datasets.ts').read_text() + (demo / 'meta.ts').read_text() + (demo / 'genre-samples.ts').read_text())
-catalog_ranges = 'U+1100-11FF,U+2E80-9FFF,U+A960-A97F,U+AC00-D7FF,U+F900-FAFF,U+FE30-FE4F,U+FF01-FFEF,U+20000-323AF'
+catalog_template = 'U+1100-11FF,U+2E80-{},U+A960-A97F,U+AC00-D7FF,U+F900-FAFF,U+FE30-FE4F,U+FF01-FFEF,U+20000-323AF'
+catalog_ranges = catalog_template.format('9FFF')
 write(source / 'NotoSansCJKsc-Regular.otf', 'catalog', works, 'Replay Catalog', ranges=catalog_ranges)
+register_face('Replay Catalog Fallback', 400, './catalog.woff2', catalog_template.format('4DFF'))
+unified = set(map(chr, range(0x4e00, 0xa000)))
+gb2312 = {char for char in unified if char.encode('gb2312', 'ignore')}
+sc_extra = gb2312 - fontsource_characters('noto-serif-sc', 400)
+write(source / 'NotoSerifCJKsc-Regular.otf', 'catalog-serif-sc', sc_extra, 'Replay Catalog Serif SC', ranges='U+4E00-9FFF')
 common_tc = (fontsource_characters('noto-sans-tc', 400) & fontsource_characters('noto-sans-tc', 900)
              & fontsource_characters('noto-serif-tc', 400))
 tc_extra = traditional_catalog() - common_tc
@@ -220,4 +244,7 @@ write(source / 'NotoSansCJKsc-Regular.otf', 'signs', '№ℓ→↗↔←↑↓�
 write(source / 'NotoSans-Regular.ttf', 'phonogram', '℗', 'Replay Signs')
 write(instrument / 'instrument-serif-latin-400-italic.woff2', 'imprint', 'Replay ’0123456789 Remastered AB', 'Replay Imprint', 'italic')
 finish_sheet('subsets')
-make_traditional_catalogs(tc_extra | dialects)
+sc_serif = make_catalog('sc', 'serif', 'NotoSerifCJKsc-Regular.otf', 'Replay Extended Serif SC', 'noto-serif-sc', 400, unified - sc_extra, 208)
+finish_sheet('catalog-sc/serif')
+sc_serif['../catalog-serif-sc.woff2'] = set(map(ord, sc_extra))
+make_traditional_catalogs(tc_extra | dialects, sc_serif)

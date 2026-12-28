@@ -7,6 +7,7 @@
   import { analysisSlides } from '../portrait';
   import { chapterLabel } from '../coverage';
   import { resolveSides } from '../report-tracks';
+  import { warmReportTitles } from '../styles/report-fonts';
   import { fitReading } from '../ui/reading-layout';
   import ReadingText from '../ui/ReadingText.svelte';
   import { onMount, tick, untrack, type Component } from 'svelte';
@@ -433,6 +434,10 @@
   const catchRig = createSpringRig({ deficit: 0 }, ({ deficit }) => {
     catchDeficit = deficit;
     if (dragging) paintDrag();
+  });
+
+  $effect(() => {
+    if (!lightweightReport()) warmReportTitles(report, i18n.locale, heavy);
   });
 
   $effect(() => {

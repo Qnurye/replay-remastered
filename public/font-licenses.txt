@@ -15,6 +15,7 @@ Phonogram symbol subset.
 Google Inc.
 (c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
 
+@fontsource/noto-serif-sc
 @fontsource/noto-serif-tc
 Google Inc.
 
