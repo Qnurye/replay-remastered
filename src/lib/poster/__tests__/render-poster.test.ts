@@ -430,6 +430,13 @@ it.each(editions)('fits a six-digit total and two aligned details above the foot
     expect(texts).toHaveLength(6);
     expect(peaks.text).toBe(t('poster.peaks', undefined, locale));
     expect(age.y).toBe(peaks.y);
+    for (const label of [peaks, age]) {
+      expect(label.color).toBe(layout.palette.textPrimary);
+      expect(label.fittedSize).toBe(age.fittedSize);
+      expect(label.fittedSize!).toBeGreaterThanOrEqual(30);
+      expect(ageValue.fittedSize!).toBeGreaterThanOrEqual(label.fittedSize! * 1.5);
+      expect(label.y + label.height).toBeLessThanOrEqual(ageValue.y + ageValue.height / 2);
+    }
     expect(age.x - peaks.x - peaks.width).toBeGreaterThanOrEqual(16);
     for (const stat of [peaksValue, ageValue]) {
       expect(stat.fittedSize).toBe(ageValue.fittedSize);
@@ -457,6 +464,28 @@ it.each(LOCALE_LIST)('reclaims the missing age column in $value', ({ value: loca
   expect(after.x + after.width).toBeGreaterThan(before.x + before.width);
   expect(after.x + after.width).toBeGreaterThanOrEqual(823);
   expect(labels(report, locale)).not.toContain(t('poster.ageLabel', undefined, locale));
+});
+
+it.each(LOCALE_LIST)('keeps three labels in one size and unclipped when the peak hour is missing in $value', async ({ value: locale }) => {
+  const report = fixture();
+  report.source = 'local';
+  report.insights = { totalMinutes: 523456, monthlyMs: Array.from({ length: 12 }, (_, i) => i === 8 ? 9 : 1), hourlyMs: null };
+  const { canvas, ctx } = mockCanvas();
+  const texts = computePosterLayout(report, 'a-front', locale, ctx).blocks
+    .filter(block => block.kind === 'text').filter(block => block.y > 1500 && !block.brand);
+  const captions = texts.filter((_, index) => index % 2 === 0);
+  expect(captions.map(block => block.text)).toEqual(
+    (['poster.peakMonth', 'poster.chartArtists', 'poster.ageLabel'] as const).map(key => t(key, undefined, locale)));
+  expect(new Set(captions.map(block => block.fittedSize)).size).toBe(1);
+  expect(captions[0].fittedSize!).toBeGreaterThanOrEqual(30);
+  expect(texts[1].fittedSize!).toBeGreaterThan(captions[0].fittedSize!);
+  for (const [index, block] of texts.entries()) {
+    ctx.font = `${block.fittedSize}px ${block.style.family}`;
+    expect(ctx.measureText(block.text).width).toBeLessThanOrEqual(block.width);
+    if (index >= 2) expect(block.x).toBeGreaterThanOrEqual(texts[index - 2].x + texts[index - 2].width + 32);
+  }
+  mockImages();
+  expect((await renderSharePoster(canvas, report, 'a-front', locale)).clippedText).toEqual([]);
 });
 
 it('paints the programme figures with the regular display serif', async () => {
@@ -570,8 +599,9 @@ it('traces a skeleton silhouette from the same layout as the drawn poster', () =
     expect(shape.x + shape.width).toBeLessThanOrEqual(1008);
     expect(shape.y + shape.height).toBeLessThanOrEqual(1920 - 72);
   }
-  const caption = shapes.find(shape => shape.y > 1588 && shape.y < 1620 && shape.x === 72)!;
-  ctx.font = '500 29px sans-serif';
+  const label = blocks.find(block => block.kind === 'text' && block.text === '听歌高峰')!;
+  const caption = shapes.find(shape => shape.x === 72 && shape.y > label.y && shape.y + shape.height < label.y + label.height)!;
+  ctx.font = '500 38px sans-serif';
   expect(caption.width).toBe(ctx.measureText('听歌高峰').width);
   expect(Math.max(...shapes.map(shape => shape.y + shape.height))).toBeLessThan(1808);
   expect(shapes.some(shape => shape.x === 72 && shape.y < 150)).toBe(false);

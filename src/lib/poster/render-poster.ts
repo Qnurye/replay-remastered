@@ -35,7 +35,7 @@ export function computePosterLayout(
   const [front, back] = canFlip && b && variant === 'b-front' ? [b, a] : [a, b];
   const { edition, design, heavy: modern } = posterTheme(report);
   const palette = buildSlidePalette(front.artwork);
-  const { textPrimary, textSecondary } = palette;
+  const { textPrimary } = palette;
   const { verdict } = report.portrait;
   const colors = report.colorRibbon.map(stop => stop.hex);
   const shelf = shelfAlbums(report, b ? [a, b] : [a])
@@ -162,26 +162,32 @@ export function computePosterLayout(
   unit.y = leadY + sizeDifference * baseline - unit.height / 2;
 
   if (details.length) {
-    const top = compact ? 1630 : 1588;
+    const top = compact ? 1624 : 1582;
     const gap = 32;
     const space = width - gap * (details.length - 1);
     const size = compact ? 62 : modern ? 68 : 76;
     const minSize = 32;
+    const labelSize = 38;
     const columns = details.map(({ label, value }) => {
-      const caption = text(label, left, top, width, 29, body, textSecondary, 'left', 1, '500', 23);
-      const stat = text(value, left, top + 45, width, size, heading, textPrimary, 'left', 1, weight, minSize);
+      const caption = text(label, left, top, width, labelSize, body, textPrimary, 'left', 1, '500', 23);
+      const stat = text(value, left, top + 51, width, size, heading, textPrimary, 'left', 1, weight, minSize);
       return { caption, stat };
     });
     let widths = columns.map(() => Math.floor(space / columns.length));
+    const total = () => widths.reduce((sum, w) => sum + w, 0);
     if (measure) {
       const captions = columns.map(({ caption }) => fit(caption));
       const values = columns.map(({ stat }) => fit(stat));
-      for (let fontSize = size; fontSize >= minSize; fontSize -= 2) {
-        widths = values.map((value, i) => Math.max(captions[i], Math.ceil(value * fontSize / size)));
-        if (widths.reduce((sum, w) => sum + w, 0) <= space) break;
+      const widthsAt = (captionSize: number, statSize: number) => columns.map((_, i) =>
+        Math.ceil(Math.max(captions[i] * captionSize / labelSize, values[i] * statSize / size)));
+      for (let captionSize = labelSize; captionSize >= 30; captionSize -= 2) {
+        let statSize = size;
+        widths = widthsAt(captionSize, statSize);
+        while (total() > space && statSize > minSize) widths = widthsAt(captionSize, statSize -= 2);
+        if (statSize >= captionSize * 1.6) break;
       }
     }
-    const extra = Math.floor((space - widths.reduce((sum, w) => sum + w, 0)) / columns.length);
+    const extra = Math.floor((space - total()) / columns.length);
     let x = left;
     for (const [i, { caption, stat }] of columns.entries()) {
       caption.x = stat.x = x;
@@ -190,8 +196,10 @@ export function computePosterLayout(
       fit(stat);
       x += stat.width + gap;
     }
-    const sharedSize = Math.min(...columns.map(({ stat }) => stat.fittedSize ?? size));
-    for (const { stat } of columns) stat.fittedSize = sharedSize;
+    for (const row of ['caption', 'stat'] as const) {
+      const shared = Math.min(...columns.map(column => column[row].fittedSize ?? column[row].style.size));
+      for (const column of columns) column[row].fittedSize = shared;
+    }
   }
 
   addFooter(blocks, locale, palette, width, measure);
