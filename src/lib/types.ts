@@ -809,6 +809,7 @@ export type PosterVariant = 'a-front' | 'b-front';
 export interface PreviewPlayerSnapshot {
   activeSongId: string | null;
   isPlaying: boolean;
+  muted: boolean;
   currentTime: number;
   duration: number;
   mode: 'audio' | 'synth' | 'idle';

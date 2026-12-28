@@ -36,18 +36,22 @@ function familyList(names: string[]) {
   return [...new Set(names)].map(name => `"${name}"`).join(', ');
 }
 
+function catalogFallback(name: string) {
+  return ['Hiragino Sans', 'Apple SD Gothic Neo', 'PingFang SC', name, 'Noto Sans CJK SC'];
+}
+
 export function fontFamilies(locale: Locale, usage: 'interface' | 'catalog' = 'interface') {
   const region = byLanguage[locale] ?? 'sc';
   const { serif, sans } = regions[region];
   const code = region.toUpperCase();
   const symbols = '"Replay Signs", "Noto Music", "Replay International"';
-  const catalog = region === 'tc'
-    ? ['Replay Catalog TC', 'Replay Extended TC']
-    : ['Hiragino Sans', 'Apple SD Gothic Neo', 'PingFang SC', 'Replay Catalog', 'Noto Sans CJK SC'];
-  const text = familyList([...sans, `Replay Text ${code}`, ...catalog]);
+  const base = [...sans, `Replay Text ${code}`];
+  const catalog = region === 'tc' ? ['Replay Catalog TC', 'Replay Extended TC'] : catalogFallback('Replay Catalog');
+  const text = familyList([...base, ...catalog]);
   const black = `Replay Black ${code}`;
-  const displayFallback = region === 'tc'
-    ? familyList(['Replay Catalog Serif TC', 'Replay Extended Serif TC', ...sans, 'Replay Text TC', 'Replay Extended TC'])
+  const lastResort = region === 'tc' ? ['Replay Extended TC'] : catalogFallback('Replay Catalog Fallback');
+  const displayFallback = region === 'sc' || region === 'tc'
+    ? familyList([`Replay Catalog Serif ${code}`, `Replay Extended Serif ${code}`, ...base, ...lastResort])
     : text;
   const blackFonts = usage === 'catalog' ? [...sans, black] : [black, ...sans];
   const heavy = region === 'tc'

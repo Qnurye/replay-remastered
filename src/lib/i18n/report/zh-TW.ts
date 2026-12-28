@@ -122,8 +122,6 @@ export default {
   'slide05.avgYear': '作品年代平均為 {year} 年',
   'slide05.topOne': '播放最多',
   'slide05.sideB': '代表曲',
-  'slide05.listen': '試聽',
-  'slide05.pause': '暫停',
   'slide05.songsCount': '{count} 首',
   'slide05.yearLabel': '{year} 年',
   'slide05.timelineTitle': '發行年份時間軸',

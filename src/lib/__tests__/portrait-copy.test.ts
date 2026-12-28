@@ -783,7 +783,7 @@ it('omits unsupported chapters, uses actual ranks and lets callers request indiv
 
 describe('preview metering', () => {
   function mockBrowser(fail: 'cors' | 'all' | 'none') {
-    const plays: string[] = [];
+    const plays: { src: string; crossOrigin: string; muted: boolean }[] = [];
     const meter = { fftSize: 0, connect: vi.fn(), getFloatTimeDomainData: vi.fn((samples: Float32Array) => samples.fill(-0.5)) };
     const parameter = {
       setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn(), cancelScheduledValues: vi.fn(),
@@ -796,7 +796,7 @@ describe('preview metering', () => {
       currentTime = 0;
       createAnalyser = () => meter;
       createMediaElementSource = () => node;
-      createGain = () => node;
+      createGain = () => ({ ...node, gain: { ...parameter, value: 1 } });
       createDelay = () => node;
       createBiquadFilter = () => node;
       createOscillator = () => node;
@@ -804,12 +804,14 @@ describe('preview metering', () => {
     }
     class Audio extends EventTarget {
       crossOrigin = '';
+      muted = false;
+      src = '';
       currentTime = 0;
       pause = vi.fn();
       removeAttribute = vi.fn();
       load = vi.fn();
       async play() {
-        plays.push(this.crossOrigin);
+        plays.push({ src: this.src, crossOrigin: this.crossOrigin, muted: this.muted });
         if (fail === 'all' || (fail === 'cors' && this.crossOrigin)) throw new Error('Unavailable');
       }
     }
@@ -832,11 +834,18 @@ describe('preview metering', () => {
       vi.advanceTimersByTime(1);
       expect(meter.fftSize).toBe(256);
       expect(latest()).toMatchObject({ mode: 'audio', amplitude: 0.175 });
+      const output = meter.connect.mock.calls[0][0];
+      expect(output.gain.value).toBe(0);
+      await player.toggleSound(live);
+      expect(output.gain.value).toBe(1);
+      await player.toggleSound(live);
+      expect(output.gain.value).toBe(0);
       await player.toggle(live);
       expect(latest()).toMatchObject({ amplitude: 0, isPlaying: false });
       await player.toggle(demo);
       vi.advanceTimersByTime(100);
       expect(latest().mode).toBe('synth');
+      expect(meter.connect.mock.calls[1][0].gain.value).toBe(0);
       expect(latest().amplitude).toBeGreaterThan(0.175);
       player.stop();
       expect(latest().amplitude).toBe(0);
@@ -861,8 +870,30 @@ describe('preview metering', () => {
       expect(latest().mode).toBe('idle');
       await player.toggle({ ...live, previewUrl: 'preview' });
       vi.advanceTimersByTime(100);
-      expect(plays).toEqual(['anonymous', '']);
+      expect(plays).toEqual(['anonymous', ''].map(crossOrigin => ({ src: 'preview', crossOrigin, muted: true })));
       expect(latest()).toMatchObject({ mode: fail === 'cors' ? 'audio' : 'idle', amplitude: 0 });
+    } finally {
+      player.destroy();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the latest mute and selection when a pending preview retries without metering', async () => {
+    const { player, latest, plays } = mockBrowser('cors');
+    try {
+      const [first, second] = reportFor({ ...dataset(), source: 'apple-music' }).topSongs;
+      const target = { ...second, previewUrl: 'selected' };
+      const loading = player.toggleSound({ ...first, previewUrl: 'old' });
+      const switching = player.follow(target);
+      await player.toggleSound(target);
+      await Promise.all([loading, switching]);
+      expect(plays).toEqual([
+        { src: 'old', crossOrigin: 'anonymous', muted: false },
+        { src: 'selected', crossOrigin: 'anonymous', muted: false },
+        { src: 'selected', crossOrigin: '', muted: true },
+      ]);
+      expect(latest()).toMatchObject({ activeSongId: target.id, muted: true, isPlaying: true });
     } finally {
       player.destroy();
       vi.unstubAllGlobals();

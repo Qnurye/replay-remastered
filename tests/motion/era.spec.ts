@@ -69,10 +69,13 @@ test('picking up the year off centre keeps it selected until it is dragged', asy
   await turn(page, 'release-era');
   const slider = rail(page);
   await slider.press('End');
-  await expect(page.locator('.bay').evaluate(node => Promise.all(node.getAnimations({ subtree: true }).map(effect => effect.finished)))).resolves.toBeTruthy();
   const last = (await slider.getAttribute('aria-valuemax'))!;
   await slider.scrollIntoViewIfNeeded();
-  const handle = (await page.locator('.handle').boundingBox())!;
+  await page.waitForFunction(track => {
+    const tab = track.querySelector('.handle')!;
+    return Math.abs(track.getBoundingClientRect().right - tab.getBoundingClientRect().right) < 0.1;
+  }, await slider.elementHandle());
+  const handle = (await slider.locator('.handle').boundingBox())!;
   const x = handle.x + 8;
   const y = handle.y + handle.height / 2;
   await page.mouse.move(x, y);
@@ -110,7 +113,7 @@ test('dragging from either outer corner of the year tab reaches the far end at 3
   }
 });
 
-test('song titles link out while comparison cards still switch sides', async ({ page }) => {
+test('era titles link out while tapping either comparison title only selects its card', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await enter(page);
   await turn(page, 'release-era');
@@ -121,16 +124,15 @@ test('song titles link out while comparison cards still switch sides', async ({ 
   await expect(page.locator('.track-front')).not.toContainText('2005');
   await turn(page, 'new-vs-old');
   const cards = page.locator('.cards');
-  await expect(cards.locator('button a, a button')).toHaveCount(0);
-  const link = cards.locator(action(page, 'song-link'));
+  await expect(cards.locator('a')).toHaveCount(0);
   for (const [side, index] of [['compare-right', 1], ['compare-left', 0]] as const) {
     const title = cards.locator('.card-title').nth(index);
-    const name = (await title.textContent())!;
     const box = (await title.boundingBox())!;
     await page.mouse.click(box.x + 6, box.y + box.height / 2);
     await expect(action(page, side)).toHaveAttribute('aria-pressed', 'true');
-    await expect(link).toHaveCount(1);
-    await expect(link).toHaveText(name);
+    await page.mouse.click(box.x + 6, box.y + box.height / 2);
+    await expect(cards.locator('a')).toHaveCount(0);
+    await expect(action(page, side)).toHaveAttribute('aria-pressed', 'true');
   }
   expect(page.context().pages()).toHaveLength(1);
 });

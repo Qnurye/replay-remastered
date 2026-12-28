@@ -25,8 +25,30 @@ function charactersIn(points: string) {
 }
 
 for (const [, file, points] of sheets.matchAll(/url\('\.\/([^']+\.woff2)'\)[^;]*;\s*unicode-range: ([^;]+);/g)) {
-  ranges.set(file, charactersIn(points));
+  const chars = charactersIn(points);
+  for (const char of ranges.get(file) ?? []) chars.add(char);
+  ranges.set(file, chars);
 }
+
+it('keeps Simplified Chinese titles in serif faces before falling back to body fonts', () => {
+  for (const locale of ['zh', 'en', 'es', 'fr'] as const) {
+    for (const usage of ['interface', 'catalog'] as const) {
+      const { display, ...others } = fontFamilies(locale, usage);
+      expect(display).toMatch(/Songti SC.*Replay Display SC.*Replay Catalog Serif SC.*Replay Extended Serif SC.*PingFang SC/);
+      for (const stack of Object.values(others)) expect(stack).not.toContain('Serif SC');
+    }
+  }
+  const faces = [...ranges].filter(([file]) => file.startsWith('serif-sc')).map(([, chars]) => chars);
+  const copy = [...ranges.get('sans-sc-start.woff2')!, ...ranges.get('sans-sc.woff2')!];
+  for (const char of new Set([...copy, ...'你未讲过的国语流行'])) {
+    expect(faces.filter(face => face.has(char)), char).toHaveLength(1);
+  }
+  const fallback = sheets.split('@font-face').find(rule => rule.includes("'Replay Catalog Fallback'"))!;
+  const otherScripts = charactersIn(fallback.match(/unicode-range: ([^;]+);/)![1]);
+  const han = ranges.get('catalog-serif-sc.woff2')!;
+  expect([...han].some(char => otherScripts.has(char))).toBe(false);
+  expect([...ranges.get('catalog.woff2')!].filter(char => !otherScripts.has(char) && !han.has(char))).toEqual([]);
+});
 
 it('keeps Traditional Chinese in the same script when native or web fonts are missing', () => {
   const families = fontFamilies('zh-TW');
@@ -44,30 +66,39 @@ it('keeps Traditional Chinese in the same script when native or web fonts are mi
 });
 
 it.each([
-  ['regular', 'Replay Extended TC', 400],
-  ['black', 'Replay Extended Black TC', 900],
-  ['serif', 'Replay Extended Serif TC', 400],
-] as const)('bundles separate, bounded %s ranges for Traditional catalog text', (role, family, weight) => {
-  const directory = folder + 'catalog-tc/';
+  ['tc', 'regular', 'Replay Extended TC', 400],
+  ['tc', 'black', 'Replay Extended Black TC', 900],
+  ['tc', 'serif', 'Replay Extended Serif TC', 400],
+  ['sc', 'serif', 'Replay Extended Serif SC', 400],
+] as const)('bundles separate, bounded %s %s ranges for catalog text', (region, role, family, weight) => {
+  const directory = folder + 'catalog-' + region + '/';
   const sheet = readFileSync(directory + role + '.css', 'utf8');
   const covered = new Set<string>();
   for (const rule of sheet.split('@font-face').slice(1)) {
     expect(rule).toContain("font-family: '" + family + "'");
     expect(rule).toContain('font-weight: ' + weight + ';');
     const url = rule.match(/url\('(.+?\.woff2)'\)/)![1];
-    const file = url.startsWith('./') ? directory + url : 'node_modules/' + url;
+    const file = url.startsWith('.') ? directory + url : 'node_modules/' + url;
     const data = readFileSync(file);
     expect(data.toString('ascii', 0, 4), file).toBe('wOF2');
     const chars = charactersIn(rule.match(/unicode-range: ([^;]+);/)![1]);
-    if (url.startsWith('./')) {
+    if (url.startsWith('.')) {
       expect(chars.size).toBeLessThanOrEqual(256);
       expect(data.length, url).toBeLessThan(160 * 1024);
+    }
+    if (url.startsWith('.') || url.includes('noto-serif-sc')) {
       expect([...chars].some(char => covered.has(char))).toBe(false);
     }
     for (const char of chars) covered.add(char);
   }
-  expect([...'張國榮鄧麗君愛的代價我哋喺邊度ㄅㄆㄇ㐵𠀾'].filter(char => !covered.has(char))).toEqual([]);
-  expect([...covered].filter(char => /\p{Script=Han}/u.test(char)).length).toBeGreaterThan(17_500);
+  const sample = region === 'sc' ? '周杰伦邓紫棋齉' : '張國榮鄧麗君愛的代價我哋喺邊度ㄅㄆㄇ㐵𠀾';
+  expect([...sample].filter(char => !covered.has(char))).toEqual([]);
+  if (role === 'serif') {
+    expect([...'你未讲过的国语流行'].filter(char => !covered.has(char))).toEqual([]);
+    expect([...covered].filter(char => /[\u4e00-\u9fff]/u.test(char)).length).toBeGreaterThan(20_900);
+  } else {
+    expect([...covered].filter(char => /\p{Script=Han}/u.test(char)).length).toBeGreaterThan(17_500);
+  }
 });
 
 it('keeps the dialect fallback restricted to the uncommon characters', () => {

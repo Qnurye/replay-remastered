@@ -122,8 +122,6 @@ export default {
   'slide05.avgYear': '作品の平均年代は {year} 年',
   'slide05.topOne': '最多再生',
   'slide05.sideB': 'B面',
-  'slide05.listen': '試聴',
-  'slide05.pause': '一時停止',
   'slide05.songsCount': '{count} 曲',
   'slide05.yearLabel': '{year}年',
   'slide05.timelineTitle': 'リリース年タイムライン',

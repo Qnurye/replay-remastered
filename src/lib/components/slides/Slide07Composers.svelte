@@ -729,10 +729,6 @@
     z-index: -1;
   }
 
-  .credit-stat[aria-expanded='true'] {
-    color: var(--accent);
-  }
-
   .credit-stat:focus-visible {
     outline: 2px solid currentColor;
     outline-offset: 2px;

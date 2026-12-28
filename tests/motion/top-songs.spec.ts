@@ -38,12 +38,12 @@ const comparisonLines = (page: Page) => page.locator('.story-line').evaluate(nod
 
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
-test('the selected song opens in its own row with a title link and separate play and select controls', async ({ page }) => {
+test('the selected song opens in its own row with a title link and a non-interactive cover', async ({ page }) => {
   await enter(page);
   await turn(page, 'top-songs');
   const active = page.locator('.glass-row.is-active');
   const link = action(page, 'song-link');
-  const play = active.locator('[data-action="preview-toggle"]');
+  const art = active.locator('.cover');
   await expect(active).toHaveCount(1);
   await expect(link).toHaveText('Feather');
   await expect(page.getByText('Nujabes', { exact: true })).toHaveCount(1);
@@ -56,17 +56,14 @@ test('the selected song opens in its own row with a title link and separate play
   await expect(link).toHaveAttribute('href', /^https:\/\/music\.apple\.com\//);
   await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   await expect(page.locator('.glass-row .cover')).toHaveCount(1);
-  const [row, cover, title] = await Promise.all([active, play, link].map(async part => (await part.boundingBox())!));
+  const [row, cover, title] = await Promise.all([active, art, link].map(async part => (await part.boundingBox())!));
   expect(cover.y).toBeGreaterThanOrEqual(row.y);
   expect(cover.y + cover.height).toBeLessThanOrEqual(row.y + row.height);
   expect(title.x).toBeGreaterThan(cover.x + cover.width);
   expect(Math.min(cover.width, cover.height)).toBeGreaterThanOrEqual(44);
 
-  await play.click();
-  await expect(play).toHaveAttribute('aria-pressed', 'true');
-  await expect(link).toHaveText('20210310');
-  await play.click();
-  await expect(play).toHaveAttribute('aria-pressed', 'false');
+  await expect(art.locator('button, a')).toHaveCount(0);
+  await expect(active.locator('button')).toHaveCount(1);
 });
 
 test('each comparison bar keeps its own name and length on one shared time scale', async ({ page }) => {

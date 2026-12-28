@@ -609,7 +609,7 @@ a {
   display: none;
 }
 
-.lg-surface:not(.play-glyph)::before {
+.lg-surface::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -727,7 +727,7 @@ a.lg-surface.lg-pill {
   }
 
   .glass-material,
-  .lg-surface:not(.play-glyph)::before,
+  .lg-surface::before,
   .lg-surface:is(button.lg-pill, a.lg-pill, button.lg-control, button.lg-card, a.lg-card)::after {
     display: none;
   }
