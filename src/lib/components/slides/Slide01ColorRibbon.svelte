@@ -13,7 +13,7 @@
   import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import type { PreviewPlayerSnapshot, RankedSong, ReplayReport, SlideTintHandler } from '../../types';
-  import { PREVIEW_SECONDS, isPlaybackEngaged, type PreviewPlayerController } from '../../audio/preview-player';
+  import { IDLE_PREVIEW, type PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette, coverSwatch } from '../../color';
   import { CRATE_RADIUS, crateSlotStyle, sleeveSize } from '../../cover-geometry';
   import { observeReducedMotion } from '../../motion/transition';
@@ -34,10 +34,11 @@
     report: ReplayReport;
     entryOpen?: boolean;
     player?: PreviewPlayerController;
+    snapshot?: PreviewPlayerSnapshot;
     onTintOverride?: SlideTintHandler;
   }
 
-  let { report, player, entryOpen = false, onTintOverride }: Props = $props();
+  let { report, player, snapshot = IDLE_PREVIEW, entryOpen = false, onTintOverride }: Props = $props();
 
   const PX_PER_RECORD = 38;
   const compact = lightweightReport();
@@ -84,14 +85,6 @@
   let dragging = $state(false);
   let railActive = $state(false);
   let restIndex = $state(initialIndex);
-  let snapshot = $state<PreviewPlayerSnapshot>({
-    activeSongId: null,
-    isPlaying: false,
-    currentTime: 0,
-    duration: PREVIEW_SECONDS,
-    mode: 'idle',
-    amplitude: 0,
-  });
   let controller: ScrollControllerHandle | null = null;
   let drag: Drag | null = null;
   let railPointer: number | null = null;
@@ -139,9 +132,7 @@
 
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
 
-  $effect(() => player?.subscribe((next) => (snapshot = next)));
-
-  $effect(() => { onTintOverride?.(palette, active?.song); });
+  $effect(() => { onTintOverride?.(palette, stripes[destination ?? restIndex]?.song); });
 
   $effect(() => {
     const surface = crateCtrlEl;
@@ -249,17 +240,11 @@
     if (selectedStop && !railActive) moveThumb((selectedStop.start + selectedStop.end) / 2);
   });
 
-  function browse(index: number) {
-    const goal = glide(index);
-    if (controller) carryPlayback(goal);
-  }
-
   function glide(index: number) {
     const goal = clamp(Math.round(index));
     destination = goal;
     if (controller) controller.scrollToIndex(goal, !reducedMotion);
     else settleAt(goal);
-    return goal;
   }
 
   function settleAt(index: number) {
@@ -267,14 +252,6 @@
     destination = null;
     dragging = false;
     aim(restIndex);
-    carryPlayback(restIndex);
-  }
-
-  function carryPlayback(index: number) {
-    const song = stripes[index]?.song;
-    if (!player || !song || !isPlaybackEngaged(snapshot) || snapshot.activeSongId === song.id) return;
-    if (canPreviewSong(song)) void player.toggle(song);
-    else player.stop();
   }
 
   function ownsLocalGesture() {
@@ -299,7 +276,7 @@
     if (!bounds) return;
     const offset = clientX - (bounds.left + bounds.width / 2);
     if (Math.abs(offset) <= sleeve / 2) return;
-    browse(cursor + Math.sign(offset));
+    glide(cursor + Math.sign(offset));
   }
 
   function controllerOwnsGesture() {
@@ -376,7 +353,7 @@
     if (finished.claimed) {
       finished.samples.push({ t: event.timeStamp, pos: targetPos });
       const fling = Math.max(-MAX_FLING, Math.min(MAX_FLING, releaseVelocity(finished.samples) * FRICTION_MS));
-      browse(targetPos + fling);
+      glide(targetPos + fling);
       return;
     }
     tapAt(event.clientX);
@@ -386,7 +363,7 @@
     if (!drag || pointerId !== drag.pointerId) return;
     const claimed = drag.claimed;
     abandonDrag(pointerId);
-    if (claimed && !controllerOwnsGesture()) browse(restIndex);
+    if (claimed && !controllerOwnsGesture()) glide(restIndex);
   }
 
   function railAt(event: MoveSample) {
@@ -442,8 +419,7 @@
     if (index === null) return;
     event.preventDefault();
     event.stopPropagation();
-    if (event.repeat) glide(index);
-    else browse(index);
+    glide(index);
   }
 
   function scrubMoves(move: (sample: MoveSample) => void, pointer: () => number | null) {
@@ -484,7 +460,7 @@
   }
 
   function stepTrack(delta: -1 | 1) {
-    browse(cursor + delta);
+    glide(cursor + delta);
   }
 
 </script>

@@ -122,8 +122,6 @@ export default {
   'slide05.avgYear': 'El año medio de tus temas es {year}',
   'slide05.topOne': 'Más escuchada',
   'slide05.sideB': 'Cara B',
-  'slide05.listen': 'Escuchar',
-  'slide05.pause': 'Pausa',
   'slide05.songsCount': '{count} temas',
   'slide05.yearLabel': '{year}',
   'slide05.timelineTitle': 'Línea de años de lanzamiento',

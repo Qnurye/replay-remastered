@@ -1,16 +1,11 @@
 import { render } from 'svelte/server';
 import { afterEach, expect, it } from 'vitest';
 import { buildReplayReport } from '../../../analytics';
-import type { PreviewPlayerController } from '../../../audio/preview-player';
 import { loadDemoScenario } from '../../../demo/datasets';
 import { LOCALE_LIST, setLocale, t } from '../../../i18n';
 import { topSongNote } from '../../../i18n/song-note';
 import type { ReplayReport } from '../../../types';
 import Slide from '../Slide02TopSong.svelte';
-
-const player: PreviewPlayerController = {
-  subscribe: () => () => {}, toggle: async () => {}, stop() {}, seek() {}, destroy() {},
-};
 
 function fixture() {
   const demo = loadDemoScenario('curator-2026');
@@ -33,7 +28,7 @@ function tripleWinner() {
 
 const text = (html: string) => html.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, '\n')
   .split('\n').map(line => line.trim()).filter(Boolean);
-const show = (report: ReplayReport) => render(Slide, { props: { report, player } }).body;
+const show = (report: ReplayReport) => render(Slide, { props: { report } }).body;
 
 afterEach(() => setLocale('zh'));
 
@@ -79,9 +74,9 @@ it('leaves a song or album without an Apple Music address unlinked', () => {
   expect(body).not.toContain('data-action="album-link"');
 });
 
-it('only offers a preview on the cover when Apple supplies one', () => {
+it('keeps the cover non-interactive with or without a preview', () => {
   const report: ReplayReport = { ...fixture(), source: 'apple-music' };
   expect(show(report)).not.toContain('data-action="preview-toggle"');
   report.portrait.tracks[0].previewUrl = 'https://audio.invalid/preview.m4a';
-  expect(show(report)).toContain('data-action="preview-toggle"');
+  expect(show(report)).not.toContain('<button');
 });

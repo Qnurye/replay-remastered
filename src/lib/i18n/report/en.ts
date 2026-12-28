@@ -122,8 +122,6 @@ export default {
   'slide05.avgYear': 'Average track era is {year}',
   'slide05.topOne': 'Most Played',
   'slide05.sideB': 'B-Side',
-  'slide05.listen': 'Preview',
-  'slide05.pause': 'Pause',
   'slide05.songsCount': '{count} tracks',
   'slide05.yearLabel': '{year}',
   'slide05.timelineTitle': 'Release Year Timeline',

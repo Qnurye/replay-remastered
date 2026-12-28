@@ -3,10 +3,9 @@
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { fitReading } from '../../ui/reading-layout';
   import type { PreviewPlayerSnapshot, ReplayReport, SlideTintHandler } from '../../types';
-  import type { PreviewPlayerController } from '../../audio/preview-player';
+  import { IDLE_PREVIEW } from '../../audio/preview-player';
   import { buildSlidePalette } from '../../color';
   import { heroCover } from '../../motion/ribbon-drop';
-  import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import ReadingText from '../../ui/ReadingText.svelte';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
@@ -18,24 +17,13 @@
 
   interface Props {
     report: ReplayReport;
-    player: PreviewPlayerController;
+    snapshot?: PreviewPlayerSnapshot;
     onTintOverride?: SlideTintHandler;
   }
 
-  let { report, player, onTintOverride }: Props = $props();
+  let { report, snapshot = IDLE_PREVIEW, onTintOverride }: Props = $props();
 
   const TITLE_HEIGHT = 144;
-
-  let snapshot = $state<PreviewPlayerSnapshot>({
-    activeSongId: null,
-    isPlaying: false,
-    currentTime: 0,
-    duration: 30,
-    mode: 'idle',
-    amplitude: 0,
-  });
-
-  $effect(() => player.subscribe((next) => (snapshot = next)));
 
   const song = $derived(resolveSides(report.portrait).a);
   const songTitle = $derived(catalogLabel(song.name));
@@ -43,7 +31,6 @@
   const topAlbum = $derived(report.artistsAndAlbums.albums.find(album => album.rank === 1));
   const artistName = $derived(catalogLabel(song.artistName));
   const songLang = $derived(catalogLang(i18n.locale, song.name, song.artistName));
-  const canPreview = $derived((report.source !== 'apple-music' && report.source !== 'local') || Boolean(song.previewUrl));
   const isActive = $derived(snapshot.activeSongId === song.id);
   const isPlaying = $derived(isActive && snapshot.isPlaying);
   const progress = $derived(isActive && snapshot.duration > 0 ? Math.min(1, snapshot.currentTime / snapshot.duration) : 0);
@@ -114,28 +101,11 @@
         hex: song.artwork.bgColor,
       }}
     >
-      {#if canPreview}
-        <button
-          data-action="preview-toggle"
-          type="button"
-          class="cover"
-          aria-pressed={isPlaying}
-          aria-label={`${i18n.t(isPlaying ? 'slide02.pause' : 'slide02.play')} ${songTitle}`}
-          data-interactive
-          onclick={() => player.toggle(song)}
-        >
-          <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt="" width="340" height="340" decoding="async" />
-          <SleeveGlass />
-          <span class="hairline" style={`transform: scaleX(${progress})`} aria-hidden="true"></span>
-          <CoverPlayButton playing={isPlaying} />
-        </button>
-      {:else}
-        <span class="cover">
-          <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt={albumTitle} width="340" height="340" decoding="async" />
-          <SleeveGlass />
-          <span class="hairline" style={`transform: scaleX(${progress})`} aria-hidden="true"></span>
-        </span>
-      {/if}
+      <span class="cover">
+        <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt={albumTitle} width="340" height="340" decoding="async" />
+        <SleeveGlass />
+        <span class="hairline" style={`transform: scaleX(${progress})`} aria-hidden="true"></span>
+      </span>
     </figure>
   </div>
 
@@ -178,12 +148,9 @@
     display: block;
     width: 100%;
     height: 100%;
-    padding: 0;
-    border: 0;
     border-radius: inherit;
     overflow: hidden;
     background: var(--bg-elevated);
-    cursor: pointer;
     isolation: isolate;
   }
 
@@ -206,15 +173,6 @@
   .sleeve.is-playing .cover::before {
     opacity: calc(0.55 + var(--halo, 0) * 0.45);
     transform: scale(calc(1.008 + var(--halo, 0) * 0.03));
-  }
-
-  span.cover {
-    cursor: default;
-  }
-
-  .cover:focus-visible {
-    outline: 1px solid var(--accent);
-    outline-offset: 4px;
   }
 
   .cover img {

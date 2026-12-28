@@ -10,7 +10,7 @@
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { datedMinimum } from '../../eligibility';
   import type { PreviewPlayerSnapshot, RankedSong, ReplayReport, SlideTintHandler } from '../../types';
-  import type { PreviewPlayerController } from '../../audio/preview-player';
+  import { IDLE_PREVIEW } from '../../audio/preview-player';
   import { buildSlidePalette, normalizeHex, relativeLuminance } from '../../color';
   import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
   import { flapRuns, splitFlap } from '../../motion/split-flap';
@@ -21,7 +21,6 @@
   import { acquireProMotionBoost } from '../../motion/promotion';
   import { fitReading } from '../../ui/reading-layout';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
-  import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { appleMusicLink } from '../../ui/apple-music-link';
   import { MediaQuery } from 'svelte/reactivity';
   import { locate, spansOf } from '../../ui/cover-reveal-layout';
@@ -37,7 +36,7 @@
 
   interface Props {
     report: ReplayReport;
-    player?: PreviewPlayerController;
+    snapshot?: PreviewPlayerSnapshot;
     onTintOverride?: SlideTintHandler;
   }
 
@@ -48,7 +47,7 @@
     samples: Array<{ t: number; x: number }>;
   }
 
-  let { report, player, onTintOverride }: Props = $props();
+  let { report, snapshot = IDLE_PREVIEW, onTintOverride }: Props = $props();
 
   const START_AGE = 18;
   const ARRIVE_MS = 480;
@@ -110,14 +109,6 @@
   let trackOffset = 0;
   let canScrollUp = $state(false);
   let canScrollDown = $state(false);
-  let snapshot = $state<PreviewPlayerSnapshot>({
-    activeSongId: null,
-    isPlaying: false,
-    currentTime: 0,
-    duration: 30,
-    mode: 'idle',
-    amplitude: 0,
-  });
 
   let press: Press | null = null;
   let railGrab = 0;
@@ -131,7 +122,6 @@
   let sleeveTimer: ReturnType<typeof setTimeout> | undefined;
 
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
-  $effect(() => player?.subscribe((next) => (snapshot = next)));
   $effect(() => () => {
     clearTimeout(sleeveTimer);
     readoutMotion?.cancel();
@@ -270,9 +260,6 @@
     onTintOverride?.(palette, focus.song);
   });
 
-  const canPreview = (song: RankedSong) =>
-    Boolean(player && ((report.source !== 'apple-music' && report.source !== 'local') || Boolean(song.previewUrl)));
-
   const previewProgress = $derived(snapshot.duration > 0 ? Math.min(1, snapshot.currentTime / snapshot.duration) : 0);
 
   function clamp(value: number, min: number, max: number) {
@@ -408,7 +395,6 @@
     if ((!sideB && !yearSong) || !opened) return;
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
-    if ((event.target as Element | null)?.closest('button.play-glyph')) return;
     if (!stage || swapping) return;
     const hit = (event.target as Element | null)?.closest<HTMLElement>('[data-face]');
     const face = hit?.dataset.face === 'b' ? 'b' : hit?.dataset.face === 'a' ? 'a' : null;
@@ -646,16 +632,7 @@
   const stop = (event: Event) => event.stopPropagation();
 </script>
 
-{#snippet playback(song: RankedSong, tag: string)}
-  {@const playing = snapshot.activeSongId === song.id && snapshot.isPlaying}
-  {#if canPreview(song)}
-    <CoverPlayButton
-      {playing}
-      interactive={true}
-      ariaLabel={`${i18n.t(playing ? 'slide05.pause' : 'slide05.listen')} ${tag} ${quote(song)}, ${catalogLabel(song.artistName)}`}
-      onToggle={() => void player?.toggle(song)}
-    />
-  {/if}
+{#snippet progress(song: RankedSong)}
   {#if snapshot.activeSongId === song.id}
     <span class="hairline" style:transform={`scaleX(${previewProgress})`} aria-hidden="true"></span>
   {/if}
@@ -728,7 +705,6 @@
       class:is-dragging={dragging}
       class:is-split={phase === 'split'}
       class:is-settle={phase === 'settle'}
-      class:is-arriving={phase === 'arrive'}
       data-interactive
       role="group"
       aria-label={toggleAria}
@@ -775,7 +751,7 @@
                 <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt="" width="248" height="248" decoding="async" draggable="false" />
                 <SleeveGlass active={foremost} />
                 {#if foremost}
-                  {@render playback(song, tag)}
+                  {@render progress(song)}
                 {/if}
                 <span class="dim" aria-hidden="true"></span>
               </span>
@@ -817,7 +793,7 @@
             <img src={song.artwork.url} data-artwork-color={song.artwork.bgColor} alt="" width="248" height="248" draggable="false" />
             <SleeveGlass active={!focus.live} />
             {#if !focus.live}
-              {@render playback(song, i18n.t('slide05.yearLabel', { year: song.releaseYear }))}
+              {@render progress(song)}
             {/if}
           </div>
         {/each}
@@ -1288,37 +1264,6 @@
     outline-offset: 2px;
   }
 
-  .face :global(.play-glyph) {
-    transition:
-      opacity 300ms ease,
-      transform 200ms var(--ease-tactile);
-  }
-
-  .sleeve-stage.is-tucked .face.is-front :global(.play-glyph),
-  .sleeve-stage.is-split .face :global(.play-glyph),
-  .sleeve-stage.is-settle .face :global(.play-glyph) {
-    opacity: 0;
-    transform: scale(0.8);
-    pointer-events: none;
-  }
-
-  .sleeve-stage.is-split .face :global(.play-glyph) {
-    transition:
-      opacity 120ms ease,
-      transform 120ms ease;
-  }
-
-  .sleeve-stage.is-revealing .face.is-front :global(.play-glyph),
-  .sleeve-stage.is-arriving .face.is-front :global(.play-glyph) {
-    transition:
-      opacity 360ms ease var(--arrive-delay, 0ms),
-      transform 480ms var(--record-spring) var(--arrive-delay, 0ms);
-  }
-
-  .sleeve-stage.is-revealing {
-    --arrive-delay: 160ms;
-  }
-
   .hairline {
     position: absolute;
     left: 0;
@@ -1384,10 +1329,6 @@
     cursor: grabbing;
   }
 
-  .year-focus:global([inert]) :global(.play-glyph) {
-    visibility: hidden;
-  }
-
   .year-cover img {
     display: block;
     width: 100%;
@@ -1421,18 +1362,10 @@
     .sleeve-stage.is-dragging .year-focus {
       transition: none;
     }
-
-    .year-focus :global(.play-glyph) {
-      animation: reveal-play 180ms 160ms ease-out backwards;
-    }
   }
 
   @keyframes focus-cover {
     from { transform: translateY(8px) scale(0.86); }
-  }
-
-  @keyframes reveal-play {
-    from { opacity: 0; }
   }
 
   .track {

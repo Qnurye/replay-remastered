@@ -10,7 +10,7 @@
   import { createSpringRig } from '../../motion/spring-rig';
   import { tick, untrack } from 'svelte';
   import type { PreviewPlayerSnapshot, RankedAlbum, RankedArtist, RankedSong, ReplayReport, SlideTintHandler } from '../../types';
-  import type { PreviewPlayerController } from '../../audio/preview-player';
+  import { IDLE_PREVIEW } from '../../audio/preview-player';
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { heroCover } from '../../motion/ribbon-drop';
   import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
@@ -20,7 +20,6 @@
   import GlassDisclosure from '../../ui/GlassDisclosure.svelte';
   import GlassList from '../../ui/GlassList.svelte';
   import ListExpansion from '../../ui/ListExpansion.svelte';
-  import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { trackAt } from '../../report-tracks';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
@@ -29,7 +28,7 @@
 
   interface Props {
     report: ReplayReport;
-    player?: PreviewPlayerController;
+    snapshot?: PreviewPlayerSnapshot;
     onTintOverride?: SlideTintHandler;
   }
 
@@ -54,7 +53,7 @@
     samples: Array<{ t: number; pos: number }>;
   }
 
-  let { report, player, onTintOverride }: Props = $props();
+  let { report, snapshot = IDLE_PREVIEW, onTintOverride }: Props = $props();
 
   const SLEEVE_PERCENT = 55;
   const SLEEVE_LIMIT = 204;
@@ -90,14 +89,6 @@
   let caption = $state<HTMLElement>();
   let readout = $state<HTMLElement>();
   const records = new Map<HTMLElement, number>();
-  let snapshot = $state<PreviewPlayerSnapshot>({
-    activeSongId: null,
-    isPlaying: false,
-    currentTime: 0,
-    duration: 30,
-    mode: 'idle',
-    amplitude: 0,
-  });
 
   let stageViewportNode = $state<HTMLElement>();
   let trackPanel = $state<HTMLElement>();
@@ -110,7 +101,6 @@
     paintCrate();
   });
 
-  $effect(() => player?.subscribe((next) => (snapshot = next)));
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
 
   const canonical = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -183,16 +173,7 @@
     tracks: spines, focus: crateMode ? activeIndex : undefined, outlier,
   }));
 
-  const canPreviewTrack = (song: RankedSong | undefined) =>
-    Boolean(player && song && ((report.source !== 'apple-music' && report.source !== 'local') || Boolean(song.previewUrl)));
-
-  const isTrackPlaying = (song: RankedSong | undefined) =>
-    Boolean(song && snapshot.activeSongId === song.id && snapshot.isPlaying);
-
-  const trackProgress = (song: RankedSong | undefined) =>
-    song && snapshot.activeSongId === song.id && snapshot.duration > 0
-      ? Math.min(1, snapshot.currentTime / snapshot.duration)
-      : 0;
+  const trackProgress = $derived(snapshot.duration > 0 ? Math.min(1, snapshot.currentTime / snapshot.duration) : 0);
 
   const sleeveSize = $derived(Math.min(SLEEVE_LIMIT, Math.round((stageWidth * SLEEVE_PERCENT) / 100)));
   const fanCount = $derived(Math.min(Math.max(0, spines.length - 1), MAX_STACK_BACK));
@@ -220,7 +201,7 @@
   });
 
   $effect(() => {
-    if (heroArtwork) onTintOverride?.(buildSlidePalette(heroArtwork), crateMode ? focusedTrack : spines[0]);
+    if (heroArtwork) onTintOverride?.(buildSlidePalette(heroArtwork), focusedTrack);
   });
 
   $effect(() => {
@@ -243,7 +224,7 @@
     if (!crateMode) return;
     const handleOutside = (event: MouseEvent) => {
       const target = event.target;
-      if (target instanceof Element && target.closest('[data-action="poster-save"]')) return;
+      if (target instanceof Element && target.closest('[data-action="poster-save"], [data-action="preview-toggle"]')) return;
       if (target instanceof Node && (stageViewportNode?.contains(target) || trackPanel?.contains(target))) {
         return;
       }
@@ -453,7 +434,6 @@
 
   function stageDown(event: PointerEvent) {
     if (spines.length <= 1) return;
-    if (event.target instanceof Element && event.target.closest('button.play-glyph')) return;
     event.stopPropagation();
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     const startPos = crateMode ? displayPos : 0;
@@ -632,14 +612,8 @@
                   <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt={isFocused && index === 0 ? heroTitle : ''} width={sleeveSize} height={sleeveSize} decoding="async" draggable="false" />
                   <SleeveGlass active={isFocused} />
                   <span class="crate-shade" aria-hidden="true"></span>
-                  {#if isFocused && canPreviewTrack(song)}
-                    <CoverPlayButton
-                      interactive
-                      playing={isTrackPlaying(song)}
-                      ariaLabel={`${i18n.t(isTrackPlaying(song) ? 'slide02.pause' : 'slide02.play')} ${catalogLabel(song.name)}`}
-                      onToggle={() => player?.toggle(song)}
-                    />
-                    <span class="hairline" style={`transform: scaleX(${trackProgress(song)})`} aria-hidden="true"></span>
+                  {#if isFocused && snapshot.activeSongId === song.id}
+                    <span class="hairline" style:transform={`scaleX(${trackProgress})`} aria-hidden="true"></span>
                   {/if}
                 </span>
               </div>

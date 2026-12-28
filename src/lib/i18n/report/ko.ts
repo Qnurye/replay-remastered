@@ -122,8 +122,6 @@ export default {
   'slide05.avgYear': '작품 평균 연도는 {year}년',
   'slide05.topOne': '최다 재생',
   'slide05.sideB': 'B면',
-  'slide05.listen': '미리듣기',
-  'slide05.pause': '일시정지',
   'slide05.songsCount': '{count}곡',
   'slide05.yearLabel': '{year}년',
   'slide05.timelineTitle': '발매 연도 타임라인',
