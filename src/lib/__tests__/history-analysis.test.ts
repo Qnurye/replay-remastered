@@ -48,7 +48,7 @@ function importedLineup(durations: Record<number, number>, fallback = 180000, es
   expect(rows.map(row => row.title)).toEqual(songs.map(song => song.name));
   expect(rows).toHaveLength(10);
   const pair = durationPair(report);
-  const line = pair && durationComparison(pair.longest, pair.shortest, 'zh');
+  const line = pair && durationComparison(pair.longest, pair.shortest, 'zh')?.join('').replaceAll('\u00a0', ' ');
   return { rows, pair, line, report };
 }
 

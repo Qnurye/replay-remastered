@@ -94,6 +94,7 @@ export default {
   'slide02.play': 'Écouter',
   'slide02.pause': 'Pause',
   'slide02.openAppleMusic': 'Ouvrir dans Apple Music',
+  'slide03.title': 'Vos dix titres les plus écoutés',
   'slide03.longestSingle': 'Le plus long',
   'slide03.shortestSingle': 'Le plus court',
   'slide03.replay': 'Rejouer',

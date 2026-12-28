@@ -268,7 +268,7 @@ test('a late font does not shift text that is already laid out', async ({ page }
   await enter(page);
   await turn(page, 'top-songs');
   await frames(page, 4);
-  const samples = await page.locator('.selected-song, .story-line').evaluateAll(async nodes => {
+  const samples = await page.locator('.report-lead, .story-line').evaluateAll(async nodes => {
     const source = performance.getEntriesByType('resource').find(entry => new URL(entry.name).pathname.endsWith('.woff2'));
     if (!source) throw new Error('Expected a font in the production build');
     const font = new FontFace('Late test font', `url("${source.name}")`);

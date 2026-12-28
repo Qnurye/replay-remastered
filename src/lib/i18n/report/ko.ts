@@ -94,6 +94,7 @@ export default {
   'slide02.play': '미리듣기',
   'slide02.pause': '일시정지',
   'slide02.openAppleMusic': 'Apple Music에서 열기',
+  'slide03.title': '가장 많이 들은 10곡',
   'slide03.longestSingle': '최장 곡',
   'slide03.shortestSingle': '최단 곡',
   'slide03.replay': '다시 보기',

@@ -1,22 +1,25 @@
 <script lang="ts">
+  import { tick } from 'svelte';
+  import { on } from 'svelte/events';
+  import { cubicOut } from 'svelte/easing';
   import { catalogLabel } from '../../copy/display-text';
-  import { fade } from 'svelte/transition';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { fitReading } from '../../ui/reading-layout';
-  import ReadingText from '../../ui/ReadingText.svelte';
+  import { appleMusicLink } from '../../ui/apple-music-link';
+  import { focusStep } from '../../ui/glass-list';
   import type { PreviewPlayerSnapshot, RankedSong, ReplayReport, SlideTintHandler } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { heroCover } from '../../motion/ribbon-drop';
   import { prefersReducedMotion } from '../../motion/transition';
   import GlassLens from '../../ui/GlassLens.svelte';
-  import GlassList from '../../ui/GlassList.svelte';
   import GlassPanel from '../../ui/GlassPanel.svelte';
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { coverReveal, type RevealItem } from '../../ui/cover-reveal';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { durationComparison } from '../../i18n/duration-comparison';
+  import { readingUnits } from '../../i18n/typography';
   import { clock, durationPair } from '../../report-tracks';
   import { validDuration } from '../../catalog-name';
   import { chapterLabel } from '../../coverage';
@@ -36,12 +39,17 @@
   const FLIGHT_MS = 600;
   const LAUNCH_GLOW_MS = 520;
   const THUD_MS = 320;
-  const MAX_BLOCKS = 48;
+  const MAX_BLOCKS = 64;
+  const DENSE_BLOCKS = 24;
+  const UNFOLD_MS = 280;
+  const ROW_TEXT_HEIGHT = 34;
+  const ROW_ART_INSET = 4;
 
   type Slot = 'long' | 'short';
 
   let slide: HTMLElement;
   let strip = $state<HTMLElement>();
+  let lineupList = $state<HTMLElement>();
   let activeIndex = $state(0);
   let brokenCoverIds = $state<Record<string, boolean>>({});
   let longestSlotNode = $state<HTMLElement>();
@@ -84,21 +92,20 @@
     ? `${song.estimatedDuration ? '≈' : ''}${clock(song.durationInMillis / 1000)}`
     : '';
 
-  const canPreviewActive = $derived(
-    Boolean(player && active && ((report.source !== 'apple-music' && report.source !== 'local') || Boolean(active.previewUrl))),
-  );
-  const isActivePlaying = $derived(Boolean(active && snapshot.activeSongId === active.id && snapshot.isPlaying));
-  const activeProgress = $derived(
-    active && snapshot.activeSongId === active.id && snapshot.duration > 0
-      ? Math.min(1, snapshot.currentTime / snapshot.duration)
-      : 0,
-  );
+  const canPreview = (song: RankedSong) =>
+    Boolean(player && ((report.source !== 'apple-music' && report.source !== 'local') || song.previewUrl));
+  const isPlaying = (song: RankedSong) => snapshot.activeSongId === song.id && snapshot.isPlaying;
+  const progressOf = (song: RankedSong) => snapshot.activeSongId === song.id && snapshot.duration > 0
+    ? Math.min(1, snapshot.currentTime / snapshot.duration)
+    : 0;
 
+  const title = $derived(i18n.t(songs.length === 10 ? 'slide03.title' : 'slide03.chart'));
   const comparison = $derived(packing && durationComparison(packing.longest, packing.shortest, i18n.locale));
+  const palette = $derived(active && buildSlidePalette(active.artwork));
   const playsPerBlock = $derived(packing ? Math.ceil(packing.fits / MAX_BLOCKS) : 1);
   const blockCount = $derived(packing ? Math.ceil(packing.fits / playsPerBlock) : 0);
   const playShare = $derived(packing ? packing.shortest.durationInMillis / packing.longest.durationInMillis : 0);
-  const stepMs = $derived(blockCount ? Math.max(40, Math.min(110, Math.round(1100 / blockCount))) : 0);
+  const stepMs = $derived(blockCount ? Math.min(110, Math.round(1100 / blockCount)) : 0);
 
   const hasArt = (song: RankedSong) => Boolean(song.artwork.url) && !brokenCoverIds[song.id];
   const monogram = (song: RankedSong) => (Array.from(catalogLabel(song.name).trim())[0] ?? '#').toUpperCase();
@@ -106,6 +113,7 @@
   const songCovers = $derived<RevealItem[]>(songs.map((song) => ({ hex: tone(song), artwork: song.artwork.url })));
   const pad = (rank: number) => String(rank).padStart(2, '0');
   const appleMusic = $derived(i18n.t('common.appleMusic'));
+  const spoken = (...parts: string[]) => parts.filter(Boolean).join(', ');
 
   usePagePoster('top-songs', page => topSongsPoster(page, {
     songs, active, seconds,
@@ -116,8 +124,8 @@
   }
 
   $effect(() => {
-    if (!active) return;
-    onTintOverride?.(buildSlidePalette(active.artwork), active);
+    if (!active || !palette) return;
+    onTintOverride?.(palette, active);
   });
 
   $effect(() => () => {
@@ -218,20 +226,19 @@
     const restore = dim(source);
     const card = flightCard(song, source, to);
     const shadow = card.querySelector<HTMLElement>('.s03-flight-shadow');
+    const size = from.width / to.width;
     const dx = from.left - to.left;
-    const dy = from.top - to.top;
-    const sx = from.width / to.width;
-    const sy = from.height / to.height;
+    const dy = from.top + (from.height - to.height * size) / 2 - to.top;
     const lift = -Math.min(28, Math.max(10, Math.abs(dy) * 0.08));
-    const pose = (x: number, y: number, scaleX: number, scaleY: number) =>
-      `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${scaleX.toFixed(4)}, ${scaleY.toFixed(4)})`;
+    const pose = (x: number, y: number, scale: number) =>
+      `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${scale.toFixed(4)})`;
 
     const flight = card.animate(
       [
-        { transform: pose(dx, dy, sx, sy), easing: 'cubic-bezier(0.3, 0, 0.2, 1)' },
-        { transform: pose(dx, dy - 8, sx * 1.05, sy * 1.05), offset: 0.14, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
-        { transform: pose(0, lift, 1.03, 1.03), offset: 0.8, easing: 'cubic-bezier(0.55, 0, 0.9, 0.4)' },
-        { transform: pose(0, 0, 1, 1) },
+        { transform: pose(dx, dy, size), easing: 'cubic-bezier(0.3, 0, 0.2, 1)' },
+        { transform: pose(dx, dy - 8, size * 1.05), offset: 0.14, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+        { transform: pose(0, lift, 1.03), offset: 0.8, easing: 'cubic-bezier(0.55, 0, 0.9, 0.4)' },
+        { transform: pose(0, 0, 1) },
       ],
       { duration: FLIGHT_MS, fill: 'forwards' },
     );
@@ -296,12 +303,10 @@
     name.className = 's03-flight-name';
     name.textContent = catalogLabel(song.name);
     face.append(name);
-    if (packing?.shortest.id === song.id) {
-      const time = document.createElement('span');
-      time.className = 's03-flight-time';
-      time.textContent = seconds(song);
-      face.append(time);
-    }
+    const time = document.createElement('span');
+    time.className = 's03-flight-time tabular';
+    time.textContent = seconds(song);
+    face.append(time);
 
     slide.append(card);
     clones.add(card);
@@ -313,8 +318,38 @@
     activeIndex = index;
   }
 
-  function focusSong(song: RankedSong) {
-    focus(lineup.findIndex((entry) => entry.id === song.id));
+  async function focusSong(song: RankedSong) {
+    const index = lineup.findIndex((entry) => entry.id === song.id);
+    focus(index);
+    await tick();
+    lineupList?.children[index]?.scrollIntoView({
+      block: 'nearest',
+      behavior: prefersReducedMotion() ? 'instant' : 'smooth',
+    });
+  }
+
+  function roam(event: KeyboardEvent) {
+    if (!lineupList || event.altKey || event.metaKey || event.ctrlKey) return;
+    const rows = Array.from(lineupList.children);
+    const next = focusStep(event.key, rows.findIndex(row => row.contains(document.activeElement)), rows.length);
+    if (next === null) return;
+    event.preventDefault();
+    rows[next].querySelector<HTMLElement>('.select')?.focus();
+  }
+
+  function unfold(_node: HTMLElement) {
+    const spare = `(var(--row-art) - ${ROW_TEXT_HEIGHT}px)`;
+    return {
+      duration: prefersReducedMotion() ? 0 : UNFOLD_MS,
+      easing: cubicOut,
+      css: (t: number) => [
+        `width: calc(var(--row-art) * ${t})`,
+        `height: calc(${ROW_TEXT_HEIGHT}px + ${spare} * ${t})`,
+        `margin-block: ${ROW_ART_INSET * t}px`,
+        `margin-inline-end: calc(var(--row-gap) * ${t - 1})`,
+        `opacity: ${t}`,
+      ].join('; '),
+    };
   }
 
   function replay() {
@@ -374,262 +409,258 @@
   {/if}
 {/snippet}
 
-{#snippet heroArt(song: RankedSong)}
-  <span class="hero-art">
-    {#key song.id}
-      <span class="art-layer" style:background={tone(song)} transition:fade={{ duration: prefersReducedMotion() ? 0 : 180 }}>
-        {@render art(song, 118, 'is-hero')}
-      </span>
-    {/key}
+{#snippet sleeve(song: RankedSong)}
+  {@const playing = isPlaying(song)}
+  <span
+    class="cover"
+    transition:unfold
+    use:heroCover={{
+      key: song.artwork.url,
+      artworkUrl: song.artwork.url,
+      rank: song.rank,
+      hex: song.artwork.bgColor,
+    }}
+  >
+    {#if canPreview(song)}
+      <button
+        data-action="preview-toggle"
+        type="button"
+        class="preview"
+        aria-pressed={playing}
+        aria-label={`${i18n.t(playing ? 'slide02.pause' : 'slide02.play')} ${catalogLabel(song.name)}`}
+        data-interactive
+        onclick={() => player?.toggle(song)}
+      >
+        {@render art(song, 72, 'is-cover')}
+        <CoverPlayButton {playing} size="sm" />
+      </button>
+    {:else}
+      {@render art(song, 72, 'is-cover')}
+    {/if}
+    <SleeveGlass />
+    <span class="hairline" style={`transform: scaleX(${progressOf(song)})`} aria-hidden="true"></span>
+  </span>
+{/snippet}
+
+{#snippet slotLabel(song: RankedSong)}
+  <span class="slot-label" lang={catalogLang(i18n.locale, song.name, song.artistName)}>
+    <span class="slot-name">{catalogLabel(song.name)}</span>
+    <span class="slot-time tabular">{seconds(song)}</span>
   </span>
 {/snippet}
 
 <article bind:this={slide} class="slide" data-locale={i18n.locale}>
-  <div class="hero">
-    {#if active}
-      <div
-        class="hero-cover"
-        class:is-playing={isActivePlaying}
-        use:heroCover={{
-          key: active.artwork.url,
-          artworkUrl: active.artwork.url,
-          rank: active.rank,
-          hex: active.artwork.bgColor,
-        }}
-      >
-        {#if canPreviewActive}
-          <button
-            data-action="preview-toggle"
-            type="button"
-            class="hero-play-wrap"
-            aria-pressed={isActivePlaying}
-            aria-label={`${i18n.t(isActivePlaying ? 'slide02.pause' : 'slide02.play')} ${catalogLabel(active.name)}`}
-            data-interactive
-            onclick={() => player?.toggle(active)}
-          >
-            {@render heroArt(active)}
-            <CoverPlayButton playing={isActivePlaying} size="sm" />
-          </button>
-        {:else}
-          {@render heroArt(active)}
+  <div class="story">
+    <h1 class="report-lead" {@attach node => fitReading(node, i18n.locale, '', 'title')}>{title}</h1>
+
+    {#if packing}
+      {@const { longest, shortest, fits } = packing}
+      <div class="figure">
+        {#if comparison}
+          {@const [length, plays] = i18n.isZh ? comparison.map(readingUnits) : comparison}
+          <p class="caption story-line" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{length}<span class="phrase" data-reading-tail>{plays}</span></p>
         {/if}
-        <SleeveGlass />
-        <span class="hairline" style={`transform: scaleX(${activeProgress})`} aria-hidden="true"></span>
+        <GlassPanel as="section" interactive label={spoken(i18n.t('slide03.longestSingle'), i18n.t('slide03.shortestSingle'))}>
+          <div class="pack" class:is-dense={blockCount > DENSE_BLOCKS}>
+            <button
+              data-action="mix-replay"
+              type="button"
+              class="replay"
+              aria-label={i18n.t('slide03.replay')}
+              onclick={replay}
+            >
+              <GlassLens />
+              <svg viewBox="0 0 12 12" width="13" height="13" aria-hidden="true">
+                <path d="M2.2 6a3.8 3.8 0 1 0 1.1-2.7M2.2 1.6v2h2" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+
+            <div bind:this={longestSlotNode} class="slot is-long" class:is-filled={longLanded} class:is-thud={thud === 'long'}>
+              <button
+                data-action="longest-select"
+                type="button"
+                class="slot-face"
+                aria-label={spoken(i18n.t('slide03.longestSingle'), catalogLabel(longest.name), seconds(longest))}
+                onclick={() => focusSong(longest)}
+              >
+                {@render art(longest, 44, 'is-slot')}
+                <span class="lane">
+                  {@render slotLabel(longest)}
+                  <span class="track">
+                    {#if longLanded}
+                      <span class="whole"></span>
+                    {/if}
+                  </span>
+                </span>
+              </button>
+            </div>
+
+            <div bind:this={shortestSlotNode} class="slot is-short" class:is-filled={shortLanded} class:is-thud={thud === 'short'}>
+              <button
+                data-action="shortest-select"
+                type="button"
+                class="slot-face"
+                aria-label={spoken(i18n.t('slide03.shortestSingle'), catalogLabel(shortest.name), seconds(shortest))}
+                onclick={() => focusSong(shortest)}
+              >
+                {@render art(shortest, 44, 'is-slot')}
+                <span class="lane">
+                  {@render slotLabel(shortest)}
+                  <span class="track is-trough">
+                    {#each { length: packed } as _, index (index)}
+                      {@const start = index * playsPerBlock}
+                      {@const plays = Math.min(playsPerBlock, fits - start)}
+                      <span
+                        class="block"
+                        class:is-last={index === blockCount - 1}
+                        style:left={`${(start * playShare * 100).toFixed(3)}%`}
+                        style:--share={`${(plays * playShare * 100).toFixed(3)}%`}
+                      ></span>
+                    {/each}
+                  </span>
+                </span>
+              </button>
+            </div>
+          </div>
+        </GlassPanel>
       </div>
-    {/if}
-    {#if active}
-      <div class="selection" lang={catalogLang(i18n.locale, active.name, active.artistName)}>
-        <p class="selected-song">{catalogLabel(active.name)}</p>
-        {#if active.artistName}
-          <p class="selected-artist">{catalogLabel(active.artistName)}</p>
-        {/if}
+    {:else if totalSeconds !== null}
+      <div class="figure">
+        <p class="caption total">
+          <span>{chartLabel}</span>
+          <span class="duration tabular">{runtime}</span>
+        </p>
+        <div
+          bind:this={strip}
+          class="strip"
+          role="slider"
+          data-gesture="song-dial"
+          tabindex="0"
+          aria-label={chartLabel}
+          aria-valuemin={1}
+          aria-valuemax={songs.length}
+          aria-valuenow={activeIndex + 1}
+          aria-valuetext={active ? `#${active.rank} ${catalogLabel(active.name)}, ${seconds(active)}` : ''}
+          data-interactive
+          onpointerdown={down}
+          onpointermove={move}
+          onkeydown={key}
+          use:coverReveal={{ items: songCovers, cells: '.segment', size: 46, reach: 3, lift: 12 }}
+        >
+          <div class="segments">
+            {#each songs as song, index (song.id)}
+              <span class="segment" class:is-active={index === activeIndex} style={`flex-grow: ${song.durationInMillis}; background: ${tone(song)}`}></span>
+            {/each}
+          </div>
+        </div>
       </div>
     {/if}
   </div>
 
-  {#if packing}
-    {@const longest = packing.longest}
-    {@const shortest = packing.shortest}
-    {@const fits = packing.fits}
-    {@const shortArt = hasArt(shortest) ? `url(${JSON.stringify(shortest.artwork.url)})` : 'none'}
-    <div class="pack-stage" data-interactive>
-      <button
-        data-action="mix-replay"
-        type="button"
-        class="replay"
-        data-interactive
-        onclick={replay}
-      >
-        <GlassLens />
-        <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
-          <path d="M2.2 6a3.8 3.8 0 1 0 1.1-2.7M2.2 1.6v2h2" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-        <span>{i18n.t('slide03.replay')}</span>
-      </button>
-      <GlassPanel as="section" interactive label={`${i18n.t('slide03.longestSingle')}, ${i18n.t('slide03.shortestSingle')}`}>
-        <div class="pack" style={`--long: ${tone(longest)}; --short: ${tone(shortest)}; --short-art: ${shortArt}`}>
-          <div bind:this={longestSlotNode} class="slot is-long" class:is-filled={longLanded} class:is-thud={thud === 'long'}>
-            {#if longLanded}
-              <button data-action="longest-select" type="button" class="slot-face" onclick={() => focusSong(longest)}>
-                {@render art(longest, 40, 'is-slot')}
-                <span class="lane">
-                  <span class="trough" aria-hidden="true">
-                    <span class="blocks">
-                      {#each { length: packed } as _, index (index)}
-                        {@const start = index * playsPerBlock}
-                        {@const plays = Math.min(playsPerBlock, fits - start)}
-                        <span
-                          class="block"
-                          class:is-last={index === blockCount - 1}
-                          style={`left: ${(start * playShare * 100).toFixed(3)}%; width: ${(plays * playShare * 100).toFixed(3)}%`}
-                        ></span>
-                      {/each}
-                    </span>
-                  </span>
-                  <span class="lane-label">
-                    <span class="slot-name" lang={catalogLang(i18n.locale, longest.name, longest.artistName)}>{catalogLabel(longest.name)}</span>
-                  </span>
-                </span>
-              </button>
-            {/if}
-          </div>
-
-          <div class="foot">
-            <div bind:this={shortestSlotNode} class="slot is-short" class:is-filled={shortLanded} class:is-thud={thud === 'short'}>
-              {#if shortLanded}
-                <button data-action="shortest-select" type="button" class="slot-face is-pill" onclick={() => focusSong(shortest)}>
-                  {@render art(shortest, 28, 'is-pill-art')}
-                  <span class="slot-name" lang={catalogLang(i18n.locale, shortest.name, shortest.artistName)}>{catalogLabel(shortest.name)}</span>
-                  <span class="slot-time tabular">{seconds(shortest)}</span>
-                </button>
-              {/if}
-            </div>
-          </div>
-        </div>
-      </GlassPanel>
-    </div>
-  {:else if totalSeconds !== null}
-    <div class="runtime-stage">
-      <div
-        bind:this={strip}
-        class="strip"
-        role="slider"
-        data-gesture="song-dial"
-        tabindex="0"
-        aria-label={chartLabel}
-        aria-valuemin={1}
-        aria-valuemax={songs.length}
-        aria-valuenow={activeIndex + 1}
-        aria-valuetext={active ? `#${active.rank} ${catalogLabel(active.name)}, ${seconds(active)}` : ''}
-        data-interactive
-        onpointerdown={down}
-        onpointermove={move}
-        onkeydown={key}
-        use:coverReveal={{ items: songCovers, cells: '.segment', size: 46, reach: 3, lift: 12 }}
-      >
-        <div class="segments">
-          {#each songs as song, index (song.id)}
-            <span class="segment" class:is-active={index === activeIndex} style={`flex-grow: ${song.durationInMillis}; background: ${tone(song)}`}></span>
-          {/each}
-        </div>
-      </div>
-      {#if !comparison}
-        <p class="story-line total">
-          <span>{chartLabel}</span>
-          <span class="duration tabular">{runtime}</span>
-        </p>
-      {/if}
-    </div>
-  {/if}
-  {#if comparison}
-    <p class="story-line" {@attach node => fitReading(node, i18n.locale, '', 'caption')}><ReadingText text={comparison} /></p>
-  {/if}
-
   <div class="lineup">
-    <GlassList
-      items={lineup}
-      key={(song) => song.id}
-      name={(song) => song.name}
-      meta={(song) => song.artistName}
-      lang={(song) => catalogLang(i18n.locale, song.name, song.artistName)}
-      label={lineup.length > songs.length ? i18n.t('slide03.chart') : chartLabel}
-      active={(_, index) => index === activeIndex}
-      action="song-select"
-      onselect={(_, index) => focus(index)}
-      external={{ action: 'song-link', href: (song) => song.appleMusicUrl, label: (song) => `${song.name}, ${appleMusic}` }}
-    >
-      {#snippet lead(song)}
-        <span class="tabular">{pad(song.rank)}</span>
-      {/snippet}
-      {#snippet trail(song)}
-        {#if validDuration(song)}
-          <span class="tabular">{seconds(song)}</span>
-        {/if}
-      {/snippet}
-    </GlassList>
+    <GlassPanel stretch>
+      <ol bind:this={lineupList} class="rows" role="list" aria-label={i18n.t('slide03.chart')} {@attach node => on(node, 'keydown', roam)}>
+        {#each lineup as song, index (song.id)}
+          {@const isActive = index === activeIndex}
+          <li
+            class="glass-row"
+            class:is-active={isActive}
+            class:is-apart={index > 0 && index === songs.length}
+            data-key={song.id}
+            lang={catalogLang(i18n.locale, song.name, song.artistName)}
+          >
+            <button
+              data-action="song-select"
+              type="button"
+              class="select"
+              aria-current={isActive ? 'true' : undefined}
+              aria-label={spoken(pad(song.rank), catalogLabel(song.name), catalogLabel(song.artistName), seconds(song))}
+              onclick={() => focus(index)}
+            ></button>
+            <span class="rank tabular" aria-hidden="true">{pad(song.rank)}</span>
+            {#if isActive}
+              {@render sleeve(song)}
+            {/if}
+            <span class="body">
+              <a
+                class="name"
+                data-action={isActive ? 'song-link' : undefined}
+                aria-hidden={isActive ? undefined : 'true'}
+                aria-label={isActive ? spoken(catalogLabel(song.name), appleMusic) : undefined}
+                {...(isActive ? appleMusicLink(song.appleMusicUrl) : {})}
+              >{catalogLabel(song.name)}</a>
+              {#if song.artistName}
+                <span class="meta" aria-hidden="true">{catalogLabel(song.artistName)}</span>
+              {/if}
+            </span>
+            {#if validDuration(song)}
+              <span class="time tabular" aria-hidden="true">{seconds(song)}</span>
+            {/if}
+          </li>
+        {/each}
+      </ol>
+    </GlassPanel>
   </div>
 </article>
 
 <style>
   .slide {
-    --pack-inset: 14px;
+    --pack-inset: 16px;
     --slot-radius: max(0px, calc(var(--radius-panel) - var(--pack-inset)));
     position: relative;
     display: flex;
     flex-direction: column;
+    gap: 28px;
+    padding-top: 12px;
   }
 
-  .pack-stage,
-  .runtime-stage,
-  .lineup {
-    margin-top: 22px;
+  .story,
+  .figure {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
   }
 
-  .hero {
-    display: grid;
-    grid-template-columns: 118px minmax(0, 1fr);
-    gap: 16px;
-    align-items: center;
+  .story {
+    gap: 24px;
   }
 
-  .hero-cover {
-    position: relative;
-    display: block;
-    width: 118px;
-    height: 118px;
-    border-radius: var(--sleeve-radius);
-    overflow: hidden;
-    box-shadow: 0 18px 36px -18px rgba(0, 0, 0, 0.6);
+  .figure {
+    gap: 12px;
   }
 
-  .hero-play-wrap {
-    position: relative;
-    display: block;
-    width: 100%;
-    height: 100%;
-    padding: 0;
-    border: 0;
-    background: none;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
+  h1,
+  .caption {
+    margin: 0;
+    overflow-wrap: anywhere;
   }
 
-  .hero-play-wrap:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
+  .caption {
+    font: 15px/1.5 var(--font-ui);
+    color: var(--text-primary);
   }
 
-  .hairline {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 4;
-    height: 2px;
-    background: var(--accent);
-    transform-origin: left center;
-    pointer-events: none;
+  .caption:lang(ko) {
+    word-break: keep-all;
+  }
+
+  .phrase {
+    display: inline-block;
+    max-width: 100%;
+    text-wrap: balance;
+  }
+
+  .total {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 2px 12px;
   }
 
   .art {
     display: block;
     flex: none;
     object-fit: cover;
-  }
-
-  .hero-art {
-    display: grid;
-    isolation: isolate;
-  }
-
-  .art-layer {
-    grid-area: 1 / 1;
-    mix-blend-mode: plus-lighter;
-  }
-
-  .art.is-hero {
-    width: 118px;
-    height: 118px;
   }
 
   .art.is-disc {
@@ -647,109 +678,58 @@
 
   .mono {
     font-family: var(--font-display);
+    font-size: 14px;
     line-height: 1;
     color: #fff;
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
   }
 
-  .art.is-hero .mono {
-    font-size: 20px;
-  }
-
-  .art.is-slot .mono,
-  .art.is-pill-art .mono {
-    font-size: 10px;
-  }
-
-  .selection p {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-    overflow-wrap: anywhere;
-    margin: 0;
-  }
-
-  .selected-song {
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
-    font: 400 clamp(22px, 6vw, 26px)/1.14 var(--font-display);
-    text-wrap: balance;
-  }
-
-  .selection .selected-artist {
-    -webkit-line-clamp: 1;
-    line-clamp: 1;
-    margin-top: 5px;
-    font: 14px/1.35 var(--font-ui);
-    color: var(--text-secondary);
-  }
-
-  .story-line {
-    margin: 12px 0 0;
-    padding-inline: var(--pack-inset);
-    font: 14px/1.45 var(--font-ui);
-    text-wrap: pretty;
-    overflow-wrap: anywhere;
-    color: var(--text-secondary);
-  }
-
-  .story-line.total {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 2px 12px;
-    padding-inline: 0;
-  }
-
-  .duration {
-    color: var(--text-primary);
-  }
-
-  .pack-stage {
-    position: relative;
-  }
-
   .pack {
+    --bar-gap: 3px;
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 18px;
     padding: var(--pack-inset);
+  }
+
+  .pack.is-dense {
+    --bar-gap: 1px;
   }
 
   .replay {
     position: absolute;
-    top: -13px;
-    right: 48px;
-    z-index: 3;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    min-height: 26px;
-    padding: 0 11px;
+    top: 8px;
+    right: 8px;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
     border: 0;
-    border-radius: var(--radius-pill);
-    background: transparent;
-    font-family: var(--font-ui);
-    font-size: 11px;
-    letter-spacing: 0.04em;
+    border-radius: 50%;
+    background: none;
     color: var(--text-primary);
     cursor: pointer;
   }
 
+  .replay::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
+  }
+
   .replay:focus-visible,
-  .slot-face:focus-visible {
-    outline: 1px solid var(--accent);
+  .slot-face:focus-visible,
+  .strip:focus-visible {
+    outline: 2px solid currentColor;
     outline-offset: 2px;
   }
 
   .slot {
     position: relative;
     border-radius: var(--slot-radius);
-  }
-
-  .slot.is-long {
-    min-height: 40px;
   }
 
   .slot:not(.is-filled) {
@@ -759,6 +739,10 @@
       transparent 0 6px,
       color-mix(in srgb, var(--text-primary) 5%, transparent) 6px 7px
     );
+  }
+
+  .slot:not(.is-filled) .slot-face {
+    visibility: hidden;
   }
 
   .slot.is-thud {
@@ -779,47 +763,93 @@
 
   .slot-face {
     display: grid;
-    grid-template-columns: 40px minmax(0, 1fr);
-    align-items: center;
+    grid-template-columns: 44px minmax(0, 1fr);
+    gap: 12px;
     width: 100%;
-    height: 100%;
     padding: 0;
     border: 0;
     border-radius: inherit;
     background: none;
-    text-align: left;
+    text-align: start;
     color: var(--text-primary);
     cursor: pointer;
   }
 
   .art.is-slot {
-    position: relative;
-    z-index: 1;
-    width: 40px;
-    height: 40px;
-    border-radius: inherit;
-    box-shadow: 4px 0 10px -4px rgba(0, 0, 0, 0.5);
+    width: 44px;
+    height: 44px;
+    border-radius: var(--sleeve-radius);
   }
 
   .lane {
-    position: relative;
     display: flex;
-    align-items: center;
-    min-height: 32px;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 6px;
     min-width: 0;
   }
 
-  .trough {
-    --block-inset: 2px;
+  .slot-label {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    font: 13px/18px var(--font-ui);
+  }
+
+  .is-long .slot-label {
+    padding-inline-end: 28px;
+  }
+
+  .slot-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .slot-time {
+    flex: none;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .track {
+    position: relative;
+    display: block;
+    height: 18px;
+    border-radius: var(--rail-cell-radius);
+  }
+
+  .track.is-trough {
+    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  }
+
+  .whole,
+  .block {
     position: absolute;
-    inset: 0;
-    border-radius: 0 var(--slot-radius) var(--slot-radius) 0;
-    background: color-mix(in srgb, var(--long) 72%, #000);
-    box-shadow:
-      inset 0 2px 5px rgba(0, 0, 0, 0.55),
-      inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+    inset-block: 0;
+    border-radius: var(--rail-cell-radius);
+  }
+
+  .whole {
+    inset-inline: 0;
+    background: color-mix(in srgb, var(--text-primary) 34%, transparent);
     transform-origin: left center;
     animation: grow 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .block {
+    width: calc(var(--share) - var(--bar-gap));
+    background: color-mix(in srgb, var(--text-primary) 86%, transparent);
+    animation: pop 380ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+
+  .block.is-last {
+    animation-name: pop-last;
   }
 
   @keyframes grow {
@@ -829,36 +859,6 @@
     to {
       transform: scaleX(1);
     }
-  }
-
-  .blocks {
-    --block-radius: max(0px, calc(var(--slot-radius) - var(--block-inset)));
-    position: absolute;
-    inset: var(--block-inset);
-    border-radius: 0 var(--block-radius) var(--block-radius) 0;
-  }
-
-  .block {
-    position: absolute;
-    inset-block: 0;
-    border-radius: var(--block-radius);
-    background:
-      linear-gradient(180deg, rgba(255, 255, 255, 0.3), transparent 50%),
-      linear-gradient(0deg, color-mix(in srgb, var(--short) 55%, transparent), color-mix(in srgb, var(--short) 55%, transparent)),
-      var(--short-art) center / cover,
-      var(--short);
-    box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.18),
-      inset -1px 0 0 rgba(0, 0, 0, 0.4);
-    animation: pop 380ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
-  }
-
-  .block:first-child {
-    border-radius: inherit;
-  }
-
-  .block.is-last {
-    animation-name: pop-last;
   }
 
   @keyframes pop {
@@ -885,60 +885,6 @@
       opacity: 1;
       transform: none;
     }
-  }
-
-  .lane-label {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    width: 100%;
-    min-width: 0;
-    padding: 3px 8px;
-    font-size: 11px;
-    color: #fff;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
-  }
-
-  .slot-name {
-    line-height: 1.25;
-    text-wrap: pretty;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .slot-time {
-    flex: none;
-    margin-left: auto;
-    opacity: 0.85;
-  }
-
-  .foot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-  }
-
-  .slot.is-short {
-    flex: 1;
-    min-width: 0;
-    min-height: 32px;
-  }
-
-  .slot-face.is-pill {
-    --art-inset: 2px;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: var(--art-inset) 8px var(--art-inset) var(--art-inset);
-    font-size: 11px;
-  }
-
-  .art.is-pill-art {
-    width: 28px;
-    height: 28px;
-    border-radius: max(0px, calc(var(--slot-radius) - var(--art-inset)));
   }
 
   .strip {
@@ -979,6 +925,215 @@
     min-width: 0;
   }
 
+  .rows {
+    --row-inset: 6px;
+    --row-gap: 10px;
+    --row-art: 72px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: var(--row-inset);
+    list-style: none;
+  }
+
+  .glass-row {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: center;
+    gap: var(--row-gap);
+    min-width: 0;
+    min-height: 44px;
+    padding: 6px 10px;
+    border-radius: max(0px, calc(var(--radius-panel) - var(--row-inset)));
+    font-family: var(--font-ui);
+    color: var(--text-primary);
+    scroll-margin-block: 72px calc(var(--dock-height, 0px) + var(--dock-inset, 0px) + 64px);
+  }
+
+  .glass-row.is-apart {
+    margin-top: 12px;
+  }
+
+  .glass-row::before,
+  .glass-row::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--dur-micro) ease;
+  }
+
+  .glass-row::before {
+    background: var(--glass-row-active);
+    box-shadow:
+      inset 0 0.5px 0 color-mix(in srgb, var(--lg-tint-edge) 22%, transparent),
+      inset 0 0 0 0.5px color-mix(in srgb, var(--lg-ink) 10%, transparent);
+  }
+
+  .glass-row::after {
+    background: var(--glass-row-hover);
+  }
+
+  .glass-row.is-active::before,
+  .glass-row:not(.is-active):active::after {
+    opacity: 1;
+  }
+
+  @media (hover: hover) {
+    .glass-row:not(.is-active):hover::after {
+      opacity: 1;
+    }
+  }
+
+  .select {
+    position: absolute;
+    inset: 0;
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background: none;
+    cursor: pointer;
+  }
+
+  .select:focus-visible,
+  .preview:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+  }
+
+  .rank,
+  .body,
+  .time {
+    position: relative;
+    pointer-events: none;
+  }
+
+  .rank {
+    flex: none;
+    min-width: 18px;
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--text-muted);
+  }
+
+  .is-active :is(.rank, .time) {
+    color: var(--text-primary);
+  }
+
+  .cover {
+    position: relative;
+    flex: none;
+    width: var(--row-art);
+    height: var(--row-art);
+    margin-block: 4px;
+    border-radius: var(--sleeve-radius);
+    overflow: hidden;
+    box-shadow: 0 10px 20px -12px rgba(0, 0, 0, 0.6);
+  }
+
+  .preview {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background: none;
+    cursor: pointer;
+  }
+
+  .preview :global(.play-glyph.is-sm) {
+    right: 6px;
+    bottom: 6px;
+  }
+
+  .art.is-cover {
+    width: 100%;
+    height: 100%;
+  }
+
+  .hairline {
+    position: absolute;
+    inset: auto 0 0;
+    z-index: 4;
+    height: 2px;
+    background: var(--text-primary);
+    transform-origin: left center;
+    pointer-events: none;
+  }
+
+  .body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: start;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  .name,
+  .meta {
+    max-width: 100%;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+
+  .name {
+    position: relative;
+    font-size: 14px;
+    text-wrap: pretty;
+    transition: font-size 280ms cubic-bezier(0.33, 1, 0.68, 1);
+  }
+
+  .is-active .name {
+    font-size: 17px;
+  }
+
+  .name[href] {
+    pointer-events: auto;
+  }
+
+  .name[href]::after {
+    content: '';
+    position: absolute;
+    inset: -14px -6px -8px;
+  }
+
+  .name[href]:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 3px;
+    border-radius: var(--radius-xs);
+  }
+
+  @media (hover: hover) {
+    .name[href]:hover {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+  }
+
+  .meta {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .time {
+    flex: none;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
   :global(.s03-flight) {
     position: absolute;
     border-radius: var(--slot-radius);
@@ -997,20 +1152,20 @@
     position: relative;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 12px;
     width: 100%;
     height: 100%;
-    padding: 0 8px;
+    padding-inline-end: 12px;
     border-radius: inherit;
     background: var(--flight-bg);
     color: var(--flight-fg);
-    font-size: 11px;
+    font-size: 13px;
     overflow: hidden;
   }
 
   :global(.s03-flight-art) {
-    width: 24px;
-    height: 24px;
+    width: 44px;
+    height: 44px;
     border-radius: var(--sleeve-radius);
     object-fit: cover;
     flex: none;
@@ -1025,31 +1180,48 @@
 
   :global(.s03-flight-time) {
     margin-left: auto;
+    font-size: 12px;
     color: var(--flight-muted);
     flex: none;
   }
 
+  @media (max-width: 359px) {
+    .rows {
+      --row-art: 56px;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .slot.is-thud,
-    .trough,
+    .whole,
     .block,
     .block.is-last {
       animation: none;
+    }
+
+    .name,
+    .glass-row::before,
+    .glass-row::after {
+      transition: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .glass-row.is-active {
+      outline: 1px solid CanvasText;
+      outline-offset: -1px;
+    }
+
+    .whole,
+    .block {
+      background: CanvasText;
     }
   }
 
   @media (min-width: 720px) {
     .slide {
-      grid-template-rows: 1fr auto 1fr;
-    }
-
-    .hero {
-      align-self: end;
-    }
-
-    .lineup {
-      grid-area: 1 / 2 / 4 / 3;
-      align-self: center;
+      align-items: center;
+      padding-top: 0;
     }
   }
 </style>

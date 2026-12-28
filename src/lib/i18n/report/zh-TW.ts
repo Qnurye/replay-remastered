@@ -94,6 +94,7 @@ export default {
   'slide02.play': '試聽',
   'slide02.pause': '暫停',
   'slide02.openAppleMusic': '在 Apple Music 開啟',
+  'slide03.title': '播放最多的十首單曲',
   'slide03.longestSingle': '最長單曲',
   'slide03.shortestSingle': '最短單曲',
   'slide03.replay': '重播',

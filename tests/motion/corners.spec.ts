@@ -124,8 +124,9 @@ for (const width of [320, 1100]) {
         await concentric(slide.locator('.slot.is-long'), '.glass-panel', 'top');
         await concentric(slide.locator('.slot.is-short'), '.glass-panel', 'bottom');
         await concentric(slide.locator('.slot-face'), '.slot');
-        await concentric(slide.locator('.art.is-slot, .art.is-pill-art'), '.slot-face', 'endcap');
-        await concentric(slide.locator('.blocks'), '.trough');
+        const radii = await slide.locator('.track, .whole, .block').evaluateAll(nodes =>
+          [...new Set(nodes.map(node => getComputedStyle(node).borderRadius))]);
+        expect.soft(radii).toEqual([RAIL_CELL_RADIUS + 'px']);
       }
       if (screen === 'artists-albums') {
         await action(page, 'albums-toggle').click();

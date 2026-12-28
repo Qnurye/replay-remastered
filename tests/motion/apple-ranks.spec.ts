@@ -68,35 +68,37 @@ for (const chart of ['id only', 'title only', 'recovered'] as const) {
     }
     await turn(page, 'top-songs');
     const ranks = first === 1 ? Array.from({ length: 10 }, (_, i) => i + 1) : [4, 6, 10];
-    const rows = action(page, 'song-select');
-    const links = action(page, 'song-link');
-    await expect(rows.locator('.lead')).toHaveText(ranks.map(rank => String(rank).padStart(2, '0')));
+    const rows = page.locator('.glass-row');
+    const select = action(page, 'song-select');
+    const link = action(page, 'song-link');
+    await expect(rows.locator('.rank')).toHaveText(ranks.map(rank => String(rank).padStart(2, '0')));
     await expect(rows.locator('.name')).toHaveText(ranks.map(rank => 'Song ' + rank));
-    await expect(links.nth(1)).toHaveAttribute('href', songs[ranks[1] - 1].attributes.url);
+    await expect(page.locator('.report-lead')).toHaveText(ranks.length === 10 ? '播放最多的十首单曲' : '单曲榜');
+    await expect(link).toHaveText('Song ' + first);
     if (titleOnly) {
-      await expect(links.first()).toHaveAttribute('aria-disabled', 'true');
-      await expect(links.first()).not.toHaveAttribute('href');
-      await expect(rows.first().locator('.meta')).toHaveCount(0);
-      await expect(rows.first().locator('.trail')).toBeEmpty();
-      await expect(page.locator('.selected-artist')).toHaveCount(0);
+      await expect(link).toHaveAttribute('aria-disabled', 'true');
+      await expect(link).not.toHaveAttribute('href');
+      await expect(rows.first().locator('.meta, .time')).toHaveCount(0);
+    } else {
+      await expect(link).toHaveAttribute('href', songs[first - 1].attributes.url);
     }
     if (recover) {
       await expect(page.locator('.total .duration')).toHaveText('30:00');
     } else {
       await expect(page.locator('main.canvas')).toHaveAttribute('aria-label', '单曲榜');
-      await expect(page.locator('.selected-song')).toHaveText('Song ' + first);
       await expect(page.locator('.total, .strip')).toHaveCount(0);
       await expect(page.locator('main.canvas')).not.toContainText(/暂缺|缺少|已知时长|\d+ \/ 10/);
     }
-    await rows.nth(1).click();
-    await expect(rows.nth(1)).toHaveAttribute('aria-current', 'true');
+    await select.nth(1).click();
+    await expect(select.nth(1)).toHaveAttribute('aria-current', 'true');
+    await expect(link).toHaveText('Song ' + ranks[1]);
+    await expect(link).toHaveAttribute('href', songs[ranks[1] - 1].attributes.url);
     if (recover) {
       await expect(page.locator('.strip')).toHaveAttribute('aria-valuetext', '#2 Song 2, 3:00');
     } else {
-      await expect(page.locator('.selected-song')).toHaveText('Song ' + ranks[1]);
-      await expect(page.locator('.selected-artist')).toHaveText('Artist ' + ranks[1]);
-      await rows.first().click();
-      await expect(page.locator('.selected-song')).toHaveText('Song ' + first);
+      await expect(page.locator('.glass-row.is-active .meta')).toHaveText('Artist ' + ranks[1]);
+      await select.first().click();
+      await expect(link).toHaveText('Song ' + first);
       await action(page, 'menu-open').click();
       await action(page, 'facts-open').click();
       await expect(page.locator('.facts .summary')).toContainText('Apple Music Replay');
@@ -118,18 +120,24 @@ test('imported comparison tracks fly in from their original ranks after the top 
   await continueFromNotice(page);
   await turn(page, 'top-songs');
   const rows = action(page, 'song-select');
-  await expect(rows.locator('.lead')).toHaveText(['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '28', '37']);
+  await expect(page.locator('.glass-row .rank')).toHaveText(['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '28', '37']);
   await expect(page.locator('.story-line')).toContainText('可以循环《Song 28》50 次');
   await action(page, 'mix-replay').click();
   await expect(page.locator('.s03-flight-name', { hasText: 'Song 37' })).toBeVisible();
   await expect(page.locator('.s03-flight-name', { hasText: 'Song 28' })).toBeVisible();
   await expect(page.locator('.block.is-last')).toBeVisible();
-  await action(page, 'longest-select').click();
-  await expect(page.locator('.selected-song')).toHaveText('Song 37');
-  await expect(rows.last()).toHaveAttribute('aria-current', 'true');
-  await action(page, 'shortest-select').click();
-  await expect(page.locator('.selected-song')).toHaveText('Song 28');
-  await expect(rows.nth(10)).toHaveAttribute('aria-current', 'true');
+  await expect(page.locator('.block')).toHaveCount(50);
+  const menu = (await action(page, 'menu-open').boundingBox())!;
+  for (const [control, name, index] of [['longest-select', 'Song 37', 11], ['shortest-select', 'Song 28', 10]] as const) {
+    await action(page, control).click();
+    await expect(action(page, 'song-link')).toHaveText(name);
+    await expect(rows.nth(index)).toHaveAttribute('aria-current', 'true');
+    await expect(rows.nth(index)).toBeInViewport({ ratio: 1 });
+    await expect.poll(async () => {
+      const row = (await rows.nth(index).boundingBox())!;
+      return row.y + row.height;
+    }).toBeLessThan(menu.y);
+  }
 });
 
 test('offline history shows a title without inventing an artist or link', async ({ page }) => {
@@ -148,14 +156,15 @@ test('offline history shows a title without inventing an artist or link', async 
   await expect(action(page, 'song-link')).toHaveAttribute('aria-disabled', 'true');
   await turn(page, 'top-songs');
   const rows = action(page, 'song-select');
-  await expect(rows.locator('.lead')).toHaveText(['02', '03']);
-  await expect(rows.locator('.name')).toHaveText(['夜班电车', 'Song']);
+  await expect(page.locator('.glass-row .rank')).toHaveText(['02', '03']);
+  await expect(page.locator('.glass-row .name')).toHaveText(['夜班电车', 'Song']);
   await expect(page.locator('main.canvas')).not.toContainText(/Unknown Artist|未命名曲目|暂缺|已知时长/);
-  await expect(action(page, 'song-link').first()).not.toHaveAttribute('href');
-  await expect(action(page, 'song-link').last()).toHaveAttribute('href', /\/search\?term=Song%20Artist$/);
+  await expect(action(page, 'song-link')).not.toHaveAttribute('href');
   await rows.first().focus();
   await page.keyboard.press('ArrowDown');
   await expect(rows.last()).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.locator('.selected-song')).toHaveText('Song');
+  await expect(rows.last()).toBeFocused();
+  await expect(action(page, 'song-link')).toHaveText('Song');
+  await expect(action(page, 'song-link')).toHaveAttribute('href', /\/search\?term=Song%20Artist$/);
 });
