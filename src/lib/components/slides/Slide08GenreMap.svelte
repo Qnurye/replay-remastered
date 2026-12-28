@@ -2,10 +2,12 @@
   import { catalogLabel } from '../../copy/display-text';
   import { artworkThumb } from '../../api/apple-artwork';
   import GenreCoverStack from './GenreCoverStack.svelte';
+  import GenreLettering from './GenreLettering.svelte';
   import { fitReading } from '../../ui/reading-layout';
   import type { RankedSong, ReplayReport, SlideTintHandler } from '../../types';
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { distinctColors, toneFor, type GenreTone } from '../../genre-tones';
+  import { genreTitle } from '../../genre-title';
   import GlassList from '../../ui/GlassList.svelte';
   import { appleMusicLink } from '../../ui/apple-music-link';
   import { coverSamples, genreTreemap, type CoverTile, type Rect } from '../../genre-treemap';
@@ -74,6 +76,7 @@
   const percent = (count: number) => i18n.percent(count / total);
   const selected = $derived(genres.find((genre) => genre.key === selectedKey) ?? null);
   const leadingGenre = $derived(allGenres.find(genre => genre.key !== OTHER_KEY));
+  const lettering = $derived(leadingGenre ? genreTitle(leadingGenre.name) : null);
   const focusSong = $derived((selected ?? leadingGenre ?? allGenres[0])?.songs[0]);
   const palette = $derived(focusSong ? buildSlidePalette(focusSong.artwork) : null);
 
@@ -150,17 +153,21 @@
   }));
 </script>
 
-<article class="slide">
+<article class="slide" class:is-dark={palette?.isDark}>
   <header class="hero">
     {#if leadingGenre}
       <h1 class="headline">
         <span class="report-lead">{i18n.t(imported ? 'slide08.leadHistory' : 'slide08.leadChart')}</span>
         <span class="report-result">
-          <span
-            class="genre-name"
-            {@attach node => fitReading(node, i18n.locale, '', 'title', RESULT_HEIGHT)}
-            {@attach fitWords(leadingGenre.name)}
-          >{breakable(leadingGenre.name)}</span>
+          {#if lettering && palette}
+            <span class="genre-mark-slot"><GenreLettering name={leadingGenre.name} title={lettering} {palette} /></span>
+          {:else}
+            <span
+              class="genre-name"
+              {@attach node => fitReading(node, i18n.locale, '', 'title', RESULT_HEIGHT)}
+              {@attach fitWords(leadingGenre.name)}
+            >{breakable(leadingGenre.name)}</span>
+          {/if}
         </span>
         <span class="share">{i18n.t(imported ? 'slide08.shareHistory' : 'slide08.shareChart', { percent: percent(leadingGenre.count) })}</span>
       </h1>
@@ -238,7 +245,7 @@
         {#snippet lead(genre)}
           {@const tone = toneOf(genre)}
           <span class="key" class:is-ringed={tone.ringed} style:--tone={tone.fill} aria-hidden="true"></span>
-          <span class="row-frame" class:is-focus={selected?.key === genre.key} style:--tone={tone.fill} aria-hidden="true"></span>
+          <span class="row-light" class:is-focus={selected?.key === genre.key} aria-hidden="true"></span>
         {/snippet}
         {#snippet trail(genre)}
           <GenreCoverStack
@@ -271,10 +278,21 @@
 
 <style>
   .slide {
+    --lift: #ffffff;
+    --halo: rgb(255 255 255 / 0.62);
+    --row-sheen: rgb(255 255 255 / 0.5);
+    --row-base: rgb(255 255 255 / 0.1);
     display: flex;
     flex-direction: column;
     gap: 18px;
     min-width: 0;
+  }
+
+  .slide.is-dark {
+    --lift: color-mix(in srgb, var(--text-primary) 42%, var(--bg));
+    --halo: color-mix(in srgb, var(--text-primary) 20%, transparent);
+    --row-sheen: color-mix(in srgb, var(--text-primary) 17%, transparent);
+    --row-base: color-mix(in srgb, var(--text-primary) 9%, transparent);
   }
 
   .hero {
@@ -282,6 +300,7 @@
   }
 
   .headline {
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -304,6 +323,13 @@
     font-size: calc(var(--reading-size, 1em) * var(--word-fit, 1));
     overflow-wrap: normal;
     text-wrap: balance;
+  }
+
+  .genre-mark-slot {
+    position: relative;
+    z-index: -1;
+    display: block;
+    container-type: inline-size;
   }
 
   .share {
@@ -359,7 +385,7 @@
     background: var(--tone);
     box-shadow:
       inset 0 0 0 0 transparent,
-      0 0 0 0 var(--tone),
+      0 0 0 0 transparent,
       0 6px 16px -12px rgba(0, 0, 0, 0.5);
     transition:
       background-color 420ms var(--ease-color, ease),
@@ -371,16 +397,17 @@
   .territory.is-ringed .plate {
     box-shadow:
       inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 26%, transparent),
-      0 0 0 0 var(--tone),
+      0 0 0 0 transparent,
       0 6px 16px -12px rgba(0, 0, 0, 0.5);
   }
 
   .territory.is-focus .plate {
     translate: 0 -2px;
+    background: color-mix(in srgb, var(--tone) 24%, var(--lift));
     box-shadow:
       inset 0 0 0 0 transparent,
-      0 0 0 2px var(--tone),
-      0 16px 30px -14px rgba(0, 0, 0, 0.62);
+      0 0 26px 0 var(--halo),
+      0 18px 32px -14px rgba(0, 0, 0, 0.55);
   }
 
   .territory:focus-visible .plate {
@@ -440,7 +467,7 @@
     .territory:not(.is-focus):hover .plate {
       box-shadow:
         inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 30%, transparent),
-        0 0 0 0 var(--tone),
+        0 0 0 0 transparent,
         0 10px 22px -12px rgba(0, 0, 0, 0.55);
     }
 
@@ -477,24 +504,22 @@
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 26%, transparent);
   }
 
-  .row-frame {
+  .row-light {
     position: absolute;
+    z-index: -1;
     inset: 0;
     border-radius: var(--row-radius);
-    box-shadow: inset 0 0 0 2px var(--tone);
+    background: linear-gradient(180deg, var(--row-sheen), var(--row-base) 72%);
+    box-shadow:
+      0 1px 2px rgb(0 0 0 / 0.05),
+      0 14px 30px -16px rgb(0 0 0 / 0.38);
     opacity: 0;
     pointer-events: none;
-    transition:
-      opacity 320ms var(--ease-editorial),
-      box-shadow 420ms var(--ease-color, ease);
+    transition: opacity 320ms var(--ease-editorial);
   }
 
-  .row-frame.is-focus {
+  .row-light.is-focus {
     opacity: 1;
-  }
-
-  .genres :global([data-action="genre-select"][aria-expanded="true"]:focus-visible) {
-    outline-offset: -5px;
   }
 
   .samples {
@@ -563,7 +588,7 @@
     .territory,
     .plate,
     .key,
-    .row-frame {
+    .row-light {
       transition: none;
     }
 
