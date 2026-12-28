@@ -1,3 +1,4 @@
+import { DAILY_TRACKS_CSV } from '../lib/history-files';
 import { REPORT_YEAR } from '../lib/season';
 import { pagePath, type Language } from './pages';
 
@@ -64,7 +65,7 @@ export function replayGuide(language: Language) {
 
 const files = [
   {
-    name: 'Apple Music - Play History Daily Tracks.csv',
+    name: DAILY_TRACKS_CSV,
     zh: '一行可以包含同一首歌当天的多次播放，列出总次数和总时长。',
     'zh-TW': '同一首歌當天的多次播放可以合成一筆，列出總次數和總時長。',
     en: 'One row can cover several plays of a song on the same day. The row already includes their combined duration.',
@@ -103,7 +104,8 @@ export function historyGuide(language: Language) {
       <li>設定單一檔案的大小上限，送出申請。收到通知後，下載含有 Apple Music 播放紀錄的 ZIP。</li>
     </ol>
     <h2>ZIP 裡的四種播放紀錄</h2>
-    <p>Remastered 優先讀取每日統計。如果同一個資料夾裡還有近期播放紀錄，就能補上每日統計截止日之後的播放。也可以單獨匯入一份 CSV。</p>
+    <p>如果只匯入一份 CSV，請在 <strong>Apple Music Activity</strong> 資料夾裡優先選擇 <code>${DAILY_TRACKS_CSV}</code>。這份檔案按日統計每首歌的播放次數和聆聽時間。</p>
+    <p>直接匯入 ZIP 時，Remastered 會先讀取每日統計，再用同一個資料夾裡的近期播放紀錄補上截止日之後的播放。</p>
     ${formats}
     <h2>播放次數怎麼跟音樂回憶不同？</h2>
     <p>同一首歌暫停幾次，可能就有好幾筆播放結束紀錄。每日統計則會把當天的播放次數合在一起。打開「計算方式」可以核對資料來源和起訖日期。</p>
@@ -122,7 +124,8 @@ export function historyGuide(language: Language) {
       <li>选好单个文件的大小上限，提交申请。收到通知后，下载含 Apple Music 播放历史的 ZIP。</li>
     </ol>
     <h2>ZIP 里的四种播放记录</h2>
-    <p>Remastered 优先读逐日统计表。如果同一文件夹里还有近期播放记录，就能补上逐日表截止日之后的播放。你也可以单独导入一份 CSV。</p>
+    <p>只导入一份 CSV 时，优先选 <strong>Apple Music Activity</strong> 文件夹里的 <code>${DAILY_TRACKS_CSV}</code>。这张表按天统计每首歌的播放次数和时长。</p>
+    <p>直接导入 ZIP 时，Remastered 会先读逐日表，再用同一文件夹里的近期播放记录补上逐日表截止日之后的播放。</p>
     ${formats}
     <h2>播放次数为什么和年榜对不上？</h2>
     <p>一首歌暂停几次，可能就有好几条播放结束记录。逐日表会把当天的播放次数合在一起。打开报告里的「怎么算的」，先核对数据来源和起止日期。</p>
@@ -140,7 +143,8 @@ export function historyGuide(language: Language) {
       <li>When Apple notifies you, download the ZIP that contains your Apple Music history.</li>
     </ol>
     <h2>Which CSV should I use?</h2>
-    <p>Remastered checks the daily totals first. If the same folder includes recent plays, it can fill in days after the daily file ends. You can also import a single CSV.</p>
+    <p>For a single CSV, choose <code>${DAILY_TRACKS_CSV}</code> in the <strong>Apple Music Activity</strong> folder. It lists each track’s play count and listening time by day.</p>
+    <p>When you import the ZIP, Remastered checks the daily totals first. If the same folder includes recent plays, it can fill in days after the daily file ends.</p>
     ${formats}
     <h2>Why do my play counts differ from Replay?</h2>
     <p>Pausing a song several times can produce several end events. The daily file groups plays of the same song together. Check the source and date range in your report.</p>

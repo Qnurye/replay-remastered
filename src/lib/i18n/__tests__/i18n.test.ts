@@ -186,7 +186,10 @@ it.each(LOCALE_LIST)('gives distinct import recovery instructions in $value', ({
   const copy = failures.map(reason => t(`tierB.${reason}`, { year: 2025 }, locale));
   expect(new Set(copy).size).toBe(failures.length);
   expect(copy.join(' ')).not.toMatch(/tierB\.|[{}]/);
-  for (const name of ['Play History', 'Play Activity', 'CSV']) expect(messages['tierB.noHistory']).toContain(name);
+  expect(messages['tierB.csvHint']).toContain('Apple Music Activity');
+  expect(messages['tierB.csvHint']).toContain('CSV');
+  expect(messages['tierB.noHistory']).toContain('CSV');
+  expect(copy.join(' ')).not.toMatch(/Play History|Play Activity/);
   expect(messages['tierB.nestedZip']).toContain('CSV');
   expect(messages['tierB.zipError']).toContain('ZIP');
   expect(t('tierB.noPlays', { year: 2025 }, locale)).toContain('2025');

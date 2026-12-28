@@ -185,7 +185,6 @@
     tierBOpen = false;
   }
 
-  const tierBError = $derived(tierBFailure ? i18n.t(tierBFailure, { year: importYear }) : null);
   const reloadMessage = $derived(activeDataset ? 'common.reportLoadFailed'
     : tierBOpen && (tierBFailure === 'tierB.loadTimeout' || tierBFailure === 'tierB.loadFailed') ? tierBFailure
     : 'common.loadFailed');
@@ -705,7 +704,7 @@
       onConnectAppleMusic={() => requestAppleMusic()}
       year={importYear}
       isParsing={isParsingTierB}
-      errorMessage={reloadOpen ? null : tierBError}
+      failure={reloadOpen ? null : tierBFailure}
       onClose={closeTierBModal}
       onSelectFile={handleSelectTierBFile}
       onClearTierB={handleClearTierB}

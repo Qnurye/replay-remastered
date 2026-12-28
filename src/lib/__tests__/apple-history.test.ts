@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import { expect, it } from 'vitest';
 import { buildReplayReport } from '../analytics';
+import { DAILY_TRACKS_CSV as dailyName } from '../history-files';
 import { historyNote, historyStats } from '../history-summary';
 import { LOCALE_LIST, t } from '../i18n';
 import { summarizeFacts } from '../i18n/facts-summary';
@@ -35,7 +36,6 @@ const activitySongs = [
   { name: 'Song', artistName: '', albumName: 'Second', hourlyMs: activityClock.map((ms, h) => h === 5 ? ms : 0) },
 ];
 
-const dailyName = 'Apple Music - Play History Daily Tracks.csv';
 const activityName = 'Apple Music Play Activity.csv';
 const recentName = 'Apple Music - Recently Played Tracks.csv';
 const tracks = [
@@ -149,7 +149,7 @@ it('compares daily counts with positive playback segments without double countin
     .file('Apple Media Services Information Part 1 of 2/' + inner.name, await inner.arrayBuffer())
     .file('StoreCreditRedemptionHistory.zip', 'unrelated'), 'Apple Media Services Information Part 1 of 2.zip');
   const result = await parsePlayHistoryImport(outer);
-  const direct = parsePlayHistoryCsvText(daily, outer.name);
+  const direct = await parsePlayHistoryImport(new File([daily], dailyName));
   expect(direct.dataset.insights).toEqual({
     totalMinutes: 8, monthlyMs: [480000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], hourlyMs: null,
   });
@@ -158,6 +158,7 @@ it('compares daily counts with positive playback segments without double countin
   });
   expect(result.tierB).toEqual({
     ...direct.tierB,
+    sourceFileName: outer.name,
     activityCoverage: { firstPlayDate: '2026-01-01', lastPlayDate: '2026-01-03', activeDays: 3, longestStreakDays: 3 },
   });
   expect(result.tierB).toMatchObject({
