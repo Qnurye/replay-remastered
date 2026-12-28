@@ -6,6 +6,8 @@ import { chapterFacts } from '../chapter-facts';
 import { chartFront } from '../collection-lead';
 import { loadDemoScenario } from '../demo/datasets';
 import { genreReading } from '../genre-reading';
+import { LOCALE_LIST } from '../i18n';
+import { summarizeFacts } from '../i18n/facts-summary';
 import { trackAt } from '../report-tracks';
 import { historySources, parsePlayHistoryCsvText, parsePlayHistoryImport } from '../tier-b';
 import type { RankedSong, ReplayDataset } from '../types';
@@ -83,6 +85,16 @@ it('counts composers and genres across years without moving the annual chapters'
   expect(report.topSongs.map(song => song.id)).toEqual(year.topSongs.map(song => song.id));
   expect(report.portrait.verdict).toEqual(year.portrait.verdict);
   expect(year.library).toBe(year.analysis);
+});
+
+it.each(LOCALE_LIST)('explains coverage across years in $value without quoting the annual chart', ({ value }) => {
+  const { dataset, tierB } = historySources(everything());
+  const report = buildReplayReport(dataset, tierB, value);
+  for (const [slide, known] of [['composers', 3], ['genre-map', 4]] as const) {
+    const { paragraphs, history } = summarizeFacts(report, slide, value);
+    expect(paragraphs.join(' ').match(/\d+/g)).toEqual(expect.arrayContaining(['2026', '6', String(known)]));
+    expect(history).toBeNull();
+  }
 });
 
 it('shows a single credited composer from an import while a chart still needs three', () => {

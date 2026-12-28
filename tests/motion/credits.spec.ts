@@ -84,6 +84,7 @@ test('a multi-year import lists every track, performer and album without inventi
     ].join(',')),
     ...['Second', 'Third', 'Fourth'].map((name, index) =>
       `${REPORT_YEAR}0201,${2000 + index},Guest - ${name} Song,${name} Writer,${name} Album,1,180000`),
+    `${REPORT_YEAR - 1}0201,2099,Guest - Unknown,,B Side,1,180000`,
   ].join('\n'));
   await continueFromNotice(page);
   await openCredits(page);
@@ -123,6 +124,9 @@ test('a multi-year import lists every track, performer and album without inventi
   await expect(page.locator('.credit-line')).toHaveText(/由\s*1 组演奏者\s*演绎的\s*1 首作品/);
   await expect(performers).toHaveCount(1);
   await expect(performers).toHaveAttribute('aria-expanded', 'false');
+  await action(page, 'menu-open').click();
+  await page.locator('[data-screen="menu"] [data-action="facts-open"]').click();
+  await expect(page.locator('[data-screen="facts"] .summary')).toContainText(/134\s首.*133\s首有作曲署名/);
 });
 
 test('arrow keys stay in the open track list and titles carry the Apple Music link', async ({ page }) => {
