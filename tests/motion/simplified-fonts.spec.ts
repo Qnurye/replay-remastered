@@ -5,7 +5,7 @@ import { action, continueFromNotice, expect, test, turn } from './report';
 
 test.use({ locale: 'zh-CN', reducedMotion: 'reduce' });
 
-async function openTopSong(page: Page, artist: string) {
+async function openReport(page: Page, artist: string) {
   const rows = Array.from({ length: 12 }, (_, i) => [
     REPORT_YEAR * 10000 + (i + 1) * 100 + 15, 240000, i ? 'Artist ' + i : artist,
     i ? 'Song ' + i : '你未讲过的', 13 - i, i < 9 ? '国语流行' : 'Jazz',
@@ -14,7 +14,6 @@ async function openTopSong(page: Page, artist: string) {
     'Date Played,Play Duration Milliseconds,Artist Name,Song Name,Play Count,Genre', ...rows,
   ].join('\n'));
   await continueFromNotice(page);
-  await turn(page, 'top-song');
 }
 
 async function expectSerif(title: Locator, value: string, expected = 'Replay Display SC') {
@@ -45,6 +44,17 @@ async function expectSerif(title: Locator, value: string, expected = 'Replay Dis
 }
 
 test('song and genre headings use serif glyphs throughout without native fonts', async ({ page }) => {
+  await page.addInitScript(() => {
+    const measure = CanvasRenderingContext2D.prototype.measureText;
+    CanvasRenderingContext2D.prototype.measureText = function (text) {
+      if (!this.font.includes('Replay Display SC')) return measure.call(this, text);
+      this.save();
+      this.font = '64px ' + this.font.split(',').filter(name => name.includes('Replay ')).join(',');
+      const metrics = measure.call(this, text);
+      this.restore();
+      return metrics;
+    };
+  });
   const files: string[] = [];
   page.on('request', request => {
     const path = new URL(request.url()).pathname;
@@ -53,20 +63,23 @@ test('song and genre headings use serif glyphs throughout without native fonts',
   await page.goto('/');
   await expect(action(page, 'connect').first()).toBeVisible();
   expect(files.some(file => file.includes('serif-sc'))).toBe(false);
-  await openTopSong(page, 'Artist 0');
+  await openReport(page, 'Artist 0');
+  expect(files.some(file => file.includes('serif-sc-copy'))).toBe(true);
+  expect(files.some(file => /\/serif-sc-[\w-]{8}\.woff2$/.test(file))).toBe(true);
+  await turn(page, 'top-song');
   await expectSerif(page.locator('.title-block .title-copy'), '你未讲过的');
   const count = Number(await page.locator('.stage [role="progressbar"][aria-valuemax]').getAttribute('aria-valuemax'));
   for (let index = 3; index <= count && await page.locator('.slide-frame').getAttribute('data-slide') !== 'genre-map'; index++) {
     await turn(page, index);
   }
   await expectSerif(page.locator('.genre-mark-slot .ink'), '国语流行');
-  expect(files.some(file => file.includes('serif-sc-copy'))).toBe(true);
   expect(files.some(file => file.includes('catalog-serif-sc'))).toBe(false);
 });
 
-test('a Traditional artist name keeps Simplified characters in the song title serif', async ({ page }) => {
+test('a Simplified song title stays in serif alongside a Traditional artist name', async ({ page }) => {
   await page.goto('/');
-  await openTopSong(page, '林家謙');
+  await openReport(page, '林家謙');
+  await turn(page, 'top-song');
   await expectSerif(page.locator('.title-block .title-copy'), '你未讲过的', 'Replay Extended Serif TC');
   const faces = await page.evaluate(() => Array.from(document.fonts)
     .filter(face => face.family.includes('Replay Extended Serif TC') && face.status === 'loaded')
