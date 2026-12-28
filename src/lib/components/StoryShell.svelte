@@ -910,13 +910,16 @@
   <nav class="dock-bar" class:over-content={!slideFitsViewport} aria-label={i18n.t('common.reportControls')} {@attach dockOptics}>
     <div
       class="dock-pager"
-      class:at-start={currentIndex === 0}
-      class:at-end={currentIndex === lastIndex}
       data-interactive
       dir="ltr"
       style:--dock-width="{DOCK_PROGRESS_WIDTH}px"
     >
       <GlassLens backdrop="floating" refraction={glassSource} veil={dockVeil} />
+      <span class="dock-edge" aria-hidden="true">
+        <span class="dock-track" class:is-loading={!!pendingNavigation}>
+          <span style:--read={(requestedIndex + 1) / slides.length}></span>
+        </span>
+      </span>
       {#if currentIndex > 0}
         <button
           type="button"
@@ -966,9 +969,6 @@
           aria-valuenow={currentIndex + 1}
           aria-valuetext={`${currentIndex + 1} / ${slides.length}, ${activeLabel}`}
         >
-          <span class="dock-track" class:is-loading={!!pendingNavigation} aria-hidden="true">
-            <span style:transform={`scaleX(${(requestedIndex + 1) / slides.length})`}></span>
-          </span>
           <span class="dock-count">
             <span class="dock-current"><RollingNumber value={currentIndex + 1} columns={String(slides.length).length} /></span>
             <span class="dock-slash">/</span>
@@ -1498,26 +1498,6 @@
     color: inherit;
   }
 
-  .at-start :is(.dock-pill, .dock-cancel) {
-    margin-left: 0;
-  }
-
-  .at-end :is(.dock-pill, .dock-cancel) {
-    margin-right: 0;
-  }
-
-  .dock-pill {
-    padding: 1px 12px 0;
-  }
-
-  .at-start .dock-pill {
-    padding-left: 16px;
-  }
-
-  .at-end .dock-pill {
-    padding-right: 16px;
-  }
-
   .dock-cancel {
     font: 500 11px/14px var(--font-ui);
   }
@@ -1526,7 +1506,7 @@
     display: inline-flex;
     align-items: baseline;
     gap: 3px;
-    font: 500 13px/15px var(--font-ui);
+    font: 500 16px/20px var(--font-ui);
     font-variant-numeric: tabular-nums;
   }
 
@@ -1548,28 +1528,30 @@
     opacity: 0.78;
   }
 
-  .dock-track {
-    flex: none;
-    width: 100%;
-    height: 4px;
-    border-radius: 999px;
+  .dock-edge {
+    position: absolute;
+    inset: 0;
     overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
+  .dock-track {
+    position: absolute;
+    inset: auto 0 0;
+    height: 3px;
     background: color-mix(in srgb, currentColor 22%, transparent);
   }
 
   .dock-track span {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-    transform-origin: left center;
+    --curve: 12px;
+    position: absolute;
+    inset: 0;
     background: currentColor;
+    transform: translateX(calc((100% - 2 * var(--curve)) * var(--read) + var(--curve) - 100%));
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .dock-pill {
-      transition: margin 240ms var(--ease-stage), padding 240ms var(--ease-stage);
-    }
-
     .dock-turn {
       animation: show-turn 160ms ease-out;
     }

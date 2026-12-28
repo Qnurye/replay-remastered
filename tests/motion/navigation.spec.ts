@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { SITE_ORIGIN } from '../../src/lib/season';
+import { openLogin } from './apple';
 import { action, continueFromNotice, enter, expect, frames, reportScreens, test, turn } from './report';
 
 const arrow = '.dock-next svg';
@@ -26,50 +27,132 @@ async function watchArrow(page: Page) {
 
 const nudges = (page: Page) => page.evaluate(() => Number(document.documentElement.dataset.nudges ?? 0));
 
-async function dockLayout(page: Page) {
-  return page.locator('.dock-pager').evaluate(pager => {
+async function dockLayout(page: Page, root = '.dock-pager') {
+  return page.locator(root).evaluate(pager => {
     const box = pager.getBoundingClientRect();
-    const middle = box.top + box.height / 2;
-    const part = (selector: string) => pager.querySelector(selector)?.getBoundingClientRect();
-    const track = part('.dock-track')!;
-    const count = part('.dock-count')!;
-    const first = part('.dock-current .roll-cell:not(.empty)')!;
-    const last = part('.dock-total')!;
-    const arrows = ['.dock-prev svg', '.dock-next svg'].map(part).filter(rect => rect !== undefined);
-    const glyphInset = 23 / 24 * 3;
-    const left = Math.min(track.left, ...arrows.map(rect => rect.left + glyphInset));
-    const right = Math.max(track.right, ...arrows.map(rect => rect.right - glyphInset));
+    const place = (node: Element) => {
+      const { left, top, right, bottom } = node.getBoundingClientRect();
+      return { left: left - box.left, top: top - box.top, right: right - box.left, bottom: bottom - box.top };
+    };
+    const find = (selector: string) => pager.querySelector(selector);
+    const digit = find('.dock-current .roll-cell:not(.empty)') ?? find('.dock-current')!;
+    const fill = find('.dock-track > span');
+    const edge = getComputedStyle(find('.dock-edge')!);
+    const turns = Array.from(pager.querySelectorAll('.dock-turn'), node => {
+      const rect = node.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.bottom - 1);
+      return node.contains(hit);
+    });
     return {
-      gap: count.top - track.bottom,
-      countOffset: count.left + count.width / 2 - track.left - track.width / 2,
-      digitsOffset: (first.left + last.right - track.left - track.right) / 2,
-      groupOffset: (track.top + count.bottom) / 2 - middle,
-      arrowOffsets: arrows.map(rect => rect.top + rect.height / 2 - middle),
-      sideOffset: left - box.left - (box.right - right),
-      inside: count.bottom <= box.bottom && track.top >= box.top,
+      width: box.width,
+      height: box.height,
+      track: place(find('.dock-track')!),
+      fill: fill && place(fill),
+      number: { ...place(find('.dock-count')!), left: place(digit).left },
+      fontSize: parseFloat(getComputedStyle(find('.dock-count')!).fontSize),
+      arrows: Array.from(pager.querySelectorAll('svg[width="23"]'), place),
+      clipped: edge.overflow === 'hidden' && parseFloat(edge.borderTopLeftRadius) >= box.height / 2,
+      turns,
     };
   });
 }
 
+function expectOnEdge({ track, width, height, clipped }: Awaited<ReturnType<typeof dockLayout>>) {
+  expect(track.left).toBeCloseTo(0, 1);
+  expect(track.right).toBeCloseTo(width, 1);
+  expect(track.bottom).toBeCloseTo(height, 1);
+  expect(track.bottom - track.top).toBeLessThanOrEqual(4);
+  expect(clipped).toBe(true);
+}
+
 for (const viewport of viewports) {
-  test(`the page number sits below a centred progress bar at ${viewport.width}px`, async ({ page }) => {
+  test(`progress runs along the pager's bottom edge with the number level with the arrows at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await enter(page);
-    for (const index of [1, 2, reportScreens.length]) {
+    const fills: number[] = [];
+    for (const index of [1, 2, 9, 10, reportScreens.length]) {
       await turn(page, index);
       const layout = await dockLayout(page);
-      expect(layout.inside).toBe(true);
-      expect(layout.gap).toBeGreaterThanOrEqual(4);
-      expect(Math.abs(layout.countOffset)).toBeLessThan(0.75);
-      expect(Math.abs(layout.digitsOffset)).toBeLessThan(0.75);
-      expect(Math.abs(layout.groupOffset)).toBeLessThanOrEqual(1);
-      for (const offset of layout.arrowOffsets) expect(Math.abs(offset)).toBeLessThan(0.75);
-      expect(Math.abs(layout.sideOffset)).toBeLessThanOrEqual(1);
+      const { width, height, number, arrows, track } = layout;
+      expectOnEdge(layout);
+      expect(layout.fontSize).toBeGreaterThanOrEqual(15);
+      expect(Math.abs((number.left + number.right - width) / 2)).toBeLessThan(0.75);
+      expect(Math.abs((number.top + number.bottom - height) / 2)).toBeLessThan(0.75);
+      expect(number.top).toBeGreaterThan(0);
+      expect(number.bottom).toBeLessThan(track.top);
+      expect(arrows).toHaveLength(index === 1 || index === reportScreens.length ? 1 : 2);
+      for (const arrow of arrows) {
+        expect(Math.abs((arrow.top + arrow.bottom - height) / 2)).toBeLessThan(0.75);
+        expect(arrow.right < number.left || arrow.left > number.right).toBe(true);
+      }
+      expect(layout.turns.every(Boolean)).toBe(true);
+      fills.push(layout.fill!.right);
       await expect(page.locator('.dock-count')).toHaveText(new RegExp(`^\\s*${index}\\s*/\\s*${reportScreens.length}\\s*$`));
+      await page.locator('.dock-pager').screenshot({ path: test.info().outputPath(`pager-${index}.png`) });
     }
+    expect(fills).toEqual([...fills].sort((a, b) => a - b));
+    const { width, height, track } = await dockLayout(page);
+    const radius = height / 2;
+    const curve = radius - Math.sqrt(radius ** 2 - (radius - (track.bottom - track.top)) ** 2);
+    expect(fills[0] - curve).toBeGreaterThan(8);
+    expect(fills.at(-1)!).toBeGreaterThanOrEqual(width - curve - 0.1);
   });
 }
+
+test('a slow chapter keeps the edge progress and centres the cancel button', async ({ page }) => {
+  await page.clock.install();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route(/\/Slide02TopSong(-[\w-]+\.js|\.svelte)$/, async route => {
+    await pending;
+    await route.continue();
+  });
+  try {
+    await enter(page);
+    const before = await dockLayout(page);
+    await action(page, 'slide-next').tap();
+    await page.clock.fastForward(3100);
+    const cancel = action(page, 'slide-cancel');
+    await expect(cancel).toBeVisible();
+    const during = await page.locator('.dock-pager').evaluate(pager => {
+      const box = pager.getBoundingClientRect();
+      const track = pager.querySelector('.dock-track')!.getBoundingClientRect();
+      const button = pager.querySelector('.dock-cancel')!;
+      const target = button.getBoundingClientRect();
+      return {
+        track: { left: track.left - box.left, top: track.top - box.top, right: track.right - box.left, bottom: track.bottom - box.top },
+        offset: (target.left + target.right - box.left - box.right) / 2,
+        spill: button.scrollWidth - button.clientWidth,
+      };
+    });
+    expect(during.track).toEqual(before.track);
+    expect(Math.abs(during.offset)).toBeLessThan(0.75);
+    expect(during.spill).toBeLessThanOrEqual(0);
+  } finally {
+    release();
+  }
+  await expect(page.locator('.dock-pill')).toHaveAttribute('aria-valuenow', '2');
+});
+
+test('the loading pager matches the report pager it turns into', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openLogin(page);
+  const skeleton = await dockLayout(page, '.launch .dock-pager');
+  await page.evaluate(() => window.dispatchEvent(new Event('accept-login')));
+  await expect(page.locator('.launch')).toHaveCount(0);
+  await continueFromNotice(page);
+  const report = await dockLayout(page);
+  expectOnEdge(skeleton);
+  expect([skeleton.width, skeleton.height, skeleton.fontSize]).toEqual([report.width, report.height, report.fontSize]);
+  expect(skeleton.track).toEqual(report.track);
+  expect(skeleton.arrows).toEqual(report.arrows);
+  const middle = ({ number }: typeof report) => (number.left + number.right) / 2;
+  expect(Math.abs(middle(skeleton) - middle(report))).toBeLessThan(0.75);
+  expect(Math.abs(skeleton.number.top - report.number.top)).toBeLessThan(0.75);
+  expect(Math.abs(skeleton.number.bottom - report.number.bottom)).toBeLessThan(0.75);
+});
 
 test('an idle first page nudges the next arrow to the right once', async ({ page }) => {
   await watchArrow(page);

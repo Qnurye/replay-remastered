@@ -271,8 +271,8 @@
 
           <div class="dock-bar part" class:is-in={shows('dock')}>
             <div class="dock-pager">
+              <span class="dock-edge"><span class="bone dock-track"></span></span>
               <div class="dock-pill">
-                <span class="bone dock-track"></span>
                 <span class="dock-count">
                   <span class="dock-current">1</span>
                   <span class="dock-slash">/</span>
@@ -870,6 +870,7 @@
   }
 
   .dock-pager {
+    position: relative;
     width: var(--progress-width);
   }
 
@@ -877,14 +878,23 @@
     flex: 1;
     display: grid;
     justify-items: center;
-    gap: 5px;
-    font: 500 13px/15px var(--font-ui);
+    margin-inline-start: var(--dock-height);
+    font: 500 16px/20px var(--font-ui);
     font-variant-numeric: tabular-nums;
   }
 
+  .dock-edge {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: inherit;
+  }
+
   .dock-track {
-    width: 92px;
-    height: 4px;
+    position: absolute;
+    inset: auto 0 0;
+    height: 3px;
+    border-radius: 0;
   }
 
   .dock-count {
@@ -903,8 +913,8 @@
   }
 
   .dock-total {
-    width: 15px;
-    height: 8px;
+    width: 2ch;
+    height: 10px;
   }
 
   .dock-button {
