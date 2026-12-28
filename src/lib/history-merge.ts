@@ -1,5 +1,5 @@
 import { catalogImage } from './api/apple-artwork';
-import { canonical, creditAliases, hasSongTitle, isCatalogId, nameKey, validDuration } from './catalog-name';
+import { canonical, creditAliases, hasSongTitle, isCatalogId, nameKey } from './catalog-name';
 import { historyCollections } from './history-collections';
 import type { PlayHistoryImportResult } from './tier-b-csv';
 import type { MonthlyHighlight, RankedArtist, RankedSong, ReplayDataset } from './types';
@@ -12,21 +12,14 @@ export function originalCover(song: Pick<RankedSong, 'artwork'>) {
   return !song.artwork.isPlaceholder && catalogImage(song.artwork.url);
 }
 
-function historyCoverage({ songs }: ReplayDataset, rankOf = (song: RankedSong) => song.rank) {
+function historyCoverage({ songs }: ReplayDataset) {
   const missingArtwork = new Set<string>();
   let details = 0;
   let searched = 0;
   let equivalents = 0;
   let canSearch = false;
   let canRetry = false;
-  let shortest: RankedSong | undefined;
-  let longest: RankedSong | undefined;
   for (const song of songs) {
-    if (hasSongTitle(song) && validDuration(song)) {
-      if (!shortest || song.durationInMillis < shortest.durationInMillis) shortest = song;
-      if (!longest || song.durationInMillis > longest.durationInMillis
-        || (song.durationInMillis === longest.durationInMillis && rankOf(song) < rankOf(longest))) longest = song;
-    }
     if (hasSongTitle(song) && song.name !== '未命名曲目' && nameKey(song.artistName) && nameKey(song.albumName)
       && song.genreNames.some(nameKey) && song.releaseYear && song.durationInMillis > 0 && !song.estimatedDuration) details++;
     if (!originalCover(song)) {
@@ -37,11 +30,7 @@ function historyCoverage({ songs }: ReplayDataset, rankOf = (song: RankedSong) =
     else if (song.catalogMatch?.by === 'title') searched++;
   }
   const total = songs.length;
-  const durationComparison = shortest && longest && longest.durationInMillis > shortest.durationInMillis ? {
-    longestRank: rankOf(longest),
-    shortestRank: rankOf(shortest),
-  } : undefined;
-  const coverage = { total, covers: total - missingArtwork.size, details, searched, equivalents, canSearch, canRetry, durationComparison };
+  const coverage = { total, covers: total - missingArtwork.size, details, searched, equivalents, canSearch, canRetry };
   return { coverage, missingArtwork };
 }
 
@@ -343,7 +332,7 @@ function mergeHistory(history: ReplayDataset, replay: ReplayDataset) {
         editorialNotes: first.editorialNotes || other.editorialNotes,
       })),
   };
-  const coverage = historyCoverage(local, song => matches.get(song.id)?.rank ?? allSongs.get(song.id)!.rank);
+  const coverage = historyCoverage(local);
   return { ...coverage, dataset, shared: linked.size };
 }
 

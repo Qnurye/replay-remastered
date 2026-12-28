@@ -107,28 +107,28 @@ for (const chart of ['id only', 'title only', 'recovered'] as const) {
   });
 }
 
-test('imported comparison tracks fly in from their original ranks after the top ten', async ({ page }) => {
+test('imported comparisons and their animation stay inside the top ten', async ({ page }) => {
   await page.goto('/');
   await importOfflineHistory(page, [
     'Date Played,Track Identifier,Track Description,Play Count,Track Duration Milliseconds',
     ...Array.from({ length: 37 }, (_, index) => {
       const rank = index + 1;
-      const duration = rank === 37 ? 601000 : rank === 28 ? 12000 : 180000;
+      const duration = rank === 37 ? 1200000 : rank === 28 ? 9000 : rank === 9 ? 601000 : rank === 6 ? 12000 : 180000;
       return [`${REPORT_YEAR}0101`, 1000 + rank, `Artist - Song ${rank}`, 38 - rank, duration].join(',');
     }),
   ].join('\n'));
   await continueFromNotice(page);
   await turn(page, 'top-songs');
   const rows = action(page, 'song-select');
-  await expect(page.locator('.glass-row .rank')).toHaveText(['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '28', '37']);
-  await expect(page.locator('.story-line')).toContainText('可以循环《Song 28》50 次');
+  await expect(page.locator('.glass-row .rank')).toHaveText(['01', '02', '03', '04', '05', '06', '07', '08', '09', '10']);
+  await expect(page.locator('.story-line')).toContainText('可以循环《Song 6》50 次');
   await action(page, 'mix-replay').click();
-  await expect(page.locator('.s03-flight .slot-name', { hasText: 'Song 37' })).toBeVisible();
-  await expect(page.locator('.s03-flight .slot-name', { hasText: 'Song 28' })).toBeVisible();
+  await expect(page.locator('.s03-flight .slot-name', { hasText: 'Song 9' })).toBeVisible();
+  await expect(page.locator('.s03-flight .slot-name', { hasText: 'Song 6' })).toBeVisible();
   await expect(page.locator('.block.is-last')).toBeVisible();
   await expect(page.locator('.block')).toHaveCount(50);
   const menu = (await action(page, 'menu-open').boundingBox())!;
-  for (const [control, name, index] of [['longest-select', 'Song 37', 11], ['shortest-select', 'Song 28', 10]] as const) {
+  for (const [control, name, index] of [['longest-select', 'Song 9', 8], ['shortest-select', 'Song 6', 5]] as const) {
     await action(page, control).click();
     await expect(action(page, 'song-link')).toHaveText(name);
     await expect(rows.nth(index)).toHaveAttribute('aria-current', 'true');

@@ -76,18 +76,11 @@
 
   const songs = $derived(report.topSongs);
   const packing = $derived(durationPair(report));
-  const lineup = $derived.by(() => {
-    if (!packing) return songs;
-    const extra = [packing.longest, packing.shortest]
-      .filter(track => !songs.some(song => song.id === track.id))
-      .sort((a, b) => a.rank - b.rank);
-    return [...songs, ...extra];
-  });
   const totalMs = $derived(songs.reduce((sum, song) => sum + song.durationInMillis, 0));
   const totalSeconds = $derived(report.portrait.mix.totalSeconds);
   const runtime = $derived(totalSeconds === null ? '' : `${songs.some(song => song.estimatedDuration) ? '≈' : ''}${clock(totalSeconds)}`);
   const chartLabel = $derived(chapterLabel(report, 'top-songs', i18n.locale));
-  const active = $derived(lineup[Math.min(activeIndex, lineup.length - 1)]);
+  const active = $derived(songs[Math.min(activeIndex, songs.length - 1)]);
   const seconds = (song: RankedSong) => validDuration(song)
     ? `${song.estimatedDuration ? '≈' : ''}${clock(song.durationInMillis / 1000)}`
     : '';
@@ -290,7 +283,7 @@
   }
 
   async function focusSong(song: RankedSong) {
-    const index = lineup.findIndex((entry) => entry.id === song.id);
+    const index = songs.findIndex((entry) => entry.id === song.id);
     focus(index);
     await tick();
     lineupList?.children[index]?.scrollIntoView({
@@ -531,12 +524,11 @@
   <div class="lineup">
     <GlassPanel stretch>
       <ol bind:this={lineupList} class="rows" role="list" aria-label={i18n.t('slide03.chart')} {@attach node => on(node, 'keydown', roam)}>
-        {#each lineup as song, index (song.id)}
+        {#each songs as song, index (song.id)}
           {@const isActive = index === activeIndex}
           <li
             class="glass-row"
             class:is-active={isActive}
-            class:is-apart={index > 0 && index === songs.length}
             data-key={song.id}
             lang={catalogLang(i18n.locale, song.name, song.artistName)}
           >
@@ -930,10 +922,6 @@
     font-family: var(--font-ui);
     color: var(--text-primary);
     scroll-margin-block: 72px calc(var(--dock-height, 0px) + var(--dock-inset, 0px) + 64px);
-  }
-
-  .glass-row.is-apart {
-    margin-top: 12px;
   }
 
   .glass-row::before,

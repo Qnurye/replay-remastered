@@ -3,7 +3,7 @@ import { hasSongTitle } from './catalog-name';
 import { getLocale, t, type Locale } from './i18n';
 import { buildSlidePalette, coverSwatch, hexToRgb, normalizeHex, rgbToHsl } from './color';
 import { sanitizeDisplayText } from './copy/zh';
-import { chartedSongs, trackAt } from './report-tracks';
+import { trackAt } from './report-tracks';
 import {
   analysisPortrait, buildPortrait, composerCoverage, localizeGenres, rankedTracks, songLibrary, visibleSlides,
 } from './portrait';
@@ -411,8 +411,7 @@ export function buildReplayReport(dataset: ReplayDataset, tierB?: TierBEnrichmen
   });
   const front = songs.slice(0, 10).map(song => ({ ...song, palette: buildSlidePalette(song.artwork) }));
   const first = front[0];
-  const charted = new Set(chartedSongs(songs).map(song => song.rank));
-  const topSongs = front.filter(song => song.rank <= 10 && charted.has(song.rank));
+  const topSongs = front.filter(song => portrait.mix.ranks.includes(song.rank));
   return {
     year, expectedYear, isOutdatedYear: year < expectedYear, source, personaLabel: personaName(dataset, locale, portrait.verdict.title),
     summaryCounts: { songs: analysis.tracks.length, artists: dataset.artists.length, albums: dataset.albums.length },
