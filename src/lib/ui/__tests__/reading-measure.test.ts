@@ -22,6 +22,7 @@ describe('Chinese reading measure', () => {
   it('keeps units and proper names together without changing surrounding spaces', () => {
     const copy = 'A 面 1935 年与 B 面 2018 年相隔 83 年。Apple Music Replay';
     expect(readingUnits(copy)).toBe('A\u00a0面 1935\u00a0年与 B\u00a0面 2018\u00a0年相隔 83\u00a0年。Apple\u00a0Music Replay');
+    expect(readingUnits('Apple Accountをご確認ください。')).toBe('Apple\u00a0Accountをご確認ください。');
     expect(readingUnits('播放 3 次，18 歲。')).toBe('播放 3\u00a0次，18\u00a0歲。');
     expect(readingUnits('3-5 天，12 分钟，19 分鐘，8 份。')).toBe('3-5\u00a0天，12\u00a0分钟，19\u00a0分鐘，8 份。');
   });

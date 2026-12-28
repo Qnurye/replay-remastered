@@ -4,7 +4,7 @@ import { LOCALE_LIST } from './i18n/messages';
 import { interactionBatch } from './interaction-schema';
 import { reportScreens } from './interaction-fields';
 import {
-  apiFailures, apiGroups, appChunks, authCredentials, authMethods, authPageStates, authPrompts, authReasons, authRecoveries, authStages, authStatuses,
+  apiFailures, apiGroups, appChunks, authCredentials, authMethods, authPageStates, authPrompts, authReasons, authRecoveries, authStages, authStatuses, authStatusSources,
   campaigns, channels, components, connectionFailures, contents, errorKinds, errorOrigins, exportStages, importFailures, issueTypes,
   mediums, referrals, reportActions, reportDurations, attributionMethods, connectionStages, connectionSteps,
   posterIntents, posterOutcomes,
@@ -49,6 +49,7 @@ const connection = {
   auth_activation: z.optional(z.boolean()),
   auth_page: z.optional(z.enum(authPageStates)),
   auth_status: z.optional(z.enum(authStatuses)),
+  auth_status_source: z.optional(z.enum(authStatusSources)),
   auth_prompt: z.optional(z.enum(authPrompts)),
   auth_recovery: z.optional(z.enum(authRecoveries)),
   auth_token_retry: z.optional(z.literal(true)),

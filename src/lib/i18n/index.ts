@@ -1,7 +1,7 @@
 import { importWithRetry } from '../asset-recovery';
 import { fontFamilies } from '../styles/font-stacks';
 import { chineseLocale } from './chinese';
-import { LOCALE_LIST, STARTUP_MESSAGES, type Locale, type LocaleMeta, type MessageKey, type ReportMessages } from './messages';
+import { LOCALE_LIST, STARTUP_MESSAGES, type ConnectionMessages, type Locale, type LocaleMeta, type MessageKey, type ReportMessages } from './messages';
 
 export { LOCALE_LIST };
 export type { Locale, LocaleMeta, MessageKey };
@@ -17,6 +17,11 @@ const reportLoaders: Record<Locale, () => Promise<{ default: ReportMessages }>> 
 };
 
 const reports: Partial<Record<Locale, ReportMessages>> = {};
+let connections: ConnectionMessages | undefined;
+
+export function registerConnectionMessages(messages: ConnectionMessages) {
+  connections = messages;
+}
 
 export async function loadReportMessages(locale: Locale): Promise<ReportMessages> {
   const cached = reports[locale];
@@ -106,7 +111,8 @@ export function subscribeLocale(listener: (locale: Locale) => void): () => void 
 export function t(key: MessageKey, params?: Record<string, string | number>, locale: Locale = currentLocale): string {
   const startup: Partial<Record<MessageKey, string>> = STARTUP_MESSAGES[locale];
   const report: Partial<Record<MessageKey, string>> | undefined = reports[locale];
-  const template = startup[key] ?? report?.[key] ?? key;
+  const connection: Partial<Record<MessageKey, string>> | undefined = connections?.[locale];
+  const template = startup[key] ?? connection?.[key] ?? report?.[key] ?? key;
   if (!params) return template;
   return template.replace(/\{(\w+)\}/g, (_, token: string) =>
     token in params ? String(params[token]) : `{${token}}`,

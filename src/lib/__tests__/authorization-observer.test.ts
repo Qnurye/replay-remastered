@@ -22,10 +22,10 @@ it.each([
   notify({ authorizationStatus: status, musicUserToken: 'private', message: 'private' });
   notify({ authorizationStatus: 0 });
   const signals = finish();
-  expect(signals).toEqual({ auth_status });
+  expect(signals).toEqual({ auth_status, auth_status_source: 'event' });
   expect(instance.removeEventListener).toHaveBeenCalledWith('authorizationStatusDidChange', notify);
   notify({ authorizationStatus: 2 });
-  expect(finish()).toEqual({ auth_status });
+  expect(finish()).toEqual({ auth_status, auth_status_source: 'event' });
   expect(instance.removeEventListener).toHaveBeenCalledOnce();
 });
 
@@ -35,20 +35,20 @@ it('reads the instance during a bare event and keeps the latest specific status'
   notify();
   instance.authorizationStatus = 0;
   notify();
-  expect(finish()).toEqual({ auth_status: 'denied' });
+  expect(finish()).toEqual({ auth_status: 'denied', auth_status_source: 'snapshot' });
 
   const next = musicKit();
   next.notify({ status: -1 });
   next.notify(3);
   next.notify(0);
-  expect(next.finish()).toEqual({ auth_status: 'authorized' });
+  expect(next.finish()).toEqual({ auth_status: 'authorized', auth_status_source: 'event' });
 });
 
 it('reads the final SDK status without installing a listener it cannot remove', () => {
   const instance = { authorizationStatus: 0, addEventListener: vi.fn() };
   const finish = observeAuthorization(instance);
   instance.authorizationStatus = 2;
-  expect(finish()).toEqual({ auth_status: 'restricted' });
+  expect(finish()).toEqual({ auth_status: 'restricted', auth_status_source: 'snapshot' });
   expect(instance.addEventListener).not.toHaveBeenCalled();
   expect(observeAuthorization({})()).toEqual({});
 });

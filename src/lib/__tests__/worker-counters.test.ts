@@ -278,7 +278,9 @@ describe('production counters', () => {
       ...context, result: 'success', report_duration: 'under-2s', auth_method: 'reauth', auth_status: 'authorized',
     };
     for (const input of [
-      failure, { ...failure, auth_reason: 'denied', auth_status: 'denied' },
+      failure, { ...failure, auth_status_source: 'event' },
+      { ...failure, auth_reason: 'denied', auth_status: 'denied', auth_status_source: 'snapshot' },
+      { ...failure, auth_reason: 'popup-closed', auth_status: 'undetermined', auth_prompt: 'focus' },
       { ...failure, auth_reason: 'not-allowed', auth_status: 'restricted' },
       { ...failure, auth_reason: 'unknown', auth_status: 'undetermined' },
       { ...success, auth_credential: 'same' }, { ...success, auth_credential: 'different' },
@@ -293,6 +295,7 @@ describe('production counters', () => {
     }
     send.mockClear();
     for (const invalid of [
+      { ...failure, auth_status_source: 'private' },
       { ...failure, auth_status: 1 }, { ...failure, auth_status: 'cancelled' }, { ...success, auth_status: 'private' },
       { ...failure, auth_credential: 'same' }, { ...success, auth_credential: 'private' },
       { ...success, asset_resume: 'private' },

@@ -396,6 +396,36 @@ describe('Apple Music session persistence', () => {
     expect(instance.unauthorize).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [400, 'http-4xx'], [404, 'http-4xx'], [429, 'http-429'], [500, 'http-5xx'],
+    [502, 'http-5xx'], [503, 'http-5xx'], ['bad-json', 'invalid-response'], ['offline', 'network'],
+  ] as const)('keeps the session and classifies a failed annual request (%s)', async (status, reason) => {
+    const rejectSession = vi.fn();
+    const request = vi.fn(async () => {
+      if (status === 'offline') throw new TypeError('Failed to fetch');
+      if (status === 'bad-json') return new Response('not-json');
+      return Response.json({ errors: [{ detail: 'private details' }] }, { status });
+    });
+    vi.stubGlobal('fetch', request);
+    const result = withSessionRecovery(session,
+      (current, signal) => fetchMusicSummaries(current, 2026, vi.fn(), undefined, signal),
+      rejectSession, vi.fn());
+    await expect(result).rejects.toMatchObject({ failure: { auth_stage: 'apple-api', auth_reason: reason } });
+    expect(request).toHaveBeenCalledTimes(status === 400 ? 2 : 1);
+    expect(rejectSession).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    null, {}, { errors: [{ status: '403' }] }, { data: 'invalid' }, { data: [null] }, { data: [{}] },
+    { data: [], errors: [{ status: '500' }] }, { data: [{ attributes: { period: 'year' }, views: [] }] },
+    { data: [{ attributes: { period: 'year' }, views: { 'top-songs': {} } }] },
+  ])('does not turn an invalid annual response into an empty year (%j)', async body => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(body)));
+    await expect(fetchMusicSummaries(session)).rejects.toMatchObject({
+      failure: { auth_stage: 'apple-api', auth_reason: 'invalid-response' },
+    });
+  });
+
   it('stops a stalled annual request without rejecting a valid session', async () => {
     vi.useFakeTimers();
     const rejectSession = vi.fn();

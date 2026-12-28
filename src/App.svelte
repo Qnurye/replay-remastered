@@ -10,10 +10,10 @@
   import type { historySources } from './lib/history-merge';
   import type { CatalogLookup } from './lib/tier-b';
   import type { PreviewPlayerController } from './lib/audio/preview-player';
-  import { loadReportMessages, type MessageKey } from './lib/i18n';
+  import { loadReportMessages, registerConnectionMessages, type MessageKey } from './lib/i18n';
   import { i18n } from './lib/i18n/store.svelte';
   import LandingView from './lib/components/LandingView.svelte';
-  import { AppleAuthError, musicKitFailure } from './lib/api/auth-failure';
+  import { AppleAuthError } from './lib/api/auth-failure';
   import { landingSession, readSession, rememberCovers, sessionKey } from './lib/api/saved-apple-session';
   import { ribbonArtwork } from './lib/landing/ribbon-artwork';
   import EdgeStateView from './lib/components/EdgeStateView.svelte';
@@ -107,6 +107,7 @@
     musicKitModule = await withModuleTimeout(
       importWithRetry(() => import('./lib/components/musickit')), 10_000, undefined, { foreground: true },
     );
+    registerConnectionMessages(musicKitModule.CONNECTION_MESSAGES);
     return musicKitModule;
   }
 
@@ -440,7 +441,7 @@
       const failure = error instanceof AppleAuthError ? error.failure : undefined;
       if (failure?.auth_stage === 'apple-api') appleConnected = mk.hasSavedAppleSession();
       else mk.resetAfterConnectionFailure(error);
-      const result = failure ? musicKitFailure(error) : 'network';
+      const result = mk.musicKitFailure(error);
       activeDataset = null;
       forcedErrorState = connectionCopy(result, failure);
       view = 'report';
@@ -671,6 +672,7 @@
   <EdgeStateView
     state={reportState}
     offerBrowser={forcedErrorState?.offerBrowser}
+    help={forcedErrorState?.help && i18n.t(forcedErrorState.help)}
     onBackToLanding={backToLanding}
     onRetry={retryEdgeState}
     onOpenSample={() => void openSample('curator-2026')}

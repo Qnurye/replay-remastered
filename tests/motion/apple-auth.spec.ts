@@ -17,6 +17,7 @@ async function openHome(page: Page) {
   }
   await context.addInitScript(origin => {
     const target = 'apple-music-service-view';
+    const tabs: Window[] = [];
     let loginTab: Window | null;
     let rejectOnClose: ((error: Error) => void) | undefined;
     window.addEventListener('return-from-apple', () => {
@@ -24,19 +25,36 @@ async function openHome(page: Page) {
       rejectOnClose?.(new Error('Unauthorized'));
       rejectOnClose = undefined;
     });
+    const instance = Object.assign(new EventTarget(), { authorizationStatus: 0 });
+    window.addEventListener('previous-result', () => {
+      for (const data of ['unavailable', 'decline', 'old-token']) {
+        const message = new MessageEvent('message', { origin, data });
+        Object.defineProperty(message, 'source', { value: tabs[0] });
+        window.dispatchEvent(message);
+      }
+    });
     const authorize = async () => {
       if (window.name === target) return undefined;
       return new Promise((resolve, reject) => {
         const popup = window.open(origin + '/woa?a=fixture', target, 'width=650,height=650');
         if (!popup) return;
         loginTab = popup;
+        tabs.push(popup);
         rejectOnClose ??= reject;
         window.addEventListener('message', event => {
-          if (event.origin === origin && event.source === popup) resolve(event.data);
+          if (event.origin !== origin) return;
+          const count = Number(sessionStorage.getItem('apple-replies') ?? 0);
+          sessionStorage.setItem('apple-replies', String(count + 1));
+          if (event.data === 'unavailable' || event.data === 'decline') {
+            const authorizationStatus = event.data === 'unavailable' ? -1 : 1;
+            instance.dispatchEvent(Object.assign(new Event('authorizationStatusDidChange'), { authorizationStatus }));
+            return reject(new Error('Unauthorized'));
+          }
+          resolve(event.data);
         });
       });
     };
-    Object.assign(window, { MusicKit: { configure: async () => ({ authorize, authorizationStatus: 0 }) } });
+    Object.assign(window, { MusicKit: { configure: async () => Object.assign(instance, { authorize }) } });
   }, apple);
   await page.goto('/');
 }
@@ -58,7 +76,10 @@ test('the named tab Apple opened can sign in after it navigates back to Replay',
   });
   await openHome(page);
   const tab = await openApple(page);
-  await tab.evaluate(home => { location.href = home; }, baseURL! + '/');
+  await tab.evaluate(home => {
+    window.name = 'apple-music-service-view';
+    location.href = home;
+  }, baseURL! + '/');
   await expect(tab.locator('.landing .question')).toBeVisible();
   expect(await tab.evaluate(() => window.name)).toBe('apple-music-service-view');
   await finishApple(tab, await openApple(tab));
@@ -88,35 +109,50 @@ async function backFromApple(page: Page, popup: Page) {
     window.dispatchEvent(new Event('pageshow'));
     window.dispatchEvent(new Event('return-from-apple'));
   });
-  await expect(action(page, 'connect-continue')).toBeVisible({ timeout: 8_000 });
+  await expect(action(page, 'retry')).toBeVisible({ timeout: 8_000 });
+  await expect(page.locator('.edge [role="status"]')).toContainText('登录窗口已关闭');
+  await expect(action(page, 'connect-continue')).toHaveCount(0);
 }
 
-test('iPhone Safari reopens Apple after Back, cancellation and reload with a stale window name', async ({ page }) => {
+test('Safari waits for a click after Back and still works after a reload', async ({ page }) => {
   await openSafari(page);
   await backFromApple(page, await openApple(page));
-  await backFromApple(page, await openApple(page, 'connect-continue'));
-  await action(page, 'connect-cancel').click();
-  const retry = await openApple(page, 'retry');
-  await retry.close();
+  expect(page.context().pages()).toHaveLength(1);
+  await backFromApple(page, await openApple(page, 'retry'));
+  expect(page.context().pages()).toHaveLength(1);
   await page.reload();
   await finishApple(page, await openApple(page));
 });
 
-test('iPhone Safari recovers when MusicKit reports Back to a cancelled sign-in', async ({ page }) => {
+test('cancelling retires the earlier Apple window and its messages', async ({ page }) => {
   await openSafari(page);
   const previous = await openApple(page);
+  const closed = previous.waitForEvent('close');
+  await action(page, 'connect-cancel').click();
+  await closed;
+  await expect(page.locator('.edge [role="status"]')).toContainText('已取消连接');
+  const current = await openApple(page, 'retry');
+  await page.evaluate(() => window.dispatchEvent(new Event('previous-result')));
+  await finishApple(page, current);
+  expect(await page.evaluate(() => sessionStorage.getItem('apple-replies'))).toBe('1');
+});
+
+test('the current Apple window can still report unavailable after cancellation', async ({ page }) => {
+  await openSafari(page);
+  await openApple(page);
   await action(page, 'connect-cancel').click();
   const current = await openApple(page, 'retry');
-  await backFromApple(page, current);
-  const resumed = await openApple(page, 'connect-continue');
-  await previous.close();
-  await finishApple(page, resumed);
+  await current.evaluate(origin => window.opener.postMessage('unavailable', origin), new URL(page.url()).origin);
+  await expect(page.locator('.edge h1')).toHaveText('Apple Music 连接失败');
+  await expect(page.locator('.edge .help')).toHaveText('如提示订阅，请核对 Apple 账户。');
+  await expect(action(page, 'retry')).toBeVisible();
+  await current.close();
 });
 
 test('iPhone Safari reports a blocked manual reopen without leaving the listener waiting', async ({ page }) => {
   await openSafari(page);
-  await backFromApple(page, await openApple(page));
   await page.evaluate(() => { window.open = () => null; });
+  await action(page, 'connect').first().click();
   await action(page, 'connect-continue').click();
   await expect(page.locator('.edge [role="status"]')).toContainText('允许弹窗');
   await expect(action(page, 'retry')).toBeVisible();

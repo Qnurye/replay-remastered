@@ -2,7 +2,7 @@ export function readingUnits(text: string): string {
   return text
     .replace(/(\d) (?=[年月日天次首岁歲张張位名分秒])/gu, '$1\u00a0')
     .replace(/([AB]) (?=面)/gu, '$1\u00a0')
-    .replace(/\bApple Music\b/g, 'Apple\u00a0Music');
+    .replace(/\bApple (Music|Account)\b/g, 'Apple\u00a0$1');
 }
 
 let words: Intl.Segmenter | undefined;

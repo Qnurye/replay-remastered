@@ -35,12 +35,23 @@ function tryObservation<T>(observe: () => T) {
   }
 }
 
-export function authorizationStatus(instance: AuthorizationInstance, observed?: AuthSignals['auth_status']) {
+export function authorizationStatus(
+  instance: AuthorizationInstance,
+  observed?: AuthSignals['auth_status'],
+  initial?: AuthSignals['auth_status'],
+) {
   if (observed && observed !== 'undetermined') return observed;
-  return tryObservation(() => statusName(instance.authorizationStatus)) ?? observed;
+  const current = tryObservation(() => statusName(instance.authorizationStatus));
+  if (current === initial && (current === 'denied' || current === 'unavailable')) return observed;
+  return current ?? observed;
 }
 
-export function observeAuthorization(instance: AuthorizationInstance, onStatus?: (status: NonNullable<AuthSignals['auth_status']>) => void): () => AuthSignals {
+export function observeAuthorization(
+  instance: AuthorizationInstance,
+  onStatus?: (status: NonNullable<AuthSignals['auth_status']>) => void,
+  canObserve = () => true,
+): () => AuthSignals {
+  const initial = authorizationStatus(instance);
   const signals: AuthSignals = {};
   const activation = typeof navigator !== 'undefined' ? navigator.userActivation?.isActive : undefined;
   if (typeof activation === 'boolean') signals.auth_activation = activation;
@@ -59,10 +70,12 @@ export function observeAuthorization(instance: AuthorizationInstance, onStatus?:
   }
 
   function recordStatus(event?: unknown) {
-    if (signal.aborted) return;
-    const status = tryObservation(() => eventStatus(event)) ?? authorizationStatus(instance);
+    if (signal.aborted || !canObserve()) return;
+    const emitted = tryObservation(() => eventStatus(event));
+    const status = emitted ?? authorizationStatus(instance, undefined, initial);
     if (status && (status !== 'undetermined' || !signals.auth_status)) {
       signals.auth_status = status;
+      signals.auth_status_source = emitted ? 'event' : 'snapshot';
       onStatus?.(status);
     }
   }
@@ -77,8 +90,11 @@ export function observeAuthorization(instance: AuthorizationInstance, onStatus?:
 
   return () => {
     if (signal.aborted) return signals;
-    const status = authorizationStatus(instance, signals.auth_status);
-    if (status) signals.auth_status = status;
+    const status = canObserve() && authorizationStatus(instance, signals.auth_status, initial);
+    if (status && status !== signals.auth_status) {
+      signals.auth_status = status;
+      signals.auth_status_source = 'snapshot';
+    }
     controller.abort();
     if (removeListener) tryObservation(removeListener);
     return signals;
