@@ -189,10 +189,15 @@
   }
 
   .views {
+    --text-primary: var(--lg-ink);
     --text-secondary: var(--text-primary);
     width: min(100%, 420px);
     margin-inline: auto;
     font-family: var(--font-ui);
+  }
+
+  :global([data-surface='dark']) .views :global(.lens-seg) {
+    --glass-fill: var(--lg-tone);
   }
 
   .month-result {
