@@ -23,6 +23,7 @@
   import { trackAt } from '../../report-tracks';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
+  import { alignSerifTitle } from '../../styles/align-serif-title';
   import { usePagePoster } from '../../poster/page';
   import { artistsAlbumsPoster } from '../../poster/pages/library';
 
@@ -527,9 +528,9 @@
 {#snippet title(name: string, url: string | undefined, control: 'album-link' | 'artist-link' | 'song-link')}
   {@const link = appleMusicLink(url)}
   {#if link.href}
-    <a class="caption-title" data-action={control} {...link} aria-label={`${name}, ${appleMusic}`}>{name}</a>
+    <a class="caption-title" data-action={control} {...link} aria-label={`${name}, ${appleMusic}`} {@attach alignSerifTitle(name)}>{name}</a>
   {:else}
-    <span class="caption-title">{name}</span>
+    <span class="caption-title" {@attach alignSerifTitle(name)}>{name}</span>
   {/if}
 {/snippet}
 

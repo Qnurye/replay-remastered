@@ -27,6 +27,7 @@
   import { coverReveal, revealTileRect, type RevealItem } from '../../ui/cover-reveal';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
+  import { alignSerifTitle } from '../../styles/align-serif-title';
   import { eraExplain, type EraFace } from '../../i18n/era-explain';
 
   type Face = EraFace;
@@ -662,6 +663,7 @@
     {title}
     aria-label={`${title}, ${i18n.t('common.appleMusic')}`}
     {...appleMusicLink(song.appleMusicUrl)}
+    {@attach alignSerifTitle(title)}
   >{title}</a>
 {/snippet}
 
@@ -922,7 +924,9 @@
             style:grid-template-rows={railLayout?.rows}
             style:--rank-width={`${rankWidth}ch`}
           >
-            <p class="year-album" lang={catalogLang(i18n.locale, albumTitle, topSong.artistName)}>{catalogLabel(albumTitle)}</p>
+            <p class="year-album" lang={catalogLang(i18n.locale, albumTitle, topSong.artistName)} {@attach alignSerifTitle(catalogLabel(albumTitle))}>
+              {catalogLabel(albumTitle)}
+            </p>
             <p class="year-artist" lang={catalogLang(i18n.locale, topSong.name, topSong.artistName)}>{catalogLabel(topSong.artistName)}</p>
             <div
               bind:this={trackListEl}

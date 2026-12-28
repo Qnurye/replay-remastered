@@ -30,34 +30,55 @@ for (const [, file, points] of sheets.matchAll(/url\('\.\/([^']+\.woff2)'\)[^;]*
   ranges.set(file, chars);
 }
 
-it('keeps Simplified Chinese titles in serif faces before falling back to body fonts', () => {
-  for (const locale of ['zh', 'en', 'es', 'fr'] as const) {
+it('reserves sans-serif faces for body, interface and heavy lettering', () => {
+  for (const locale of ['zh', 'zh-TW', 'ja', 'ko', 'en', 'es', 'fr'] as const) {
     for (const usage of ['interface', 'catalog'] as const) {
       const { display, ...others } = fontFamilies(locale, usage);
-      expect(display).toMatch(/Songti SC.*Replay Display SC.*Replay Catalog Serif SC.*Replay Extended Serif SC.*PingFang SC/);
-      for (const stack of Object.values(others)) expect(stack).not.toContain('Serif SC');
+      expect(display).toMatch(/Replay Signs.*Noto Music.*Replay Display .*Georgia, serif$/);
+      expect(display).not.toMatch(/Sans|Gothic|PingFang|YaHei|JhengHei|Replay (International|Text|Black)|"Replay Catalog"/);
+      if (['zh', 'en', 'es', 'fr'].includes(locale)) {
+        expect(display).toMatch(/Songti SC.*Replay Display SC.*Replay Catalog Serif SC.*Replay Extended Serif SC/);
+      }
+      for (const stack of Object.values(others)) {
+        expect(stack).not.toContain('Serif');
+        expect(stack).toContain('Replay International');
+      }
     }
   }
+});
+
+it('covers Simplified body characters in exactly one primary serif subset', () => {
   const faces = [...ranges].filter(([file]) => file.startsWith('serif-sc')).map(([, chars]) => chars);
   const copy = [...ranges.get('sans-sc-start.woff2')!, ...ranges.get('sans-sc.woff2')!];
   for (const char of new Set([...copy, ...'你未讲过的国语流行'])) {
     expect(faces.filter(face => face.has(char)), char).toHaveLength(1);
   }
-  const fallback = sheets.split('@font-face').find(rule => rule.includes("'Replay Catalog Fallback'"))!;
-  const otherScripts = charactersIn(fallback.match(/unicode-range: ([^;]+);/)![1]);
-  const han = ranges.get('catalog-serif-sc.woff2')!;
-  expect([...han].some(char => otherScripts.has(char))).toBe(false);
-  expect([...ranges.get('catalog.woff2')!].filter(char => !otherScripts.has(char) && !han.has(char))).toEqual([]);
+  expect(sheets).not.toContain('Replay Catalog Fallback');
+});
+
+it.each(['SC', 'TC', 'JP', 'KR'])('uses exact %s display ranges even for files that also trigger a catalog', code => {
+  const rules = sheets.split('@font-face').filter(rule => rule.includes(`'Replay Display ${code}'`));
+  const chars = new Set<string>();
+  for (const rule of rules) {
+    const points = charactersIn(rule.match(/unicode-range: ([^;]+);/)![1]);
+    expect([...points].filter(c => chars.has(c))).toEqual([]);
+    if (rule.includes('catalog-serif-')) expect(points.size).toBeLessThan(100);
+    for (const c of points) chars.add(c);
+  }
+  expect([...'「！」（）𠮷'].filter(c => !chars.has(c))).toEqual([]);
+  if (code === 'SC') expect(chars.has('劐')).toBe(true);
+  if (code === 'TC') expect(chars.has('㖿')).toBe(true);
 });
 
 it('keeps Traditional Chinese in the same script when native or web fonts are missing', () => {
   const families = fontFamilies('zh-TW');
-  for (const role of ['body', 'ui', 'mono', 'display', 'heavy'] as const) {
+  for (const role of ['body', 'ui', 'mono', 'heavy'] as const) {
     const family = families[role];
     expect(family).toMatch(/PingFang TC.*PingFang HK.*Microsoft JhengHei.*Noto Sans CJK TC.*Noto Sans TC.*Replay Text TC.*Replay Extended TC/);
     expect(family).not.toMatch(/PingFang SC|CJK SC|Hiragino|Apple SD Gothic Neo|"Replay Catalog"/);
   }
-  expect(families.display).toMatch(/Songti TC.*PMingLiU.*Noto Serif CJK TC.*Replay Display TC.*Replay Catalog Serif TC.*Replay Extended Serif TC.*PingFang TC/);
+  expect(families.display).toMatch(/Songti TC.*PMingLiU.*Noto Serif CJK TC.*Replay Display TC.*Replay Catalog Serif TC.*Replay Extended Serif TC.*Replay Dialects TC/);
+  expect(families.display).not.toContain('Serif SC');
   expect(families.heavy).toMatch(/Replay Black TC.*PingFang TC.*Replay Catalog Black TC.*Replay Extended Black TC/);
   expect(fontFamilies('zh-TW', 'catalog').heavy).toMatch(/PingFang TC.*Replay Black TC.*Replay Extended Black TC/);
   expect(families.body).toMatch(/Replay Text TC.*Replay Catalog TC.*Replay Extended TC/);

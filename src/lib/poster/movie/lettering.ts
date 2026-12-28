@@ -5,7 +5,7 @@ import type { RankedSong } from '../../types';
 import type { CapturedPage } from '../compose-page';
 import { posterTextWriter } from '../layout';
 import type { ComparisonPane } from '../page';
-import { fontOf, setText } from '../print';
+import { setText } from '../print';
 
 export function lettering({ locale, heavy }: CapturedPage, measure: CanvasRenderingContext2D) {
   const fonts = fontFamilies(locale);
@@ -21,8 +21,7 @@ export function lettering({ locale, heavy }: CapturedPage, measure: CanvasRender
     block.maxLines = lines;
     block.y = y - block.height / 2;
     const fit = setText(measure, block);
-    const font = fontOf(block.style, fit.size);
-    const { letterSpacing } = measure;
+    const { font, letterSpacing } = measure;
     const advance = measure.measureText(fit.lines[0] ?? '').width;
     return {
       advance,

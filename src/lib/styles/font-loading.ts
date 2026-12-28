@@ -12,8 +12,7 @@ export function loadCatalogIfNeeded(fonts: FontFaceSet) {
   if (requested.size < catalogs.size) {
     for (const face of Array.from(fonts)) {
       if (face.status === 'unloaded') continue;
-      const name = face.family.replace(/^["']|["']$/g, '');
-      const family = name === 'Replay Catalog Fallback' ? 'Replay Catalog' : name;
+      const family = face.family.replace(/^["']|["']$/g, '');
       const load = catalogs.get(family);
       if (load && !requested.has(family)) {
         requested.set(family, load().catch(() => requested.delete(family)));

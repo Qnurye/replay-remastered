@@ -3,6 +3,7 @@ import { paintDisc } from './disc';
 import { coverRadius } from '../cover-geometry';
 import { prepareCanvasFonts } from '../styles/canvas-fonts';
 import { fontFamilies, signature } from '../styles/font-stacks';
+import { titleOffset, titleSerif } from '../styles/title-serif';
 import { getLocaleMeta, type Locale } from '../i18n';
 import { balancedLines } from '../ui/reading-measure';
 import { reportCoverage } from '../coverage';
@@ -115,9 +116,12 @@ export function fontOf({ weight, family }: TextBlock['style'], size: number) {
 
 export function setText(ctx: CanvasRenderingContext2D, block: TextBlock) {
   const { style } = block;
+  const face = titleSerif(style.family, block.text);
+  const font = { ...style, family: face.family };
+  const offset = titleOffset(ctx, face);
   for (let size = block.fittedSize ?? style.size; ; size = Math.max(style.minSize, size - 2)) {
     ctx.letterSpacing = `${(style.tracking ?? 0) * size / style.size}px`;
-    ctx.font = fontOf(style, size);
+    ctx.font = fontOf(font, size);
     const leading = Math.ceil(size * 1.2);
     const limit = block.fittedSize ? 1 : Math.max(1, Math.min(block.maxLines ?? Infinity, Math.floor(block.height / leading)));
     const atMinimum = size <= style.minSize;
@@ -128,7 +132,8 @@ export function setText(ctx: CanvasRenderingContext2D, block: TextBlock) {
     if (!fit.clipped || atMinimum) {
       const { lines, clipped } = fit.lines.length ? fit : fitLines(ctx, value.replaceAll('\n', ' '), block.width, limit);
       const anchor = block.align === 'right' ? block.x + block.width : block.align === 'center' ? block.x + block.width / 2 : block.x;
-      const centers = lines.map((_, index) => block.y + block.height / 2 + (index - (lines.length - 1) / 2) * leading);
+      const center = block.y + block.height / 2 + offset * size;
+      const centers = lines.map((_, index) => center + (index - (lines.length - 1) / 2) * leading);
       return { lines, centers, anchor, size, leading, clipped };
     }
   }

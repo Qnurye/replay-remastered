@@ -14,6 +14,7 @@
   import LiquidGlassRenderer from '../../ui/LiquidGlassRenderer.svelte';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
+  import { alignSerifTitle } from '../../styles/align-serif-title';
   import { formatRecordRank } from '../../i18n/record-rank';
   import { recordingTitle, versionYear } from '../../recording-title';
   import { identityTracks } from '../../report-tracks';
@@ -230,7 +231,12 @@
     {#if design}
       <GenreMark {design} {palette} />
     {/if}
-    <h1 class="title" style:--characters={[...title].length} {@attach node => fitReading(node, i18n.locale, '', 'title')}>{title}</h1>
+    <h1
+      class="title"
+      style:--characters={[...title].length}
+      {@attach alignSerifTitle(title)}
+      {@attach node => fitReading(node, i18n.locale, '', 'title')}
+    >{title}</h1>
     <p class="portrait" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={portraitLine} /></p>
     {#if verdict.fact}
       <p class="fact" class:is-spoken={verdict.fact === portraitLine} {@attach node => fitReading(node, i18n.locale)}><ReadingText text={verdict.fact} /></p>
@@ -329,7 +335,7 @@
       <LiquidGlassRenderer variant="card" />
       {#each faces as { song, name, version, chartPosition }}
         <div class="face" class:is-shown={song === shown} lang={catalogLang(i18n.locale, song.name, song.artistName)} aria-hidden={song !== shown}>
-          <p class="readout-name">{name}</p>
+          <p class="readout-name" {@attach alignSerifTitle(name)}>{name}</p>
           <p class="readout-meta tabular">
             <span class="readout-artist">{catalogLabel(song.artistName)}</span>
             {#if version}

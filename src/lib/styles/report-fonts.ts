@@ -7,15 +7,16 @@ import { resolveSides } from '../report-tracks';
 import type { ReplayReport } from '../types';
 import { prepareCanvasFonts } from './canvas-fonts';
 import { fontFamilies } from './font-stacks';
+import { titleCharacters } from './title-serif';
 
 export function warmReportTitles(report: ReplayReport, locale: Locale, heavy: boolean) {
   if (locale === 'ja' || locale === 'ko') return;
   const runs = new Map<string, string>();
   function add(title: string, language: Locale) {
-    const han = title.match(/\p{Script=Han}/gu)?.join('');
-    if (!han) return;
+    const characters = titleCharacters(title);
+    if (!characters) return;
     const font = '64px ' + fontFamilies(language, 'catalog').display;
-    runs.set(font, (runs.get(font) ?? '') + han);
+    runs.set(font, (runs.get(font) ?? '') + characters);
   }
 
   if (!heavy && report.slides.includes('top-song')) {

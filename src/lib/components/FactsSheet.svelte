@@ -5,6 +5,7 @@
   import { chapterLabel } from '../coverage';
   import ReadingText from '../ui/ReadingText.svelte';
   import { i18n } from '../i18n/store.svelte';
+  import { alignSerifTitle } from '../styles/align-serif-title';
   import { fitReading } from '../ui/reading-layout';
   import GlassLens from '../ui/GlassLens.svelte';
   import NativeSheet from './NativeSheet.svelte';
@@ -33,7 +34,7 @@
 <NativeSheet analysisScreen="facts" {open} title={i18n.t('facts.title')} {onClose} footer={onOpenTierB ? tierBFooter : undefined}>
   <div class="facts" {@attach node => fitReading(node, i18n.locale, '.summary p')}>
     <article class="summary">
-      <h3 class="chapter">{chapter}</h3>
+      <h3 class="chapter" {@attach alignSerifTitle(chapter)}>{chapter}</h3>
       {#each summary.paragraphs as paragraph (paragraph)}
         <p><ReadingText text={paragraph} /></p>
       {/each}

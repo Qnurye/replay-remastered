@@ -66,6 +66,13 @@ def register_face(family, weight, url, ranges, style='normal', local=''):
 }}""")
 
 
+def register_serif_seed(region, characters, trigger_range):
+    name = f'catalog-serif-{region}'
+    code = region.upper()
+    write(source / f'NotoSerifCJK{region}-Regular.otf', name, characters, f'Replay Catalog Serif {code}', ranges=trigger_range)
+    register_face(f'Replay Display {code}', 400, f'./{name}.woff2', unicode_ranges(map(ord, characters)))
+
+
 def finish_sheet(name):
     (output / f'{name}.css').write_text('\n\n'.join(declarations) + '\n')
     declarations.clear()
@@ -206,6 +213,10 @@ def make_cjk(locale, region):
     write(serif, f'serif-{region}', titles - palette - units, display)
     if region == 'sc':
         write(serif, 'serif-sc-copy', text - titles - palette - units, display)
+    punctuation = set('、。〃〈〉《》「」『』【】〔〕〖〗〘〙〚〛〜〝〞〟〰〽！＂＃％＆＇（）＊，－．／：；？＠［＼］＿｛｝｟｠｡｢｣､･～・')
+    name_variants = set('𠮷﨑神福塚')
+    primary = (text if region == 'sc' else titles) | palette | units
+    write(serif, f'serif-{region}-supplement', (punctuation | name_variants) - primary, display)
     write(black, f'black-{region}-start', headings, f'Replay Black {region.upper()}', weight=900)
     write(black, f'black-{region}', bold_titles - headings, f'Replay Black {region.upper()}', weight=900)
     write(black, f'black-{region}-poster', poster_headings - bold_titles - headings, f'Replay Black {region.upper()}', weight=900)
@@ -222,14 +233,12 @@ interface_chars = {code: make_cjk(language, code) for language, code in locales.
 
 demo = root / 'src/lib/demo'
 works = cjk((demo / 'datasets.ts').read_text() + (demo / 'meta.ts').read_text() + (demo / 'genre-samples.ts').read_text())
-catalog_template = 'U+1100-11FF,U+2E80-{},U+A960-A97F,U+AC00-D7FF,U+F900-FAFF,U+FE30-FE4F,U+FF01-FFEF,U+20000-323AF'
-catalog_ranges = catalog_template.format('9FFF')
+catalog_ranges = 'U+1100-11FF,U+2E80-9FFF,U+A960-A97F,U+AC00-D7FF,U+F900-FAFF,U+FE30-FE4F,U+FF01-FFEF,U+20000-323AF'
 write(source / 'NotoSansCJKsc-Regular.otf', 'catalog', works, 'Replay Catalog', ranges=catalog_ranges)
-register_face('Replay Catalog Fallback', 400, './catalog.woff2', catalog_template.format('4DFF'))
 unified = set(map(chr, range(0x4e00, 0xa000)))
 gb2312 = {char for char in unified if char.encode('gb2312', 'ignore')}
 sc_extra = gb2312 - fontsource_characters('noto-serif-sc', 400)
-write(source / 'NotoSerifCJKsc-Regular.otf', 'catalog-serif-sc', sc_extra, 'Replay Catalog Serif SC', ranges='U+4E00-9FFF')
+register_serif_seed('sc', sc_extra, 'U+4E00-9FFF')
 common_tc = (fontsource_characters('noto-sans-tc', 400) & fontsource_characters('noto-sans-tc', 900)
              & fontsource_characters('noto-serif-tc', 400))
 tc_extra = traditional_catalog() - common_tc
@@ -237,8 +246,9 @@ with TTFont(source / 'NotoSansCJKtc-Regular.otf') as tc_font:
     dialects = tc_extra - set(map(chr, tc_font.getBestCmap()))
 tc_extra -= dialects
 write(source / 'PlangothicP1-Regular.ttf', 'dialects-tc', dialects, 'Replay Text TC')
+register_face('Replay Dialects TC', 400, './dialects-tc.woff2', unicode_ranges(map(ord, dialects)))
 write(source / 'NotoSansCJKtc-Regular.otf', 'catalog-tc', (works | tc_extra) - interface_chars['tc'], 'Replay Catalog TC', ranges=catalog_ranges)
-write(source / 'NotoSerifCJKtc-Regular.otf', 'catalog-serif-tc', tc_extra, 'Replay Catalog Serif TC', ranges=catalog_ranges)
+register_serif_seed('tc', tc_extra, catalog_ranges)
 write(source / 'NotoSansCJKtc-Black.otf', 'catalog-black-tc', tc_extra, 'Replay Catalog Black TC', ranges=catalog_ranges, weight=900)
 write(source / 'NotoSansCJKsc-Regular.otf', 'signs', '№ℓ→↗↔←↑↓↖↘↙≈≥≤≠∞−×÷♩♪♫♬♭♮♯★☆♥♡▶◀', 'Replay Signs')
 write(source / 'NotoSans-Regular.ttf', 'phonogram', '℗', 'Replay Signs')
