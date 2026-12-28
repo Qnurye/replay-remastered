@@ -74,7 +74,6 @@
   import type { Overlay } from '../interaction-fields';
   import { interactions } from '../interactions';
   import { useSurfaceEffects } from '../ui/surface-effects.svelte';
-  import GlassLens from '../ui/GlassLens.svelte';
   import { acquireProMotionBoost } from '../motion/promotion';
 
   const effects = useSurfaceEffects();
@@ -85,22 +84,19 @@
     title: string;
     ariaLabel?: string;
     describedBy?: string;
-    showClose?: boolean;
-    showHandle?: boolean;
     onClose: () => void;
     children: Snippet;
     footer?: Snippet;
   }
 
-  let {
-    open, analysisScreen, title, ariaLabel, describedBy, showClose = true, showHandle = true, onClose, children, footer,
-  }: Props = $props();
+  let { open, analysisScreen, title, ariaLabel, describedBy, onClose, children, footer }: Props = $props();
   let host = $state<HTMLElement>();
   let sheet = $state<HTMLElement>();
   let body = $state<HTMLElement>();
-  let closeButton = $state<HTMLButtonElement>();
+  let handle = $state<HTMLButtonElement>();
   let present = $state(false);
   let pull = $state.raw<{ offset: number; progress: number }>();
+  let dropped = $state<number>();
   const pulled = $derived(open ? pull : undefined);
   const pulling = $derived(!!pulled);
   const phase = $derived(open ? 'open' : 'closed');
@@ -141,7 +137,7 @@
     const origin = findOrigin(layer, untrack(() => analysisScreen));
     if (origin) origins.set(layer, origin);
     else origins.delete(layer);
-    (closeButton ?? sheet?.querySelector<HTMLElement>('[data-initial-focus]') ?? sheet)?.focus({ preventScroll: true });
+    (sheet?.querySelector<HTMLElement>('[data-initial-focus]') ?? handle)?.focus({ preventScroll: true });
     const removeLayer = addLayer(layer);
     document.addEventListener('keydown', handleKeydown, true);
     return () => {
@@ -154,6 +150,7 @@
   $effect(() => {
     if (open) {
       present = true;
+      dropped = undefined;
       return;
     }
     if (!sheet) return;
@@ -201,6 +198,7 @@
 
     function start({ clientX, clientY }: MouseEvent | Touch, target: EventTarget | null) {
       if (!body || !(target instanceof Element) || target.closest('input[type="file"]')) return;
+      if (desktop.current && !handle?.contains(target)) return;
       grip = { x: clientX, y: clientY, scrolls: body.contains(target) && body.scrollHeight > body.clientHeight + 1 };
       trail = [];
     }
@@ -239,7 +237,9 @@
       const glide = Math.abs(speed) < FLICK_SPEED ? 0 : speed * FLICK_GLIDE_MS;
       moved = true;
       cancel();
-      if (open && offset + glide > node.offsetHeight / 2) onClose();
+      if (!open || offset + glide <= node.offsetHeight / 2) return;
+      if (desktop.current) dropped = Math.max(offset, node.offsetHeight / 2);
+      onClose();
     }
 
     node.addEventListener('pointerdown', event => {
@@ -295,7 +295,6 @@
     <div class="sheet-positioner">
       <div
         class="sheet lg-surface lg-sheet"
-        class:without-close={!showClose}
         bind:this={sheet}
         role={analysisScreen === 'entry-notice' ? 'alertdialog' : 'dialog'}
         aria-modal="true"
@@ -305,43 +304,24 @@
         data-screen={analysisScreen}
         data-state={phase}
         style:transform={pulled && `translate3d(0, ${pulled.offset}px, 0)`}
-        {@attach desktop.current ? undefined : pullToClose}
+        style:--sheet-exit={dropped && `translate3d(0, ${dropped}px, 0)`}
+        {@attach pullToClose}
       >
         {#if effects.Renderer}
           <effects.Renderer variant="sheet" stretch />
         {/if}
-        {#if showHandle && !desktop.current}
-          <div class="sheet-handle">
-            {#if showClose}
-              <span class="grabber"></span>
-            {:else}
-              <button data-action="sheet-close" type="button" class="handle-close" aria-label={i18n.t('common.close')} onclick={onClose}>
-                <span class="grabber"></span>
-              </button>
-            {/if}
-          </div>
-        {:else if showHandle && !showClose}
-          <button data-action="sheet-close" type="button" class="spoken-close" tabindex="-1" onclick={onClose}>{i18n.t('common.close')}</button>
-        {/if}
-        {#if title || showClose}
-          <header class="sheet-head" class:tops-sheet={!showHandle}>
-            {#if title}<h2 class="sheet-title">{title}</h2>{/if}
-            {#if showClose}
-              <button
-                data-action="sheet-close"
-                type="button"
-                class="sheet-close"
-                aria-label={i18n.t('common.close')}
-                bind:this={closeButton}
-                onclick={onClose}
-              >
-                {#if analysisScreen === 'poster-preview'}<GlassLens />{/if}
-                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
-                  <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-                </svg>
-              </button>
-            {/if}
-          </header>
+        <button
+          data-action="sheet-close"
+          type="button"
+          class="sheet-handle"
+          aria-label={i18n.t('common.close')}
+          bind:this={handle}
+          onclick={onClose}
+        >
+          <span class="grabber"></span>
+        </button>
+        {#if title}
+          <header class="sheet-head"><h2 class="sheet-title">{title}</h2></header>
         {/if}
         <div class="sheet-body" bind:this={body}>{@render children()}</div>
         {#if footer}
@@ -403,6 +383,7 @@
     --sheet-inner-radius: max(0px, calc(var(--sheet-radius) - var(--sheet-border)));
     --sheet-inner-corners: var(--sheet-inner-radius) var(--sheet-inner-radius) 0 0;
     --sheet-action-radius: var(--radius-pill);
+    --sheet-top: 36px;
     --sheet-exit: translate3d(0, 100%, 0);
     --text-primary: var(--lg-ink);
     --text-secondary: color-mix(in srgb, var(--lg-ink) 88%, var(--lg-base));
@@ -474,65 +455,49 @@
   }
 
   .sheet-host .sheet-handle {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 3;
     display: grid;
-    place-items: center;
-    flex: none;
-    height: 24px;
+    place-items: start center;
+    width: 96px;
+    height: 44px;
+    margin-inline: auto;
+    padding: 10px 0 0;
+    border: 0;
+    background: none;
+    color: inherit;
     cursor: grab;
+    outline: none;
     touch-action: none;
+    -webkit-tap-highlight-color: transparent;
   }
+
+  .sheet-host[data-pulling] .sheet-handle { cursor: grabbing; }
 
   .grabber {
     width: 36px;
     height: 4px;
     border-radius: var(--radius-pill, 999px);
-    background: color-mix(in srgb, var(--lg-ink) 26%, transparent);
+    background: color-mix(in srgb, var(--lg-ink) 56%, transparent);
   }
 
-  .handle-close {
-    display: grid;
-    place-items: center;
-    width: 100%;
-    height: 100%;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    cursor: inherit;
-    -webkit-tap-highlight-color: transparent;
+  @media (hover: hover) {
+    .sheet-handle:hover .grabber { background: color-mix(in srgb, var(--lg-ink) 80%, transparent); }
   }
 
-  .handle-close:focus-visible {
-    outline: none;
-  }
-
-  .handle-close:focus-visible .grabber {
+  .sheet-handle:focus-visible .grabber {
     outline: 2px solid var(--lg-ink);
     outline-offset: 3px;
   }
 
-  .spoken-close {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    border: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+  @media (forced-colors: active) {
+    .grabber { background: ButtonText; }
   }
 
   .sheet-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
     flex: none;
-    gap: 16px;
-    padding: 0 var(--sheet-gutter) 12px;
-  }
-
-  .sheet-head.tops-sheet {
-    padding-top: var(--sheet-gutter);
+    padding: var(--sheet-top) var(--sheet-gutter) 12px;
   }
 
   .sheet-title {
@@ -542,27 +507,6 @@
     font-weight: 600;
     letter-spacing: -0.02em;
     overflow-wrap: anywhere;
-  }
-
-  .sheet-host .sheet-close {
-    position: relative;
-    isolation: isolate;
-    flex: none;
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    padding: 0;
-    border: none;
-    border-radius: var(--sheet-action-radius);
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
-  }
-
-  .sheet-host .sheet-close:focus-visible {
-    outline: 2px solid var(--lg-ink);
-    outline-offset: 2px;
   }
 
   .sheet-body {
@@ -600,7 +544,6 @@
     .sheet-host .sheet[data-screen='menu'],
     .sheet-host .sheet[data-screen='entry-notice'] { width: min(100%, 32rem); }
 
-    .sheet-head { padding-top: var(--sheet-gutter); }
     .sheet-body, .sheet-footer { padding-bottom: var(--sheet-gutter); }
   }
 
@@ -609,41 +552,14 @@
     --sheet-action-radius: var(--radius-pill);
     --sheet-gutter: clamp(16px, 5vw, 24px);
     --foot-safe: max(20px, env(safe-area-inset-bottom));
-    --preview-top: 50px;
-    --preview-height: calc(88dvh - 90px - var(--preview-top) - var(--foot-safe));
+    --preview-height: calc(88dvh - 90px - var(--sheet-top) - var(--foot-safe));
     width: min(100%, 474px);
     max-height: 100%;
     overflow: clip;
-    padding-top: var(--preview-top);
+    padding-top: var(--sheet-top);
   }
 
-  .sheet-host .sheet.without-close[data-screen='poster-preview'] { --preview-top: 28px; }
-
-  [data-screen='poster-preview'] .sheet-handle {
-    position: absolute;
-    inset: 0 56px auto;
-    height: 49px;
-  }
-
-  [data-screen='poster-preview'].without-close .sheet-handle {
-    inset-inline: 0;
-    height: var(--preview-top);
-  }
-
-  @media (min-width: 720px) {
-    .sheet-host .sheet.without-close[data-screen='poster-preview'] { --preview-top: var(--sheet-gutter); }
-  }
-
-  [data-screen='poster-preview'] .sheet-head {
-    position: absolute;
-    padding: 0;
-    top: 4px;
-    right: calc(var(--sheet-gutter) - 7px);
-    z-index: 4;
-  }
-
-  [data-screen='poster-preview'] .sheet-close svg { width: 19px; height: 19px; }
-  [data-screen='poster-preview'] .sheet-close :global([data-glass-lens]) { inset: 6px; }
+  [data-screen='poster-preview'] .sheet-handle { height: var(--sheet-top); }
   [data-screen='poster-preview'] .sheet-body:has(+ .sheet-footer) {
     display: flex;
     flex-direction: column;
@@ -653,7 +569,7 @@
   [data-screen='poster-preview'] .sheet-footer { padding-block: 19px var(--foot-safe); }
 
   @media (max-height: 490px) {
-    .sheet-host .sheet[data-screen='poster-preview'] { --preview-height: calc(96dvh - 71px - var(--preview-top) - var(--foot-safe)); }
+    .sheet-host .sheet[data-screen='poster-preview'] { --preview-height: calc(96dvh - 71px - var(--sheet-top) - var(--foot-safe)); }
     [data-screen='poster-preview'] .sheet-footer { padding-top: 12px; }
   }
 

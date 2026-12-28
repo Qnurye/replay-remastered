@@ -43,7 +43,7 @@ async function requireEncoder(page: Page) {
 }
 
 for (const width of [390, 1280]) {
-  test(`download preview keeps a keyboard exit without a visible cross at ${width}`, async ({ page }) => {
+  test(`download preview keeps a keyboard exit on its handle at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await enablePreview(page);
     await enter(page);
@@ -51,10 +51,8 @@ for (const width of [390, 1280]) {
     await save.focus();
     await page.keyboard.press('Enter');
     const sheet = page.locator('[data-screen="poster-preview"]');
-    await expect(sheet).toBeFocused();
-    await expect(sheet.locator('.sheet-close')).toHaveCount(0);
+    await expect(sheet.locator('.sheet-handle')).toBeFocused();
     await expect(sheet.getByRole('button', { name: '关闭', exact: true })).toHaveCount(1);
-    await expect(sheet.locator('.handle-close')).toHaveCount(width < 720 ? 1 : 0);
     await expect(action(page, 'save-photo')).toBeEnabled();
     await page.keyboard.press('Shift+Tab');
     await expect(sheet.locator(':focus')).toHaveCount(1);

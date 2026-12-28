@@ -69,7 +69,6 @@ async function menu(page: Page) {
   await concentric(sheet.locator('li:first-child > .option'), '.group', 'top');
   await concentric(sheet.locator('li:last-child > .option'), '.group', 'bottom');
   if (page.viewportSize()!.width >= 720) {
-    await concentric(sheet.locator('.sheet-close'), '.sheet', 'top-end');
     await concentric(sheet.locator('.group').last(), '.sheet', 'bottom');
   }
   await action(page, 'language-open').click();

@@ -1016,7 +1016,7 @@
 <div class="sheet-palette" {...sheetPalette}>
   <DownloadSheet request={download} {reducedMotion} {onReportAction} onClose={() => (download = undefined)} />
 
-  <NativeSheet analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} showHandle={false} onClose={() => (menuOpen = false)}>
+  <NativeSheet analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} onClose={() => (menuOpen = false)}>
     <SheetMenu
       {onLoadError}
       disabled={!menuOpen}

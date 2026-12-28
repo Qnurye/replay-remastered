@@ -252,7 +252,7 @@
   }
 </script>
 
-<NativeSheet analysisScreen="poster-preview" open={!!request} title="" ariaLabel={i18n.t('export.download')} showClose={false} {onClose}>
+<NativeSheet analysisScreen="poster-preview" open={!!request} title="" ariaLabel={i18n.t('export.download')} {onClose}>
   <div class="viewport" class:single={!two} data-kind={showPhoto ? 'image' : 'video'}>
     {#if scene && reducedMotion}
       <button

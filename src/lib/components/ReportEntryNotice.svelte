@@ -103,7 +103,7 @@
   }
 </script>
 
-<NativeSheet analysisScreen="entry-notice" {open} title={copy.title} describedBy={descriptionId} showClose={false} showHandle={false} onClose={proceed}>
+<NativeSheet analysisScreen="entry-notice" {open} title={copy.title} describedBy={descriptionId} onClose={proceed}>
   <div id={descriptionId} class="entry-body" {@attach node => fitReading(node, i18n.locale, 'p')}>
     <p class="entry-warning"><ReadingText text={copy.warning} /></p>
     {#if offerFullscreen}

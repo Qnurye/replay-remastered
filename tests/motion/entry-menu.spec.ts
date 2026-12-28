@@ -24,15 +24,15 @@ async function openNotice(page: Page, demo: 'crate' | 'classical' = 'crate') {
 }
 
 for (const width of [320, 390, 1100]) {
-  test('the notice leaves starting as its only way forward and holds the corner music button back at ' + width, async ({ page }) => {
+  test('the notice pairs its handle with one start button and holds the corner music button back at ' + width, async ({ page }) => {
     await page.setViewportSize({ width, height: width < 720 ? 700 : 780 });
     await page.addInitScript(userAgent => {
       Object.defineProperty(navigator, 'userAgent', { value: userAgent });
     }, iPhone);
     await openNotice(page);
     const sheet = notice(page);
-    await expect(sheet.locator('.sheet-handle, .grabber, [data-action="sheet-close"]')).toHaveCount(0);
-    await expect(sheet.getByRole('button')).toHaveText(['开启音乐', '开始观看']);
+    await expect(sheet.locator('.sheet-handle')).toHaveAccessibleName('关闭');
+    await expect(sheet.getByRole('button')).toHaveText(['', '开启音乐', '开始观看']);
     await expect(sheet.locator('.entry-hint')).toHaveText('为获得更好的观看体验，可在 Safari 中隐藏工具栏，或将本页添加到主屏幕。');
     await expect(sheet).not.toContainText('Apple Music');
     await expect(sheet.getByRole('button', { name: '开启音乐' })).toBeDisabled();
@@ -58,7 +58,7 @@ test('full screen stays a separate choice from starting', async ({ page }) => {
     });
   });
   await openNotice(page);
-  await expect(notice(page).getByRole('button')).toHaveText(['开启音乐', '全屏进入', '直接开始']);
+  await expect(notice(page).getByRole('button')).toHaveText(['', '开启音乐', '全屏进入', '直接开始']);
   await action(page, 'entry-continue').click();
   await expect(notice(page)).toHaveCount(0);
   await expect(page.locator('html')).not.toHaveAttribute('data-fullscreen', 'asked');
@@ -69,11 +69,12 @@ test('full screen stays a separate choice from starting', async ({ page }) => {
   await expect(page.locator('html')).toHaveAttribute('data-fullscreen', 'asked');
 });
 
-for (const leave of ['escape', 'backdrop', 'pull'] as const) {
+for (const leave of ['escape', 'backdrop', 'handle', 'pull'] as const) {
   test('leaving the notice by ' + leave + ' still opens the report', async ({ page }) => {
     await openNotice(page);
     if (leave === 'escape') await page.keyboard.press('Escape');
     if (leave === 'backdrop') await page.mouse.click(195, 40);
+    if (leave === 'handle') await action(page, 'sheet-close').click();
     if (leave === 'pull') {
       const title = (await notice(page).locator('.sheet-title').boundingBox())!;
       await page.mouse.move(120, title.y + 8);
@@ -88,7 +89,7 @@ for (const leave of ['escape', 'backdrop', 'pull'] as const) {
   });
 }
 
-test('Tab stays inside a notice that has no close button', async ({ page }) => {
+test('Tab stays inside the notice', async ({ page }) => {
   await openLogin(page, 'previews');
   await page.evaluate(() => window.dispatchEvent(new Event('accept-login')));
   await expect(notice(page)).toBeVisible({ timeout: 15_000 });
@@ -99,7 +100,7 @@ test('Tab stays inside a notice that has no close button', async ({ page }) => {
   });
   await expect(cornerMusic(page)).toBeHidden();
   const order = await notice(page).locator('button:enabled').evaluateAll(nodes => nodes.map(node => (node as HTMLElement).dataset.action!));
-  expect(order[0]).toBe('preview-toggle');
+  expect(order.slice(0, 2)).toEqual(['sheet-close', 'preview-toggle']);
   await notice(page).evaluate(sheet => (sheet as HTMLElement).focus());
   expect(await focused()).toBe('sheet');
   await page.keyboard.press('Shift+Tab');
@@ -110,14 +111,12 @@ test('Tab stays inside a notice that has no close button', async ({ page }) => {
   expect(await focused()).toBe(order.at(-1));
 });
 
-test('the report menu keeps one close button and gives every row an icon', async ({ page }) => {
+test('the report menu closes from its handle and gives every row an icon', async ({ page }) => {
   await enter(page);
   await action(page, 'menu-open').click();
   await settle(page);
   const sheet = menu(page);
-  await expect(sheet.locator('.sheet-handle, .grabber')).toHaveCount(0);
-  await expect(sheet.locator('[data-action="sheet-close"]')).toHaveCount(1);
-  await expect(sheet.locator('[data-action="sheet-close"]')).toBeFocused();
+  await expect(sheet.locator('.sheet-handle')).toBeFocused();
   await expect(sheet.locator('[data-action="facts-open"]')).toHaveText('了解更多');
   await expect(sheet.locator('[data-action="home"]')).toHaveText('回到网站首页');
   const rows = await sheet.locator('.lang-trigger, .option').evaluateAll(nodes => nodes.map(node => {
@@ -184,7 +183,7 @@ for (const [browser, locale] of languages) {
       await openNotice(page);
       const entry = reportEntry[locale];
       await expect(notice(page).locator('.entry-hint')).toHaveText(entry.iosTip);
-      await expect(notice(page).getByRole('button')).toHaveText([entry.listen, entry.start]);
+      await expect(notice(page).getByRole('button')).toHaveText(['', entry.listen, entry.start]);
       await expect(notice(page)).not.toContainText(entry.connectToListen);
       await expect(action(page, 'entry-continue')).toBeInViewport({ ratio: 1 });
       await continueFromNotice(page);

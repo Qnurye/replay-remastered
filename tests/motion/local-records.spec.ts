@@ -100,22 +100,19 @@ for (const width of [390, 1100]) {
     const body = page.locator('.sheet-body');
     expect((await body.boundingBox())!.y - box.y).toBeLessThanOrEqual(2);
     const title = sheet(page).locator('.sheet-title');
-    const close = action(page, 'sheet-close');
-    const center = async (node: typeof title) => {
-      const rect = (await node.boundingBox())!;
-      return rect.y + rect.height / 2;
-    };
-    expect(Math.abs(await center(title) - await center(close))).toBeLessThan(1);
-    const resting = await close.boundingBox();
+    const handle = page.locator('.sheet-handle');
+    const grabber = (await handle.locator('.grabber').boundingBox())!;
+    expect((await title.boundingBox())!.y).toBeGreaterThan(grabber.y + grabber.height + 8);
+    const resting = await handle.boundingBox();
     expect(await sheet(page).evaluate(node => {
       node.scrollTo(40, 40);
       return [node.scrollLeft, node.scrollTop];
     })).toEqual([0, 0]);
     await body.evaluate(node => node.scrollTo(0, node.scrollHeight));
     await expect(title).not.toBeInViewport();
-    expect(await close.boundingBox()).toEqual(resting);
+    expect(await handle.boundingBox()).toEqual(resting);
     await expect(action(page, 'import-guide')).toBeInViewport({ ratio: 0.98 });
-    await close.click();
+    await handle.click();
     await expect(page.locator('.sheet')).toHaveCount(0);
     await action(page, 'menu-open').click();
     const menu = page.locator('.sheet[data-screen="menu"][data-state="open"]');

@@ -346,42 +346,18 @@
 
 <style>
   :global(.sheet-host .sheet[data-screen^='import-']) {
-    --head-inset: 14px;
     overflow: clip;
   }
 
-  :global(.sheet-host .sheet[data-screen^='import-'] .sheet-handle) {
-    position: absolute;
-    inset: 0 64px auto;
-    z-index: 2;
-  }
-
-  :global(.sheet-host .sheet[data-screen^='import-'] .sheet-head) {
-    position: absolute;
-    top: calc(var(--head-inset) + var(--sheet-border));
-    right: calc(var(--sheet-gutter) + var(--sheet-border));
-    z-index: 2;
-    padding: 0;
-  }
-
-  :global(.sheet-host .sheet[data-screen^='import-'] .sheet-close) {
-    padding: 5px;
-    background: color-mix(in srgb, var(--glass-face, var(--lg-base)) 40%, transparent) content-box;
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
-  }
-
   :global(.sheet-host .sheet[data-screen^='import-'] .sheet-body) {
-    padding-top: var(--head-inset);
-    -webkit-mask-image: linear-gradient(transparent, #000 var(--head-inset));
-    mask-image: linear-gradient(transparent, #000 var(--head-inset));
+    --body-edge: linear-gradient(transparent 14px, #000 calc(var(--sheet-top) - 2px));
+    padding-top: var(--sheet-top);
+    -webkit-mask-image: var(--body-edge);
+    mask-image: var(--body-edge);
   }
 
   .sheet-title {
-    display: flex;
-    align-items: center;
-    min-height: 44px;
-    margin: 0 48px 10px 0;
+    margin: 0 0 16px;
     font-size: clamp(19px, 3vw, 22px);
     line-height: 1.25;
     font-weight: 600;
@@ -786,19 +762,5 @@
   .guide-back:disabled {
     opacity: 0.55;
     cursor: progress;
-  }
-
-  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-    :global(.sheet-host .sheet[data-screen^='import-'] .sheet-close) {
-      background-color: var(--lg-base);
-      -webkit-backdrop-filter: none;
-      backdrop-filter: none;
-    }
-  }
-
-  @media (min-width: 720px) {
-    :global(.sheet-host .sheet[data-screen^='import-']) {
-      --head-inset: var(--sheet-gutter);
-    }
   }
 </style>

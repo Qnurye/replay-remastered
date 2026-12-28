@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import { contrastFromLum, luminanceRgb } from '../../src/lib/color';
 import { importOfflineHistory, openLogin, prepareLogin } from './apple';
 import { action, continueFromNotice, enter, expect, frames, saveFrames, test, turn } from './report';
@@ -12,7 +13,7 @@ for (const width of [390, 1100]) {
       await trigger.click();
       await expect(sheet).toHaveAttribute('data-screen', 'menu');
       const menuInk = await sheet.locator('.sheet-title').evaluate(node => getComputedStyle(node).color);
-      await expect(sheet.locator('.sheet-handle')).toHaveCount(0);
+      await expect(sheet.locator('.sheet-handle')).toHaveCount(1);
       await sheet.locator('[data-action="' + next + '"]').click();
       await expect(sheet).toHaveAttribute('data-screen', next === 'facts-open' ? 'facts' : 'import-guide');
       await expect(sheet.locator('.sheet-title')).toHaveCSS('color', menuInk);
@@ -73,31 +74,87 @@ test.describe('poster history sheet', () => {
   });
 });
 
-test('after holding still, a short pull returns the mobile sheet and a long pull dismisses it', async ({ page }) => {
-  const holdBeforeReleaseMs = 150;
-  await page.goto('/');
-  await action(page, 'privacy-open').click();
-  const handle = page.locator('.sheet-handle');
-  await expect(handle).toBeInViewport();
-  await handle.evaluate(async node => {
-    await Promise.allSettled(node.closest('.sheet')!.getAnimations().map(animation => animation.finished));
+for (const width of [390, 1100]) {
+  test('every drawer closes from the same labelled handle at ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const sheet = page.locator('.sheet[data-state="open"]');
+    async function closesFromHandle(screen: string, trigger?: Locator) {
+      await expect(sheet).toHaveAttribute('data-screen', screen);
+      await sheet.evaluate(node => Promise.allSettled(node.getAnimations().map(animation => animation.finished)));
+      const handle = sheet.locator('.sheet-handle');
+      await expect(sheet.locator('[data-action="sheet-close"]')).toHaveCount(1);
+      await expect(handle).toHaveAccessibleName('关闭');
+      await expect(sheet.locator('.sheet-head button')).toHaveCount(0);
+      const box = await handle.evaluate(node => {
+        const frame = node.closest('.sheet')!.getBoundingClientRect();
+        const hit = node.getBoundingClientRect();
+        return {
+          width: hit.width,
+          height: hit.height,
+          offset: hit.left + hit.width / 2 - frame.left - frame.width / 2,
+          top: node.querySelector('.grabber')!.getBoundingClientRect().top - frame.top,
+        };
+      });
+      expect(box.width, screen).toBeGreaterThanOrEqual(88);
+      expect(box.height, screen).toBeGreaterThanOrEqual(36);
+      expect(Math.abs(box.offset), screen).toBeLessThan(1);
+      expect(box.top, screen).toBeCloseTo(10, 0);
+      await handle.click();
+      await expect(page.locator('.sheet')).toHaveCount(0);
+      if (trigger) await expect(trigger).toBeFocused();
+    }
+
+    await page.goto('/');
+    for (const screen of ['menu', 'privacy'] as const) {
+      const trigger = action(page, `${screen}-open`);
+      await trigger.click();
+      await closesFromHandle(screen, trigger);
+    }
+    await action(page, 'history-open').click();
+    await closesFromHandle('import-guide', action(page, 'history-open'));
+    await action(page, 'history-open').click();
+    await action(page, 'import-upload').click();
+    await closesFromHandle('import-upload', action(page, 'history-open'));
+
+    await page.goto('/?demo=crate');
+    await closesFromHandle('entry-notice');
+    const menu = action(page, 'menu-open');
+    await menu.click();
+    await closesFromHandle('menu', menu);
+    await menu.click();
+    await sheet.locator('[data-action="facts-open"]').click();
+    await closesFromHandle('facts', menu);
+    await action(page, 'poster-save').click();
+    await closesFromHandle('poster-preview', action(page, 'poster-save'));
   });
-  const box = (await handle.boundingBox())!;
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
-  for (const distance of [30, 640]) {
-    await page.mouse.move(x, y);
-    await page.mouse.down();
-    await page.mouse.move(x, y + distance, { steps: 10 });
-    const pulled = (await handle.boundingBox())!;
-    expect(pulled.y - box.y).toBeGreaterThan(8);
-    await new Promise(resolve => setTimeout(resolve, holdBeforeReleaseMs));
-    await page.mouse.up();
-    if (distance === 30) await expect.poll(async () => Math.abs((await handle.boundingBox())!.y - box.y)).toBeLessThan(1);
-  }
-  await expect(page.locator('.sheet-backdrop')).toHaveCount(0);
-  await expect(action(page, 'privacy-open')).toBeEnabled();
-});
+
+  test('after holding still, a short pull returns the drawer and a long pull dismisses it at ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const holdBeforeReleaseMs = 150;
+    await page.goto('/');
+    await action(page, 'privacy-open').click();
+    const handle = page.locator('.sheet-handle');
+    await expect(handle).toBeInViewport();
+    await handle.evaluate(async node => {
+      await Promise.allSettled(node.closest('.sheet')!.getAnimations().map(animation => animation.finished));
+    });
+    const box = (await handle.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    for (const distance of [30, 640]) {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x, y + distance, { steps: 10 });
+      const pulled = (await handle.boundingBox())!;
+      expect(pulled.y - box.y).toBeGreaterThan(8);
+      await new Promise(resolve => setTimeout(resolve, holdBeforeReleaseMs));
+      await page.mouse.up();
+      if (distance === 30) await expect.poll(async () => Math.abs((await handle.boundingBox())!.y - box.y)).toBeLessThan(1);
+    }
+    await expect(page.locator('.sheet-backdrop')).toHaveCount(0);
+    await expect(action(page, 'privacy-open')).toBeEnabled();
+  });
+}
 
 test('an aborted launch leaves a usable landing or error screen', async ({ page }) => {
   await openLogin(page);
