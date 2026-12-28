@@ -242,7 +242,7 @@
   function detailsMissing(slide: SlideId) {
     return (slide === 'new-vs-old' && !report.analysis.split.current.length && report.analysis.age.dated.length < 2) ||
       (slide === 'composers' && !report.composers.coveredCount) ||
-      (slide === 'genre-map' && !report.analysis.territories.groups.length);
+      (slide === 'genre-map' && !report.library.territories.groups.length);
   }
   const requestedIndex = $derived(pendingNavigation?.index ?? currentIndex);
   const measureReport = reportTracker();

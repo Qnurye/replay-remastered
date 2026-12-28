@@ -142,6 +142,8 @@ export interface SongHistory {
 }
 
 export interface RankedSong {
+  appleRank?: number;
+  earlierCredits?: Pick<RankedSong, 'composerName' | 'genreNames'>;
   catalogMatch?: { id: string; by: 'equivalent' | 'title' };
   importedArtistName?: string;
   history?: SongHistory;
@@ -312,6 +314,7 @@ export interface ReplayDataset {
   personaId?: string;
   personaLabel?: string;
   songs: RankedSong[];
+  earlierSongs?: RankedSong[];
   unavailableSongs?: Array<{ rank: number; id?: string }>;
   albums: RankedAlbum[];
   artists: RankedArtist[];
@@ -647,8 +650,11 @@ export interface Portrait {
 
 export type SongAnalysis = Pick<Portrait, 'tracks' | 'age' | 'sides' | 'split' | 'credits' | 'territories'>;
 
+export type SongLibrary = Pick<SongAnalysis, 'tracks' | 'credits' | 'territories'>;
+
 export interface ReplayReport {
   analysis: SongAnalysis;
+  library: SongLibrary;
   year: number;
   expectedYear: number;
   isOutdatedYear: boolean;

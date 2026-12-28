@@ -17,7 +17,7 @@ import { buildPortraitCopy, sanitizeDisplayText } from './copy/zh';
 import type {
   ExtendedAppleData, GenreSeasons, ListeningInsights, Portrait, PortraitAxisValue, PortraitComposerAlbum, PortraitCraft, PortraitEffectiveYear,
   PortraitFocusPole, PortraitFormatPole, PortraitPulse, RankedAlbum, RankedArtist, RankedSong, ReplayDataset, SlideId,
-  TierBEnrichment,
+  SongLibrary, TierBEnrichment,
 } from './types';
 
 const byRank = (a: { rank: number }, b: { rank: number }) => a.rank - b.rank;
@@ -58,13 +58,19 @@ export function localizeGenres<T extends { genreNames: string[] }>(item: T, loca
 export function rankedTracks(dataset: ReplayDataset) {
   const ranks = new Set<number>();
   const ids = new Set<string>();
+  const imported = dataset.source === 'local' || dataset.songs.some(song => song.appleRank !== undefined);
   return [...dataset.songs].sort(byRank).filter(song => {
     const { rank, id } = song;
     if (!hasSongTitle(song) || ranks.has(rank) || ids.has(id)) return false;
     ranks.add(rank);
     ids.add(id);
     return true;
-  }).map(song => ({ ...song, source: dataset.source }));
+  }).map(song => ({ ...song, source: dataset.source, ...(!imported && { appleRank: song.rank }) }));
+}
+
+export function chartedSongs(songs: readonly RankedSong[]) {
+  const official = songs.filter(song => song.appleRank !== undefined);
+  return official.length ? official : songs;
 }
 
 function paletteStats(songs: RankedSong[]) {
@@ -133,14 +139,14 @@ function leadProfile(tracks: RankedSong[], artist: string, album?: RankedAlbum):
     shortest: tracks.length >= 10 && tracks.every((song, index) => song.rank === index + 1 && validDuration(song))
       && rest.every(song => song.durationInMillis > a.durationInMillis),
     tripleFirst: !!record && !!performer && album?.rank === 1 && performer === nameKey(artist) && record === albumKey(a.albumName, a.artistName),
-    nextArtistRank: performer ? rest.find(song => song.rank <= 10 && nameKey(song.artistName) === performer)?.rank ?? null : null,
+    nextArtistRank: performer ? chartedSongs(tracks).find(song => song !== a && song.rank <= 10 && nameKey(song.artistName) === performer)?.rank ?? null : null,
   };
 }
 
 function mixProfile(tracks: RankedSong[], dataset: ReplayDataset): Portrait['mix'] {
-  const songs = tracks.filter(song => song.rank <= 10);
+  const songs = chartedSongs(tracks).filter(song => song.rank <= 10);
   const ranks = songs.map(rankOf);
-  const last = dataset.songs.reduce((end, song) => Math.max(end, song.rank), dataset.unavailableSongs?.at(-1)?.rank ?? 0);
+  const last = chartedSongs(dataset.songs).reduce((end, song) => Math.max(end, song.rank), dataset.unavailableSongs?.at(-1)?.rank ?? 0);
   const missingRanks = dataset.source !== 'demo'
     ? Array.from({ length: Math.min(last, 10) }, (_, index) => index + 1).filter(rank => !ranks.includes(rank)) : [];
   if (missingRanks.length || !songs.length || !songs.every(validDuration)) {
@@ -639,14 +645,25 @@ export function composerCoverage(credits: Portrait['credits']) {
 interface ListeningSignals {
   insights?: ListeningInsights;
   seasons?: GenreSeasons | null;
+  library?: SongLibrary;
+  imported?: boolean;
 }
 
-export function visibleSlides(portrait: Portrait, hasAlbums: boolean, { insights, seasons }: ListeningSignals = {}): SlideId[] {
-  const { tracks, credits, territories, age, split } = portrait;
+export function visibleSlides(
+  portrait: Portrait, hasAlbums: boolean, { insights, seasons, library = portrait, imported }: ListeningSignals = {},
+): SlideId[] {
+  const { tracks, age, split } = portrait;
+  const { credits, territories } = library;
+  const librarySlides: SlideId[] = [];
+  if (imported ? credits.length : credits.length >= 3 && composerCoverage(credits) >= 0.3 * library.tracks.length) {
+    librarySlides.push('composers');
+  }
+  if (territories.groups.length >= 2) librarySlides.push('genre-map');
   const showPulse = hasYearShape(insights) || new Set(portrait.pulse.monthly.filter(reportedArtist).map(entry => entry.month)).size >= 2;
   const showClock = hasClock(insights);
   if (tracks.length === 1) {
     const slides: SlideId[] = ['top-song'];
+    if (library.tracks.length > 1) slides.push(...librarySlides);
     if (showPulse) slides.push('year-pulse');
     if (showClock) slides.push('listening-clock');
     slides.push('share-poster');
@@ -659,8 +676,7 @@ export function visibleSlides(portrait: Portrait, hasAlbums: boolean, { insights
   if (age.dated.length > 1 && (split.current.length > 0 || (split.yearSpan !== null && split.yearSpan > 0))) {
     slides.push('new-vs-old');
   }
-  if (credits.length >= 3 && composerCoverage(credits) >= 0.3 * tracks.length) slides.push('composers');
-  if (territories.groups.length >= 2) slides.push('genre-map');
+  slides.push(...librarySlides);
   if (hasGenreSeasons(seasons)) slides.push('genre-seasons');
   if (showPulse) slides.push('year-pulse');
   if (showClock) slides.push('listening-clock');
@@ -687,6 +703,29 @@ export function analysisPortrait(
   return { ...combined, cues: copy(combined, year, slides).cues };
 }
 
+function withKnownCredits({ earlierCredits, ...song }: RankedSong): RankedSong {
+  if (!earlierCredits) return song;
+  const { composerName, genreNames } = earlierCredits;
+  return {
+    ...song,
+    composerName: nameKey(song.composerName) ? song.composerName : composerName,
+    genreNames: song.genreNames.some(nameKey) ? song.genreNames : genreNames,
+  };
+}
+
+export function songLibrary(analysis: Portrait, ranked: RankedSong[], dataset: ReplayDataset, locale: Locale): SongLibrary {
+  const { songs, earlierSongs = [], unavailableSongs, source, year } = dataset;
+  if (!earlierSongs.length && !ranked.some(song => song.earlierCredits)) return analysis;
+  const last = songs.reduce((end, song) => Math.max(end, song.rank), unavailableSongs?.at(-1)?.rank ?? 0);
+  const earlier = earlierSongs.map((song, index) => ({ ...song, rank: last + index + 1, source }));
+  const tracks = [...ranked, ...earlier].map(withKnownCredits);
+  return {
+    tracks: locale === 'zh' ? tracks : tracks.map(song => localizeGenres(song, locale)),
+    credits: composerCredits(tracks),
+    territories: genreProfile(tracks, analysis, year, locale).territories,
+  };
+}
+
 export function buildPortrait(
   dataset: ReplayDataset,
   slides?: SlideId[],
@@ -700,7 +739,7 @@ export function buildPortrait(
   const rankedAlbums = [...dataset.albums].sort(byRank);
   const albums = rankedAlbums.slice(0, 10);
   const artists = [...dataset.artists].sort(byRank);
-  const front = tracks.filter(song => song.rank <= 50);
+  const front = chartedSongs(tracks).filter(song => song.rank <= 50);
   const overlap = albumOverlap(front, albums);
   const portrait: Portrait = {
     ...profile, overlap,

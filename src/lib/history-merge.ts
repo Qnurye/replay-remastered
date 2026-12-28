@@ -6,6 +6,7 @@ import type { MonthlyHighlight, RankedArtist, RankedSong, ReplayDataset } from '
 
 type Chart = Pick<ReplayDataset, 'songs' | 'albums' | 'artists'>;
 type Highlight = NonNullable<MonthlyHighlight['topSong']>;
+type Credits = Pick<RankedSong, 'composerName' | 'genreNames'>;
 
 export function originalCover(song: Pick<RankedSong, 'artwork'>) {
   return !song.artwork.isPlaceholder && catalogImage(song.artwork.url);
@@ -92,6 +93,7 @@ function withDetails(song: RankedSong, other: RankedSong): RankedSong {
   return {
     ...song,
     history: song.history ?? other.history,
+    earlierCredits: song.earlierCredits ?? other.earlierCredits,
     name: song.name && song.name !== '未命名曲目' ? song.name : other.name,
     artistName: nameKey(song.artistName) || !nameKey(other.artistName) ? song.artistName : other.artistName,
     albumName: nameKey(song.albumName) ? song.albumName : other.albumName,
@@ -114,6 +116,50 @@ function withDetails(song: RankedSong, other: RankedSong): RankedSong {
     contentRating: song.contentRating || other.contentRating,
     previewUrl: song.previewUrl || other.previewUrl,
   };
+}
+
+export function withEarlierCredits(song: RankedSong, ...sources: Array<Credits | undefined>): RankedSong {
+  const known = [song.earlierCredits, ...sources].filter(source => source !== undefined);
+  const composerName = nameKey(song.composerName) ? undefined
+    : known.find(source => nameKey(source.composerName))?.composerName;
+  const genreNames = song.genreNames.some(nameKey) ? []
+    : known.find(source => source.genreNames.some(nameKey))?.genreNames ?? [];
+  return composerName || genreNames.length ? { ...song, earlierCredits: { composerName, genreNames } } : song;
+}
+
+function titleIndex(songs: RankedSong[]) {
+  const index = new Map<string, RankedSong[]>();
+  for (const song of songs) {
+    const title = canonical(song.name);
+    const group = index.get(title);
+    if (group) group.push(song);
+    else index.set(title, [song]);
+  }
+  return index;
+}
+
+export function foldEarlierSongs(
+  songs: RankedSong[], earlier?: RankedSong[], translate?: (artist: string) => string,
+): Pick<ReplayDataset, 'songs' | 'earlierSongs'> {
+  if (!earlier?.length) return { songs };
+  const titled = songs.filter(hasSongTitle);
+  const byId = new Map(titled.flatMap(song => song.catalogMatch ? [[song.catalogMatch.id, song] as const] : []));
+  for (const song of titled) byId.set(song.id, song);
+  const byTitle = titleIndex(titled);
+  const earlierByTitle = titleIndex(earlier);
+  const credited = new Map<RankedSong, RankedSong>();
+  const earlierSongs = earlier.filter(song => {
+    const title = canonical(song.name);
+    const candidates = byTitle.get(title) ?? [];
+    const match = byId.get(song.id) ?? (isCatalogId(song.id)
+      ? candidates.find(other => !isCatalogId(other.id)
+        && matchSong(other, earlierByTitle.get(title) ?? [], false, translate) === song)
+      : matchSong(song, candidates, false, translate));
+    if (!match) return true;
+    credited.set(match, withEarlierCredits(credited.get(match) ?? match, song, song.earlierCredits));
+    return false;
+  });
+  return { songs: songs.map(song => credited.get(song) ?? song), earlierSongs };
 }
 
 function enrichMonths(months: MonthlyHighlight[], songs: Map<string, RankedSong>) {
@@ -153,7 +199,8 @@ function matchedHistory(local: ReplayDataset, catalog: Chart, matches: Map<strin
 }
 
 export function enrichHistory(local: ReplayDataset, catalog: Chart) {
-  return matchedHistory(local, catalog, new Map(catalog.songs.map(song => [song.id, song])));
+  const enriched = matchedHistory(local, catalog, new Map(catalog.songs.map(song => [song.id, song])));
+  return { ...enriched, ...foldEarlierSongs(enriched.songs, enriched.earlierSongs) };
 }
 
 function combineRankings<T extends RankedArtist>(
@@ -246,14 +293,15 @@ function mergeHistory(history: ReplayDataset, replay: ReplayDataset) {
     linked.set(match.id, song);
   }
   const local = matchedHistory(supplementFromHighlights(history, official), official, matches);
-  const songs = official.songs.map(song => {
+  const combined = official.songs.map((song): RankedSong => {
     const match = linked.get(song.id);
-    return match ? withDetails(song, match) : song;
+    return { ...(match ? withDetails(song, match) : song), appleRank: song.rank };
   });
-  let rank = songs.reduce((max, song) => Math.max(max, song.rank), official.unavailableSongs?.at(-1)?.rank ?? 0);
+  let rank = combined.reduce((max, song) => Math.max(max, song.rank), official.unavailableSongs?.at(-1)?.rank ?? 0);
   for (const song of local.songs) {
-    if (!matches.has(song.id)) songs.push({ ...song, rank: ++rank });
+    if (!matches.has(song.id)) combined.push({ ...song, rank: ++rank });
   }
+  const { songs, earlierSongs } = foldEarlierSongs(combined, history.earlierSongs, translate);
   const allSongs = new Map(songs.map(song => [song.id, song]));
   const months = new Map(local.extended?.monthly.map(entry => [entry.month, entry]));
   for (const entry of official.extended?.monthly ?? []) {
@@ -269,6 +317,7 @@ function mergeHistory(history: ReplayDataset, replay: ReplayDataset) {
   };
   const dataset = {
     ...official, songs, extended,
+    ...(earlierSongs && { earlierSongs }),
     ...(history.insights && { insights: history.insights }),
     artists: combineRankings(official.artists, local.artists, artist => canonical(artist.name)),
     albums: combineRankings(official.albums, local.albums,

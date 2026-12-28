@@ -1,5 +1,6 @@
 import { isZhLocale, quoteTitle, t, type Locale } from './i18n';
 import { shortLabel } from './genre-reading';
+import { chartedSongs } from './portrait';
 import type { RankedSong, ReplayReport } from './types';
 
 const CHART_FRONT = 50;
@@ -10,7 +11,7 @@ interface Collection {
 }
 
 export function chartFront(tracks: readonly RankedSong[]) {
-  return tracks.filter(song => song.rank <= CHART_FRONT);
+  return chartedSongs(tracks).filter(song => song.rank <= CHART_FRONT);
 }
 
 export function chartScope(front: readonly RankedSong[], source: ReplayReport['source'], locale: Locale) {
