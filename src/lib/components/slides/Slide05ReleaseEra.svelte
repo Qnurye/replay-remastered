@@ -121,6 +121,7 @@
 
   let press: Press | null = null;
   let railGrab = 0;
+  let grabStart = 0;
   let bayWidth = $state(0);
   let bayHeight = $state(0);
   let placedWidth = 0;
@@ -481,7 +482,10 @@
 
   function yearAt(event: PointerEvent) {
     if (!railSpans.length) return;
-    const bucket = buckets[locate(railSpans, event.clientX + railGrab).index];
+    const edge = railGrab > 0 ? railSpans[0][0] : railSpans.at(-1)![1];
+    const span = edge - grabStart;
+    const remaining = span ? clamp((edge - event.clientX) / span, 0, 1) : 1;
+    const bucket = buckets[locate(railSpans, event.clientX + railGrab * remaining).index];
     if (bucket) peekYear = bucket.year;
   }
 
@@ -524,6 +528,7 @@
     railLayout = measurePreview();
     railPointer = event.pointerId;
     touchPreview = event.pointerType === 'touch';
+    grabStart = event.clientX;
     railGrab = largePreview ? grabOffset(event) : 0;
     rail.setPointerCapture(railPointer);
     yearAt(event);

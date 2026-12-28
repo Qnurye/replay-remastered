@@ -86,6 +86,30 @@ test('picking up the year off centre keeps it selected until it is dragged', asy
   await expect(slider).toHaveAttribute('aria-valuenow', dragged);
 });
 
+test('dragging from either outer corner of the year tab reaches the far end at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await enter(page);
+  await turn(page, 'release-era');
+  const slider = rail(page);
+  await slider.press('Home');
+  await slider.scrollIntoViewIfNeeded();
+  for (const right of [true, false]) {
+    const handle = (await slider.locator('.handle').boundingBox())!;
+    const track = (await slider.boundingBox())!;
+    const x = handle.x + (right ? handle.width - 3 : 3);
+    const y = handle.y + handle.height / 2;
+    const before = await slider.getAttribute('aria-valuenow');
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await expect(slider).toHaveAttribute('aria-valuenow', before!);
+    await page.mouse.move(track.x + (right ? track.width - 1 : 1), y, { steps: 8 });
+    await page.mouse.up();
+    const target = await slider.getAttribute(right ? 'aria-valuemax' : 'aria-valuemin');
+    await expect(slider).toHaveAttribute('aria-valuenow', target!);
+  }
+});
+
 test('song titles link out while comparison cards still switch sides', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await enter(page);
