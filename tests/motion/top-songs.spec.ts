@@ -76,7 +76,10 @@ test('each comparison bar keeps its own name and length on one shared time scale
   const [first, second] = layout.blocks;
   expect(first.x).toBeCloseTo(layout.whole.x, 0);
   expect((second.x - first.x) / layout.whole.width).toBeCloseTo(142 / 451, 2);
-  expect(second.x - first.right).toBeGreaterThanOrEqual(2);
+  for (const [index, block] of layout.blocks.slice(1).entries()) {
+    expect(block.left - layout.blocks[index].right).toBeCloseTo(3, 1);
+    expect(block.left - first.left).toBeCloseTo(Math.round(block.left - first.left), 1);
+  }
   expect(layout.story.bottom).toBeLessThan(layout.pack.y);
   expect(layout.replay.y - layout.pack.y).toBeCloseTo(layout.pack.right - layout.replay.right, 0);
   expect(layout.replay.bottom).toBeLessThanOrEqual(layout.whole.y);

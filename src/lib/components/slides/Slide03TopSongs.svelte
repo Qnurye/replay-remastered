@@ -484,8 +484,8 @@
                       <span
                         class="block"
                         class:is-last={index === blockCount - 1}
-                        style:left={`${(start * playShare * 100).toFixed(3)}%`}
-                        style:--share={`${(plays * playShare * 100).toFixed(3)}%`}
+                        style:--from={`${start * playShare * 100}%`}
+                        style:--to={`${(start + plays) * playShare * 100}%`}
                       ></span>
                     {/each}
                   </span>
@@ -814,9 +814,18 @@
   }
 
   .block {
-    width: calc(var(--share) - var(--bar-gap));
+    left: var(--from);
+    right: calc(100% - var(--to) + var(--bar-gap));
+    min-width: 1px;
     background: color-mix(in srgb, var(--text-primary) 86%, transparent);
     animation: pop 380ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+
+  @supports (left: round(nearest, 1%, 1px)) {
+    .block {
+      left: round(nearest, var(--from), 1px);
+      right: calc(100% - round(nearest, var(--to), 1px) + var(--bar-gap));
+    }
   }
 
   .block.is-last {
