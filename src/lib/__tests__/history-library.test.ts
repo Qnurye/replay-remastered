@@ -5,6 +5,7 @@ import { hydrateHistory } from '../api/history-catalog';
 import { chapterFacts } from '../chapter-facts';
 import { chartFront } from '../collection-lead';
 import { loadDemoScenario } from '../demo/datasets';
+import { genreReading } from '../genre-reading';
 import { trackAt } from '../report-tracks';
 import { historySources, parsePlayHistoryCsvText, parsePlayHistoryImport } from '../tier-b';
 import type { RankedSong, ReplayDataset } from '../types';
@@ -105,6 +106,9 @@ it('keeps Apple ranks and gaps, and never promotes imported songs into a short t
     [expect.stringMatching(/^local-song-/), undefined], ['902', undefined],
   ]);
   expect(report.topSongs.map(song => song.rank)).toEqual([1, 4, 7]);
+  const tracks = report.portrait.tracks.map(song => ({ ...song, durationInMillis: song.appleRank ? 180000 : 420000 }));
+  const reading = genreReading('electronic', tracks, [8], null, 2026, 'en');
+  expect(reading?.aside).not.toContain('7:00');
   expect(chartFront(report.portrait.tracks).map(song => song.rank)).toEqual([1, 4, 7]);
   expect(report.portrait.overlap).toEqual(apple.portrait.overlap);
   expect(report.portrait.mix).toEqual(apple.portrait.mix);

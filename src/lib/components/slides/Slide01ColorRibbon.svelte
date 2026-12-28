@@ -1,5 +1,6 @@
 <script lang="ts">
   import { catalogLabel } from '../../copy/display-text';
+  import { chartPosition } from '../../report-tracks';
   import { artworkThumb } from '../../api/apple-artwork';
   import { lightweightReport } from '../../report-recovery';
   import RollingNumber from '../../ui/RollingNumber.svelte';
@@ -109,6 +110,7 @@
   const last = $derived(Math.max(0, stripes.length - 1));
   const cursor = $derived(destination ?? (dragging ? center : restIndex));
   const active = $derived<Stripe | undefined>(stripes[center]);
+  const position = $derived(active && chartPosition(active.song));
   const visible = $derived.by(() => {
     const list: number[] = [];
     for (let index = Math.max(0, windowStart - radius); index <= Math.min(last, windowEnd + radius); index += 1) {
@@ -521,7 +523,7 @@
     aria-valuemin={1}
     aria-valuemax={stripes.length}
     aria-valuenow={center + 1}
-    aria-valuetext={active ? `#${active.song.rank} ${catalogLabel([active.song.name, active.song.artistName].filter(Boolean).join(', '))}` : ''}
+    aria-valuetext={active ? [position && `#${position}`, catalogLabel([active.song.name, active.song.artistName].filter(Boolean).join(', '))].filter(Boolean).join(' ') : ''}
     data-interactive
     bind:clientWidth={stageWidth}
     style={`--sleeve: ${sleeve}px; --spotlight: ${active?.hex ?? 'var(--accent)'}`}

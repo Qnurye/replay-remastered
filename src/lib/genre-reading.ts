@@ -1,6 +1,7 @@
 import { nameKey, validDuration } from './catalog-name';
 import { sanitizeDisplayText } from './copy/display-text';
 import { olderReleaseAge } from './listening-preference';
+import { chartedSongs } from './report-tracks';
 import { t, type Locale } from './i18n';
 import { genreNotes } from './i18n/genre-notes';
 import { genreLabels, listenerNotes } from './i18n/listener-notes';
@@ -122,7 +123,8 @@ export function genreReading(
     };
   }
 
-  const top = songs.filter(song => song.rank <= 10);
+  const chart = chartedSongs(tracks);
+  const top = chart.filter(song => song.rank <= 10 && selected.has(song.rank));
   if (genre === 'electronic' || genre === 'ambient' || genre === 'dance' || genre === 'jazz') {
     const extended = top.find(song => validDuration(song) && song.durationInMillis > 360_000 && shortLabel(song.name));
     if (extended) {
@@ -154,10 +156,10 @@ export function genreReading(
 
   const [hits] = groupBy(top, song => nameKey(shortLabel(song.artistName)));
   const artist = hits?.length >= 3 ? shortLabel(hits[0].artistName) : '';
-  const sameArtistOutsideGenre = artist && tracks.some(song =>
+  const sameArtistOutsideGenre = artist && chart.some(song =>
     song.rank <= 10 && !selected.has(song.rank) && nameKey(song.artistName) === nameKey(artist));
   const hit = artist && !sameArtistOutsideGenre ? shortLabel(hits[0].name) : '';
-  const [featured] = groupBy(songs.filter(song => song.rank <= 50), albumKey);
+  const [featured] = groupBy(chart.filter(song => song.rank <= 50 && selected.has(song.rank)), albumKey);
   if (featured?.length >= 3 && shortLabel(featured[0].albumName)) {
     const key = albumKey(featured[0]);
     const album = tracks.filter(song => albumKey(song) === key);
@@ -166,9 +168,9 @@ export function genreReading(
     if (genre === 'soundtrack' && pick) {
       return { aside: notes.score(title, album.length, pick), ...examples(title, album, [album[0]]) };
     }
-    const limit = Math.min(50, tracks.length);
+    const limit = chart.filter(song => song.rank <= 50).length;
     if ((genre !== 'hipHop' || !hit) && featured.length >= Math.max(5, limit * 0.18)) {
-      const front = album.filter(song => song.rank <= 50);
+      const front = chart.filter(song => song.rank <= 50 && albumKey(song) === key);
       const listener = listenerNotes[locale];
       const aside = pick && nameKey(title) !== nameKey(pick)
         ? notes.pick(title, pick)

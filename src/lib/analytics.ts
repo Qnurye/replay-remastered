@@ -3,9 +3,9 @@ import { hasSongTitle } from './catalog-name';
 import { getLocale, t, type Locale } from './i18n';
 import { buildSlidePalette, coverSwatch, hexToRgb, normalizeHex, rgbToHsl } from './color';
 import { sanitizeDisplayText } from './copy/zh';
-import { trackAt } from './report-tracks';
+import { chartedSongs, trackAt } from './report-tracks';
 import {
-  analysisPortrait, buildPortrait, chartedSongs, composerCoverage, localizeGenres, rankedTracks, songLibrary, visibleSlides,
+  analysisPortrait, buildPortrait, composerCoverage, localizeGenres, rankedTracks, songLibrary, visibleSlides,
 } from './portrait';
 import { factsSummaryCopy } from './i18n/facts-summary';
 import { genreBands, genreLead, genreSeasons, genreShift, peakHour } from './listening-insights';

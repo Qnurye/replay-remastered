@@ -198,6 +198,16 @@ it('matches exact identifiers before equivalent versions without losing either p
   expect(dataset.songs.reduce((n, song) => n + song.history!.plays, 0)).toBe(tierB.totalPlays);
 });
 
+it('matches the equivalent ID returned with a Replay song only when its original has no match', () => {
+  const replay = { ...track('501', 4), catalogMatch: { id: '222', by: 'equivalent' as const } };
+  const { dataset, tierB } = historySources(imported(), live([replay]));
+  expect(tierB.chart?.shared).toBe(1);
+  expect(dataset.songs.map(song => song.id)).toEqual(['501', '111', '333']);
+  expect(dataset.songs[0]).toMatchObject({ appleRank: 4, history: { plays: 2 } });
+  const exact = historySources(imported(), live([replay, track('222', 7)]));
+  expect(exact.dataset.songs.map(song => song.history?.plays)).toEqual([undefined, 2, 5, 1]);
+});
+
 it('preserves monthly artwork, fills absent monthly winners, and uses recent covers without inventing new plays', () => {
   const input = imported();
   const official = live();

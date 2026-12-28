@@ -3,6 +3,14 @@ import type { RankedSong, ReplayReport, SongAnalysis } from './types';
 
 const indices = new WeakMap<RankedSong[], Map<number, RankedSong>>();
 
+export function chartPosition(song: RankedSong) {
+  return song.source === 'apple-music' ? song.appleRank : song.rank;
+}
+
+export function chartedSongs(songs: readonly RankedSong[]) {
+  return songs.filter(song => chartPosition(song) !== undefined);
+}
+
 export function trackAt({ tracks }: Pick<SongAnalysis, 'tracks'>, rank?: number | null) {
   if (rank == null) return null;
   const candidate = tracks[rank - 1];

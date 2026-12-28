@@ -1,6 +1,6 @@
 import { isZhLocale, quoteTitle, t, type Locale } from './i18n';
 import { shortLabel } from './genre-reading';
-import { chartedSongs } from './portrait';
+import { chartedSongs } from './report-tracks';
 import type { RankedSong, ReplayReport } from './types';
 
 const CHART_FRONT = 50;

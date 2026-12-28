@@ -55,6 +55,15 @@ it('identifies an older chart when the poster wordmark names a different year', 
   expect(page.text.mock.calls.slice(0, 2).map(([line]) => line)).toEqual(['我的 2025', '年度随身听']);
 });
 
+it('does not print the internal position of a history addition to a short Apple chart', () => {
+  const page = canvas();
+  const tracks = songs.map(song => ({ ...song, source: 'apple-music' as const, appleRank: song.rank === 8 ? undefined : song.rank }));
+  colorRibbonPoster(page, { ...story, tracks });
+  const lines = page.text.mock.calls.map(([text]) => text);
+  expect(lines).toContain(songs[7].name);
+  expect(lines).not.toContain('年度单曲榜第 8 名');
+});
+
 it.each([undefined, '32,100'])('stacks the heading, sleeve, player and rail without collisions, minutes=%s', minutes => {
   const { blocks } = capturePage(
     { report, locale: 'zh', palette: report.masterPalette, heavy: false },

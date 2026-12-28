@@ -285,6 +285,18 @@ function mergeHistory(history: ReplayDataset, replay: ReplayDataset) {
       linked.set(match.id, song);
     }
   }
+  const equivalents = new Map<string, RankedSong | null>();
+  for (const song of official.songs) {
+    const alias = song.catalogMatch;
+    if (alias?.by !== 'equivalent' || linked.has(song.id)) continue;
+    equivalents.set(alias.id, equivalents.has(alias.id) ? null : song);
+  }
+  for (const song of history.songs) {
+    const match = equivalents.get(song.id);
+    if (!match || matches.has(song.id)) continue;
+    matches.set(song.id, match);
+    linked.set(match.id, song);
+  }
   for (const song of history.songs) {
     if (matches.has(song.id) || (isCatalogId(song.id) && !song.catalogMatch)) continue;
     const match = song.catalogMatch ? byId.get(song.catalogMatch.id) : matchSong(song, official.songs, false, translate);
@@ -308,6 +320,7 @@ function mergeHistory(history: ReplayDataset, replay: ReplayDataset) {
     const fallback = months.get(entry.month);
     months.set(entry.month, {
       ...entry, topSong: entry.topSong ?? fallback?.topSong, topArtist: entry.topArtist ?? fallback?.topArtist,
+      topAlbum: entry.topAlbum ?? fallback?.topAlbum,
     });
   }
   const extra = official.extended ?? local.extended;

@@ -1,4 +1,5 @@
 import { hasMonthlyLeaders } from './monthly-leaders';
+import { chartedSongs } from './report-tracks';
 import { canonical, hasSongTitle, nameKey, validDuration } from './catalog-name';
 import { formatCountryName, getLocale, t, type Locale } from './i18n';
 import { albumMinimum, artistMinimum, datedMinimum, titleTrackMinimum } from './eligibility';
@@ -66,11 +67,6 @@ export function rankedTracks(dataset: ReplayDataset) {
     ids.add(id);
     return true;
   }).map(song => ({ ...song, source: dataset.source, ...(!imported && { appleRank: song.rank }) }));
-}
-
-export function chartedSongs(songs: readonly RankedSong[]) {
-  const official = songs.filter(song => song.appleRank !== undefined);
-  return official.length ? official : songs;
 }
 
 function paletteStats(songs: RankedSong[]) {
@@ -144,9 +140,10 @@ function leadProfile(tracks: RankedSong[], artist: string, album?: RankedAlbum):
 }
 
 function mixProfile(tracks: RankedSong[], dataset: ReplayDataset): Portrait['mix'] {
-  const songs = chartedSongs(tracks).filter(song => song.rank <= 10);
+  const chart = chartedSongs(tracks);
+  const songs = chart.filter(song => song.rank <= 10);
   const ranks = songs.map(rankOf);
-  const last = chartedSongs(dataset.songs).reduce((end, song) => Math.max(end, song.rank), dataset.unavailableSongs?.at(-1)?.rank ?? 0);
+  const last = Math.max(chart.at(-1)?.rank ?? 0, dataset.unavailableSongs?.at(-1)?.rank ?? 0);
   const missingRanks = dataset.source !== 'demo'
     ? Array.from({ length: Math.min(last, 10) }, (_, index) => index + 1).filter(rank => !ranks.includes(rank)) : [];
   if (missingRanks.length || !songs.length || !songs.every(validDuration)) {
