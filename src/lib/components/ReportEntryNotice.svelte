@@ -112,20 +112,21 @@
       <p class="entry-hint"><ReadingText text={copy.iosTip} /></p>
     {/if}
   </div>
-  <button
-    data-action="preview-toggle"
-    type="button"
-    class="entry-listen"
-    aria-pressed={listen}
-    disabled={!canListen}
-    onclick={() => (wantsMusic = !wantsMusic)}
-  >
-    <span class="listen-mark">
-      <GlassLens />
-      <ListenIcon on={listen} />
-    </span>
-    {copy.listen}
-  </button>
+  {#if canListen}
+    <button
+      data-action="preview-toggle"
+      type="button"
+      class="entry-listen"
+      aria-pressed={listen}
+      onclick={() => (wantsMusic = !wantsMusic)}
+    >
+      <span class="listen-mark">
+        <GlassLens />
+        <ListenIcon on={listen} />
+      </span>
+      {copy.listen}
+    </button>
+  {/if}
   <div class="sheet-actions">
     {#if offerFullscreen}
       <button data-action="entry-fullscreen" type="button" class="sheet-primary" onclick={enterFullscreen}>
@@ -180,11 +181,6 @@
     cursor: pointer;
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
-  }
-
-  .entry-listen:disabled {
-    opacity: 0.5;
-    cursor: default;
   }
 
   .listen-mark {

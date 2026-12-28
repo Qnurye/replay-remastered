@@ -9,8 +9,6 @@ export interface ReportEntryCopy {
   start: string;
   iosTip: string;
   listen: string;
-  connectToListen: string;
-  noPreviews: string;
 }
 
 export const reportEntry: Record<Locale, ReportEntryCopy> = {
@@ -23,8 +21,6 @@ export const reportEntry: Record<Locale, ReportEntryCopy> = {
     start: '开始观看',
     iosTip: '为获得更好的观看体验，可在 Safari 中隐藏工具栏，或将本页添加到主屏幕。',
     listen: '开启音乐',
-    connectToListen: '连接 Apple Music 后可以试听。',
-    noPreviews: '这首歌暂时无法试听。',
   },
   'zh-TW': {
     title: '觀看提示',
@@ -35,8 +31,6 @@ export const reportEntry: Record<Locale, ReportEntryCopy> = {
     start: '開始觀看',
     iosTip: '為獲得更好的觀看體驗，可在 Safari 隱藏工具列，或將此頁加入主畫面。',
     listen: '開啟音樂',
-    connectToListen: '連接 Apple Music 後可以試聽。',
-    noPreviews: '這首歌暫時無法試聽。',
   },
   en: {
     title: 'Before you start',
@@ -47,8 +41,6 @@ export const reportEntry: Record<Locale, ReportEntryCopy> = {
     start: 'Start',
     iosTip: 'For a better view, hide the toolbar in Safari or add this page to your Home Screen.',
     listen: 'Turn on music',
-    connectToListen: 'Connect Apple Music to hear previews.',
-    noPreviews: 'No preview is available here.',
   },
   ja: {
     title: 'ご覧になる前に',
@@ -59,8 +51,6 @@ export const reportEntry: Record<Locale, ReportEntryCopy> = {
     start: '始める',
     iosTip: 'より快適に見るには、Safari でツールバーを隠すか、このページをホーム画面に追加してください。',
     listen: '音楽をオンにする',
-    connectToListen: 'Apple Music に接続すると試聴できます。',
-    noPreviews: 'ここでは試聴できません。',
   },
   ko: {
     title: '시청 안내',
@@ -71,8 +61,6 @@ export const reportEntry: Record<Locale, ReportEntryCopy> = {
     start: '시작하기',
     iosTip: '더 편하게 보려면 Safari에서 도구 막대를 가리거나 이 페이지를 홈 화면에 추가하세요.',
     listen: '음악 켜기',
-    connectToListen: 'Apple Music에 연결하면 미리들을 수 있습니다.',
-    noPreviews: '여기서는 미리 들을 수 없습니다.',
   },
   fr: {
     title: 'Avant de commencer',
@@ -83,8 +71,6 @@ export const reportEntry: Record<Locale, ReportEntryCopy> = {
     start: 'Commencer',
     iosTip: 'Pour en profiter pleinement, masquez la barre d’outils de Safari ou ajoutez la page à l’écran d’accueil.',
     listen: 'Activer la musique',
-    connectToListen: 'Connectez Apple Music pour écouter des extraits.',
-    noPreviews: 'Aucun extrait disponible ici.',
   },
   es: {
     title: 'Antes de empezar',
@@ -95,7 +81,5 @@ export const reportEntry: Record<Locale, ReportEntryCopy> = {
     start: 'Empezar',
     iosTip: 'Para verlo mejor, oculta la barra de herramientas de Safari o añade la página a la pantalla de inicio.',
     listen: 'Activar la música',
-    connectToListen: 'Conecta Apple Music para escuchar fragmentos.',
-    noPreviews: 'No hay fragmentos disponibles aquí.',
   },
 };

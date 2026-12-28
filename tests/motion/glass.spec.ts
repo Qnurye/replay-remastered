@@ -53,7 +53,7 @@ for (const fallback of [false, true]) {
       Object.defineProperty(window, 'OffscreenCanvas', { value: undefined });
     });
     const coverColors = ['ffffff', 'f5f2eb', '223344', 'ffffff'];
-    await openLogin(page, { coverColors });
+    await openLogin(page, { coverColors, previews: true });
     await expect(page.locator('.landing')).toHaveCount(0);
     await page.evaluate(() => window.dispatchEvent(new Event('accept-login')));
     await continueFromNotice(page);

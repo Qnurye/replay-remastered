@@ -40,6 +40,19 @@ async function silenceAudio(page: Page) {
   });
 }
 
+test('a chart without previews offers no music switch in the notice or the report', async ({ page }) => {
+  await silenceAudio(page);
+  await openLogin(page);
+  await page.evaluate(() => window.dispatchEvent(new Event('accept-login')));
+  await expect(page.getByRole('alertdialog')).toBeVisible();
+  await expect(page.locator('.entry-listen')).toHaveCount(0);
+  await continueFromNotice(page);
+  await expect(action(page, 'player-play')).toBeDisabled();
+  await expect(page.locator('.chrome .listen-toggle')).toHaveCount(0);
+  await expect(page.locator('.chrome .download')).toBeVisible();
+  await expect(page.locator('html')).not.toHaveAttribute('data-plays');
+});
+
 for (const optIn of [false, true]) {
   test('report playback only starts on request with entry opt-in ' + optIn, async ({ page }) => {
     await silenceAudio(page);
@@ -47,6 +60,7 @@ for (const optIn of [false, true]) {
     await page.evaluate(() => window.dispatchEvent(new Event('accept-login')));
     const entry = page.getByRole('alertdialog').getByRole('button', { name: '开启音乐' });
     await expect(entry).toBeEnabled();
+    await expect(page.locator('.chrome .listen-toggle')).toHaveCount(0);
     await expect(entry).toHaveAttribute('aria-pressed', 'false');
     if (optIn) await entry.click();
     await expect(entry).toHaveAttribute('aria-pressed', String(optIn));
@@ -82,6 +96,7 @@ test('an Apple chart without imported history plays catalog previews and disable
   const card = page.locator('.now-playing');
   const play = action(page, 'player-play');
   await expect(card).toContainText('Song 0');
+  await expect(page.locator('.chrome .listen-toggle')).toBeVisible();
   await expect(play).toBeEnabled();
   await play.click();
   await expect(action(page, 'player-pause')).toBeVisible();
@@ -90,6 +105,7 @@ test('an Apple chart without imported history plays catalog previews and disable
   await action(page, 'player-pause').click();
   await action(page, 'player-forward').click();
   await expect(card).toContainText('Song 1');
+  await expect(page.locator('.chrome .listen-toggle')).toHaveCount(0);
   await expect(play).toBeDisabled();
   await expect(card).not.toContainText('#');
   await expect(page.locator('html')).toHaveAttribute('data-plays', '1');

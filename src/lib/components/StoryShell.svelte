@@ -180,7 +180,6 @@
   const WAVE_DELAY_MS = 900;
   const WAVE_PULSE_GAP_MS = 400;
   const YIELD_MARGIN_PX = 8;
-  const HINT_MS = 3000;
 
   let activeIndex = $state(0);
   let pendingNavigation = $state.raw<{ index: number; slide: SlideId; method?: Navigation } | null>(null);
@@ -269,24 +268,14 @@
     if (activeSlide === 'top-song') return resolveSides(report.portrait).a;
   });
   const openingPreview = $derived(reportPreview(report, appleConnected, focusedTrack));
-  const listenHint = $derived(openingPreview ? undefined : !appleConnected || report.source === 'demo'
-    ? listenCopy.connectToListen : listenCopy.noPreviews);
-  let listenHintVisible = $state(false);
-  let listenHintTimer: ReturnType<typeof setTimeout> | undefined;
 
   function startPreviews() {
     if (openingPreview && !previewing) void player.toggle(openingPreview, { allowSynth: false });
   }
 
   function togglePreviews() {
-    clearTimeout(listenHintTimer);
-    listenHintVisible = false;
     if (previewing) player.stop();
-    else if (openingPreview) startPreviews();
-    else {
-      listenHintVisible = true;
-      listenHintTimer = setTimeout(() => (listenHintVisible = false), HINT_MS);
-    }
+    else startPreviews();
   }
 
   function paletteFor(slide: SlideId): SlidePalette {
@@ -362,7 +351,7 @@
   let threadNode = $state<HTMLElement | null>(null);
   let waving = $state(false);
   let chromeLeft = $state<HTMLElement | null>(null);
-  let listenButton = $state<HTMLButtonElement>();
+  let chromeActions: HTMLDivElement;
   let downloadButton = $state<HTMLButtonElement>();
   let swipeHint = $state<'waiting' | 'ready' | 'done'>('waiting');
   let nextArrow = $state<SVGSVGElement>();
@@ -379,7 +368,7 @@
 
   function runWave(surface: HTMLElement) {
     const wordmark = chromeLeft;
-    const controls = listenButton;
+    const controls = chromeActions;
     let wordmarkBounds: DOMRect | undefined;
     let controlBounds: DOMRect | undefined;
     const measure = () => {
@@ -483,7 +472,6 @@
     navigation += 1;
     pendingNavigation = null;
     player.stop();
-    clearTimeout(listenHintTimer);
     catchRig.destroy();
     releaseMotion();
   });
@@ -835,13 +823,12 @@
     <div class="chrome-left" bind:this={chromeLeft}>
       <span class="wordmark"><Wordmark /></span>
     </div>
-    <div class="chrome-actions">
-      <div class="listen" class:is-held={entryOpen}>
+    <div class="chrome-actions" bind:this={chromeActions}>
+      {#if openingPreview && !entryOpen}
         <button
           data-action="preview-toggle"
           type="button"
           class="listen-toggle"
-          bind:this={listenButton}
           title={listenCopy.listen}
           aria-label={listenCopy.listen}
           aria-pressed={previewing}
@@ -852,8 +839,7 @@
           <GlassLens backdrop="floating" refraction={glassSource} />
           <ListenIcon on={previewing} />
         </button>
-        <span class="listen-hint" role="status">{listenHintVisible ? listenHint : ''}</span>
-      </div>
+      {/if}
       <PosterDownload
         bind:button={downloadButton}
         expanded={!!download}
@@ -1266,23 +1252,13 @@
     margin: var(--chrome-inset) var(--chrome-gutter) 0 auto;
   }
 
-  .listen {
-    position: relative;
-    width: var(--chrome-size);
-    height: var(--chrome-size);
-  }
-
-  .listen.is-held {
-    visibility: hidden;
-  }
-
   .listen-toggle {
     position: relative;
     display: inline-flex;
     justify-content: center;
     align-items: center;
-    width: 100%;
-    height: 100%;
+    width: var(--chrome-size);
+    height: var(--chrome-size);
     padding: 0;
     border: 0;
     border-radius: 50%;
@@ -1306,20 +1282,6 @@
   .listen-toggle:focus-visible {
     outline: 2px solid currentColor;
     outline-offset: 2px;
-  }
-
-  .listen-hint:not(:empty) {
-    position: absolute;
-    top: calc(100% + 8px);
-    right: 0;
-    width: max-content;
-    max-width: min(240px, 60vw);
-    padding: 7px 12px;
-    border-radius: 12px;
-    background: var(--bg);
-    color: var(--text-primary);
-    font: 500 13px/1.4 var(--font-ui);
-    pointer-events: none;
   }
 
   .notice {
