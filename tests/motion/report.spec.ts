@@ -425,7 +425,7 @@ test('tap, drag past the edge and reverse on each shared tab bar', async ({ page
     await checkPaintedLabels(tab, screen + '-initial');
     if (webgl) {
       await tab.locator('.lens-canvas').evaluate((canvas, seen) => { seen.add(canvas); }, canvases);
-      if (screen !== 'year-pulse') await checkRefraction(tab, screen);
+      await checkRefraction(tab, screen);
     }
     const choice = tab.locator('button[aria-pressed=true]');
     const initial = await choice.getAttribute('value');

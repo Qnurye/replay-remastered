@@ -43,6 +43,20 @@ export async function checkPaintedLabels(tab: Locator, name: string) {
 }
 
 export async function checkRefraction(tab: Locator, name: string) {
+  const breathing = await tab.page().locator('.mesh-field').evaluateHandle(field => {
+    const animations = field.getAnimations().filter(animation => animation.playState === 'running');
+    animations.forEach(animation => animation.pause());
+    return animations;
+  });
+  try {
+    await measureRefraction(tab, name);
+  } finally {
+    await breathing.evaluate(animations => animations.forEach(animation => animation.play()));
+    await breathing.dispose();
+  }
+}
+
+async function measureRefraction(tab: Locator, name: string) {
   const page = tab.page();
   const choice = tab.locator('button[aria-pressed=true]');
   await tab.scrollIntoViewIfNeeded();
@@ -80,8 +94,8 @@ export async function checkRefraction(tab: Locator, name: string) {
     const cy = (box.y - clip.y + box.height / 2) * dpr;
     const tone = new OffscreenCanvas(1, 1).getContext('2d')!;
     const buttons = node.querySelectorAll('button');
-    return [-1, 1].map((side, index) => {
-      const offset = (box.width - 6) / 4 * side * dpr;
+    return Array.from(buttons, (button, index) => {
+      const offset = (box.width - 6) * ((index + 0.5) / buttons.length - 0.5) * dpr;
       let changed = 0;
       const samples: { x: number; y: number; ink: number }[] = [];
       for (let y = -6 * dpr; y <= 6 * dpr; y++) {
@@ -94,7 +108,6 @@ export async function checkRefraction(tab: Locator, name: string) {
         }
       }
       const n = samples.length;
-      const button = buttons[index];
       const text = button.getAttribute('aria-pressed') === 'true' ? '--text-primary' : '--text-secondary';
       tone.fillStyle = getComputedStyle(button).getPropertyValue(text).trim();
       tone.fillRect(0, 0, 1, 1);
@@ -145,6 +158,9 @@ export async function checkRefraction(tab: Locator, name: string) {
   }
   expect(Math.max(...scores.map(s => s.excess)), 'bright outline on translucent glyph edges').toBeLessThan(16);
   expect(Math.min(...scores.map(s => s.correlation))).toBeGreaterThan(0.65);
-  expect(scores[selected].zoom - scores[1 - selected].zoom).toBeGreaterThan(0.045);
-  expect(Math.abs(scores[1 - selected].zoom - 1)).toBeLessThan(0.055);
+  for (const [index, label] of scores.entries()) {
+    if (index === selected) continue;
+    expect(scores[selected].zoom - label.zoom).toBeGreaterThan(0.045);
+    expect(Math.abs(label.zoom - 1)).toBeLessThan(0.055);
+  }
 }
