@@ -192,11 +192,11 @@ body {
 }
 
 :root [data-reading='prose']:lang(zh) {
-  text-wrap: wrap;
+  text-wrap: pretty;
   text-align: start;
 }
 
-:root [data-reading='title']:lang(zh) {
+:root :is([data-reading='title'], [data-reading='caption']):lang(zh) {
   text-wrap: balance;
 }
 

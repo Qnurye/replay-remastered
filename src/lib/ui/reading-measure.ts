@@ -17,7 +17,7 @@ export function lineQuality(lines: readonly Line[], width: number, em: number) {
     if (gap > MAX_JUSTIFIED_GAP) justify = false;
     penalty += gap * gap * 16;
     if (/[「『《【（]$/.test(end) || /^[」』》】），。、；：！？]/.test(start)) penalty += 6;
-    if (/\d$/.test(end) && /^(?:[年月日天次首岁歲张張位]|分[钟鐘])/.test(start)) penalty += 2;
+    if (/\d$/.test(end) && /^[年月日天次首岁歲张張位名组組分秒]/.test(start)) penalty += 2;
   }
   const minTail = Math.min(6 * em, width * 0.3);
   penalty += Math.max(0, 1 - last.width / minTail) ** 2 * 8;
