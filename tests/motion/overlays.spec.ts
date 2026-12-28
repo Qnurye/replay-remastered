@@ -242,7 +242,7 @@ test('returning without Apple confirmation waits for a manual retry', async ({ p
   await exitApple();
   await expect(page.locator('.launch')).toHaveCount(0);
   await expect(root).toHaveAttribute('data-login-count', '1');
-  await expect(page.locator('.edge [role="status"]')).toContainText('没有收到 Apple 的授权确认');
+  await expect(page.locator('.edge [role="status"]')).toContainText('未收到 Apple 的授权确认');
   await expect(action(page, 'copy-link')).toHaveCount(0);
   await expect(action(page, 'retry')).toBeInViewport({ ratio: 1 });
   await expect(action(page, 'home')).toHaveAccessibleName('回到首页');
@@ -257,10 +257,10 @@ test('annual chart failures keep a valid login and offer the appropriate retry',
   await page.setViewportSize({ width: 320, height: 568 });
   await openLogin(page);
   const responses = [
-    [429, '请求较多，请稍后再试'],
-    [503, '暂时无法读取年度榜单，请稍后重试'],
-    [200, '未能读取年度榜单，请重试'],
-    [403, '无法访问 Apple Music 数据，请重新连接'],
+    [429, '请求过多，请稍后再试'],
+    [503, '暂时无法读取年度榜单，请稍后再试'],
+    [200, '无法读取年度榜单'],
+    [403, '无法访问 Apple Music 数据'],
   ] as const;
   let status = 429;
   await page.route('https://api.music.apple.com/**', route => route.fulfill({

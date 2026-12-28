@@ -29,7 +29,7 @@ it.each([
   [new DOMException('Request interrupted', 'AbortError'), 'aborted', 'auth-unavailable', 'edge.interruptedHint'],
   [new DOMException('Not allowed', 'NotAllowedError'), 'not-allowed', 'auth-unavailable', 'edge.interactionHint'],
   [new DOMException('Cross origin window', 'SecurityError'), 'security', 'auth-unavailable', 'edge.browserHint'],
-  [new DOMException('Offline', 'NetworkError'), 'network', 'network', 'edge.networkHint'],
+  [new DOMException('Offline', 'NetworkError'), 'network', 'network', 'edge.networkError'],
   [new Error('Apple authorization timed out'), 'timeout', 'auth-unavailable', 'edge.authorizationTimeout'],
   [Object.assign(new Error('Unauthorized'), { name: 'AUTHORIZATION_ERROR' }), 'unauthorized', 'auth-unavailable', 'edge.confirmationHint'],
   [{ reason: 'UNAUTHORIZED_ERROR' }, 'unauthorized', 'auth-unavailable', 'edge.confirmationHint'],
@@ -49,21 +49,23 @@ it.each([
   [{ reason: 'INVALID_MUSIC_USER_TOKEN' }, 'invalid-token', 'auth-unavailable', 'edge.credentialHint'],
   [{ reason: 'TOKEN_EXPIRED' }, 'invalid-token', 'auth-unavailable', 'edge.credentialHint'],
   ['Storefront Country Code error.', 'account-info', 'auth-unavailable', 'edge.accountHint'],
-  [{ reason: 'GEO_BLOCK' }, 'unknown', 'auth-unavailable', 'edge.authHint'],
-  [{ reason: 'SUBSCRIPTION_ERROR' }, 'unknown', 'auth-unavailable', 'edge.authHint'],
-  [{ status: -1, message: 'Unavailable' }, 'unknown', 'auth-unavailable', 'edge.authHint'],
-  ['window did not respond', 'unknown', 'auth-unavailable', 'edge.authHint'],
-  ['blocked request', 'unknown', 'auth-unavailable', 'edge.authHint'],
+  [{ reason: 'GEO_BLOCK' }, 'unknown', 'auth-unavailable', 'edge.authUnavailable'],
+  [{ reason: 'SUBSCRIPTION_ERROR' }, 'unknown', 'auth-unavailable', 'edge.authUnavailable'],
+  [{ status: -1, message: 'Unavailable' }, 'unknown', 'auth-unavailable', 'edge.authUnavailable'],
+  ['window did not respond', 'unknown', 'auth-unavailable', 'edge.authUnavailable'],
+  ['blocked request', 'unknown', 'auth-unavailable', 'edge.authUnavailable'],
 ] as const)('classifies %j without blaming a popup by default', (cause, reason, result, line) => {
   const error = new AppleAuthError('authorize', musicKitReason(cause), cause);
   expect(error.failure).toEqual({ auth_stage: 'authorize', auth_reason: reason });
   expect(musicKitFailure(error)).toBe(result);
-  expect(connectionCopy(result, error.failure).line).toBe(line);
+  const copy = connectionCopy(result, error.failure);
+  expect(copy.line ?? copy.title).toBe(line);
+  expect(copy.help).toBeUndefined();
 });
 
 it.each([
   [1, 'denied', 'denied', 'edge.deniedHint'],
-  [-1, 'unavailable', 'unavailable', 'edge.unavailableHint'],
+  [-1, 'unavailable', 'unavailable', 'edge.authUnavailable'],
   [0, 'undetermined', 'unauthorized', 'edge.confirmationHint'],
 ] as const)('keeps the current MusicKit status %i through a generic failure and reset', async (status, observed, reason, hint) => {
   vi.useFakeTimers();
@@ -85,7 +87,8 @@ it.each([
   await vi.advanceTimersByTimeAsync(8_000);
   const error = await failure;
   if (!(error instanceof AppleAuthError)) throw new Error('Expected an authorization failure');
-  expect(connectionCopy(musicKitFailure(error), error.failure).line).toBe(hint);
+  const copy = connectionCopy(musicKitFailure(error), error.failure);
+  expect(copy.line ?? copy.title).toBe(hint);
   attempt.finish(musicKitFailure(error), error.failure);
   expect(send.mock.calls[1][0]).toMatchObject({ auth_method: 'interactive', auth_status: observed, auth_reason: reason });
   expect(JSON.stringify(send.mock.calls)).not.toMatch(/secret|AUTHORIZATION_ERROR|musicUserToken/);
@@ -409,7 +412,8 @@ it('keeps an unavailable authorization distinct from service, setup and API fail
   expect(connectionCopy('auth-unavailable', { auth_stage: 'sdk-load', auth_reason: 'script-error' }).line)
     .toBe('edge.serviceHint');
   expect(connectionCopy('auth-unavailable', { auth_stage: 'authorize', auth_reason: 'unavailable' }))
-    .toMatchObject({ line: 'edge.unavailableHint', help: 'edge.subscriptionHelp' });
+    .toEqual({ code: 'auth-unavailable', title: 'edge.authUnavailable', help: 'edge.subscriptionHelp' });
+  expect(connectionCopy('auth-unavailable')).toEqual({ code: 'auth-unavailable', title: 'edge.authUnavailable' });
   expect(connectionCopy('auth-unavailable', { auth_stage: 'apple-api', auth_reason: 'http-5xx' }))
     .toEqual({ code: 'auth-unavailable', title: 'edge.authUnavailable', line: 'edge.summaryBusy' });
 });
@@ -429,5 +433,5 @@ it('reserves cancellation and offline language for known user actions and networ
   vi.stubGlobal('navigator', { onLine: false });
   expect(connectionCopy('network').line).toBe('edge.offlineHint');
   vi.stubGlobal('navigator', { onLine: true });
-  expect(connectionCopy('network').line).toBe('edge.networkHint');
+  expect(connectionCopy('network')).toEqual({ code: 'network', title: 'edge.networkError' });
 });

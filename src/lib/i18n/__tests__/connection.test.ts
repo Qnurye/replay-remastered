@@ -23,7 +23,7 @@ it.each(LOCALE_LIST)('localizes every connection failure without loading report 
   }
   const messages = CONNECTION_MESSAGES[value];
   expect(messages['edge.subscriptionHelp']).toContain('Apple');
-  expect(messages['edge.unavailableHint']).not.toEqual(messages['edge.serviceBusy']);
+  expect(t('edge.authUnavailable', undefined, value)).not.toEqual(messages['edge.serviceBusy']);
   expect(messages['edge.sessionHint']).not.toEqual(messages['edge.accessHint']);
   expect(messages['edge.closedHint']).not.toEqual(t('edge.authCancelled', undefined, value));
 });

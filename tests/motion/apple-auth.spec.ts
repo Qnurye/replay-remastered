@@ -143,8 +143,8 @@ test('the current Apple window can still report unavailable after cancellation',
   await action(page, 'connect-cancel').click();
   const current = await openApple(page, 'retry');
   await current.evaluate(origin => window.opener.postMessage('unavailable', origin), new URL(page.url()).origin);
-  await expect(page.locator('.edge h1')).toHaveText('这次没能连接 Apple Music');
-  await expect(page.locator('.edge .help')).toContainText('如果 Apple 提示订阅');
+  await expect(page.locator('.edge h1')).toHaveText('Apple Music 连接失败');
+  await expect(page.locator('.edge .help')).toHaveText('如提示订阅，请核对 Apple 账户。');
   await expect(action(page, 'retry')).toBeVisible();
   await current.close();
 });

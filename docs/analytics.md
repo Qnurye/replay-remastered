@@ -182,7 +182,7 @@
 
 `auth_status` 保留本轮观察到的 MusicKit 状态，忽略授权开始前残留的失败值。状态 `-1` 记作 `unavailable`，可能来自 Apple 的订阅引导。单凭该值无法判断订阅、地区或服务状态。`denied` 表示拒绝授权，`restricted` 在取得有效用户凭证后仍可生成报告，`authorized` 只代表 SDK 已授权。`undetermined` 表示结果未定，无法读取时留空。
 
-`result=auth-unavailable` 汇总多种失败。核对「这次没能连接 Apple Music」时筛选 `auth_stage=authorize` 且 `auth_reason=unavailable`。单独的 SDK 错误名 `SERVICE_UNAVAILABLE` 归为 `service-unavailable`。结构化 HTTP 状态优先于错误文本。个人接口的 401、403 不足以证明用户拒绝授权或凭证已过期。
+`result=auth-unavailable` 汇总多种失败。核对「Apple Music 连接失败」下方带订阅提示的记录时，筛选 `auth_stage=authorize` 且 `auth_reason=unavailable`。单独的 SDK 错误名 `SERVICE_UNAVAILABLE` 归为 `service-unavailable`。结构化 HTTP 状态优先于错误文本。个人接口的 401、403 不足以证明用户拒绝授权或凭证已过期。
 
 年报接口拒绝凭证后，只有 MusicKit 已有不同的授权凭证时才会自动重试一次。手动重新连接时也会检查凭证。`auth_credential` 只记录比较结果。相同（`same`）的凭证会被拦下，不同（`different`）的凭证可以继续请求。
 

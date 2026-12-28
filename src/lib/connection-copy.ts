@@ -12,7 +12,7 @@ export interface ConnectionCopy {
   offerBrowser?: boolean;
 }
 
-function hint({ auth_stage: stage, auth_reason: reason }: AuthFailure): MessageKey {
+function hint({ auth_stage: stage, auth_reason: reason }: AuthFailure): MessageKey | undefined {
   if (reason === 'http-429' || reason === 'rate-limited') return 'edge.rateLimitHint';
   if (reason === 'timeout') {
     if (stage === 'authorize') return 'edge.authorizationTimeout';
@@ -38,7 +38,6 @@ function hint({ auth_stage: stage, auth_reason: reason }: AuthFailure): MessageK
     case 'invalid-token':
     case 'missing-user-token': return 'edge.credentialHint';
     case 'account-info': return 'edge.accountHint';
-    default: return 'edge.authHint';
   }
 }
 
@@ -46,7 +45,7 @@ export function connectionCopy(result: ErrorCode | 'popup-blocked', failure?: Au
   const reason = failure?.auth_reason;
   if (result === 'auth-cancelled' && reason !== 'session-changed') return { code: result, title: 'edge.authCancelled' };
   if (result === 'network') {
-    return { code: result, title: 'edge.networkError', line: globalThis.navigator?.onLine === false ? 'edge.offlineHint' : 'edge.networkHint' };
+    return { code: result, title: 'edge.networkError', line: globalThis.navigator?.onLine === false ? 'edge.offlineHint' : undefined };
   }
   if (result === 'no-developer-token' && (!failure || reason === 'disabled')) {
     return { code: result, title: 'edge.noToken' };
@@ -54,9 +53,9 @@ export function connectionCopy(result: ErrorCode | 'popup-blocked', failure?: Au
   const code = 'auth-unavailable';
   const title = 'edge.authUnavailable';
   if (result === 'popup-blocked') return { code, title, line: 'edge.popupHint', offerBrowser: true };
-  if (reason === 'unavailable') return { code, title, line: 'edge.unavailableHint', help: 'edge.subscriptionHelp' };
+  if (reason === 'unavailable') return { code, title, help: 'edge.subscriptionHelp' };
   if (reason === 'unsupported' || reason === 'security') {
     return { code, title, line: 'edge.browserHint', offerBrowser: true };
   }
-  return { code, title, line: failure ? hint(failure) : 'edge.authHint' };
+  return { code, title, line: failure && hint(failure) };
 }
