@@ -12,14 +12,12 @@
   import { onMount, tick, untrack, type Component } from 'svelte';
   import '../styles/fonts-mono.css';
   import '../styles/liquid-lens-segmented.css';
-  import { cubicOut } from 'svelte/easing';
-  import { fade } from 'svelte/transition';
   import type { RankedSong, ReplayReport, SlideId, SlidePalette, SlideTintHandler } from '../types';
   import type { ReportAction } from '../metrics';
   import type { DemoVariant } from '../season';
   import type { Navigation } from '../engagement';
-  import { interactions, observeReveal } from '../interactions';
-  import { watchSwipeHint } from '../motion/swipe-hint';
+  import { interactions } from '../interactions';
+  import { nudgeForward, watchSwipeHint } from '../motion/swipe-hint';
   import { reportTracker } from '../report-engagement';
   import type { PreviewPlayerController } from '../audio/preview-player';
   import { reportPreview, watchPreview } from '../audio/preview-opt-in';
@@ -365,10 +363,8 @@
   let chromeLeft = $state<HTMLElement | null>(null);
   let listenButton = $state<HTMLButtonElement>();
   let downloadButton = $state<HTMLButtonElement>();
-  let hintLearned = $state(false);
-  let hintReady = $state(false);
-  const hintVisible = $derived(hintReady && !hintLearned && activeSlide === 'color-ribbon'
-    && slideFitsViewport && !overlayOpen && !pendingNavigation);
+  let swipeHint = $state<'waiting' | 'ready' | 'done'>('waiting');
+  let nextArrow = $state<SVGSVGElement>();
 
   let wavePlayed = $state(false);
   let waveHandle: ThreadWaveHandle | null = null;
@@ -478,8 +474,7 @@
     turned = false;
     pendingNavigation = null;
     wavePlayed = false;
-    hintLearned = false;
-    hintReady = false;
+    swipeHint = 'waiting';
     waving = false;
   });
 
@@ -494,8 +489,15 @@
 
   $effect(() => {
     void reportIdentity;
-    if (activeSlide !== 'color-ribbon' || !slideComponents[activeSlide] || !lastIndex || entryOpen || hintLearned || hintReady) return;
-    return watchSwipeHint(document, () => (hintReady = true));
+    if (activeSlide !== 'color-ribbon' || !slideComponents[activeSlide] || !lastIndex || entryOpen || swipeHint !== 'waiting') return;
+    return watchSwipeHint(document, () => (swipeHint = 'ready'));
+  });
+
+  $effect(() => {
+    if (swipeHint !== 'ready' || !nextArrow || reducedMotion || !slideFitsViewport || slideControlsDisabled) return;
+    swipeHint = 'done';
+    nudgeForward(nextArrow);
+    interactions()?.reveal('swipe-hint');
   });
 
   $effect(() => () => syncThemeColor(DEFAULT_THEME_COLOR, true));
@@ -573,6 +575,7 @@
     const target = Math.max(0, Math.min(lastIndex, index));
     const slide = slides[target];
     if (dragging) restFrame(releaseFrame(0));
+    if (target !== currentIndex) swipeHint = 'done';
     if (activeSlide !== 'color-ribbon' || slide !== 'top-song') {
       wavePlayed = true;
       waveHandle?.release();
@@ -669,7 +672,7 @@
         dragProgress = progress;
         paintDrag();
       },
-      onSwipe: () => (hintLearned = true),
+      onSwipe: () => (swipeHint = 'done'),
       onCommit: (delta, spin) => {
         const held = activeSlide;
         const velocity = releaseFrame(spin);
@@ -767,7 +770,7 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<AmbientMesh palette={effectivePalette} {reducedMotion} />
+<AmbientMesh palette={effectivePalette} {reducedMotion} breathing={!reducedMotion} held={overlayOpen} />
 
 <div
   class="stage"
@@ -981,13 +984,13 @@
           aria-valuenow={currentIndex + 1}
           aria-valuetext={`${currentIndex + 1} / ${slides.length}, ${activeLabel}`}
         >
+          <span class="dock-track" class:is-loading={!!pendingNavigation} aria-hidden="true">
+            <span style:transform={`scaleX(${(requestedIndex + 1) / slides.length})`}></span>
+          </span>
           <span class="dock-count">
             <span class="dock-current"><RollingNumber value={currentIndex + 1} columns={String(slides.length).length} /></span>
             <span class="dock-slash">/</span>
             <span class="dock-total"><RollingNumber value={slides.length} /></span>
-          </span>
-          <span class="dock-track" class:is-loading={!!pendingNavigation} aria-hidden="true">
-            <span style:transform={`scaleX(${(requestedIndex + 1) / slides.length})`}></span>
           </span>
         </div>
       {/if}
@@ -1004,22 +1007,12 @@
             if (!slideControlsDisabled) step(1, 'button');
           }}
         >
-          <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
+          <svg bind:this={nextArrow} viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
             <path d="M4 12h16m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </button>
       {/if}
     </div>
-    {#if hintVisible}
-      <span
-        class="swipe-hint"
-        role="status"
-        out:fade={{ duration: reducedMotion ? 0 : 160, easing: cubicOut }}
-        use:observeReveal={'swipe-hint'}
-      >
-        {i18n.t('slide01.nextHint')}
-      </span>
-    {/if}
     <button
       data-action="menu-open"
       bind:this={menuButton}
@@ -1412,34 +1405,6 @@
     }
   }
 
-  .swipe-hint {
-    min-width: 0;
-    color: var(--text-secondary);
-    font: 500 12px/16px var(--font-ui);
-    text-wrap: balance;
-    pointer-events: none;
-  }
-
-  .swipe-hint:lang(ko) {
-    word-break: keep-all;
-  }
-
-  @media (max-width: 359px) {
-    .swipe-hint {
-      display: none;
-    }
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .swipe-hint {
-      animation: hint-in 320ms cubic-bezier(.22, .68, .18, 1) backwards;
-    }
-  }
-
-  @keyframes hint-in {
-    from { opacity: 0; transform: translateY(5px); }
-  }
-
   .dock-bar {
     position: fixed;
     inset: auto 0 0;
@@ -1559,6 +1524,18 @@
     margin-right: 0;
   }
 
+  .dock-pill {
+    padding: 1px 12px 0;
+  }
+
+  .at-start .dock-pill {
+    padding-left: 16px;
+  }
+
+  .at-end .dock-pill {
+    padding-right: 16px;
+  }
+
   .dock-cancel {
     font: 500 11px/14px var(--font-ui);
   }
@@ -1580,7 +1557,8 @@
   }
 
   .dock-track {
-    width: min(92px, 100% - 24px);
+    flex: none;
+    width: 100%;
     height: 4px;
     border-radius: 999px;
     overflow: hidden;
@@ -1597,7 +1575,7 @@
 
   @media (prefers-reduced-motion: no-preference) {
     .dock-pill {
-      transition: margin 240ms var(--ease-stage);
+      transition: margin 240ms var(--ease-stage), padding 240ms var(--ease-stage);
     }
 
     .dock-turn {

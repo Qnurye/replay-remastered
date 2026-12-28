@@ -111,7 +111,6 @@ export default {
   'slide04.topAlbum': 'Tus álbumes más escuchados',
   'slide04.chartPlace': '{chart}, n.º {rank}',
   'slide04.dragHint': 'Desliza la portada para escuchar un fragmento de cada canción',
-  'slide01.nextHint': 'o desliza a la izquierda',
   'slide04.viewTracks': 'Ver canciones',
   'slide04.collapseCrate': 'Ocultar',
   'slide05.kicker': 'Edad musical',

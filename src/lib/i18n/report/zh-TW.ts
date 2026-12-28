@@ -111,7 +111,6 @@ export default {
   'slide04.topAlbum': '最常聽的專輯',
   'slide04.chartPlace': '{chart}，第 {rank} 名',
   'slide04.dragHint': '左右拖曳封面，逐首試聽',
-  'slide01.nextHint': '也可左滑',
   'slide04.viewTracks': '查看曲目',
   'slide04.collapseCrate': '收起曲目',
   'slide05.kicker': '你的音樂年齡',

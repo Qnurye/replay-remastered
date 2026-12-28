@@ -111,7 +111,6 @@ export default {
   'slide04.topAlbum': 'Vos albums les plus écoutés',
   'slide04.chartPlace': '{chart}, n° {rank}',
   'slide04.dragHint': 'Faites glisser la pochette pour écouter un extrait de chaque titre',
-  'slide01.nextHint': 'ou glissez vers la gauche',
   'slide04.viewTracks': 'Voir les titres',
   'slide04.collapseCrate': 'Masquer',
   'slide05.kicker': 'Âge musical',

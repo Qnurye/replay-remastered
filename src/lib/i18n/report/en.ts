@@ -111,7 +111,6 @@ export default {
   'slide04.topAlbum': 'Albums you listened to most',
   'slide04.chartPlace': '{chart}, no. {rank}',
   'slide04.dragHint': 'Drag across the cover to preview each song',
-  'slide01.nextHint': 'or swipe left',
   'slide04.viewTracks': 'View tracks',
   'slide04.collapseCrate': 'Hide tracks',
   'slide05.kicker': 'Listening Age',

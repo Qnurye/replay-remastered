@@ -22,6 +22,15 @@
       sourceBg: STAGE_BG,
     };
   }
+
+  const swell: Keyframe[] = [
+    { transform: 'translate(0, 0) scale(1)' },
+    { transform: 'translate(-2.4%, 1.6%) scale(1.09)' },
+    { transform: 'translate(1.4%, -1%) scale(1.04)' },
+    { transform: 'translate(3%, -2.8%) scale(1.12)' },
+    { transform: 'translate(0, 0) scale(1)' },
+  ].map(pose => ({ ...pose, easing: 'ease-in-out' }));
+  const breath: KeyframeAnimationOptions = { duration: 24_000, iterations: Infinity, easing: 'steps(288)' };
 </script>
 
 <script lang="ts">
@@ -33,9 +42,11 @@
   interface Props {
     palette: SlidePalette;
     reducedMotion?: boolean;
+    breathing?: boolean;
+    held?: boolean;
   }
 
-  let { palette, reducedMotion }: Props = $props();
+  let { palette, reducedMotion, breathing = false, held = false }: Props = $props();
 
   const background = $derived(concreteThemeColor(palette.bg));
   const isDark = $derived(palette.isDark);
@@ -47,6 +58,7 @@
   const stops = $derived(gradientStops(palette));
   let base = $state.raw<Stops>(untrack(() => stops));
   let top = $state.raw<Stops | null>(null);
+  let field: HTMLDivElement;
   let topLayer: HTMLDivElement;
   let fade: Animation | undefined;
 
@@ -91,12 +103,29 @@
     untrack(() => transitionTo(target, instant));
   });
 
+  let breathe = $state.raw<Animation>();
+
+  $effect(() => {
+    if (!breathing || !field.animate) return;
+    const animation = field.animate(swell, breath);
+    breathe = animation;
+    return () => animation.cancel();
+  });
+
+  $effect(() => {
+    if (!breathing) return;
+    if (held) breathe?.pause();
+    else breathe?.play();
+  });
+
   onDestroy(() => fade?.cancel());
 </script>
 
 <div class="ambient-mesh" aria-hidden="true">
-  <div class="mesh-layer" style={buildGradientStyle(base)}></div>
-  <div bind:this={topLayer} class="mesh-layer mesh-top" style={top ? buildGradientStyle(top) : undefined}></div>
+  <div bind:this={field} class="mesh-field" class:is-breathing={breathing}>
+    <div class="mesh-layer" style={buildGradientStyle(base)}></div>
+    <div bind:this={topLayer} class="mesh-layer mesh-top" style={top ? buildGradientStyle(top) : undefined}></div>
+  </div>
 </div>
 <div class="theme-edge top" aria-hidden="true"></div>
 <div class="theme-edge bottom" aria-hidden="true"></div>
@@ -110,9 +139,17 @@
     pointer-events: none;
   }
 
+  .mesh-field,
   .mesh-layer {
     position: absolute;
     inset: 0;
+  }
+
+  .mesh-field.is-breathing {
+    will-change: transform;
+  }
+
+  .mesh-layer {
     will-change: opacity;
     transition-property: none;
   }

@@ -111,7 +111,6 @@ export default {
   'slide04.topAlbum': '가장 많이 들은 앨범',
   'slide04.chartPlace': '{chart}, {rank}위',
   'slide04.dragHint': '커버를 좌우로 드래그해 한 곡씩 미리 듣기',
-  'slide01.nextHint': '왼쪽 스와이프도 돼요',
   'slide04.viewTracks': '곡 보기',
   'slide04.collapseCrate': '접기',
   'slide05.kicker': '당신의 음악 나이',

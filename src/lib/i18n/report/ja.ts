@@ -111,7 +111,6 @@ export default {
   'slide04.topAlbum': '最もよく聴いたアルバム',
   'slide04.chartPlace': '{chart}、{rank}位',
   'slide04.dragHint': 'ジャケットを左右にドラッグして試聴',
-  'slide01.nextHint': '左スワイプでも次へ',
   'slide04.viewTracks': '曲を表示',
   'slide04.collapseCrate': '曲を閉じる',
   'slide05.kicker': 'あなたの音楽年齢',
