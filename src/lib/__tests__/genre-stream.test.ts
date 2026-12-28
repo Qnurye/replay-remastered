@@ -6,7 +6,8 @@ import { genreSeasons, genreShift } from '../listening-insights';
 const year = (ms: number) => Array<number>(12).fill(ms);
 const scenario = loadDemoScenario('curator-2026');
 if (scenario.kind !== 'dataset') throw new Error(scenario.kind);
-const sample = scenario.dataset.songs[0];
+const demoTracks = scenario.dataset.songs;
+const sample = demoTracks[0];
 
 function song(albumId: string, genreNames: string[], months = year(1)) {
   return {
@@ -38,6 +39,16 @@ describe('genre stream album covers', () => {
     expect(band.space(15, 45).height).toBeCloseTo(150, 1);
     expect(band.space(0, 60).height).toBe(0);
     expect(band.space(0, 330).height).toBe(0);
+  });
+
+  it('keeps the text of Musique alternative inside its band on a narrow French report', () => {
+    const seasons = genreSeasons(demoTracks);
+    const series = [...seasons.genres.map(genre => genre.share), seasons.other];
+    const bands = streamBands(series, 351, 245);
+    const { labels } = streamLayout(bands, [52, 32, 117, 42], [], 351, 245, 191);
+    const { x, y } = labels[2]!;
+    const room = bands[2].space(x - 56, x + 56);
+    expect(room.height / 2 - Math.abs(room.y - y)).toBeGreaterThanOrEqual(6);
   });
 
   it.each([[288, 220], [351, 321], [618, 380]])('reserves labels and skips narrow bands at %i by %i', (width, height) => {

@@ -233,20 +233,22 @@ export function streamLayout(
     const candidates = [anchor, ...positions]
       .filter(x => x >= half && x <= width - half)
       .sort((a, b) => Math.abs(a - anchor) - Math.abs(b - anchor));
+    let best: Box | undefined;
+    let room = 0;
     for (const x of candidates) {
       const space = band.space(x - half, x + half);
-      if (space.height < LABEL_HEIGHT) continue;
+      if (space.height <= room) continue;
       const box = { x, y: space.y, width: labelWidth, height: LABEL_HEIGHT };
-      if (free(box)) {
-        occupied.push(box);
-        return box;
-      }
+      if (!free(box)) continue;
+      best = box;
+      room = space.height;
+      if (room >= LABEL_HEIGHT) break;
     }
-    const y = Math.max(LABEL_HEIGHT / 2, Math.min(height - LABEL_HEIGHT / 2, band.label.y));
-    const fallback = { x: anchor, y, width: labelWidth, height: LABEL_HEIGHT };
-    if (!occupied.every(clearOf(fallback))) return null;
-    occupied.push(fallback);
-    return fallback;
+    const label = best ?? { x: anchor, y: band.label.y, width: labelWidth, height: LABEL_HEIGHT };
+    label.y = Math.max(LABEL_HEIGHT / 2, Math.min(height - LABEL_HEIGHT / 2, label.y));
+    if (!occupied.every(clearOf(label))) return null;
+    occupied.push(label);
+    return label;
   });
 
   const used = new Set<string>();
