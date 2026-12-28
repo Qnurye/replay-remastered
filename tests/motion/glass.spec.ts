@@ -3,9 +3,10 @@ import { hexToRgb } from '../../src/lib/color';
 import { openLogin } from './apple';
 import { action, continueFromNotice, enter, expect, saveFrames, test, turn, workerWebGL } from './report';
 
-const floatingControls = ['.dock-pager', '.dock-menu', '.listen-toggle', '.download'];
+const demoControls = ['.dock-pager', '.dock-menu', '.download'];
+const floatingControls = [...demoControls, '.listen-toggle'];
 
-async function floatingGlass(page: Page, name: string) {
+async function floatingGlass(page: Page, name: string, controls = floatingControls) {
   const png = await page.screenshot({ path: test.info().outputPath(name + '.png') });
   return page.evaluate(async ({ src, controls }) => {
     const image = new Image();
@@ -30,17 +31,18 @@ async function floatingGlass(page: Page, name: string) {
       const face = brightness(-box.height * 0.75, box.width * 0.7, box.height * 0.5);
       return { selector, face, contrast: brightness(6) - brightness(1) };
     });
-  }, { src: 'data:image/png;base64,' + png.toString('base64'), controls: floatingControls });
+  }, { src: 'data:image/png;base64,' + png.toString('base64'), controls });
 }
 
 test('opening the download sheet dims the floating glass without turning the controls black', async ({ page }) => {
   await page.setViewportSize({ width: 1120, height: 900 });
   await enter(page);
-  const before = await floatingGlass(page, 'controls-before');
+  await expect(page.locator('.listen-toggle')).toHaveCount(0);
+  const before = await floatingGlass(page, 'controls-before', demoControls);
   await action(page, 'poster-save').click();
   await expect(action(page, 'save-photo')).toBeEnabled();
   await expect(page.locator('.sheet-backdrop')).toHaveCSS('opacity', '1');
-  const open = await floatingGlass(page, 'controls-dimmed');
+  const open = await floatingGlass(page, 'controls-dimmed', demoControls);
   for (const [index, { selector, face }] of open.entries()) {
     expect(face, selector).toBeGreaterThan(before[index].face * 0.4);
     expect(face, selector).toBeLessThan(before[index].face * 0.95);
@@ -59,7 +61,7 @@ for (const fallback of [false, true]) {
     await continueFromNotice(page);
     const layers = page.locator('.stage .glass.refractive .glass-material.is-live');
     if (fallback || await workerWebGL(page)) await expect(layers).toHaveCount(fallback ? 0 : floatingControls.length);
-    const sleeve = page.getByRole('slider');
+    const sleeve = page.getByRole('slider', { name: '唱片架' });
     await sleeve.press('Home');
     for (const [i, color] of coverColors.entries()) {
       if (i) await action(page, 'player-forward').tap();
