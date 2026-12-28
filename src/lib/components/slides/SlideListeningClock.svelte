@@ -223,7 +223,7 @@
 
 <style>
   .clock {
-    --row: clamp(46px, 6.2dvh, 56px);
+    --row: 60px;
     --insight-gap: clamp(12px, 2.6dvh, 24px);
   }
 
@@ -403,7 +403,7 @@
     gap: 12px;
     align-items: center;
     text-align: start;
-    height: var(--row);
+    min-height: var(--row);
     font-size: 13px;
   }
 
@@ -418,6 +418,7 @@
     align-content: center;
     align-self: stretch;
     min-width: 0;
+    padding-block: 4px;
   }
 
   a::after {

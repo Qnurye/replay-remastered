@@ -189,6 +189,7 @@
   }
 
   .views {
+    --text-secondary: var(--text-primary);
     width: min(100%, 420px);
     margin-inline: auto;
     font-family: var(--font-ui);

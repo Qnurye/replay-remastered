@@ -140,7 +140,7 @@
   </div>
 
   {#if note}
-    <p class="note" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={note} /></p>
+    <p class="note" {@attach node => fitReading(node, i18n.locale, '', 'caption')}><ReadingText text={note} /></p>
   {/if}
 </article>
 

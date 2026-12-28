@@ -60,6 +60,27 @@ async function open(page: Page, reducedMotion: 'reduce' | 'no-preference' = 'red
   return parts;
 }
 
+test('long works leave room for the artist before the next clock row', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await enter(page, 'classical');
+  await page.keyboard.press('End');
+  await expect(page.locator('.slide-frame[data-slide="share-poster"]')).toBeVisible();
+  await turn(page, 'listening-clock');
+  const { slide, dial, end } = clock(page);
+  const rows = slide.locator('.tracks li');
+  await expect(rows).toHaveCount(3);
+  const gap = await rows.evaluateAll(items => Math.min(...items.slice(1).map((item, index) => {
+    const artist = items[index].querySelector('div > span')!.getBoundingClientRect();
+    return item.querySelector('strong')!.getBoundingClientRect().top - artist.bottom;
+  })));
+  expect(gap).toBeGreaterThanOrEqual(5);
+  const before = await dial.boundingBox();
+  await end.press('ArrowRight');
+  await frames(page);
+  expect(await dial.boundingBox()).toEqual(before);
+});
+
 test('dragging the ends on the dial builds one range across midnight', async ({ page }) => {
   const { slide, dial, start, end, range, chosen } = await open(page);
   const headline = await slide.locator('h1').textContent();

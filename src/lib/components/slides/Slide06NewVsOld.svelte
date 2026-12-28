@@ -900,7 +900,7 @@
     margin: 0 0 6px;
     font-size: 12px;
     line-height: 1.3;
-    color: var(--text-secondary);
+    color: var(--text-primary);
   }
 
   .card-role {
@@ -911,6 +911,7 @@
   .card-year {
     flex: none;
     font-variant-numeric: tabular-nums;
+    opacity: 0.9;
   }
 
   .card-song {
@@ -928,8 +929,8 @@
     color: var(--text-primary);
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
   }
 
   a.card-title {
@@ -949,14 +950,17 @@
   }
 
   .card-artist {
+    display: -webkit-box;
     max-width: 100%;
     margin: 2px 0 0;
     overflow: hidden;
     font-size: 12px;
     line-height: 1.4;
-    color: var(--text-secondary);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 
   @media (prefers-reduced-motion: reduce) {

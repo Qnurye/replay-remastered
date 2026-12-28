@@ -72,7 +72,7 @@
 </script>
 
 <NativeSheet analysisScreen="entry-notice" {open} title={copy.title} describedBy={descriptionId} onClose={proceed}>
-  <div id={descriptionId} class="entry-body" {@attach node => fitReading(node, i18n.locale, 'p')}>
+  <div id={descriptionId} class="entry-body" {@attach node => fitReading(node, i18n.locale, 'p', 'caption')}>
     <p class="entry-warning"><ReadingText text={copy.warning} /></p>
     {#if showIosTip}
       <p class="entry-hint"><ReadingText text={copy.iosTip} /></p>
