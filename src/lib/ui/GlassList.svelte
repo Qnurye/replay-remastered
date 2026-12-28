@@ -17,6 +17,7 @@
     collapsed,
     disclosureProgress,
     expands = false,
+    plain = false,
     id,
     active,
     action,
@@ -73,7 +74,7 @@
 
   function roving(node: HTMLElement) {
     const roam = (event: KeyboardEvent) => {
-      if (!pressable || event.altKey || event.metaKey || event.ctrlKey) return;
+      if (!pressable || event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey) return;
       const rows = Array.from(node.children).filter(row => row.classList.contains('is-pressable'));
       const index = rows.findIndex((row) => row.contains(document.activeElement));
       const next = focusStep(event.key, index, rows.length);
@@ -178,11 +179,7 @@
   </div>
 {/snippet}
 
-<GlassPanel
-  interactive={Boolean(scroll)}
-  stretch={expands || collapsed !== undefined}
-  header={disclosureProgress === undefined ? header : undefined}
->
+{#snippet body()}
   {#if disclosureProgress !== undefined}
     <div
       class="disclosure"
@@ -204,7 +201,19 @@
       {@render rows()}
     </ListExpansion>
   {/if}
-</GlassPanel>
+{/snippet}
+
+{#if plain}
+  {@render body()}
+{:else}
+  <GlassPanel
+    interactive={Boolean(scroll)}
+    stretch={expands || collapsed !== undefined}
+    header={disclosureProgress === undefined ? header : undefined}
+  >
+    {@render body()}
+  </GlassPanel>
+{/if}
 
 <style>
   .disclosure {
