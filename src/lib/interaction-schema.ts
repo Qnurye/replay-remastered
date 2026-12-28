@@ -11,8 +11,8 @@ const interval = z.optional(bounded(60000));
 const point = z.tuple([
   bounded(grid.width - 1), bounded(grid.height - 1), bounded(60000).check(z.multipleOf(grid.resolution)),
 ]);
-const tabBar = z.enum(['release-era', 'composers', 'share-poster']);
-const tab = z.enum([...tabs['release-era'], ...tabs.composers, ...tabs['share-poster']]);
+const tabBar = z.enum(['release-era', 'composers', 'year-pulse', 'share-poster']);
+const tab = z.enum([...tabs['release-era'], ...tabs.composers, ...tabs['year-pulse'], ...tabs['share-poster']]);
 const context = {
   screen: z.enum([...baseScreens, ...overlays]),
   parent_screen: z.optional(z.enum(baseScreens)),

@@ -31,7 +31,7 @@ export type Feature = keyof typeof featureScreens;
 export const actions = [
   'menu-open', 'connect', 'connect-cancel', 'connect-continue', 'connect-here', 'reconnect', 'history-open', 'sign-out-arm', 'sign-out', 'privacy-open', 'language-open',
   'language-select', 'sheet-close', 'sheet-backdrop', 'copy-link', 'retry', 'try-demo', 'home',
-  'import-guide', 'import-screens', 'import-reminder', 'import-upload', 'import-pick', 'import-clear', 'import-lookup',
+  'import-guide', 'import-screens', 'import-reminder', 'import-upload', 'import-pick', 'import-clear-arm', 'import-clear', 'import-lookup',
   'apple-privacy-link', 'reload-cancel', 'reload-confirm',
   'facts-open', 'facts-more', 'slide-prev', 'slide-next', 'slide-cancel', 'rewatch', 'preview-toggle',
   'player-expand', 'player-back', 'player-play', 'player-forward', 'player-pause',
@@ -53,6 +53,7 @@ export const surfaces = [
 export const tabs = {
   'release-era': ['a', 'b'],
   composers: ['performers', 'credit'],
+  'year-pulse': ['time', 'artists', 'songs', 'albums'],
   'share-poster': ['a-front', 'b-front'],
 } as const;
 export const batchLimit = 8;

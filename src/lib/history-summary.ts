@@ -28,6 +28,12 @@ export function historyDates(history: HistoryCoverage, locale: Locale) {
   };
 }
 
+export function historySpan({ firstPlayDate, lastPlayDate }: HistoryCoverage, locale: Locale) {
+  return new Intl.DateTimeFormat(getLocaleMeta(locale).intl, {
+    year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC',
+  }).formatRange(new Date(firstPlayDate), new Date(lastPlayDate));
+}
+
 export function historyNote(history: TierBEnrichment, locale: Locale) {
   if (history.recordKind !== 'plays') return t(`tierB.${history.recordKind}Note`, undefined, locale);
   const { recentExtension, activityCoverage } = history;

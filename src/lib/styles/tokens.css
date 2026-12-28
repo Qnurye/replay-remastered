@@ -127,7 +127,7 @@
       #b0ebef 68%, #fff8dc 69.5%, #e6d6eb 71%, #acb3c3 78%, #f4f4fa 88%, #9399a4);
 }
 
-[data-heavy] .slide h1 {
+[data-heavy] .slide h1:where(:not(.report-lead)) {
   font-family: var(--font-display);
   font-weight: var(--display-weight);
   letter-spacing: var(--display-tracking);
@@ -192,11 +192,11 @@ body {
 }
 
 :root [data-reading='prose']:lang(zh) {
-  text-wrap: wrap;
+  text-wrap: pretty;
   text-align: start;
 }
 
-:root [data-reading='title']:lang(zh) {
+:root :is([data-reading='title'], [data-reading='caption']):lang(zh) {
   text-wrap: balance;
 }
 
@@ -238,6 +238,27 @@ a {
 
 .font-ui {
   font-family: var(--font-ui);
+}
+
+.report-lead,
+.report-result {
+  margin: 0;
+  color: var(--text-primary);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.report-lead {
+  font: 550 clamp(21px, 5.65vw, 25px) / 1.25 var(--font-ui);
+  letter-spacing: normal;
+}
+
+.report-result {
+  font-family: var(--font-display);
+  font-size: var(--reading-size, clamp(44px, min(17vw, 9svh), 78px));
+  font-weight: var(--display-weight);
+  line-height: 1.06;
+  letter-spacing: var(--display-tracking);
 }
 
 :root,

@@ -14,8 +14,8 @@ import {
 const names = (count: number) => LAUNCH_PARTS.slice(0, count).map(([name]) => name);
 
 describe('launch stage order', () => {
-  it('unfolds the frame first, then the title, then the library-backed parts', () => {
-    expect(LAUNCH_PARTS.map(([name]) => name)).toEqual(['chrome', 'dock', 'title', 'crate', 'player', 'rail']);
+  it('unfolds the frame first, then the shelf, then the library-backed parts', () => {
+    expect(LAUNCH_PARTS.map(([name]) => name)).toEqual(['chrome', 'dock', 'crate', 'player', 'rail']);
     const stageOrder = LAUNCH_PARTS.map(([, stage]) => LAUNCH_STAGES.indexOf(stage));
     expect(stageOrder).toEqual([...stageOrder].sort((a, b) => a - b));
     expect(partIndex('rail')).toBe(LAUNCH_PARTS.length - 1);
@@ -25,9 +25,9 @@ describe('launch stage order', () => {
     const opening = reachStage([], 'opening', 0);
     expect(names(partEntryTimes(opening).length)).toEqual(['chrome', 'dock']);
     const connecting = reachStage(opening, 'connecting', 40);
-    expect(names(partEntryTimes(connecting).length)).toEqual(['chrome', 'dock', 'title']);
+    expect(names(partEntryTimes(connecting).length)).toEqual(['chrome', 'dock', 'crate']);
     const fetching = reachStage(connecting, 'fetching', 90);
-    expect(names(partEntryTimes(fetching).length)).toEqual(['chrome', 'dock', 'title', 'crate']);
+    expect(names(partEntryTimes(fetching).length)).toEqual(['chrome', 'dock', 'crate']);
     const summary = reachStage(fetching, 'summary', 1100);
     expect(names(partEntryTimes(summary).length).at(-1)).toBe('player');
     expect(partEntryTimes(reachStage(summary, 'tracks', 1500))).toHaveLength(LAUNCH_PARTS.length);
@@ -60,7 +60,6 @@ describe('part entry timing', () => {
       PART_FIRST_MS,
       PART_FIRST_MS + PART_STAGGER_MS,
       4000,
-      9000,
       10000,
       10000 + PART_STAGGER_MS,
     ]);
@@ -102,18 +101,16 @@ describe('launch progress lifecycle', () => {
     expect(counts).toEqual([1, 2, 3]);
 
     progress.reach('fetching');
-    vi.advanceTimersByTime(PART_STAGGER_MS - 1);
-    expect(counts).toEqual([1, 2, 3]);
-    vi.advanceTimersByTime(1);
-    expect(counts).toEqual([1, 2, 3, 4]);
     vi.advanceTimersByTime(2000);
-    expect(counts).toEqual([1, 2, 3, 4]);
+    expect(counts).toEqual([1, 2, 3]);
     progress.reach('summary');
     vi.advanceTimersByTime(0);
-    expect(counts).toEqual([1, 2, 3, 4, 5]);
+    expect(counts).toEqual([1, 2, 3, 4]);
     progress.reach('tracks');
-    vi.advanceTimersByTime(PART_STAGGER_MS);
-    expect(counts).toEqual([1, 2, 3, 4, 5, 6]);
+    vi.advanceTimersByTime(PART_STAGGER_MS - 1);
+    expect(counts).toEqual([1, 2, 3, 4]);
+    vi.advanceTimersByTime(1);
+    expect(counts).toEqual([1, 2, 3, 4, 5]);
     expect(vi.getTimerCount()).toBe(0);
   });
 

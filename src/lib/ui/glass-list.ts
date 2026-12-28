@@ -19,6 +19,7 @@ export interface GlassListProps<T> {
   collapsed?: boolean;
   disclosureProgress?: number;
   expands?: boolean;
+  plain?: boolean;
   id?: string;
   active?: (item: T, index: number) => boolean;
   action?: Control;

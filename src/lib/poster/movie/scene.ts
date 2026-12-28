@@ -5,6 +5,7 @@ import { REPORT_YEAR } from '../../season';
 import { prepareCanvasFonts } from '../../styles/font-loading';
 import { withCancellation } from '../../timeout';
 import type { RankedSong } from '../../types';
+import { chartPosition } from '../../report-tracks';
 import type { CapturedPage } from '../compose-page';
 import type { MovieStory, RibbonStory } from '../page';
 import { posterFontRuns } from '../print';
@@ -108,10 +109,10 @@ function shelf(page: CapturedPage, story: RibbonStory, route: ReturnType<typeof 
   const value = minutes !== undefined
     ? line(minutes, 23, 112, 342 - unit.advance, page.heavy ? 70 : 74, { family, weight, min: 32 })
     : line(t('slide01.heroPlayer', undefined, page.locale), 23, showYear ? 123 : 99, 354, 44, { family, weight });
-  const labels = route.tracks.map(song => ({
-    caption: type.caption(song, '#' + String(song.rank).padStart(2, '0')),
-    color: color(song),
-  }));
+  const labels = route.tracks.map(song => {
+    const rank = chartPosition(song);
+    return { caption: type.caption(song, rank ? '#' + String(rank).padStart(2, '0') : ''), color: color(song) };
+  });
   const { stops, marker } = route;
   return (ctx, seconds, previous) => {
     const { from, to, mix, position, press } = ribbonMotion(stops, seconds);

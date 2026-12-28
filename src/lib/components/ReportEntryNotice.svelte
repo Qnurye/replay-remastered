@@ -1,27 +1,6 @@
 <script lang="ts" module>
   const STORAGE_KEY = 'replay-remastered:entry-notice:v1';
 
-  type FullscreenRoot = Partial<Pick<HTMLElement, 'requestFullscreen'>> & { webkitRequestFullscreen?: () => Promise<void> | void };
-
-  function isImmersive() {
-    return Boolean(
-      document.fullscreenElement ||
-      (document as Document & { webkitFullscreenElement?: Element }).webkitFullscreenElement ||
-      window.matchMedia?.('(display-mode: standalone)').matches ||
-      (navigator as Navigator & { standalone?: boolean }).standalone
-    );
-  }
-
-  function isIPhoneOrIPod() {
-    return /iPhone|iPod/i.test(navigator.userAgent);
-  }
-
-  export function canRequestFullscreen(): boolean {
-    if (isImmersive() || isIPhoneOrIPod()) return false;
-    const root = document.documentElement as FullscreenRoot;
-    return Boolean((root.requestFullscreen || root.webkitRequestFullscreen) && (document.fullscreenEnabled ?? true));
-  }
-
   let dismissedThisPage = false;
 
   export function entryNoticeDue(): boolean {
@@ -42,49 +21,45 @@
 </script>
 
 <script lang="ts">
+  import { showToolbarTip } from '../report-fullscreen';
   import { fitReading } from '../ui/reading-layout';
   import ReadingText from '../ui/ReadingText.svelte';
   import { reportEntry } from '../i18n/report-entry';
   import { i18n } from '../i18n/store.svelte';
   import NativeSheet from './NativeSheet.svelte';
   import GlassLens from '../ui/GlassLens.svelte';
+  import ListenIcon from '../ui/ListenIcon.svelte';
 
   interface Props {
     open: boolean;
-    listenHint?: string;
+    canListen: boolean;
     onListen: () => void;
     onDismiss: () => void;
   }
 
-  let { open, listenHint, onListen, onDismiss }: Props = $props();
+  let { open, canListen, onListen, onDismiss }: Props = $props();
 
   const copy = $derived(reportEntry[i18n.locale]);
   const descriptionId = $props.id();
-  const hintId = `${descriptionId}-listen`;
-  let listen = $state(false);
+  let wantsMusic = $state(false);
+  const listen = $derived(wantsMusic && canListen);
 
   function dismiss() {
     rememberDismissal();
     onDismiss();
   }
 
-  function startListening() {
-    if (listen && !listenHint) onListen();
-  }
-
   function proceed() {
-    startListening();
+    if (listen) onListen();
     dismiss();
   }
 
-  let offerFullscreen = $state(false);
   let showIosTip = $state(false);
 
   $effect(() => {
     if (!open) return;
     function updateOptions() {
-      offerFullscreen = canRequestFullscreen();
-      showIosTip = isIPhoneOrIPod() && !isImmersive();
+      showIosTip = showToolbarTip();
     }
     updateOptions();
     document.addEventListener('fullscreenchange', updateOptions);
@@ -94,44 +69,34 @@
       document.removeEventListener('webkitfullscreenchange', updateOptions);
     };
   });
-
-  async function enterFullscreen() {
-    startListening();
-    const root = document.documentElement as FullscreenRoot;
-    try {
-      if (root.requestFullscreen) await root.requestFullscreen({ navigationUI: 'hide' });
-      else await root.webkitRequestFullscreen?.();
-    } catch {}
-    dismiss();
-  }
 </script>
 
-<NativeSheet analysisScreen="entry-notice" {open} title={copy.title} describedBy={descriptionId} onClose={dismiss}>
-  <div id={descriptionId} class="entry-body" {@attach node => fitReading(node, i18n.locale, 'p')}>
+<NativeSheet analysisScreen="entry-notice" {open} title={copy.title} describedBy={descriptionId} onClose={proceed}>
+  <div id={descriptionId} class="entry-body" {@attach node => fitReading(node, i18n.locale, 'p', 'caption')}>
     <p class="entry-warning"><ReadingText text={copy.warning} /></p>
-    {#if offerFullscreen}
-      <p class="entry-hint">{copy.fullscreen}</p>
-    {:else if showIosTip}
+    {#if showIosTip}
       <p class="entry-hint"><ReadingText text={copy.iosTip} /></p>
     {/if}
   </div>
-  <label class="entry-listen" class:is-unavailable={!!listenHint}>
-    <input type="checkbox" bind:checked={listen} disabled={!!listenHint} aria-describedby={listenHint ? hintId : undefined} />
-    <span>
+  {#if canListen}
+    <button
+      data-action="preview-toggle"
+      type="button"
+      class="entry-listen"
+      aria-pressed={listen}
+      onclick={() => (wantsMusic = !wantsMusic)}
+    >
+      <span class="listen-mark">
+        <GlassLens />
+        <ListenIcon on={listen} />
+      </span>
       {copy.listen}
-      {#if listenHint}<small id={hintId}>{listenHint}</small>{/if}
-    </span>
-  </label>
+    </button>
+  {/if}
   <div class="sheet-actions">
-    {#if offerFullscreen}
-      <button data-action="entry-fullscreen" type="button" class="sheet-primary" onclick={enterFullscreen}>
-        <GlassLens tone="light" prominent />
-        {copy.enter}
-      </button>
-    {/if}
-    <button data-action="entry-continue" type="button" class={offerFullscreen ? 'sheet-secondary' : 'sheet-primary'} onclick={proceed}>
-      <GlassLens tone={offerFullscreen ? 'auto' : 'light'} prominent={!offerFullscreen} />
-      {offerFullscreen ? copy.skip : copy.start}
+    <button data-action="entry-continue" data-initial-focus type="button" class="sheet-primary" onclick={proceed}>
+      <GlassLens tone="light" prominent />
+      {copy.start}
     </button>
   </div>
 </NativeSheet>
@@ -150,6 +115,10 @@
     text-wrap: pretty;
   }
 
+  .entry-body:lang(ko) {
+    word-break: keep-all;
+  }
+
   .entry-warning {
     color: var(--text-primary);
   }
@@ -162,57 +131,40 @@
     display: flex;
     align-items: center;
     gap: 12px;
+    width: 100%;
     min-height: 44px;
     margin-bottom: 12px;
+    padding: 0;
+    border: 0;
+    background: none;
     color: var(--text-primary);
     font-family: var(--font-ui);
     font-size: 14.5px;
     line-height: 1.4;
+    text-align: start;
     cursor: pointer;
+    touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
   }
 
-  .entry-listen.is-unavailable {
-    color: var(--text-secondary);
-    cursor: default;
-  }
-
-  .entry-listen input {
+  .listen-mark {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    place-items: center;
     flex: none;
-    width: 21px;
-    height: 21px;
-    margin: 0;
-    accent-color: var(--text-primary);
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    color: var(--lg-ink);
   }
 
-  @media (forced-colors: none) {
-    .entry-listen input {
-      appearance: none;
-      display: grid;
-      place-content: center;
-      color: inherit;
-      border: 1.5px solid color-mix(in srgb, currentColor 62%, transparent);
-      border-radius: 7px;
-      cursor: inherit;
-    }
-
-    .entry-listen input:checked {
-      background: currentColor;
-      border-color: transparent;
-    }
-
-    .entry-listen input:checked::after {
-      content: '';
-      width: 5px;
-      height: 10px;
-      border: solid var(--bg);
-      border-width: 0 2px 2px 0;
-      transform: translateY(-1px) rotate(45deg);
-    }
+  .entry-listen:focus-visible {
+    outline: none;
   }
 
-  .entry-listen small {
-    display: block;
-    font-size: 13px;
+  .entry-listen:focus-visible .listen-mark {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
   }
 </style>

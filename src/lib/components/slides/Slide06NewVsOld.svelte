@@ -2,6 +2,7 @@
   import { catalogLabel } from '../../copy/display-text';
   import { interruptDrag } from '../../motion/pointer-interruption';
   import { interactions } from '../../interactions';
+  import { appleMusicLink } from '../../ui/apple-music-link';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { fitReading } from '../../ui/reading-layout';
   import ReadingText from '../../ui/ReadingText.svelte';
@@ -452,14 +453,42 @@
   const stop = (event: Event) => event.stopPropagation();
 </script>
 
-{#snippet facts(song: RankedSong)}
+{#snippet card(song: RankedSong, action: 'compare-left' | 'compare-right', active: boolean, focus: number)}
   {@const lang = catalogLang(i18n.locale, song.name, song.artistName)}
-  <span class="card-role">{role(song)}</span>
-  <span class="card-year">{comparisonYear(song)}</span>
-  <span class="card-title" {lang}>{catalogLabel(song.name)}</span>
-  {#if song.artistName}
-    <span class="card-artist" {lang}>{catalogLabel(song.artistName)}</span>
-  {/if}
+  {@const title = catalogLabel(song.name)}
+  {@const link = active ? appleMusicLink(song.appleMusicUrl) : undefined}
+  <div class="pane">
+    <button
+      data-action={action}
+      type="button"
+      class="card"
+      class:is-active={active}
+      aria-pressed={active}
+      aria-label={paneLabel(song)}
+      data-interactive
+      onclick={() => focusSeam(focus)}
+    >
+      <LiquidGlassRenderer variant="card" />
+    </button>
+    <div class="facts">
+      <p class="card-head" aria-hidden="true">
+        <span class="card-role">{role(song)}</span>
+        {#if comparisonYear(song) > 0}
+          <span class="card-year">{comparisonYear(song)}</span>
+        {/if}
+      </p>
+      <div class="card-song">
+        {#if link?.href}
+          <a data-action="song-link" class="card-title" {lang} {title} aria-label={`${title}, ${i18n.t('common.appleMusic')}`} {...link}>{title}</a>
+        {:else}
+          <span class="card-title" {lang} aria-hidden="true">{title}</span>
+        {/if}
+        {#if song.artistName}
+          <p class="card-artist" {lang} aria-hidden="true">{catalogLabel(song.artistName)}</p>
+        {/if}
+      </div>
+    </div>
+  </div>
 {/snippet}
 
 <article
@@ -470,9 +499,9 @@
   <span class="halo" aria-hidden="true"></span>
 
   <header class="head">
-    <p class="kicker" {@attach node => fitReading(node, i18n.locale, '', 'caption')}><ReadingText text={header.kicker} /></p>
+    <p class="report-lead" {@attach node => fitReading(node, i18n.locale, '', 'caption')}><ReadingText text={header.kicker} /></p>
     <p class="hero">
-      <span class="hero-number">{header.hero}</span>
+      <span class="report-result hero-number">{header.hero}</span>
       <span class="hero-unit">{header.unit}</span>
     </p>
   </header>
@@ -547,32 +576,8 @@
     </div>
 
     <div class="cards" role="group" aria-label={header.kicker} data-interactive onpointerdown={stop}>
-      <button
-        data-action="compare-left"
-        type="button"
-        class="card"
-        class:is-active={leftActive}
-        aria-pressed={leftActive}
-        aria-label={paneLabel(left)}
-        data-interactive
-        onclick={() => focusSeam(LEFT_FOCUS)}
-      >
-        <LiquidGlassRenderer variant="card" />
-        {@render facts(left)}
-      </button>
-      <button
-        data-action="compare-right"
-        type="button"
-        class="card"
-        class:is-active={!leftActive}
-        aria-pressed={!leftActive}
-        aria-label={paneLabel(right)}
-        data-interactive
-        onclick={() => focusSeam(RIGHT_FOCUS)}
-      >
-        <LiquidGlassRenderer variant="card" />
-        {@render facts(right)}
-      </button>
+      {@render card(left, 'compare-left', leftActive, LEFT_FOCUS)}
+      {@render card(right, 'compare-right', !leftActive, RIGHT_FOCUS)}
     </div>
   {:else if tracks[0]}
     <div class="frame">
@@ -625,14 +630,8 @@
     text-align: center;
   }
 
-  .kicker {
+  .report-lead {
     margin: 0;
-    font-family: var(--font-ui);
-    font-size: clamp(14px, 3.8vw, 16px);
-    font-weight: 500;
-    line-height: 1.4;
-    letter-spacing: 0.01em;
-    color: var(--text-secondary);
   }
 
   .hero {
@@ -640,15 +639,11 @@
     align-items: baseline;
     gap: 6px;
     margin: 0;
-    line-height: 0.98;
     font-variant-numeric: tabular-nums;
   }
 
   .hero-number {
-    font-family: var(--font-display);
-    font-size: clamp(76px, 24vw, 104px);
     letter-spacing: -0.04em;
-    color: var(--text-primary);
   }
 
   .hero-unit {
@@ -851,22 +846,25 @@
   .cards {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 10px;
+    grid-template-rows: auto auto;
+    column-gap: 10px;
     width: min(300px, 100%);
   }
 
-  .card {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
+  .pane {
+    position: relative;
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
     min-width: 0;
-    padding: 10px 12px 11px;
+  }
+
+  .card {
+    position: absolute;
+    inset: 0;
+    padding: 0;
     border: 0;
     border-radius: var(--radius-lg);
-    color: var(--text-primary);
-    font-family: var(--font-ui);
-    text-align: left;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     transition:
@@ -879,47 +877,90 @@
     outline-offset: 2px;
   }
 
-  .card-role {
-    margin-bottom: 2px;
-    text-wrap: balance;
+  .facts {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-row: 1 / -1;
+    grid-template-rows: subgrid;
+    min-width: 0;
+    padding: 12px;
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+    text-align: start;
+    pointer-events: none;
+  }
+
+  .card-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+    margin: 0 0 6px;
     font-size: 12px;
-    font-weight: 500;
     line-height: 1.3;
-    color: var(--text-secondary);
-    font-variant-numeric: tabular-nums;
+    color: var(--text-primary);
+  }
+
+  .card-role {
+    min-width: 0;
+    text-wrap: balance;
   }
 
   .card-year {
-    font-family: var(--font-display);
-    font-size: 28px;
-    line-height: 1.05;
+    flex: none;
     font-variant-numeric: tabular-nums;
-    color: var(--text-primary);
+    opacity: 0.9;
+  }
+
+  .card-song {
+    min-width: 0;
+    justify-self: start;
+    max-width: 100%;
   }
 
   .card-title {
     display: -webkit-box;
-    max-width: 100%;
-    margin-top: 2px;
     overflow: hidden;
-    font-size: 13px;
-    font-weight: 500;
-    line-height: 1.35;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.3;
     color: var(--text-primary);
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+  }
+
+  a.card-title {
+    pointer-events: auto;
+  }
+
+  a.card-title:hover {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+  }
+
+  a.card-title:focus-visible {
+    border-radius: 3px;
+    outline: 1px solid currentColor;
+    outline-offset: 2px;
   }
 
   .card-artist {
+    display: -webkit-box;
     max-width: 100%;
+    margin: 2px 0 0;
     overflow: hidden;
-    font-size: 11px;
+    font-size: 12px;
     line-height: 1.4;
-    color: var(--text-secondary);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -951,16 +992,12 @@
       width: min(100%, clamp(202px, 100svh - 384px, 360px));
     }
 
-    .hero-number {
-      font-size: clamp(60px, 100svh - 514px, min(24vw, 104px));
-    }
-
     .cards {
       margin-top: -42px;
     }
 
-    .card {
-      padding-block: 8px;
+    .facts {
+      padding-block: 9px;
     }
   }
 

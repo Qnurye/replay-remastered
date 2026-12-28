@@ -2,6 +2,7 @@ import { ribbonSongStops } from '../../analytics';
 import { coverSwatch } from '../../color';
 import { quoteTitle, t } from '../../i18n';
 import { validDuration } from '../../catalog-name';
+import { chartPosition } from '../../report-tracks';
 import { REPORT_YEAR } from '../../season';
 import type { ColorRibbonStop, RankedSong, ResolvedArtwork } from '../../types';
 import { posterCaption, type PageText, type PosterPage, type RibbonStory } from '../page';
@@ -38,7 +39,9 @@ function coverFan(page: PosterPage, tracks: RankedSong[], center: number) {
   page.cover(active.artwork, 260, 620, 560, { rank: active.rank, shadow: true });
 }
 
-function playerPanel(page: PosterPage, { name, artistName, rank }: RankedSong) {
+function playerPanel(page: PosterPage, song: RankedSong) {
+  const { name, artistName } = song;
+  const rank = chartPosition(song);
   const { textPrimary, textSecondary } = page.palette;
   page.draw(ctx => {
     ctx.roundRect(72, 1252, 936, 340, 56);
@@ -46,9 +49,10 @@ function playerPanel(page: PosterPage, { name, artistName, rank }: RankedSong) {
     ctx.globalAlpha = 0.07;
     ctx.fill();
   });
-  page.text(t('poster.songRank', { rank }, page.locale), 120, 1290, 840, 36, { color: textSecondary });
-  page.text(name, 120, 1342, 840, 66, { catalogContext: artistName, weight: '600', lines: 2, height: 160 });
-  if (artistName) page.text(artistName, 120, 1506, 840, 44, { catalogContext: name, color: textSecondary });
+  if (rank !== undefined) page.text(t('poster.songRank', { rank }, page.locale), 120, 1290, 840, 36, { color: textSecondary });
+  const top = rank === undefined ? 1318 : 1342;
+  page.text(name, 120, top, 840, 66, { catalogContext: artistName, weight: '600', lines: 2, height: 160 });
+  if (artistName) page.text(artistName, 120, top + 164, 840, 44, { catalogContext: name, color: textSecondary });
 }
 
 function playerRail(page: PosterPage, { artwork, rank }: RankedSong, bands: ColorRibbonStop[]) {
@@ -176,7 +180,7 @@ interface CollectionStory {
 export function artistsAlbumsPoster(page: PosterPage, story: CollectionStory) {
   const { kicker, countUnit, artwork, title, artist, tracks, focus, outlier } = story;
   const secondary = page.palette.textSecondary;
-  centered(page, kicker, 184, 46, { lines: 2, height: 110, color: secondary });
+  centered(page, kicker, 184, 46, { lines: 2, height: 110 });
   const unit = tracks.length === 1 ? countUnit.replace(/s$/, '') : countUnit;
   centered(page, `${tracks.length} ${unit}`.trim(), 300, 118, { family: 'display' });
   if (outlier) centered(page, t('slide04.onlyOneException', undefined, page.locale), 450, 36, { color: secondary });

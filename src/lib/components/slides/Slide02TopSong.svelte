@@ -6,8 +6,8 @@
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette } from '../../color';
   import { heroCover } from '../../motion/ribbon-drop';
-  import GlassLens from '../../ui/GlassLens.svelte';
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
+  import ReadingText from '../../ui/ReadingText.svelte';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { resolveSides } from '../../report-tracks';
@@ -24,6 +24,8 @@
 
   let { report, player, onTintOverride }: Props = $props();
 
+  const TITLE_HEIGHT = 144;
+
   let snapshot = $state<PreviewPlayerSnapshot>({
     activeSongId: null,
     isPlaying: false,
@@ -37,6 +39,8 @@
 
   const song = $derived(resolveSides(report.portrait).a);
   const songTitle = $derived(catalogLabel(song.name));
+  const albumTitle = $derived(catalogLabel(song.albumName));
+  const topAlbum = $derived(report.artistsAndAlbums.albums.find(album => album.rank === 1));
   const artistName = $derived(catalogLabel(song.artistName));
   const songLang = $derived(catalogLang(i18n.locale, song.name, song.artistName));
   const canPreview = $derived((report.source !== 'apple-music' && report.source !== 'local') || Boolean(song.previewUrl));
@@ -62,20 +66,42 @@
           : i18n.t('slide02.nthSong', { rank: song.rank }),
   );
   const openAppleMusic = $derived(i18n.t('slide02.openAppleMusic'));
-  const quoted = $derived(i18n.quote(songTitle));
 
   const note = $derived(topSongNote(report, song, i18n.locale));
 
   usePagePoster('top-song', page => topSongPoster(page, song, rankLabel, tripleFirst, note));
 </script>
 
-{#snippet external()}
-  <svg class="external-arrow" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
-    <path d="M3.5 2.5h6v6M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
-  </svg>
+{#snippet songLink()}
+  <a data-action="song-link" {...appleMusicLink(song.appleMusicUrl)} aria-label={`${songTitle}, ${openAppleMusic}`}>{songTitle}</a>
 {/snippet}
 
-<article class="slide">
+<article class="slide" class:is-brief={!note}>
+  <header class="title-block" {@attach node => fitReading(node, i18n.locale, '.artist, .winner', 'title')}>
+    <p class="rank-kicker report-lead">{tripleFirst ? i18n.t('slide02.tripleLead') : rankLabel}</p>
+    <h1 class="title report-result" lang={songLang}>
+      <span class="title-copy" {@attach node => fitReading(node, i18n.locale, '', 'title', TITLE_HEIGHT)}>
+        {#if tripleFirst}{artistName}{:else}{@render songLink()}{/if}
+      </span>
+    </h1>
+    {#if tripleFirst}
+      <dl class="winners">
+        <dt>{i18n.t('slide02.songLabel')}</dt>
+        <dd class="winner" lang={songLang}>{@render songLink()}</dd>
+        <dt>{i18n.t('slide02.albumLabel')}</dt>
+        <dd class="winner" lang={songLang}>
+          {#if appleMusicLink(topAlbum?.appleMusicUrl).href}
+            <a data-action="album-link" {...appleMusicLink(topAlbum?.appleMusicUrl)} aria-label={`${albumTitle}, ${openAppleMusic}`}>{albumTitle}</a>
+          {:else}
+            {albumTitle}
+          {/if}
+        </dd>
+      </dl>
+    {:else if artistName}
+      <p class="artist" lang={songLang}>{artistName}</p>
+    {/if}
+  </header>
+
   <div class="sleeve-row">
     <figure
       class="sleeve"
@@ -105,7 +131,7 @@
         </button>
       {:else}
         <span class="cover">
-          <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt={catalogLabel(song.albumName)} width="340" height="340" decoding="async" />
+          <img data-artwork-color={song.artwork.bgColor} src={song.artwork.url} alt={albumTitle} width="340" height="340" decoding="async" />
           <SleeveGlass />
           <span class="hairline" style={`transform: scaleX(${progress})`} aria-hidden="true"></span>
         </span>
@@ -113,52 +139,21 @@
     </figure>
   </div>
 
-  {#if tripleFirst}
-    <header class="title-block" {@attach node => fitReading(node, i18n.locale, '.title, .credit-title, .artist', 'title')}>
-      <h1 class="title is-artist" lang={songLang}>{artistName}</h1>
-      <ul class="pills">
-        <li class="pill is-solid">{i18n.t('slide02.tripleSong')}</li>
-        <li class="pill">{i18n.t('slide02.tripleAlbum')}</li>
-        <li class="pill">{i18n.t('slide02.tripleArtist')}</li>
-      </ul>
-      <p class="credit-title" lang={songLang}>{quoted}</p>
-      {#if note}<p class="note">{note}</p>{/if}
-    </header>
-  {:else}
-    <header class="title-block" {@attach node => fitReading(node, i18n.locale, '.title, .credit-title, .artist', 'title')}>
-      <p class="rank-kicker">{rankLabel}</p>
-      <h1 class="title is-song" lang={songLang}>{songTitle}</h1>
-      {#if artistName}
-        <p class="artist" lang={songLang}>{artistName}</p>
-      {/if}
-      {#if note}<p class="note">{note}</p>{/if}
-    </header>
+  {#if note}
+    <p class="note" {@attach node => fitReading(node, i18n.locale, '', 'caption')}><ReadingText text={note} /></p>
   {/if}
-
-  <div class="footer-action">
-    <a
-      data-action="song-link"
-      class="listen-link"
-      {...appleMusicLink(song.appleMusicUrl)}
-      aria-label={`${songTitle}, ${openAppleMusic}`}
-    >
-      <GlassLens />
-      {@render external()}
-      <span>{openAppleMusic}</span>
-    </a>
-  </div>
 </article>
 
 <style>
   .slide {
     display: flex;
     flex-direction: column;
-    gap: 20px;
-    padding-top: 8px;
+    gap: 22px;
+    padding-block-start: 10px;
   }
 
   .sleeve-row {
-    --cover-size: min(340px, 100%);
+    --cover-size: min(320px, 100%);
     display: flex;
     justify-content: center;
   }
@@ -242,62 +237,46 @@
   .title-block {
     display: flex;
     flex-direction: column;
-    gap: 10px;
     min-width: 0;
   }
 
   .rank-kicker {
     margin: 0;
-    font-family: var(--font-ui);
-    font-size: 12px;
-    font-weight: 500;
-    letter-spacing: 0.06em;
-    color: var(--text-secondary);
+    text-wrap: balance;
   }
 
   .title {
     margin: 0;
-    font-family: var(--font-display);
     font-weight: 400;
-    line-height: 1;
     letter-spacing: -0.015em;
     overflow-wrap: anywhere;
-  }
-
-  .title.is-artist {
-    font-size: clamp(40px, 12vw, 56px);
-  }
-
-  .title.is-song {
-    font-size: clamp(34px, 10vw, 48px);
-  }
-
-  :global([data-heavy]) .title {
-    line-height: 1.05;
     text-wrap: balance;
   }
 
-  :global([data-heavy]) .artist {
-    font-size: 18px;
-    font-weight: 600;
+  .title-copy {
+    display: block;
+    font-size: var(--reading-size, inherit);
   }
 
-  :global([data-edition='programme']) .title {
-    line-height: 1.14;
-    text-wrap: pretty;
+  a {
+    border-radius: 4px;
+  }
+
+  a:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 3px;
+  }
+
+  @media (hover: hover) {
+    a[href]:hover {
+      text-decoration: underline from-font;
+      text-underline-offset: 0.14em;
+    }
   }
 
   @media (max-width: 719px) {
     .slide {
       container-type: inline-size;
-    }
-
-    :global([data-edition='gatefold']) .title-block {
-      order: -1;
-    }
-
-    :global([data-edition='gatefold']) .sleeve-row {
-      justify-content: flex-start;
     }
 
     :global([data-edition='programme']) .sleeve-row {
@@ -325,18 +304,7 @@
     text-shadow: 0 0.1em 0 color-mix(in srgb, currentColor 22%, transparent);
   }
 
-  :global([data-genre='jazz']) .title,
-  :global([data-genre='soul']) .title {
-    font-size: clamp(40px, 14vw, 72px);
-    line-height: 1.05;
-    letter-spacing: -0.02em;
-  }
-
   @media (max-width: 719px) {
-    :global(:is([data-genre='hipHop'], [data-genre='electronic'], [data-genre='metal'])) .title-block {
-      order: -1;
-    }
-
     :global([data-genre='rock']) .sleeve-row {
       --cover-size: min(90cqi, 39dvh);
     }
@@ -367,111 +335,43 @@
     .sleeve {
       max-width: 100cqh;
     }
-
-    .title-block {
-      gap: 6px;
-    }
-
-    .pills .pill {
-      padding-inline: 8px;
-    }
   }
 
-  .pills {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    margin: 2px 0 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .pill {
-    display: inline-flex;
-    align-items: center;
-    padding: 4px 11px;
-    border: 0;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 9%, transparent);
-    font-family: var(--font-ui);
-    font-size: 12px;
-    font-weight: 500;
-    letter-spacing: 0.02em;
-    line-height: 18px;
-    white-space: nowrap;
+  .artist, .winners {
+    margin: 8px 0 0;
+    font: 500 18px/1.4 var(--font-ui);
+    overflow-wrap: anywhere;
     color: var(--text-primary);
   }
 
-  .pill.is-solid {
-    background: var(--text-primary);
-    color: var(--bg);
+  .winners {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: baseline;
+    gap: 6px 12px;
   }
 
-  .artist {
+  .winners a {
+    padding-block: 6px;
+  }
+
+  dt {
+    font-size: 15px;
+    font-weight: 400;
+    color: color-mix(in srgb, var(--text-primary) 76%, transparent);
+  }
+
+  dd {
     margin: 0;
     min-width: 0;
-    max-width: 100%;
-    overflow-wrap: anywhere;
-    font-size: 15px;
-    color: var(--text-secondary);
-  }
-
-  .credit-title {
-    margin: 2px 0 0;
-    max-width: 100%;
-    overflow-wrap: anywhere;
-    text-wrap: balance;
-    font-family: var(--font-display);
-    font-size: clamp(19px, 5.4vw, 23px);
-    line-height: 1.25;
-    color: var(--text-secondary);
   }
 
   .note {
-    margin: 6px 0 0;
-    font-size: clamp(16px, 4.2vw, 20px);
-    font-weight: 500;
-    line-height: 1.4;
-    text-wrap: balance;
+    margin: 0;
+    font: 400 16px/1.5 var(--font-ui);
+    text-wrap: pretty;
     overflow-wrap: anywhere;
-    color: var(--text-primary);
-  }
-
-  .footer-action {
-    display: flex;
-    align-items: center;
-    padding-top: 2px;
-  }
-
-  .listen-link {
-    position: relative;
-    isolation: isolate;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 36px;
-    padding: 0 14px 0 12px;
-    border-radius: 999px;
-    background: transparent;
-    font-family: var(--font-ui);
-    font-size: 12px;
-    font-weight: 500;
-    letter-spacing: 0.03em;
-    color: var(--text-primary);
-  }
-
-  .listen-link[aria-disabled='true'] {
-    opacity: 0.4;
-  }
-
-  .listen-link:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-
-  .external-arrow {
-    flex: none;
+    color: color-mix(in srgb, var(--text-primary) 84%, transparent);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -496,7 +396,17 @@
     }
 
     .title-block {
+      grid-area: 1 / 2;
       align-self: end;
+    }
+
+    .is-brief .title-block {
+      grid-row: 1 / 3;
+      align-self: center;
+    }
+
+    .note {
+      grid-area: 2 / 2;
     }
   }
 </style>

@@ -4,12 +4,14 @@ import { getLocale, t, type Locale } from './i18n';
 import { buildSlidePalette, coverSwatch, hexToRgb, normalizeHex, rgbToHsl } from './color';
 import { sanitizeDisplayText } from './copy/zh';
 import { trackAt } from './report-tracks';
-import { analysisPortrait, buildPortrait, composerCoverage, localizeGenres, rankedTracks, visibleSlides } from './portrait';
+import {
+  analysisPortrait, buildPortrait, composerCoverage, localizeGenres, rankedTracks, songLibrary, visibleSlides,
+} from './portrait';
 import { factsSummaryCopy } from './i18n/facts-summary';
 import { genreBands, genreLead, genreSeasons, genreShift, peakHour } from './listening-insights';
 import type {
-  ColorRibbonStop, GenreCell, GenreSeasons, IdentityAxis, ListeningInsights, Portrait, RankedSong, ReplayDataset, ReplayReport,
-  ReportState, SlidePalette, SlideId, TierBEnrichment, TreemapRect,
+  ColorRibbonStop, GenreCell, GenreSeasons, IdentityAxis, ListeningInsights, Portrait, PortraitCue, RankedSong, ReplayDataset,
+  ReplayReport, ReportState, SlidePalette, SlideId, SongLibrary, TierBEnrichment, TreemapRect,
 } from './types';
 
 const percent = (value: number) => `${Math.round(value * 1000) / 10}%`;
@@ -213,7 +215,10 @@ function recency(dated: RankedSong[], year: number, portrait: Portrait, locale: 
   };
 }
 
-function composerRanking({ tracks, credits, cues }: Portrait, bySongRank: Map<number, RankedSong>, locale: Locale): ReplayReport['composers'] {
+function composerRanking(
+  { tracks, credits }: SongLibrary, enabled: boolean, cue: PortraitCue | undefined,
+  bySongRank: Map<number, RankedSong>, locale: Locale,
+): ReplayReport['composers'] {
   const coveredCount = composerCoverage(credits);
   const items = credits.map(({ name, ranks, artists }, index) => {
     const songs = ranks.map(rank => bySongRank.get(rank)!);
@@ -227,9 +232,9 @@ function composerRanking({ tracks, credits, cues }: Portrait, bySongRank: Map<nu
     };
   });
   return {
-    enabled: !!cues.composers, coveredCount, coverageRatio: coveredCount / tracks.length, totalCount: tracks.length, items,
-    headline: cues.composers?.line ?? (locale === 'en' ? 'Too few composer credits' : '作曲署名不足'),
-    judgment: cues.composers?.proof ?? (locale === 'en' ? `${coveredCount} ${coveredCount === 1 ? 'track has' : 'tracks have'} composer credits.` : `${coveredCount} 首歌有作曲署名。`),
+    enabled, coveredCount, coverageRatio: coveredCount / tracks.length, totalCount: tracks.length, items,
+    headline: cue?.line ?? (enabled ? sanitizeDisplayText(items[0].name) : locale === 'en' ? 'Too few composer credits' : '作曲署名不足'),
+    judgment: cue?.proof ?? (locale === 'en' ? `${coveredCount} ${coveredCount === 1 ? 'track has' : 'tracks have'} composer credits.` : `${coveredCount} 首歌有作曲署名。`),
     palette: buildSlidePalette(items[0]?.artwork ?? tracks[0].artwork),
   };
 }
@@ -279,7 +284,7 @@ function squarify(weights: number[]): TreemapRect[] {
   return rectangles;
 }
 
-function genreMap({ tracks: songs, territories }: Portrait, bySongRank: Map<number, RankedSong>, locale: Locale): ReplayReport['genreMap'] {
+function genreMap({ tracks: songs, territories }: SongLibrary, bySongRank: Map<number, RankedSong>, locale: Locale): ReplayReport['genreMap'] {
   const { groups, unknown } = territories;
   const main = groups.slice(0, 6);
   const tail = groups.slice(6).flatMap(group => group.ranks).concat(unknown);
@@ -361,16 +366,18 @@ function personaName({ personaId, personaLabel }: ReplayDataset, locale: Locale,
   return personaLabel && sanitizeDisplayText(personaLabel);
 }
 
-function charts(portrait: Portrait, year: number, locale: Locale) {
+function charts(portrait: Portrait, library: SongLibrary, slides: SlideId[], year: number, locale: Locale) {
   const { tracks } = portrait;
-  const bySongRank = new Map(tracks.map(song => [song.rank, song]));
+  const bySongRank = new Map(library.tracks.map(song => [song.rank, song]));
+  const cue = library === portrait ? portrait.cues.composers : undefined;
   const dated = tracks.filter(song => song.releaseYear > 1900 && song.releaseYear <= year);
   return {
     analysis: portrait,
+    library,
     releaseEra: releaseEra(dated, tracks[0], locale),
     newVsOld: recency(dated, year, portrait, locale),
-    composers: composerRanking(portrait, bySongRank, locale),
-    genreMap: genreMap(portrait, bySongRank, locale),
+    composers: composerRanking(library, slides.includes('composers'), cue, bySongRank, locale),
+    genreMap: genreMap(library, bySongRank, locale),
   };
 }
 
@@ -392,15 +399,19 @@ export function buildReplayReport(dataset: ReplayDataset, tierB?: TierBEnrichmen
   if (!dataset.songs.some(hasSongTitle)) throw new RangeError(t('edge.emptyTitle', undefined, locale));
   const allTracks = dataset.songs.length > OVERVIEW_TRACKS ? rankedTracks(dataset) : undefined;
   const chart = allTracks ? { ...dataset, songs: allTracks.slice(0, OVERVIEW_TRACKS) } : dataset;
-  const bands = genreBands(genreSeasons(allTracks ?? rankedTracks(dataset)));
+  const ranked = allTracks ?? rankedTracks(dataset);
+  const bands = genreBands(genreSeasons(ranked));
   const portrait = buildPortrait(chart, undefined, tierB, locale, bands);
   const { tracks: songs, cues } = portrait;
   const analysis = allTracks ? analysisPortrait(portrait, allTracks, year, locale) : portrait;
+  const library = songLibrary(analysis, ranked, dataset, locale);
   const { insights } = dataset;
-  const slides = visibleSlides(analysis, !!dataset.albums.length, { insights, seasons: bands });
+  const slides = visibleSlides(analysis, !!dataset.albums.length, {
+    insights, seasons: bands, library, imported: source === 'local' || !!tierB,
+  });
   const front = songs.slice(0, 10).map(song => ({ ...song, palette: buildSlidePalette(song.artwork) }));
   const first = front[0];
-  const topSongs = front.filter(song => song.rank <= 10);
+  const topSongs = front.filter(song => portrait.mix.ranks.includes(song.rank));
   return {
     year, expectedYear, isOutdatedYear: year < expectedYear, source, personaLabel: personaName(dataset, locale, portrait.verdict.title),
     summaryCounts: { songs: analysis.tracks.length, artists: dataset.artists.length, albums: dataset.albums.length },
@@ -410,7 +421,7 @@ export function buildReplayReport(dataset: ReplayDataset, tierB?: TierBEnrichmen
     topSong: { ...first, judgment: cues['top-song']!.line },
     topSongs, topSongsVerdict: cues['top-songs']?.line ?? cues['top-song']!.line,
     artistsAndAlbums: albumComparison(portrait, dataset, locale),
-    ...charts(analysis, year, locale),
+    ...charts(analysis, library, slides, year, locale),
     identity: identity(portrait, locale), slides, portrait, tierB,
     ...(insights && { insights }),
     genreSeasons: seasonsView(bands, slides, first.palette),

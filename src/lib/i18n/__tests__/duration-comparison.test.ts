@@ -12,6 +12,8 @@ const song = (base: RankedSong, name: string, seconds: number, extra: Partial<Ra
   ({ ...base, name, durationInMillis: seconds * 1000, estimatedDuration: undefined, ...extra });
 const longest = song(first, '长歌名', 517);
 const shortest = song(second, '短歌名', 142);
+const sentence = (...args: Parameters<typeof durationComparison>) =>
+  durationComparison(...args)?.join('').replaceAll('\u00a0', ' ');
 
 it.each<[Locale, string]>([
   ['zh', '《长歌名》8 分 37 秒，可以循环《短歌名》3 次。'],
@@ -22,7 +24,7 @@ it.each<[Locale, string]>([
   ['fr', '«\u202f长歌名\u202f» dure 8:37, de quoi écouter «\u202f短歌名\u202f» 3 fois.'],
   ['es', '«长歌名» dura 8:37, suficiente para escuchar «短歌名» 3 veces.'],
 ])('names both songs in one sentence for %s', (locale, line) => {
-  expect(durationComparison(longest, shortest, locale)).toBe(line);
+  expect(sentence(longest, shortest, locale)).toBe(line);
 });
 
 it.each([
@@ -30,13 +32,36 @@ it.each([
   [3600, '《长歌名》1 小时，可以循环《短歌名》25 次。'],
   [3725, '《长歌名》1 小时 2 分 5 秒，可以循环《短歌名》26 次。'],
 ])('spells %i seconds without empty units', (seconds, line) => {
-  expect(durationComparison(song(first, '长歌名', seconds), shortest, 'zh')).toBe(line);
+  expect(sentence(song(first, '长歌名', seconds), shortest, 'zh')).toBe(line);
+});
+
+it.each(LOCALE_LIST)('separates both titles, the length and the plays in $value', ({ value: locale }) => {
+  const [title, , length, , , plays] = durationComparison(longest, shortest, locale)!;
+  expect(title).toContain('长歌名');
+  expect(length).toMatch(/^8.*37.*[,，、]$/);
+  expect(plays).toMatch(/^歌名.*3/);
+});
+
+it.each([
+  ['Feather', '', '《Feather》3 次。'],
+  ['晴天', '', '《晴天》3 次。'],
+  ['夜空中最亮的星', '《夜空中最亮', '的星》3 次。'],
+  ['Song 2 (Live at Budokan)', '《Song 2 (Live at ', 'Budokan)》3 次。'],
+  ['真夜中のドア〜Stay With Me', '《真夜中のドア〜Stay With ', 'Me》3 次。'],
+])('keeps the last word of %s with its plays', (name, start, end) => {
+  const parts = durationComparison(longest, song(second, name, 142), 'zh')!;
+  expect(parts.slice(4).map(part => part.replaceAll('\u00a0', ' '))).toEqual([start, end, '']);
+});
+
+it.each(LOCALE_LIST)('never breaks a spelled length across lines in $value', ({ value: locale }) => {
+  const [, , length] = durationComparison(song(first, '长歌名', 3725), shortest, locale)!;
+  expect(length).not.toContain(' ');
 });
 
 it('marks estimated lengths and the plays derived from them', () => {
   const estimated = { estimatedDuration: true };
-  expect(durationComparison(song(first, '长歌名', 517, estimated), shortest, 'zh')).toBe('《长歌名》≈8 分 37 秒，可以循环《短歌名》≈3 次。');
-  expect(durationComparison(longest, song(second, '短歌名', 142, estimated), 'zh')).toBe('《长歌名》8 分 37 秒，可以循环《短歌名》≈3 次。');
+  expect(sentence(song(first, '长歌名', 517, estimated), shortest, 'zh')).toBe('《长歌名》≈8 分 37 秒，可以循环《短歌名》≈3 次。');
+  expect(sentence(longest, song(second, '短歌名', 142, estimated), 'zh')).toBe('《长歌名》8 分 37 秒，可以循环《短歌名》≈3 次。');
 });
 
 it.each(LOCALE_LIST)('stays silent without two distinct, measurable songs in $value', ({ value: locale }) => {
@@ -46,7 +71,7 @@ it.each(LOCALE_LIST)('stays silent without two distinct, measurable songs in $va
   expect(durationComparison(longest, song(second, '短歌名', 0), locale)).toBeNull();
   expect(durationComparison(longest, song(second, '短歌名', Number.NaN), locale)).toBeNull();
   expect(durationComparison(longest, song(second, '短歌名', 300), locale)).toBeNull();
-  const line = durationComparison(longest, shortest, locale)!;
+  const line = sentence(longest, shortest, locale)!;
   expect(line).toMatch(['zh', 'zh-TW', 'ja'].includes(locale) ? /。$/ : /\.$/);
   expect(line).not.toContain('\u00b7');
 });

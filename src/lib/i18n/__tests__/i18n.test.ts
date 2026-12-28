@@ -14,7 +14,7 @@ import { methods } from '../methods';
 import { reportEntry } from '../report-entry';
 import { factsSummaryCopy } from '../facts-summary';
 import { eraExplain } from '../era-explain';
-import { formatRecordRank, formatRecordSpan } from '../record-span';
+import { formatRecordRank } from '../record-rank';
 import { catalogLang } from '../catalog-language';
 import { APP_TITLE } from '../../season';
 
@@ -91,10 +91,8 @@ it('matches all translation keys, values and placeholders across every locale', 
     for (const key of keys) {
       const zh = MESSAGES.zh[key];
       const localized = bundle[key];
-      if (key !== 'slide08.sloganAfter') {
-        expect(zh.trim(), key).toBeTruthy();
-        expect(localized.trim(), `${locale}.${key}`).toBeTruthy();
-      }
+      expect(zh.trim(), key).toBeTruthy();
+      expect(localized.trim(), `${locale}.${key}`).toBeTruthy();
       expect(placeholders(localized), `${locale}.${key}`).toEqual(placeholders(zh));
     }
   }
@@ -108,36 +106,36 @@ it.each(LOCALE_LIST)('keeps the top songs heading and most played labels indepen
 
 it.each([
   ['zh',
-    '前 50 首里，来自同一张专辑的有', '前 50 首里，来自同一位艺人的有',
-    '其中听得最多的是来自 2020 年的《Track》。', '其中最能代表你音乐年龄的是来自 2020 年的《Track》。'],
+    '听得最多的 50 首单曲里，来自同一张专辑的有', '听得最多的 50 首单曲里，来自同一位艺人的有',
+    '听得最多的一首', '最能代表你音乐年龄的一首'],
   ['zh-TW',
-    '前 50 首裡，來自同一張專輯的有', '前 50 首裡，來自同一位藝人的有',
-    '其中聽得最多的是來自 2020 年的《Track》。', '其中最能代表你音樂年齡的是來自 2020 年的《Track》。'],
+    '聽得最多的 50 首單曲裡，來自同一張專輯的有', '聽得最多的 50 首單曲裡，來自同一位藝人的有',
+    '聽得最多的一首', '最能代表你音樂年齡的一首'],
 ] as const)('connects chart counts and listening age in %s', (locale, album, artist, most, age) => {
-  expect(t('slide04.namedKicker', { base: 50, name: '《Modal Soul》' }, locale)).toBe(
-    locale === 'zh' ? '前 50 首里，《Modal Soul》占' : '前 50 首裡，《Modal Soul》佔',
+  const scope = t('slide04.mostHeard', { base: 50 }, locale);
+  expect(t('slide04.namedKicker', { scope, name: '《Modal Soul》' }, locale)).toBe(
+    locale === 'zh' ? '听得最多的 50 首单曲里，来自专辑《Modal Soul》的有' : '聽得最多的 50 首單曲裡，來自專輯《Modal Soul》的有',
   );
-  expect(t('slide04.kicker', { base: 50 }, locale)).toBe(album);
-  expect(t('slide04.artistKicker', { base: 50 }, locale)).toBe(artist);
-  expect(eraExplain(locale, 'a', 'release', 'Track', 2020)).toBe(most);
-  for (const origin of ['release', 'composition'] as const) {
-    expect(eraExplain(locale, 'b', origin, 'Track', 2020)).toBe(age);
-  }
+  expect(t('slide04.kicker', { scope }, locale)).toBe(album);
+  expect(t('slide04.artistKicker', { scope }, locale)).toBe(artist);
+  expect(eraExplain(locale, 'a')).toBe(most);
+  expect(eraExplain(locale, 'b')).toBe(age);
 });
 
 it('spaces Latin composer names and counts credited chart entries', () => {
-  expect(listenerNotes.zh.composer('Bach', 17)).toBe('不知道 Bach 自己听，会喜欢谁的那半秒停顿。');
+  expect(listenerNotes.zh.composer('Bach', 17)).toBe('不知道 Bach 自己听会更喜欢谁的版本。');
   expect(listenerNotes['zh-TW'].composer('Bach', 17)).toBe('恭喜 Bach，17 首上榜。請本人上台領獎。');
   expect(listenerNotes['zh-TW'].composer('巴赫', 12)).toBe('恭喜巴赫，12 首上榜。請本人上台領獎。');
 });
 
-it('reserves the runner-up caption for the second song and reports actual ranks elsewhere', () => {
-  expect(formatRecordRank('zh', 2)).toBe('榜眼当得心安理得。');
-  for (const rank of [1, 3, 17]) expect(formatRecordRank('zh', rank)).toBe(`年度单曲榜第 ${rank} 名`);
-  expect(formatRecordSpan('zh', 2020, 2016, 4)).toBe('正反两面不同年。');
-  expect(formatRecordSpan('zh', 2016, 2016, 0)).toBe('正反面的歌刚好同岁。');
+it('only displays genuine annual ranks and distinguishes recording and release years', () => {
+  for (const rank of [1, 2, 3, 17]) expect(formatRecordRank('zh', rank)).toBe(`年度单曲榜第 ${rank} 名`);
   for (const { value } of LOCALE_LIST) {
-    if (value !== 'zh') expect(formatRecordRank(value, 2)).toBe(t('poster.songRank', { rank: 2 }, value));
+    expect(formatRecordRank(value)).toBe('');
+    expect(formatRecordRank(value, 2)).toBe(t('poster.songRank', { rank: 2 }, value));
+    const years = (['slide09.recorded', 'slide09.released'] as const).map(key => t(key, { year: 1981 }, value));
+    expect(years.every(label => label.includes('1981') && label !== '1981')).toBe(true);
+    expect(new Set(years).size).toBe(2);
   }
 });
 
@@ -330,8 +328,10 @@ it('keeps middle dots and em dashes out of every locale bundle', () => {
     expect(JSON.stringify(bundle)).not.toMatch(/[·—]/);
   }
   for (const { value: locale } of LOCALE_LIST) {
-    expect(eraExplain(locale, 'a', 'release', 'Track', 2020)).not.toMatch(/[·—]/);
-    expect(eraExplain(locale, 'b', 'composition', 'Work', 1741)).not.toMatch(/[·—]/);
-    expect(formatRecordSpan(locale, 2020, 1741, 279)).not.toMatch(/[·—]/);
+    for (const face of ['a', 'b'] as const) {
+      expect(eraExplain(locale, face)).not.toMatch(new RegExp(`[${String.fromCodePoint(183)}—\\d]`));
+    }
+    expect(formatRecordRank(locale, 2)).not.toContain('—');
+    expect(formatRecordRank(locale, 2)).not.toContain(String.fromCodePoint(183));
   }
 });

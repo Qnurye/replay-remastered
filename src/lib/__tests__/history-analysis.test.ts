@@ -48,22 +48,22 @@ function importedLineup(durations: Record<number, number>, fallback = 180000, es
   expect(rows.map(row => row.title)).toEqual(songs.map(song => song.name));
   expect(rows).toHaveLength(10);
   const pair = durationPair(report);
-  const line = pair && durationComparison(pair.longest, pair.shortest, 'zh');
+  const line = pair && durationComparison(pair.longest, pair.shortest, 'zh')?.join('').replaceAll('\u00a0', ' ');
   return { rows, pair, line, report };
 }
 
-it('names the two extremes from the full import on screen but keeps the poster to ten songs', () => {
-  const { report, pair, line } = importedLineup({ 101: 61000, 160: 610999 });
-  expect(report.portrait.mix.totalSeconds).toBe(1800);
-  expect(pair).toMatchObject({ longest: { rank: 160 }, shortest: { rank: 101 }, fits: 10 });
-  expect(line).toBe('《Track 159》10 分 11 秒，可以循环《Track 100》10 次。');
+it('compares only the songs on the top-ten list, even with more extreme outliers in history', () => {
+  const { report, pair, line } = importedLineup({ 4: 90000, 8: 450000, 101: 61000, 160: 610999 });
+  expect(report.portrait.mix.totalSeconds).toBe(1980);
+  expect(pair).toMatchObject({ longest: { rank: 8 }, shortest: { rank: 4 }, fits: 5 });
+  expect(line).toBe('《Track 007》7 分 30 秒，可以循环《Track 003》5 次。');
   expect(chapterFacts(report, 'top-songs', 'zh').rows).toContainEqual(
-    expect.objectContaining({ label: '#160 ÷ #101', value: '×10' }),
+    expect.objectContaining({ label: '#8 ÷ #4', value: '×5' }),
   );
-  expect(summarizeFacts(report, 'top-songs', 'zh').paragraphs.join('')).toContain('第 160 名最长，第 101 名最短');
+  expect(summarizeFacts(report, 'top-songs', 'zh').paragraphs.join('')).toContain('前十首');
 });
 
-it('compares known imported tracks even when a top-ten rank is unavailable', () => {
+it('never borrows a song from outside the chart to fill a gap', () => {
   const { imported } = history();
   imported.dataset.songs = imported.dataset.songs.filter(song => song.rank !== 3);
   for (const song of imported.dataset.songs) {
@@ -72,9 +72,8 @@ it('compares known imported tracks even when a top-ten rank is unavailable', () 
   const { dataset, tierB } = historySources(imported);
   const report = buildReplayReport(dataset, tierB, 'en');
   expect(report.portrait.mix.missingRanks).toEqual([3]);
-  expect(durationPair(report)).toMatchObject({ longest: { rank: 28 }, shortest: { rank: 4 }, fits: 7 });
-  expect(durationPair(buildReplayReport(dataset, undefined, 'en'))).toBeNull();
-  expect(summarizeFacts(report, 'top-songs', 'en').paragraphs.join('')).toContain('#28 is the longest and #4 is the shortest');
+  expect(durationPair(report)).toBeNull();
+  expect(summarizeFacts(report, 'top-songs', 'en').paragraphs.join('')).not.toContain('#28');
 });
 
 it('skips the comparison if the shorter track only fits once', () => {
@@ -87,10 +86,12 @@ it('keeps a long top-ten song and its duration in the original row', () => {
   expect(pair).toMatchObject({ longest: { rank: 5 }, fits: 2 });
 });
 
-it('marks estimated lengths in the comparison and omits unknown durations on the poster', () => {
-  const { rows, line } = importedLineup({ 11: 30000, 14: 125000 }, 0, 14);
+it('marks estimated lengths in the top ten and omits the comparison when a length is missing', () => {
+  const { line } = importedLineup({ 2: 30000, 5: 125000 }, 60000, 5);
+  expect(line).toBe('《Track 004》≈2 分 5 秒，可以循环《Track 001》≈4 次。');
+  const { rows, pair } = importedLineup({ 11: 30000, 14: 125000 }, 0, 14);
   expect(rows.every(row => row.trailing === undefined)).toBe(true);
-  expect(line).toBe('《Track 013》≈2 分 5 秒，可以循环《Track 010》≈4 次。');
+  expect(pair).toBeNull();
 });
 
 it('uses every imported song once across year, recency, composer and genre charts', () => {

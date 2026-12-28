@@ -12,17 +12,16 @@
   import { onMount, tick, untrack, type Component } from 'svelte';
   import '../styles/fonts-mono.css';
   import '../styles/liquid-lens-segmented.css';
-  import { cubicOut } from 'svelte/easing';
-  import { fade } from 'svelte/transition';
   import type { RankedSong, ReplayReport, SlideId, SlidePalette, SlideTintHandler } from '../types';
   import type { ReportAction } from '../metrics';
   import type { DemoVariant } from '../season';
   import type { Navigation } from '../engagement';
-  import { interactions, observeReveal } from '../interactions';
-  import { watchSwipeHint } from '../motion/swipe-hint';
+  import { interactions } from '../interactions';
+  import { nudgeForward, watchSwipeHint } from '../motion/swipe-hint';
   import { reportTracker } from '../report-engagement';
   import type { PreviewPlayerController } from '../audio/preview-player';
   import { reportPreview, watchPreview } from '../audio/preview-opt-in';
+  import { applyFullscreen, fullscreenAction, type FullscreenAction } from '../report-fullscreen';
   import { reportEntry } from '../i18n/report-entry';
   import { i18n } from '../i18n/store.svelte';
   import { buildSlidePalette, paletteToCssVars, plainSleeve, relativeLuminance, sheetBackground } from '../color';
@@ -59,6 +58,7 @@
   import NativeSheet, { trackPress } from './NativeSheet.svelte';
   import ReportEntryNotice, { entryNoticeDue } from './ReportEntryNotice.svelte';
   import GlassLens from '../ui/GlassLens.svelte';
+  import ListenIcon from '../ui/ListenIcon.svelte';
   import { provideLensPool } from '../ui/lens-pool';
   import { DOCK_HEIGHT, DOCK_PROGRESS_WIDTH } from '../ui/dock-optics';
   import { prioritizeFloatingGlass } from '../ui/liquid-glass';
@@ -181,7 +181,6 @@
   const WAVE_DELAY_MS = 900;
   const WAVE_PULSE_GAP_MS = 400;
   const YIELD_MARGIN_PX = 8;
-  const HINT_MS = 3000;
 
   let activeIndex = $state(0);
   let pendingNavigation = $state.raw<{ index: number; slide: SlideId; method?: Navigation } | null>(null);
@@ -206,6 +205,7 @@
   let factsOpen = $state(false);
   let entryOpen = $state(entryNoticeDue());
   let menuOpen = $state(false);
+  let fullscreen = $state<FullscreenAction>();
   let reducedMotion = $state(false);
   let pulses = $state<(RibbonPulseEvent & { id: number })[]>([]);
   let navigation = 0;
@@ -242,7 +242,7 @@
   function detailsMissing(slide: SlideId) {
     return (slide === 'new-vs-old' && !report.analysis.split.current.length && report.analysis.age.dated.length < 2) ||
       (slide === 'composers' && !report.composers.coveredCount) ||
-      (slide === 'genre-map' && !report.analysis.territories.groups.length);
+      (slide === 'genre-map' && !report.library.territories.groups.length);
   }
   const requestedIndex = $derived(pendingNavigation?.index ?? currentIndex);
   const measureReport = reportTracker();
@@ -262,7 +262,7 @@
   const activeLabel = $derived(chapterLabel(report, activeSlide, i18n.locale));
   const { edition, design, heavy } = $derived(posterTheme(report));
 
-  const listenCopy = $derived(reportEntry[i18n.locale]);
+  const entryCopy = $derived(reportEntry[i18n.locale]);
   const focusedTrack = $derived.by(() => {
     const focus = slideTints[activeSlide];
     if (focus?.identity === reportIdentity) return focus.song ?? null;
@@ -270,24 +270,18 @@
     if (activeSlide === 'top-song') return resolveSides(report.portrait).a;
   });
   const openingPreview = $derived(reportPreview(report, appleConnected, focusedTrack));
-  const listenHint = $derived(openingPreview ? undefined : !appleConnected || report.source === 'demo'
-    ? listenCopy.connectToListen : listenCopy.noPreviews);
-  let listenHintVisible = $state(false);
-  let listenHintTimer: ReturnType<typeof setTimeout> | undefined;
+
+  $effect(() => {
+    if (previewing && appleConnected && report.source !== 'demo' && !openingPreview) player.stop();
+  });
 
   function startPreviews() {
     if (openingPreview && !previewing) void player.toggle(openingPreview, { allowSynth: false });
   }
 
   function togglePreviews() {
-    clearTimeout(listenHintTimer);
-    listenHintVisible = false;
     if (previewing) player.stop();
-    else if (openingPreview) startPreviews();
-    else {
-      listenHintVisible = true;
-      listenHintTimer = setTimeout(() => (listenHintVisible = false), HINT_MS);
-    }
+    else startPreviews();
   }
 
   function paletteFor(slide: SlideId): SlidePalette {
@@ -363,12 +357,10 @@
   let threadNode = $state<HTMLElement | null>(null);
   let waving = $state(false);
   let chromeLeft = $state<HTMLElement | null>(null);
-  let listenButton = $state<HTMLButtonElement>();
+  let chromeActions: HTMLDivElement;
   let downloadButton = $state<HTMLButtonElement>();
-  let hintLearned = $state(false);
-  let hintReady = $state(false);
-  const hintVisible = $derived(hintReady && !hintLearned && activeSlide === 'color-ribbon'
-    && slideFitsViewport && !overlayOpen && !pendingNavigation);
+  let swipeHint = $state<'waiting' | 'ready' | 'done'>('waiting');
+  let nextArrow = $state<SVGSVGElement>();
 
   let wavePlayed = $state(false);
   let waveHandle: ThreadWaveHandle | null = null;
@@ -382,7 +374,7 @@
 
   function runWave(surface: HTMLElement) {
     const wordmark = chromeLeft;
-    const controls = listenButton;
+    const controls = chromeActions;
     let wordmarkBounds: DOMRect | undefined;
     let controlBounds: DOMRect | undefined;
     const measure = () => {
@@ -478,8 +470,7 @@
     turned = false;
     pendingNavigation = null;
     wavePlayed = false;
-    hintLearned = false;
-    hintReady = false;
+    swipeHint = 'waiting';
     waving = false;
   });
 
@@ -487,15 +478,21 @@
     navigation += 1;
     pendingNavigation = null;
     player.stop();
-    clearTimeout(listenHintTimer);
     catchRig.destroy();
     releaseMotion();
   });
 
   $effect(() => {
     void reportIdentity;
-    if (activeSlide !== 'color-ribbon' || !slideComponents[activeSlide] || !lastIndex || entryOpen || hintLearned || hintReady) return;
-    return watchSwipeHint(document, () => (hintReady = true));
+    if (activeSlide !== 'color-ribbon' || !slideComponents[activeSlide] || !lastIndex || entryOpen || swipeHint !== 'waiting') return;
+    return watchSwipeHint(document, () => (swipeHint = 'ready'));
+  });
+
+  $effect(() => {
+    if (swipeHint !== 'ready' || !nextArrow || reducedMotion || !slideFitsViewport || slideControlsDisabled) return;
+    swipeHint = 'done';
+    nudgeForward(nextArrow);
+    interactions()?.reveal('swipe-hint');
   });
 
   $effect(() => () => syncThemeColor(DEFAULT_THEME_COLOR, true));
@@ -573,6 +570,7 @@
     const target = Math.max(0, Math.min(lastIndex, index));
     const slide = slides[target];
     if (dragging) restFrame(releaseFrame(0));
+    if (target !== currentIndex) swipeHint = 'done';
     if (activeSlide !== 'color-ribbon' || slide !== 'top-song') {
       wavePlayed = true;
       waveHandle?.release();
@@ -669,7 +667,7 @@
         dragProgress = progress;
         paintDrag();
       },
-      onSwipe: () => (hintLearned = true),
+      onSwipe: () => (swipeHint = 'done'),
       onCommit: (delta, spin) => {
         const held = activeSlide;
         const velocity = releaseFrame(spin);
@@ -729,6 +727,16 @@
     action();
   }
 
+  function openMenu() {
+    fullscreen = fullscreenAction();
+    menuOpen = true;
+  }
+
+  function toggleFullscreen() {
+    menuOpen = false;
+    if (fullscreen) void applyFullscreen(fullscreen);
+  }
+
   function openTierB() {
     menuOpen = false;
     factsOpen = false;
@@ -767,7 +775,7 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<AmbientMesh palette={effectivePalette} {reducedMotion} />
+<AmbientMesh palette={effectivePalette} {reducedMotion} breathing={!reducedMotion} held={overlayOpen} />
 
 <div
   class="stage"
@@ -831,30 +839,23 @@
     <div class="chrome-left" bind:this={chromeLeft}>
       <span class="wordmark"><Wordmark /></span>
     </div>
-    <div class="chrome-actions">
-      <div class="listen">
+    <div class="chrome-actions" bind:this={chromeActions}>
+      {#if openingPreview && !entryOpen}
         <button
           data-action="preview-toggle"
           type="button"
           class="listen-toggle"
-          bind:this={listenButton}
-          title={listenCopy.listen}
-          aria-label={listenCopy.listen}
+          title={entryCopy.listen}
+          aria-label={entryCopy.listen}
           aria-pressed={previewing}
           data-interactive
           disabled={slideControlsDisabled}
           onclick={togglePreviews}
         >
           <GlassLens backdrop="floating" refraction={glassSource} />
-          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M11 17V4c.6 2.7 2.7 4.2 6 4.6M11 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0" />
-            {#if !previewing}
-              <path d="m4 4 16 16" />
-            {/if}
-          </svg>
+          <ListenIcon on={previewing} />
         </button>
-        <span class="listen-hint" role="status">{listenHintVisible ? listenHint : ''}</span>
-      </div>
+      {/if}
       <PosterDownload
         bind:button={downloadButton}
         expanded={!!download}
@@ -922,16 +923,19 @@
     {/each}
   </main>
 
-  <nav class="dock-bar" aria-label={i18n.t('common.reportControls')} {@attach dockOptics}>
+  <nav class="dock-bar" class:over-content={!slideFitsViewport} aria-label={i18n.t('common.reportControls')} {@attach dockOptics}>
     <div
       class="dock-pager"
-      class:at-start={currentIndex === 0}
-      class:at-end={currentIndex === lastIndex}
       data-interactive
       dir="ltr"
       style:--dock-width="{DOCK_PROGRESS_WIDTH}px"
     >
       <GlassLens backdrop="floating" refraction={glassSource} veil={dockVeil} />
+      <span class="dock-edge" aria-hidden="true">
+        <span class="dock-track" class:is-loading={!!pendingNavigation}>
+          <span style:--read={(requestedIndex + 1) / slides.length}></span>
+        </span>
+      </span>
       {#if currentIndex > 0}
         <button
           type="button"
@@ -986,9 +990,6 @@
             <span class="dock-slash">/</span>
             <span class="dock-total"><RollingNumber value={slides.length} /></span>
           </span>
-          <span class="dock-track" class:is-loading={!!pendingNavigation} aria-hidden="true">
-            <span style:transform={`scaleX(${(requestedIndex + 1) / slides.length})`}></span>
-          </span>
         </div>
       {/if}
       {#if currentIndex < lastIndex}
@@ -1004,22 +1005,12 @@
             if (!slideControlsDisabled) step(1, 'button');
           }}
         >
-          <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
+          <svg bind:this={nextArrow} viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
             <path d="M4 12h16m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </button>
       {/if}
     </div>
-    {#if hintVisible}
-      <span
-        class="swipe-hint"
-        role="status"
-        out:fade={{ duration: reducedMotion ? 0 : 160, easing: cubicOut }}
-        use:observeReveal={'swipe-hint'}
-      >
-        {i18n.t('slide01.nextHint')}
-      </span>
-    {/if}
     <button
       data-action="menu-open"
       bind:this={menuButton}
@@ -1028,7 +1019,7 @@
       aria-label={i18n.t('common.menu')}
       aria-haspopup="dialog"
       aria-expanded={menuOpen}
-      onclick={() => (menuOpen = true)}
+      onclick={openMenu}
     >
       <GlassLens backdrop="floating" refraction={glassSource} veil={dockVeil} />
       <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
@@ -1045,6 +1036,7 @@
     <SheetMenu
       {onLoadError}
       disabled={!menuOpen}
+      fullscreen={fullscreen && { label: entryCopy[fullscreen], run: toggleFullscreen }}
       onFacts={openFactsFromMenu}
       onHistory={openTierB}
       hasHistory={!!report.tierB}
@@ -1064,7 +1056,7 @@
     />
   {/if}
 
-  <ReportEntryNotice open={entryOpen} {listenHint} onListen={startPreviews} onDismiss={() => (entryOpen = false)} />
+  <ReportEntryNotice open={entryOpen} canListen={!!openingPreview} onListen={startPreviews} onDismiss={() => (entryOpen = false)} />
 </div>
 
 <style>
@@ -1145,6 +1137,7 @@
     left: 0;
     right: 0;
     height: 24px;
+    transform: translateZ(0);
   }
 
   @media (pointer: coarse) {
@@ -1273,14 +1266,9 @@
     z-index: 10;
     display: flex;
     flex: none;
+    min-height: var(--chrome-size);
     gap: var(--chrome-gap);
     margin: var(--chrome-inset) var(--chrome-gutter) 0 auto;
-  }
-
-  .listen {
-    position: relative;
-    width: var(--chrome-size);
-    height: var(--chrome-size);
   }
 
   .listen-toggle {
@@ -1288,8 +1276,8 @@
     display: inline-flex;
     justify-content: center;
     align-items: center;
-    width: 100%;
-    height: 100%;
+    width: var(--chrome-size);
+    height: var(--chrome-size);
     padding: 0;
     border: 0;
     border-radius: 50%;
@@ -1313,20 +1301,6 @@
   .listen-toggle:focus-visible {
     outline: 2px solid currentColor;
     outline-offset: 2px;
-  }
-
-  .listen-hint:not(:empty) {
-    position: absolute;
-    top: calc(100% + 8px);
-    right: 0;
-    width: max-content;
-    max-width: min(240px, 60vw);
-    padding: 7px 12px;
-    border-radius: 12px;
-    background: var(--bg);
-    color: var(--text-primary);
-    font: 500 13px/1.4 var(--font-ui);
-    pointer-events: none;
   }
 
   .notice {
@@ -1412,34 +1386,6 @@
     }
   }
 
-  .swipe-hint {
-    min-width: 0;
-    color: var(--text-secondary);
-    font: 500 12px/16px var(--font-ui);
-    text-wrap: balance;
-    pointer-events: none;
-  }
-
-  .swipe-hint:lang(ko) {
-    word-break: keep-all;
-  }
-
-  @media (max-width: 359px) {
-    .swipe-hint {
-      display: none;
-    }
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .swipe-hint {
-      animation: hint-in 320ms cubic-bezier(.22, .68, .18, 1) backwards;
-    }
-  }
-
-  @keyframes hint-in {
-    from { opacity: 0; transform: translateY(5px); }
-  }
-
   .dock-bar {
     position: fixed;
     inset: auto 0 0;
@@ -1452,6 +1398,26 @@
     gap: 8px;
     padding: 8px clamp(16px, 5vw, 24px) var(--dock-inset);
     pointer-events: none;
+  }
+
+  .dock-bar::before {
+    content: '';
+    position: absolute;
+    inset: -20px 0 0;
+    z-index: -1;
+    background-color: var(--bg);
+    mask-image: linear-gradient(transparent, #000c 38px, #000);
+    opacity: 0;
+  }
+
+  .dock-bar.over-content::before {
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .dock-bar::before {
+      transition: opacity var(--dur-glass-glow-fall), background-color var(--dur-color-bleed) var(--ease-color);
+    }
   }
 
   .dock-pager,
@@ -1551,14 +1517,6 @@
     color: inherit;
   }
 
-  .at-start :is(.dock-pill, .dock-cancel) {
-    margin-left: 0;
-  }
-
-  .at-end :is(.dock-pill, .dock-cancel) {
-    margin-right: 0;
-  }
-
   .dock-cancel {
     font: 500 11px/14px var(--font-ui);
   }
@@ -1567,8 +1525,18 @@
     display: inline-flex;
     align-items: baseline;
     gap: 3px;
-    font: 500 13px/15px var(--font-ui);
+    font: 500 16px/20px var(--font-ui);
     font-variant-numeric: tabular-nums;
+  }
+
+  .dock-current:has(:global(.roll-cell.empty)) {
+    margin-inline-start: -1ch;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .dock-current {
+      transition: margin-inline-start 180ms ease-out;
+    }
   }
 
   .dock-slash {
@@ -1579,27 +1547,30 @@
     opacity: 0.78;
   }
 
-  .dock-track {
-    width: min(92px, 100% - 24px);
-    height: 4px;
-    border-radius: 999px;
+  .dock-edge {
+    position: absolute;
+    inset: 0;
     overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
+  .dock-track {
+    position: absolute;
+    inset: auto 0 0;
+    height: 3px;
     background: color-mix(in srgb, currentColor 22%, transparent);
   }
 
   .dock-track span {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-    transform-origin: left center;
+    --curve: 12px;
+    position: absolute;
+    inset: 0;
     background: currentColor;
+    transform: translateX(calc((100% - 2 * var(--curve)) * var(--read) + var(--curve) - 100%));
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .dock-pill {
-      transition: margin 240ms var(--ease-stage);
-    }
-
     .dock-turn {
       animation: show-turn 160ms ease-out;
     }

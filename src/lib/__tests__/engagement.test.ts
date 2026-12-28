@@ -191,6 +191,16 @@ describe('manual interaction signals', () => {
     expect(select('screen_navigation')[0]).toMatchObject({ destination: 'composers', method: 'swipe' });
   });
 
+  it('records a switch between monthly views', () => {
+    const { timeline, select } = setup();
+    timeline.screen({ screen: 'year-pulse' });
+    timeline.tabVisible('year-pulse');
+    timeline.tab('year-pulse', 'time', 'albums', 'tap', 'switch');
+    timeline.destroy();
+    expect(select('tab_exposure')).toHaveLength(1);
+    expect(select('tab_interaction')).toMatchObject([{ tab_bar: 'year-pulse', from_tab: 'time', to_tab: 'albums', switch_no: 1 }]);
+  });
+
   it('flags adjacent rapid taps only in the same foreground segment and never assigns an emotion', () => {
     const { timeline, select, events } = setup();
     timeline.screen({ screen: 'landing' });

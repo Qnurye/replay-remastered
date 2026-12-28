@@ -7,6 +7,7 @@ import { LOCALE_LIST } from '../i18n';
 import { summarizeFacts } from '../i18n/facts-summary';
 import { clockHeadline, hourPhrase, pulseHeadline, seasonsHeadline } from '../i18n/listening-copy';
 import { coverColor, genreBands, genreSeasons, genreShift, MIN_GENRE_COVERAGE } from '../listening-insights';
+import { monthlyViews } from '../monthly-chart';
 import { buildPortrait, visibleSlides } from '../portrait';
 import { bandTones } from '../ui/band-tones';
 
@@ -42,14 +43,14 @@ describe('report listening pages', () => {
     expect(visibleSlides(base, true, { insights: empty })).toEqual(visibleSlides(base, true));
   });
 
-  it('keeps the Apple monthly chart without history and requires two distinct artist months', () => {
+  it('keeps the Apple monthly chart without history and requires two distinct months', () => {
     const apple = sample();
     delete apple.insights;
     for (const song of apple.songs) delete song.history;
     const report = buildReplayReport(apple, undefined, 'en');
     expect(report.slides.slice(-4)).toEqual(['genre-map', 'year-pulse', 'identity', 'share-poster']);
     expect(report.portrait.cues['year-pulse']?.line).toBe('Monthly Favorites');
-    expect(summarizeFacts(report, 'year-pulse', 'en').paragraphs).toEqual(['Your top artist each month.']);
+    expect(summarizeFacts(report, 'year-pulse', 'en').paragraphs).toEqual(['Your top artist, song and album each month.']);
     const first = apple.extended!.monthly[0];
     apple.extended!.monthly = [first, first];
     expect(buildReplayReport(apple).slides).not.toContain('year-pulse');
@@ -91,11 +92,18 @@ describe('report listening pages', () => {
     }
   });
 
-  it('requires artist rankings instead of substituting the artists credited on top songs', () => {
+  it('leaves an artist month empty instead of substituting the artist credited on its top song', () => {
     const apple = sample();
     delete apple.insights;
+    for (const song of apple.songs) delete song.history;
     const [first, second] = apple.extended!.monthly;
     apple.extended!.monthly = [first, { month: second.month, topSong: second.topSong }];
+    const report = buildReplayReport(apple);
+    expect(report.slides).toContain('year-pulse');
+    expect(monthlyViews(report, 'en').map(({ kind, rows }) => [kind, rows.map(row => row.leader?.name)])).toEqual([
+      ['artists', [first.topArtist?.name, undefined]], ['songs', [first.topSong?.name, second.topSong?.name]],
+    ]);
+    apple.extended!.monthly = [{ month: first.month, topArtist: first.topArtist }, { month: second.month, topSong: second.topSong }];
     expect(buildReplayReport(apple).slides).not.toContain('year-pulse');
     apple.extended!.monthly = [first, { month: second.month, topArtist: first.topArtist }];
     expect(buildReplayReport(apple).slides).toContain('year-pulse');
@@ -114,6 +122,22 @@ describe('listening headlines', () => {
   ] as const)('uses local day periods in %s', (locale, midnight, noon, afternoon) => {
     expect([0, 12, 14].map(hour => hourPhrase(hour, locale))).toEqual([midnight, noon, afternoon]);
     for (let hour = 0; hour < 24; hour++) expect(clockHeadline(hour, locale)).not.toMatch(/undefined|NaN|[{}]/);
+  });
+
+  it('marks the first month the new leader stayed ahead of the previous one', () => {
+    const bands = genreBands(genreSeasons([
+      track(1, 'Pop', [90, 90, 90, 20, 5, 5, 5]),
+      track(2, 'Rock', [5, 5, 5, 35, 90, 90, 90]),
+      track(3, 'Jazz', [5, 5, 5, 45, 5, 5, 5]),
+    ]));
+    expect(genreShift(bands)).toMatchObject({ month: 3, from: { key: 'pop' }, to: { key: 'rock' } });
+    expect(seasonsHeadline(bands, 'en')).toBe('In April, rock overtook pop');
+  });
+
+  it('keeps the headline neutral when no genre led more months', () => {
+    const pair = (pop: number[], rock: number[]) => genreSeasons([track(1, 'Pop', pop), track(2, 'Rock', rock)]);
+    expect(seasonsHeadline(pair([10, 0], [0, 10]), 'en')).toBe('Genre Seasons');
+    expect(seasonsHeadline(pair([10, 10], [10, 10]), 'en')).toBe('Genre Seasons');
   });
 
   it('selects the peak and the two sustained leaders', () => {

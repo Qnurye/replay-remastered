@@ -2,7 +2,7 @@ import JSZip from 'jszip';
 import { expect, it, vi } from 'vitest';
 import { parsePlayHistoryCsvText, parsePlayHistoryImport, parseTierBCsvText, parseTierBFile } from '../tier-b';
 import { createCsvReader } from '../tier-b-csv';
-import { busiestDayFact, historyHint, historyStats } from '../history-summary';
+import { busiestDayFact, historyHint, historySpan, historyStats } from '../history-summary';
 import { LOCALE_LIST } from '../i18n';
 import { buildReportState } from '../analytics';
 
@@ -158,6 +158,7 @@ it('does not invent plays, time or skip rates for missing, malformed or partial 
     expect(stats[2].value).toBe('-');
     expect(stats[2].detail).toContain('6');
     expect(historyHint(tierB, locale)).toContain('8');
+    expect(historySpan(tierB, locale)).toMatch(/7.*9/);
     expect(historyHint(tierB, locale, true)).toContain('partial.csv');
     expect(JSON.stringify([stats, busiestDayFact(tierB, locale)])).not.toMatch(/null|NaN|\{\w+\}/);
   }
@@ -176,6 +177,7 @@ it('reports total time from timed plays only when they cover nearly every play',
     totalMinutes: 20, monthlyMs: [1140000, 0, 60000, 0, 0, 0, 0, 0, 0, 0, 0, 0], hourlyMs: null,
   });
   expect(nearly.dataset.songs[0].history).toEqual({ plays: 20, ms: 1200000, months: nearly.dataset.insights?.monthlyMs });
+  expect(nearly.dataset.songs[1].history?.monthWeights).toEqual([0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
   const partial = parsePlayHistoryCsvText(rows(2), 'partial.csv');
   expect(partial.tierB).toMatchObject({ totalPlays: 22, timedPlays: 20, totalMinutes: null });
   expect(partial.dataset.insights).toBeUndefined();

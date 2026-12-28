@@ -17,9 +17,10 @@ export async function importOfflineHistory(page: Page, csv?: string) {
   });
 }
 
-type LoginChart = 'annual' | 'monthly' | 'previews' | { coverColors: readonly string[]; albums?: readonly number[] };
+type LoginChart = 'annual' | 'monthly' | 'previews' | { coverColors: readonly string[]; albums?: readonly number[]; previews?: boolean };
 
 export async function prepareLogin(page: Page, chart: LoginChart = 'annual', entry = '/') {
+  const hasPreviews = typeof chart === 'string' ? chart === 'previews' : chart.previews;
   const coverColors = typeof chart === 'string' ? [] : chart.coverColors;
   const albums = (typeof chart === 'object' && chart.albums) || Array.from({ length: 12 }, (_, index) => index);
   const coverColor = (index: number) => coverColors[index] ?? '223344';
@@ -32,7 +33,7 @@ export async function prepareLogin(page: Page, chart: LoginChart = 'annual', ent
         name: 'Song ' + index, artistName: 'Artist ' + album, albumName: 'Album ' + album,
         releaseDate: (REPORT_YEAR - album) + '-02-01', genreNames: ['Jazz'],
         ...(chart === 'monthly' && { durationInMillis: 180000 }),
-        ...(chart === 'previews' && { previews: [{ url: 'https://preview.invalid/' + index }] }),
+        ...(hasPreviews && { previews: [{ url: 'https://preview.invalid/' + index }] }),
       },
     }));
     const annual = {
@@ -51,6 +52,13 @@ export async function prepareLogin(page: Page, chart: LoginChart = 'annual', ent
             url: `https://music.apple.com/us/artist/${501 + index}`,
           },
         }] },
+        ...(index % 2 === 0 && { 'top-albums': { data: [{
+          type: 'albums', id: String(701 + index),
+          attributes: {
+            name: `Monthly Album ${index + 1}`, artistName: `Monthly Artist ${index + 1}`, artwork: song.attributes.artwork,
+            url: `https://music.apple.com/us/album/${701 + index}`,
+          },
+        }] } }),
       },
     })) : [];
     const data = url.searchParams.get('filter[year]') === 'latest' ? [annual, ...months] : [];

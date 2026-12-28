@@ -1,4 +1,4 @@
-import { canonical } from './catalog-name';
+import { canonical, nameKey } from './catalog-name';
 import { normalizeHex } from './color';
 import { classifyGenre, primaryGenre } from './listening-preference';
 import type { ClockSong, GenreSeason, GenreSeasons, GenreShift, ListeningInsights, RankedSong, ReplayReport, ResolvedArtwork } from './types';
@@ -54,6 +54,38 @@ export function peakHour({ hourlyMs }: ListeningInsights) {
 export function clockRange(anchor: number, steps: number) {
   const start = (anchor + Math.min(0, steps) + 24) % 24;
   return Array.from({ length: Math.abs(steps) + 1 }, (_, i) => (start + i) % 24);
+}
+
+export interface ClockSpan {
+  start: number;
+  length: number;
+}
+
+export type ClockEdge = 'start' | 'end';
+
+const hourOfDay = (hour: number) => (hour % 24 + 24) % 24;
+
+export function dragClock({ start, length }: ClockSpan, edge: ClockEdge, hours: number): ClockSpan {
+  const reach = Math.min(24, length + (edge === 'end' ? hours : -hours));
+  const next = edge === 'end' ? start + Math.min(0, reach - 1) : start + length - reach;
+  return { start: hourOfDay(next), length: Math.max(1, reach) };
+}
+
+export function placeClockEdge({ start, length }: ClockSpan, edge: ClockEdge, hour: number): ClockSpan {
+  return edge === 'end'
+    ? { start, length: hourOfDay(hour - start) || 24 }
+    : { start: hour, length: hourOfDay(start + length - hour) || 24 };
+}
+
+export function clockSongUrl(song: ClockSong, tracks: readonly RankedSong[]) {
+  const name = nameKey(song.name);
+  const artist = nameKey(song.artistName);
+  const album = nameKey(song.albumName);
+  if (!name || !(artist || album)) return;
+  const urls = new Set(tracks.filter(track => track.appleMusicUrl && nameKey(track.name) === name
+    && (!artist || nameKey(track.artistName) === artist)
+    && (!album || nameKey(track.albumName) === album)).map(track => track.appleMusicUrl));
+  return urls.size === 1 ? [...urls][0] : undefined;
 }
 
 export function clockSelection(insights: ListeningInsights, hours: readonly number[]) {
@@ -210,8 +242,15 @@ export function hasGenreSeasons(bands: GenreSeasons | null | undefined): bands i
 
 function monthLeader(genres: readonly GenreSeason[], month: number) {
   let leader: GenreSeason | undefined;
+  let best = 0;
   for (const genre of genres) {
-    if (genre.share[month] > (leader?.share[month] ?? 0)) leader = genre;
+    const share = genre.share[month];
+    if (share > best) {
+      best = share;
+      leader = genre;
+    } else if (share === best) {
+      leader = undefined;
+    }
   }
   return leader;
 }
@@ -233,7 +272,9 @@ export function genreShift({ genres }: GenreSeasons): GenreShift | null {
     const run = end - index;
     if (run >= MIN_SHIFT_MONTHS) {
       if (previous && previous !== leader && run > longestRun) {
-        shift = { month, from: previous, to: leader };
+        let crossing = month;
+        while (crossing > 0 && leader.share[crossing - 1] > previous.share[crossing - 1]) crossing--;
+        shift = { month: crossing, from: previous, to: leader };
         longestRun = run;
       }
       previous = leader;
@@ -252,6 +293,8 @@ export function genreLead({ genres }: GenreSeasons) {
     if (count > months) {
       lead = genre;
       months = count;
+    } else if (count === months) {
+      lead = null;
     }
   }
   return lead && { genre: lead, allYear: months === 12 };

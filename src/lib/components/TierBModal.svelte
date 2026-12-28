@@ -49,7 +49,9 @@
   const PRIVACY_HOST = 'privacy.apple.com';
 
   let step = $state<Step>('guide');
+  let detailsOpen = $state(false);
   let isDragging = $state(false);
+  let lookingUp = $state(false);
   let reminder = $state<Date | 'failed'>();
   let showScreens = $state(false);
   const stepsId = $props.id();
@@ -61,12 +63,16 @@
   $effect(() => {
     if (open) {
       step = existing ? 'upload' : 'guide';
+      detailsOpen = false;
       isDragging = false;
       byName = false;
       reminder = undefined;
       showScreens = false;
     }
   });
+
+  const title = $derived(i18n.t(existing ? 'facts.manageAction' : 'tierB.title'));
+  const importing = $derived(isParsing && !lookingUp);
 
   const guideSteps = $derived(
     [
@@ -105,6 +111,7 @@
 
   async function goTo(next: Step) {
     step = next;
+    detailsOpen = false;
     await tick();
     flow?.closest('.sheet-body')?.scrollTo({ top: 0 });
     const target = next === 'upload' ? 'input[type="file"]' : '[data-action="import-upload"]';
@@ -122,7 +129,13 @@
   function accept(file: File | undefined) {
     if (!file || isParsing) return;
     const lookup = !catalogAvailable || !catalog ? 'offline' : byName ? 'title' : 'id';
+    lookingUp = false;
     onSelectFile(file, lookup);
+  }
+
+  function fillCatalog(byName: boolean) {
+    lookingUp = true;
+    onFillCatalog(byName);
   }
 
   function handleInput(event: Event) {
@@ -137,24 +150,24 @@
   }
 
   function dropTarget(node: HTMLElement) {
-    const over = (event: DragEvent) => {
+    const events = new AbortController();
+    const { signal } = events;
+    const carriesFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes('Files');
+    node.addEventListener('dragover', event => {
+      if (!carriesFiles(event)) return;
       event.preventDefault();
-      isDragging = true;
-    };
-    const leave = () => (isDragging = false);
-    const drop = (event: DragEvent) => {
+      isDragging = !isParsing;
+    }, { signal });
+    node.addEventListener('dragleave', event => {
+      if (!(event.relatedTarget instanceof Node && node.contains(event.relatedTarget))) isDragging = false;
+    }, { signal });
+    node.addEventListener('drop', event => {
+      if (!carriesFiles(event)) return;
       event.preventDefault();
       isDragging = false;
       accept(event.dataTransfer?.files[0]);
-    };
-    node.addEventListener('dragover', over);
-    node.addEventListener('dragleave', leave);
-    node.addEventListener('drop', drop);
-    return () => {
-      node.removeEventListener('dragover', over);
-      node.removeEventListener('dragleave', leave);
-      node.removeEventListener('drop', drop);
-    };
+    }, { signal });
+    return () => events.abort();
   }
 </script>
 
@@ -165,7 +178,8 @@
   </p>
 {/snippet}
 
-<NativeSheet analysisScreen={step === 'guide' ? 'import-guide' : 'import-upload'} {open} title={i18n.t(existing ? 'facts.manageAction' : 'tierB.title')} {onClose}>
+<NativeSheet analysisScreen={step === 'guide' ? 'import-guide' : 'import-upload'} {open} title="" ariaLabel={title} {onClose}>
+  <h2 class="sheet-title">{title}</h2>
   <div class="tier-b-flow" bind:this={flow}>
     <ListExpansion>
       {#if step === 'guide'}
@@ -241,7 +255,7 @@
           </div>
         </div>
       {:else}
-        <div class="tier-b-step" transition:stepMotion={'upload'}>
+        <div class="tier-b-step" transition:stepMotion={'upload'} {@attach dropTarget}>
           {#if failure}
             <div class="error" role="alert" {@attach revealError}>
               <div class="error-message"><ReadingText text={i18n.t(failure, { year })} /></div>
@@ -254,56 +268,65 @@
           {#if existing}
             {#await loadTierBParser() then { HistoryDetails }}
               <HistoryDetails
-                {existing} {isParsing} {catalogAvailable} {loadingCatalog}
-                {catalogProgress} {onFillCatalog} {onConnectAppleMusic}
+                {existing} bind:expanded={detailsOpen} {isParsing} {catalogAvailable} loadingCatalog={loadingCatalog && lookingUp}
+                {catalogProgress} onFillCatalog={fillCatalog} {onConnectAppleMusic} {onClearTierB}
               />
             {/await}
           {/if}
 
-          {#if catalogAvailable}
-            <label class="catalog">
-              <input type="checkbox" bind:checked={catalog} disabled={isParsing} onchange={() => byName = false} />
-              <span>{i18n.t('tierB.catalog')}</span>
-            </label>
-            {#if catalog && !existing}
-              <label class="catalog by-title">
-                <input type="checkbox" bind:checked={byName} disabled={isParsing} />
-                <span>{i18n.t('tierB.titlePrivacy')}</span>
+          <div class="import" class:is-replacing={existing}>
+            {#if catalogAvailable}
+              <label class="catalog">
+                <input type="checkbox" bind:checked={catalog} disabled={isParsing} onchange={() => byName = false} />
+                <span>{i18n.t('tierB.catalog')}<small>{i18n.t('tierB.catalogPrivacy')}</small></span>
               </label>
-            {/if}
-          {/if}
-
-          {#if !suggestCsvInAlert}
-            {@render csvHint()}
-          {/if}
-
-          <label class="dropzone" data-action="import-pick" class:is-dragging={isDragging} class:is-busy={isParsing} {@attach dropTarget}>
-            <input type="file" accept={ACCEPT} aria-describedby={csvHintId} disabled={isParsing} onchange={handleInput} />
-            <span class="drop-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="26" height="26">
-                <path
-                  d="M12 15V5m0 0l-4 4m4-4l4 4M4 15.5v2A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5v-2"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.65"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
-            </span>
-            <span class="drop-title">
-              {isParsing ? i18n.t(loadingCatalog ? 'tierB.loadingCatalog' : 'tierB.parsing') : isDragging ? i18n.t('tierB.dropActive') : i18n.t('tierB.dropTitle')}
-              {#if loadingCatalog && catalogProgress}
-                {#await loadTierBParser() then { RollingNumber }}
-                  <span class="tabular"><RollingNumber value={catalogProgress} /></span>
-                {/await}
+              {#if catalog && !existing}
+                <label class="catalog by-title">
+                  <input type="checkbox" bind:checked={byName} disabled={isParsing} />
+                  <span>{i18n.t('tierB.titlePrivacy')}</span>
+                </label>
               {/if}
-            </span>
-            <span class="drop-hint" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{i18n.t('tierB.dropHint', { year })}</span>
-            <span class="drop-cta"><GlassLens tone="light" prominent />{i18n.t('tierB.chooseFile')}</span>
-          </label>
+            {/if}
 
-          <div class="footer-links">
+            {#if !suggestCsvInAlert}
+              {@render csvHint()}
+            {/if}
+
+            <label class="dropzone" data-action="import-pick" class:is-dragging={isDragging} class:is-busy={isParsing}>
+              <input type="file" accept={ACCEPT} aria-describedby={csvHintId} disabled={isParsing} onchange={handleInput} />
+              <span class="drop-cta" aria-hidden="true">
+                <GlassLens tone="light" prominent />
+                <svg viewBox="0 0 24 24" width="24" height="24">
+                  <path
+                    d="M12 15V5m0 0l-4 4m4-4l4 4M4 15.5v2A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5v-2"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.65"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </span>
+              <span class="drop-title">
+                {#if importing}
+                  {i18n.t(loadingCatalog ? 'tierB.loadingCatalog' : 'tierB.parsing')}
+                  {#if loadingCatalog && catalogProgress}
+                    {#await loadTierBParser() then { RollingNumber }}
+                      <span class="tabular"><RollingNumber value={catalogProgress} /></span>
+                    {/await}
+                  {/if}
+                {:else if isDragging}
+                  {i18n.t('tierB.dropActive')}
+                {:else}
+                  <span class="with-pointer">{i18n.t('tierB.dropTitle')}</span>
+                  <span class="with-touch">{i18n.t('tierB.chooseFile')}</span>
+                {/if}
+              </span>
+              <span class="drop-hint" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{i18n.t('tierB.dropHint', { year })}</span>
+            </label>
+          </div>
+
+          {#if !existing || detailsOpen}
             <button
               data-action="import-guide"
               type="button"
@@ -314,13 +337,7 @@
               <GlassLens />
               <span>{i18n.t('tierB.backToGuide')}</span>
             </button>
-            {#if existing}
-              <button data-action="import-clear" type="button" class="clear" disabled={isParsing} onclick={onClearTierB}>
-                <GlassLens />
-                {i18n.t('tierB.clear')}
-              </button>
-            {/if}
-          </div>
+          {/if}
         </div>
       {/if}
     </ListExpansion>
@@ -328,6 +345,30 @@
 </NativeSheet>
 
 <style>
+  :global(.sheet-host .sheet[data-screen^='import-']) {
+    overflow: clip;
+  }
+
+  :global(.sheet-host .sheet[data-screen^='import-'] .sheet-body) {
+    --body-edge: linear-gradient(transparent 14px, #000 calc(var(--sheet-top) - 2px));
+    padding-top: var(--sheet-top);
+    -webkit-mask-image: var(--body-edge);
+    mask-image: var(--body-edge);
+  }
+
+  .sheet-title {
+    margin: 0 0 16px;
+    font-size: clamp(19px, 3vw, 22px);
+    line-height: 1.25;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
+  }
+
+  @media (min-width: 720px) {
+    .sheet-title { margin-inline-end: 44px; }
+  }
+
   .tier-b-flow {
     position: relative;
     overflow: clip;
@@ -478,21 +519,34 @@
     color: var(--text-muted);
   }
 
-  .catalog {
-    margin: 0;
-    font-size: 13px;
-    line-height: 1.5;
-    color: var(--text-secondary);
-    font-variant-numeric: tabular-nums;
+  .import {
+    display: grid;
+    gap: 10px;
+  }
+
+  .import.is-replacing,
+  .error + :global(*) {
+    margin-top: 14px;
   }
 
   .catalog {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 4px;
+    gap: 14px;
     min-height: 44px;
+    padding: 4px 6px;
+    font-size: 14px;
+    line-height: 1.45;
+    color: var(--text-primary);
     cursor: pointer;
+  }
+
+  .catalog small {
+    display: block;
+    margin-top: 1px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-muted);
   }
 
   .catalog input {
@@ -505,20 +559,28 @@
 
   .dropzone {
     position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    min-height: 196px;
-    padding: 24px 20px;
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 4px;
+    min-height: 168px;
+    padding: 20px;
     border: 1.5px dashed color-mix(in srgb, var(--text-primary) 26%, transparent);
-    border-radius: 22px;
-    background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+    border-radius: var(--radius-panel);
     text-align: center;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     transition: transform 220ms var(--ease-tactile);
+  }
+
+  .is-replacing .dropzone {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    justify-items: start;
+    gap: 1px 14px;
+    min-height: 80px;
+    padding: 14px 16px;
+    text-align: start;
   }
 
   .dropzone input {
@@ -532,10 +594,11 @@
   .dropzone:hover:not(.is-busy),
   .dropzone.is-dragging {
     border-color: color-mix(in srgb, var(--text-primary) 68%, transparent);
-    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+    background: color-mix(in srgb, var(--text-primary) 7%, transparent);
   }
 
   .dropzone.is-dragging {
+    border-style: solid;
     transform: scale(1.015);
   }
 
@@ -549,48 +612,15 @@
     cursor: progress;
   }
 
-  .drop-icon {
-    display: inline-grid;
-    place-items: center;
-    width: 52px;
-    height: 52px;
-    border-radius: 50%;
-    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
-    color: var(--text-primary);
-  }
-
-  @media (max-height: 640px) {
-    .dropzone {
-      min-height: 0;
-      padding-block: 14px;
-    }
-
-    .drop-icon {
-      display: none;
-    }
-  }
-
-  .drop-title {
-    font-size: 15px;
-    font-weight: 500;
-    color: var(--text-primary);
-  }
-
-  .drop-hint {
-    max-width: 280px;
-    font-size: 12px;
-    line-height: 1.5;
-    color: var(--text-secondary);
-  }
-
   .drop-cta {
     position: relative;
     isolation: isolate;
-    margin-top: 4px;
-    padding: 8px 18px;
-    border-radius: 999px;
-    font-size: 14px;
-    font-weight: 500;
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    margin-bottom: 8px;
+    border-radius: 50%;
     color: var(--lg-ink);
   }
 
@@ -617,6 +647,43 @@
   .error .csv-hint {
     margin-top: 6px;
     text-align: start;
+  }
+
+  .is-replacing .drop-cta {
+    grid-row: 1 / 3;
+    align-self: center;
+    width: 44px;
+    height: 44px;
+    margin: 0;
+  }
+
+  .drop-title {
+    align-self: end;
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1.4;
+    color: var(--text-primary);
+  }
+
+  .with-touch {
+    display: none;
+  }
+
+  @media (hover: none) and (pointer: coarse) {
+    .with-touch {
+      display: inline;
+    }
+
+    .with-pointer {
+      display: none;
+    }
+  }
+
+  .drop-hint {
+    align-self: start;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-muted);
   }
 
   .error {
@@ -681,16 +748,9 @@
     outline-offset: 3px;
   }
 
-  .footer-links {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-wrap: wrap;
-    gap: 10px;
-  }
-
   .guide-back {
     position: relative;
+    align-self: center;
     isolation: isolate;
     min-height: 36px;
     padding: 0 14px;
@@ -703,27 +763,6 @@
     cursor: pointer;
   }
 
-  .clear {
-    position: relative;
-    isolation: isolate;
-    border-radius: var(--radius-pill, 999px);
-    min-height: 36px;
-    padding: 0 12px;
-    border: 0;
-    background: none;
-    font-family: var(--font-ui);
-    font-size: 13px;
-    color: var(--text-secondary);
-    cursor: pointer;
-  }
-
-  .clear:hover,
-  .clear:focus-visible {
-    color: var(--text-primary);
-    outline: none;
-  }
-
-  .clear:disabled,
   .guide-back:disabled {
     opacity: 0.55;
     cursor: progress;

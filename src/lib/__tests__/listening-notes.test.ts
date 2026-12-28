@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { clockRange, monthStory, peakPeriod } from '../listening-insights';
-import { clockLabels, clockRangeLabel } from '../i18n/clock';
+import { clockHourLabel, clockLabels, clockRangeLabel } from '../i18n/clock';
 import { listeningNotes, monthNote } from '../i18n/listening-notes';
 import { LOCALE_LIST } from '../i18n';
 
@@ -64,6 +64,16 @@ describe('clock range labels', () => {
         expect(clockRangeLabel([hour], locale)).not.toMatch(/:00|undefined|NaN/);
         expect(clockRangeLabel(clockRange(hour, 23), locale)).toBe(clockLabels[locale].day);
       }
+    }
+  });
+
+  it('names 24 distinct hours for the pickers in every language', () => {
+    expect([0, 2, 12, 20].map(hour => clockHourLabel(hour, 'zh'))).toEqual(['午夜', '凌晨2点', '中午12点', '晚上8点']);
+    expect([0, 2, 12, 20].map(hour => clockHourLabel(hour, 'en'))).toEqual(['midnight', '2 AM', '12 PM', '8 PM']);
+    for (const { value: locale } of LOCALE_LIST) {
+      const names = Array.from({ length: 24 }, (_, hour) => clockHourLabel(hour, locale));
+      expect(new Set(names).size).toBe(24);
+      expect(names.join('')).not.toMatch(/undefined|NaN/);
     }
   });
 

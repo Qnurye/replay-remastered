@@ -1,5 +1,6 @@
 <script lang="ts">
   import { catalogLabel } from '../../copy/display-text';
+  import { chartPosition } from '../../report-tracks';
   import { artworkThumb } from '../../api/apple-artwork';
   import { lightweightReport } from '../../report-recovery';
   import RollingNumber from '../../ui/RollingNumber.svelte';
@@ -109,6 +110,7 @@
   const last = $derived(Math.max(0, stripes.length - 1));
   const cursor = $derived(destination ?? (dragging ? center : restIndex));
   const active = $derived<Stripe | undefined>(stripes[center]);
+  const position = $derived(active && chartPosition(active.song));
   const visible = $derived.by(() => {
     const list: number[] = [];
     for (let index = Math.max(0, windowStart - radius); index <= Math.min(last, windowEnd + radius); index += 1) {
@@ -490,23 +492,26 @@
 <svelte:document bind:visibilityState={visibility} />
 <svelte:window bind:innerHeight={stageHeight} bind:innerWidth={viewportWidth} />
 
-<article class="slide" data-locale={i18n.locale}>
-  <header class="copy">
-    <h1 class="hero">
-      {#if minutes !== undefined}
-        <span class="lead">{i18n.t('slide01.heroLead')}</span>
+<article class="slide" class:is-player={minutes === undefined}>
+  {#if minutes !== undefined}
+    <header class="copy">
+      <h1 class="hero">
+        <span class="lead report-lead">{i18n.t('slide01.heroLead')}</span>
         <span class="amount">
-          <strong class="minutes"><RollingNumber value={minutes} from={0} paused={entryOpen} proportional /></strong>
+          <strong class="minutes report-result"><RollingNumber value={minutes} from={0} paused={entryOpen} proportional /></strong>
           <span class="unit">{minuteUnit}</span>
         </span>
-      {:else}
-        {#if report.year !== REPORT_YEAR}
-          <span class="lead">{i18n.t('slide01.heroYear', { year: report.year })}</span>
-        {/if}
-        <span class="player-name">{i18n.t('slide01.heroPlayer')}</span>
-      {/if}
-    </h1>
-  </header>
+      </h1>
+    </header>
+  {:else if report.year !== REPORT_YEAR}
+    <header class="copy">
+      <h1 class="hero">
+        <span class="lead report-lead">{i18n.t('slide01.heroYear', { year: report.year })}</span>
+      </h1>
+    </header>
+  {:else}
+    <h1 class="sr-only">{i18n.t('slide01.heroPlayer')}</h1>
+  {/if}
 
   <div
     class="crate"
@@ -518,7 +523,7 @@
     aria-valuemin={1}
     aria-valuemax={stripes.length}
     aria-valuenow={center + 1}
-    aria-valuetext={active ? `#${active.song.rank} ${catalogLabel([active.song.name, active.song.artistName].filter(Boolean).join(', '))}` : ''}
+    aria-valuetext={active ? [position && `#${position}`, catalogLabel([active.song.name, active.song.artistName].filter(Boolean).join(', '))].filter(Boolean).join(' ') : ''}
     data-interactive
     bind:clientWidth={stageWidth}
     style={`--sleeve: ${sleeve}px; --spotlight: ${active?.hex ?? 'var(--accent)'}`}
@@ -639,6 +644,23 @@
     container-type: inline-size;
   }
 
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  @media (max-width: 719px) {
+    .is-player {
+      min-height: 100%;
+      justify-content: center;
+    }
+  }
+
   .hero {
     display: flex;
     flex-direction: column;
@@ -648,13 +670,12 @@
     font-weight: 400;
   }
 
-  .lead, .unit {
+  .unit {
     font: 500 clamp(16px, 5cqi, 23px) / 1.2 var(--font-ui);
-    letter-spacing: normal;
   }
 
-  .lead {
-    font-size: clamp(18px, calc(5cqi + 2px), 25px);
+  .lead, .unit {
+    letter-spacing: normal;
   }
 
   .amount {
@@ -664,9 +685,7 @@
   }
 
   .minutes {
-    font: inherit;
-    font-size: min(20cqi, 12svh, 106px);
-    line-height: 1;
+    font-weight: inherit;
     letter-spacing: normal;
     white-space: nowrap;
   }
@@ -674,16 +693,6 @@
   :global([data-heavy]) .minutes,
   :global([data-edition='modern']) .minutes {
     letter-spacing: -0.045em;
-  }
-
-  .slide:is([data-locale='en'], [data-locale='fr'], [data-locale='es']) .minutes {
-    font-size: min(18cqi, 12svh, 106px);
-  }
-
-  .player-name {
-    font: 600 min(13cqi, 9svh, 64px) / 1.15 var(--font-body);
-    letter-spacing: -0.02em;
-    white-space: nowrap;
   }
 
   :global([data-edition='modern']) .minutes {
@@ -928,7 +937,6 @@
   }
 
   @media (max-height: 600px) and (max-width: 719px) {
-    .minutes { font-size: min(19cqi, 9svh); }
     .crate {
       --record-top: 8px;
       height: calc(var(--sleeve) + 16px);
@@ -949,6 +957,15 @@
 
     .copy {
       align-self: end;
+    }
+
+    .slide > :global(.now-playing) {
+      align-self: start;
+    }
+
+    .sr-only ~ :global(.now-playing) {
+      grid-area: 1 / 2 / 3 / 3;
+      align-self: center;
     }
 
     @media (max-height: 560px) {

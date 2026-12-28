@@ -1,5 +1,5 @@
 SELECT
-    concat(traffic, ' · ', multiIf(bar = 'release-era', '音乐年龄', bar = 'composers', '作曲人', '分享海报')) AS `位置`,
+    concat(traffic, ' · ', multiIf(bar = 'release-era', '音乐年龄', bar = 'composers', '作曲人', bar = 'year-pulse', '月度回顾', '分享海报')) AS `位置`,
     countIf(switches = 0) AS `未切换`,
     countIf(switches = 1) AS `切一次`,
     countIf(switches >= 2 AND returns = 0) AS `多次切换未快速返回`,

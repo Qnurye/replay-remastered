@@ -988,6 +988,34 @@ describe('Apple Music extended summaries', () => {
     expect(requests.filter(url => url.searchParams.get('filter[year]') === '2024')).toHaveLength(2);
   });
 
+  it('reads the first album of each monthly chart and leaves months without that rank empty', async () => {
+    const albumMonth = (index: number, data: unknown[]) => ({
+      id: '2025-' + index, type: 'music-summaries', attributes: { period: 'month', year: 2025, month: index },
+      views: { 'top-albums': { data } },
+    });
+    const requests = mockApple(({ pathname, searchParams }) => {
+      if (searchParams.get('filter[year]') === 'latest') return Response.json({ data: [
+        chart,
+        albumMonth(1, [{ type: 'albums', id: '22', attributes: { rank: 2 } }, { type: 'albums', id: '11', attributes: { rank: 1 } }]),
+        albumMonth(2, [{ type: 'albums', id: '22', attributes: { rank: 2 } }]),
+        albumMonth(3, [{ type: 'albums', id: '33', attributes: { rank: 1 } }]),
+      ] });
+      if (pathname === '/v1/catalog/cn/albums') return Response.json({ data: [
+        { id: '11', type: 'albums', attributes: {
+          name: 'Winner', artistName: 'Band', url: 'https://music.apple.com/cn/album/11', artwork: { url: 'sleeve/{w}x{h}.jpg' },
+        } },
+        { id: '22', type: 'albums', attributes: { name: 'Runner-up', artistName: 'Band' } },
+      ] });
+      return Response.json({ data: [] });
+    });
+    const { extended } = await fetchMusicSummaries(session);
+    expect(extended?.monthly.map(entry => [entry.month, entry.topAlbum?.name])).toEqual([[1, 'Winner'], [2, undefined], [3, undefined]]);
+    expect(extended?.monthly[0].topAlbum).toMatchObject({
+      id: '11', artistName: 'Band', appleMusicUrl: 'https://music.apple.com/cn/album/11', artwork: { url: 'sleeve/1200x1200.jpg' },
+    });
+    expect(requests.filter(url => url.pathname === '/v1/catalog/cn/albums')).toHaveLength(1);
+  });
+
   it('keeps primary months, library and recent plays through independent secondary failures', async () => {
     const requests = mockApple(({ pathname, searchParams }) => {
       if (searchParams.get('filter[year]') === 'latest') return Response.json({
@@ -1011,6 +1039,28 @@ describe('Apple Music extended summaries', () => {
     });
     expect(dataset.extended?.previousYear).toBeUndefined();
     expect(requests.some(url => url.searchParams.get('filter[year]') === '2025')).toBe(false);
+  });
+
+  it('fills previews the summary left out from the library lookup without another request or replacing its own', async () => {
+    const own = song('two', 'Second');
+    const summary = annual(2025, [
+      song('one', 'First Track'),
+      { ...own, attributes: { ...own.attributes, previews: [{ url: 'summary-preview' }] } },
+      song('three', 'Third'),
+    ]);
+    const requests = mockApple(({ searchParams }) => {
+      if (searchParams.get('filter[year]') === 'latest') return Response.json({ data: [summary] });
+      if (searchParams.has('relate')) return Response.json({ data: [
+        { id: 'one', type: 'songs', attributes: { name: 'First Track', previews: [{ url: 'catalog-one' }] } },
+        { id: 'two', type: 'songs', attributes: { name: 'Second', previews: [{ url: 'catalog-two' }] } },
+        { id: 'three', type: 'songs', attributes: { name: 'Third' } },
+        { id: 'other', type: 'songs', attributes: { name: 'Other', previews: [{ url: 'catalog-other' }] } },
+      ] });
+      return new Response(null, { status: 404 });
+    });
+    const { songs } = await fetchMusicSummaries(session);
+    expect(songs.map(track => track.previewUrl)).toEqual(['catalog-one', 'summary-preview', undefined]);
+    expect(requests.filter(url => url.pathname === '/v1/catalog/cn/songs')).toHaveLength(1);
   });
 
   it('continues past 100 songs, batches 50 IDs and distinguishes empty ratings from empty library responses', async () => {

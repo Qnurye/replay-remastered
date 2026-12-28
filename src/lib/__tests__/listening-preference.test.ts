@@ -160,7 +160,7 @@ it('uses a neutral line when artist or release information is incomplete', () =>
   data.songs.forEach(song => song.releaseYear = 0);
   const report = buildReplayReport(data, undefined, 'zh');
   expect(report.portrait.verdict).toMatchObject({
-    preference: null, title: '新建播放列表', aside: '我不想被定义。',
+    preference: null, title: '新建播放列表', aside: '我不想被定义。', fact: t('coverage.partial', undefined, 'zh'),
   });
 });
 
@@ -184,6 +184,7 @@ it.each(LOCALE_LIST)('keeps short charts neutral in $value and never uses track 
   const gap = t('coverage.trackGap', { count: 19, n: 1 }, value);
   expect(report.identity.subtitle).toBe(value === 'zh' ? '口味的事改天再说。' : gap);
   expect(summarizeFacts(report, 'identity', value).paragraphs.join('')).toContain(gap);
+  expect(report.portrait.verdict.fact).toBe(value === 'zh' ? gap : '');
   expect(report.identity.label).not.toContain('Private');
   expect(posterSilhouette(report, 'a-front', value, null).description).not.toContain(report.identity.label);
 });

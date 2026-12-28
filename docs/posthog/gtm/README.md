@@ -36,7 +36,7 @@
 - 对比偏好时，先看同类报告有多少份包含目标章节，再看实际到达、回看、活跃时长和互动率。假设一份报告含三章，访问顺序是甲、乙、甲，阅读深度为 2/3，甲回看一次，丙未到达。没有丙的报告不进入丙的分母。
 - 同一个页面版本可能由画像决定，画像与版本的效果不能直接分离。按 `content_variant`、`report_kind`、`has_history`、`$device_type`、`$os`、`$browser` 或渠道筛选，优先比较同一版本、相似来源和相近样本量的访次。曝光少时结合中位数核对均值。
 - `listener_type` 中的 `album` 和 `single` 对应专辑与单曲偏好，`fresh`、`balanced` 和 `archival` 对应新旧倾向，`loyal` 与 `open` 对应集中与分散。另有展示层的 `album-pop`、`single-pop` 和无法分类的 `unclassified`。不发送原始榜单或画像文案。
-- 三组 Tab 为音乐年龄 `release-era`、作曲人 `composers` 和分享海报 `share-poster`。从 A 切到 B 后 5 秒内切回 A 记为一次快速切回。A → B → A → B 含三次有效切换、两次快速切回。点同一项记为 `reselect`。动画或导出期间无法切换时记为 `blocked`，手势取消记为 `cancelled`。
+- 四组 Tab 为音乐年龄 `release-era`、作曲人 `composers`、月度回顾 `year-pulse` 和分享海报 `share-poster`。从 A 切到 B 后 5 秒内切回 A 记为一次快速切回。A → B → A → B 含三次有效切换、两次快速切回。点同一项记为 `reselect`。动画或导出期间无法切换时记为 `blocked`，手势取消记为 `cancelled`。
 - 检查可能受阻的访问时，先看控件、禁用状态和行为顺序。邻近连点指同一控件连续三次轻点在一秒内完成，前两次的起点与最后一次在横纵轴上分别相差不超过一格。连续四次可产生两个重叠信号。快速点按本身无法区分兴奋、困惑和操作失败。
 - `gesture` 是物理操作，`ui_action`、`tab_interaction` 和 `screen_navigation` 是界面动作，两者不能相加当作点击量。操作表只展示页面临时编号前八位。精确复核时用完整 `page_instance` 和 `seq`，检查序号缺口和源事件。跨页重载后另起序列。
 - 浏览器访客只对 `visitor_scope = browser` 的随机编号去重。访次包含仅当前页面可用的匿名编号。操作被拦截、页面被系统终止或统计窗口截断时，部分片段可能缺失。查询不补造事件。

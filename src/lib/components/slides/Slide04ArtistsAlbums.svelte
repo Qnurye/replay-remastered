@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { shortLabel } from '../../genre-reading';
+  import { chartFront, chartScope, collectionLead } from '../../collection-lead';
   import { catalogLabel } from '../../copy/display-text';
   import RollingNumber from '../../ui/RollingNumber.svelte';
   import { interruptDrag } from '../../motion/pointer-interruption';
@@ -8,13 +8,14 @@
   import { fitReading } from '../../ui/reading-layout';
   import ReadingText from '../../ui/ReadingText.svelte';
   import { createSpringRig } from '../../motion/spring-rig';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import type { PreviewPlayerSnapshot, RankedAlbum, RankedArtist, RankedSong, ReplayReport, SlideTintHandler } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { heroCover } from '../../motion/ribbon-drop';
   import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
   import { swapIn, swapOut } from '../../motion/text-swap';
+  import { appleMusicLink } from '../../ui/apple-music-link';
   import GlassLens from '../../ui/GlassLens.svelte';
   import GlassDisclosure from '../../ui/GlassDisclosure.svelte';
   import GlassList from '../../ui/GlassList.svelte';
@@ -120,7 +121,7 @@
   const tracks = $derived(report.portrait.tracks.length ? report.portrait.tracks : report.topSongs);
 
   const overlap = $derived(report.portrait.overlap);
-  const eligiblePool = $derived(tracks.filter(song => song.rank <= 50));
+  const eligiblePool = $derived(chartFront(tracks));
 
   const selectedAlbum = $derived<RankedAlbum | undefined>(
     selection?.kind === 'album' ? albums.find((a) => a.id === selection?.id) ?? albums[0] : albums[0],
@@ -147,7 +148,6 @@
   });
 
   const outlier = $derived(!selection && overlap.misses.length === 1 && overlap.hits.length > 1 ? trackAt(report.portrait, overlap.misses[0]) : null);
-  const eligibleCount = $derived(eligiblePool.length);
 
   const crateLast = $derived(Math.max(0, spines.length - 1));
   const crateCenter = $derived(Math.min(crateLast, Math.max(0, selectedIndex)));
@@ -166,16 +166,20 @@
     selectedArtist ? catalogLabel(selectedArtist.name) : selectedAlbum ? i18n.quote(catalogLabel(selectedAlbum.name)) : '',
   );
   const heroMetaArtist = $derived(selectedArtist ? '' : catalogLabel(selectedAlbum?.artistName ?? ''));
-  const kicker = $derived.by(() => {
-    const name = shortLabel(selectedArtist?.name ?? selectedAlbum?.name ?? '');
-    if (name) return i18n.t('slide04.namedKicker', { base: eligibleCount, name: heroTitle });
-    return i18n.t(selectedArtist ? 'slide04.artistKicker' : 'slide04.kicker', { base: eligibleCount });
+  const lead = $derived(collectionLead(
+    chartScope(eligiblePool, report.source, i18n.locale),
+    { kind: selectedArtist ? 'artist' : 'album', name: catalogLabel((selectedArtist ?? selectedAlbum)?.name ?? '') },
+    i18n.locale,
+  ));
+  const captionTitle = $derived(catalogLabel((selectedArtist ?? selectedAlbum)?.name ?? ''));
+  const countUnit = $derived.by(() => {
+    const unit = i18n.t('slide04.countUnit');
+    return spines.length === 1 ? unit.replace(/s$/, '') : unit;
   });
-  const countUnit = $derived(i18n.t('slide04.countUnit'));
   const appleMusic = $derived(i18n.t('common.appleMusic'));
 
   usePagePoster('artists-albums', page => artistsAlbumsPoster(page, {
-    kicker, countUnit, artwork: heroArtwork, title: heroTitle, artist: heroMetaArtist,
+    kicker: lead.lines, countUnit, artwork: heroArtwork, title: heroTitle, artist: heroMetaArtist,
     tracks: spines, focus: crateMode ? activeIndex : undefined, outlier,
   }));
 
@@ -245,7 +249,7 @@
       }
       collapseCrate();
     };
-    const handleKeyDown = (event: KeyboardEvent) => {
+    const handleKeyDown = async (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
@@ -266,7 +270,15 @@
       if (nextIndex === null) return;
       event.preventDefault();
       event.stopPropagation();
+      const focusTitle = readout?.contains(document.activeElement);
+      const focusRow = document.activeElement?.matches('[data-action="crate-track"]');
       aimCrate(nextIndex);
+      if (!focusTitle && !focusRow) return;
+      await tick();
+      const link = focusTitle ? readout?.querySelector<HTMLElement>('.caption-body:not([inert]) a[href]') : null;
+      const row = trackPanel?.querySelector<HTMLElement>('[data-action="crate-track"][aria-current="true"]');
+      (link ?? row)?.focus({ preventScroll: true });
+      if (!link) row?.scrollIntoView({ block: 'nearest' });
     };
     window.addEventListener('click', handleOutside, true);
     window.addEventListener('keydown', handleKeyDown, true);
@@ -521,27 +533,43 @@
   }
 
   const pad = (rank: number) => String(rank).padStart(2, '0');
+
+  function chartLabel(key: 'slide04.topArtist' | 'slide04.topAlbum', item: RankedArtist | undefined, open: boolean) {
+    const chart = i18n.t(key);
+    return item && item.rank > 1 && !open ? i18n.t('slide04.chartPlace', { chart, rank: item.rank }) : chart;
+  }
 </script>
 
 {#snippet rank(entry: { rank: number })}
   <span class="tabular">{pad(entry.rank)}</span>
 {/snippet}
 
+{#snippet title(name: string, url: string | undefined, control: 'album-link' | 'artist-link' | 'song-link')}
+  {@const link = appleMusicLink(url)}
+  {#if link.href}
+    <a class="caption-title" data-action={control} {...link} aria-label={`${name}, ${appleMusic}`}>{name}</a>
+  {:else}
+    <span class="caption-title">{name}</span>
+  {/if}
+{/snippet}
+
 <article class="slide" data-locale={i18n.locale}>
   <section class="copy">
     <ListExpansion>
-      <div class="swap-host">
-        {#key kicker}
-          <p class="kicker" in:swapIn out:swapOut {@attach node => fitReading(node, i18n.locale, '', 'caption')}><ReadingText text={kicker} /></p>
+      <h1 class="report-lead swap-host">
+        {#key lead.text}
+          <span class="lead-line" in:swapIn out:swapOut {@attach node => fitReading(node, i18n.locale, '.clause', 'title')}>
+            <span class="clause"><ReadingText text={lead.opening} /></span><span class="clause">{lead.before}{#if lead.subject}<span class="subject">{lead.subject}</span>{/if}{lead.after}</span>
+          </span>
         {/key}
-      </div>
+      </h1>
     </ListExpansion>
-    <h1 class="stat tabular" aria-label={`${spines.length}${countUnit ? ` ${countUnit}` : ''}, ${kicker}`}>
-      <span class="stat-big"><RollingNumber value={spines.length} /></span>
+    <p class="stat tabular">
+      <span class="report-result"><RollingNumber value={spines.length} /></span>
       {#if countUnit}
         <span class="stat-unit">{countUnit}</span>
       {/if}
-    </h1>
+    </p>
     <ListExpansion open={!!outlier}>
       <div class="exception-slot">
         <p class="exception">{i18n.t('slide04.onlyOneException')}</p>
@@ -655,11 +683,11 @@
                 class="caption-layer caption"
                 class:is-resting={crateMode}
                 bind:this={caption}
-                aria-hidden={crateMode}
+                inert={crateMode}
               >
                 {#key `${heroTitle}\u0000${heroMetaArtist}`}
                   <div class="caption-body" in:swapIn out:swapOut lang={catalogLang(i18n.locale, heroTitle, heroMetaArtist)}>
-                    <span class="caption-title">{heroTitle}</span>
+                    {@render title(captionTitle, (selectedArtist ?? selectedAlbum)?.appleMusicUrl, selectedArtist ? 'artist-link' : 'album-link')}
                     {#if heroMetaArtist}
                       <span class="caption-artist">{heroMetaArtist}</span>
                     {/if}
@@ -672,19 +700,14 @@
                   class="caption-layer crate-readout"
                   class:is-resting={!crateMode}
                   bind:this={readout}
-                  aria-hidden={!crateMode}
+                  inert={!crateMode}
                 >
-                  <div class="crate-track">
-                    <span class="crate-rank tabular">#<RollingNumber value={pad(focusedTrack.rank)} /></span>
-                    <div class="track-info">
-                      {#key focusedTrack.id}
-                        <div class="caption-body" in:swapIn={{ duration: 220, delay: 0 }} out:swapOut={{ duration: 140 }} lang={catalogLang(i18n.locale, focusedTrack.name, focusedTrack.artistName)}>
-                          <span class="crate-name">{catalogLabel(focusedTrack.name)}</span>
-                          <p class="crate-sub">{catalogLabel(focusedTrack.artistName)}</p>
-                        </div>
-                      {/key}
+                  {#key focusedTrack.id}
+                    <div class="caption-body" in:swapIn={{ duration: 220, delay: 0 }} out:swapOut={{ duration: 140 }} lang={catalogLang(i18n.locale, focusedTrack.name, focusedTrack.artistName)}>
+                      {@render title(catalogLabel(focusedTrack.name), focusedTrack.appleMusicUrl, 'song-link')}
+                      <span class="caption-artist">{catalogLabel(focusedTrack.artistName)}</span>
                     </div>
-                  </div>
+                  {/key}
                 </div>
               {/if}
             </div>
@@ -742,11 +765,10 @@
         active={(artist) => isArtistFocus && selectedArtist?.id === artist.id}
         action="artist-select"
         onselect={selectArtist}
-        external={{ action: 'artist-link', href: (artist) => artist.appleMusicUrl, label: (artist) => `${artist.name}, ${appleMusic}` }}
         lead={rank}
       >
         {#snippet summary()}
-          <span class="leader-label">{i18n.t('slide04.topArtist')}</span>
+          <span class="leader-label">{chartLabel('slide04.topArtist', selectedArtist ?? artists[0], expanded === 'artists')}</span>
         {/snippet}
       </GlassDisclosure>
     {/if}
@@ -764,11 +786,10 @@
         active={(album) => !isArtistFocus && selectedAlbum?.id === album.id}
         action="album-select"
         onselect={selectAlbum}
-        external={{ action: 'album-link', href: (album) => album.appleMusicUrl, label: (album) => `${album.name}, ${appleMusic}` }}
         lead={rank}
       >
         {#snippet summary()}
-          <span class="leader-label">{i18n.t('slide04.topAlbum')}</span>
+          <span class="leader-label">{chartLabel('slide04.topAlbum', isArtistFocus ? albums[0] : selectedAlbum, expanded === 'albums')}</span>
         {/snippet}
       </GlassDisclosure>
     {/if}
@@ -798,37 +819,28 @@
     min-width: 0;
   }
 
-  .kicker {
-    margin: 0;
-    font-family: var(--font-ui);
-    font-size: 12px;
-    line-height: 1.4;
-    letter-spacing: 0.08em;
-    overflow-wrap: break-word;
-    word-break: normal;
-    color: var(--text-muted);
+  .lead-line,
+  .clause {
+    display: block;
+    width: 100%;
+  }
+
+  .subject {
+    white-space: nowrap;
   }
 
   .stat {
     display: flex;
     align-items: baseline;
     gap: 8px;
-    margin: 6px 0 0;
+    margin: 8px 0 0;
     font-weight: 400;
-  }
-
-  .stat-big {
-    font-family: var(--font-display);
-    font-size: clamp(68px, 21vw, 96px);
-    line-height: 0.9;
-    letter-spacing: -0.03em;
-    color: var(--text-primary);
   }
 
   .stat-unit {
     font-family: var(--font-display);
     font-size: clamp(24px, 7vw, 30px);
-    color: var(--text-secondary);
+    color: var(--text-primary);
   }
 
   .exception-slot {
@@ -1054,6 +1066,8 @@
     width: 100%;
     min-width: 0;
     min-height: 48px;
+    padding-block: 8px;
+    box-sizing: border-box;
   }
 
   .caption-layer {
@@ -1075,7 +1089,7 @@
   .caption-layer.is-resting {
     pointer-events: none;
     position: absolute;
-    top: 0;
+    top: 8px;
     left: 0;
     right: 0;
   }
@@ -1087,65 +1101,6 @@
     gap: 6px;
     width: 100%;
     min-width: 0;
-  }
-
-  .crate-track {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 5px;
-    width: 100%;
-    max-width: 100%;
-    min-width: 0;
-    margin: 0;
-  }
-
-  .track-info {
-    position: relative;
-    width: 100%;
-  }
-
-  .crate-rank {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 1px 7px;
-    border-radius: var(--radius-pill);
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
-    font-family: var(--font-mono);
-    font-size: 11px;
-    font-weight: 500;
-    letter-spacing: 0.06em;
-    line-height: 16px;
-    color: var(--accent);
-  }
-
-  .crate-name {
-    width: 100%;
-    max-width: 100%;
-    min-width: 0;
-    font-family: var(--font-display);
-    font-size: clamp(17px, 4.8vw, 20px);
-    line-height: 1.32;
-    letter-spacing: -0.005em;
-    text-wrap: balance;
-    overflow-wrap: break-word;
-    word-break: normal;
-    color: var(--text-primary);
-  }
-
-  .crate-sub {
-    width: 100%;
-    max-width: 100%;
-    min-width: 0;
-    margin: 0;
-    font-family: var(--font-ui);
-    font-size: 13px;
-    line-height: 1.45;
-    overflow-wrap: break-word;
-    word-break: normal;
-    text-wrap: pretty;
-    color: var(--text-secondary);
   }
 
   .caption-title {
@@ -1174,10 +1129,32 @@
     color: var(--text-secondary);
   }
 
-  .caption-title:lang(zh),
-  .crate-name:lang(zh) {
+  .caption-title:lang(zh) {
     text-wrap: pretty;
     line-height: 1.4;
+  }
+
+  a.caption-title {
+    position: relative;
+    width: fit-content;
+    text-decoration: underline 1px color-mix(in srgb, var(--text-primary) 38%, transparent);
+    text-underline-offset: 0.24em;
+  }
+
+  a.caption-title::after {
+    position: absolute;
+    inset: -8px 0;
+    content: '';
+  }
+
+  a.caption-title:hover {
+    text-decoration-color: currentColor;
+  }
+
+  a.caption-title:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 3px;
+    border-radius: 2px;
   }
 
   .leaders {
@@ -1191,11 +1168,10 @@
   .leader-label {
     display: block;
     font-family: var(--font-ui);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 500;
-    letter-spacing: 0.06em;
     line-height: 18px;
-    color: var(--text-muted);
+    color: var(--text-secondary);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -1208,6 +1184,10 @@
     .slide {
       --stack-gap: clamp(8px, 5dvh - 26px, 12px);
       gap: calc(1.5 * var(--stack-gap));
+    }
+
+    .copy {
+      padding-top: clamp(4px, 4dvh - 18px, 16px);
     }
 
     .stage {

@@ -1,6 +1,8 @@
 export function readingUnits(text: string): string {
   return text
-    .replace(/(\d) (?=[年月日天次首岁歲张張位名分秒])/gu, '$1\u00a0')
+    .replace(/第 (?=\d+ 名)/gu, '第\u00a0')
+    .replace(/(\d) 首歌/gu, '$1\u00a0首\u2060歌')
+    .replace(/(\d) (?=[年月日天次首岁歲张張位名组組分秒])/gu, '$1\u00a0')
     .replace(/([AB]) (?=面)/gu, '$1\u00a0')
     .replace(/\bApple (Music|Account)\b/g, 'Apple\u00a0$1');
 }

@@ -1,7 +1,14 @@
-import { validDuration } from './catalog-name';
 import type { RankedSong, ReplayReport, SongAnalysis } from './types';
 
 const indices = new WeakMap<RankedSong[], Map<number, RankedSong>>();
+
+export function chartPosition(song: RankedSong) {
+  return song.source === 'apple-music' ? song.appleRank : song.rank;
+}
+
+export function chartedSongs(songs: readonly RankedSong[]) {
+  return songs.filter(song => chartPosition(song) !== undefined);
+}
 
 export function trackAt({ tracks }: Pick<SongAnalysis, 'tracks'>, rank?: number | null) {
   if (rank == null) return null;
@@ -15,15 +22,12 @@ export function trackAt({ tracks }: Pick<SongAnalysis, 'tracks'>, rank?: number 
   return index.get(rank) ?? null;
 }
 
-export function durationPair(report: ReplayReport) {
-  const { mix } = report.portrait;
-  const history = report.tierB?.chart?.durationComparison;
-  if (!history && mix.missingRanks?.length) return null;
-  const longest = trackAt(report.analysis, history?.longestRank ?? mix.longest);
-  const shortest = trackAt(report.analysis, history?.shortestRank ?? mix.shortest);
-  if (!longest || !shortest || longest.id === shortest.id || !validDuration(longest) || !validDuration(shortest)) return null;
-  const fits = Math.floor(longest.durationInMillis / shortest.durationInMillis);
-  return fits >= 2 ? { longest, shortest, fits } : null;
+export function durationPair({ portrait: { mix }, topSongs }: ReplayReport) {
+  const fits = mix.shortestFitsInLongest;
+  if (fits < 2) return null;
+  const longest = topSongs.find(song => song.rank === mix.longest);
+  const shortest = topSongs.find(song => song.rank === mix.shortest);
+  return longest && shortest ? { longest, shortest, fits } : null;
 }
 
 export function resolveSides(profile: SongAnalysis) {

@@ -24,7 +24,7 @@ function reportFor(data: ReplayDataset, tierB?: TierBEnrichment) {
 
 const cases = [
   ['curator-2026', 2013.79, 2014, 30, 91, 'Looped', '让我想想先放哪首', 38, 22, 32],
-  ['classical-archivist', 1939.36, 1939, 105, 63, 'Piano Sonata No. 8 in B-Flat Major, Op. 84: II. Andante sognando', '指挥吸气了', 49, 8, 42],
+  ['classical-archivist', 1939.36, 1939, 105, 63, 'Piano Sonata No. 8 in B-Flat Major, Op. 84: II. Andante sognando', '先看是谁演奏的', 49, 8, 42],
   ['singles-chaser', 2024.48, 2024, 20, 20, 'Lego Ring', '就等巡演了', 1, 52, 15],
   ['edge-sparse', 2020 + 1 / 3, 2020, 24, 3, '采石', '新建播放列表', 5, 0, 6],
   ['edge-outdated-year', 2011.5, 2012, 30, 13, 'Looped', '拆成单曲听总觉得亏了', 30, 0, 20],
@@ -85,11 +85,16 @@ it('keeps the three personas distinct in every shared chapter', () => {
     { label: '近期常听', value: '4 首' },
   ]);
   expect(curator.identity.subtitle).toBe('推荐算法大概已经放弃给我分类了。');
-  expect(classical.identity.subtitle).toBe('不知道巴赫自己听，会喜欢谁的那半秒停顿。');
+  expect(classical.identity.subtitle).toBe('不知道巴赫自己听会更喜欢谁的版本。');
   expect(singles.identity.subtitle).toBe('刚发出来就这么抓耳朵，明年得什么歌才压得住它？');
   expect(curator.portrait.cues.identity?.proof).toBe('榜单里有 13 种曲风，最多的一种也只有 16 首。');
   expect(classical.portrait.cues.identity?.proof).toBe('你最常听的 100 首歌里，有 83 首是古典音乐。');
   expect(singles.portrait.cues.identity?.proof).toBe('上榜的 100 首歌里，52 首发行于 2026 年。');
+  expect(reports.map(report => report.portrait.verdict.fact)).toEqual([
+    '榜单里有 13 种曲风，最多的一种也只有 16 首。',
+    '巴赫有 17 首上榜，由 3 组艺人演奏。',
+    '上榜的 100 首歌里，52 首发行于 2026 年。',
+  ]);
   expect(singles.portrait.age.peers).toHaveLength(15);
   expect(singles.slides).not.toContain('composers');
   expect(classical.portrait.cues.composers).toMatchObject({
@@ -137,8 +142,11 @@ it.each(LOCALE_LIST)('keeps the interpretation separate from the chart evidence 
     ['singles-chaser', [100, 52, 2026]],
   ] as const) {
     const portrait = buildPortrait(dataset(scenario), undefined, undefined, value);
-    const { aside, evidence } = portrait.verdict;
+    const { aside, evidence, fact } = portrait.verdict;
     expect(portrait.cues.identity?.proof).toBe(evidence);
+    expect(fact).toMatch(/\d/);
+    expect(fact).not.toBe(aside);
+    expect(fact).not.toMatch(/[{}]|undefined|NaN/);
     for (const figure of figures) expect(evidence).toContain(String(figure));
     expect(aside).toBeTruthy();
     expect(aside).not.toEqual(evidence);
@@ -167,12 +175,13 @@ it('finds different details for two listeners with the same title', () => {
     song.composerName = song.composerName === 'Johann Sebastian Bach' ? 'Claude Debussy' : undefined;
   }
   expect(reportFor(other).identity.label).toBe(classical.identity.label);
-  expect(reportFor(other).identity.subtitle).toBe('不知道德彪西自己听，会喜欢谁的那半秒停顿。');
+  expect(reportFor(other).identity.subtitle).toBe('不知道德彪西自己听会更喜欢谁的版本。');
   expect(reportFor(other).portrait.verdict.example?.value).toContain('17 首');
   for (const song of other.songs) {
     if (song.artistName !== 'Glenn Gould') song.composerName = undefined;
   }
   expect(reportFor(other).identity.subtitle).toBe('翻到熟曲子，我还是先看是哪版录音。');
+  expect(reportFor(other).portrait.verdict.fact).toBe('你最常听的 100 首歌里，有 83 首是古典音乐。');
 });
 
 it('bases the shuffle line on distinct ranked genres, never track titles or missing genres', () => {

@@ -49,7 +49,7 @@ type LibraryItem = AppleMusicResource<string, {
 const appleOrigin = 'https://api.music.apple.com';
 const catalogChunkSize = 50;
 const annualLimits = { songs: Infinity, artists: OVERVIEW_TRACKS, albums: OVERVIEW_TRACKS };
-const monthlyLimits = { songs: 1, artists: 1, albums: 0 };
+const monthlyLimits = { songs: 1, artists: 1, albums: 1 };
 
 export class AppleMusicHttpError extends Error {
   status: number;
@@ -411,11 +411,12 @@ export async function fetchMusicSummaries(
       resources.push(...(current.included ?? []));
     }
     const items = months.map(([, summary]) => summary);
-    await Promise.all([hydrate(items, resources, 'songs', 1), hydrate(items, resources, 'artists', 1)]);
+    await Promise.all((Object.keys(monthlyLimits) as ResourceType[]).map(type => hydrate(items, resources, type, monthlyLimits[type])));
     return months.map(([month, summary]) => {
       const result = normalizeSummary(summary, resources, options, monthlyLimits, recovered);
       const song = result.songs.find(item => item.rank === 1);
       const artist = result.artists.find(item => item.rank === 1);
+      const album = result.albums.find(item => item.rank === 1);
       return {
         month,
         topSong: song && {
@@ -428,6 +429,9 @@ export async function fetchMusicSummaries(
         },
         topArtist: artist && {
           id: artist.id, name: artist.name, artwork: artist.artwork, appleMusicUrl: artist.appleMusicUrl,
+        },
+        topAlbum: album && {
+          id: album.id, name: album.name, artistName: album.artistName, artwork: album.artwork, appleMusicUrl: album.appleMusicUrl,
         },
       };
     });
@@ -459,6 +463,7 @@ export async function fetchMusicSummaries(
   }
 
   const songSignals: ExtendedAppleData['songSignals'] = {};
+  const songsById = new Map(songs.map(song => [song.id, song]));
   const batches = chunkIds(songs.map(song => song.id), catalogChunkSize);
 
   async function fetchBatches(load: (ids: string) => Promise<boolean>) {
@@ -483,6 +488,8 @@ export async function fetchMusicSummaries(
     for (const song of resources) {
       const inLibrary = Boolean(song.relationships?.library?.data?.length);
       songSignals[song.id] = { ...songSignals[song.id], inLibrary };
+      const ranked = songsById.get(song.id);
+      if (ranked) ranked.previewUrl ||= previewOf(song.attributes);
     }
     return true;
   }
@@ -603,6 +610,10 @@ function normalizeSummary(
   };
 }
 
+function previewOf(attrs?: AppleMusicSongAttributes) {
+  return attrs?.previews?.[0]?.url;
+}
+
 export function catalogBase(id: string, rank: number, attrs: AppleMusicArtistAttributes) {
   return {
     id, rank, name: attrs.name, genreNames: attrs.genreNames ?? [],
@@ -627,7 +638,7 @@ export function catalogSong(base: RankedArtist, attrs: AppleMusicSongAttributes,
     audioTraits: attrs.audioTraits ?? attrs.audioVariants,
     isAppleDigitalMaster: attrs.isAppleDigitalMaster,
     contentRating: attrs.contentRating,
-    previewUrl: attrs.previews?.[0]?.url,
+    previewUrl: previewOf(attrs),
     audioSeed: seed(base.id),
   };
 }

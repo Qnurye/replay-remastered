@@ -139,9 +139,13 @@ export interface SongHistory {
   plays: number;
   ms: number;
   months?: number[];
+  monthWeights?: number[];
 }
 
 export interface RankedSong {
+  source?: ReplayDataset['source'];
+  appleRank?: number;
+  earlierCredits?: Pick<RankedSong, 'composerName' | 'genreNames'>;
   catalogMatch?: { id: string; by: 'equivalent' | 'title' };
   importedArtistName?: string;
   history?: SongHistory;
@@ -202,6 +206,10 @@ export interface MonthlyArtist {
   appleMusicUrl?: string;
 }
 
+export interface MonthlyAlbum extends MonthlyArtist {
+  artistName: string;
+}
+
 export interface MonthlyHighlight {
   month: number;
   topSong?: {
@@ -215,6 +223,7 @@ export interface MonthlyHighlight {
     appleMusicUrl: string;
   };
   topArtist?: MonthlyArtist;
+  topAlbum?: MonthlyAlbum;
 }
 
 export interface PreviousYearSummary {
@@ -312,6 +321,7 @@ export interface ReplayDataset {
   personaId?: string;
   personaLabel?: string;
   songs: RankedSong[];
+  earlierSongs?: RankedSong[];
   unavailableSongs?: Array<{ rank: number; id?: string }>;
   albums: RankedAlbum[];
   artists: RankedArtist[];
@@ -407,10 +417,6 @@ export interface TierBEnrichment extends HistoryCoverage {
   recentExtension?: { dailyEnd: string; plays: number };
   chart?: {
     total: number;
-    durationComparison?: {
-      longestRank: number;
-      shortestRank: number;
-    };
     covers: number;
     details: number;
     shared?: number;
@@ -638,6 +644,7 @@ export interface Portrait {
     aside: string;
     summary?: string;
     evidence: string;
+    fact: string;
     example?: FactsSheetRow;
     recordRanks?: PortraitRank[];
   };
@@ -647,8 +654,11 @@ export interface Portrait {
 
 export type SongAnalysis = Pick<Portrait, 'tracks' | 'age' | 'sides' | 'split' | 'credits' | 'territories'>;
 
+export type SongLibrary = Pick<SongAnalysis, 'tracks' | 'credits' | 'territories'>;
+
 export interface ReplayReport {
   analysis: SongAnalysis;
+  library: SongLibrary;
   year: number;
   expectedYear: number;
   isOutdatedYear: boolean;

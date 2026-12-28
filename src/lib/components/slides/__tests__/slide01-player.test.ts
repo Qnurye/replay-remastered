@@ -4,6 +4,7 @@ import { coverSwatch } from '../../../color';
 import { buildReplayReport } from '../../../analytics';
 import { loadDemoScenario } from '../../../demo/datasets';
 import { formatNumber, LOCALE_LIST, setLocale, t } from '../../../i18n';
+import type { PreviewPlayerController } from '../../../audio/preview-player';
 import type { ReplayReport } from '../../../types';
 import Slide from '../Slide01ColorRibbon.svelte';
 
@@ -11,6 +12,10 @@ const demo = loadDemoScenario('curator-2026');
 if (demo.kind !== 'dataset') throw new Error(demo.kind);
 const report = buildReplayReport(demo.dataset);
 const untimed: ReplayReport = { ...report, insights: undefined, tierB: undefined };
+
+const player: PreviewPlayerController = {
+  subscribe: () => () => {}, toggle: async () => {}, stop() {}, seek() {}, destroy() {},
+};
 
 afterEach(() => setLocale('zh'));
 
@@ -20,12 +25,35 @@ function heading(shown: ReplayReport) {
   return title.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, '\n').split('\n').map(text => text.trim()).filter(Boolean);
 }
 
-it.each(LOCALE_LIST)('only labels a different year from the wordmark on an untimed player in $value', ({ value: locale }) => {
+it.each(LOCALE_LIST)('shows only a differing year above an untimed player in $value', ({ value: locale }) => {
   setLocale(locale);
-  expect(heading({ ...untimed, year: 2025 })).toEqual([
-    t('slide01.heroYear', { year: 2025 }), t('slide01.heroPlayer'),
-  ]);
+  expect(heading({ ...untimed, year: 2025 })).toEqual([t('slide01.heroYear', { year: 2025 })]);
   expect(heading(untimed)).toEqual([t('slide01.heroPlayer')]);
+  const { body } = render(Slide, { props: { report: untimed } });
+  expect(body).toMatch(/<h1 class="sr-only/);
+  expect(body).not.toContain('<header');
+});
+
+function transport(shown: ReplayReport) {
+  const { body } = render(Slide, { props: { report: shown, player } });
+  const [play] = /<button[^>]*data-action="player-play"[^>]*>/.exec(body)!;
+  const [card] = body.split('class="now-playing')[1].split('class="rail-block');
+  return { play, card, labels: card.split('<div class="transport')[1].replace(/^[^>]*>|<[^>]*>/g, '') };
+}
+
+it.each(['apple-music', 'local'] as const)('keeps a disabled play button for a %s song without a preview', source => {
+  const { play, card, labels } = transport({ ...untimed, source });
+  expect(play).toContain(' disabled');
+  expect(card).not.toContain('data-gesture="player-seek"');
+  expect(labels).not.toMatch(/\d/);
+});
+
+it('plays the preview Apple supplies without any imported history', () => {
+  const tracks = untimed.portrait.tracks.map((song, index) =>
+    index === untimed.ribbonFocusIndex ? { ...song, previewUrl: 'https://audio.invalid/preview.m4a' } : song);
+  const { play, card } = transport({ ...untimed, source: 'apple-music', portrait: { ...untimed.portrait, tracks } });
+  expect(play).not.toContain(' disabled');
+  expect(card).toContain('data-gesture="player-seek"');
 });
 
 it.each([

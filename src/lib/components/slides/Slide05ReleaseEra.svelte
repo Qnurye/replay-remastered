@@ -15,20 +15,20 @@
   import { observeReducedMotion, prefersReducedMotion } from '../../motion/transition';
   import { flapRuns, splitFlap } from '../../motion/split-flap';
   import { eraCoverMotion, eraFocus } from '../../motion/era-focus';
+  import { axisYears, handleSpan, peninsulaPath, yearShare } from '../../motion/era-peninsula';
+  import { springValue } from '../../motion/spring-value.svelte';
   import { heroCover } from '../../motion/ribbon-drop';
   import { acquireProMotionBoost } from '../../motion/promotion';
   import { fitReading } from '../../ui/reading-layout';
-  import LiquidGlassRenderer from '../../ui/LiquidGlassRenderer.svelte';
-  import GlassPanel from '../../ui/GlassPanel.svelte';
   import LiquidLensSegmented from '../../ui/LiquidLensSegmented.svelte';
   import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
+  import { appleMusicLink } from '../../ui/apple-music-link';
   import { MediaQuery } from 'svelte/reactivity';
   import { locate, spansOf } from '../../ui/cover-reveal-layout';
   import { coverReveal, revealTileRect, type RevealItem } from '../../ui/cover-reveal';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
-  import { readingUnits } from '../../i18n/typography';
-  import { eraExplain, eraPosterLine, type EraFace } from '../../i18n/era-explain';
+  import { eraExplain, type EraFace } from '../../i18n/era-explain';
 
   type Face = EraFace;
   type Side = -1 | 1;
@@ -67,7 +67,16 @@
   const REST_BACK = 'translate3d(-32px, 6px, 0) scale(0.9) rotate(-2.5deg)';
   const SPLIT_MS = 190;
   const SETTLE_MS = 250;
-  const SCRUB_SLOP = 3;
+  const MARKS_HEIGHT = 28;
+  const HANDLE_RISE = 32;
+  const TOUCH_RISE = HANDLE_RISE + MARKS_HEIGHT + 38;
+  const HANDLE_WIDTH = 64;
+  const RAIL_HEIGHT = MARKS_HEIGHT + HANDLE_RISE;
+  const RAIL_INSET = 18;
+  const TICK_SPACING = 56;
+  const TICK_CLEARANCE = 24;
+  const SHOULDER = 28;
+  const PANEL_RADIUS = 18;
 
   let reducedMotion = $state(prefersReducedMotion());
   let airborne = $state(false);
@@ -94,7 +103,6 @@
   let readoutMotion: Animation | undefined;
   let trackCaption = $state<HTMLElement>();
   const railActive = $derived(peekYear !== null);
-  let scrubbing = $state(false);
   let rail = $state<HTMLElement>();
   let stage = $state<HTMLElement>();
   let sleeve = $state<HTMLElement>();
@@ -112,7 +120,14 @@
   });
 
   let press: Press | null = null;
-  let railStartX = 0;
+  let railGrab = 0;
+  let grabStart = 0;
+  let bayWidth = $state(0);
+  let bayHeight = $state(0);
+  let placedWidth = 0;
+  const handleLeft = springValue(0, 'px');
+  const handleRight = springValue(0, 'px');
+  const handleRise = springValue(HANDLE_RISE, 'px');
   let sleeveTimer: ReturnType<typeof setTimeout> | undefined;
 
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
@@ -170,18 +185,9 @@
   }
 
   function explainFor(face: Face, song: RankedSong | null) {
-    if (!song || sides.birthYear === null) return '';
-    const year = effectiveYear(song);
-    if (year <= 0) return '';
-    const origin = report.analysis.age.effectiveYears[song.rank]?.source ?? 'release';
-    const title = catalogLabel(song.name);
-    if (face === 'a' && song.rank !== 1) {
-      return eraPosterLine(i18n.locale, { role: 'rank', year, rank: song.rank, title, artist: '', origin });
-    }
-    const explanation = eraExplain(i18n.locale, face, origin === 'composition' ? 'composition' : 'release', title, year);
-    if (!i18n.isZh) return explanation;
-    const basis = i18n.t('slide05.avgYear', { year: sides.birthYear });
-    return readingUnits(`${basis}，${explanation}`);
+    if (!song) return '';
+    const known = face === 'a' ? song.rank === 1 : sides.birthYear !== null && effectiveYear(song) > 0;
+    return known ? eraExplain(i18n.locale, face) : i18n.t('pulse.annualRank', { rank: song.rank });
   }
 
   const frontYear = $derived(effectiveYear(front));
@@ -207,7 +213,6 @@
   const palette = $derived(buildSlidePalette(focus.song.artwork));
   const activeBucketTracks = $derived(activeBucket?.songs ?? []);
   const rankWidth = $derived(Math.max(2, String(report.analysis.tracks.length).length) + 1);
-  const railTotal = $derived(buckets.reduce((sum, bucket) => sum + bucket.count, 0) || 1);
   const yearCovers = $derived<RevealItem[]>(
     buckets.map(({ topSong }) => ({ hex: normalizeHex(topSong.artwork.bgColor), artwork: topSong.artwork.url })),
   );
@@ -229,28 +234,37 @@
     tones: cellTones,
   }));
 
-  const activeSpan = $derived.by(() => {
-    let cursor = 0;
-    for (const [index, bucket] of buckets.entries()) {
-      if (bucket.year === activeYear) return { index, start: cursor / railTotal, size: bucket.count / railTotal };
-      cursor += bucket.count;
-    }
-    return null;
-  });
-  const railGap = $derived(Math.min(2, 64 / buckets.length));
-  const barBase = $derived(Math.min(2, 112 / buckets.length));
-  const reserved = $derived((barBase + railGap) * buckets.length - railGap);
-  const railOffset = (share: number, slots: number, extra = 0) =>
-    `calc((100% - ${reserved}px) * ${share.toFixed(6)} + ${slots * (barBase + railGap) + extra}px)`;
+  const firstYear = $derived(buckets[0]?.year ?? 0);
+  const lastYear = $derived(buckets[buckets.length - 1]?.year ?? 0);
+  const busiest = $derived(Math.max(1, ...buckets.map(bucket => bucket.count)));
+  const scaleWidth = $derived(Math.max(0, bayWidth - RAIL_INSET * 2));
+  const markWidth = $derived(clamp(scaleWidth / (lastYear - firstYear || 1) * 0.6, 2, 6));
+  const placeYear = (year: number) => RAIL_INSET + yearShare(year, firstYear, lastYear) * scaleWidth;
+  const markHeight = (count: number) => Math.round(6 + 18 * Math.sqrt(count / busiest));
+  const axisTicks = $derived(axisYears(firstYear, lastYear, scaleWidth, TICK_SPACING));
+  const coastline = $derived(bayWidth && bayHeight > RAIL_HEIGHT ? peninsulaPath({
+    width: bayWidth,
+    height: bayHeight,
+    shore: RAIL_HEIGHT,
+    rise: handleRise.current,
+    left: handleLeft.current,
+    right: handleRight.current,
+    radius: PANEL_RADIUS,
+    crown: 14,
+    flare: { x: 20, y: 16 },
+  }) : '');
+  const showsFrontYear = $derived(frontYear > 0 && (buckets.length < 2 || frontYear !== homeYear));
 
-  const axisTicks = $derived.by(() => {
-    if (buckets.length < 2) return [];
-    const first = buckets[0].year;
-    const last = buckets[buckets.length - 1].year;
-    if (buckets.length === 2 || last - first < 4) return [first, last];
-    const mid = buckets[Math.floor(buckets.length / 2)].year;
-    return mid !== first && mid !== last ? [first, mid, last] : [first, last];
+  $effect(() => {
+    if (!bayWidth) return;
+    const { left, right } = handleSpan(placeYear(activeYear), HANDLE_WIDTH, bayWidth, SHOULDER);
+    const move = placedWidth === bayWidth ? 'to' : 'set';
+    placedWidth = bayWidth;
+    handleLeft[move](left);
+    handleRight[move](right);
   });
+
+  $effect(() => handleRise.to(touchPreview ? TOUCH_RISE : HANDLE_RISE));
 
   $effect(() => {
     onTintOverride?.(palette, focus.song);
@@ -468,7 +482,10 @@
 
   function yearAt(event: PointerEvent) {
     if (!railSpans.length) return;
-    const bucket = buckets[locate(railSpans, event.clientX).index];
+    const edge = railGrab > 0 ? railSpans[0][0] : railSpans.at(-1)![1];
+    const span = edge - grabStart;
+    const remaining = span ? clamp((edge - event.clientX) / span, 0, 1) : 1;
+    const bucket = buckets[locate(railSpans, event.clientX + railGrab * remaining).index];
     if (bucket) peekYear = bucket.year;
   }
 
@@ -496,6 +513,14 @@
     );
   }
 
+  function grabOffset(event: PointerEvent) {
+    if (!rail) return 0;
+    const box = rail.getBoundingClientRect();
+    const x = event.clientX - box.left;
+    const held = event.clientY - box.top >= MARKS_HEIGHT && x >= handleLeft.current && x <= handleRight.current;
+    return held ? placeYear(activeYear) - x : 0;
+  }
+
   function railDown(event: PointerEvent) {
     event.stopPropagation();
     if (!rail || railPointer !== null || event.button !== 0) return;
@@ -503,15 +528,14 @@
     railLayout = measurePreview();
     railPointer = event.pointerId;
     touchPreview = event.pointerType === 'touch';
-    scrubbing = false;
-    railStartX = event.clientX;
+    grabStart = event.clientX;
+    railGrab = largePreview ? grabOffset(event) : 0;
     rail.setPointerCapture(railPointer);
     yearAt(event);
   }
 
   function railMove(event: PointerEvent) {
     if (railPointer !== event.pointerId) return;
-    if (Math.abs(event.clientX - railStartX) > SCRUB_SLOP) scrubbing = true;
     yearAt(event);
   }
 
@@ -523,7 +547,6 @@
     const rows = railLayout?.rows;
     railLayout = undefined;
     peekYear = null;
-    scrubbing = false;
     touchPreview = false;
     if (rows) void settleReadout(rows);
   }
@@ -652,55 +675,34 @@
   </div>
 {/snippet}
 
+{#snippet songLink(song: RankedSong, className: string)}
+  {@const title = catalogLabel(song.name)}
+  <a
+    data-action="song-link"
+    class={['song-link', className]}
+    class:is-long={song.name.length > 32}
+    lang={catalogLang(i18n.locale, song.name, song.artistName)}
+    {title}
+    aria-label={`${title}, ${i18n.t('common.appleMusic')}`}
+    {...appleMusicLink(song.appleMusicUrl)}
+  >{title}</a>
+{/snippet}
+
 <article class="slide" data-locale={i18n.locale}>
   <header class="age-block">
-    <div class="age">
-      <span class="kicker">{i18n.t('slide05.kicker')}</span>
-      {#if age === null}
-        <span class="basis">{ageGap}</span>
-      {:else}
-        <span class="reading">
-          <span class="numeral tabular">
-            <RollingNumber value={age} from={START_AGE} />
-          </span>
-          <span class="unit">{ageUnit}</span>
+    <p class="report-lead">{i18n.t('slide05.kicker')}</p>
+    {#if age === null}
+      <p class="basis">{ageGap}</p>
+    {:else}
+      <p class="reading">
+        <span class="report-result numeral tabular">
+          <RollingNumber value={age} from={START_AGE} />
         </span>
-      {/if}
-      {#if sides.birthYear !== null && (!i18n.isZh || !boards.length)}
-        <span class="basis tabular">{i18n.t('slide05.avgYear', { year: sides.birthYear })}</span>
-      {/if}
-    </div>
-    {#if boards.length}
-      <div class="explain-slot">
-        <p class="explain-host">
-          <span class="sr-only">{explanations[chosenFace]}</span>
-          {#each boards as board (board.face)}
-            <span
-              class="explain"
-              {@attach node => fitReading(node, i18n.locale, '', 'caption')}
-              class:is-live={chosenFace === board.face}
-              class:is-switching={phase !== null}
-              aria-hidden="true"
-            >
-              {#each board.runs as run (run.index)}
-                {#if run.kind === 'space'}
-                  {run.char}
-                {:else}
-                  {#if run.wrap}<wbr />{/if}<span class="run">
-                    {#each run.cells as cell (cell.index)}
-                      <span
-                        class="cell"
-                        class:is-flipping={cell.flip}
-                        style:--flap-delay={cell.flip ? `${cell.delay}ms` : null}
-                      >{cell.char}</span>
-                    {/each}
-                  </span>
-                {/if}
-              {/each}
-            </span>
-          {/each}
-        </p>
-      </div>
+        <span class="unit">{ageUnit}</span>
+      </p>
+    {/if}
+    {#if sides.birthYear !== null}
+      <p class="basis tabular">{i18n.t('slide05.avgYear', { year: sides.birthYear })}</p>
     {/if}
   </header>
 
@@ -826,108 +828,117 @@
     </div>
 
     <div class="readout" bind:this={trackCaption} class:is-previewing={!!yearSong} aria-live="polite" aria-atomic="true">
-      {#if !sideB}
-        <p class="readout-tag">{tagA}</p>
-      {/if}
-      <p class="readout-title" lang={frontLang}>
-        <span class="readout-name" class:is-long={front.name.length > 32}>{catalogLabel(front.name)}</span>
+      <p class="explain-host">
+        <span class="sr-only">{explanations[chosenFace]}</span>
+        {#each boards as board (board.face)}
+          <span
+            class="explain"
+            {@attach node => fitReading(node, i18n.locale, '', 'caption')}
+            class:is-live={chosenFace === board.face}
+            class:is-switching={phase !== null}
+            aria-hidden="true"
+          >
+            {#each board.runs as run (run.index)}
+              {#if run.kind === 'space'}
+                {run.char}
+              {:else}
+                {#if run.wrap}<wbr />{/if}<span class="run">
+                  {#each run.cells as cell (cell.index)}
+                    <span
+                      class="cell"
+                      class:is-flipping={cell.flip}
+                      style:--flap-delay={cell.flip ? `${cell.delay}ms` : null}
+                    >{cell.char}</span>
+                  {/each}
+                </span>
+              {/if}
+            {/each}
+          </span>
+        {/each}
       </p>
-      <p class="readout-meta tabular">
-        <span class="readout-artist" lang={frontLang}>{catalogLabel(front.artistName)}</span>
-        {#if frontYear > 0}
-          <span class="readout-year"><RollingNumber value={frontYear} /></span>
-        {/if}
-      </p>
-      {#if yearSong}
-        {@const language = catalogLang(i18n.locale, yearSong.name, yearSong.artistName)}
-        {@const trackTitle = catalogLabel(yearSong.name)}
-        <div class="year-caption" class:inline={railLayout?.inline}>
-          {#if railLayout?.inline && focus.live}
-            {@render previewCover(focus.live)}
-          {/if}
-          <span class="readout-name" class:is-long={yearSong.name.length > 32} lang={language} title={trackTitle}>{trackTitle}</span>
+      <div class="track">
+        <div class="track-front">
+          {@render songLink(front, 'readout-name')}
           <p class="readout-meta tabular">
-            <span class="readout-artist" lang={language}>{catalogLabel(yearSong.artistName)}</span>
-            <span class="readout-year"><RollingNumber value={yearSong.releaseYear} /></span>
+            {#if front.artistName}
+              <span class="readout-artist" lang={frontLang}>{catalogLabel(front.artistName)}</span>
+            {/if}
+            {#if showsFrontYear}
+              <span class="readout-year"><RollingNumber value={frontYear} /></span>
+            {/if}
           </p>
         </div>
-      {/if}
+        {#if yearSong}
+          <div class="year-caption" class:inline={railLayout?.inline}>
+            {#if railLayout?.inline && focus.live}
+              {@render previewCover(focus.live)}
+            {/if}
+            {@render songLink(yearSong, 'readout-name')}
+            <p class="readout-meta">
+              <span class="readout-artist" lang={catalogLang(i18n.locale, yearSong.name, yearSong.artistName)}>{catalogLabel(yearSong.artistName)}</span>
+            </p>
+          </div>
+        {/if}
+      </div>
     </div>
   </div>
 
   {#if buckets.length > 1}
-    <section class="years" class:is-dark-page={palette.isDark}>
+    <section
+      class="years"
+      style={`--rail-height: ${RAIL_HEIGHT}px; --marks-height: ${MARKS_HEIGHT}px; --handle-rise: ${HANDLE_RISE}px`}
+    >
       <p class="timeline-label">{i18n.t('slide05.timelineTitle')}</p>
-      <div
-        bind:this={rail}
-        class="rail"
-        class:is-active={railActive}
-        class:is-scrubbing={scrubbing}
-        role="slider"
-        data-gesture="era-rail"
-        tabindex="0"
-        aria-label={i18n.t('slide05.timelineTitle')}
-        aria-valuemin={buckets[0].year}
-        aria-valuemax={buckets[buckets.length - 1].year}
-        aria-valuenow={activeYear}
-        aria-valuetext={yearDescription}
-        data-interactive
-        onpointerdown={railDown}
-        onpointermove={railMove}
-        onpointerup={railUp}
-        {@attach interruptDrag(endScrub)}
-        onkeydown={railKey}
-        use:coverReveal={{ items: yearCovers, cells: '.year-cell', disabled: largePreview, size: 68, reach: 2.6, lift: 12, onSelect: chooseThumbnail }}
-      >
-        <div class="rail-bed">
-          <div class="rail-bars" style={`gap: ${railGap}px; --bar-base: ${barBase}px`}>
-            {#each buckets as bucket, index (bucket.year)}
-              <span
-                class="year-cell"
-                class:is-active={bucket.year === activeYear}
-                class:is-home={bucket.year === homeYear}
-                style={`flex-grow: ${bucket.count}; background: ${cellTones[index]}`}
-              ></span>
-            {/each}
-          </div>
-          {#if activeSpan}
-            <span
-              class="rail-focus"
-              style={`left: ${railOffset(activeSpan.start, activeSpan.index)}; width: ${railOffset(activeSpan.size, 0, barBase)}`}
-              aria-hidden="true"
-            ></span>
-          {/if}
-        </div>
-        <span
-          class="thumb-track"
-          style={`transform: translate3d(${activeSpan ? railOffset(activeSpan.start + activeSpan.size / 2, activeSpan.index, barBase / 2) : '0px'}, 0, 0)`}
+      <div class="bay" bind:clientWidth={bayWidth} bind:clientHeight={bayHeight}>
+        <div
+          bind:this={rail}
+          class="rail"
+          role="slider"
+          data-gesture="era-rail"
+          tabindex="0"
+          aria-label={i18n.t('slide05.timelineTitle')}
+          aria-valuemin={firstYear}
+          aria-valuemax={lastYear}
+          aria-valuenow={activeYear}
+          aria-valuetext={yearDescription}
+          data-interactive
+          onpointerdown={railDown}
+          onpointermove={railMove}
+          onpointerup={railUp}
+          {@attach interruptDrag(endScrub)}
+          onkeydown={railKey}
+          use:coverReveal={{ items: yearCovers, cells: '.year-cell', disabled: largePreview, size: 68, reach: 2.6, lift: 12, onSelect: chooseThumbnail }}
         >
-          {#if railActive && activeBucket}
-            <span class="thumb-loupe tabular">
-              <LiquidGlassRenderer variant="pill" />
-              <span><RollingNumber value={activeBucket.year} /></span>
-            </span>
-          {/if}
+          {#each buckets as bucket (bucket.year)}
+            <span
+              class="year-cell"
+              class:is-active={bucket.year === activeYear}
+              class:is-home={bucket.year === homeYear}
+              style={`left: ${placeYear(bucket.year) - markWidth / 2}px; width: ${markWidth}px; height: ${markHeight(bucket.count)}px`}
+            ></span>
+          {/each}
+          {#each axisTicks as tickYear (tickYear)}
+            <span
+              class="axis-tick tabular"
+              class:is-covered={placeYear(tickYear) > handleLeft.current - TICK_CLEARANCE && placeYear(tickYear) < handleRight.current + TICK_CLEARANCE}
+              style:left={`${placeYear(tickYear)}px`}
+              aria-hidden="true"
+            >{tickYear}</span>
+          {/each}
           <span
-            class="thumb"
-            class:is-pressed={railActive}
-            style={`--thumb: ${normalizeHex(railActive && activeBucket ? activeBucket.topSong.artwork.bgColor : focus.song.artwork.bgColor)}`}
+            class="handle"
+            style:width={`${handleRight.current - handleLeft.current}px`}
+            style:transform={`translate3d(${handleLeft.current}px, ${RAIL_HEIGHT - handleRise.current}px, 0)`}
+            aria-hidden="true"
           >
-            <LiquidGlassRenderer variant="pill" />
-            <span class="thumb-core"></span>
+            <span class="handle-year tabular"><RollingNumber value={activeYear} /></span>
           </span>
-        </span>
-      </div>
+        </div>
+        <svg class="coast" aria-hidden="true"><path d={coastline} /></svg>
 
-      <div class="axis-ticks tabular" aria-hidden="true">
-        {#each axisTicks as tickYear (tickYear)}
-          <span>{tickYear}</span>
-        {/each}
-      </div>
-
-      {#if activeBucket}
-        {@const albumTitle = activeBucket.topSong.albumName || activeBucket.topSong.name}
-        <GlassPanel stretch>
+        {#if activeBucket}
+          {@const { topSong } = activeBucket}
+          {@const albumTitle = topSong.albumName || topSong.name}
           <div
             bind:this={yearReadout}
             class="year-readout"
@@ -935,11 +946,8 @@
             style:grid-template-rows={railLayout?.rows}
             style:--rank-width={`${rankWidth}ch`}
           >
-            <div class="year-top">
-              <span class="year-number tabular"><RollingNumber value={i18n.t('slide05.yearLabel', { year: activeBucket.year })} /></span>
-              <span class="year-artist" lang={catalogLang(i18n.locale, activeBucket.topSong.name, activeBucket.topSong.artistName)}>{catalogLabel(activeBucket.topSong.artistName)}</span>
-            </div>
-            <p class="year-album" lang={catalogLang(i18n.locale, albumTitle, activeBucket.topSong.artistName)}>{catalogLabel(albumTitle)}</p>
+            <p class="year-album" lang={catalogLang(i18n.locale, albumTitle, topSong.artistName)}>{catalogLabel(albumTitle)}</p>
+            <p class="year-artist" lang={catalogLang(i18n.locale, topSong.name, topSong.artistName)}>{catalogLabel(topSong.artistName)}</p>
             <div
               bind:this={trackListEl}
               class="year-tracks"
@@ -956,14 +964,14 @@
                 {#each activeBucketTracks as song (song.id)}
                   <li class="year-track">
                     <span class="year-track-rank tabular">#{String(song.rank).padStart(2, '0')}</span>
-                    <span class="year-track-title" lang={catalogLang(i18n.locale, song.name, song.artistName)}>{catalogLabel(song.name)}</span>
+                    {@render songLink(song, 'year-track-title')}
                   </li>
                 {/each}
               </ul>
             </div>
           </div>
-        </GlassPanel>
-      {/if}
+        {/if}
+      </div>
     </section>
   {/if}
 </article>
@@ -981,9 +989,27 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 0;
+    gap: 2px;
     width: 100%;
     min-width: 0;
+    text-align: center;
+  }
+
+  .age-block p,
+  .explain-host {
+    margin: 0;
+  }
+
+  .song-link:not([aria-disabled]):hover {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+  }
+
+  .song-link:focus-visible {
+    border-radius: 3px;
+    outline: 1px solid currentColor;
+    outline-offset: 3px;
   }
 
   .basis,
@@ -995,19 +1021,12 @@
     color: var(--text-secondary);
   }
 
-  .explain-slot {
-    display: block;
-    width: 100%;
-    max-width: 34em;
-    min-width: 0;
-    overflow: visible;
-  }
-
   .explain-host {
     position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    margin: 0;
+    width: 100%;
+    max-width: 34em;
     padding: 0 8px;
     overflow: visible;
   }
@@ -1066,21 +1085,6 @@
     }
   }
 
-  .age {
-    display: inline-flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 2px;
-    color: var(--text-primary);
-  }
-
-  .kicker {
-    font-family: var(--font-ui);
-    font-size: 12px;
-    letter-spacing: 0.1em;
-    color: var(--text-secondary);
-  }
-
   .reading {
     display: inline-flex;
     align-items: baseline;
@@ -1089,9 +1093,6 @@
 
   .numeral {
     display: inline-flex;
-    font-family: var(--font-display);
-    font-size: clamp(84px, 24vw, 104px);
-    line-height: 1;
     letter-spacing: -0.04em;
   }
 
@@ -1106,18 +1107,8 @@
     font-size: 24px;
   }
 
-  :global([data-heavy]) .age-block:lang(zh):has(.explain-slot) {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: clamp(14px, 4vw, 22px);
-  }
-
-  :global([data-heavy]) .age-block:lang(zh):has(.explain-slot) .numeral {
-    font-size: clamp(60px, 17vw, 78px);
-  }
-
-  :global([data-heavy]) .readout-name {
+  :global([data-heavy]) .readout-name,
+  :global([data-heavy]) .year-album {
     font-weight: 900;
     letter-spacing: -0.025em;
   }
@@ -1360,7 +1351,8 @@
 
   .sleeve.is-inline .face,
   .sleeve.is-scanning .year-focus,
-  .readout.is-previewing > p {
+  .readout.is-previewing .explain-host,
+  .readout.is-previewing .track-front {
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
@@ -1405,8 +1397,6 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .age,
-    .kicker,
     .basis,
     .unit,
     .explain,
@@ -1414,7 +1404,7 @@
     .readout-meta,
     .readout-year,
     .timeline-label,
-    .axis-ticks {
+    .axis-tick {
       transition: color 360ms var(--ease-color);
     }
 
@@ -1445,8 +1435,17 @@
     from { opacity: 0; }
   }
 
-  .readout.is-previewing {
+  .track {
     position: relative;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .track-front {
+    display: flex;
+    flex-direction: column;
+    align-items: inherit;
+    gap: 2px;
   }
 
   .year-caption {
@@ -1458,6 +1457,10 @@
     align-items: inherit;
     gap: 2px;
     pointer-events: none;
+  }
+
+  .year-caption .song-link {
+    pointer-events: auto;
   }
 
   .year-caption.inline {
@@ -1503,27 +1506,6 @@
     text-align: center;
   }
 
-  .readout p {
-    display: flex;
-    align-items: baseline;
-    justify-content: center;
-    gap: 8px;
-    width: 100%;
-    max-width: 100%;
-    min-width: 0;
-    margin: 0;
-    text-align: center;
-    text-wrap: balance;
-  }
-
-  .readout .readout-tag {
-    margin-bottom: 4px;
-    font-family: var(--font-ui);
-    font-size: 11px;
-    letter-spacing: 0.06em;
-    color: var(--accent);
-  }
-
   .readout-name {
     min-width: 0;
     max-width: 100%;
@@ -1541,6 +1523,14 @@
   }
 
   .readout-meta {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    text-wrap: balance;
     font-family: var(--font-ui);
     font-size: 12px;
     color: var(--text-secondary);
@@ -1572,206 +1562,140 @@
     color: var(--text-muted);
   }
 
-  .rail {
-    --rail-inset: 3px;
+  .bay {
     position: relative;
-    height: 30px;
-    padding: var(--rail-inset);
-    border-radius: calc(var(--rail-cell-radius) + var(--rail-inset));
-    background: color-mix(in srgb, var(--text-primary) 10%, var(--bg));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 22%, transparent);
+    isolation: isolate;
+  }
+
+  .rail {
+    height: var(--rail-height);
     cursor: ew-resize;
     touch-action: none;
+    outline: none;
     -webkit-tap-highlight-color: transparent;
-    transition: transform 200ms var(--ease-glass-settle);
-  }
-
-  .rail.is-active {
-    transform: scaleY(1.12);
-    transition: transform 110ms var(--ease-glass-rise);
-  }
-
-  .rail:focus-visible {
-    outline: 1px solid var(--accent);
-    outline-offset: 4px;
-  }
-
-  .rail-bed {
-    position: relative;
-    height: 100%;
-  }
-
-  .rail-bars {
-    overflow: clip;
-    border-radius: var(--rail-cell-radius);
-    display: flex;
-    align-items: flex-end;
-    gap: 2px;
-    width: 100%;
-    height: 100%;
   }
 
   .year-cell {
-    flex-basis: var(--bar-base);
-    min-width: 0;
-    height: 100%;
-    border-radius: var(--rail-cell-radius);
-    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
-    opacity: 0.82;
-    filter: saturate(0.88);
-    transform: scaleY(0.72);
-    transform-origin: 50% 100%;
-    transition:
-      transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 220ms ease,
-      filter 220ms ease;
-  }
-
-  .is-dark-page .year-cell {
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+    position: absolute;
+    top: var(--marks-height);
+    border-radius: 2px 2px 0 0;
+    background: color-mix(in srgb, var(--text-primary) 34%, transparent);
+    translate: 0 -100%;
+    transition: background-color 220ms ease;
   }
 
   .year-cell.is-home {
-    opacity: 0.92;
-    transform: scaleY(0.84);
+    background: color-mix(in srgb, var(--text-primary) 62%, transparent);
   }
 
   .year-cell.is-active {
-    opacity: 1;
-    filter: saturate(1.12) brightness(1.06);
-    transform: scaleY(1);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.26);
+    background: var(--text-primary);
   }
 
-  .rail-focus {
+  .axis-tick {
     position: absolute;
-    top: 0;
-    bottom: 0;
-    border-radius: var(--rail-cell-radius);
-    box-shadow:
-      0 0 0 1.5px var(--text-primary),
-      0 0 14px -2px color-mix(in srgb, var(--text-primary) 45%, transparent);
-    pointer-events: none;
-    transition:
-      left 380ms cubic-bezier(0.22, 1, 0.36, 1),
-      width 380ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .thumb-track {
-    position: absolute;
-    inset: -5px var(--rail-inset);
-    pointer-events: none;
-    will-change: transform;
-    transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .rail.is-scrubbing .rail-focus,
-  .rail.is-scrubbing .thumb-track {
-    transition: none;
-  }
-
-  .thumb-loupe {
-    position: absolute;
-    bottom: calc(100% + 8px);
-    left: 0;
-    transform: translate3d(-50%, calc(var(--reveal-rise, 0px) * -1), 0);
-    display: inline-flex;
-    align-items: center;
-    height: 26px;
-    padding: 0 10px;
-    border-radius: var(--radius-pill);
-    font-family: var(--font-mono);
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--text-primary);
-    white-space: nowrap;
-  }
-
-  .thumb {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: -10px;
-    display: flex;
-    box-sizing: border-box;
-    width: 20px;
-    padding: var(--rail-thumb-inset);
-    border-radius: var(--radius-pill);
-    pointer-events: none;
-    transform-origin: center;
-    transition: transform var(--dur-glass-settle) var(--ease-glass-settle), var(--glass-color-transition);
-  }
-
-  .thumb.is-pressed {
-    transform: scale(1.34, 1.22);
-    transition: transform var(--dur-glass-rise) var(--ease-glass-rise), var(--glass-color-transition);
-  }
-
-  .thumb-core {
-    flex: 1;
-    border-radius: var(--radius-pill);
-    background: var(--thumb);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6);
-  }
-
-  .axis-ticks {
-    display: flex;
-    justify-content: space-between;
-    font-family: var(--font-mono);
+    top: var(--marks-height);
     font-size: 10px;
+    line-height: var(--handle-rise);
     color: var(--text-muted);
-    padding: 0 2px;
+    translate: -50% 0;
+    pointer-events: none;
+  }
+
+  .axis-tick.is-covered {
+    opacity: 0;
+  }
+
+  .coast {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .coast path {
+    fill: var(--glass-face, var(--bg-elevated));
+    stroke: color-mix(in srgb, var(--lg-tint-edge) 18%, transparent);
+    transition: fill var(--glass-tone-fade);
+  }
+
+  .handle {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    height: var(--handle-rise);
+    color: var(--lg-ink);
+    pointer-events: none;
+  }
+
+  .handle-year {
+    display: inline-flex;
+    padding: 2px 6px;
+    border-radius: 6px;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+  }
+
+  .rail:focus-visible .handle-year {
+    outline: 1.5px solid currentColor;
+  }
+
+  @media (forced-colors: active) {
+    .coast path {
+      fill: Canvas;
+      stroke: CanvasText;
+    }
+
+    .year-cell {
+      background: CanvasText;
+    }
   }
 
   .year-readout {
+    --text-primary: var(--lg-ink);
+    --text-secondary: color-mix(in srgb, var(--lg-ink) 94%, var(--lg-base));
+    --text-muted: color-mix(in srgb, var(--lg-ink) 88%, var(--lg-base));
     contain: layout style;
+    position: relative;
+    z-index: 2;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto auto;
-    gap: 8px;
     padding: 14px 16px;
     overflow-anchor: none;
   }
 
-  .year-top {
-    display: flex;
-    align-items: start;
-    gap: 10px;
-    min-width: 0;
-    font-family: var(--font-ui);
-    font-size: 12px;
-    line-height: 1.5;
-  }
-
-  .year-top,
-  .year-album {
+  .year-album,
+  .year-artist {
     min-height: 0;
+    margin: 0;
     overflow: clip;
+    overflow-wrap: anywhere;
   }
 
-  .year-number {
-    flex: none;
-    font-weight: 600;
+  .year-album {
+    font-family: var(--font-display);
+    font-size: 18px;
+    line-height: 1.38;
     color: var(--text-primary);
   }
 
   .year-artist {
-    min-width: 0;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    line-height: 1.5;
     color: var(--text-muted);
-    overflow-wrap: anywhere;
-  }
-
-  .year-album {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: 16px;
-    line-height: 1.38;
-    color: var(--text-primary);
-    overflow-wrap: anywhere;
   }
 
   .year-tracks {
-    margin-top: 6px;
+    margin-top: 10px;
     min-height: 0;
     max-height: 172px;
     overflow-y: auto;
@@ -1782,9 +1706,8 @@
   .year-tracks ul {
     display: flex;
     flex-direction: column;
-    gap: 8px;
     margin: 0;
-    padding: 2px 0 4px;
+    padding: 0;
     list-style: none;
   }
 
@@ -1822,7 +1745,11 @@
     min-width: 0;
     font-family: var(--font-ui);
     font-size: 13px;
-    line-height: 1.4;
+    line-height: 18px;
+  }
+
+  .year-track > * {
+    padding-block: 4px;
   }
 
   .year-track-rank {
@@ -1830,7 +1757,6 @@
     min-width: var(--rank-width);
     font-family: var(--font-mono);
     font-size: 11px;
-    line-height: 1lh;
     color: var(--text-muted);
   }
 
@@ -1847,30 +1773,23 @@
   }
 
   .age-block:lang(zh),
-  .age:lang(zh),
   .readout:lang(zh) {
     align-items: flex-start;
     text-align: start;
-  }
-
-  .age:lang(zh) {
-    gap: 4px;
-  }
-
-  .kicker:lang(zh) {
-    font-size: 14px;
-    letter-spacing: 0.025em;
-    line-height: 1.5;
   }
 
   .explain-host:lang(zh) {
     padding: 0;
   }
 
+  .basis:lang(zh) {
+    font-size: 14px;
+    letter-spacing: normal;
+  }
+
   .explain:lang(zh) {
-    font-size: 15px;
+    font-size: 14px;
     line-height: 1.6;
-    color: color-mix(in srgb, var(--text-primary) 72%, var(--text-secondary));
     letter-spacing: normal;
     text-align: start;
     text-wrap: wrap;
@@ -1883,8 +1802,8 @@
     justify-content: flex-start;
   }
 
-  .readout:lang(zh) p,
-  .readout-name:lang(zh) {
+  .readout:lang(zh) .readout-meta,
+  .readout:lang(zh) .readout-name {
     justify-content: flex-start;
     text-align: start;
     text-wrap: pretty;
@@ -1909,18 +1828,13 @@
     .sleeve {
       width: min(64vw, clamp(182px, 100svh - 486px, 248px));
     }
-
-    .numeral {
-      font-size: clamp(58px, 100svh - 622px, min(24vw, 104px));
-    }
   }
 
   @media (prefers-reduced-motion: reduce) {
     .face,
     .dim,
     .year-cell,
-    .rail-focus,
-    .thumb-track,
+    .coast path,
     .sleeve-stage.is-split .face,
     .sleeve-stage.is-settle .face,
     .sleeve-stage.is-revealing .face.is-back {

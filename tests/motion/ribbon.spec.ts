@@ -155,6 +155,7 @@ test('keeps the offline ribbon on device and restores the original after clearin
   }
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toMatch(/Song 0|Artist 0|data:image/);
   await action(page, 'history-open').click();
+  await action(page, 'import-clear-arm').click();
   await expectArtwork(page, /mzstatic\.com\/image\/thumb\//, () => action(page, 'import-clear').click());
   await expect(action(page, 'connect')).toBeVisible();
 });

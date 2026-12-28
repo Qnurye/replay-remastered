@@ -3,6 +3,7 @@ import { buildReplayReport, buildReportState } from '../analytics';
 import { historySources, parsePlayHistoryCsvText } from '../tier-b';
 import { summarizeFacts } from '../i18n/facts-summary';
 import { LOCALE_LIST } from '../i18n';
+import { durationPair } from '../report-tracks';
 import type { RankedSong, ReplayDataset } from '../types';
 
 const imported = () => parsePlayHistoryCsvText([
@@ -35,33 +36,25 @@ function live(songs = [track('444', 1), track('111', 2, 'Renamed')]): ReplayData
   };
 }
 
-it('compares imported durations after enrichment without including Apple-only songs', () => {
+it('compares Apple chart entries after enrichment, even when a local-only track is longer', () => {
   const input = imported();
+  input.dataset.songs[2].durationInMillis = 3600000;
   const official = live();
   official.songs[0].durationInMillis = 1800000;
-  const { tierB } = historySources(input, official);
-  expect(tierB.chart.durationComparison).toEqual({
-    longestRank: 2, shortestRank: 4,
-  });
-});
-
-it('uses the appended chart position of a local-only song after merging', () => {
-  const input = imported();
-  input.dataset.songs[2].durationInMillis = 750000;
-  const { dataset, tierB } = historySources(input, live());
-  expect(tierB.chart.durationComparison?.longestRank).toBe(4);
+  const { dataset, tierB } = historySources(input, official);
   expect(dataset.songs[3].id).toBe('333');
+  const report = buildReplayReport(dataset, tierB);
+  expect(report.topSongs.map(song => song.id)).toEqual(['444', '111']);
+  expect(durationPair(report)).toMatchObject({ longest: { id: '444' }, shortest: { id: '111' }, fits: 9 });
 });
 
-it('excludes missing and invalid durations and avoids a one-song comparison', () => {
+it('skips missing, invalid and one-song duration comparisons', () => {
   const input = imported();
   input.dataset.songs[0].durationInMillis = Number.POSITIVE_INFINITY;
   input.dataset.songs[1].durationInMillis = 0;
-  expect(historySources(input).tierB.chart.durationComparison).toBeUndefined();
-  input.dataset.songs[1].durationInMillis = 290000;
-  expect(historySources(input).tierB.chart.durationComparison).toEqual({
-    longestRank: 2, shortestRank: 3,
-  });
+  const { dataset, tierB } = historySources(input);
+  expect(durationPair(buildReplayReport(dataset, tierB))).toBeNull();
+  expect(durationPair(buildReplayReport({ ...dataset, songs: dataset.songs.slice(-1) }, tierB))).toBeNull();
 });
 
 it('combines both charts by ID and keeps pristine originals for clear and sign out', () => {
@@ -196,6 +189,16 @@ it('matches exact identifiers before equivalent versions without losing either p
   expect(tierB.chart?.shared).toBe(2);
   expect(dataset.songs.map(song => [song.id, song.history?.plays])).toEqual([['222', 2], ['444', 1], ['111', 5]]);
   expect(dataset.songs.reduce((n, song) => n + song.history!.plays, 0)).toBe(tierB.totalPlays);
+});
+
+it('matches the equivalent ID returned with a Replay song only when its original has no match', () => {
+  const replay = { ...track('501', 4), catalogMatch: { id: '222', by: 'equivalent' as const } };
+  const { dataset, tierB } = historySources(imported(), live([replay]));
+  expect(tierB.chart?.shared).toBe(1);
+  expect(dataset.songs.map(song => song.id)).toEqual(['501', '111', '333']);
+  expect(dataset.songs[0]).toMatchObject({ appleRank: 4, history: { plays: 2 } });
+  const exact = historySources(imported(), live([replay, track('222', 7)]));
+  expect(exact.dataset.songs.map(song => song.history?.plays)).toEqual([undefined, 2, 5, 1]);
 });
 
 it('preserves monthly artwork, fills absent monthly winners, and uses recent covers without inventing new plays', () => {

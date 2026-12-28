@@ -5,7 +5,7 @@ export const listenerTitles = {
   zh: {
     blues: '三个和弦够用了', reggae: '在反拍上晒太阳', latin: '谁来教我数这个反拍', alternative: '千万别火啊', soul: '桌子又挨拍了',
     superfan: '再来点，demo 也行', albumFan: '曲序我都能背了', liveFan: '忘词那版最好听', remixFan: '专挑带括号的', nostalgic: '差多少岁也能凑一块听',
-    classical: '指挥吸气了', jazz: '贝斯自己散步去了', rock: '前奏两下就坐不住了', metal: '词我都听清了',
+    classical: '先看是谁演奏的', jazz: '贝斯自己散步去了', rock: '前奏两下就坐不住了', metal: '词我都听清了',
     hipHop: '嘴皮子打结也得跟完', electronic: '要来了要来了', dance: '去倒杯水都踩在拍子上', pop: '这首我居然会',
     rnb: '一个字拐八个弯', folk: '唱这么轻是怕吵着谁啊', country: '皮卡后斗还有位子', soundtrack: '原声一上，路人都像在演戏', ambient: '我还以为是冰箱在响',
     fresh: '就等巡演了', older: '别重制了，这样挺好', mixed: '让我想想先放哪首', albums: '拆成单曲听总觉得亏了',

@@ -4,12 +4,14 @@
   import { interruptDrag } from '../../motion/pointer-interruption';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
-  import { clockLabels, clockRangeLabel } from '../../i18n/clock';
+  import { clockHourLabel, clockLabels, clockRangeLabel } from '../../i18n/clock';
   import { listeningNotes } from '../../i18n/listening-notes';
-  import { clockRange, clockSelection, peakPeriod } from '../../listening-insights';
+  import {
+    clockRange, clockSelection, clockSongUrl, dragClock, peakPeriod, placeClockEdge, type ClockEdge, type ClockSpan,
+  } from '../../listening-insights';
   import { usePagePoster } from '../../poster/page';
   import { CENTER, INNER, MOON_PATH, chartMinutes, clockSpokes, listeningClockPoster } from '../../poster/pages/chart-clock';
-  import { fontFamilies } from '../../styles/font-stacks';
+  import { appleMusicLink } from '../../ui/apple-music-link';
   import InsightSlide from '../../ui/InsightSlide.svelte';
   import type { ReplayReport } from '../../types';
 
@@ -19,7 +21,7 @@
 
   let { report }: Props = $props();
 
-  const hintId = $props.id();
+  const songsId = $props.id();
   const clock = $derived(report.listeningClock);
   const hours = $derived(report.insights?.hourlyMs ?? []);
   const headline = $derived(report.portrait.cues['listening-clock']!.line);
@@ -27,15 +29,30 @@
   const period = $derived(clock && peakPeriod(hours, clock.peakHour));
   const spokes = $derived(clockSpokes(hours));
 
-  let picked = $state<number | null>(null);
-  let steps = $state(0);
-  let drag: { id: number; x: number; y: number; radius: number } | null = null;
-  const anchor = $derived(picked ?? clock?.peakHour ?? 0);
-  const cursor = $derived((anchor + steps + 24) % 24);
-  const selected = $derived(clockRange(anchor, steps));
+  interface Drag {
+    id: number;
+    edge: ClockEdge;
+    from: ClockSpan;
+    before: ClockSpan | undefined;
+    x: number;
+    y: number;
+    hub: number;
+    angle: number;
+    hours: number;
+  }
+
+  let picked = $state.raw<ClockSpan>();
+  let drag: Drag | null = null;
+  const span = $derived(picked ?? { start: clock?.peakHour ?? 0, length: 1 });
+  const endHour = $derived((span.start + span.length) % 24);
+  const selected = $derived(clockRange(span.start, span.length - 1));
   const result = $derived(report.insights && clockSelection(report.insights, selected));
   const range = $derived(clockRangeLabel(selected, i18n.locale));
-  const arcStart = $derived(selected[0] * 15 - 97.5);
+  const arcStart = $derived(span.start * 15 - 97.5);
+  const edges = $derived([
+    { edge: 'start', name: labels.start, hour: span.start, text: clockHourLabel(span.start, i18n.locale) },
+    { edge: 'end', name: labels.end, hour: endHour, text: span.length === 24 ? labels.day : clockHourLabel(endHour, i18n.locale) },
+  ] as const);
   const minutes = (ms: number) => chartMinutes(ms, i18n.locale);
 
   usePagePoster('listening-clock', page => {
@@ -45,43 +62,34 @@
     });
   });
 
-  function select(hour: number) {
-    picked = hour;
-    steps = 0;
-  }
+  const hourAngle = (event: PointerEvent, x: number, y: number) =>
+    Math.atan2(event.clientX - x, y - event.clientY) * 12 / Math.PI;
 
-  function extend(delta: number) {
-    steps = Math.max(-23, Math.min(23, steps + delta));
-  }
-
-  function pointHour(event: PointerEvent) {
-    if (!drag) return;
-    const dx = event.clientX - drag.x;
-    const dy = event.clientY - drag.y;
-    if (Math.hypot(dx, dy) < drag.radius * 0.32) return;
-    return (Math.round(Math.atan2(dx, -dy) * 12 / Math.PI) + 24) % 24;
-  }
-
-  function begin(event: PointerEvent & { currentTarget: HTMLDivElement }) {
-    if (!event.isPrimary || event.button !== 0) return;
-    const dial = event.currentTarget;
-    const box = dial.getBoundingClientRect();
-    drag = { id: event.pointerId, x: box.left + box.width / 2, y: box.top + box.height / 2, radius: box.width / 2 };
-    const hour = pointHour(event);
-    if (hour === undefined) {
-      drag = null;
-      return;
-    }
-    dial.setPointerCapture(event.pointerId);
-    select(hour);
+  function begin(event: PointerEvent & { currentTarget: HTMLElement }, edge: ClockEdge) {
+    if (!event.isPrimary || event.button !== 0 || drag) return;
+    const box = event.currentTarget.parentElement!.getBoundingClientRect();
+    const x = box.left + box.width / 2;
+    const y = box.top + box.height / 2;
+    drag = {
+      id: event.pointerId, edge, from: span, before: picked, x, y,
+      hub: box.width * 0.08, angle: hourAngle(event, x, y), hours: 0,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
   }
 
   function move(event: PointerEvent) {
     if (drag?.id !== event.pointerId) return;
-    const hour = pointHour(event);
-    if (hour === undefined || hour === cursor) return;
-    const distance = hour - cursor;
-    extend(distance > 12 ? distance - 24 : distance < -12 ? distance + 24 : distance);
+    if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < drag.hub) return;
+    const angle = hourAngle(event, drag.x, drag.y);
+    const turn = angle - drag.angle;
+    const outward = drag.edge === 'end' ? 1 : -1;
+    drag.angle = angle;
+    drag.hours += turn - 24 * Math.round(turn / 24);
+    const reach = drag.from.length + outward * drag.hours;
+    if (reach > 48) drag.hours -= outward * 24;
+    else if (reach < -23) drag.hours += outward * 24;
+    const next = dragClock(drag.from, drag.edge, Math.round(drag.hours));
+    if (next.start !== span.start || next.length !== span.length) picked = next;
   }
 
   function end(event: PointerEvent) {
@@ -90,44 +98,38 @@
     drag = null;
   }
 
-  function keydown(event: KeyboardEvent) {
+  function cancel(id: number) {
+    if (drag?.id !== id) return;
+    picked = drag.before;
+    drag = null;
+  }
+
+  function keydown(event: KeyboardEvent, edge: ClockEdge) {
     if (event.altKey || event.metaKey || event.ctrlKey) return;
-    const delta: Record<string, number> = {
-      ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, Home: -cursor, End: 23 - cursor,
-    };
+    const steps: Record<string, number> = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
     if (event.key === 'Escape') {
-      picked = null;
-      steps = 0;
-    } else if (event.key in delta) {
-      if (event.shiftKey) extend(delta[event.key]);
-      else select((cursor + delta[event.key] + 24) % 24);
-    } else return;
+      picked = drag?.before;
+      drag = null;
+    } else if (drag) return;
+    else if (event.key in steps) picked = dragClock(span, edge, steps[event.key]);
+    else if (event.key === 'Home' || event.key === 'End') picked = placeClockEdge(span, edge, event.key === 'Home' ? 0 : 23);
+    else return;
     event.preventDefault();
     event.stopPropagation();
   }
 </script>
 
-<div class="clock" style:--font-display={fontFamilies(i18n.locale).display}>
+<div class="clock">
   <InsightSlide {headline} note={period ? listeningNotes[i18n.locale][period] : undefined}>
     {#snippet children()}
       {#if clock && result}
         <div class="selection">
           <div
             class="dial"
-            role="slider"
-            tabindex="0"
-            data-gesture="clock-dial"
+            role="group"
             aria-label={i18n.t('chapter.listening-clock')}
-            aria-describedby={hintId}
-            aria-valuemin="0"
-            aria-valuemax="23"
-            aria-valuenow={cursor}
-            aria-valuetext={`${range}, ${minutes(result.ms)}`}
-            onpointerdown={begin}
-            onpointermove={move}
-            onpointerup={end}
-            {@attach interruptDrag(id => { if (drag?.id === id) drag = null; })}
-            onkeydown={keydown}
+            data-interactive
+            style:--inside={span.length}
           >
             <svg viewBox="-10 -10 260 260" aria-hidden="true">
               <g class="ticks">
@@ -144,11 +146,6 @@
                 stroke-dasharray={`${selected.length} 24`}
                 transform={`rotate(${arcStart} ${CENTER} ${CENTER})`}
               />
-              {#if selected.length < 24}
-                {#each [arcStart, arcStart + selected.length * 15] as angle}
-                  <circle class="grip" cx={CENTER + INNER - 10} cy={CENTER} r="2.6" transform={`rotate(${angle} ${CENTER} ${CENTER})`} />
-                {/each}
-              {/if}
               {#each spokes as spoke (spoke.hour)}
                 <line
                   class="spoke"
@@ -170,21 +167,44 @@
                 {/each}
               </g>
             </svg>
-            <div class="readout">
-              <strong class:wide={range.replace(/\s/g, '').length > 8}><RollingNumber value={range} order={anchor + steps} /></strong>
+            <div class="readout" aria-live="polite" aria-atomic="true">
+              <strong class:wide={range.replace(/\s/g, '').length > 8}><RollingNumber value={range} order={span.start + span.length / 25} /></strong>
               <span><RollingNumber value={minutes(result.ms)} /></span>
             </div>
+            {#each edges as { edge, name, hour, text } (edge)}
+              <span
+                class="handle"
+                class:start={edge === 'start'}
+                role="slider"
+                tabindex="0"
+                data-gesture="clock-dial"
+                aria-label={name}
+                aria-valuemin="0"
+                aria-valuemax="23"
+                aria-valuenow={hour}
+                aria-valuetext={text}
+                style:--angle={`${hour * 15 - 7.5}deg`}
+                onpointerdown={event => begin(event, edge)}
+                onpointermove={move}
+                onpointerup={end}
+                onkeydown={event => keydown(event, edge)}
+                {@attach interruptDrag(cancel)}
+              ></span>
+            {/each}
           </div>
-          <span id={hintId} hidden>{labels.keyboard}</span>
           <div class="tracks" aria-live="polite" aria-atomic="true">
             {#if result.songs.length}
-              <ol aria-label={labels.songs}>
+              <h2 id={songsId}>{labels.songs}</h2>
+              <ol aria-labelledby={songsId}>
                 {#each result.songs as { song, ms }, index}
                   {@const songTitle = catalogLabel(song.name)}
+                  {@const link = appleMusicLink(clockSongUrl(song, report.analysis.tracks))}
                   <li>
                     <span class="rank">0{index + 1}</span>
                     <div lang={catalogLang(i18n.locale, song.name, song.artistName)}>
-                      <strong dir="auto" title={songTitle}>{songTitle}</strong>
+                      <strong dir="auto" title={songTitle}>
+                        {#if link.href}<a data-action="song-link" draggable="false" {...link}>{songTitle}</a>{:else}{songTitle}{/if}
+                      </strong>
                       <span dir="auto">{catalogLabel(song.artistName || song.albumName)}</span>
                     </div>
                     <span class="time"><RollingNumber value={minutes(ms)} /></span>
@@ -203,9 +223,8 @@
 
 <style>
   .clock {
-    --display-weight: 400;
-    --display-tracking: -0.01em;
-    --row: clamp(52px, 7dvh, 60px);
+    --row: 60px;
+    --insight-gap: clamp(12px, 2.6dvh, 24px);
   }
 
   @media (max-width: 719px) {
@@ -229,26 +248,17 @@
     position: relative;
     width: min(100%, 41dvh, 360px);
     margin: 0 auto;
-    border-radius: 50%;
-    touch-action: none;
-    cursor: grab;
     container-type: inline-size;
-  }
-
-  .dial:active {
-    cursor: grabbing;
-  }
-
-  .dial:focus-visible {
-    outline: 2px solid currentColor;
-    outline-offset: 2px;
   }
 
   svg {
     display: block;
-    width: 100%;
     fill: none;
     stroke-linecap: round;
+  }
+
+  .dial svg {
+    width: 100%;
   }
 
   .ticks {
@@ -266,10 +276,6 @@
   .arc {
     stroke: currentColor;
     stroke-width: 1.8;
-  }
-
-  .grip {
-    fill: currentColor;
   }
 
   .spoke {
@@ -309,19 +315,80 @@
   }
 
   .readout strong.wide {
-    font-size: 3.6cqw;
+    font-size: 3.8cqw;
+  }
+
+  .handle {
+    --size: 48px;
+    --half: calc(var(--size) / 2);
+    --half-hour: 2.517cqw;
+    --toward: calc(
+      min(var(--half), var(--inside) * var(--half-hour)) + var(--half)
+      - min(var(--half), (24 - var(--inside)) * var(--half-hour))
+    );
+    --before: var(--toward);
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: var(--size);
+    height: var(--size);
+    transform-origin: 0 0;
+    transform: rotate(var(--angle)) translate(calc(-1 * var(--before)), calc(-19.231cqw - var(--half)));
+    touch-action: none;
+    cursor: grab;
+    outline: none;
+  }
+
+  .handle.start {
+    --before: calc(var(--size) - var(--toward));
+  }
+
+  .handle:active {
+    cursor: grabbing;
+  }
+
+  .handle::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: var(--before);
+    width: 2.9cqw;
+    height: 2.9cqw;
+    margin: -1.45cqw;
+    border-radius: 50%;
+    background: currentColor;
+    pointer-events: none;
+    transition: transform 160ms var(--ease-editorial);
+  }
+
+  .handle:active::before {
+    transform: scale(1.35);
+  }
+
+  .handle:focus-visible::before {
+    outline: 2px solid currentColor;
+    outline-offset: 3px;
   }
 
   p {
-    margin: clamp(8px, 1.6dvh, 18px) 0;
+    margin: 0;
     color: var(--text-secondary);
     font-size: 13px;
+    text-align: start;
     text-wrap: balance;
   }
 
   .tracks {
-    margin-top: clamp(14px, 3dvh, 30px);
-    min-height: calc(3 * var(--row));
+    margin-top: clamp(16px, 3.2dvh, 32px);
+    min-height: calc(3 * var(--row) + 28px);
+  }
+
+  h2 {
+    margin: 0 0 8px;
+    color: var(--text-primary);
+    font: 600 15px/20px var(--font-ui);
+    letter-spacing: normal;
+    text-align: start;
   }
 
   ol {
@@ -336,13 +403,44 @@
     gap: 12px;
     align-items: center;
     text-align: start;
-    height: var(--row);
+    min-height: var(--row);
     font-size: 13px;
   }
 
   .rank {
     font-family: var(--font-mono);
     color: var(--text-secondary);
+  }
+
+  li div {
+    position: relative;
+    display: grid;
+    align-content: center;
+    align-self: stretch;
+    min-width: 0;
+    padding-block: 4px;
+  }
+
+  a::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-xs);
+  }
+
+  a:hover,
+  a:focus-visible {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  a:focus-visible {
+    outline: none;
+  }
+
+  a:focus-visible::after {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
   }
 
   li strong {
@@ -368,17 +466,6 @@
     font-variant-numeric: tabular-nums;
   }
 
-  @media (max-width: 719px) and (max-height: 660px) {
-    .clock {
-      --insight-gap: 12px;
-      --row: clamp(44px, 8dvh, 52px);
-    }
-
-    .tracks {
-      margin-top: 10px;
-    }
-  }
-
   @keyframes spoke-in {
     from {
       opacity: 0;
@@ -389,6 +476,10 @@
   @media (prefers-reduced-motion: reduce) {
     .spoke {
       animation: none;
+    }
+
+    .handle::before {
+      transition: none;
     }
   }
 </style>

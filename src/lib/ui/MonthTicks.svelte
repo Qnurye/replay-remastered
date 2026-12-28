@@ -1,18 +1,20 @@
 <script lang="ts">
   import { i18n } from '../i18n/store.svelte';
+  import { monthTicks } from '../genre-stream';
 
   interface Props {
     at: (month: number) => number;
+    mark?: number;
   }
 
-  let { at }: Props = $props();
-  const months = [0, 3, 6, 9];
+  let { at, mark }: Props = $props();
+  const months = $derived(monthTicks(mark));
 </script>
 
 <div class="ticks" aria-hidden="true">
   {#each months as month (month)}
     {@const x = at(month)}
-    <span class="tick" class:start={x < 0.02} style:left={`${(x * 100).toFixed(3)}%`}>
+    <span class="tick" class:start={x < 0.02} class:is-marked={month === mark} style:left={`${(x * 100).toFixed(3)}%`}>
       {i18n.month(month + 1)}
     </span>
   {/each}
@@ -39,5 +41,10 @@
 
   .start {
     transform: none;
+  }
+
+  .is-marked {
+    font-weight: 650;
+    color: var(--text-primary);
   }
 </style>

@@ -63,10 +63,10 @@ export const appChunks = [
   'tier-b', 'tier-b.worker', 'TierBModal', 'NativeSheet', 'FactsSheet', 'datasets', 'Slide10SharePoster',
   'Slide02TopSong', 'Slide03TopSongs', 'Slide04ArtistsAlbums', 'Slide05ReleaseEra', 'Slide06NewVsOld',
   'Slide07Composers', 'Slide08GenreMap', 'Slide09Identity', 'SlideYearPulse', 'SlideGenreSeasons', 'SlideListeningClock',
-  'InsightSlide', 'MonthTicks', 'CoverPlayButton', 'GlassList', 'GlassPanel', 'LiquidLensSegmented', 'PrivacyNotice', 'RollingNumber',
+  'InsightSlide', 'MonthTicks', 'GenreMark', 'CoverPlayButton', 'GlassList', 'GlassPanel', 'LiquidLensSegmented', 'PrivacyNotice', 'RollingNumber',
   'apple-music-link', 'artwork-generator', 'calculator', 'catalog-language', 'catalog-name', 'chart-clock', 'charts', 'clock',
   'color', 'count-label', 'counter-schema', 'coverage',
-  'cover-ribbon', 'disc', 'display-text', 'dock-projection', 'facts-summary', 'genre-lettering', 'history-catalog', 'history-merge',
+  'cover-ribbon', 'disc', 'display-text', 'dock-projection', 'facts-summary', 'genre-lettering', 'glass-list', 'history-catalog', 'history-merge',
   'history-summary', 'liquid-lens.worker', 'listening-age', 'listening-preference', 'monthly-leaders', 'print', 'reading-measure', 'records', 'render-page',
   'ribbon.worker', 'SantaHat', 'scene', 'encode', 'sonic-blast', 'surface-material', 'transport-glyphs', 'web-vitals', 'zh', 'zh-TW', 'en', 'ja', 'ko', 'fr', 'es',
 ] as const;

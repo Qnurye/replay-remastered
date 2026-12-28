@@ -1,18 +1,22 @@
 <script lang="ts">
   import { catalogLabel } from '../../copy/display-text';
   import { artworkThumb } from '../../api/apple-artwork';
+  import GenreCoverStack from './GenreCoverStack.svelte';
+  import GenreLettering from './GenreLettering.svelte';
   import { fitReading } from '../../ui/reading-layout';
-  import type { RankedSong, ReplayReport, SlidePalette, SlideTintHandler } from '../../types';
-  import { buildSlidePalette, hexToRgb, hslToHex, normalizeHex, relativeLuminance, rgbToHsl } from '../../color';
+  import type { RankedSong, ReplayReport, SlideTintHandler } from '../../types';
+  import { buildSlidePalette, normalizeHex } from '../../color';
+  import { distinctColors, toneFor, type GenreTone } from '../../genre-tones';
+  import { genreTitle } from '../../genre-title';
   import GlassList from '../../ui/GlassList.svelte';
   import { appleMusicLink } from '../../ui/apple-music-link';
-  import { genreTreemap, type CoverTile, type Rect } from '../../genre-treemap';
+  import { coverSamples, genreTreemap, type CoverTile, type Rect } from '../../genre-treemap';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { trackAt } from '../../report-tracks';
+  import { onFontsReady } from '../../styles/font-loading';
   import { usePagePoster } from '../../poster/page';
   import { genrePoster, OTHER_KEY } from '../../poster/pages/genres';
-  import { countLabel } from '../../i18n/count-label';
 
   interface Props {
     report: ReplayReport;
@@ -28,7 +32,8 @@
   const PLATE_PAD = 3;
   const TILE_GAP = 2.5;
   const MIN_TILE_SIDE = 26;
-  const CONTRAST_FLOOR = 0.18;
+  const COVER_SIZE = 44;
+  const RESULT_HEIGHT = 156;
 
   interface Genre {
     key: string;
@@ -38,24 +43,20 @@
     color: string;
   }
 
-  interface Tone {
-    fill: string;
-    ringed: boolean;
-  }
-
   let selectedKey = $state<string | null>(null);
 
-  const tracks = $derived(report.analysis.tracks);
+  const library = $derived(report.library);
+  const imported = $derived(report.source === 'local' || Boolean(report.tierB));
   const allGenres = $derived.by<Genre[]>(() => {
-    const { groups, unknown } = report.analysis.territories;
+    const { groups, unknown } = library.territories;
     const cells = report.genreMap.genres;
     const genres = groups.map(group => {
-      const songs = group.ranks.map(rank => trackAt(report.analysis, rank)!);
+      const songs = group.ranks.map(rank => trackAt(library, rank)!);
       const color = cells.find(cell => cell.name === group.name)?.dominantColor ?? songs[0].artwork.bgColor;
       return { key: group.name, name: catalogLabel(group.name), count: songs.length, songs, color };
     });
     if (unknown.length) {
-      const songs = unknown.map(rank => trackAt(report.analysis, rank)!);
+      const songs = unknown.map(rank => trackAt(library, rank)!);
       genres.push({ key: OTHER_KEY, name: i18n.t('slide08.other'), count: songs.length, songs, color: 'var(--text-muted)' });
     }
     return genres;
@@ -71,15 +72,18 @@
   });
 
   const counted = $derived(allGenres.reduce((sum, genre) => sum + genre.count, 0));
-  const total = $derived(Math.max(tracks.length, counted, 1));
+  const total = $derived(Math.max(library.tracks.length, counted, 1));
   const percent = (count: number) => i18n.percent(count / total);
   const selected = $derived(genres.find((genre) => genre.key === selectedKey) ?? null);
-  const leadingGenre = $derived<Genre | undefined>(allGenres[0]);
-  const focusSong = $derived((selected ?? leadingGenre)?.songs[0]);
+  const leadingGenre = $derived(allGenres.find(genre => genre.key !== OTHER_KEY));
+  const lettering = $derived(leadingGenre ? genreTitle(leadingGenre.name) : null);
+  const focusSong = $derived((selected ?? leadingGenre ?? allGenres[0])?.songs[0]);
   const palette = $derived(focusSong ? buildSlidePalette(focusSong.artwork) : null);
 
-  const tones = $derived(new Map(genres.map((genre) => [genre.key, toneFor(genre.color, palette)])));
-  const toneOf = (genre: Genre): Tone => tones.get(genre.key) ?? { fill: genre.color, ringed: false };
+  const restingPalette = $derived(leadingGenre ? buildSlidePalette(leadingGenre.songs[0].artwork) : palette);
+  const colors = $derived(distinctColors(genres, restingPalette));
+  const tones = $derived(new Map(genres.map((genre) => [genre.key, toneFor(colors.get(genre.key)!, palette)])));
+  const toneOf = (genre: Genre): GenreTone => tones.get(genre.key) ?? { fill: genre.color, ringed: false };
 
   const territories = $derived(
     genreTreemap(genres, {
@@ -99,54 +103,37 @@
     `left: ${share(rect.x - frame.x, frame.width)}; top: ${share(rect.y - frame.y, frame.height)}; width: ${share(rect.width, frame.width)}; height: ${share(rect.height, frame.height)}`;
   const mapFrame: Rect = { x: 0, y: 0, width: MAP_WIDTH, height: MAP_HEIGHT };
   const hasCover = (url: string) => Boolean(url) && !brokenCovers[url];
-  const swatchOf = (song: RankedSong, tone: Tone) => normalizeHex(song.artwork.bgColor, '') || tone.fill;
-  const tileStyle = (tile: CoverTile<RankedSong>, content: Rect, tone: Tone) =>
+  const swatchOf = (song: RankedSong, tone: GenreTone) => normalizeHex(song.artwork.bgColor, '') || tone.fill;
+  const tileStyle = (tile: CoverTile<RankedSong>, content: Rect, tone: GenreTone) =>
     `${placeIn(tile.rect, content)}; --swatch: ${swatchOf(tile.song, tone)}`;
-  const genreSummary = (genre: Genre) =>
-    `${genre.name}, ${countLabel('slide08.songsCount', { count: genre.count })}, ${percent(genre.count)}`;
+  const genreSummary = (genre: Genre) => `${genre.name}, ${percent(genre.count)}`;
 
   function markBroken(url: string) {
     if (!brokenCovers[url]) brokenCovers = { ...brokenCovers, [url]: true };
   }
 
-  function toneFor(color: string, against: SlidePalette | null): Tone {
-    const hex = normalizeHex(color, '');
-    if (!hex || !against) return { fill: color, ringed: false };
-    const backdrop = relativeLuminance(against.bg);
-    if (Math.abs(relativeLuminance(hex) - backdrop) >= CONTRAST_FLOOR) return { fill: hex, ringed: false };
-    return { fill: separate(hex, backdrop, against.isDark), ringed: true };
-  }
+  const breakable = (name: string) => name.replaceAll('/', '/\u200b');
 
-  function separate(hex: string, backdrop: number, lighten: boolean) {
-    const { h, s, l } = rgbToHsl(hexToRgb(hex));
-    const chroma = Math.min(1, s * 1.2 + 0.12);
-    let near = l;
-    let far = lighten ? 1 : 0;
-    let best = hslToHex({ h, s: chroma, l: far });
-    for (let step = 0; step < 14; step++) {
-      const middle = (near + far) / 2;
-      const candidate = hslToHex({ h, s: chroma, l: middle });
-      if (Math.abs(relativeLuminance(candidate) - backdrop) >= CONTRAST_FLOOR) {
-        best = candidate;
-        far = middle;
-      } else {
-        near = middle;
-      }
-    }
-    return best;
+  function fitWords(name: string) {
+    return (node: HTMLElement) => {
+      let frame = 0;
+      const fit = () => {
+        frame = 0;
+        node.style.removeProperty('--word-fit');
+        const { clientWidth, scrollWidth } = node;
+        if (name && scrollWidth > clientWidth) node.style.setProperty('--word-fit', (clientWidth / (scrollWidth + 1)).toFixed(4));
+      };
+      const schedule = () => frame ||= requestAnimationFrame(fit);
+      const observer = new ResizeObserver(schedule);
+      observer.observe(node.parentElement!);
+      const stopFonts = onFontsReady(schedule);
+      return () => {
+        cancelAnimationFrame(frame);
+        observer.disconnect();
+        stopFonts();
+      };
+    };
   }
-
-  const coversOf = (genre: Genre) => {
-    const seen = new Set<string>();
-    const covers: RankedSong[] = [];
-    for (const song of genre.songs) {
-      if (seen.has(song.artwork.url)) continue;
-      seen.add(song.artwork.url);
-      covers.push(song);
-      if (covers.length === 3) break;
-    }
-    return covers;
-  };
 
   function choose(genre: Genre) {
     selectedKey = selectedKey === genre.key ? null : genre.key;
@@ -166,29 +153,26 @@
   }));
 </script>
 
-{#snippet marker(tone: Tone)}
-  <span class="dot" class:is-ringed={tone.ringed} style:--tone={tone.fill} aria-hidden="true"></span>
-{/snippet}
-
-{#snippet linkIcon()}
-  <svg class="link-icon" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-    <path d="M6 3.5H3.5v9h9V10M9 3.5h3.5V7M12.5 3.5L7 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-  </svg>
-{/snippet}
-
-<article class="slide">
+<article class="slide" class:is-dark={palette?.isDark}>
   <header class="hero">
     {#if leadingGenre}
-      <h1 class="slogan">
-        <span class="slogan-soft">{i18n.t('slide08.sloganBefore')}</span>
-        <span class="slogan-em">{leadingGenre.name}</span><span class="slogan-soft">{i18n.t('slide08.sloganMid')}</span>
-        <span class="slogan-pct tabular">{percent(leadingGenre.count)}</span>
-        {#if i18n.t('slide08.sloganAfter')}
-          <span class="slogan-soft">{i18n.t('slide08.sloganAfter')}</span>
-        {/if}
+      <h1 class="headline">
+        <span class="report-lead">{i18n.t(imported ? 'slide08.leadHistory' : 'slide08.leadChart')}</span>
+        <span class="report-result">
+          {#if lettering && palette}
+            <span class="genre-mark-slot"><GenreLettering name={leadingGenre.name} title={lettering} {palette} /></span>
+          {:else}
+            <span
+              class="genre-name"
+              {@attach node => fitReading(node, i18n.locale, '', 'title', RESULT_HEIGHT)}
+              {@attach fitWords(leadingGenre.name)}
+            >{breakable(leadingGenre.name)}</span>
+          {/if}
+        </span>
+        <span class="share">{i18n.t(imported ? 'slide08.shareHistory' : 'slide08.shareChart', { percent: percent(leadingGenre.count) })}</span>
       </h1>
     {:else}
-      <h1 class="hero-empty" {@attach node => fitReading(node, i18n.locale, '', 'title')}>{i18n.t('slide08.empty')}</h1>
+      <h1 class="headline"><span class="report-lead">{i18n.t('slide08.empty')}</span></h1>
     {/if}
   </header>
 
@@ -245,16 +229,13 @@
       </div>
     </div>
 
-    <div class="genres">
+    <div class="genres" style:--cover-size={COVER_SIZE}>
       <GlassList
         items={genres}
         label={i18n.t('chapter.genre-map')}
         key={(genre) => genre.key}
         name={(genre) => genre.name}
-        meta={(genre) => {
-          const count = countLabel('slide08.songsCount', { count: genre.count });
-          return genre.key === leadingGenre?.key ? count : `${count} ${percent(genre.count)}`;
-        }}
+        meta={(genre) => percent(genre.count)}
         ordered={false}
         expands
         active={(genre) => selected?.key === genre.key}
@@ -262,41 +243,33 @@
         onselect={choose}
       >
         {#snippet lead(genre)}
-          {@render marker(toneOf(genre))}
+          {@const tone = toneOf(genre)}
+          <span class="key" class:is-ringed={tone.ringed} style:--tone={tone.fill} aria-hidden="true"></span>
+          <span class="row-light" class:is-focus={selected?.key === genre.key} aria-hidden="true"></span>
         {/snippet}
         {#snippet trail(genre)}
-          {@const covers = coversOf(genre)}
-          <span class="stack" style={`--n: ${covers.length}`} aria-hidden="true">
-            {#each covers as song, index (song.artwork.url)}
-              <span class="sleeve" style={`--i: ${index}`}>
-                <img data-artwork-color={song.artwork.bgColor} src={artworkThumb(song.artwork.url)} alt="" width="34" height="34" loading="lazy" decoding="async" />
-              </span>
-            {/each}
-          </span>
+          <GenreCoverStack
+            songs={coverSamples(genre.songs)}
+            open={selected?.key === genre.key}
+            tone={toneOf(genre).fill}
+            missing={brokenCovers}
+            onmissing={markBroken}
+          />
         {/snippet}
         {#snippet below(genre)}
-          <ol class="strip" aria-label={genre.name}>
-            {#each genre.songs.slice(0, 3) as song (song.id)}
-              <li>
-                <a data-action="song-link" {...appleMusicLink(song.appleMusicUrl)}>
-                  <img data-artwork-color={song.artwork.bgColor} src={artworkThumb(song.artwork.url)} alt="" width="40" height="40" loading="lazy" decoding="async" />
-                  <span class="track" lang={catalogLang(i18n.locale, song.name, song.artistName)}>
-                    <span class="track-name">{catalogLabel(song.name)}</span>
-                    <span class="track-meta track-meta-row">
-                      <span class="tabular">#{song.rank}</span>
-                      {#if song.artistName}
-                        <span class="track-artist">{catalogLabel(song.artistName)}</span>
-                      {/if}
-                    </span>
-                  </span>
-                  <span class="track-link">
-                    {@render linkIcon()}
-                    <span>{i18n.t('common.appleMusic')}</span>
-                  </span>
-                </a>
+          <ul class="samples" aria-label={genre.name}>
+            {#each coverSamples(genre.songs) as song (song.id)}
+              <li lang={catalogLang(i18n.locale, song.name, song.artistName)}>
+                <span class="track">
+                  <a class="track-name" data-action="song-link" {...appleMusicLink(song.appleMusicUrl)}>{catalogLabel(song.name)}</a>
+                  {#if song.artistName}
+                    <span class="track-artist">{catalogLabel(song.artistName)}</span>
+                  {/if}
+                </span>
+                <span class="cover-slot" aria-hidden="true"></span>
               </li>
             {/each}
-          </ol>
+          </ul>
         {/snippet}
       </GlassList>
     </div>
@@ -305,77 +278,63 @@
 
 <style>
   .slide {
+    --lift: #ffffff;
+    --halo: rgb(255 255 255 / 0.62);
+    --row-sheen: rgb(255 255 255 / 0.5);
+    --row-base: rgb(255 255 255 / 0.1);
     display: flex;
     flex-direction: column;
     gap: 18px;
     min-width: 0;
   }
 
+  .slide.is-dark {
+    --lift: color-mix(in srgb, var(--text-primary) 42%, var(--bg));
+    --halo: color-mix(in srgb, var(--text-primary) 20%, transparent);
+    --row-sheen: color-mix(in srgb, var(--text-primary) 17%, transparent);
+    --row-base: color-mix(in srgb, var(--text-primary) 9%, transparent);
+  }
+
   .hero {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
     min-width: 0;
   }
 
-  .slogan {
+  .headline {
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
     margin: 0;
-    font-family: var(--font-display);
+    color: var(--text-primary);
     font-weight: var(--display-weight, 400);
-    font-size: clamp(26px, 7.6vw, 34px);
-    line-height: 1.24;
-    letter-spacing: var(--display-tracking, -0.015em);
-    color: var(--text-primary);
-    text-wrap: balance;
   }
 
-  .slogan-soft {
-    color: var(--text-secondary);
-  }
-
-  .slogan-em {
-    display: inline-block;
-    max-width: 100%;
-    color: var(--text-primary);
-    font-size: 1.18em;
-  }
-
-  .slogan-em:lang(zh) {
-    word-break: keep-all;
-    overflow-wrap: break-word;
-  }
-
-  .slogan-pct {
-    color: var(--accent);
-    font-size: 1.22em;
-    white-space: nowrap;
-  }
-
-  :global([data-heavy]) .slogan {
-    font-size: clamp(24px, 7vw, 32px);
-    overflow-wrap: anywhere;
-  }
-
-  :global([data-heavy]) .slogan-soft {
-    font-size: 0.78em;
-    font-weight: 500;
+  .headline .report-lead,
+  .share {
     letter-spacing: 0;
   }
 
-  :global([data-heavy]) .slogan-pct {
-    font-family: var(--font-heavy);
-    font-size: 1.55em;
-    letter-spacing: -0.055em;
-    color: var(--text-primary);
+  .headline .report-result {
+    letter-spacing: var(--display-tracking, -0.015em);
   }
 
-  .hero-empty {
-    margin: 2px 0 0;
-    font-family: var(--font-display);
-    font-weight: 400;
-    font-size: 30px;
-    line-height: 1.15;
-    color: var(--text-secondary);
+  .genre-name {
+    display: block;
+    font-size: calc(var(--reading-size, 1em) * var(--word-fit, 1));
+    overflow-wrap: normal;
+    text-wrap: balance;
+  }
+
+  .genre-mark-slot {
+    position: relative;
+    z-index: -1;
+    display: block;
+    container-type: inline-size;
+  }
+
+  .share {
+    font: 500 17px/1.35 var(--font-ui);
+    font-variant-numeric: tabular-nums;
   }
 
   .map {
@@ -423,9 +382,9 @@
     inset: calc(var(--cluster-gap) / 2);
     --plate-radius: 12px;
     border-radius: var(--plate-radius);
-    background: color-mix(in srgb, var(--tone) 44%, color-mix(in srgb, var(--text-primary) 6%, transparent));
+    background: var(--tone);
     box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--tone) 64%, transparent),
+      inset 0 0 0 0 transparent,
       0 0 0 0 transparent,
       0 6px 16px -12px rgba(0, 0, 0, 0.5);
     transition:
@@ -437,18 +396,18 @@
 
   .territory.is-ringed .plate {
     box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 28%, transparent),
+      inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 26%, transparent),
       0 0 0 0 transparent,
       0 6px 16px -12px rgba(0, 0, 0, 0.5);
   }
 
   .territory.is-focus .plate {
     translate: 0 -2px;
+    background: color-mix(in srgb, var(--tone) 24%, var(--lift));
     box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.32),
-      0 0 0 1.5px color-mix(in srgb, var(--text-primary) 64%, transparent),
-      0 0 22px 2px color-mix(in srgb, var(--tone) 62%, transparent),
-      0 16px 30px -14px rgba(0, 0, 0, 0.62);
+      inset 0 0 0 0 transparent,
+      0 0 26px 0 var(--halo),
+      0 18px 32px -14px rgba(0, 0, 0, 0.55);
   }
 
   .territory:focus-visible .plate {
@@ -532,141 +491,104 @@
     min-width: 0;
   }
 
-  .dot {
+  .key {
     display: block;
-    flex-shrink: 0;
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
     background: var(--tone);
     transition: background-color 420ms var(--ease-color, ease);
   }
 
-  .dot.is-ringed {
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-primary) 26%, transparent);
+  .key.is-ringed {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 26%, transparent);
   }
 
-  .stack {
-    display: flex;
-    align-items: center;
-    padding: 4px 2px;
+  .row-light {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border-radius: var(--row-radius);
+    background: linear-gradient(180deg, var(--row-sheen), var(--row-base) 72%);
+    box-shadow:
+      0 1px 2px rgb(0 0 0 / 0.05),
+      0 14px 30px -16px rgb(0 0 0 / 0.38);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 320ms var(--ease-editorial);
   }
 
-  .sleeve {
-    position: relative;
-    z-index: calc(10 - var(--i));
-    width: 34px;
-    height: 34px;
-    margin-left: -10px;
-    border: 0;
-    border-radius: max(3px, var(--sleeve-radius));
-    overflow: hidden;
-    box-shadow: 0 4px 10px -2px rgba(0, 0, 0, 0.34);
+  .row-light.is-focus {
+    opacity: 1;
   }
 
-  .sleeve:first-child {
-    margin-left: 0;
-  }
-
-  .sleeve img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-
-  .strip {
+  .samples {
     list-style: none;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin: 0 10px;
-    padding: 0 0 8px;
+    margin: 0;
+    padding: 0 12px 8px 38px;
   }
 
-  .strip a {
+  .samples li {
+    position: relative;
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 12px;
     align-items: center;
-    padding: 8px 0;
+    padding: 6px 0;
   }
 
-  .strip a[aria-disabled='true'] .track-link {
-    opacity: 0.4;
-  }
-
-  .strip a[href]:hover .track-name,
-  .strip a:focus-visible .track-name {
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-
-  .strip a:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-    border-radius: var(--radius-xs);
-  }
-
-  .strip img {
-    width: 40px;
-    height: 40px;
-    object-fit: cover;
-    border-radius: max(3px, var(--sleeve-radius));
+  .cover-slot {
+    width: calc(var(--cover-size) * 1px);
+    height: calc(var(--cover-size) * 1px);
   }
 
   .track {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 1px;
     min-width: 0;
-  }
-
-  .track-name,
-  .track-meta {
-    overflow-wrap: anywhere;
-  }
-
-  .track-meta-row {
-    display: flex;
-    gap: 8px;
-    min-width: 0;
-  }
-
-  .track-artist {
-    min-width: 0;
+    line-height: 1.3;
     overflow-wrap: anywhere;
   }
 
   .track-name {
     font-size: 14px;
+    text-wrap: pretty;
   }
 
-  .track-meta {
-    font-size: 11px;
+  .track-name[href]::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-xs);
+  }
+
+  .track-name[href]:hover,
+  .track-name:focus-visible {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .track-name:focus-visible {
+    outline: none;
+  }
+
+  .track-name:focus-visible::after {
+    z-index: 4;
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+  }
+
+  .track-artist {
+    font-size: 12px;
     color: var(--text-muted);
-  }
-
-  .track-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-family: var(--font-ui);
-    font-size: 10px;
-    letter-spacing: 0.06em;
-    color: var(--text-secondary);
-    white-space: nowrap;
-  }
-
-  .link-icon {
-    flex: none;
-    display: block;
   }
 
   @media (prefers-reduced-motion: reduce) {
     .territory,
     .plate,
-    .dot {
+    .key,
+    .row-light {
       transition: none;
     }
 

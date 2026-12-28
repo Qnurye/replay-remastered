@@ -13,6 +13,10 @@ interface ListenerNotes {
   oldies: (count: number) => string;
   catalog: (artist: string) => string;
   newLeader: (track: string, count: number) => string;
+  facts?: {
+    album: (album: string, count: number, limit: number) => string;
+    composer: (name: string, count: number, performers: number) => string;
+  };
 }
 
 export const genreLabels = {
@@ -68,12 +72,16 @@ export const listenerNotes: Record<Locale, ListenerNotes> = {
     genre: (n, total, name) => `你最常听的 ${total} 首歌里，有 ${n} 首是${afterHan(name)}。`,
     mix: (styles, most) => `榜单里有 ${styles} 种曲风，最多的一种也只有 ${most} 首。`,
     favorites: (n, total) => `${total} 首歌里，有 ${n} 首来自你最常听的五组艺人。`,
-    composer: name => `不知道${beforeHan(afterHan(name))}自己听，会喜欢谁的那半秒停顿。`,
+    composer: name => `不知道${beforeHan(afterHan(name))}自己听会更喜欢谁的版本。`,
     album: album => `怎么往下翻老是《${album}》的封面？`,
     shuffle: () => '推荐算法大概已经放弃给我分类了。',
     oldies: () => '前奏一响，没有一首肯报年纪。',
     catalog: artist => `希望等${beforeHan(afterHan(artist))}下次发新歌的时候，我还在听以前的歌。`,
     newLeader: () => '刚发出来就这么抓耳朵，明年得什么歌才压得住它？',
+    facts: {
+      album: (album, n, limit) => `前 ${limit} 首里，《${album}》占了 ${n} 首。`,
+      composer: (name, n, performers) => `${beforeHan(name)}有 ${n} 首上榜，由 ${performers} 组艺人演奏。`,
+    },
     summary(preference, style, artists, small) {
       switch (preference) {
         case null: return small ? '口味的事改天再说。' : '我不想被定义。';

@@ -80,14 +80,14 @@ export function ageTool(language: Language) {
     <p>Remastered 用這個數字描述你常聽哪個年代的歌。每首歌的權重相同，平均年份四捨五入。用發行年份試算，最高顯示 95 歲。</p>
     <h2>完整報告用哪個年份？</h2>
     <p>報告優先採用作曲年份，查不到才用錄音年份，最後才用發行年份。古典作品按作曲年份算，結果可能超過 95 歲。</p>
-    <p>榜單裡至少要有 5 首歌查得到年份，且占全榜 60% 以上。點「計算方式」就能核對這些年份。平均年份也用來挑<a href="${poster}">唱片背面的歌</a>。</p>`;
+    <p>榜單裡至少要有 5 首歌查得到年份，且占全榜 60% 以上。點「了解更多」就能核對這些年份。平均年份也用來挑<a href="${poster}">唱片背面的歌</a>。</p>`;
   return intro + (language === 'zh' ? `
     <h2>示例里的 ${exampleAge} 岁怎么算？</h2>
     <p>五首歌分别发行于 1998、2004、2010、2016 和 2022 年，平均是 2010 年。假设你在 2010 年满 18 岁，到了 ${REPORT_YEAR} 年就是 ${exampleAge} 岁。</p>
     <p>Remastered 用这个数字描述你常听哪个年代的歌。播放次数不影响结果。平均年份四舍五入，用发行年份试算最高显示 95 岁。</p>
     <h2>完整报告用哪个年份？</h2>
     <p>报告优先用作曲年份，查不到再用录音年份，最后才用发行年份。古典作品按作曲年份算，结果可能超过 95 岁。</p>
-    <p>榜单里至少要有 5 首歌查得到年份，而且要占全榜的 60% 以上。点「怎么算的」可以核对这些年份。平均年份还用来挑<a href="${poster}">唱片背面的歌</a>。</p>` : `
+    <p>榜单里至少要有 5 首歌查得到年份，而且要占全榜的 60% 以上。点「了解更多」可以核对这些年份。平均年份还用来挑<a href="${poster}">唱片背面的歌</a>。</p>` : `
     <h2>Why does the example give ${exampleAge} years?</h2>
     <p>The five release years are 1998, 2004, 2010, 2016, and 2022. Their average is 2010. Someone who turned 18 in 2010 turns ${exampleAge} in ${REPORT_YEAR}.</p>
     <p>Listening age describes the era of your music. Play counts have no effect. Remastered rounds the average year to the nearest whole year and caps this estimate at 95.</p>

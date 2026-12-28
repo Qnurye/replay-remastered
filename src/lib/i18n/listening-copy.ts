@@ -102,7 +102,7 @@ export function seasonsHeadline(bands: GenreSeasons, locale: Locale) {
     }, locale), locale);
   }
   const lead = genreLead(bands);
-  if (!lead) return '';
+  if (!lead) return t('chapter.genre-seasons', undefined, locale);
   return capitalize(t(lead.allYear ? 'seasons.steady' : 'seasons.mostly', { genre: genrePhrase(lead.genre, locale) }, locale), locale);
 }
 

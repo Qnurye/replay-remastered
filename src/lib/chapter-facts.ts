@@ -12,7 +12,9 @@ import type { FactsSheetRow, FactsSheetSection, ReplayReport, SlideId } from './
 export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Locale): FactsSheetSection {
   const { year, portrait, source } = report;
   const { mix, overlap, verdict } = portrait;
-  const { age, sides, tracks, territories, split } = analysisSlides.includes(slide) ? report.analysis : portrait;
+  const { age, sides, tracks, split } = analysisSlides.includes(slide) ? report.analysis : portrait;
+  const { library } = report;
+  const spansYears = library !== report.analysis;
   const total = tracks.length;
   const hasCatalogCovers = source === 'apple-music' || !!report.tierB?.chart?.covers;
   const copy = methods[locale];
@@ -68,11 +70,12 @@ export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Local
       }
       break;
     case 'composers':
-      row(title, share(report.composers.coveredCount, total), copy.credits);
+      row(title, share(report.composers.coveredCount, library.tracks.length),
+        source === 'local' || report.tierB ? undefined : copy.credits);
       break;
     case 'genre-map':
-      for (const group of territories.groups.slice(0, 3)) {
-        row(group.name, share(group.ranks.length, total), rows.length ? undefined : copy.genres);
+      for (const group of library.territories.groups.slice(0, 3)) {
+        row(group.name, share(group.ranks.length, library.tracks.length), rows.length ? undefined : copy.genres);
       }
       break;
     case 'genre-seasons':
@@ -109,6 +112,7 @@ export function chapterFacts(report: ReplayReport, slide: SlideId, locale: Local
       break;
     }
   }
+  if (spansYears && (slide === 'composers' || slide === 'genre-map')) return { title, rows };
   const coverage = reportCoverage(report, locale);
   const details = source === 'local' ? [copy.file, copy.localOrder]
     : source === 'demo' ? [copy.sample]

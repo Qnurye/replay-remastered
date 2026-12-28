@@ -13,13 +13,21 @@ export const STICKER_FRAME = { radius: 4, inset: 2 } as const;
 
 const MONTHS = 12;
 const SAMPLE_INTERVALS = (MONTHS - 1) * 4;
+const TAKEOVER_STEPS = 8;
 const LABEL_HEIGHT = 20;
 const PADDING = 5;
+const CUT_ROOM = 10;
 const TILTS = [-7, 5, -4, 7];
 const maxTilt = Math.max(...TILTS.map(Math.abs)) * Math.PI / 180;
 const rotatedSide = Math.cos(maxTilt) + Math.sin(maxTilt);
 
 const monthX = (month: number, width: number) => month / (MONTHS - 1) * width;
+
+export function monthTicks(mark?: number) {
+  const quarters = [0, 3, 6, 9];
+  if (mark === undefined) return quarters;
+  return [...quarters.filter(month => Math.abs(month - mark) > 1), mark].sort((a, b) => a - b);
+}
 
 function boundary(edges: readonly number[], width: number, height: number) {
   return edges.map((edge, month) => [monthX(month, width), height * (1 - edge)] as const);
@@ -36,7 +44,7 @@ function bump(points: ReadonlyArray<readonly [number, number]>) {
   return path;
 }
 
-function edgeAt(edges: number[], month: number) {
+function edgeAt(edges: readonly number[], month: number) {
   const index = Math.floor(month);
   if (month === index) return edges[index];
   let low = 0;
@@ -96,6 +104,71 @@ export function streamBands(layers: readonly (readonly number[])[], width: numbe
   });
 }
 
+export interface StreamTakeover {
+  x: number;
+  from: string;
+  to: string;
+  edges: string;
+}
+
+type Curve = (month: number) => number;
+
+function crossing(gap: Curve, start: number, end: number) {
+  const rising = gap(end) > 0;
+  let low = start;
+  let high = end;
+  for (let step = 0; step < 20; step++) {
+    const middle = (low + high) / 2;
+    if (gap(middle) > 0 === rising) high = middle;
+    else low = middle;
+  }
+  return high;
+}
+
+export function streamTakeover(
+  from: readonly number[], to: readonly number[], month: number, width: number, height: number,
+): StreamTakeover {
+  const peak = Math.max(...from, ...to);
+  const fromCurve: Curve = at => edgeAt(from, at);
+  const toCurve: Curve = at => edgeAt(to, at);
+  const gap: Curve = at => toCurve(at) - fromCurve(at);
+  const trailing: Curve = at => Math.min(fromCurve(at), toCurve(at));
+  const leading: Curve = at => Math.max(fromCurve(at), toCurve(at));
+  const baseline: Curve = () => 0;
+
+  const months = [0];
+  for (let step = 1; step <= (MONTHS - 1) * TAKEOVER_STEPS; step++) {
+    const previous = (step - 1) / TAKEOVER_STEPS;
+    const at = step / TAKEOVER_STEPS;
+    if (gap(previous) > 0 !== gap(at) > 0) months.push(crossing(gap, previous, at));
+    months.push(at);
+  }
+
+  const point = (at: number, share: number) =>
+    `${monthX(at, width).toFixed(2)} ${(height * (1 - share / peak)).toFixed(2)}`;
+  const outline = (span: number[], ceiling: Curve, floor: Curve) =>
+    `M${[...span.map(at => point(at, ceiling(at))), ...[...span].reverse().map(at => point(at, floor(at)))].join(' L')} Z`;
+  const paths = { from: '', to: '' };
+  const fill = (sideAt: (middle: number) => 'from' | 'to', ceiling: Curve, floor: Curve) => {
+    let start = 0;
+    for (let index = 1; index < months.length; index++) {
+      const side = sideAt((months[index - 1] + months[index]) / 2);
+      const next = months[index + 1];
+      if (next !== undefined && sideAt((months[index] + next) / 2) === side) continue;
+      paths[side] += outline(months.slice(start, index + 1), ceiling, floor);
+      start = index;
+    }
+  };
+
+  const handover = gap(month - 1) <= 0 ? month - 1 : month;
+  fill(middle => gap(middle) > 0 ? 'to' : 'from', leading, trailing);
+  fill(middle => gap(middle) > 0 && (middle < handover || middle > month) ? 'from' : 'to', trailing, baseline);
+  return {
+    x: monthX(month, width), ...paths,
+    edges: outline(months, fromCurve, baseline) + outline(months, toCurve, baseline),
+  };
+}
+
 interface StreamAlbum {
   url: string;
   months: number[];
@@ -144,11 +217,14 @@ export function streamLayout(
   albums: (Map<string, StreamAlbum> | undefined)[],
   width: number,
   height: number,
+  cut?: number,
 ) {
   const positions = Array.from({ length: SAMPLE_INTERVALS + 1 }, (_, i) => width * i / SAMPLE_INTERVALS);
   const occupied: Box[] = [];
-  const free = (box: Box) => occupied.every(other =>
-    Math.abs(other.x - box.x) * 2 >= other.width + box.width || Math.abs(other.y - box.y) * 2 >= other.height + box.height);
+  const clearOf = (box: Box) => (other: Box) =>
+    Math.abs(other.x - box.x) * 2 >= other.width + box.width || Math.abs(other.y - box.y) * 2 >= other.height + box.height;
+  const uncut = (box: Box) => cut === undefined || Math.abs(cut - box.x) * 2 >= CUT_ROOM + box.width;
+  const free = (box: Box) => uncut(box) && occupied.every(clearOf(box));
   const labels = bands.map((band, index) => {
     if (!labelWidths[index]) return null;
     const labelWidth = labelWidths[index] + PADDING * 2;
@@ -157,20 +233,22 @@ export function streamLayout(
     const candidates = [anchor, ...positions]
       .filter(x => x >= half && x <= width - half)
       .sort((a, b) => Math.abs(a - anchor) - Math.abs(b - anchor));
+    let best: Box | undefined;
+    let room = 0;
     for (const x of candidates) {
       const space = band.space(x - half, x + half);
-      if (space.height < LABEL_HEIGHT) continue;
+      if (space.height <= room) continue;
       const box = { x, y: space.y, width: labelWidth, height: LABEL_HEIGHT };
-      if (free(box)) {
-        occupied.push(box);
-        return box;
-      }
+      if (!free(box)) continue;
+      best = box;
+      room = space.height;
+      if (room >= LABEL_HEIGHT) break;
     }
-    const y = Math.max(LABEL_HEIGHT / 2, Math.min(height - LABEL_HEIGHT / 2, band.label.y));
-    const fallback = { x: anchor, y, width: labelWidth, height: LABEL_HEIGHT };
-    if (!free(fallback)) return null;
-    occupied.push(fallback);
-    return fallback;
+    const label = best ?? { x: anchor, y: band.label.y, width: labelWidth, height: LABEL_HEIGHT };
+    label.y = Math.max(LABEL_HEIGHT / 2, Math.min(height - LABEL_HEIGHT / 2, label.y));
+    if (!occupied.every(clearOf(label))) return null;
+    occupied.push(label);
+    return label;
   });
 
   const used = new Set<string>();

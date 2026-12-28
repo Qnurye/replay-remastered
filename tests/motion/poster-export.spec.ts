@@ -13,7 +13,7 @@ async function downloadPng(save: Locator, screen: typeof reportScreens[number]) 
   const button = preview ? action(page, 'save-photo') : save;
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15_000 }), button.click()]);
   if (preview) {
-    await action(page, 'sheet-close').click();
+    await page.keyboard.press('Escape');
     await expect(action(page, 'save-photo')).toHaveCount(0);
   }
   expect(download.suggestedFilename()).toBe(`replay-remastered-${REPORT_YEAR}-${screen}.png`);
@@ -114,7 +114,7 @@ test('the primary share button sends the selected poster and respects cancellati
   expect(downloads).toEqual([]);
   await page.setViewportSize({ width: 568, height: 320 });
   await expect(share).toBeInViewport({ ratio: 1 });
-  for (const [control, label] of [['rewatch', '重看'], ['home', '回到首页']] as const) {
+  for (const [control, label] of [['rewatch', '重看'], ['home', '回到网站首页']] as const) {
     const button = page.locator('.poster').locator(`[data-action="${control}"]`);
     await expect(button).toHaveAccessibleName(label);
     await expect(button).toHaveText('');
@@ -210,16 +210,21 @@ test('each chapter has one export, preserves selections and keeps facts in the m
         const selected = await downloadPoster(save, screen);
         expect(selected !== initial, 'changing month should change the poster').toBe(true);
         await expect(next).toBeChecked();
+        await page.locator('.lens-opt[value=songs]').click();
+        const songs = await downloadPoster(save, screen);
+        expect(songs !== selected, 'changing view should change the poster').toBe(true);
+        await expect(next).toBeChecked();
       }
       if (screen === 'listening-clock') {
-        const dial = page.locator('[data-gesture="clock-dial"]');
-        await dial.press('Home');
-        await dial.press('Shift+ArrowLeft');
-        await expect(dial).toHaveAttribute('aria-valuenow', '23');
-        const range = await dial.getAttribute('aria-valuetext');
+        await page.getByRole('slider', { name: '开始时间' }).press('End');
+        const end = page.getByRole('slider', { name: '结束时间' });
+        await end.press('Home');
+        await end.press('ArrowRight');
+        const range = page.locator('.dial .readout strong');
+        await expect(range).toHaveText('晚上11点至凌晨1点');
         const overnight = await downloadPoster(save, screen);
         expect(overnight !== initial, 'an overnight selection should replace the peak hour').toBe(true);
-        await expect(dial).toHaveAttribute('aria-valuetext', range!);
+        await expect(range).toHaveText('晚上11点至凌晨1点');
       }
       if (screen === 'share-poster') {
         const flip = page.locator('.poster button[value="b-front"]');

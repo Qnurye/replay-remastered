@@ -74,7 +74,6 @@
   import type { Overlay } from '../interaction-fields';
   import { interactions } from '../interactions';
   import { useSurfaceEffects } from '../ui/surface-effects.svelte';
-  import GlassLens from '../ui/GlassLens.svelte';
   import { acquireProMotionBoost } from '../motion/promotion';
 
   const effects = useSurfaceEffects();
@@ -101,6 +100,7 @@
   const pulling = $derived(!!pulled);
   const phase = $derived(open ? 'open' : 'closed');
   const desktop = new MediaQuery('(min-width: 720px)');
+  const entryNotice = $derived(analysisScreen === 'entry-notice');
 
   function findOrigin(container: HTMLElement, screen: Overlay) {
     const trigger = document.activeElement;
@@ -122,13 +122,22 @@
       onClose();
     } else if (event.key === 'Tab' && sheet) {
       const controls = [...sheet.querySelectorAll<HTMLElement>('a[href], button:enabled, input:enabled')]
-        .filter(control => !control.closest('[inert]') && control.getClientRects().length);
+        .filter(control => control.tabIndex >= 0 && !control.closest('[inert]') && control.getClientRects().length);
       const edge = event.shiftKey ? controls[0] : controls.at(-1);
-      if (document.activeElement !== edge && sheet.contains(document.activeElement)) return;
+      const current = document.activeElement;
+      if (current !== edge && current !== sheet && sheet.contains(current)) return;
       event.preventDefault();
       (event.shiftKey ? controls.at(-1) : controls[0])?.focus();
     }
   }
+
+  function focusInitialControl() {
+    (sheet?.querySelector<HTMLElement>('[data-initial-focus]') ?? closeButton)?.focus({ preventScroll: true });
+  }
+
+  $effect.pre(() => {
+    if (open && entryNotice && desktop.current && document.activeElement === closeButton) focusInitialControl();
+  });
 
   $effect(() => {
     const layer = host;
@@ -136,7 +145,7 @@
     const origin = findOrigin(layer, untrack(() => analysisScreen));
     if (origin) origins.set(layer, origin);
     else origins.delete(layer);
-    closeButton?.focus({ preventScroll: true });
+    focusInitialControl();
     const removeLayer = addLayer(layer);
     document.addEventListener('keydown', handleKeydown, true);
     return () => {
@@ -234,7 +243,8 @@
       const glide = Math.abs(speed) < FLICK_SPEED ? 0 : speed * FLICK_GLIDE_MS;
       moved = true;
       cancel();
-      if (open && offset + glide > node.offsetHeight / 2) onClose();
+      if (!open || offset + glide <= node.offsetHeight / 2) return;
+      onClose();
     }
 
     node.addEventListener('pointerdown', event => {
@@ -291,7 +301,7 @@
       <div
         class="sheet lg-surface lg-sheet"
         bind:this={sheet}
-        role={analysisScreen === 'entry-notice' ? 'alertdialog' : 'dialog'}
+        role={entryNotice ? 'alertdialog' : 'dialog'}
         aria-modal="true"
         aria-label={ariaLabel ?? title}
         aria-describedby={describedBy}
@@ -304,25 +314,27 @@
         {#if effects.Renderer}
           <effects.Renderer variant="sheet" stretch />
         {/if}
-        {#if !desktop.current}
-          <div class="sheet-handle"><span class="grabber"></span></div>
-        {/if}
-        <header class="sheet-head">
-          {#if title}<h2 class="sheet-title">{title}</h2>{/if}
+        {#if !desktop.current || !entryNotice}
           <button
             data-action="sheet-close"
             type="button"
-            class="sheet-close"
+            class={desktop.current ? 'sheet-close' : 'sheet-handle'}
             aria-label={i18n.t('common.close')}
             bind:this={closeButton}
             onclick={onClose}
           >
-            {#if analysisScreen === 'poster-preview'}<GlassLens />{/if}
-            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
-              <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-            </svg>
+            {#if desktop.current}
+              <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+                <path d="M10.5 10.5l11 11m0-11-11 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+              </svg>
+            {:else}
+              <span class="grabber"></span>
+            {/if}
           </button>
-        </header>
+        {/if}
+        {#if title}
+          <header class="sheet-head"><h2 class="sheet-title">{title}</h2></header>
+        {/if}
         <div class="sheet-body" bind:this={body}>{@render children()}</div>
         {#if footer}
           <div class="sheet-footer">{@render footer()}</div>
@@ -383,6 +395,7 @@
     --sheet-inner-radius: max(0px, calc(var(--sheet-radius) - var(--sheet-border)));
     --sheet-inner-corners: var(--sheet-inner-radius) var(--sheet-inner-radius) 0 0;
     --sheet-action-radius: var(--radius-pill);
+    --sheet-top: 36px;
     --sheet-exit: translate3d(0, 100%, 0);
     --text-primary: var(--lg-ink);
     --text-secondary: color-mix(in srgb, var(--lg-ink) 88%, var(--lg-base));
@@ -453,29 +466,69 @@
     to { visibility: hidden; }
   }
 
-  .sheet-host .sheet-handle {
+  .sheet-host .sheet-handle, .sheet-host .sheet-close {
+    position: absolute;
+    z-index: 3;
     display: grid;
-    place-items: center;
-    flex: none;
-    height: 24px;
+    height: 44px;
+    border: 0;
+    background: none;
+    color: inherit;
+    outline: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .sheet-handle {
+    inset: 0 0 auto;
+    place-items: start center;
+    width: 96px;
+    margin-inline: auto;
+    padding: 10px 0 0;
     cursor: grab;
     touch-action: none;
   }
+
+  .sheet-close {
+    top: 12px;
+    inset-inline-end: 12px;
+    place-items: center;
+    width: 44px;
+    padding: 0;
+    border-radius: 50%;
+    cursor: pointer;
+  }
+
+  .sheet-close svg {
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--lg-ink) 9%, transparent);
+  }
+
+  .sheet-host[data-pulling] .sheet-handle { cursor: grabbing; }
 
   .grabber {
     width: 36px;
     height: 4px;
     border-radius: var(--radius-pill, 999px);
-    background: color-mix(in srgb, var(--lg-ink) 26%, transparent);
+    background: color-mix(in srgb, var(--lg-ink) 56%, transparent);
+  }
+
+  @media (hover: hover) {
+    .sheet-handle:hover .grabber { background: color-mix(in srgb, var(--lg-ink) 80%, transparent); }
+    .sheet-close:hover svg { background: color-mix(in srgb, var(--lg-ink) 16%, transparent); }
+  }
+
+  .sheet-handle:focus-visible .grabber, .sheet-close:focus-visible svg {
+    outline: 2px solid var(--lg-ink);
+    outline-offset: 3px;
+  }
+
+  @media (forced-colors: active) {
+    .grabber { background: ButtonText; }
   }
 
   .sheet-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
     flex: none;
-    gap: 16px;
-    padding: 0 var(--sheet-gutter) 12px;
+    padding: var(--sheet-top) var(--sheet-gutter) 12px;
   }
 
   .sheet-title {
@@ -485,27 +538,6 @@
     font-weight: 600;
     letter-spacing: -0.02em;
     overflow-wrap: anywhere;
-  }
-
-  .sheet-host .sheet-close {
-    position: relative;
-    isolation: isolate;
-    flex: none;
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    padding: 0;
-    border: none;
-    border-radius: var(--sheet-action-radius);
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
-  }
-
-  .sheet-host .sheet-close:focus-visible {
-    outline: 2px solid var(--lg-ink);
-    outline-offset: 2px;
   }
 
   .sheet-body {
@@ -531,6 +563,7 @@
     .sheet-host .sheet {
       --sheet-exit: translate3d(0, 12px, 0) scale(0.98);
       --sheet-gutter: 20px;
+      --sheet-top: var(--sheet-gutter);
       --sheet-action-radius: var(--radius-panel);
       --sheet-radius: calc(var(--radius-panel) + var(--sheet-gutter) + var(--sheet-border));
       --sheet-insets: var(--sheet-border);
@@ -543,7 +576,9 @@
     .sheet-host .sheet[data-screen='menu'],
     .sheet-host .sheet[data-screen='entry-notice'] { width: min(100%, 32rem); }
 
-    .sheet-head { padding-top: var(--sheet-gutter); }
+    .sheet-close + .sheet-head { padding-inline-end: 64px; }
+    .sheet-host .sheet[data-screen='poster-preview'] { --sheet-top: 54px; }
+    [data-screen='poster-preview'] .sheet-close { top: 5px; }
     .sheet-body, .sheet-footer { padding-bottom: var(--sheet-gutter); }
   }
 
@@ -552,29 +587,14 @@
     --sheet-action-radius: var(--radius-pill);
     --sheet-gutter: clamp(16px, 5vw, 24px);
     --foot-safe: max(20px, env(safe-area-inset-bottom));
-    --preview-height: calc(88dvh - 140px - var(--foot-safe));
+    --preview-height: calc(88dvh - 90px - var(--sheet-top) - var(--foot-safe));
     width: min(100%, 474px);
     max-height: 100%;
     overflow: clip;
-    padding-top: 50px;
+    padding-top: var(--sheet-top);
   }
 
-  [data-screen='poster-preview'] .sheet-handle {
-    position: absolute;
-    inset: 0 56px auto;
-    height: 49px;
-  }
-
-  [data-screen='poster-preview'] .sheet-head {
-    position: absolute;
-    padding: 0;
-    top: 4px;
-    right: calc(var(--sheet-gutter) - 7px);
-    z-index: 4;
-  }
-
-  [data-screen='poster-preview'] .sheet-close svg { width: 19px; height: 19px; }
-  [data-screen='poster-preview'] .sheet-close :global([data-glass-lens]) { inset: 6px; }
+  [data-screen='poster-preview'] .sheet-handle { height: var(--sheet-top); }
   [data-screen='poster-preview'] .sheet-body:has(+ .sheet-footer) {
     display: flex;
     flex-direction: column;
@@ -584,7 +604,7 @@
   [data-screen='poster-preview'] .sheet-footer { padding-block: 19px var(--foot-safe); }
 
   @media (max-height: 490px) {
-    .sheet-host .sheet[data-screen='poster-preview'] { --preview-height: calc(96dvh - 121px - var(--foot-safe)); }
+    .sheet-host .sheet[data-screen='poster-preview'] { --preview-height: calc(96dvh - 71px - var(--sheet-top) - var(--foot-safe)); }
     [data-screen='poster-preview'] .sheet-footer { padding-top: 12px; }
   }
 

@@ -27,6 +27,13 @@ describe('Chinese reading measure', () => {
     expect(readingUnits('3-5 天，12 分钟，19 分鐘，8 份。')).toBe('3-5\u00a0天，12\u00a0分钟，19\u00a0分鐘，8 份。');
   });
 
+  it('keeps a rank, an artist count and a month with their units in report captions', () => {
+    expect(readingUnits('第 3 名，1 组演奏者，7 月。')).toBe('第\u00a03\u00a0名，1\u00a0组演奏者，7\u00a0月。');
+    expect(readingUnits('第 10 名，2 組演奏者。')).toBe('第\u00a010\u00a0名，2\u00a0組演奏者。');
+    expect(readingUnits('有 10 首歌上榜。')).toBe('有 10\u00a0首\u2060歌上榜。');
+    expect(readingUnits('第 4 乐章，2026 的歌。')).toBe('第 4 乐章，2026 的歌。');
+  });
+
   it('groups whole closing words without pulling a title onto the final line', () => {
     expect(paragraphTail('我们只记录匿名的使用事件。')).toBe('使用事件。');
     expect(paragraphTail('来自《晴天》。')).toBe('');

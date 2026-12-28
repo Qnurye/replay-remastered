@@ -42,6 +42,29 @@ async function requireEncoder(page: Page) {
   test.skip(!available, 'This browser has no H.264 encoder');
 }
 
+for (const width of [390, 1280]) {
+  test(`download preview focuses its only close control at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await enablePreview(page);
+    await enter(page);
+    const save = action(page, 'poster-save');
+    await save.focus();
+    await page.keyboard.press('Enter');
+    const sheet = page.locator('[data-screen="poster-preview"]');
+    await expect(sheet.locator(width < 720 ? '.sheet-handle' : '.sheet-close')).toBeFocused();
+    await expect(sheet.locator(width < 720 ? '.sheet-close' : '.sheet-handle')).toHaveCount(0);
+    await expect(sheet.getByRole('button', { name: '关闭', exact: true })).toHaveCount(1);
+    await expect(action(page, 'save-photo')).toBeEnabled();
+    await page.keyboard.press('Shift+Tab');
+    await expect(sheet.locator(':focus')).toHaveCount(1);
+    await page.keyboard.press('Tab');
+    await expect(sheet.locator(':focus')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+    await expect(save).toBeFocused();
+  });
+}
+
 async function checkFile(page: Page, chapter: string, seconds: number) {
   const [file] = await Promise.all([
     page.waitForEvent('download', { timeout: 35_000 }),
@@ -166,6 +189,65 @@ test('the download sheet keeps video visible across hover and focus and maintain
   await frames(page, 15);
   await expect(preview).toHaveAttribute('data-kind', 'video');
   await expect(video).toHaveCSS('background-color', 'rgb(17, 17, 20)');
+});
+
+test.describe('with motion', () => {
+  test.use({ reducedMotion: 'no-preference' });
+
+  test('the movie preview loops by itself with no playback button and resumes after a photo peek', async ({ page }) => {
+    await enablePreview(page);
+    await enter(page);
+    await action(page, 'poster-save').click();
+    const viewport = page.locator('.viewport');
+    const movie = viewport.getByRole('img', { name: '唱片架' }).and(page.locator('.preview'));
+    await expect(movie).toBeVisible();
+    await expect(viewport).toHaveAttribute('data-kind', 'video');
+    await expect(viewport.getByRole('button')).toHaveCount(0);
+    await expect(viewport.locator('svg, [data-glass-lens]')).toHaveCount(0);
+    const loop = await movie.locator('canvas').evaluate(async node => {
+      const { width, height } = node as HTMLCanvasElement;
+      const small = new OffscreenCanvas(48, 60);
+      const ctx = small.getContext('2d', { willReadFrequently: true })!;
+      const read = () => {
+        ctx.drawImage(node as HTMLCanvasElement, 0, 0, width, height, 0, 0, 48, 60);
+        return ctx.getImageData(0, 0, 48, 60).data;
+      };
+      const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+      const samples: { time: number; pixels: Uint8ClampedArray }[] = [];
+      const start = performance.now();
+      while (performance.now() - start < 9_500) {
+        samples.push({ time: performance.now() - start, pixels: read() });
+        await wait(100);
+      }
+      const difference = (a: Uint8ClampedArray, b: Uint8ClampedArray) =>
+        a.reduce((sum, value, index) => sum + Math.abs(value - b[index]), 0) / a.length;
+      const nearest = (time: number) => samples.reduce((best, sample) =>
+        Math.abs(sample.time - time) < Math.abs(best.time - time) ? sample : best);
+      const cycle = 6800;
+      const starts = samples.filter(sample => sample.time + cycle < samples.at(-1)!.time);
+      return {
+        repeat: starts.reduce((sum, sample) => sum + difference(sample.pixels, nearest(sample.time + cycle).pixels), 0) / starts.length,
+        travel: Math.max(...samples.map(sample => difference(sample.pixels, samples[0].pixels))),
+      };
+    });
+    expect(loop.travel).toBeGreaterThan(8);
+    expect(loop.repeat).toBeLessThan(loop.travel / 4);
+    const photo = action(page, 'save-photo');
+    await expect(photo).toBeEnabled();
+    await photo.dispatchEvent('pointerdown', { pointerType: 'touch' });
+    await expect(viewport).toHaveAttribute('data-kind', 'image');
+    await photo.dispatchEvent('pointerup', { pointerType: 'touch' });
+    await expect(viewport).toHaveAttribute('data-kind', 'video');
+    expect(await movie.locator('canvas').evaluate(async node => {
+      const canvas = node as HTMLCanvasElement;
+      const first = canvas.toDataURL();
+      for (let i = 0; i < 40; i++) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        if (canvas.toDataURL() !== first) return true;
+      }
+      return false;
+    })).toBe(true);
+  });
 });
 
 test('the selected portrait side starts the exported flip and returns focus to the trigger', async ({ page }) => {
@@ -384,7 +466,7 @@ test('backgrounding stops an active encode and dismissing releases the preview',
     document.dispatchEvent(new Event('visibilitychange'));
   });
   await expect(action(page, 'save-photo')).toBeEnabled();
-  await action(page, 'sheet-close').click();
+  await page.keyboard.press('Escape');
   await expect(action(page, 'movie-preview')).toHaveCount(0);
   await expect(page.locator('html')).toHaveAttribute('data-released', 'true');
   expect(await canvas.evaluate(node => (node as HTMLCanvasElement).width)).toBe(0);
