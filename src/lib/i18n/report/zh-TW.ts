@@ -33,7 +33,7 @@ export default {
   'tierB.noPlays': '檔案中沒有 {year} 年的播放紀錄，請選擇包含該年的匯出檔案。',
   'tierB.noHistory': '找不到播放紀錄。請換一份 ZIP，或解壓縮後選擇檔名含 Play History 或 Play Activity 的 CSV。',
   'tierB.zipError': 'ZIP 解壓縮失敗。請重新下載，或手動解壓縮後選擇播放紀錄 CSV。',
-  'tierB.nestedZip': '請先解開最外層的 ZIP，再選擇含播放紀錄的 ZIP 或 CSV。',
+  'tierB.nestedZip': '請先解壓縮，再選擇裡面的播放紀錄 ZIP 或 CSV。',
   'tierB.coverage': '共 {total} 首，{covers} 首有封面，{details} 首有藝人、專輯、曲風、發行年和曲長。',
   'tierB.equivalents': '其中 {n} 首使用 Apple 對應版本的封面。',
   'tierB.searched': '其中 {n} 首依歌名配對，專輯版本可能不同。',

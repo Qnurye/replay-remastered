@@ -49,7 +49,7 @@ test('history import explains each failure and recovers with a renamed ZIP witho
   const ambiguous = await zip(new JSZip().file('a.zip', music).file('b.zip', music));
   for (const [extension, buffer, reason, message] of [
     ['zip', other, 'missing-csv', 'Play History'],
-    ['zip', ambiguous, 'nested-zip', '外层 ZIP'],
+    ['zip', ambiguous, 'nested-zip', '请先解压'],
     ['zip', Buffer.from('broken'), 'zip-extract', '解压失败'],
     ['csv', Buffer.from('sensitive'), 'invalid-format', '文件格式'],
     ['csv', Buffer.from(header + '20010101,Artist 1 - Song 1,180000'), 'no-plays-in-year', String(REPORT_YEAR)],

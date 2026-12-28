@@ -33,7 +33,7 @@ export default {
   'tierB.noPlays': '{year}년 재생 기록이 없습니다. 해당 연도를 포함한 파일을 선택하세요.',
   'tierB.noHistory': '재생 기록을 찾을 수 없어요. 다른 ZIP을 선택하거나 압축을 풀고 파일명에 Play History 또는 Play Activity가 포함된 CSV를 선택하세요.',
   'tierB.zipError': 'ZIP 압축을 풀 수 없어요. 다시 다운로드하거나 직접 압축을 풀고 재생 기록 CSV를 선택하세요.',
-  'tierB.nestedZip': '먼저 바깥쪽 ZIP의 압축을 풀고 재생 기록이 담긴 ZIP 또는 CSV를 선택하세요.',
+  'tierB.nestedZip': 'ZIP 압축을 풀고 그 안에서 재생 기록이 담긴 ZIP 또는 CSV를 선택하세요.',
   'tierB.coverage': '전체 {total}곡 중 {covers}곡에 표지가 있고 {details}곡에 아티스트, 앨범, 장르, 발매 연도와 곡 길이가 있습니다.',
   'tierB.equivalents': '{n}곡은 Apple Music의 동일 음원 다른 버전 표지입니다.',
   'tierB.searched': '제목으로 찾은 {n}곡은 앨범 버전이 다를 수 있습니다.',

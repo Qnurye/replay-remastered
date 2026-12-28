@@ -33,7 +33,7 @@ export default {
   'tierB.noPlays': '文件里没有 {year} 年的播放记录，请选择包含这一年的导出文件。',
   'tierB.noHistory': '没找到播放记录。请换一份 ZIP，或解压后选择文件名里有 Play History 或 Play Activity 的 CSV。',
   'tierB.zipError': 'ZIP 解压失败。请重新下载，或手动解压后选择播放历史 CSV。',
-  'tierB.nestedZip': '请先解压外层 ZIP，再选择含播放记录的 ZIP 或 CSV。',
+  'tierB.nestedZip': '请先解压，再选择里面的播放历史 ZIP 或 CSV。',
   'tierB.coverage': '共 {total} 首，{covers} 首有封面，{details} 首有艺人、专辑、流派、发行年和曲长。',
   'tierB.equivalents': '其中 {n} 首使用 Apple 对应版本的封面。',
   'tierB.searched': '其中 {n} 首按歌名匹配，专辑版本可能不同。',
