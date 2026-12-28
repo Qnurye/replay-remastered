@@ -16,10 +16,24 @@ async function openImported(page: Page, songs: readonly (readonly [description: 
   await turn(page, 'top-songs');
 }
 
-const phraseLines = (page: Page) => page.locator('.phrase').evaluate(node => {
+const comparisonLines = (page: Page) => page.locator('.story-line').evaluate(node => {
+  const box = node.getBoundingClientRect();
+  const lineHeight = parseFloat(getComputedStyle(node).lineHeight);
+  const lines: { text: string; right: number }[] = [];
+  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
   const range = document.createRange();
-  range.selectNodeContents(node);
-  return new Set([...range.getClientRects()].map(({ bottom }) => Math.round(bottom))).size;
+  while (walker.nextNode()) {
+    const text = walker.currentNode as Text;
+    for (let index = 0; index < text.length; index++) {
+      range.setStart(text, index);
+      range.setEnd(text, index + 1);
+      const { top, bottom, right } = range.getBoundingClientRect();
+      const line = lines[Math.floor(((top + bottom) / 2 - box.top) / lineHeight)] ??= { text: '', right: 0 };
+      line.text += text.data[index].replace('\u00a0', ' ');
+      line.right = Math.max(line.right, right);
+    }
+  }
+  return lines.map(({ text, right }) => ({ text, fill: (right - box.left) / box.width }));
 });
 
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
@@ -87,13 +101,19 @@ test('each comparison bar keeps its own name and length on one shared time scale
   await expect(action(page, 'mix-replay')).toHaveAccessibleName('重播');
 });
 
-for (const width of [320, 390, 1100]) {
-  test('the repeat phrase stays whole beside a white lead at ' + width, async ({ page }) => {
+for (const [width, lines] of [
+  [320, ['《20210310》7 分 31 秒，可以循环', '《Feather》3 次。']],
+  [390, ['《20210310》7 分 31 秒，可以循环《Feather》3 次。']],
+  [1100, ['《20210310》7 分 31 秒，可以循环《Feather》3 次。']],
+] as const) {
+  test('the comparison fills each line before it wraps at ' + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await enter(page);
     await turn(page, 'top-songs');
-    await expect(page.locator('.phrase')).toHaveText(/^可以循环《Feather》3\s次。$/);
-    expect(await phraseLines(page)).toBe(1);
+    await expect.poll(async () => (await comparisonLines(page)).map(({ text }) => text)).toEqual(lines);
+    const [first] = await comparisonLines(page);
+    if (width < 1100) expect(first.fill).toBeGreaterThan(0.8);
+    expect(first.fill).toBeLessThanOrEqual(1);
     const colors = await page.locator('.story').evaluate(story => {
       const ink = getComputedStyle(story).color;
       return [...story.querySelectorAll('.report-lead, .story-line')].map(node => getComputedStyle(node).color === ink);
@@ -103,14 +123,30 @@ for (const width of [320, 390, 1100]) {
   });
 }
 
-test('names too long for one line wrap inside the chart, the phrase and the open row', async ({ page }) => {
+test('the comparison refits when the page width changes', async ({ page }) => {
+  await enter(page);
+  await turn(page, 'top-songs');
+  for (const [width, count] of [[320, 2], [390, 1], [320, 2]]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(async () => (await comparisonLines(page)).length).toBe(count);
+  }
+});
+
+test('names too long for one line wrap inside the chart, the comparison and the open row', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 });
   await openImported(page, [
     ['Artist - The Extremely Long and Winding Title of a Song That Never Quite Wants to End (Anniversary Edition)', 601000],
     ['艺人 - 一首名字特别特别长的歌叫做在漫长的夜里等一班不会来的末班电车', 62000],
     ...Array.from({ length: 8 }, (_, index) => [`Artist - Song ${index}`, 180000] as const),
   ]);
-  expect(await phraseLines(page)).toBeGreaterThan(1);
+  const lines = await comparisonLines(page);
+  expect(lines.length).toBeGreaterThan(3);
+  for (const { text, fill } of lines) {
+    expect(fill).toBeLessThanOrEqual(1);
+    expect(text).not.toMatch(/^[》，。]|《$/);
+  }
+  for (const { fill } of lines.slice(0, -1)) expect(fill).toBeGreaterThan(0.75);
+  expect(lines.at(-1)!.text).toMatch(/电车》9 次。$/);
   expect(await overflow(page)).toBeLessThanOrEqual(1);
   const collisions = await page.locator('.glass-row').evaluateAll(rows => rows.filter(row => {
     const text = document.createRange();

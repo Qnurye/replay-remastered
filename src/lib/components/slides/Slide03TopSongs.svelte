@@ -4,6 +4,7 @@
   import { cubicOut } from 'svelte/easing';
   import { catalogLabel } from '../../copy/display-text';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
+  import { fitComparison } from '../../ui/comparison-layout';
   import { fitReading } from '../../ui/reading-layout';
   import { appleMusicLink } from '../../ui/apple-music-link';
   import { focusStep } from '../../ui/glass-list';
@@ -19,7 +20,6 @@
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
   import { durationComparison } from '../../i18n/duration-comparison';
-  import { readingUnits } from '../../i18n/typography';
   import { chartPosition, clock, durationPair } from '../../report-tracks';
   import { validDuration } from '../../catalog-name';
   import { chapterLabel } from '../../coverage';
@@ -421,8 +421,8 @@
       {@const { longest, shortest, fits } = packing}
       <div class="figure">
         {#if comparison}
-          {@const [length, plays] = i18n.isZh ? comparison.map(readingUnits) : comparison}
-          <p class="caption story-line" {@attach node => fitReading(node, i18n.locale, '', 'caption')}>{length}<span class="phrase" data-reading-tail>{plays}</span></p>
+          {@const [longestTitle, verb, length, lead, shortestTitle, plays, ending] = comparison}
+          <p class="caption story-line" {@attach node => fitComparison(node, comparison, i18n.locale)}><span data-title>{longestTitle}</span>{verb}<span class="unit">{length}</span>{lead}<span data-title>{shortestTitle}<span class="unit">{plays}</span></span>{ending}</p>
         {/if}
         <GlassPanel as="section" interactive label={spoken(i18n.t('slide03.longestSingle'), i18n.t('slide03.shortestSingle'))}>
           <div class="pack" class:is-dense={blockCount > DENSE_BLOCKS}>
@@ -607,10 +607,17 @@
     word-break: keep-all;
   }
 
-  .phrase {
+  .story-line {
+    line-break: strict;
+    text-rendering: auto;
+    text-autospace: no-autospace;
+    text-spacing-trim: space-all;
+  }
+
+  .unit,
+  .story-line :global([data-whole]) {
     display: inline-block;
     max-width: 100%;
-    text-wrap: balance;
   }
 
   .total {

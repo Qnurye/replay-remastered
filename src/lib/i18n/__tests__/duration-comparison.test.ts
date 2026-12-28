@@ -35,17 +35,27 @@ it.each([
   expect(sentence(song(first, '长歌名', seconds), shortest, 'zh')).toBe(line);
 });
 
-it.each(LOCALE_LIST)('separates the length from the whole repeat phrase in $value', ({ value: locale }) => {
-  const [length, plays] = durationComparison(longest, shortest, locale)!;
-  expect(length).toContain('长歌名');
-  expect(length).toMatch(/[,，、]\s?$/);
-  expect(plays).toContain('短歌名');
-  expect(plays).toContain('3');
+it.each(LOCALE_LIST)('separates both titles, the length and the plays in $value', ({ value: locale }) => {
+  const [title, , length, , , plays] = durationComparison(longest, shortest, locale)!;
+  expect(title).toContain('长歌名');
+  expect(length).toMatch(/^8.*37.*[,，、]$/);
+  expect(plays).toMatch(/^歌名.*3/);
 });
 
-it.each<Locale>(['zh', 'zh-TW', 'ko'])('never breaks a spelled length across lines in %s', locale => {
-  const [length] = durationComparison(song(first, '长歌名', 3725), shortest, locale)!;
-  expect(length.trimEnd().replace('‘长歌名’ ', '')).not.toContain(' ');
+it.each([
+  ['Feather', '', '《Feather》3 次。'],
+  ['晴天', '', '《晴天》3 次。'],
+  ['夜空中最亮的星', '《夜空中最亮', '的星》3 次。'],
+  ['Song 2 (Live at Budokan)', '《Song 2 (Live at ', 'Budokan)》3 次。'],
+  ['真夜中のドア〜Stay With Me', '《真夜中のドア〜Stay With ', 'Me》3 次。'],
+])('keeps the last word of %s with its plays', (name, start, end) => {
+  const parts = durationComparison(longest, song(second, name, 142), 'zh')!;
+  expect(parts.slice(4).map(part => part.replaceAll('\u00a0', ' '))).toEqual([start, end, '']);
+});
+
+it.each(LOCALE_LIST)('never breaks a spelled length across lines in $value', ({ value: locale }) => {
+  const [, , length] = durationComparison(song(first, '长歌名', 3725), shortest, locale)!;
+  expect(length).not.toContain(' ');
 });
 
 it('marks estimated lengths and the plays derived from them', () => {
