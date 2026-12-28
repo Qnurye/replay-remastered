@@ -31,8 +31,10 @@ for (const width of [320, 390, 1100]) {
     }, iPhone);
     await openNotice(page);
     const sheet = notice(page);
-    await expect(sheet.locator('.sheet-handle')).toHaveAccessibleName('关闭');
-    await expect(sheet.getByRole('button')).toHaveText(['', '开始观看']);
+    await expect(sheet.locator('.sheet-close')).toHaveCount(0);
+    if (width < 720) await expect(sheet.locator('.sheet-handle')).toHaveAccessibleName('关闭');
+    else await expect(sheet.locator('[data-action="sheet-close"], .grabber')).toHaveCount(0);
+    await expect(sheet.getByRole('button')).toHaveText(width < 720 ? ['', '开始观看'] : ['开始观看']);
     await expect(sheet.locator('.entry-hint')).toHaveText('为获得更好的观看体验，可在 Safari 中隐藏工具栏，或将本页添加到主屏幕。');
     await expect(sheet).not.toContainText('Apple Music');
     await expect(sheet.locator('.entry-listen')).toHaveCount(0);

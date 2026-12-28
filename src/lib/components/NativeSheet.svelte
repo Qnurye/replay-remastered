@@ -93,14 +93,14 @@
   let host = $state<HTMLElement>();
   let sheet = $state<HTMLElement>();
   let body = $state<HTMLElement>();
-  let handle = $state<HTMLButtonElement>();
+  let closeButton = $state<HTMLButtonElement>();
   let present = $state(false);
   let pull = $state.raw<{ offset: number; progress: number }>();
-  let dropped = $state<number>();
   const pulled = $derived(open ? pull : undefined);
   const pulling = $derived(!!pulled);
   const phase = $derived(open ? 'open' : 'closed');
   const desktop = new MediaQuery('(min-width: 720px)');
+  const entryNotice = $derived(analysisScreen === 'entry-notice');
 
   function findOrigin(container: HTMLElement, screen: Overlay) {
     const trigger = document.activeElement;
@@ -131,13 +131,21 @@
     }
   }
 
+  function focusInitialControl() {
+    (sheet?.querySelector<HTMLElement>('[data-initial-focus]') ?? closeButton)?.focus({ preventScroll: true });
+  }
+
+  $effect.pre(() => {
+    if (open && entryNotice && desktop.current && document.activeElement === closeButton) focusInitialControl();
+  });
+
   $effect(() => {
     const layer = host;
     if (!open || !layer) return;
     const origin = findOrigin(layer, untrack(() => analysisScreen));
     if (origin) origins.set(layer, origin);
     else origins.delete(layer);
-    (sheet?.querySelector<HTMLElement>('[data-initial-focus]') ?? handle)?.focus({ preventScroll: true });
+    focusInitialControl();
     const removeLayer = addLayer(layer);
     document.addEventListener('keydown', handleKeydown, true);
     return () => {
@@ -150,7 +158,6 @@
   $effect(() => {
     if (open) {
       present = true;
-      dropped = undefined;
       return;
     }
     if (!sheet) return;
@@ -198,7 +205,6 @@
 
     function start({ clientX, clientY }: MouseEvent | Touch, target: EventTarget | null) {
       if (!body || !(target instanceof Element) || target.closest('input[type="file"]')) return;
-      if (desktop.current && !handle?.contains(target)) return;
       grip = { x: clientX, y: clientY, scrolls: body.contains(target) && body.scrollHeight > body.clientHeight + 1 };
       trail = [];
     }
@@ -238,7 +244,6 @@
       moved = true;
       cancel();
       if (!open || offset + glide <= node.offsetHeight / 2) return;
-      if (desktop.current) dropped = Math.max(offset, node.offsetHeight / 2);
       onClose();
     }
 
@@ -296,7 +301,7 @@
       <div
         class="sheet lg-surface lg-sheet"
         bind:this={sheet}
-        role={analysisScreen === 'entry-notice' ? 'alertdialog' : 'dialog'}
+        role={entryNotice ? 'alertdialog' : 'dialog'}
         aria-modal="true"
         aria-label={ariaLabel ?? title}
         aria-describedby={describedBy}
@@ -304,22 +309,29 @@
         data-screen={analysisScreen}
         data-state={phase}
         style:transform={pulled && `translate3d(0, ${pulled.offset}px, 0)`}
-        style:--sheet-exit={dropped && `translate3d(0, ${dropped}px, 0)`}
-        {@attach pullToClose}
+        {@attach desktop.current ? undefined : pullToClose}
       >
         {#if effects.Renderer}
           <effects.Renderer variant="sheet" stretch />
         {/if}
-        <button
-          data-action="sheet-close"
-          type="button"
-          class="sheet-handle"
-          aria-label={i18n.t('common.close')}
-          bind:this={handle}
-          onclick={onClose}
-        >
-          <span class="grabber"></span>
-        </button>
+        {#if !desktop.current || !entryNotice}
+          <button
+            data-action="sheet-close"
+            type="button"
+            class={desktop.current ? 'sheet-close' : 'sheet-handle'}
+            aria-label={i18n.t('common.close')}
+            bind:this={closeButton}
+            onclick={onClose}
+          >
+            {#if desktop.current}
+              <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+                <path d="M10.5 10.5l11 11m0-11-11 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+              </svg>
+            {:else}
+              <span class="grabber"></span>
+            {/if}
+          </button>
+        {/if}
         {#if title}
           <header class="sheet-head"><h2 class="sheet-title">{title}</h2></header>
         {/if}
@@ -454,23 +466,41 @@
     to { visibility: hidden; }
   }
 
-  .sheet-host .sheet-handle {
+  .sheet-host .sheet-handle, .sheet-host .sheet-close {
     position: absolute;
-    inset: 0 0 auto;
     z-index: 3;
     display: grid;
-    place-items: start center;
-    width: 96px;
     height: 44px;
-    margin-inline: auto;
-    padding: 10px 0 0;
     border: 0;
     background: none;
     color: inherit;
-    cursor: grab;
     outline: none;
-    touch-action: none;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  .sheet-handle {
+    inset: 0 0 auto;
+    place-items: start center;
+    width: 96px;
+    margin-inline: auto;
+    padding: 10px 0 0;
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .sheet-close {
+    top: 12px;
+    inset-inline-end: 12px;
+    place-items: center;
+    width: 44px;
+    padding: 0;
+    border-radius: 50%;
+    cursor: pointer;
+  }
+
+  .sheet-close svg {
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--lg-ink) 9%, transparent);
   }
 
   .sheet-host[data-pulling] .sheet-handle { cursor: grabbing; }
@@ -484,9 +514,10 @@
 
   @media (hover: hover) {
     .sheet-handle:hover .grabber { background: color-mix(in srgb, var(--lg-ink) 80%, transparent); }
+    .sheet-close:hover svg { background: color-mix(in srgb, var(--lg-ink) 16%, transparent); }
   }
 
-  .sheet-handle:focus-visible .grabber {
+  .sheet-handle:focus-visible .grabber, .sheet-close:focus-visible svg {
     outline: 2px solid var(--lg-ink);
     outline-offset: 3px;
   }
@@ -532,6 +563,7 @@
     .sheet-host .sheet {
       --sheet-exit: translate3d(0, 12px, 0) scale(0.98);
       --sheet-gutter: 20px;
+      --sheet-top: var(--sheet-gutter);
       --sheet-action-radius: var(--radius-panel);
       --sheet-radius: calc(var(--radius-panel) + var(--sheet-gutter) + var(--sheet-border));
       --sheet-insets: var(--sheet-border);
@@ -544,6 +576,9 @@
     .sheet-host .sheet[data-screen='menu'],
     .sheet-host .sheet[data-screen='entry-notice'] { width: min(100%, 32rem); }
 
+    .sheet-close + .sheet-head { padding-inline-end: 64px; }
+    .sheet-host .sheet[data-screen='poster-preview'] { --sheet-top: 54px; }
+    [data-screen='poster-preview'] .sheet-close { top: 5px; }
     .sheet-body, .sheet-footer { padding-bottom: var(--sheet-gutter); }
   }
 

@@ -365,6 +365,10 @@
     overflow-wrap: anywhere;
   }
 
+  @media (min-width: 720px) {
+    .sheet-title { margin-inline-end: 44px; }
+  }
+
   .tier-b-flow {
     position: relative;
     overflow: clip;
