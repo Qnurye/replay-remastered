@@ -85,7 +85,7 @@
 
   const isTrackActive = $derived(snapshot.activeSongId === song.id);
   const isPlaying = $derived(isTrackActive && snapshot.isPlaying);
-  const showsPause = $derived(isPlaybackEngaged(snapshot));
+  const showsPause = $derived(canPreview && isPlaybackEngaged(snapshot));
 
   const motion: Record<MotionKey, number> = {
     returnOffset: 0, grow: 0, reachStart: 0, reachEnd: 0,
@@ -462,34 +462,30 @@
 
   <div class="transport" data-interactive>
     {#each controls as control (control.kind)}
-      {#if control.kind === 'play' && !canPreview}
-        <span class="rank tabular">#<RollingNumber value={song.rank} /></span>
-      {:else}
-        <button
-          data-action={control.kind === 'play' ? (showsPause ? 'player-pause' : 'player-play') : `player-${control.kind}`}
-          type="button"
-          class="control is-{control.kind}"
-          use:controlNode={control.kind}
-          aria-label={control.label}
-          aria-pressed={control.pressed}
-          disabled={control.disabled}
-          data-interactive
-          onpointerdown={(event) => controlDown(event, control.kind)}
-          onpointerup={() => controlUp(control.kind)}
-          {@attach interruptDrag(() => controlLeave(control.kind))}
-          onpointerenter={(event) => controlEnter(event, control.kind)}
-          onpointerleave={() => controlLeave(control.kind)}
-          onclick={(event) => controlClick(event, control.kind)}
-        >
-          <span class="halo" aria-hidden="true"></span>
-          <svg class="glyph" viewBox={control.viewBox} aria-hidden="true">
-            <path d={control.d} fill="currentColor" class:muted={control.kind === 'play' && showsPause} />
-            {#if control.kind === 'play'}
-              <path d={playPausePath(1)} fill="currentColor" class:muted={!showsPause} />
-            {/if}
-          </svg>
-        </button>
-      {/if}
+      <button
+        data-action={control.kind === 'play' ? (showsPause ? 'player-pause' : 'player-play') : `player-${control.kind}`}
+        type="button"
+        class="control is-{control.kind}"
+        use:controlNode={control.kind}
+        aria-label={control.label}
+        aria-pressed={control.pressed}
+        disabled={control.disabled}
+        data-interactive
+        onpointerdown={(event) => controlDown(event, control.kind)}
+        onpointerup={() => controlUp(control.kind)}
+        {@attach interruptDrag(() => controlLeave(control.kind))}
+        onpointerenter={(event) => controlEnter(event, control.kind)}
+        onpointerleave={() => controlLeave(control.kind)}
+        onclick={(event) => controlClick(event, control.kind)}
+      >
+        <span class="halo" aria-hidden="true"></span>
+        <svg class="glyph" viewBox={control.viewBox} aria-hidden="true">
+          <path d={control.d} fill="currentColor" class:muted={control.kind === 'play' && showsPause} />
+          {#if control.kind === 'play'}
+            <path d={playPausePath(1)} fill="currentColor" class:muted={!showsPause} />
+          {/if}
+        </svg>
+      </button>
     {/each}
   </div>
 </div>
@@ -676,11 +672,6 @@
 
   .scrubber.is-disabled {
     visibility: hidden;
-  }
-
-  .rank {
-    justify-self: center;
-    font: 500 17px var(--font-mono);
   }
 
   .scrubber:focus-visible {

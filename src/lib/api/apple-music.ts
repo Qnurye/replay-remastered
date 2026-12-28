@@ -459,6 +459,7 @@ export async function fetchMusicSummaries(
   }
 
   const songSignals: ExtendedAppleData['songSignals'] = {};
+  const songsById = new Map(songs.map(song => [song.id, song]));
   const batches = chunkIds(songs.map(song => song.id), catalogChunkSize);
 
   async function fetchBatches(load: (ids: string) => Promise<boolean>) {
@@ -483,6 +484,8 @@ export async function fetchMusicSummaries(
     for (const song of resources) {
       const inLibrary = Boolean(song.relationships?.library?.data?.length);
       songSignals[song.id] = { ...songSignals[song.id], inLibrary };
+      const ranked = songsById.get(song.id);
+      if (ranked) ranked.previewUrl ||= previewOf(song.attributes);
     }
     return true;
   }
@@ -603,6 +606,10 @@ function normalizeSummary(
   };
 }
 
+function previewOf(attrs?: AppleMusicSongAttributes) {
+  return attrs?.previews?.[0]?.url;
+}
+
 export function catalogBase(id: string, rank: number, attrs: AppleMusicArtistAttributes) {
   return {
     id, rank, name: attrs.name, genreNames: attrs.genreNames ?? [],
@@ -627,7 +634,7 @@ export function catalogSong(base: RankedArtist, attrs: AppleMusicSongAttributes,
     audioTraits: attrs.audioTraits ?? attrs.audioVariants,
     isAppleDigitalMaster: attrs.isAppleDigitalMaster,
     contentRating: attrs.contentRating,
-    previewUrl: attrs.previews?.[0]?.url,
+    previewUrl: previewOf(attrs),
     audioSeed: seed(base.id),
   };
 }

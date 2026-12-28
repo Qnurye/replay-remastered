@@ -61,7 +61,6 @@
     active, origin = null, label, reducedMotion, mode = 'reveal', stage = 'opening', hasPreviews = false, onCovered, onStopWaiting, onOpenLogin,
   }: Props = $props();
 
-  const SWATCHES = ['#3a3a3c', '#2e2e30', '#48484a', '#262628', '#525254'];
   const SLEEVE_TONES = ['#1c1c1e', '#222224', '#262629', '#18181a', '#202022', '#1a1a1c', '#242426'];
   const RAIL_TONES = [
     '#2c2c2e', '#242426', '#323234', '#1f1f21', '#3a3a3c', '#262628', '#2e2e30', '#1d1d1f',
@@ -213,20 +212,6 @@
           <div class="canvas">
             <div class="slide-frame">
               <div class="slide">
-                <div class="copy part" class:is-in={shows('title')}>
-                  <div class="copy-row">
-                    <div class="mood">
-                      <span class="mood-word"><span class="bone"></span></span>
-                      <span class="mood-word is-second"><span class="bone"></span></span>
-                    </div>
-                    <div class="swatch-strip">
-                      {#each SWATCHES as hex (hex)}
-                        <span class="swatch-dot" style:background={hex}></span>
-                      {/each}
-                    </div>
-                  </div>
-                </div>
-
                 <div class="crate part" class:is-in={shows('crate')}>
                   <div class="bin"></div>
                   <div class="row">
@@ -264,11 +249,7 @@
                       <svg class="glyph is-back" viewBox={SKIP_VIEWBOX}><path d={SKIP_GLYPH} fill="currentColor" /></svg>
                     </span>
                     <span class="control is-play">
-                      {#if hasPreviews}
-                        <svg class="glyph" viewBox={PLAY_PAUSE_VIEWBOX}><path d={PLAY_GLYPH} fill="currentColor" /></svg>
-                      {:else}
-                        <span class="bone rank"></span>
-                      {/if}
+                      <svg class="glyph" viewBox={PLAY_PAUSE_VIEWBOX}><path d={PLAY_GLYPH} fill="currentColor" /></svg>
                     </span>
                     <span class="control">
                       <svg class="glyph" viewBox={SKIP_VIEWBOX}><path d={SKIP_GLYPH} fill="currentColor" /></svg>
@@ -282,10 +263,6 @@
                     <span class="thumb-track">
                       <span class="thumb"><span class="thumb-core"></span></span>
                     </span>
-                  </div>
-                  <div class="rail-scale">
-                    <span class="bone"></span>
-                    <span class="bone"></span>
                   </div>
                 </div>
               </div>
@@ -587,86 +564,11 @@
   }
 
   .slide {
+    min-height: 100%;
     display: flex;
     flex-direction: column;
+    justify-content: center;
     gap: clamp(7px, calc(12svh - 80px), 16px);
-  }
-
-  .copy {
-    display: flex;
-    flex-direction: column;
-    container-type: inline-size;
-  }
-
-  .copy-row {
-    position: relative;
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .mood {
-    display: flex;
-    flex-direction: column;
-    font-family: var(--font-display);
-    font-size: clamp(38px, 11vw, 52px);
-    line-height: 1.04;
-  }
-
-  .mood-word {
-    display: flex;
-    align-items: center;
-    height: 1.04em;
-  }
-
-  .mood-word .bone {
-    width: 2.1em;
-    height: 0.7em;
-    border-radius: 0.1em;
-  }
-
-  .mood-word.is-second .bone {
-    width: 3.12em;
-    opacity: 0.72;
-  }
-
-  .launch:is([data-locale='en'], [data-locale='fr'], [data-locale='es']) .mood {
-    font-size: min(clamp(34px, 10vw, 48px), 13cqi);
-  }
-
-  .launch:is([data-locale='en'], [data-locale='fr'], [data-locale='es']) .mood-word .bone {
-    width: 2.6em;
-  }
-
-  .launch:is([data-locale='en'], [data-locale='fr'], [data-locale='es']) .mood-word.is-second .bone {
-    width: 4.4em;
-  }
-
-  .swatch-strip {
-    position: absolute;
-    right: 0;
-    bottom: 4px;
-    z-index: 12;
-    display: inline-flex;
-    align-items: center;
-    padding: 6px 8px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.045);
-    border: 1px solid rgba(255, 255, 255, 0.07);
-  }
-
-  .swatch-dot {
-    flex: none;
-    width: 11px;
-    height: 11px;
-    margin-left: -3px;
-    border-radius: 50%;
-    box-shadow: 0 0 0 1.5px var(--veil-bg);
-  }
-
-  .swatch-dot:first-child {
-    margin-left: 0;
   }
 
   .crate {
@@ -814,11 +716,6 @@
     overflow: hidden;
   }
 
-  .rank {
-    width: 24px;
-    height: 12px;
-  }
-
   .track {
     margin-top: 16px;
     position: relative;
@@ -944,19 +841,6 @@
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
   }
 
-  .rail-scale {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    height: 14px;
-  }
-
-  .rail-scale .bone {
-    width: 46px;
-    height: 8px;
-    opacity: 0.8;
-  }
-
   .dock-bar {
     position: absolute;
     left: 0;
@@ -1059,8 +943,9 @@
       margin-top: 12px;
     }
 
-    .copy {
-      align-self: end;
+    .now-playing {
+      grid-area: 1 / 2 / 3 / 3;
+      align-self: center;
     }
   }
 
@@ -1079,23 +964,9 @@
       align-self: end;
       margin-top: 0;
     }
-
-    .copy {
-      grid-area: 1 / 2;
-    }
-
-    .mood {
-      flex-direction: row;
-      gap: 0.18em;
-      font-size: 32px;
-    }
   }
 
   @media (max-height: 700px) {
-    .mood {
-      font-size: clamp(34px, 10vw, 44px);
-    }
-
     .now-playing {
       padding: 12px 16px 2px;
     }

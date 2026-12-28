@@ -1,17 +1,29 @@
 import { action, continueFromNotice, enter, expect, saveFrames, test, turn } from './report';
 
-test('a triple winner leaves room for the song note and link on a short phone', async ({ page }) => {
+test('a triple winner names each entity and leaves room for the song note on a short phone', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto('/?demo=soundtrack');
   await continueFromNotice(page);
   await turn(page, 'top-song');
-  await expect(page.locator('.title-block .pill')).toHaveCount(3);
-  await expect(page.locator('.title-block .note')).toBeInViewport({ ratio: 1 });
-  const link = action(page, 'song-link');
+  await expect(page.locator('.title-block .rank-kicker')).toHaveText('单曲、专辑、艺人榜首都是');
+  await expect(page.locator('.title-block .title')).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.title-block dt')).toHaveText(['单曲', '专辑']);
+  await expect(page.locator('.title-block .winner')).toHaveCount(2);
+  const link = page.locator('.title-block .winner').first().locator('[data-action="song-link"]');
   await expect(link).toBeInViewport({ ratio: 1 });
-  const gap = await link.evaluate(node =>
-    document.querySelector('.dock-bar')!.getBoundingClientRect().top - node.getBoundingClientRect().bottom);
-  expect(gap).toBeGreaterThanOrEqual(0);
+  const cover = page.locator('.slide .sleeve');
+  await expect(cover).toBeInViewport({ ratio: 1 });
+  const note = page.locator('.slide .note');
+  await expect(note).toBeInViewport({ ratio: 1 });
+  const gaps = await note.evaluate(node => {
+    const box = node.getBoundingClientRect();
+    return {
+      above: box.top - document.querySelector('.slide .sleeve')!.getBoundingClientRect().bottom,
+      below: document.querySelector('.dock-bar')!.getBoundingClientRect().top - box.bottom,
+    };
+  });
+  expect(gaps.above).toBeGreaterThanOrEqual(0);
+  expect(gaps.below).toBeGreaterThanOrEqual(0);
 });
 
 test('long classical artist names end inside their listening bars on a narrow phone', async ({ page }) => {

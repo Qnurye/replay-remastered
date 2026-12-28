@@ -1013,6 +1013,28 @@ describe('Apple Music extended summaries', () => {
     expect(requests.some(url => url.searchParams.get('filter[year]') === '2025')).toBe(false);
   });
 
+  it('fills previews the summary left out from the library lookup without another request or replacing its own', async () => {
+    const own = song('two', 'Second');
+    const summary = annual(2025, [
+      song('one', 'First Track'),
+      { ...own, attributes: { ...own.attributes, previews: [{ url: 'summary-preview' }] } },
+      song('three', 'Third'),
+    ]);
+    const requests = mockApple(({ searchParams }) => {
+      if (searchParams.get('filter[year]') === 'latest') return Response.json({ data: [summary] });
+      if (searchParams.has('relate')) return Response.json({ data: [
+        { id: 'one', type: 'songs', attributes: { name: 'First Track', previews: [{ url: 'catalog-one' }] } },
+        { id: 'two', type: 'songs', attributes: { name: 'Second', previews: [{ url: 'catalog-two' }] } },
+        { id: 'three', type: 'songs', attributes: { name: 'Third' } },
+        { id: 'other', type: 'songs', attributes: { name: 'Other', previews: [{ url: 'catalog-other' }] } },
+      ] });
+      return new Response(null, { status: 404 });
+    });
+    const { songs } = await fetchMusicSummaries(session);
+    expect(songs.map(track => track.previewUrl)).toEqual(['catalog-one', 'summary-preview', undefined]);
+    expect(requests.filter(url => url.pathname === '/v1/catalog/cn/songs')).toHaveLength(1);
+  });
+
   it('continues past 100 songs, batches 50 IDs and distinguishes empty ratings from empty library responses', async () => {
     const songs = Array.from({ length: 101 }, (_, index) => song(String(index), 'Song ' + index));
     const requests = mockApple(({ pathname, searchParams }) => {

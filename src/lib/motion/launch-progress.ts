@@ -4,8 +4,7 @@ export type LaunchStage = (typeof LAUNCH_STAGES)[number];
 export const LAUNCH_PARTS = [
   ['chrome', 'opening'],
   ['dock', 'opening'],
-  ['title', 'connecting'],
-  ['crate', 'fetching'],
+  ['crate', 'connecting'],
   ['player', 'summary'],
   ['rail', 'tracks'],
 ] as const satisfies readonly (readonly [string, LaunchStage])[];
