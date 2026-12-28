@@ -74,6 +74,10 @@
 
 浏览器在当前页面的事件中发送 `link_code`，Worker 据此生成 `link_channel`。平台转发不会改变分发渠道。例如在微信内打开 `/am`，若只有内置浏览器提示，记录 `link_code=am`、`link_channel=threads`、`ref=wechat`、`ref_method=in-app`。复制到 Safari 直接打开，仍保留 `am`，没有其他来源线索时记为 `ref=direct`。短路径不会覆盖首次或最近来源。
 
+[渠道与推广活动](https://us.posthog.com/project/831593/insights/ymdBBQgC)按短链分发渠道归因，没有短链时沿用本次来源 `ref`。表中按渠道、短链、活动和素材分行，排除 `utm_content=smoke`。例如直接打开 `/b` 仍计入 Bonjour。通过 `threads.com` 打开普通首页与打开 `/am` 分列两行，便于比较。
+
+`source_detail` 按浏览量列出每种来源及次数。带有有效 `utm_source` 或 `ref` 参数时会同时显示已识别的来源域名。`direct` 表示没有识别出外部来源。访客在每行内按浏览器去重，同一浏览器访问多条链接时会在多行出现。
+
 [渠道短链接查询](posthog/gtm/short-links.sql)按分发渠道比较个人报告转化和导出。同一地址可出现在原帖、转发和多代海报里，无法据此确定转发次数、分享者或哪张海报带来了访问。
 
 ### 推广参数
@@ -241,7 +245,7 @@ Worker 线程中未捕获的错误会转到页面的 `window`，此时 `event.er
 
 | 看板明细 | SQL 与口径 |
 | --- | --- |
-| [渠道与推广活动](https://us.posthog.com/project/831593/insights/ymdBBQgC) | [渠道转化](posthog/diagnostics/channels.sql)，区分下载、旧版系统面板返回、保存意图、分享意图和主动分享返回 |
+| [渠道与推广活动](https://us.posthog.com/project/831593/insights/ymdBBQgC) | [渠道转化](posthog/diagnostics/channels.sql)，按短链分发渠道归因，保留来源明细、连接、报告和导出数据 |
 | [首次、本次与最近已知来源](https://us.posthog.com/project/831593/insights/FnxTJ0Vb) | [来源判定](posthog/diagnostics/attribution.sql)，各行访客不可直接相加 |
 | [保存与分享的操作结果](https://us.posthog.com/project/831593/insights/AO9Lbvqs) | [导出编号配对](posthog/diagnostics/posters.sql)，筛选边界可能截断一侧 |
 | [连接停在哪个阶段](https://us.posthog.com/project/831593/insights/9bajQoh9) | [最后阶段与结果](posthog/diagnostics/connections.sql)，30 分钟从最后一次连接信号算起 |
