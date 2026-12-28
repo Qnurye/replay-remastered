@@ -8,7 +8,7 @@
   import { fitReading } from '../../ui/reading-layout';
   import ReadingText from '../../ui/ReadingText.svelte';
   import { createSpringRig } from '../../motion/spring-rig';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import type { PreviewPlayerSnapshot, RankedAlbum, RankedArtist, RankedSong, ReplayReport, SlideTintHandler } from '../../types';
   import type { PreviewPlayerController } from '../../audio/preview-player';
   import { buildSlidePalette, normalizeHex } from '../../color';
@@ -249,7 +249,7 @@
       }
       collapseCrate();
     };
-    const handleKeyDown = (event: KeyboardEvent) => {
+    const handleKeyDown = async (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
@@ -270,7 +270,15 @@
       if (nextIndex === null) return;
       event.preventDefault();
       event.stopPropagation();
+      const focusTitle = readout?.contains(document.activeElement);
+      const focusRow = document.activeElement?.matches('[data-action="crate-track"]');
       aimCrate(nextIndex);
+      if (!focusTitle && !focusRow) return;
+      await tick();
+      const link = focusTitle ? readout?.querySelector<HTMLElement>('.caption-body:not([inert]) a[href]') : null;
+      const row = trackPanel?.querySelector<HTMLElement>('[data-action="crate-track"][aria-current="true"]');
+      (link ?? row)?.focus({ preventScroll: true });
+      if (!link) row?.scrollIntoView({ block: 'nearest' });
     };
     window.addEventListener('click', handleOutside, true);
     window.addEventListener('keydown', handleKeyDown, true);

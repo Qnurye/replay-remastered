@@ -139,16 +139,19 @@ test('songs leave the open row for the chart without being stretched', async ({ 
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   const flights = await page.evaluate(async () => {
     document.querySelector<HTMLElement>('[data-action="mix-replay"]')!.click();
-    const seen: { name: string; stretch: number }[] = [];
+    const seen: { name: string; stretch: number; doubled: boolean }[] = [];
     do {
       await new Promise(requestAnimationFrame);
       for (const card of document.querySelectorAll('.s03-flight')) {
         const { a, d } = new DOMMatrixReadOnly(getComputedStyle(card).transform);
-        seen.push({ name: card.querySelector('.s03-flight-name')!.textContent!, stretch: Math.abs(a / d - 1) });
+        const name = card.querySelector('.slot-name')!.textContent!;
+        const doubled = [...document.querySelectorAll('.slot.is-filled .slot-name')].some(label => label.textContent === name);
+        seen.push({ name, stretch: Math.abs(a / d - 1), doubled });
       }
     } while (document.querySelector('.slot:not(.is-filled), .s03-flight'));
     return seen;
   });
   expect([...new Set(flights.map(({ name }) => name))]).toEqual(['20210310', 'Feather']);
   expect(Math.max(...flights.map(({ stretch }) => stretch))).toBeLessThan(0.01);
+  expect(flights.some(frame => frame.doubled)).toBe(false);
 });

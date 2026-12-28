@@ -6,6 +6,24 @@ import { action, continueFromNotice, enter, expect, frames, test, turn } from '.
 const phone = { width: 390, height: 844 };
 const desktop = { width: 1080, height: 720 };
 
+test('the focused song link and selected row follow keyboard changes in an open crate', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await enter(page);
+  await turn(page, 'artists-albums');
+  await action(page, 'crate-open').click();
+  const song = action(page, 'song-link');
+  const rows = action(page, 'crate-track');
+  await song.focus();
+  await page.keyboard.press('End');
+  await expect(rows.last()).toHaveAttribute('aria-current', 'true');
+  await expect(song).toBeFocused();
+  await expect(song).toHaveText((await rows.last().locator('.name').textContent())!);
+  await rows.last().focus();
+  await page.keyboard.press('Home');
+  await expect(rows.first()).toHaveAttribute('aria-current', 'true');
+  await expect(rows.first()).toBeFocused();
+});
+
 function historyCsv() {
   const rows = Array.from({ length: 12 }, (_, month) => {
     const day = REPORT_YEAR * 10000 + (month + 1) * 100 + 15;

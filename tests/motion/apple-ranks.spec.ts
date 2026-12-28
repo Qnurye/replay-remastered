@@ -123,8 +123,8 @@ test('imported comparison tracks fly in from their original ranks after the top 
   await expect(page.locator('.glass-row .rank')).toHaveText(['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '28', '37']);
   await expect(page.locator('.story-line')).toContainText('可以循环《Song 28》50 次');
   await action(page, 'mix-replay').click();
-  await expect(page.locator('.s03-flight-name', { hasText: 'Song 37' })).toBeVisible();
-  await expect(page.locator('.s03-flight-name', { hasText: 'Song 28' })).toBeVisible();
+  await expect(page.locator('.s03-flight .slot-name', { hasText: 'Song 37' })).toBeVisible();
+  await expect(page.locator('.s03-flight .slot-name', { hasText: 'Song 28' })).toBeVisible();
   await expect(page.locator('.block.is-last')).toBeVisible();
   await expect(page.locator('.block')).toHaveCount(50);
   const menu = (await action(page, 'menu-open').boundingBox())!;

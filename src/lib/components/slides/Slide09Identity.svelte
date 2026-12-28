@@ -377,6 +377,10 @@
     line-break: strict;
   }
 
+  .title:lang(ko) {
+    word-break: keep-all;
+  }
+
   .portrait {
     margin: 4px 0 0;
     max-width: 32em;

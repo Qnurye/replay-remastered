@@ -59,6 +59,7 @@ test('start and end pickers build ranges across midnight without disturbing the 
   await expect(range).toHaveText('晚上11点至午夜');
   await expect(chosen).toHaveCount(1);
   await end.selectOption({ label: '全天' });
+  await expect(page.locator('.hours .hour').last()).toHaveText('全天');
   await expect(range).toHaveText('全天');
   await expect(chosen).toHaveCount(24);
 });

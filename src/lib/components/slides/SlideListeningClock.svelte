@@ -53,11 +53,11 @@
   });
 </script>
 
-{#snippet hourSelect(label: string, hour: number, value: number, options: { value: number; label: string; disabled?: boolean }[], choose: (value: number) => void)}
+{#snippet hourSelect(label: string, value: number, options: { value: number; label: string; disabled?: boolean }[], choose: (value: number) => void)}
   <label class="hour-select">
     <GlassLens />
     <span class="edge">{label}</span>
-    <span class="hour" aria-hidden="true">{clockHourLabel(hour, i18n.locale)}</span>
+    <span class="hour" aria-hidden="true">{options.find(option => option.value === value)?.label}</span>
     <svg viewBox="0 0 10 14" aria-hidden="true"><path d="M2 5l3-3 3 3M2 9l3 3 3-3" /></svg>
     <select data-page-swipe {value} onchange={event => choose(Number(event.currentTarget.value))}>
       {#each options as option (option.value)}
@@ -115,8 +115,8 @@
             </div>
           </div>
           <div class="hours" role="group" aria-label={i18n.t('chapter.listening-clock')}>
-            {@render hourSelect(labels.from, span.start, span.start, startOptions, start => picked = moveClockStart(span, start))}
-            {@render hourSelect(labels.to, endHour, span.length, endOptions, length => picked = { ...span, length })}
+            {@render hourSelect(labels.from, span.start, startOptions, start => picked = moveClockStart(span, start))}
+            {@render hourSelect(labels.to, span.length, endOptions, length => picked = { ...span, length })}
           </div>
           <div class="tracks" aria-live="polite" aria-atomic="true">
             {#if result.songs.length}

@@ -20,7 +20,7 @@
   import { catalogLang } from '../../i18n/catalog-language';
   import { durationComparison } from '../../i18n/duration-comparison';
   import { readingUnits } from '../../i18n/typography';
-  import { clock, durationPair } from '../../report-tracks';
+  import { chartPosition, clock, durationPair } from '../../report-tracks';
   import { validDuration } from '../../catalog-name';
   import { chapterLabel } from '../../coverage';
   import { usePagePoster } from '../../poster/page';
@@ -111,7 +111,7 @@
   const monogram = (song: RankedSong) => (Array.from(catalogLabel(song.name).trim())[0] ?? '#').toUpperCase();
   const tone = (song: RankedSong) => normalizeHex(song.artwork.bgColor);
   const songCovers = $derived<RevealItem[]>(songs.map((song) => ({ hex: tone(song), artwork: song.artwork.url })));
-  const pad = (rank: number) => String(rank).padStart(2, '0');
+  const place = (song: RankedSong) => chartPosition(song)?.toString().padStart(2, '0') ?? '';
   const appleMusic = $derived(i18n.t('common.appleMusic'));
   const spoken = (...parts: string[]) => parts.filter(Boolean).join(', ');
 
@@ -218,13 +218,13 @@
     const source = slide.querySelector<HTMLElement>(`[data-key="${CSS.escape(song.id)}"]`) ?? undefined;
     const from = source?.getBoundingClientRect();
     const to = target?.getBoundingClientRect();
-    if (!source || !from || !to || !from.width || !to.width || typeof document.body.animate !== 'function') {
+    if (!source || !from || !target || !to || !from.width || !to.width || typeof document.body.animate !== 'function') {
       land();
       return;
     }
 
     const restore = dim(source);
-    const card = flightCard(song, source, to);
+    const card = flightCard(target, to);
     const shadow = card.querySelector<HTMLElement>('.s03-flight-shadow');
     const size = from.width / to.width;
     const dx = from.left - to.left;
@@ -254,17 +254,14 @@
 
     flight.onfinish = () => {
       land();
-      card.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: 'forwards' }).onfinish = () => {
-        card.remove();
-        clones.delete(card);
-      };
+      card.remove();
+      clones.delete(card);
       later(LAUNCH_GLOW_MS, restore);
     };
   }
 
-  function flightCard(song: RankedSong, source: HTMLElement, rect: DOMRect) {
+  function flightCard(target: HTMLElement, rect: DOMRect) {
     const bounds = slide.getBoundingClientRect();
-    const styles = getComputedStyle(source);
     const card = document.createElement('div');
     card.className = 's03-flight';
     card.setAttribute('aria-hidden', 'true');
@@ -278,35 +275,9 @@
     const face = document.createElement('div');
     face.className = 's03-flight-face';
     card.append(shadow, face);
-    card.style.setProperty('--flight-fg', styles.getPropertyValue('--text-primary').trim() || styles.color);
-    card.style.setProperty('--flight-muted', styles.getPropertyValue('--text-muted').trim() || styles.color);
-    card.style.setProperty('--flight-bg', styles.getPropertyValue('--bg-elevated').trim() || '#1a1a1a');
-    card.style.setProperty('--flight-tone', tone(song));
-    const language = catalogLang(i18n.locale, song.name, song.artistName);
-    if (language) card.lang = language;
-    else card.style.fontFamily = styles.fontFamily;
-
-    if (hasArt(song)) {
-      const art = document.createElement('img');
-      art.className = 's03-flight-art';
-      art.src = song.artwork.url;
-      art.alt = '';
-      face.append(art);
-    } else {
-      const art = document.createElement('span');
-      art.className = 's03-flight-art is-disc';
-      art.textContent = monogram(song);
-      face.append(art);
-    }
-
-    const name = document.createElement('span');
-    name.className = 's03-flight-name';
-    name.textContent = catalogLabel(song.name);
-    face.append(name);
-    const time = document.createElement('span');
-    time.className = 's03-flight-time tabular';
-    time.textContent = seconds(song);
-    face.append(time);
+    const art = target.querySelector<HTMLElement>('.art')!;
+    const label = target.querySelector<HTMLElement>('.slot-label')!;
+    face.append(art.cloneNode(true), label.cloneNode(true));
 
     slide.append(card);
     clones.add(card);
@@ -443,7 +414,7 @@
 {/snippet}
 
 {#snippet slotLabel(song: RankedSong)}
-  <span class="slot-label" lang={catalogLang(i18n.locale, song.name, song.artistName)}>
+  <span class="slot-label" class:has-replay={song === packing?.longest} lang={catalogLang(i18n.locale, song.name, song.artistName)}>
     <span class="slot-name">{catalogLabel(song.name)}</span>
     <span class="slot-time tabular">{seconds(song)}</span>
   </span>
@@ -574,10 +545,10 @@
               type="button"
               class="select"
               aria-current={isActive ? 'true' : undefined}
-              aria-label={spoken(pad(song.rank), catalogLabel(song.name), catalogLabel(song.artistName), seconds(song))}
+              aria-label={spoken(place(song), catalogLabel(song.name), catalogLabel(song.artistName), seconds(song))}
               onclick={() => focus(index)}
             ></button>
-            <span class="rank tabular" aria-hidden="true">{pad(song.rank)}</span>
+            <span class="rank tabular" aria-hidden="true">{place(song)}</span>
             {#if isActive}
               {@render sleeve(song)}
             {/if}
@@ -797,7 +768,7 @@
     font: 13px/18px var(--font-ui);
   }
 
-  .is-long .slot-label {
+  .slot-label.has-replay {
     padding-inline-end: 28px;
   }
 
@@ -1150,39 +1121,16 @@
 
   :global(.s03-flight-face) {
     position: relative;
-    display: flex;
-    align-items: center;
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    align-items: start;
     gap: 12px;
     width: 100%;
     height: 100%;
-    padding-inline-end: 12px;
     border-radius: inherit;
-    background: var(--flight-bg);
-    color: var(--flight-fg);
-    font-size: 13px;
+    background: var(--bg-elevated);
+    color: var(--text-primary);
     overflow: hidden;
-  }
-
-  :global(.s03-flight-art) {
-    width: 44px;
-    height: 44px;
-    border-radius: var(--sleeve-radius);
-    object-fit: cover;
-    flex: none;
-  }
-
-  :global(.s03-flight-name) {
-    max-height: 100%;
-    overflow: hidden;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  :global(.s03-flight-time) {
-    margin-left: auto;
-    font-size: 12px;
-    color: var(--flight-muted);
-    flex: none;
   }
 
   @media (max-width: 359px) {

@@ -493,6 +493,10 @@
     opacity: 1;
   }
 
+  .genres :global([data-action="genre-select"][aria-expanded="true"]:focus-visible) {
+    outline-offset: -5px;
+  }
+
   .samples {
     list-style: none;
     margin: 0;
@@ -545,6 +549,7 @@
   }
 
   .track-name:focus-visible::after {
+    z-index: 4;
     outline: 2px solid currentColor;
     outline-offset: -2px;
   }

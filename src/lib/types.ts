@@ -143,6 +143,7 @@ export interface SongHistory {
 }
 
 export interface RankedSong {
+  source?: ReplayDataset['source'];
   appleRank?: number;
   earlierCredits?: Pick<RankedSong, 'composerName' | 'genreNames'>;
   catalogMatch?: { id: string; by: 'equivalent' | 'title' };
