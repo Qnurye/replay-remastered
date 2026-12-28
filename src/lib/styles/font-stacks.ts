@@ -31,38 +31,38 @@ const byLanguage: Partial<Record<Locale, keyof typeof regions>> = {
 export const signature = '"Replay Imprint", "Instrument Serif", Georgia, serif';
 export const latinDisplay = 'Ogg, "Instrument Serif"';
 export const traditionalSystemFonts = regions.tc.sans;
+const music = '"Replay Signs", "Noto Music"';
 
 function familyList(names: string[]) {
   return [...new Set(names)].map(name => `"${name}"`).join(', ');
 }
 
-function catalogFallback(name: string) {
-  return ['Hiragino Sans', 'Apple SD Gothic Neo', 'PingFang SC', name, 'Noto Sans CJK SC'];
+export function displayFamily(code: string, native?: string) {
+  const display = [`Replay Display ${code}`];
+  if (code === 'SC' || code === 'TC') display.push(`Replay Catalog Serif ${code}`, `Replay Extended Serif ${code}`);
+  if (code === 'TC') display.push('Replay Dialects TC');
+  return [latinDisplay, music, native, familyList(display), 'Georgia, serif'].filter(Boolean).join(', ');
 }
 
 export function fontFamilies(locale: Locale, usage: 'interface' | 'catalog' = 'interface') {
   const region = byLanguage[locale] ?? 'sc';
   const { serif, sans } = regions[region];
   const code = region.toUpperCase();
-  const symbols = '"Replay Signs", "Noto Music", "Replay International"';
-  const base = [...sans, `Replay Text ${code}`];
-  const catalog = region === 'tc' ? ['Replay Catalog TC', 'Replay Extended TC'] : catalogFallback('Replay Catalog');
-  const text = familyList([...base, ...catalog]);
+  const symbols = `${music}, "Replay International"`;
+  const catalog = region === 'tc'
+    ? ['Replay Catalog TC', 'Replay Extended TC']
+    : ['Hiragino Sans', 'Apple SD Gothic Neo', 'PingFang SC', 'Replay Catalog', 'Noto Sans CJK SC'];
+  const text = familyList([...sans, `Replay Text ${code}`, ...catalog]);
   const black = `Replay Black ${code}`;
-  const lastResort = region === 'tc' ? ['Replay Extended TC'] : catalogFallback('Replay Catalog Fallback');
-  const displayFallback = region === 'sc' || region === 'tc'
-    ? familyList([`Replay Catalog Serif ${code}`, `Replay Extended Serif ${code}`, ...base, ...lastResort])
-    : text;
   const blackFonts = usage === 'catalog' ? [...sans, black] : [black, ...sans];
   const heavy = region === 'tc'
     ? `${symbols}, ${familyList([...blackFonts, 'Replay Catalog Black TC', 'Replay Extended Black TC', 'Replay Text TC', 'Replay Extended TC'])}`
     : `"${black}", ${symbols}, ${text}`;
-  const heading = `${symbols}, ${serif}, "Replay Display ${code}", ${displayFallback}, Georgia, serif`;
   const system = '-apple-system, BlinkMacSystemFont, sans-serif';
   return {
     body: `Inter, ${symbols}, ${text}, ${system}`,
     heavy: `Inter, ${heavy}, ${system}`,
-    display: `${latinDisplay}, ${heading}`,
+    display: displayFamily(code, serif),
     ui: `"IBM Plex Sans", Inter, ${symbols}, ${text}, sans-serif`,
     mono: `"IBM Plex Mono", "IBM Plex Sans", ${symbols}, ${text}, ui-monospace, monospace`,
   };

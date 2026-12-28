@@ -5,6 +5,7 @@
   import { artworkThumb } from '../../api/apple-artwork';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
+  import { alignSerifTitle } from '../../styles/align-serif-title';
   import { countLabel } from '../../i18n/count-label';
   import { creditLine, creditPhrases, type CreditDetail } from '../../i18n/credit-line';
   import { canonical, nameKey } from '../../catalog-name';
@@ -354,11 +355,17 @@
           <div class="credit-name" inert={view !== 'credit'}>
             <div class="credit-face">
               {#key focus.name}
-                <span class="credit-value report-result" lang={catalogLang(i18n.locale, focus.name)} class:has-quotes={useCornerQuotes}>
+                {@const name = catalogLabel(focus.name)}
+                <span
+                  class="credit-value report-result"
+                  lang={catalogLang(i18n.locale, focus.name)}
+                  class:has-quotes={useCornerQuotes}
+                  {@attach alignSerifTitle(useCornerQuotes ? `「${name}」` : name)}
+                >
                   {#if useCornerQuotes}
                     <span class="credit-quote is-open" aria-hidden="true">「</span>
                   {/if}
-                  <span class="credit-label" {@attach node => fitReading(node, i18n.locale, '', 'title', 132)}>{catalogLabel(focus.name)}</span>
+                  <span class="credit-label" {@attach node => fitReading(node, i18n.locale, '', 'title', 132)}>{name}</span>
                   {#if useCornerQuotes}
                     <span class="credit-quote is-close" aria-hidden="true">」</span>
                   {/if}
@@ -676,7 +683,6 @@
 
   .credit-quote {
     position: absolute;
-    font-family: var(--font-display);
     font-size: 0.42em;
     line-height: 1;
     color: color-mix(in srgb, var(--text-primary) 42%, transparent);

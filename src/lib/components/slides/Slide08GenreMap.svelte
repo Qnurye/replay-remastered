@@ -3,6 +3,7 @@
   import { artworkThumb } from '../../api/apple-artwork';
   import GenreCoverStack from './GenreCoverStack.svelte';
   import GenreLettering from './GenreLettering.svelte';
+  import { alignSerifTitle } from '../../styles/align-serif-title';
   import { fitReading } from '../../ui/reading-layout';
   import type { RankedSong, ReplayReport, SlideTintHandler } from '../../types';
   import { buildSlidePalette, normalizeHex } from '../../color';
@@ -164,6 +165,7 @@
           {:else}
             <span
               class="genre-name"
+              {@attach alignSerifTitle(leadingGenre.name)}
               {@attach node => fitReading(node, i18n.locale, '', 'title', RESULT_HEIGHT)}
               {@attach fitWords(leadingGenre.name)}
             >{breakable(leadingGenre.name)}</span>

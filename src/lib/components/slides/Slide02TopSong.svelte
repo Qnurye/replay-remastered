@@ -9,6 +9,7 @@
   import ReadingText from '../../ui/ReadingText.svelte';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
+  import { alignSerifTitle } from '../../styles/align-serif-title';
   import { resolveSides } from '../../report-tracks';
   import { appleMusicLink } from '../../ui/apple-music-link';
   import { usePagePoster } from '../../poster/page';
@@ -66,7 +67,7 @@
 <article class="slide" class:is-brief={!note}>
   <header class="title-block" {@attach node => fitReading(node, i18n.locale, '.artist, .winner', 'title')}>
     <p class="rank-kicker report-lead">{tripleFirst ? i18n.t('slide02.tripleLead') : rankLabel}</p>
-    <h1 class="title report-result" lang={songLang}>
+    <h1 class="title report-result" lang={songLang} {@attach alignSerifTitle(tripleFirst ? artistName : songTitle)}>
       <span class="title-copy" {@attach node => fitReading(node, i18n.locale, '', 'title', TITLE_HEIGHT)}>
         {#if tripleFirst}{artistName}{:else}{@render songLink()}{/if}
       </span>

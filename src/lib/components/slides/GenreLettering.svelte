@@ -3,6 +3,7 @@
   import type { GenreTitle } from '../../genre-title';
   import { i18n } from '../../i18n/store.svelte';
   import { fontFamilies } from '../../styles/font-stacks';
+  import { alignSerifTitle } from '../../styles/align-serif-title';
   import type { SlidePalette } from '../../types';
   import GenreMark from '../../ui/GenreMark.svelte';
 
@@ -29,6 +30,7 @@
     class:is-wide={title.wide}
     data-treatment={treatment}
     style:font-family={heavy ? fonts.body : fonts.display}
+    {@attach alignSerifTitle(design.name)}
     style:--count={title.glyphs.length}
     style:--paper={palette.bg}
     aria-hidden="true"

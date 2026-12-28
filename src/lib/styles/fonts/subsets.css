@@ -179,6 +179,15 @@
 }
 
 @font-face {
+  font-family: 'Replay Display SC';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('./serif-sc-supplement.woff2') format('woff2');
+  unicode-range: U+3003,U+3008-3009,U+300E-3011,U+3014-301F,U+3030,U+303D,U+30FB,U+FA10-FA11,U+FA19,U+FA1B,U+FF01-FF03,U+FF05-FF07,U+FF0A,U+FF0D-FF0F,U+FF1B,U+FF20,U+FF3B-FF3D,U+FF3F,U+FF5B,U+FF5D-FF65,U+20BB7;
+}
+
+@font-face {
   font-family: 'Replay Black SC';
   font-style: normal;
   font-display: swap;
@@ -248,6 +257,15 @@
   font-weight: 400;
   src: url('./serif-tc.woff2') format('woff2');
   unicode-range: U+3002,U+4E00-4E01,U+4E03,U+4E0A-4E0B,U+4E2D,U+4E3B,U+4E45,U+4E5D,U+4E94,U+4EC0,U+4EE3,U+4EE5,U+4EFD,U+4F4D,U+4F54,U+4F73,U+4F86,U+502B,U+504F,U+50B3,U+5149,U+514B,U+5165,U+5168-5169,U+516B,U+516D,U+5177-5178,U+51CC,U+5207,U+5217,U+524D,U+52A0,U+52D5,U+5305,U+532F,U+5341,U+5348,U+534A,U+5360,U+539F,U+53D6,U+53E4,U+53E6,U+53EF,U+5404,U+540C,U+542B-542C,U+544A,U+548C,U+5531,U+56DB,U+56DE,U+570D,U+5728,U+5831,U+5834,U+58EB,U+591A,U+591C,U+597D,U+59CB,U+5B50,U+5C01,U+5C07-5C08,U+5C11,U+5C6C,U+5C81,U+5DE5,U+5DEE,U+5E36,U+5E55,U+5E7E,U+5F0F,U+5F20,U+5F35,U+5F69,U+5F71,U+5F8C,U+5F97,U+6027,U+60A3,U+614B,U+614E,U+61F7,U+6216,U+624B,U+62C9,U+62FF,U+63A5,U+63D0,U+63DB,U+6416,U+64AD,U+653E-653F,U+654F,U+6574,U+65AF-65B0,U+65B9,U+65E5,U+65E9,U+662F,U+6642,U+665A,U+6668,U+66AB,U+66F4,U+6708-6709,U+672C,U+6751,U+67E5,U+687F,U+6A02,U+6B0A,U+6B21,U+6B4C,U+6B64,U+6BCF,U+6BD4,U+6C11,U+6C1B,U+6CD5,U+6D3E,U+6D41,U+6D77,U+6DF7,U+6EFE,U+700F,U+7121,U+7235,U+7247-7248,U+7368,U+73FE,U+756B,U+7647,U+7672,U+76F4,U+76F8,U+770B,U+793A,U+79C1,U+7A2E,U+7ACB,U+7B56,U+7B97,U+7C89,U+7CB5,U+7D00,U+7D44,U+7D66,U+7D72,U+7F3A,U+7F6E,U+8001,U+8005,U+8072,U+81EA,U+8207,U+820A,U+820C,U+821E,U+8272,U+82F1,U+83EF,U+85CD,U+85CF,U+85DD,U+87A2,U+884C,U+88DC-88DD,U+88E1,U+89BD,U+89C0,U+8A08,U+8A66,U+8A9E,U+8ABF,U+8ACB,U+8B20,U+8B39,U+8D77,U+8DD1,U+8F2F,U+8FEA,U+8FF7,U+9019,U+9023,U+9032,U+9084,U+90FD,U+9109,U+9152,U+9189,U+91CD,U+91D1,U+9304,U+9435,U+9577,U+958B,U+9694,U+96B1,U+96F7,U+96FB,U+9748,U+9762,U+97F3,U+9801,U+9818,U+985E,U+9867,U+98A8,U+9952,U+9A57,U+9AD4,U+9B3C,U+9B42,U+9EBC,U+9EDE,U+9F61,U+9F90,U+FF0C;
+}
+
+@font-face {
+  font-family: 'Replay Display TC';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('./serif-tc-supplement.woff2') format('woff2');
+  unicode-range: U+3001,U+3003,U+3008-3011,U+3014-301F,U+3030,U+303D,U+30FB,U+FA10-FA11,U+FA19,U+FA1B,U+FF01-FF03,U+FF05-FF0A,U+FF0D-FF0F,U+FF1A-FF1B,U+FF1F-FF20,U+FF3B-FF3D,U+FF3F,U+FF5B,U+FF5D-FF65,U+20BB7;
 }
 
 @font-face {
@@ -323,6 +341,15 @@
 }
 
 @font-face {
+  font-family: 'Replay Display JP';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('./serif-jp-supplement.woff2') format('woff2');
+  unicode-range: U+3003,U+3008-3011,U+3014-301F,U+3030,U+303D,U+30FB,U+FA10-FA11,U+FA19,U+FA1B,U+FF01-FF03,U+FF05-FF0A,U+FF0C-FF0F,U+FF1A-FF1B,U+FF1F-FF20,U+FF3B-FF3D,U+FF3F,U+FF5B,U+FF5D-FF65,U+20BB7;
+}
+
+@font-face {
   font-family: 'Replay Black JP';
   font-style: normal;
   font-display: swap;
@@ -395,6 +422,15 @@
 }
 
 @font-face {
+  font-family: 'Replay Display KR';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('./serif-kr-supplement.woff2') format('woff2');
+  unicode-range: U+3001-3003,U+3008-3011,U+3014-301F,U+3030,U+303D,U+30FB,U+FA10-FA11,U+FA19,U+FA1B,U+FF01-FF03,U+FF05-FF0A,U+FF0C-FF0F,U+FF1A-FF1B,U+FF1F-FF20,U+FF3B-FF3D,U+FF3F,U+FF5B,U+FF5D-FF65,U+20BB7;
+}
+
+@font-face {
   font-family: 'Replay Black KR';
   font-style: normal;
   font-display: swap;
@@ -431,15 +467,6 @@
 }
 
 @font-face {
-  font-family: 'Replay Catalog Fallback';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 400;
-  src: url('./catalog.woff2') format('woff2');
-  unicode-range: U+1100-11FF,U+2E80-4DFF,U+A960-A97F,U+AC00-D7FF,U+F900-FAFF,U+FE30-FE4F,U+FF01-FFEF,U+20000-323AF;
-}
-
-@font-face {
   font-family: 'Replay Catalog Serif SC';
   font-style: normal;
   font-display: swap;
@@ -449,7 +476,25 @@
 }
 
 @font-face {
+  font-family: 'Replay Display SC';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('./catalog-serif-sc.woff2') format('woff2');
+  unicode-range: U+5290,U+5776,U+5865,U+5F2A,U+619D,U+6224,U+684A,U+6BEA,U+727F,U+728B,U+7338,U+762D,U+7A06,U+7B62,U+8020,U+8022,U+8025,U+80F2,U+8136,U+81AA,U+8274,U+8488,U+84F0,U+87D3,U+8D47,U+8E6F,U+8F77,U+94F4,U+9569,U+9622,U+9AA3,U+9CB0,U+9F44;
+}
+
+@font-face {
   font-family: 'Replay Text TC';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('./dialects-tc.woff2') format('woff2');
+  unicode-range: U+20895,U+20BB6,U+20CBF,U+224DC,U+23350,U+2479A,U+24EAA,U+25C14,U+25D0A,U+297D7,U+2A736;
+}
+
+@font-face {
+  font-family: 'Replay Dialects TC';
   font-style: normal;
   font-display: swap;
   font-weight: 400;
@@ -473,6 +518,15 @@
   font-weight: 400;
   src: url('./catalog-serif-tc.woff2') format('woff2');
   unicode-range: U+1100-11FF,U+2E80-9FFF,U+A960-A97F,U+AC00-D7FF,U+F900-FAFF,U+FE30-FE4F,U+FF01-FFEF,U+20000-323AF;
+}
+
+@font-face {
+  font-family: 'Replay Display TC';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('./catalog-serif-tc.woff2') format('woff2');
+  unicode-range: U+35BF,U+39D2,U+39F3,U+3FAA,U+406A,U+4180,U+4254,U+463C,U+4A49,U+4AC0,U+4ACC,U+4C7D,U+4C81,U+4CB3,U+4D08,U+4E29,U+50EB,U+5223,U+527E,U+52E5,U+55E7,U+56B1,U+5B03,U+5F66,U+6352,U+63EC,U+6419,U+641D,U+6455,U+6486,U+64A8,U+6A42,U+6BDA,U+6F1B,U+713F,U+71BB,U+7264,U+7717,U+7E3F,U+7E4A,U+80FF,U+818E,U+8A68,U+8B4A,U+8B7F,U+8E80,U+8EC1,U+9A2F,U+9D86,U+20D7C,U+20E4C,U+20E9D,U+20F2E,U+20F4C,U+2106F,U+22CC2,U+22EB3,U+244D3,U+269FA,U+27A3E,U+28207,U+28CD2,U+29D98;
 }
 
 @font-face {
