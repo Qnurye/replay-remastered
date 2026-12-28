@@ -921,7 +921,7 @@
     {/each}
   </main>
 
-  <nav class="dock-bar" aria-label={i18n.t('common.reportControls')} {@attach dockOptics}>
+  <nav class="dock-bar" class:over-content={!slideFitsViewport} aria-label={i18n.t('common.reportControls')} {@attach dockOptics}>
     <div
       class="dock-pager"
       class:at-start={currentIndex === 0}
@@ -1417,6 +1417,26 @@
     gap: 8px;
     padding: 8px clamp(16px, 5vw, 24px) var(--dock-inset);
     pointer-events: none;
+  }
+
+  .dock-bar::before {
+    content: '';
+    position: absolute;
+    inset: -20px 0 0;
+    z-index: -1;
+    background-color: var(--bg);
+    mask-image: linear-gradient(transparent, #000c 38px, #000);
+    opacity: 0;
+  }
+
+  .dock-bar.over-content::before {
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .dock-bar::before {
+      transition: opacity var(--dur-glass-glow-fall), background-color var(--dur-color-bleed) var(--ease-color);
+    }
   }
 
   .dock-pager,
