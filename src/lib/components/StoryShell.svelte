@@ -19,8 +19,8 @@
   import { interactions } from '../interactions';
   import { nudgeForward, watchSwipeHint } from '../motion/swipe-hint';
   import { reportTracker } from '../report-engagement';
-  import type { PreviewPlayerController } from '../audio/preview-player';
-  import { reportPreview, watchPreview } from '../audio/preview-opt-in';
+  import { IDLE_PREVIEW, type PreviewPlayerController } from '../audio/preview-player';
+  import { reportPreview } from '../audio/preview-opt-in';
   import { applyFullscreen, fullscreenAction, type FullscreenAction } from '../report-fullscreen';
   import { reportEntry } from '../i18n/report-entry';
   import { i18n } from '../i18n/store.svelte';
@@ -158,8 +158,9 @@
   }: Props = $props();
 
   provideLensPool();
-  let previewing = $state(false);
-  $effect(() => watchPreview(player, value => (previewing = value)));
+  let snapshot = $state.raw(IDLE_PREVIEW);
+  const soundEnabled = $derived(!snapshot.muted);
+  $effect(() => player.subscribe(next => (snapshot = next)));
   const posters = createPagePosters();
   onMount(() => onReportAction('report_ready'));
 
@@ -265,23 +266,24 @@
   const entryCopy = $derived(reportEntry[i18n.locale]);
   const focusedTrack = $derived.by(() => {
     const focus = slideTints[activeSlide];
-    if (focus?.identity === reportIdentity) return focus.song ?? null;
+    if (focus?.identity === reportIdentity) return focus.song;
     if (activeSlide === 'color-ribbon') return report.portrait.tracks[report.ribbonFocusIndex];
     if (activeSlide === 'top-song') return resolveSides(report.portrait).a;
   });
-  const openingPreview = $derived(reportPreview(report, appleConnected, focusedTrack));
+  const preview = $derived(reportPreview(report, appleConnected, focusedTrack));
 
   $effect(() => {
-    if (previewing && appleConnected && report.source !== 'demo' && !openingPreview) player.stop();
+    if (!soundEnabled && activeSlide !== 'color-ribbon') return;
+    const song = soundEnabled ? preview : focusedTrack;
+    let current = true;
+    void tick().then(() => {
+      if (current) void player.follow(song);
+    });
+    return () => { current = false; };
   });
 
-  function startPreviews() {
-    if (openingPreview && !previewing) void player.toggle(openingPreview, { allowSynth: false });
-  }
-
-  function togglePreviews() {
-    if (previewing) player.stop();
-    else startPreviews();
+  function toggleSound() {
+    if (preview) void player.toggleSound(preview);
   }
 
   function paletteFor(slide: SlideId): SlidePalette {
@@ -840,20 +842,20 @@
       <span class="wordmark"><Wordmark /></span>
     </div>
     <div class="chrome-actions" bind:this={chromeActions}>
-      {#if openingPreview && !entryOpen}
+      {#if preview && !entryOpen}
         <button
           data-action="preview-toggle"
           type="button"
           class="listen-toggle"
           title={entryCopy.listen}
           aria-label={entryCopy.listen}
-          aria-pressed={previewing}
+          aria-pressed={soundEnabled}
           data-interactive
           disabled={slideControlsDisabled}
-          onclick={togglePreviews}
+          onclick={toggleSound}
         >
           <GlassLens backdrop="floating" refraction={glassSource} />
-          <ListenIcon on={previewing} />
+          <ListenIcon on={soundEnabled} />
         </button>
       {/if}
       <PosterDownload
@@ -890,9 +892,9 @@
           {#if ActiveSlideComponent}
             {@const onTintOverride = setTintFor(slideId)}
             {#if slideId === 'color-ribbon'}
-              <ActiveSlideComponent {report} {player} {onTintOverride} {entryOpen} />
+              <ActiveSlideComponent {report} {player} {snapshot} {onTintOverride} {entryOpen} />
             {:else if slideId === 'top-song' || slideId === 'top-songs' || slideId === 'artists-albums'}
-              <ActiveSlideComponent {report} {player} {onTintOverride} />
+              <ActiveSlideComponent {report} {snapshot} {onTintOverride} />
             {:else if analysisSlides.includes(slideId)}
               {#if detailsMissing(slideId)}
                 <section class="missing-details">
@@ -900,7 +902,7 @@
                   <p>{i18n.t('analysis.missing')}</p>
                 </section>
               {:else if slideId === 'release-era'}
-                <ActiveSlideComponent {report} {player} {onTintOverride} />
+                <ActiveSlideComponent {report} {snapshot} {onTintOverride} />
               {:else}
                 <ActiveSlideComponent {report} {onTintOverride} />
               {/if}
@@ -1056,7 +1058,7 @@
     />
   {/if}
 
-  <ReportEntryNotice open={entryOpen} canListen={!!openingPreview} onListen={startPreviews} onDismiss={() => (entryOpen = false)} />
+  <ReportEntryNotice open={entryOpen} canListen={!!preview} onListen={toggleSound} onDismiss={() => (entryOpen = false)} />
 </div>
 
 <style>

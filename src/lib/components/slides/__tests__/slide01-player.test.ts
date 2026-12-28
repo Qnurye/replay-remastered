@@ -4,7 +4,7 @@ import { coverSwatch } from '../../../color';
 import { buildReplayReport } from '../../../analytics';
 import { loadDemoScenario } from '../../../demo/datasets';
 import { formatNumber, LOCALE_LIST, setLocale, t } from '../../../i18n';
-import type { PreviewPlayerController } from '../../../audio/preview-player';
+import { createPreviewPlayer } from '../../../audio/preview-player';
 import type { ReplayReport } from '../../../types';
 import Slide from '../Slide01ColorRibbon.svelte';
 
@@ -13,9 +13,7 @@ if (demo.kind !== 'dataset') throw new Error(demo.kind);
 const report = buildReplayReport(demo.dataset);
 const untimed: ReplayReport = { ...report, insights: undefined, tierB: undefined };
 
-const player: PreviewPlayerController = {
-  subscribe: () => () => {}, toggle: async () => {}, stop() {}, seek() {}, destroy() {},
-};
+const player = createPreviewPlayer();
 
 afterEach(() => setLocale('zh'));
 

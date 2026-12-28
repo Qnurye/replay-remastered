@@ -2,7 +2,6 @@
   import { catalogLabel } from '../../copy/display-text';
   import { interruptDrag } from '../../motion/pointer-interruption';
   import { interactions } from '../../interactions';
-  import { appleMusicLink } from '../../ui/apple-music-link';
   import SleeveGlass from '../../ui/SleeveGlass.svelte';
   import { fitReading } from '../../ui/reading-layout';
   import ReadingText from '../../ui/ReadingText.svelte';
@@ -455,8 +454,6 @@
 
 {#snippet card(song: RankedSong, action: 'compare-left' | 'compare-right', active: boolean, focus: number)}
   {@const lang = catalogLang(i18n.locale, song.name, song.artistName)}
-  {@const title = catalogLabel(song.name)}
-  {@const link = active ? appleMusicLink(song.appleMusicUrl) : undefined}
   <div class="pane">
     <button
       data-action={action}
@@ -466,6 +463,7 @@
       aria-pressed={active}
       aria-label={paneLabel(song)}
       data-interactive
+      onfocus={() => { if (!active) focusSeam(focus); }}
       onclick={() => focusSeam(focus)}
     >
       <LiquidGlassRenderer variant="card" />
@@ -478,11 +476,7 @@
         {/if}
       </p>
       <div class="card-song">
-        {#if link?.href}
-          <a data-action="song-link" class="card-title" {lang} {title} aria-label={`${title}, ${i18n.t('common.appleMusic')}`} {...link}>{title}</a>
-        {:else}
-          <span class="card-title" {lang} aria-hidden="true">{title}</span>
-        {/if}
+        <span class="card-title" {lang} aria-hidden="true">{catalogLabel(song.name)}</span>
         {#if song.artistName}
           <p class="card-artist" {lang} aria-hidden="true">{catalogLabel(song.artistName)}</p>
         {/if}
@@ -931,22 +925,6 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 4;
     line-clamp: 4;
-  }
-
-  a.card-title {
-    pointer-events: auto;
-  }
-
-  a.card-title:hover {
-    text-decoration: underline;
-    text-decoration-thickness: 1px;
-    text-underline-offset: 0.2em;
-  }
-
-  a.card-title:focus-visible {
-    border-radius: 3px;
-    outline: 1px solid currentColor;
-    outline-offset: 2px;
   }
 
   .card-artist {

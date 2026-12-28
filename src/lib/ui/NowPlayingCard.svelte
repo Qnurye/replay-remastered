@@ -84,8 +84,7 @@
   let runs = $state<Record<Line, HTMLElement | null>>({ title: null, subtitle: null });
 
   const isTrackActive = $derived(snapshot.activeSongId === song.id);
-  const isPlaying = $derived(isTrackActive && snapshot.isPlaying);
-  const showsPause = $derived(canPreview && isPlaybackEngaged(snapshot));
+  const showsPause = $derived(canPreview && isTrackActive && isPlaybackEngaged(snapshot));
 
   const motion: Record<MotionKey, number> = {
     returnOffset: 0, grow: 0, reachStart: 0, reachEnd: 0,
@@ -272,7 +271,7 @@
     if (event.detail === 0 && !reducedMotion) rig.kick(`press-${kind}`, 9, PRESS_OUT);
     if (kind === 'play') {
       if (!canPreview || !player) return;
-      if (showsPause && !isPlaying) player.stop();
+      if (showsPause && !snapshot.isPlaying) player.stop();
       else void player.toggle(song);
       return;
     }

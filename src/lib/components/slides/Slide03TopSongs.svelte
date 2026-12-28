@@ -9,13 +9,12 @@
   import { appleMusicLink } from '../../ui/apple-music-link';
   import { focusStep } from '../../ui/glass-list';
   import type { PreviewPlayerSnapshot, RankedSong, ReplayReport, SlideTintHandler } from '../../types';
-  import type { PreviewPlayerController } from '../../audio/preview-player';
+  import { IDLE_PREVIEW } from '../../audio/preview-player';
   import { buildSlidePalette, normalizeHex } from '../../color';
   import { heroCover } from '../../motion/ribbon-drop';
   import { prefersReducedMotion } from '../../motion/transition';
   import GlassLens from '../../ui/GlassLens.svelte';
   import GlassPanel from '../../ui/GlassPanel.svelte';
-  import CoverPlayButton from '../../ui/CoverPlayButton.svelte';
   import { coverReveal, type RevealItem } from '../../ui/cover-reveal';
   import { i18n } from '../../i18n/store.svelte';
   import { catalogLang } from '../../i18n/catalog-language';
@@ -28,11 +27,11 @@
 
   interface Props {
     report: ReplayReport;
-    player?: PreviewPlayerController;
+    snapshot?: PreviewPlayerSnapshot;
     onTintOverride?: SlideTintHandler;
   }
 
-  let { report, player, onTintOverride }: Props = $props();
+  let { report, snapshot = IDLE_PREVIEW, onTintOverride }: Props = $props();
 
   const LONG_LAUNCH_MS = 450;
   const SHORT_LAUNCH_MS = 1100;
@@ -59,20 +58,10 @@
   let thud = $state<Slot | null>(null);
   let packed = $state(0);
   let runId = $state(0);
-  let snapshot = $state<PreviewPlayerSnapshot>({
-    activeSongId: null,
-    isPlaying: false,
-    currentTime: 0,
-    duration: 30,
-    mode: 'idle',
-    amplitude: 0,
-  });
 
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const clones = new Set<HTMLElement>();
   const dims = new Set<Animation>();
-
-  $effect(() => player?.subscribe((next) => (snapshot = next)));
 
   const songs = $derived(report.topSongs);
   const packing = $derived(durationPair(report));
@@ -85,9 +74,6 @@
     ? `${song.estimatedDuration ? '≈' : ''}${clock(song.durationInMillis / 1000)}`
     : '';
 
-  const canPreview = (song: RankedSong) =>
-    Boolean(player && ((report.source !== 'apple-music' && report.source !== 'local') || song.previewUrl));
-  const isPlaying = (song: RankedSong) => snapshot.activeSongId === song.id && snapshot.isPlaying;
   const progressOf = (song: RankedSong) => snapshot.activeSongId === song.id && snapshot.duration > 0
     ? Math.min(1, snapshot.currentTime / snapshot.duration)
     : 0;
@@ -374,7 +360,6 @@
 {/snippet}
 
 {#snippet sleeve(song: RankedSong)}
-  {@const playing = isPlaying(song)}
   <span
     class="cover"
     transition:unfold
@@ -385,22 +370,7 @@
       hex: song.artwork.bgColor,
     }}
   >
-    {#if canPreview(song)}
-      <button
-        data-action="preview-toggle"
-        type="button"
-        class="preview"
-        aria-pressed={playing}
-        aria-label={`${i18n.t(playing ? 'slide02.pause' : 'slide02.play')} ${catalogLabel(song.name)}`}
-        data-interactive
-        onclick={() => player?.toggle(song)}
-      >
-        {@render art(song, 72, 'is-cover')}
-        <CoverPlayButton {playing} size="sm" />
-      </button>
-    {:else}
-      {@render art(song, 72, 'is-cover')}
-    {/if}
+    {@render art(song, 72, 'is-cover')}
     <SleeveGlass />
     <span class="hairline" style={`transform: scaleX(${progressOf(song)})`} aria-hidden="true"></span>
   </span>
@@ -975,8 +945,7 @@
     cursor: pointer;
   }
 
-  .select:focus-visible,
-  .preview:focus-visible {
+  .select:focus-visible {
     outline: 2px solid currentColor;
     outline-offset: -2px;
   }
@@ -1005,27 +974,11 @@
     flex: none;
     width: var(--row-art);
     height: var(--row-art);
+    pointer-events: none;
     margin-block: 4px;
     border-radius: var(--sleeve-radius);
     overflow: hidden;
     box-shadow: 0 10px 20px -12px rgba(0, 0, 0, 0.6);
-  }
-
-  .preview {
-    position: relative;
-    display: block;
-    width: 100%;
-    height: 100%;
-    padding: 0;
-    border: 0;
-    border-radius: inherit;
-    background: none;
-    cursor: pointer;
-  }
-
-  .preview :global(.play-glyph.is-sm) {
-    right: 6px;
-    bottom: 6px;
   }
 
   .art.is-cover {

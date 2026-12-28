@@ -52,6 +52,21 @@ test('the selected composer is named on the card while its row keeps the albums 
   await expect(rows.nth(2).locator('.count')).toHaveCSS('opacity', '1');
 });
 
+test('expanding performers and works keeps both labels at their original contrast', async ({ page }) => {
+  await enter(page, 'classical');
+  await openCredits(page);
+  for (const name of ['credit-performers', 'credit-tracks'] as const) {
+    const control = action(page, name);
+    const color = await control.evaluate(node => getComputedStyle(node).color);
+    await control.click();
+    await expect(control).toHaveAttribute('aria-expanded', 'true');
+    await expect(control).toHaveCSS('color', color);
+    await control.click();
+    await expect(control).toHaveAttribute('aria-expanded', 'false');
+    await expect(control).toHaveCSS('color', color);
+  }
+});
+
 test('tracks continue the card above the tabs and follow the chosen composer', async ({ page }) => {
   await enter(page, 'classical');
   await openCredits(page);

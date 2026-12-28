@@ -122,8 +122,6 @@ export default {
   'slide05.avgYear': 'Année moyenne des titres en {year}',
   'slide05.topOne': 'Plus écouté',
   'slide05.sideB': 'Face B',
-  'slide05.listen': 'Écouter',
-  'slide05.pause': 'Pause',
   'slide05.songsCount': '{count} titres',
   'slide05.yearLabel': '{year}',
   'slide05.timelineTitle': 'Frise des années de sortie',

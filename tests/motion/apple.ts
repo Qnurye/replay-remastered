@@ -17,12 +17,18 @@ export async function importOfflineHistory(page: Page, csv?: string) {
   });
 }
 
-type LoginChart = 'annual' | 'monthly' | 'previews' | { coverColors: readonly string[]; albums?: readonly number[]; previews?: boolean };
+type LoginChart = 'annual' | 'monthly' | 'previews' | {
+  coverColors: readonly string[];
+  albums?: readonly number[];
+  topAlbums?: readonly number[];
+  previews?: boolean;
+};
 
 export async function prepareLogin(page: Page, chart: LoginChart = 'annual', entry = '/') {
   const hasPreviews = typeof chart === 'string' ? chart === 'previews' : chart.previews;
   const coverColors = typeof chart === 'string' ? [] : chart.coverColors;
   const albums = (typeof chart === 'object' && chart.albums) || Array.from({ length: 12 }, (_, index) => index);
+  const topAlbums = typeof chart === 'object' && chart.topAlbums;
   const coverColor = (index: number) => coverColors[index] ?? '223344';
   await page.route('https://api.music.apple.com/**', route => {
     const url = new URL(route.request().url());
@@ -38,7 +44,13 @@ export async function prepareLogin(page: Page, chart: LoginChart = 'annual', ent
     }));
     const annual = {
       id: String(REPORT_YEAR), type: 'music-summaries', attributes: { year: REPORT_YEAR, period: 'year' },
-      views: { 'top-songs': { data: songs } },
+      views: {
+        'top-songs': { data: songs },
+        ...(topAlbums && { 'top-albums': { data: topAlbums.map(album => ({
+          type: 'albums', id: String(701 + album),
+          attributes: { name: 'Album ' + album, artistName: 'Artist ' + album, artwork: songs[albums.indexOf(album)].attributes.artwork },
+        })) } }),
+      },
     };
     const months = chart === 'monthly' ? songs.map((song, index) => ({
       id: REPORT_YEAR + '-' + (index + 1), type: 'music-summaries',
