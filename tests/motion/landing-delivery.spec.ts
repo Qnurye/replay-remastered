@@ -26,10 +26,13 @@ test('all landing languages work without the report, parser or privacy downloads
   }
   await action(page, 'sheet-close').click();
   await expect(page.locator('.sheet')).toHaveCount(0);
+  await page.setViewportSize({ width: 320, height: 568 });
   await action(page, 'history-open').click();
   await expect(page.locator('.steps li')).toHaveCount(4);
   await action(page, 'import-upload').click();
   await expect(page.locator('.sheet input[type=file]')).toBeEnabled();
+  await expect(page.getByText('Apple Music - Play History Daily Tracks.csv', { exact: true })).toBeInViewport({ ratio: 0.95 });
+  await expect(page.locator('.drop-cta')).toBeInViewport({ ratio: 0.95 });
   expect(deferred).toEqual([]);
 });
 

@@ -40,15 +40,19 @@ test('history import explains each failure and recovers with a renamed ZIP witho
   await page.locator('.catalog input').first().uncheck();
   const input = page.locator('input[type=file]');
   const notice = page.locator('.sheet [role=alert]');
+  const dailyTracks = 'Apple Music - Play History Daily Tracks.csv';
+  const recommendation = page.getByText(dailyTracks, { exact: true });
+  await expect(recommendation).toBeInViewport();
+  await expect(input).toHaveAccessibleDescription(/Apple Music Activity.*Play History Daily Tracks\.csv/);
   const zip = (files: JSZip) => files.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
   const header = 'Date Played,Track Description,Play Duration Milliseconds\n';
   const csv = header + Array.from({ length: 12 }, (_, i) =>
     [REPORT_YEAR * 10000 + (i + 1) * 100 + 1, `Artist ${i} - Song ${i}`, 180000].join(',')).join('\n');
-  const music = await zip(new JSZip().file('sensitive/Apple Music - Play History Daily Tracks.csv', csv));
+  const music = await zip(new JSZip().file('sensitive/' + dailyTracks, csv));
   const other = await zip(new JSZip().file('sensitive.json', '[]'));
   const ambiguous = await zip(new JSZip().file('a.zip', music).file('b.zip', music));
   for (const [extension, buffer, reason, message] of [
-    ['zip', other, 'missing-csv', 'Play History'],
+    ['zip', other, 'missing-csv', '没找到播放记录'],
     ['zip', ambiguous, 'nested-zip', '请先解压'],
     ['zip', Buffer.from('broken'), 'zip-extract', '解压失败'],
     ['csv', Buffer.from('sensitive'), 'invalid-format', '文件格式'],
@@ -58,6 +62,13 @@ test('history import explains each failure and recovers with a renamed ZIP witho
     await input.setInputFiles({ name: 'sensitive.' + extension, mimeType: extension === 'zip' ? 'application/zip' : 'text/csv', buffer });
     await failed;
     await expect(notice).toContainText(message);
+    await expect(recommendation).toHaveCount(1);
+    if (reason === 'no-plays-in-year') {
+      await expect(notice).not.toContainText(dailyTracks);
+    } else {
+      await expect(notice).toContainText(dailyTracks);
+      await expect(notice).toContainText('Apple Music Activity');
+    }
     await expect(notice).toBeInViewport({ ratio: 0.95 });
     await expect(input).toBeEnabled();
     expect(events.filter(e => e.event === 'import_error').at(-1)).toMatchObject({ reason, file_type: extension });

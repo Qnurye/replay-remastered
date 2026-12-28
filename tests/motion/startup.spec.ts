@@ -362,6 +362,7 @@ test.describe('desktop after a slow first visit', () => {
       await action(page, 'reload-cancel').click();
       await expect(page.locator('dialog.reload')).toBeHidden();
       await expect(page.locator('.sheet [role=alert]')).toContainText('导入工具加载超时');
+      await expect(page.locator('.sheet [role=alert]')).not.toContainText('CSV');
       await expect(file).toBeEnabled();
       const picker = page.waitForEvent('filechooser');
       await action(page, 'import-pick').click();

@@ -6,7 +6,9 @@
   import type { TierBEnrichment } from '../types';
   import type { CatalogLookup } from '../tier-b';
   import { loadTierBParser } from '../preload';
+  import { DAILY_TRACKS_CSV } from '../history-files';
   import { APPLE_PRIVACY_URL, downloadReminder, reminderCalendar, reminderTime } from '../history-reminder';
+  import type { MessageKey } from '../i18n';
   import { historyReminder } from '../i18n/history-reminder';
   import requestLink from '../assets/privacy/request-link.png';
   import mediaTitle from '../assets/privacy/media-title.png';
@@ -23,7 +25,7 @@
     existing: TierBEnrichment | null;
     year: number;
     isParsing: boolean;
-    errorMessage: string | null;
+    failure: MessageKey | null;
     onClose: () => void;
     catalogAvailable: boolean;
     loadingCatalog: boolean;
@@ -35,7 +37,7 @@
   }
 
   let {
-    open, existing, year, isParsing, errorMessage, onClose, onSelectFile, onClearTierB,
+    open, existing, year, isParsing, failure, onClose, onSelectFile, onClearTierB,
     catalogAvailable, loadingCatalog, catalogProgress, onFillCatalog, onConnectAppleMusic,
   }: Props = $props();
   let catalog = $state(true);
@@ -51,6 +53,9 @@
   let reminder = $state<Date | 'failed'>();
   let showScreens = $state(false);
   const stepsId = $props.id();
+  const csvHintId = stepsId + '-csv';
+  const suggestCsvInAlert = $derived(failure === 'tierB.noHistory' || failure === 'tierB.parseError'
+    || failure === 'tierB.nestedZip' || failure === 'tierB.zipError');
   let flow = $state<HTMLDivElement>();
 
   $effect(() => {
@@ -128,7 +133,7 @@
 
   function revealError(node: HTMLElement) {
     node.closest('.sheet-body')?.scrollTo({ top: 0, behavior: 'instant' });
-    return fitReading(node, i18n.locale);
+    return fitReading(node, i18n.locale, '.error-message');
   }
 
   function dropTarget(node: HTMLElement) {
@@ -152,6 +157,13 @@
     };
   }
 </script>
+
+{#snippet csvHint()}
+  <p class="csv-hint" id={csvHintId}>
+    {i18n.t('tierB.csvHint')}
+    <strong dir="ltr">{DAILY_TRACKS_CSV}</strong>
+  </p>
+{/snippet}
 
 <NativeSheet analysisScreen={step === 'guide' ? 'import-guide' : 'import-upload'} {open} title={i18n.t(existing ? 'facts.manageAction' : 'tierB.title')} {onClose}>
   <div class="tier-b-flow" bind:this={flow}>
@@ -230,8 +242,13 @@
         </div>
       {:else}
         <div class="tier-b-step" transition:stepMotion={'upload'}>
-          {#if errorMessage}
-            <p class="error" role="alert" {@attach revealError}><ReadingText text={errorMessage} /></p>
+          {#if failure}
+            <div class="error" role="alert" {@attach revealError}>
+              <div class="error-message"><ReadingText text={i18n.t(failure, { year })} /></div>
+              {#if suggestCsvInAlert}
+                {@render csvHint()}
+              {/if}
+            </div>
           {/if}
 
           {#if existing}
@@ -256,8 +273,12 @@
             {/if}
           {/if}
 
+          {#if !suggestCsvInAlert}
+            {@render csvHint()}
+          {/if}
+
           <label class="dropzone" data-action="import-pick" class:is-dragging={isDragging} class:is-busy={isParsing} {@attach dropTarget}>
-            <input type="file" accept={ACCEPT} disabled={isParsing} onchange={handleInput} />
+            <input type="file" accept={ACCEPT} aria-describedby={csvHintId} disabled={isParsing} onchange={handleInput} />
             <span class="drop-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="26" height="26">
                 <path
@@ -538,6 +559,17 @@
     color: var(--text-primary);
   }
 
+  @media (max-height: 640px) {
+    .dropzone {
+      min-height: 0;
+      padding-block: 14px;
+    }
+
+    .drop-icon {
+      display: none;
+    }
+  }
+
   .drop-title {
     font-size: 15px;
     font-weight: 500;
@@ -560,6 +592,31 @@
     font-size: 14px;
     font-weight: 500;
     color: var(--lg-ink);
+  }
+
+  .csv-hint {
+    margin: 0;
+    color: var(--text-secondary);
+    text-align: center;
+    text-wrap: balance;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .csv-hint strong {
+    display: block;
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+    -webkit-touch-callout: default;
+    -webkit-user-select: all;
+    user-select: all;
+  }
+
+  .error .csv-hint {
+    margin-top: 6px;
+    text-align: start;
   }
 
   .error {
