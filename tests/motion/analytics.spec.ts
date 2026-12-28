@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
+import JSZip from 'jszip';
 import { counterSchema, type BrowserCounter } from '../../src/lib/counter-schema';
-import { SITE_ORIGIN } from '../../src/lib/season';
+import { REPORT_YEAR, SITE_ORIGIN } from '../../src/lib/season';
 import { channelLink } from '../../src/lib/short-links';
 import { importOfflineHistory, openLogin } from './apple';
 import { action, continueFromNotice, expect, test, turn } from './report';
@@ -30,6 +31,46 @@ function nextEvent(page: Page, name: BrowserCounter['event']) {
   return page.waitForResponse(response => response.url() === SITE_ORIGIN + '/c'
     && response.request().postDataJSON().event === name, { timeout: 15000 });
 }
+
+test('history import explains each failure and recovers with a renamed ZIP without sending file details', async ({ page }) => {
+  const events = await capture(page);
+  await page.goto(SITE_ORIGIN + '/');
+  await action(page, 'history-open').click();
+  await action(page, 'import-upload').click();
+  await page.locator('.catalog input').first().uncheck();
+  const input = page.locator('input[type=file]');
+  const notice = page.locator('.sheet [role=alert]');
+  const zip = (files: JSZip) => files.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+  const header = 'Date Played,Track Description,Play Duration Milliseconds\n';
+  const csv = header + Array.from({ length: 12 }, (_, i) =>
+    [REPORT_YEAR * 10000 + (i + 1) * 100 + 1, `Artist ${i} - Song ${i}`, 180000].join(',')).join('\n');
+  const music = await zip(new JSZip().file('sensitive/Apple Music - Play History Daily Tracks.csv', csv));
+  const other = await zip(new JSZip().file('sensitive.json', '[]'));
+  const ambiguous = await zip(new JSZip().file('a.zip', music).file('b.zip', music));
+  for (const [extension, buffer, reason, message] of [
+    ['zip', other, 'missing-csv', 'Play History'],
+    ['zip', ambiguous, 'nested-zip', '请先解压'],
+    ['zip', Buffer.from('broken'), 'zip-extract', '解压失败'],
+    ['csv', Buffer.from('sensitive'), 'invalid-format', '文件格式'],
+    ['csv', Buffer.from(header + '20010101,Artist 1 - Song 1,180000'), 'no-plays-in-year', String(REPORT_YEAR)],
+  ] as const) {
+    const failed = nextEvent(page, 'import_error');
+    await input.setInputFiles({ name: 'sensitive.' + extension, mimeType: extension === 'zip' ? 'application/zip' : 'text/csv', buffer });
+    await failed;
+    await expect(notice).toContainText(message);
+    await expect(notice).toBeInViewport({ ratio: 0.95 });
+    await expect(input).toBeEnabled();
+    expect(events.filter(e => e.event === 'import_error').at(-1)).toMatchObject({ reason, file_type: extension });
+  }
+  const success = nextEvent(page, 'import_success');
+  const buffer = await zip(new JSZip().file('01.zip', other).file('02.zip', music));
+  await input.setInputFiles({ name: 'sensitive.zip', mimeType: 'application/zip', buffer });
+  await success;
+  await expect(action(page, 'entry-continue')).toBeVisible();
+  expect(events.filter(e => e.event === 'import_start')).toHaveLength(6);
+  expect(events.filter(e => e.event === 'import_error')).toHaveLength(5);
+  expect(events.filter(e => e.event === 'import_success')).toHaveLength(1);
+});
 
 test('stopping a pending login reports cancellation and keeps the retry available', async ({ page }) => {
   await page.clock.install();

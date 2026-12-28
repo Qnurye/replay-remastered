@@ -141,6 +141,7 @@ it('categorizes imports without exposing the file name or parser messages', asyn
     expect(await parsePlayHistoryImport(file, 2026).catch(importReason)).toBe(reason);
   }
   expect(importReason(new Error('history-load-failed'))).toBe('module-load');
+  expect(importReason(new Error('nested-zip'))).toBe('nested-zip');
   expect(importContext(new File([], 'private.txt'), false)).toEqual({ import_mode: 'standalone', file_type: 'other' });
 });
 

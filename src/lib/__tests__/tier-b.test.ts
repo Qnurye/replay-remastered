@@ -195,6 +195,22 @@ it('keeps real zeroes and treats clock hour lists separately from playback durat
   expect(missing.skipRate).toBeNull();
 });
 
+it('identifies a blocked worker as a load failure before reading the file', async () => {
+  const cause = new DOMException('Blocked', 'SecurityError');
+  vi.stubGlobal('Worker', class {
+    constructor() {
+      throw cause;
+    }
+  });
+  try {
+    await expect(parsePlayHistoryImport(new File([csv], 'plays.csv'))).rejects.toMatchObject({
+      message: 'history-load-failed', cause,
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('separates a missing history worker after deployment from unreadable files', async () => {
   const terminate = vi.fn();
   vi.stubGlobal('Worker', class {
@@ -225,7 +241,9 @@ it('stops a stalled worker download without timing out local file parsing', asyn
   });
   try {
     const file = new File([csv], 'plays.csv');
-    const stalled = expect(parseTierBFile(file)).rejects.toThrow('history-load-failed');
+    const stalled = expect(parseTierBFile(file)).rejects.toMatchObject({
+      message: 'history-load-failed', cause: { name: 'TimeoutError' },
+    });
     await vi.advanceTimersByTimeAsync(15_000);
     expect(terminate).toHaveBeenCalledOnce();
     await stalled;

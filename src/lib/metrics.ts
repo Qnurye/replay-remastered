@@ -134,6 +134,7 @@ export function importReason(error: unknown) {
       case 'history-load-failed': return 'module-load';
       case 'zip-extract': return 'zip-extract';
       case 'missing-csv': return 'missing-csv';
+      case 'nested-zip': return 'nested-zip';
       case 'no-plays-in-year': return 'no-plays-in-year';
     }
   }

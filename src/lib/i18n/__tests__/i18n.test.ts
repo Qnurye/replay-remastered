@@ -180,6 +180,19 @@ it('states the report benefit before giving import instructions', () => {
   }
 });
 
+it.each(LOCALE_LIST)('gives distinct import recovery instructions in $value', ({ value: locale }) => {
+  const messages = MESSAGES[locale];
+  const failures = ['noHistory', 'noPlays', 'nestedZip', 'zipError', 'parseError', 'loadFailed', 'loadTimeout'] as const;
+  const copy = failures.map(reason => t(`tierB.${reason}`, { year: 2025 }, locale));
+  expect(new Set(copy).size).toBe(failures.length);
+  expect(copy.join(' ')).not.toMatch(/tierB\.|[{}]/);
+  for (const name of ['Play History', 'Play Activity', 'CSV']) expect(messages['tierB.noHistory']).toContain(name);
+  expect(messages['tierB.nestedZip']).toContain('CSV');
+  expect(messages['tierB.zipError']).toContain('ZIP');
+  expect(t('tierB.noPlays', { year: 2025 }, locale)).toContain('2025');
+  expect(messages['tierB.loadTimeout'] + messages['tierB.loadFailed']).not.toMatch(/ZIP|CSV/);
+});
+
 it.each(LOCALE_LIST)('keeps titles, chart notices and poster text in $value', ({ value: locale }) => {
   const titles = Object.values(listenerTitles[locale]);
   expect(titles.every(label => label.trim().length > 0)).toBe(true);

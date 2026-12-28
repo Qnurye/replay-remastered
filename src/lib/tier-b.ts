@@ -24,11 +24,19 @@ async function parseHistory(request: HistoryRequest): Promise<TierBEnrichment | 
     });
     return readHistory(request);
   }
-  const worker = new Worker(new URL('./tier-b.worker.ts', import.meta.url), { type: 'module' });
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL('./tier-b.worker.ts', import.meta.url), { type: 'module' });
+  } catch (cause) {
+    throw new Error('history-load-failed', { cause });
+  }
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await new Promise<TierBEnrichment | PlayHistoryImportResult>((resolve, reject) => {
-      timer = setTimeout(() => reject(new Error('history-load-failed')), workerLoadTimeoutMs);
+      timer = setTimeout(() => {
+        const cause = new DOMException('History worker startup timed out', 'TimeoutError');
+        reject(new Error('history-load-failed', { cause }));
+      }, workerLoadTimeoutMs);
       worker.onmessage = ({ data }: MessageEvent<'reading' | TierBEnrichment | PlayHistoryImportResult | { error: string }>) => {
         if (data === 'reading') return clearTimeout(timer);
         if ('error' in data) reject(new Error(data.error));

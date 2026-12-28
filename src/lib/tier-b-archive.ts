@@ -14,13 +14,24 @@ type StreamEntry = Entry & {
 const MAX_NESTED_BYTES = 512 * 1024 * 1024;
 const MAX_LIBRARY_BYTES = 64 * 1024 * 1024;
 const MAX_DEPTH = 2;
+const MAX_UNLABELLED_ARCHIVES = 8;
+const MAX_PROBE_BYTES = 64 * 1024 * 1024;
 const SOURCE_ORDER = ['daily', 'activity', 'tracks', 'recent', 'other'];
 const LIBRARY_NAME = 'apple music library tracks.json';
 const MEDIA_ARCHIVE = /^(?:apple )?media services(?: information)?(?: part \d+ of \d+)?(?: \(\d+\))?\.zip$/;
-const FAILURES = ['missing-csv', 'invalid-format', 'zip-extract', 'no-plays-in-year'];
+const MUSIC_EXPORT = /^(?:apple )?(?:music|media services|play history|play activity|track play history|recently played tracks)\b/;
+const LOCALIZED_EXPORT = [
+  '媒体服务', '媒體服務', 'メディアサービス', '미디어서비스',
+  'informations sur les services multimédias apple', 'información de apple media services',
+].map(name => name.replaceAll(' ', ''));
+const FAILURES = ['missing-csv', 'nested-zip', 'invalid-format', 'zip-extract', 'no-plays-in-year'];
+
+function normalizedName(name: string) {
+  return name.normalize('NFKC').toLowerCase().replace(/[_\p{Pd}]+/gu, ' ').replace(/\s+/g, ' ').trim();
+}
 
 function basename(entry: Entry) {
-  return entry.name.split('/').at(-1)!.toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return normalizedName(entry.name.split('/').at(-1)!);
 }
 
 function visible(entry: Entry) {
@@ -47,11 +58,24 @@ function historyCandidates(entries: Entry[]) {
     .sort((a, b) => SOURCE_ORDER.indexOf(a.source) - SOURCE_ORDER.indexOf(b.source));
 }
 
+function musicExport(part: string) {
+  const name = normalizedName(part);
+  if (MUSIC_EXPORT.test(name)) return true;
+  const compact = name.replace(/^apple/, '').replaceAll(' ', '');
+  return LOCALIZED_EXPORT.some(prefix => compact.startsWith(prefix));
+}
+
 function mediaArchives(entries: Entry[], hasHistory: boolean) {
   const nested = entries.filter(entry => /\.zip$/i.test(entry.name) && !/\.json\.zip$/i.test(entry.name));
-  const media = nested.filter(entry => MEDIA_ARCHIVE.test(basename(entry)));
-  if (media.length || hasHistory) return media;
-  return nested.length === 1 ? nested : [];
+  const primary: Entry[] = [];
+  const alternate: Entry[] = [];
+  const unlabelled: Entry[] = [];
+  for (const entry of nested) {
+    if (MEDIA_ARCHIVE.test(basename(entry)) || (nested.length === 1 && !hasHistory)) primary.push(entry);
+    else if (entry.name.split('/').some(musicExport)) alternate.push(entry);
+    else unlabelled.push(entry);
+  }
+  return { primary, alternate, unlabelled };
 }
 
 function streamEntry(entry: Entry, consume: (chunk: Uint8Array) => void) {
@@ -77,12 +101,12 @@ async function loadZip(bytes: ArrayBuffer | Uint8Array) {
   });
 }
 
-async function nestedZip(entry: Entry, maxBytes = MAX_NESTED_BYTES) {
+async function archiveBytes(entry: Entry, maxBytes: number) {
   const chunks: Uint8Array[] = [];
   let length = 0;
   await streamEntry(entry, chunk => {
     length += chunk.length;
-    if (length > maxBytes) throw new Error('zip-extract');
+    if (length > maxBytes) throw new Error('nested-zip');
     chunks.push(chunk);
   });
   const bytes = new Uint8Array(length);
@@ -91,7 +115,29 @@ async function nestedZip(entry: Entry, maxBytes = MAX_NESTED_BYTES) {
     bytes.set(chunk, offset);
     offset += chunk.length;
   }
-  return loadZip(bytes);
+  return bytes;
+}
+
+async function nestedZip(entry: Entry, maxBytes = MAX_NESTED_BYTES) {
+  return loadZip(await archiveBytes(entry, maxBytes));
+}
+
+async function unlabelledHistory(archives: Entry[]) {
+  if (archives.length > MAX_UNLABELLED_ARCHIVES) throw new Error('nested-zip');
+  let remaining = MAX_PROBE_BYTES;
+  let match: { entries: Entry[]; tables: ReturnType<typeof historyCandidates> } | undefined;
+  for (const entry of archives) {
+    const bytes = await archiveBytes(entry, remaining);
+    remaining -= bytes.length;
+    const archive = await loadZip(bytes).catch(() => undefined);
+    if (!archive) continue;
+    const entries = Object.values(archive.files).filter(visible);
+    const tables = historyCandidates(entries).filter(candidate => candidate.source !== 'other');
+    if (!tables.length) continue;
+    if (match) throw new Error('nested-zip');
+    match = { entries, tables };
+  }
+  return match;
 }
 
 async function readLibrary(siblings: Entry[], year: number) {
@@ -174,8 +220,7 @@ async function readArchive(archive: JSZip, request: HistoryRequest, depth: numbe
     failure = Math.max(failure, known < 0 && isHistory ? FAILURES.indexOf('invalid-format') : known);
   }
 
-  if (depth < MAX_DEPTH) {
-    const archives = mediaArchives(entries, candidates.some(candidate => candidate.source !== 'other'));
+  async function search(archives: Entry[]) {
     for (const entry of archives) {
       try {
         return await readArchive(await nestedZip(entry), request, depth + 1);
@@ -185,14 +230,33 @@ async function readArchive(archive: JSZip, request: HistoryRequest, depth: numbe
     }
   }
 
-  for (const { entry, source } of candidates) {
-    try {
-      if (source === 'daily') return await readDaily(entry, entries, request);
-      return await parseEntry(entry, request);
-    } catch (error) {
-      remember(error, onlyFile || source !== 'other');
+  async function readTables(files: Entry[], tables: typeof candidates) {
+    for (const { entry, source } of tables) {
+      try {
+        if (source === 'daily') return await readDaily(entry, files, request);
+        return await parseEntry(entry, request);
+      } catch (error) {
+        remember(error, onlyFile || source !== 'other');
+      }
     }
   }
+
+  const history = candidates.filter(candidate => candidate.source !== 'other');
+  const { primary, alternate, unlabelled } = mediaArchives(entries, history.length > 0);
+  const canDescend = depth < MAX_DEPTH;
+  const result = (canDescend ? await search(primary) : undefined)
+    ?? await readTables(entries, history)
+    ?? (canDescend ? await search(alternate) : undefined)
+    ?? await readTables(entries, candidates.filter(candidate => candidate.source === 'other'));
+  if (result) return result;
+  if (failure === 0 && depth === 0 && unlabelled.length) {
+    const match = await unlabelledHistory(unlabelled);
+    if (match) {
+      const found = await readTables(match.entries, match.tables);
+      if (found) return found;
+    }
+  }
+  if (failure === 0 && !canDescend && (primary.length || alternate.length)) throw new Error('nested-zip');
   throw new Error(FAILURES[failure]);
 }
 

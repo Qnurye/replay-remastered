@@ -196,7 +196,18 @@
 
 `api_group` 区分年报主请求、分页、目录、月度、往年、评分、资料库和近期播放。主请求错误按最终结果记为 `blocking` 或 `recovered`，补充请求失败记为 `degraded`。不发送接口 URL 或歌曲编号。
 
-`file_type` 仅区分 `zip`、`csv` 和 `other`。导入失败原因 `reason` 区分 `zip-extract`、`missing-csv`、`invalid-format`、`no-plays-in-year` 和 `module-load`。文件没有目标年份的记录会单独计数。
+`file_type` 仅区分用户选择的文件类型 `zip`、`csv` 和 `other`。ZIP 内的 CSV 不算一次单独导入。每次选文件记录一次尝试，同一浏览器可能先成功再失败。没有文件名、内容或文件指纹，不能判断各次尝试是否使用了同一份文件。
+
+| `import_error.reason` | 含义 |
+| --- | --- |
+| `missing-csv` | 未识别到可用的播放历史表，可能选了其他分卷 |
+| `nested-zip` | 多个内层包都可能包含播放历史，或达到嵌套、数量、解压大小上限，需要手动解压选择 |
+| `zip-extract` | ZIP 无法打开或解压 |
+| `invalid-format` | 文件格式或播放历史表无法解析 |
+| `no-plays-in-year` | 文件可读，但没有目标年份的播放记录 |
+| `module-load` | 导入依赖或解析 Worker 启动失败。可按同页 `$exception` 的 `component = import` 和 `error_kind` 区分超时等原因 |
+
+同一页面同一组件的加载异常只记录一次。一次失败可以同时出现 `import_error` 和 `$exception`，分析导入结果时只数前者。旧版会把 `TimeoutError` 归入 `Unknown`，不能以零次超时解释缺失值。
 
 ### 隐私和故障追踪
 
@@ -249,10 +260,13 @@ Worker 线程中未捕获的错误会转到页面的 `window`，此时 `event.er
 | 昨日设备与浏览器 | [devices.sql](posthog/devices.sql) | 新增为 SQL 表，如需日报邮件展示，在原订阅中勾选新表 |
 | 地区与城市 / 章节 / 分阶段 P95 | [regions.sql](posthog/regions.sql) · [chapters.sql](posthog/chapters.sql) · [speed.sql](posthog/speed.sql) | 可在 SQL 编辑器单独查看 |
 
-三条邮件告警共用 [上一完整小时](https://us.posthog.com/project/831593/insights/7fB1IZXx)。用 [alerts.sql](posthog/alerts.sql) 原位更新一次，保留列名、收件人、检查频率和阈值。
+四条邮件告警共用 [上一完整小时](https://us.posthog.com/project/831593/insights/7fB1IZXx)。用 [alerts.sql](posthog/alerts.sql) 原位更新，保留已有列名、收件人和每小时检查频率。
 
 - `rate_limits > 4` 只看阻断报告的 429。多个补充接口同时失败不会计入。
 - `report_gap > 0` 统计上一个完整小时结束的连接。至少 10 次取得授权会话，排除取消、弹窗被拦和授权不可用，且没有成功打开当年报告。
-- `import_spike > 0` 至少 5 次导入、3 次技术失败且失败占比至少 40%。没有当年记录不计入技术失败。
+- [导入文件识别失败](https://us.posthog.com/project/831593/alerts?alert_type=insights&alert_id=01a29298-e2b7-7d9f-b0bf-0852a93f18ff)（`import_spike > 0`）要求至少 5 个浏览器参与导入，其中至少 3 个遇到文件识别、解压或格式错误（`file_failures`），且占比至少 40%。
+- [导入模块加载失败](https://us.posthog.com/project/831593/alerts?alert_type=insights&alert_id=01a2bb89-3b67-777b-beb0-3f7cdb8342ee)（`import_load_spike > 0`）要求至少 2 个浏览器遇到 `module-load`（`load_failures`），且占比至少 40%。
 
-保存后确认三条告警仍启用，订阅时间、时区和所选卡片保持预期。查询只读验证不会发送测试邮件。
+两条导入告警的分母 `import_clients` 是上一完整小时内出现导入开始、成功或失败事件的不同 `distinct_id` 数，包含跨小时才返回结果的导入。按浏览器去重，无法保存标识时按临时页面计，排除旧版一次性编号和 `utm_content=smoke`。同一浏览器每类失败最多计一次，重试成功不会抹掉之前遇到的问题。没有当年记录不计为失败。`import_starts` 和 `import_errors` 保留次数口径供排查。
+
+保存后确认四条告警仍启用，订阅时间、时区和所选卡片保持预期。查询只读验证不会发送测试邮件。
