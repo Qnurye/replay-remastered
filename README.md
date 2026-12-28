@@ -135,6 +135,10 @@
 
 在 [Apple 数据与隐私](https://privacy.apple.com/) 申请 Apple Media Services 数据副本。直接选择包含 Apple Music 播放历史的分卷 ZIP 即可，无需解压。也可以选择内层 `Apple_Media_Services.zip` 或一份播放历史 CSV。首页导入只取 2026 年，已打开的 Apple Music 报告按其实际年份筛选。
 
+下载了多份 ZIP 时，可以在解压后的文件中搜索 `Play History` 或 `Play Activity`，再按下表选择 CSV。只有资料库、购买记录或视频播放记录的文件不能生成听歌报告。
+
+浏览器优先检查 Apple 媒体服务分卷和播放历史表，也会识别本地化的服务名称和音乐文件夹。外层 ZIP 里有多个名称不明的 ZIP 时，若常规查找没有结果，会在本机检查最多 8 个内层 ZIP 的目录，这些 ZIP 解压出来的总大小上限为 64 MiB。只有一份包含可识别的播放历史表时才会自动选用。遇到多份候选、超过检查上限或嵌套超过两层，请先解压外层 ZIP 再选文件。
+
 「导入播放历史」里的图解标出申请入口、Apple 媒体服务选项和提交按钮，截图来自 [Apple 公开说明](https://www.apple.com/legal/dma/NCS-March-2026.pdf#page=215)和 [OnRepeat 的 Apple 导出指南](https://onrepeatstats.com/guides/apple-music-listening-history)。图片随网站提供，界面文字会随 Apple 账户的语言变化。
 
 申请后可以点「已申请？7 天后提醒我」。打开下载的 `.ics` 文件，在日历中确认添加。日程安排在点击七天后的当地时间上午 10 点。网站不读取日历，也看不到 Apple 的准备进度，实际可下载时间以 Apple 的通知为准。

@@ -126,6 +126,11 @@
     input.value = '';
   }
 
+  function revealError(node: HTMLElement) {
+    node.closest('.sheet-body')?.scrollTo({ top: 0, behavior: 'instant' });
+    return fitReading(node, i18n.locale);
+  }
+
   function dropTarget(node: HTMLElement) {
     const over = (event: DragEvent) => {
       event.preventDefault();
@@ -226,7 +231,7 @@
       {:else}
         <div class="tier-b-step" transition:stepMotion={'upload'}>
           {#if errorMessage}
-            <p class="error" role="alert" {@attach node => fitReading(node, i18n.locale)}><ReadingText text={errorMessage} /></p>
+            <p class="error" role="alert" {@attach revealError}><ReadingText text={errorMessage} /></p>
           {/if}
 
           {#if existing}
@@ -559,6 +564,7 @@
 
   .error {
     margin: 0;
+    overflow-wrap: anywhere;
     padding: 11px 14px;
     border-radius: 14px;
     background: color-mix(in srgb, var(--lg-ink) 8%, transparent);

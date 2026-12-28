@@ -87,6 +87,13 @@
   let catalogProgress = $state('');
   let catalogRequest: AbortController | undefined;
   let tierBFailure = $state<MessageKey | null>(null);
+  const importFailureMessages = {
+    'missing-csv': 'tierB.noHistory',
+    'nested-zip': 'tierB.nestedZip',
+    'zip-extract': 'tierB.zipError',
+    'invalid-format': 'tierB.parseError',
+    'no-plays-in-year': 'tierB.noPlays',
+  } as const;
   let importVersion = 0;
   const liveReport = $derived(sources?.official ?? (activeDataset?.source === 'apple-music' && activeDataset.songs.length ? activeDataset : undefined));
   const importYear = $derived(liveReport?.year ?? REPORT_YEAR);
@@ -179,6 +186,9 @@
   }
 
   const tierBError = $derived(tierBFailure ? i18n.t(tierBFailure, { year: importYear }) : null);
+  const reloadMessage = $derived(activeDataset ? 'common.reportLoadFailed'
+    : tierBOpen && (tierBFailure === 'tierB.loadTimeout' || tierBFailure === 'tierB.loadFailed') ? tierBFailure
+    : 'common.loadFailed');
 
   $effect(() => {
     document.documentElement.lang = i18n.meta.htmlLang;
@@ -562,9 +572,12 @@
       if (version !== importVersion) return;
       const reason = importReason(error);
       count({ event: 'import_error', ...context, reason });
-      if (reason === 'module-load') return showLoadError(error instanceof Error ? error.cause ?? error : error, 'import');
-      tierBFailure = reason === 'no-plays-in-year' ? 'tierB.noPlays'
-        : reason === 'missing-csv' ? 'tierB.noHistory' : 'tierB.parseError';
+      if (reason === 'module-load') {
+        const cause = error instanceof Error ? error.cause ?? error : error;
+        tierBFailure = cause instanceof Error && cause.name === 'TimeoutError' ? 'tierB.loadTimeout' : 'tierB.loadFailed';
+        return showLoadError(cause, 'import');
+      }
+      tierBFailure = importFailureMessages[reason];
     } finally {
       if (version === importVersion) {
         isParsingTierB = false;
@@ -692,7 +705,7 @@
       onConnectAppleMusic={() => requestAppleMusic()}
       year={importYear}
       isParsing={isParsingTierB}
-      errorMessage={tierBError}
+      errorMessage={reloadOpen ? null : tierBError}
       onClose={closeTierBModal}
       onSelectFile={handleSelectTierBFile}
       onClearTierB={handleClearTierB}
@@ -719,7 +732,7 @@
 {/if}
 
 <dialog class="reload" bind:this={reloadNotice} aria-labelledby="reload-message" onclose={closeReloadNotice}>
-  <p id="reload-message" {@attach reloadOpen ? node => fitReading(node, i18n.locale) : undefined}>{i18n.t(activeDataset ? 'common.reportLoadFailed' : 'common.loadFailed')}</p>
+  <p id="reload-message" {@attach reloadOpen ? node => fitReading(node, i18n.locale) : undefined}>{i18n.t(reloadMessage)}</p>
   <form method="dialog">
     <button data-action="reload-cancel" type="submit">{i18n.t('common.close')}</button>
     <button data-action="reload-confirm" type="button" disabled={reload.pending} aria-busy={reload.pending} onclick={reload.request}>

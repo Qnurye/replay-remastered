@@ -46,7 +46,7 @@ export const connectionFailures = [
 ] as const;
 export const reportDurations = ['under-2s', '2-5s', '5-10s', '10-30s', '30s-plus'] as const;
 export const exportStages = ['render', 'download', 'share'] as const;
-export const importFailures = ['zip-extract', 'missing-csv', 'invalid-format', 'no-plays-in-year', 'module-load'] as const;
+export const importFailures = ['zip-extract', 'missing-csv', 'nested-zip', 'invalid-format', 'no-plays-in-year', 'module-load'] as const;
 export const issueTypes = ['musickit-init', 'module-load', 'poster-render', 'poster-download', 'poster-share', 'uncaught', 'unhandled-rejection'] as const;
 export const components = ['app', 'landing', 'report', 'chapter', 'poster', 'musickit', 'apple-api', 'import', 'demo', 'error-page'] as const;
 export const errorKinds = [
