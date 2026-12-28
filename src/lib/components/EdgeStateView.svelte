@@ -15,13 +15,14 @@
   interface Props {
     state: EdgeState;
     offerBrowser?: boolean;
+    help?: string;
     onBackToLanding: () => void;
     onOpenSample: () => void;
     onRetry?: () => void;
     onOpenHistory?: () => void;
   }
 
-  let { state: edgeState, offerBrowser, onBackToLanding, onRetry, onOpenSample, onOpenHistory }: Props = $props();
+  let { state: edgeState, offerBrowser, help, onBackToLanding, onRetry, onOpenSample, onOpenHistory }: Props = $props();
 
   const glyphs: Record<ErrorCode | 'empty', string> = {
     'auth-cancelled': 'M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM3 9h18M10 12l4 4M14 12l-4 4',
@@ -39,8 +40,7 @@
   const palette = stagePalette('#8f8a84');
   const embedded = embeddedBrowser(navigator.userAgent);
   const failure = $derived(edgeState.kind === 'error' ? edgeState.code : undefined);
-  const cause = $derived(edgeState.kind === 'empty' ? i18n.t('edge.emptyTitle')
-    : embedded && failure === 'auth-cancelled' ? i18n.t('edge.browserHint') : edgeState.detail || edgeState.message);
+  const cause = $derived(edgeState.kind === 'empty' ? i18n.t('edge.emptyTitle') : edgeState.detail || edgeState.message);
   const retry = $derived(failure && failure !== 'no-developer-token' ? onRetry : undefined);
 </script>
 
@@ -63,6 +63,9 @@
     <div class="cause" role="status">
       <span class="glyph">{@render icon(glyphs[failure ?? 'empty'])}</span>
       <h1 class="title">{readingUnits(cause)}</h1>
+      {#if help}
+        <p class="help">{readingUnits(help)}</p>
+      {/if}
     </div>
     {#if retry}
       <div class="recovery">
@@ -208,6 +211,18 @@
 
   .title:lang(zh) {
     font-weight: 600;
+  }
+
+  .help {
+    margin: 0;
+    max-width: 34ch;
+    color: var(--text-secondary);
+    font: 400 15px/1.45 var(--font-ui);
+    text-wrap: balance;
+  }
+
+  .help:lang(ko) {
+    word-break: keep-all;
   }
 
   .recovery {

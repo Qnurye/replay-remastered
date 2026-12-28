@@ -84,7 +84,12 @@ export async function withSessionRecovery<T>(
     } catch (error) {
       if (signal?.aborted) throw signal.reason;
       if (controller.signal.aborted) throw new AppleAuthError('apple-api', 'timeout', error);
-      if (!isAppleMusicAuthError(error)) throw error;
+      if (error instanceof AppleAuthError) throw error;
+      if (!isAppleMusicAuthError(error)) {
+        const reason = error instanceof AppleMusicHttpError ? httpReason(error.status)
+          : error instanceof SyntaxError ? 'invalid-response' : 'unknown';
+        throw new AppleAuthError('apple-api', reason, error);
+      }
       const replacement = rejectSession(current);
       if (current !== session || !replacement || replacement.musicUserToken === current.musicUserToken) {
         throw new AppleAuthError('apple-api', httpReason(error.status), error);
@@ -100,6 +105,25 @@ export async function withSessionRecovery<T>(
 
 function annualSummary(response: MusicSummaryResponse) {
   return response.data?.find((summary) => summary.attributes?.period === 'year');
+}
+
+function validateSummaries(response: MusicSummaryResponse) {
+  if (!Array.isArray(response?.data)
+    || response.data.some(item => !item?.attributes?.period)
+    || (!response.data.length && 'errors' in response && Array.isArray(response.errors) && response.errors.length)
+    || (response.included !== undefined && !Array.isArray(response.included))) {
+    throw new AppleAuthError('apple-api', 'invalid-response');
+  }
+  const annual = annualSummary(response);
+  const views = annual?.views;
+  if (views !== undefined) {
+    if (!views || typeof views !== 'object' || Array.isArray(views)) throw new AppleAuthError('apple-api', 'invalid-response');
+    for (const key of ['top-songs', 'top-artists', 'top-albums'] as const) {
+      const view = views[key];
+      if (view !== undefined && !Array.isArray(view?.data)) throw new AppleAuthError('apple-api', 'invalid-response');
+    }
+  }
+  return annual;
 }
 
 function directResource(item: MusicSummaryPeriodItem, type: ResourceType): Resource | undefined {
@@ -290,6 +314,9 @@ export async function fetchMusicSummaries(
       credentials: 'omit',
       cache: 'no-store',
       redirect: 'error',
+    }).catch(error => {
+      if (signal?.aborted) throw signal.reason;
+      throw new AppleAuthError('apple-api', 'network', error);
     });
     if (response.status !== 200) {
       const status = apiFailure(response.status);
@@ -361,7 +388,7 @@ export async function fetchMusicSummaries(
   }
 
   const response = await summaries(request, 'latest');
-  const annual = annualSummary(response);
+  const annual = validateSummaries(response);
   if (!annual) return normalizeMusicSummaryResponse(response, options);
   onProgress?.({ stage: 'summary' });
   const currentMonths = monthlySummaries(response, Number(annual.attributes.year ?? expectedYear));

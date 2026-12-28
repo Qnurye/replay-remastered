@@ -393,7 +393,8 @@ export async function authorizeAppleMusic(
 export function resetAfterConnectionFailure(error: unknown) {
   if (error instanceof AppleAuthError && error.failure.auth_reason === 'session-changed') return;
   if (error instanceof AppleAuthError && error.failure.auth_stage === 'authorize'
-    && error.failure.auth_reason !== 'invalid-token' && !prepared?.instance.isAuthorized) return;
+    && error.failure.auth_reason !== 'invalid-token' && error.failure.auth_reason !== 'invalid-developer-token'
+    && !prepared?.instance.isAuthorized) return;
   resetMusicKit();
 }
 

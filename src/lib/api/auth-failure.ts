@@ -30,24 +30,41 @@ export function httpReason(status: number): AuthReason {
   return 'invalid-response';
 }
 
+function responseStatus(error: unknown): number | undefined {
+  if (!error || typeof error !== 'object') return;
+  const data = 'data' in error ? error.data : undefined;
+  for (const source of [error, data]) {
+    if (!source || typeof source !== 'object' || !('status' in source)) continue;
+    const value = source.status;
+    if (typeof value === 'number' && Number.isInteger(value) && value >= 400 && value < 600) return value;
+    if (typeof value === 'string' && /^[45]\d\d$/.test(value)) return Number(value);
+  }
+}
+
 export function musicKitReason(error: unknown, status?: AuthSignals['auth_status']): AuthReason {
+  const http = responseStatus(error);
+  if (http) return httpReason(http);
+  if (status === 'denied' || status === 'unavailable') return status;
   const text = describeMusicKitError(error).toLowerCase().replace(/[_-]/g, ' ');
+  if (/quota exceeded|too many requests|rate limit/.test(text)) return 'rate-limited';
+  if (/service unavailable|server error/.test(text)) return 'service-unavailable';
+  if (/storefront country code error|account error/.test(text)) return 'account-info';
   if (/time ?out|timed out|超时/.test(text)) return 'timeout';
   if (/securityerror/.test(text)) return 'security';
   if (/(popup|pop up|window).{0,24}closed|closed.{0,24}(popup|window)|窗口.*关闭/.test(text)) return 'popup-closed';
-  if (/cancel|取消/.test(text)) return 'cancelled';
   if (/(popup|pop up|window).{0,24}block|block.{0,24}(popup|pop up|window)|弹窗.*拦截/.test(text)) return 'popup-blocked';
-  if (/notallowederror|not allowed/.test(text)) return 'not-allowed';
+  if (/notallowederror|not allowed|user interaction required/.test(text)) return 'not-allowed';
+  if (/cancel|取消|abort/.test(text)) return 'aborted';
+  if (/invalid developer token|missing or empty developer token/.test(text)) return 'invalid-developer-token';
+  if (/invalid (music user )?token|token (?:has )?expired/.test(text)) return 'invalid-token';
+  if (/access denied/.test(text)) return 'access-denied';
   if (/denied|declined|拒绝/.test(text)) return 'denied';
-  if (/abort/.test(text)) return 'aborted';
   if (/network|offline|failed to fetch|load failed|internet connection|网络/.test(text)) return 'network';
   if (/not supported|notsupportederror|unsupported/.test(text)) return 'unsupported';
-  if (/invalid (developer |music user )?token|token (?:has )?expired/.test(text)) return 'invalid-token';
-  if (error && typeof error === 'object' && 'status' in error && typeof error.status === 'number'
-    && error.status >= 400 && error.status < 600) return httpReason(error.status);
-  if (status === 'denied' || status === 'unavailable') return status;
+  if (/parse error|invalid response/.test(text)) return 'invalid-response';
   if (/unauthori[sz]ed|not authori[sz]ed/.test(text)) return 'unauthorized';
   if (/authorization error|authorization failed|failed to authori[sz]e/.test(text)) return 'authorization-error';
+  if (status === 'authorized' || status === 'restricted') return 'account-info';
   return 'unknown';
 }
 
@@ -55,7 +72,7 @@ export function musicKitFailure(error: unknown) {
   if (error instanceof AppleAuthError) {
     const { auth_reason: reason, auth_stage: stage } = error.failure;
     if (stage === 'authorize' && reason === 'popup-blocked') return 'popup-blocked';
-    if (stage === 'authorize' && (reason === 'cancelled' || reason === 'popup-closed')) return 'auth-cancelled';
+    if (stage === 'authorize' && reason === 'cancelled') return 'auth-cancelled';
     if (reason === 'session-changed') return 'auth-cancelled';
     if (reason === 'network') return 'network';
     if (stage === 'developer-token') return 'no-developer-token';
@@ -65,8 +82,7 @@ export function musicKitFailure(error: unknown) {
   if (/no-developer-token/i.test(message)) return 'no-developer-token';
   const reason = musicKitReason(error);
   if (reason === 'popup-blocked') return 'popup-blocked';
-  if (reason === 'cancelled' || reason === 'popup-closed') return 'auth-cancelled';
+  if (/auth-cancelled/i.test(message)) return 'auth-cancelled';
   if (reason === 'network') return 'network';
-  if (reason !== 'unknown' || /musickit|popup|configure|unavailable|授权失败|不可用/i.test(message)) return 'auth-unavailable';
-  return 'network';
+  return 'auth-unavailable';
 }

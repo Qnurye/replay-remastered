@@ -225,7 +225,7 @@ test('Safari keeps the direct path and can reopen a stalled login with a single 
   await expect(page.locator('main.canvas .slide-frame')).toHaveAttribute('data-slide', 'color-ribbon');
 });
 
-test('returning from Apple without confirmation retries three times before showing recovery', async ({ page }) => {
+test('returning without Apple confirmation waits for a manual retry', async ({ page }) => {
   await page.clock.install();
   await page.setViewportSize({ width: 320, height: 568 });
   await openLogin(page);
@@ -239,26 +239,44 @@ test('returning from Apple without confirmation retries three times before showi
     await page.clock.fastForward(2_100);
   };
 
-  for (const attempt of [2, 3, 4]) {
-    await exitApple();
-    await expect(root).toHaveAttribute('data-login-count', String(attempt));
-    await expect(page.locator('.launch')).toBeVisible();
-    await expect(page.locator('.edge')).toHaveCount(0);
-  }
   await exitApple();
   await expect(page.locator('.launch')).toHaveCount(0);
-  await expect(root).toHaveAttribute('data-login-count', '4');
-  await expect(page.locator('.edge [role="status"]')).toContainText('Apple Music');
+  await expect(root).toHaveAttribute('data-login-count', '1');
+  await expect(page.locator('.edge [role="status"]')).toContainText('没有收到 Apple 的授权确认');
   await expect(action(page, 'copy-link')).toHaveCount(0);
   await expect(action(page, 'retry')).toBeInViewport({ ratio: 1 });
   await expect(action(page, 'home')).toHaveAccessibleName('回到首页');
   await action(page, 'retry').click();
-  await expect(root).toHaveAttribute('data-login-count', '5');
-  await exitApple();
-  await expect(root).toHaveAttribute('data-login-count', '6');
+  await expect(root).toHaveAttribute('data-login-count', '2');
   await page.evaluate(() => window.dispatchEvent(new Event('accept-login')));
   await continueFromNotice(page);
   await expect(page.locator('main.canvas .slide-frame')).toHaveAttribute('data-slide', 'color-ribbon');
+});
+
+test('annual chart failures keep a valid login and offer the appropriate retry', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await openLogin(page);
+  const responses = [
+    [429, '请求较多，请稍后再试'],
+    [503, '暂时无法读取年度榜单，请稍后重试'],
+    [200, '未能读取年度榜单，请重试'],
+    [403, '无法访问 Apple Music 数据，请重新连接'],
+  ] as const;
+  let status = 429;
+  await page.route('https://api.music.apple.com/**', route => route.fulfill({
+    status, json: { errors: [{ detail: 'private server message' }] }, headers: { 'Access-Control-Allow-Origin': '*' },
+  }));
+  for (const [next, message] of responses) {
+    status = next;
+    if (next === 429) await page.evaluate(() => window.dispatchEvent(new Event('accept-login')));
+    else await action(page, 'retry').click();
+    await expect(page.locator('.edge h1')).toHaveText(message);
+    await expect(page.locator('.edge .help')).toHaveCount(0);
+    await expect(action(page, 'retry')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('html')).toHaveAttribute('data-login-count', '1');
+  }
+  await action(page, 'retry').click();
+  await expect(page.locator('html')).toHaveAttribute('data-login-count', '2');
 });
 
 test('only a reported popup block shows the popup hint on a manual login retry', async ({ page }) => {
@@ -268,7 +286,7 @@ test('only a reported popup block shows the popup hint on a manual login retry',
   }, code);
   await fail('ACCESS_DENIED');
   const feedback = page.locator('.edge [role="status"]');
-  await expect(feedback).toContainText('允许访问');
+  await expect(feedback).toContainText('无法访问 Apple Music 数据');
   await expect(feedback).not.toContainText('允许弹窗');
   await expect(action(page, 'copy-link')).toHaveCount(0);
   await action(page, 'retry').click();

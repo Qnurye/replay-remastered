@@ -157,7 +157,8 @@
 
 | 连接结果字段 | 记录条件 |
 | --- | --- |
-| `auth_prompt` | 用户点了「打开 Apple Music 登录页」（`connect-continue`）。`activation` 表示准备就绪时点击激活已过期，`stalled` 表示最近一次调用后没有观察到页面切出。两者都保留原连接的 `attempt_id`。 |
+| `auth_prompt` | 用户点了「打开 Apple Music 登录页」（`connect-continue`）。`activation` 表示准备就绪时点击激活已过期，`stalled` 表示本轮已尝试打开登录页，用户点击后再次调用授权。`focus` 表示请求聚焦已打开的登录页。三者都保留原连接的 `attempt_id`。 |
+| `auth_status_source` | `event` 表示从状态事件本身读到该值，`snapshot` 表示从 SDK 当前状态属性读取。没有有效状态时留空。 |
 | `auth_recovery` | 从 MusicKit 已确认的会话中取得凭证。`confirmed` 表示授权回调还在等待，`late` 表示收到模糊失败或空结果后在两秒内取得确认。 |
 | `auth_token_retry` | 本站开发者令牌请求超时或遇到网络故障，在线时自动重试一次。重试时才记录 `true`。 |
 
@@ -168,13 +169,18 @@
 | `developer-token` | 未启用、请求超时、HTTP 状态分组或响应无效 |
 | `sdk-load` / `sdk-configure` | 脚本加载失败、初始化失败或没有可用实例 |
 | `authorize` | 弹窗被拦截或关闭、明确取消、拒绝访问、中断、Apple 未授权或缺少用户令牌 |
-| `session` / `apple-api` | 等待授权时会话已切换，或年报接口返回 401 或 403 且没有成功恢复 |
+| `session` | 等待授权时会话已切换 |
+| `apple-api` | 年报接口拒绝凭证且恢复失败、请求超时、限流、服务端错误、网络错误或响应无效 |
 
-登录页关闭后，如果 MusicKit 报错且没有明确的授权结果，网页最多自动重试 3 次。这些重试共用一个 `attempt_id`，只记一次 `connect_click` 和一次最终的 `connect_result`。在错误页点「再试一次」才开始新的连接。
+登录页关闭或 SDK 返回模糊错误时，本站会在前台等候两秒，给迟到的授权结果留出时间。没有收到结果时由用户决定是否重试。点「再试一次」产生新的 `attempt_id`。点「打开 Apple Music 登录页」会尝试聚焦现有窗口或用新的点击打开登录页，沿用当前 `attempt_id`。
+
+本站点击取消记为 `cancelled`。窗口已关闭记为 `popup-closed`，SDK 报告流程中断记为 `aborted`，只有通用拒绝信息时保留 `unauthorized` 或 `authorization-error`。这些信号无法判断 Apple 页面是否出现订阅、设备或地区提示。已停止的登录窗口不能为新连接提供确认。
 
 `auth_activation` 记录最后一次调用 MusicKit 授权时浏览器是否仍有临时用户激活。`auth_page` 记录整次授权期间本站页面是否曾隐藏（`hidden`）、仅失焦（`blurred`）或未观察到变化（`unchanged`）。复用会话、未调用授权或浏览器不支持时相应字段留空。
 
-`auth_status` 保留本次授权期间最近一次明确的 MusicKit 状态。即使 SDK 随后重置，仍可区分拒绝访问（`denied`）、服务不可用（`unavailable`）、访问受限（`restricted`）和已授权（`authorized`）。只有未确定状态时记为 `undetermined`，无法读取时留空。未确定不能说明用户关闭了窗口。
+`auth_status` 保留本轮观察到的 MusicKit 状态，忽略授权开始前残留的失败值。状态 `-1` 记作 `unavailable`，可能来自 Apple 的订阅引导。单凭该值无法判断订阅、地区或服务状态。`denied` 表示拒绝授权，`restricted` 在取得有效用户凭证后仍可生成报告，`authorized` 只代表 SDK 已授权。`undetermined` 表示结果未定，无法读取时留空。
+
+`result=auth-unavailable` 汇总多种失败。核对「这次没能连接 Apple Music」时筛选 `auth_stage=authorize` 且 `auth_reason=unavailable`。单独的 SDK 错误名 `SERVICE_UNAVAILABLE` 归为 `service-unavailable`。结构化 HTTP 状态优先于错误文本。个人接口的 401、403 不足以证明用户拒绝授权或凭证已过期。
 
 年报接口拒绝凭证后，只有 MusicKit 已有不同的授权凭证时才会自动重试一次。手动重新连接时也会检查凭证。`auth_credential` 只记录比较结果。相同（`same`）的凭证会被拦下，不同（`different`）的凭证可以继续请求。
 
@@ -182,7 +188,7 @@
 
 从首页进入 Apple Music 报告时，首帧绘制期间只在 `sessionStorage` 暂存开始时间。渲染完成、正常离开或超时会清除标记。若同一标签页意外中断后在 90 秒内重新打开，且有已保存的会话，会尝试一次轻量渲染。`connect_progress.trigger` 为 `render-resume`，`connect_result` 带 `render_resume = true`，不重复记 `connect_click`。这个信号只能说明上次渲染没有正常结束，无法判断中断原因。
 
-仅凭用户激活、页面状态或 MusicKit 的通用 `Unauthorized` 错误无法判定弹窗是否被拦截。移动版 Safari 自动重试没有拿到窗口时，会提示用户手动打开。点「打开 Apple Music 登录页」后仍未拿到窗口，或 MusicKit 明确报告弹窗被拦截，才记作 `popup-blocked`。无法识别的原因记作 `unknown`，具体分类见[枚举](../src/lib/metric-fields.ts)。不上传外部页面、Apple 返回的错误原文、账号或令牌。
+仅凭用户激活、页面状态或 MusicKit 的通用 `Unauthorized` 错误无法判定弹窗是否被拦截。首次打开登录页没有拿到窗口时，会提示用户手动打开。点「打开 Apple Music 登录页」后仍未拿到窗口，或 MusicKit 明确报告弹窗被拦截，才记作 `popup-blocked`。无法识别的原因记作 `unknown`，具体分类见[枚举](../src/lib/metric-fields.ts)。不上传外部页面、Apple 返回的错误原文、账号或令牌。
 
 `report_ms` 为点击至本次操作结束的总时间。`auth_ms`、`fetch_ms` 和 `render_ms` 分别记录授权、请求数据、首次挂载所用时间。自动重试耗时累加，未执行的阶段留空。毫秒数取整到最接近的 50 毫秒，上限一小时。成功时保留原有 `report_duration` 分档。页面提前关闭时可能没有最终结果。
 
