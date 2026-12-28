@@ -57,6 +57,7 @@
   import NativeSheet, { trackPress } from './NativeSheet.svelte';
   import ReportEntryNotice, { entryNoticeDue } from './ReportEntryNotice.svelte';
   import GlassLens from '../ui/GlassLens.svelte';
+  import ListenIcon from '../ui/ListenIcon.svelte';
   import { provideLensPool } from '../ui/lens-pool';
   import { DOCK_HEIGHT, DOCK_PROGRESS_WIDTH } from '../ui/dock-optics';
   import { prioritizeFloatingGlass } from '../ui/liquid-glass';
@@ -835,7 +836,7 @@
       <span class="wordmark"><Wordmark /></span>
     </div>
     <div class="chrome-actions">
-      <div class="listen">
+      <div class="listen" class:is-held={entryOpen}>
         <button
           data-action="preview-toggle"
           type="button"
@@ -849,12 +850,7 @@
           onclick={togglePreviews}
         >
           <GlassLens backdrop="floating" refraction={glassSource} />
-          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M11 17V4c.6 2.7 2.7 4.2 6 4.6M11 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0" />
-            {#if !previewing}
-              <path d="m4 4 16 16" />
-            {/if}
-          </svg>
+          <ListenIcon on={previewing} />
         </button>
         <span class="listen-hint" role="status">{listenHintVisible ? listenHint : ''}</span>
       </div>
@@ -1034,7 +1030,7 @@
 <div class="sheet-palette" {...sheetPalette}>
   <DownloadSheet request={download} {reducedMotion} {onReportAction} onClose={() => (download = undefined)} />
 
-  <NativeSheet analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} onClose={() => (menuOpen = false)}>
+  <NativeSheet analysisScreen="menu" open={menuOpen} title={i18n.t('common.menu')} showHandle={false} onClose={() => (menuOpen = false)}>
     <SheetMenu
       {onLoadError}
       disabled={!menuOpen}
@@ -1057,7 +1053,7 @@
     />
   {/if}
 
-  <ReportEntryNotice open={entryOpen} {listenHint} onListen={startPreviews} onDismiss={() => (entryOpen = false)} />
+  <ReportEntryNotice open={entryOpen} canListen={!!openingPreview} onListen={startPreviews} onDismiss={() => (entryOpen = false)} />
 </div>
 
 <style>
@@ -1274,6 +1270,10 @@
     position: relative;
     width: var(--chrome-size);
     height: var(--chrome-size);
+  }
+
+  .listen.is-held {
+    visibility: hidden;
   }
 
   .listen-toggle {

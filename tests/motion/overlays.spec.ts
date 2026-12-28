@@ -12,7 +12,7 @@ for (const width of [390, 1100]) {
       await trigger.click();
       await expect(sheet).toHaveAttribute('data-screen', 'menu');
       const menuInk = await sheet.locator('.sheet-title').evaluate(node => getComputedStyle(node).color);
-      await expect(sheet.locator('.sheet-handle')).toHaveCount(width < 720 ? 1 : 0);
+      await expect(sheet.locator('.sheet-handle')).toHaveCount(0);
       await sheet.locator('[data-action="' + next + '"]').click();
       await expect(sheet).toHaveAttribute('data-screen', next === 'facts-open' ? 'facts' : 'import-guide');
       await expect(sheet.locator('.sheet-title')).toHaveCSS('color', menuInk);

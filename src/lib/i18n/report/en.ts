@@ -57,7 +57,7 @@ export default {
   'slide03.chart': 'Top Songs',
   'coverage.ageGap': '{n} more dated tracks needed.',
   'coverage.trackGap': 'Your chart has {count} tracks. A listening profile needs {n} more.',
-  'coverage.partial': 'Some track details are missing. See How it works for the breakdown.',
+  'coverage.partial': 'Some track details are missing. Open Learn More for the breakdown.',
   'chapter.color-ribbon': 'Crate',
   'chapter.top-song': 'Top Song',
   'chapter.top-songs': 'Top 10 Runtime',

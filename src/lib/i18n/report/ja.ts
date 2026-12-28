@@ -57,7 +57,7 @@ export default {
   'slide03.chart': 'トップソング',
   'coverage.ageGap': '年がわかる曲があと{n}曲必要です。',
   'coverage.trackGap': 'ランクインは{count}曲。傾向を出すにはあと{n}曲必要です。',
-  'coverage.partial': '集計に必要な情報が足りません。「集計方法」で内訳を確認できます。',
+  'coverage.partial': '集計に必要な情報が足りません。「詳しく見る」で内訳を確認できます。',
   'chapter.color-ribbon': 'レコード棚',
   'chapter.top-song': 'トップソング',
   'chapter.top-songs': 'トップ10再生時間',

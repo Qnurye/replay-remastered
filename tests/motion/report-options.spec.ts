@@ -45,14 +45,15 @@ for (const optIn of [false, true]) {
     await silenceAudio(page);
     await openLogin(page, 'previews');
     await page.evaluate(() => window.dispatchEvent(new Event('accept-login')));
-    const entry = page.getByRole('alertdialog').getByRole('checkbox');
+    const entry = page.getByRole('alertdialog').getByRole('button', { name: '开启音乐' });
     await expect(entry).toBeEnabled();
-    await expect(entry).not.toBeChecked();
-    if (optIn) await entry.check();
+    await expect(entry).toHaveAttribute('aria-pressed', 'false');
+    if (optIn) await entry.click();
+    await expect(entry).toHaveAttribute('aria-pressed', String(optIn));
     const plays = () => page.locator('html').getAttribute('data-plays');
     expect(await plays()).toBeNull();
     await continueFromNotice(page);
-    const toggle = action(page, 'preview-toggle');
+    const toggle = page.locator('.chrome [data-action="preview-toggle"]');
     await expect(toggle).toHaveAttribute('aria-pressed', String(optIn));
     if (!optIn) {
       expect(await plays()).toBeNull();

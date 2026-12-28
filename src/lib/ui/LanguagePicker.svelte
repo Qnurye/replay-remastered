@@ -57,6 +57,9 @@
     bind:this={trigger}
     onclick={() => setOpen(!open)}
   >
+    <svg class="lang-globe" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+      <path d="M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM4.5 9.5h15M4.5 14.5h15M12 4c2.2 2.2 3.3 4.9 3.3 8s-1.1 5.8-3.3 8c-2.2-2.2-3.3-4.9-3.3-8S9.8 6.2 12 4Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
     <span class="lang-title">{i18n.t('common.language')}</span>
     <span class="lang-current">{i18n.meta.label}</span>
     <svg class="lang-chevron" class:is-open={open} viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
@@ -110,7 +113,7 @@
   .lang-trigger {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     width: 100%;
     min-height: 46px;
     padding: 10px 14px;
@@ -145,13 +148,17 @@
   .lang-current {
     flex-shrink: 0;
     font-size: 14px;
-    color: var(--text-muted);
+    color: var(--text-primary);
+  }
+
+  .lang-globe {
+    flex-shrink: 0;
   }
 
   .lang-chevron {
     flex-shrink: 0;
     margin-left: -4px;
-    color: color-mix(in srgb, var(--text-primary) 36%, transparent);
+    color: var(--menu-chevron);
     transition: transform var(--drawer-duration) var(--drawer-ease);
   }
 

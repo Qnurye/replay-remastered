@@ -57,7 +57,7 @@ export default {
   'slide03.chart': 'Titres les plus écoutés',
   'coverage.ageGap': 'Titres datés manquants : {n}.',
   'coverage.trackGap': 'Le classement compte {count} titres. Il en manque {n} pour dresser un portrait.',
-  'coverage.partial': 'Il manque des données pour ton portrait. Voir la rubrique Méthode.',
+  'coverage.partial': 'Il manque des données pour ton portrait. Voir « En savoir plus ».',
   'chapter.color-ribbon': 'Bac à vinyles',
   'chapter.top-song': 'Titre n°1',
   'chapter.top-songs': 'Durée du Top 10',

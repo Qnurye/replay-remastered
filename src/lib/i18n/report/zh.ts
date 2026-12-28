@@ -57,7 +57,7 @@ export default {
   'slide03.chart': '单曲榜',
   'coverage.ageGap': '还差 {n} 首有年份的歌。',
   'coverage.trackGap': '这张榜单有 {count} 首歌，再有 {n} 首才能判断听歌偏好。',
-  'coverage.partial': '这张榜单缺少判断偏好的资料，点「怎么算的」看详情。',
+  'coverage.partial': '这张榜单缺少判断偏好的资料，点「了解更多」看详情。',
   'chapter.color-ribbon': '唱片架',
   'chapter.top-song': '年度第一',
   'chapter.top-songs': '前十时长',

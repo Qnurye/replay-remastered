@@ -85,12 +85,16 @@
     title: string;
     ariaLabel?: string;
     describedBy?: string;
+    showClose?: boolean;
+    showHandle?: boolean;
     onClose: () => void;
     children: Snippet;
     footer?: Snippet;
   }
 
-  let { open, analysisScreen, title, ariaLabel, describedBy, onClose, children, footer }: Props = $props();
+  let {
+    open, analysisScreen, title, ariaLabel, describedBy, showClose = true, showHandle = true, onClose, children, footer,
+  }: Props = $props();
   let host = $state<HTMLElement>();
   let sheet = $state<HTMLElement>();
   let body = $state<HTMLElement>();
@@ -122,9 +126,10 @@
       onClose();
     } else if (event.key === 'Tab' && sheet) {
       const controls = [...sheet.querySelectorAll<HTMLElement>('a[href], button:enabled, input:enabled')]
-        .filter(control => !control.closest('[inert]') && control.getClientRects().length);
+        .filter(control => control.tabIndex >= 0 && !control.closest('[inert]') && control.getClientRects().length);
       const edge = event.shiftKey ? controls[0] : controls.at(-1);
-      if (document.activeElement !== edge && sheet.contains(document.activeElement)) return;
+      const current = document.activeElement;
+      if (current !== edge && current !== sheet && sheet.contains(current)) return;
       event.preventDefault();
       (event.shiftKey ? controls.at(-1) : controls[0])?.focus();
     }
@@ -136,7 +141,7 @@
     const origin = findOrigin(layer, untrack(() => analysisScreen));
     if (origin) origins.set(layer, origin);
     else origins.delete(layer);
-    closeButton?.focus({ preventScroll: true });
+    (closeButton ?? sheet?.querySelector<HTMLElement>('[data-initial-focus]') ?? sheet)?.focus({ preventScroll: true });
     const removeLayer = addLayer(layer);
     document.addEventListener('keydown', handleKeydown, true);
     return () => {
@@ -290,6 +295,7 @@
     <div class="sheet-positioner">
       <div
         class="sheet lg-surface lg-sheet"
+        class:without-close={!showClose}
         bind:this={sheet}
         role={analysisScreen === 'entry-notice' ? 'alertdialog' : 'dialog'}
         aria-modal="true"
@@ -304,25 +310,39 @@
         {#if effects.Renderer}
           <effects.Renderer variant="sheet" stretch />
         {/if}
-        {#if !desktop.current}
-          <div class="sheet-handle"><span class="grabber"></span></div>
+        {#if showHandle && !desktop.current}
+          <div class="sheet-handle">
+            {#if showClose}
+              <span class="grabber"></span>
+            {:else}
+              <button data-action="sheet-close" type="button" class="handle-close" aria-label={i18n.t('common.close')} onclick={onClose}>
+                <span class="grabber"></span>
+              </button>
+            {/if}
+          </div>
+        {:else if showHandle && !showClose}
+          <button data-action="sheet-close" type="button" class="spoken-close" tabindex="-1" onclick={onClose}>{i18n.t('common.close')}</button>
         {/if}
-        <header class="sheet-head">
-          {#if title}<h2 class="sheet-title">{title}</h2>{/if}
-          <button
-            data-action="sheet-close"
-            type="button"
-            class="sheet-close"
-            aria-label={i18n.t('common.close')}
-            bind:this={closeButton}
-            onclick={onClose}
-          >
-            {#if analysisScreen === 'poster-preview'}<GlassLens />{/if}
-            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
-              <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-            </svg>
-          </button>
-        </header>
+        {#if title || showClose}
+          <header class="sheet-head" class:tops-sheet={!showHandle}>
+            {#if title}<h2 class="sheet-title">{title}</h2>{/if}
+            {#if showClose}
+              <button
+                data-action="sheet-close"
+                type="button"
+                class="sheet-close"
+                aria-label={i18n.t('common.close')}
+                bind:this={closeButton}
+                onclick={onClose}
+              >
+                {#if analysisScreen === 'poster-preview'}<GlassLens />{/if}
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                  <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                </svg>
+              </button>
+            {/if}
+          </header>
+        {/if}
         <div class="sheet-body" bind:this={body}>{@render children()}</div>
         {#if footer}
           <div class="sheet-footer">{@render footer()}</div>
@@ -469,6 +489,39 @@
     background: color-mix(in srgb, var(--lg-ink) 26%, transparent);
   }
 
+  .handle-close {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    cursor: inherit;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .handle-close:focus-visible {
+    outline: none;
+  }
+
+  .handle-close:focus-visible .grabber {
+    outline: 2px solid var(--lg-ink);
+    outline-offset: 3px;
+  }
+
+  .spoken-close {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   .sheet-head {
     display: flex;
     align-items: center;
@@ -476,6 +529,10 @@
     flex: none;
     gap: 16px;
     padding: 0 var(--sheet-gutter) 12px;
+  }
+
+  .sheet-head.tops-sheet {
+    padding-top: var(--sheet-gutter);
   }
 
   .sheet-title {
@@ -552,17 +609,29 @@
     --sheet-action-radius: var(--radius-pill);
     --sheet-gutter: clamp(16px, 5vw, 24px);
     --foot-safe: max(20px, env(safe-area-inset-bottom));
-    --preview-height: calc(88dvh - 140px - var(--foot-safe));
+    --preview-top: 50px;
+    --preview-height: calc(88dvh - 90px - var(--preview-top) - var(--foot-safe));
     width: min(100%, 474px);
     max-height: 100%;
     overflow: clip;
-    padding-top: 50px;
+    padding-top: var(--preview-top);
   }
+
+  .sheet-host .sheet.without-close[data-screen='poster-preview'] { --preview-top: 28px; }
 
   [data-screen='poster-preview'] .sheet-handle {
     position: absolute;
     inset: 0 56px auto;
     height: 49px;
+  }
+
+  [data-screen='poster-preview'].without-close .sheet-handle {
+    inset-inline: 0;
+    height: var(--preview-top);
+  }
+
+  @media (min-width: 720px) {
+    .sheet-host .sheet.without-close[data-screen='poster-preview'] { --preview-top: var(--sheet-gutter); }
   }
 
   [data-screen='poster-preview'] .sheet-head {
@@ -584,7 +653,7 @@
   [data-screen='poster-preview'] .sheet-footer { padding-block: 19px var(--foot-safe); }
 
   @media (max-height: 490px) {
-    .sheet-host .sheet[data-screen='poster-preview'] { --preview-height: calc(96dvh - 121px - var(--foot-safe)); }
+    .sheet-host .sheet[data-screen='poster-preview'] { --preview-height: calc(96dvh - 71px - var(--preview-top) - var(--foot-safe)); }
     [data-screen='poster-preview'] .sheet-footer { padding-top: 12px; }
   }
 

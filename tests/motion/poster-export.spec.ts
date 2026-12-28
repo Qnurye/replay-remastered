@@ -114,7 +114,7 @@ test('the primary share button sends the selected poster and respects cancellati
   expect(downloads).toEqual([]);
   await page.setViewportSize({ width: 568, height: 320 });
   await expect(share).toBeInViewport({ ratio: 1 });
-  for (const [control, label] of [['rewatch', '重看'], ['home', '回到首页']] as const) {
+  for (const [control, label] of [['rewatch', '重看'], ['home', '回到网站首页']] as const) {
     const button = page.locator('.poster').locator(`[data-action="${control}"]`);
     await expect(button).toHaveAccessibleName(label);
     await expect(button).toHaveText('');

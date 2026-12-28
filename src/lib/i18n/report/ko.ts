@@ -57,7 +57,7 @@ export default {
   'slide03.chart': '곡 순위',
   'coverage.ageGap': '연도가 있는 곡이 {n}곡 더 필요해요.',
   'coverage.trackGap': '차트에 {count}곡이 있어요. 취향을 분석하려면 {n}곡이 더 필요해요.',
-  'coverage.partial': '분석에 필요한 정보가 부족해요. 계산 방식에서 자세히 볼 수 있어요.',
+  'coverage.partial': '분석에 필요한 정보가 부족해요. ‘더 알아보기’에서 자세히 볼 수 있어요.',
   'chapter.color-ribbon': '레코드 선반',
   'chapter.top-song': '최다 재생곡',
   'chapter.top-songs': '탑 10 재생 시간',

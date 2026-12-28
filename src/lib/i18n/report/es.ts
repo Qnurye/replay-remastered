@@ -57,7 +57,7 @@ export default {
   'slide03.chart': 'Canciones más escuchadas',
   'coverage.ageGap': 'Faltan {n} temas con fecha.',
   'coverage.trackGap': 'Hay {count} temas en tu lista. Faltan {n} para trazar tu perfil.',
-  'coverage.partial': 'Faltan datos para tu perfil. Puedes ver el desglose en Cálculo.',
+  'coverage.partial': 'Faltan datos para tu perfil. Puedes ver el desglose en Más información.',
   'chapter.color-ribbon': 'Estantería',
   'chapter.top-song': 'Canción #1',
   'chapter.top-songs': 'Duración Top 10',
