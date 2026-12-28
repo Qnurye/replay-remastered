@@ -155,6 +155,7 @@
   .sleeve-row {
     --cover-size: min(320px, 100%);
     display: flex;
+    justify-content: center;
   }
 
   .sleeve {

@@ -1,5 +1,19 @@
 import { action, continueFromNotice, enter, expect, saveFrames, test, turn } from './report';
 
+test('the annual winner cover stays centered in its column independently of the caption', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await enter(page);
+  await turn(page, 'top-song');
+  for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }, { width: 1440, height: 850 }]) {
+    await page.setViewportSize(viewport);
+    await expect.poll(() => page.locator('.sleeve-row').evaluate(row => {
+      const box = row.getBoundingClientRect();
+      const cover = row.querySelector('figure')!.getBoundingClientRect();
+      return Math.abs((box.left + box.right - cover.left - cover.right) / 2);
+    })).toBeLessThan(1);
+  }
+});
+
 test('a triple winner names each entity and leaves room for the song note on a short phone', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto('/?demo=soundtrack');
