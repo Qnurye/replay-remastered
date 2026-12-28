@@ -150,11 +150,6 @@ for (const width of [320, 1100]) {
         });
         expect.soft(misalignment, screen).toBeLessThan(0.1);
       }
-      if (screen === 'release-era') {
-        await expect(slide.locator('.year-cell').first()).toHaveCSS('border-radius', RAIL_CELL_RADIUS + 'px');
-        await concentric(slide.locator('.rail-bars'), '.rail');
-        await concentric(slide.locator('.thumb-core'), '.thumb');
-      }
       if (screen === 'year-pulse') {
         for (const view of ['artists', 'songs', 'albums']) {
           await slide.locator(`.lens-opt[value=${view}]`).click();

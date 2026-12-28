@@ -30,7 +30,7 @@ test('long classical titles end inside the monthly panel on a narrow phone', asy
   await page.setViewportSize({ width: 320, height: 568 });
   await enter(page, 'classical');
   await turn(page, 'release-era');
-  await expect(page.locator('.explain-host .sr-only')).toHaveText(/[^。]。$/);
+  await expect(page.locator('.explain-host .sr-only')).toHaveText('听得最多的一首');
   await turn(page, 'year-pulse');
   await expect(page.locator('.month-result .winner')).toHaveCount(0);
   await page.locator('.lens-opt[value=songs]').click();

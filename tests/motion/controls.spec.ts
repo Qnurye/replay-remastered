@@ -181,7 +181,7 @@ for (const width of [320, 1100]) {
         const titles = node.querySelectorAll('.year-track-title');
         const first = titles[0].getBoundingClientRect();
         return {
-          year: node.querySelector('.year-number')!.textContent,
+          year: node.closest('.bay')!.querySelector('.handle-year')!.textContent,
           count: titles.length,
           top: bounds.top,
           height: bounds.height,

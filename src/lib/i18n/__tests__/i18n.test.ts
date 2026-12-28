@@ -107,10 +107,10 @@ it.each(LOCALE_LIST)('keeps the top songs heading and most played labels indepen
 it.each([
   ['zh',
     '听得最多的 50 首单曲里，来自同一张专辑的有', '听得最多的 50 首单曲里，来自同一位艺人的有',
-    '其中听得最多的是来自 2020 年的《Track》。', '其中最能代表你音乐年龄的是来自 2020 年的《Track》。'],
+    '听得最多的一首', '最能代表你音乐年龄的一首'],
   ['zh-TW',
     '聽得最多的 50 首單曲裡，來自同一張專輯的有', '聽得最多的 50 首單曲裡，來自同一位藝人的有',
-    '其中聽得最多的是來自 2020 年的《Track》。', '其中最能代表你音樂年齡的是來自 2020 年的《Track》。'],
+    '聽得最多的一首', '最能代表你音樂年齡的一首'],
 ] as const)('connects chart counts and listening age in %s', (locale, album, artist, most, age) => {
   const scope = t('slide04.mostHeard', { base: 50 }, locale);
   expect(t('slide04.namedKicker', { scope, name: '《Modal Soul》' }, locale)).toBe(
@@ -118,10 +118,8 @@ it.each([
   );
   expect(t('slide04.kicker', { scope }, locale)).toBe(album);
   expect(t('slide04.artistKicker', { scope }, locale)).toBe(artist);
-  expect(eraExplain(locale, 'a', 'release', 'Track', 2020)).toBe(most);
-  for (const origin of ['release', 'composition'] as const) {
-    expect(eraExplain(locale, 'b', origin, 'Track', 2020)).toBe(age);
-  }
+  expect(eraExplain(locale, 'a')).toBe(most);
+  expect(eraExplain(locale, 'b')).toBe(age);
 });
 
 it('spaces Latin composer names and counts credited chart entries', () => {
@@ -330,8 +328,9 @@ it('keeps middle dots and em dashes out of every locale bundle', () => {
     expect(JSON.stringify(bundle)).not.toMatch(/[·—]/);
   }
   for (const { value: locale } of LOCALE_LIST) {
-    expect(eraExplain(locale, 'a', 'release', 'Track', 2020)).not.toMatch(/[·—]/);
-    expect(eraExplain(locale, 'b', 'composition', 'Work', 1741)).not.toMatch(/[·—]/);
+    for (const face of ['a', 'b'] as const) {
+      expect(eraExplain(locale, face)).not.toMatch(new RegExp(`[${String.fromCodePoint(183)}—\\d]`));
+    }
     expect(formatRecordRank(locale, 2)).not.toContain('—');
     expect(formatRecordRank(locale, 2)).not.toContain(String.fromCodePoint(183));
   }
