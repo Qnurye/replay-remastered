@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { clockRange, clockSelection, genreSeasons, genreShift, MIN_GENRE_COVERAGE, peakHour, peakMonth } from '../listening-insights';
-import type { ListeningInsights } from '../types';
+import { clockRange, clockSelection, clockSongUrl, genreSeasons, genreShift, MIN_GENRE_COVERAGE, moveClockStart, peakHour, peakMonth } from '../listening-insights';
+import type { ListeningInsights, RankedSong } from '../types';
 
 const MINUTE = 60000;
 
@@ -16,6 +16,36 @@ it('ranks by total time across the selected hours in either direction around mid
   const ranked = (steps: number) => clockSelection(data, clockRange(23, steps)).songs.map(({ song }) => song.name);
   expect(ranked(0)).toEqual(['0', '1', '2']);
   expect(ranked(1)).toEqual(['4', '0', '1']);
+});
+
+it('moves one hour as a whole but keeps the end of a longer range', () => {
+  expect(moveClockStart({ start: 14, length: 1 }, 15)).toEqual({ start: 15, length: 1 });
+  expect(moveClockStart({ start: 23, length: 1 }, 0)).toEqual({ start: 0, length: 1 });
+  expect(moveClockStart({ start: 20, length: 6 }, 23)).toEqual({ start: 23, length: 3 });
+  expect(moveClockStart({ start: 20, length: 6 }, 1)).toEqual({ start: 1, length: 1 });
+  expect(moveClockStart({ start: 14, length: 24 }, 20)).toEqual({ start: 20, length: 18 });
+  const day = Array.from({ length: 24 }, (_, hour) => hour);
+  const broken = day.flatMap(start => day.slice(1).flatMap(extra => day.filter(next => {
+    const moved = moveClockStart({ start, length: extra + 1 }, next);
+    return moved.length < 1 || moved.length > 24 || (moved.start + moved.length) % 24 !== (start + extra + 1) % 24;
+  })));
+  expect(broken).toEqual([]);
+});
+
+it('links a clock song only when the report holds one matching Apple Music page', () => {
+  const track = (name: string, artistName: string, albumName: string, id: string) =>
+    ({ name, artistName, albumName, appleMusicUrl: id && `https://music.apple.com/song/${id}` }) as RankedSong;
+  const song = (name: string, artistName: string, albumName: string) => ({ name, artistName, albumName, hourlyMs: [] });
+  const tracks = [
+    track('Blue', 'Ada', 'Sky', '1'), track('Blue', 'Ada', 'Live', '2'), track('Red', 'Bo', 'Clay', ''), track('Gold', 'Cy', 'Ore', '3'),
+  ];
+  expect(clockSongUrl(song('blue', 'ADA', 'Sky'), tracks)).toBe('https://music.apple.com/song/1');
+  expect(clockSongUrl(song('Blue', '', 'Live'), tracks)).toBe('https://music.apple.com/song/2');
+  expect(clockSongUrl(song('Gold', 'Cy', ''), tracks)).toBe('https://music.apple.com/song/3');
+  expect(clockSongUrl(song('Blue', 'Ada', ''), tracks)).toBeUndefined();
+  expect(clockSongUrl(song('Red', 'Bo', 'Clay'), tracks)).toBeUndefined();
+  expect(clockSongUrl(song('Gold', '', ''), tracks)).toBeUndefined();
+  expect(clockSongUrl(song('Gold', 'Someone Else', 'Ore'), tracks)).toBeUndefined();
 });
 
 function year(entries: Record<number, number>) {

@@ -127,7 +127,7 @@
       #b0ebef 68%, #fff8dc 69.5%, #e6d6eb 71%, #acb3c3 78%, #f4f4fa 88%, #9399a4);
 }
 
-[data-heavy] .slide h1 {
+[data-heavy] .slide h1:where(:not(.report-lead)) {
   font-family: var(--font-display);
   font-weight: var(--display-weight);
   letter-spacing: var(--display-tracking);

@@ -1,4 +1,4 @@
-import { canonical } from './catalog-name';
+import { canonical, nameKey } from './catalog-name';
 import { normalizeHex } from './color';
 import { classifyGenre, primaryGenre } from './listening-preference';
 import type { ClockSong, GenreSeason, GenreSeasons, GenreShift, ListeningInsights, RankedSong, ReplayReport, ResolvedArtwork } from './types';
@@ -54,6 +54,26 @@ export function peakHour({ hourlyMs }: ListeningInsights) {
 export function clockRange(anchor: number, steps: number) {
   const start = (anchor + Math.min(0, steps) + 24) % 24;
   return Array.from({ length: Math.abs(steps) + 1 }, (_, i) => (start + i) % 24);
+}
+
+export interface ClockSpan {
+  start: number;
+  length: number;
+}
+
+export function moveClockStart({ start, length }: ClockSpan, next: number): ClockSpan {
+  return { start: next, length: length === 1 ? 1 : (start + length - next + 24) % 24 || 24 };
+}
+
+export function clockSongUrl(song: ClockSong, tracks: readonly RankedSong[]) {
+  const name = nameKey(song.name);
+  const artist = nameKey(song.artistName);
+  const album = nameKey(song.albumName);
+  if (!name || !(artist || album)) return;
+  const urls = new Set(tracks.filter(track => track.appleMusicUrl && nameKey(track.name) === name
+    && (!artist || nameKey(track.artistName) === artist)
+    && (!album || nameKey(track.albumName) === album)).map(track => track.appleMusicUrl));
+  return urls.size === 1 ? [...urls][0] : undefined;
 }
 
 export function clockSelection(insights: ListeningInsights, hours: readonly number[]) {

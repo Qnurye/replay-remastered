@@ -38,17 +38,20 @@ test('clock digits reverse in place and stop instantly for reduced motion', asyn
   await enter(page);
   await expect(page.locator('[data-reel]')).toHaveCount(0);
   await turn(page, 'listening-clock');
-  const dial = page.locator('[data-gesture="clock-dial"]');
-  await dial.press('Home');
-  for (let i = 0; i < 14; i++) await dial.press('ArrowRight');
+  const dial = page.locator('.dial');
+  const start = page.locator('.hours select').first();
+  await start.selectOption('0');
+  await start.selectOption('14');
   const label = dial.locator('.readout strong');
   await expect(label).toHaveText('下午 2 至 3 点');
   await expect(dial.locator('[data-reel]')).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await frames(page);
   const trace = await dial.evaluate(async node => {
-    const move = async (key: string) => {
-      node.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key }));
+    const select = node.parentElement!.querySelector('select')!;
+    const move = async (hour: number) => {
+      select.value = String(hour);
+      select.dispatchEvent(new Event('change', { bubbles: true }));
       await Promise.resolve();
       await Promise.resolve();
     };
@@ -64,10 +67,10 @@ test('clock digits reverse in place and stop instantly for reduced motion', asyn
       });
       return { label: root.textContent, top: root.getBoundingClientRect().top, digits };
     };
-    await move('ArrowRight');
+    await move(15);
     const start = sample(0);
     const up = sample(0.16);
-    await move('ArrowLeft');
+    await move(14);
     const reverse = sample(0);
     const down = sample(0.28);
     return { start, up, reverse, down };
@@ -84,10 +87,9 @@ test('clock digits reverse in place and stop instantly for reduced motion', asyn
   }
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(page.locator('[data-reel]')).toHaveCount(0);
-  await dial.press('End');
-  await dial.press('Shift+ArrowRight');
+  await start.selectOption('23');
+  await page.locator('.hours select').last().selectOption('2');
   await expect(label).toHaveText('晚上11点至凌晨1点');
-  await expect(dial).toHaveAttribute('aria-valuetext', /^晚上11点至凌晨1点/);
   expect(Math.abs((await label.boundingBox())!.y - trace.start.top)).toBeLessThan(1);
   await expect(page.locator('[data-reel]')).toHaveCount(0);
 });

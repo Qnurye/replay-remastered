@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { clockHeadline, hourPhrase, monthName, pulseHeadline } from '../../i18n/listening-copy';
-import { clockRangeLabel } from '../../i18n/clock';
+import { clockLabels, clockRangeLabel } from '../../i18n/clock';
 import { listeningNotes } from '../../i18n/listening-notes';
 import { genreLabels } from '../../i18n/listener-notes';
 import { listenerTitles } from '../../i18n/listener-titles';
@@ -133,6 +133,7 @@ it.each([
     ...Object.values(listeningNotes[locale]),
     ...Array.from({ length: 24 }, (_, hour) => clockRangeLabel([hour], locale)),
     clockRangeLabel([23, 0], locale),
+    ...Object.values(clockLabels[locale]),
   ].join('');
   expect(eastAsian(bodyCopy).filter(c => !start.has(c) && !body.has(c))).toEqual([]);
 });

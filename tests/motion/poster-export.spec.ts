@@ -212,14 +212,14 @@ test('each chapter has one export, preserves selections and keeps facts in the m
         await expect(next).toBeChecked();
       }
       if (screen === 'listening-clock') {
-        const dial = page.locator('[data-gesture="clock-dial"]');
-        await dial.press('Home');
-        await dial.press('Shift+ArrowLeft');
-        await expect(dial).toHaveAttribute('aria-valuenow', '23');
-        const range = await dial.getAttribute('aria-valuetext');
+        const [start, end] = await page.locator('.hours select').all();
+        await start.selectOption('23');
+        await end.selectOption('2');
+        const range = page.locator('.dial .readout strong');
+        await expect(range).toHaveText('晚上11点至凌晨1点');
         const overnight = await downloadPoster(save, screen);
         expect(overnight !== initial, 'an overnight selection should replace the peak hour').toBe(true);
-        await expect(dial).toHaveAttribute('aria-valuetext', range!);
+        await expect(range).toHaveText('晚上11点至凌晨1点');
       }
       if (screen === 'share-poster') {
         const flip = page.locator('.poster button[value="b-front"]');

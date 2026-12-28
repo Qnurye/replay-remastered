@@ -530,17 +530,15 @@ test('comparison, monthly leaders, clock and vinyl respond without moving their 
     expect(Math.max(...values) - Math.min(...values)).toBeLessThan(1);
   }
   await turn(page, 'listening-clock');
-  const dial = page.locator('[data-gesture="clock-dial"]');
-  await dial.scrollIntoViewIfNeeded();
-  const box = (await dial.boundingBox())!;
-  for (const hour of [23, 0, 1, 0]) {
-    const theta = hour * Math.PI / 12;
-    await page.mouse.move(box.x + box.width * (0.5 + 0.4 * Math.sin(theta)), box.y + box.height * (0.5 - 0.4 * Math.cos(theta)));
-    if (hour === 23) await page.mouse.down();
-    await expect(dial).toHaveAttribute('aria-valuenow', String(hour));
+  const dial = page.locator('.dial');
+  const hours = page.locator('.hours select');
+  const place = await page.locator('.hours').boundingBox();
+  await hours.first().selectOption({ label: '晚上11点' });
+  for (const [label, count] of [['午夜', 1], ['凌晨1点', 2], ['凌晨2点', 3], ['凌晨1点', 2]] as const) {
+    await hours.last().selectOption({ label });
+    await expect(dial.locator('.spoke.chosen')).toHaveCount(count);
+    expect(await page.locator('.hours').boundingBox()).toEqual(place);
   }
-  await page.mouse.up();
-  await expect(dial.locator('.spoke.chosen')).toHaveCount(2);
   await expect(dial.locator('.readout strong')).toHaveText('晚上11点至凌晨1点');
   await turn(page, 'identity');
   const flip = action(page, 'identity-flip');
