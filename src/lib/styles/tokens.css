@@ -240,6 +240,27 @@ a {
   font-family: var(--font-ui);
 }
 
+.report-lead,
+.report-result {
+  margin: 0;
+  color: var(--text-primary);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.report-lead {
+  font: 550 clamp(21px, 5.65vw, 25px) / 1.25 var(--font-ui);
+  letter-spacing: normal;
+}
+
+.report-result {
+  font-family: var(--font-display);
+  font-size: var(--reading-size, clamp(44px, min(17vw, 9svh), 78px));
+  font-weight: var(--display-weight);
+  line-height: 1.06;
+  letter-spacing: var(--display-tracking);
+}
+
 :root,
 [data-surface='dark'],
 [data-glass-tone='dark'] {
