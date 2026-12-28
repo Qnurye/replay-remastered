@@ -1,7 +1,7 @@
 import { paintGradient } from '../ambient';
 import { paintDisc } from './disc';
 import { coverRadius } from '../cover-geometry';
-import { prepareCanvasFonts } from '../styles/font-loading';
+import { prepareCanvasFonts } from '../styles/canvas-fonts';
 import { fontFamilies, signature } from '../styles/font-stacks';
 import { getLocaleMeta, type Locale } from '../i18n';
 import { balancedLines } from '../ui/reading-measure';

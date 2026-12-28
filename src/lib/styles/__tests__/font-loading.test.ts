@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { onFontsReady, prepareCanvasFonts, watchFontFallbacks } from '../font-loading';
+import { prepareCanvasFonts } from '../canvas-fonts';
+import { onFontsReady, watchFontFallbacks } from '../font-loading';
 
 function pendingFonts() {
   let finish!: () => void;
@@ -16,12 +17,15 @@ afterEach(() => {
 describe('font rendering', () => {
   const catalogs = [
     ['Replay Catalog', 'noto-sans-cjk-sc/regular.css'],
+    ['Replay Catalog Serif SC', '../fonts/catalog-sc/serif.css'],
     ['Replay Catalog TC', '../fonts/catalog-tc/regular.css'],
     ['Replay Catalog Serif TC', '../fonts/catalog-tc/serif.css'],
     ['Replay Catalog Black TC', '../fonts/catalog-tc/black.css'],
   ] as const;
 
-  it.each(catalogs)('loads %s only when needed and keeps other faces available', async family => {
+  const triggers = [...catalogs, ['Replay Catalog Fallback', 'noto-sans-cjk-sc/regular.css'] as const];
+
+  it.each(triggers)('loads %s only when needed and keeps other faces available', async (family, path) => {
     vi.resetModules();
     const loaders = catalogs.map(([, path]) => {
       const load = vi.fn(() => ({}));
@@ -29,8 +33,8 @@ describe('font rendering', () => {
       return load;
     });
     try {
-      const { prepareCanvasFonts } = await import('../font-loading');
-      const faces = catalogs.map(([name]) => ({ family: `"${name}"`, status: 'unloaded' }));
+      const { prepareCanvasFonts } = await import('../canvas-fonts');
+      const faces = triggers.map(([name]) => ({ family: `"${name}"`, status: 'unloaded' }));
       const fonts = Object.assign(faces, { ready: Promise.resolve() });
       vi.stubGlobal('document', { fonts });
       const ctx = { font: '12px serif', measureText: vi.fn() } as unknown as CanvasRenderingContext2D;
@@ -38,8 +42,8 @@ describe('font rendering', () => {
       await render();
       for (const load of loaders) expect(load).not.toHaveBeenCalled();
 
-      const first = catalogs.findIndex(([name]) => name === family);
-      faces[first].status = 'loading';
+      const first = catalogs.findIndex(([, file]) => file === path);
+      faces[triggers.findIndex(([name]) => name === family)].status = 'loading';
       await render();
       loaders.forEach((load, index) => expect(load).toHaveBeenCalledTimes(index === first ? 1 : 0));
 

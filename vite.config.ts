@@ -98,7 +98,7 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (!id.endsWith('.css') || id.includes('/node_modules/')) return;
-          if (id.includes('/fonts/catalog-tc/') || id.includes('/src/guides/')) return;
+          if (id.includes('/fonts/catalog-') || id.includes('/src/guides/')) return;
           const component = id.match(/\/([^/]+)\.svelte\?/)?.[1];
           return id.includes('/components/slides/') || id.endsWith('/ui/sheet-actions.css') || (component && reportComponents.has(component)) ? 'report' : 'ui';
         },
