@@ -288,6 +288,7 @@ describe('production counters', () => {
       { ...success, auth_method: 'restored', render_resume: true },
       { ...success, auth_token_retry: true, auth_prompt: 'activation', auth_recovery: 'late' },
       { ...success, auth_prompt: 'stalled', auth_recovery: 'confirmed' },
+      { ...success, auth_prompt: 'reload' },
     ]) {
       expect((await worker.fetch(post(input), env, ctx)).status).toBe(204);
       const { event, ...properties } = input;

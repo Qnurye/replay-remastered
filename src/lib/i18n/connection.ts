@@ -1,6 +1,10 @@
 import type { Locale } from './messages';
 
 const zh = {
+  'landing.reloadHint': '还没收到 Apple Music 的确认。',
+  'landing.reloadLogin': '重新加载登录页',
+  'landing.manualReloadHint': '请切回 Apple Music 登录页，手动刷新。',
+  'landing.verifyingApple': '正在核对 Apple Music 账户信息…',
   'edge.subscriptionHelp': '如提示订阅，请核对 Apple 账户。',
   'edge.confirmationHint': '未收到 Apple 的授权确认',
   'edge.deniedHint': '生成报告需要访问 Apple Music',
@@ -28,6 +32,10 @@ const zh = {
 export const CONNECTION_MESSAGES = {
   zh,
   'zh-TW': {
+    'landing.reloadHint': '還沒收到 Apple Music 的確認。',
+    'landing.reloadLogin': '重新載入登入頁面',
+    'landing.manualReloadHint': '請切回 Apple Music 登入頁面，手動重新整理。',
+    'landing.verifyingApple': '正在確認 Apple Music 帳號資訊…',
     'edge.subscriptionHelp': '若出現訂閱提示，請確認 Apple 帳號。',
     'edge.confirmationHint': '未收到 Apple 的授權確認',
     'edge.deniedHint': '產生報告需要取用 Apple Music',
@@ -52,6 +60,10 @@ export const CONNECTION_MESSAGES = {
     'edge.popupHint': '請允許彈出式視窗',
   },
   en: {
+    'landing.reloadHint': 'Still waiting for Apple Music to confirm your sign-in.',
+    'landing.reloadLogin': 'Reload sign-in page',
+    'landing.manualReloadHint': 'Go back to the Apple Music sign-in page and refresh it.',
+    'landing.verifyingApple': 'Checking your Apple Music account…',
     'edge.subscriptionHelp': 'If asked to subscribe, check your Apple Account.',
     'edge.confirmationHint': 'No confirmation from Apple',
     'edge.deniedHint': 'Allow access to Apple Music to create your report',
@@ -76,6 +88,10 @@ export const CONNECTION_MESSAGES = {
     'edge.popupHint': 'Allow pop-ups for this site',
   },
   ja: {
+    'landing.reloadHint': 'Apple Music からの確認を待っています。',
+    'landing.reloadLogin': 'ログイン画面を再読み込み',
+    'landing.manualReloadHint': 'Apple Music のログイン画面に戻り、ページを再読み込みしてください。',
+    'landing.verifyingApple': 'Apple Music のアカウント情報を確認中…',
     'edge.subscriptionHelp': '登録を求められたら、Apple Accountをご確認ください。',
     'edge.confirmationHint': 'Appleからの\u200b認証結果を\u200b受け取れませんでした',
     'edge.deniedHint': 'レポートには\u200bApple Musicへの\u200bアクセスが必要です',
@@ -100,6 +116,10 @@ export const CONNECTION_MESSAGES = {
     'edge.popupHint': 'ポップアップを\u200b許可してください',
   },
   ko: {
+    'landing.reloadHint': 'Apple Music의 확인을 기다리고 있어요.',
+    'landing.reloadLogin': '로그인 페이지 새로고침',
+    'landing.manualReloadHint': 'Apple Music 로그인 페이지로 돌아가서 새로고침해 주세요.',
+    'landing.verifyingApple': 'Apple Music 계정 정보를 확인하고 있어요…',
     'edge.subscriptionHelp': '구독 안내가 나오면 Apple 계정을 확인해 주세요.',
     'edge.confirmationHint': 'Apple에서 인증 결과를 받지 못했어요',
     'edge.deniedHint': '리포트를 만들려면 Apple Music 접근을 허용해 주세요',
@@ -124,6 +144,10 @@ export const CONNECTION_MESSAGES = {
     'edge.popupHint': '팝업을 허용해 주세요',
   },
   fr: {
+    'landing.reloadHint': 'En attente de confirmation d’Apple Music.',
+    'landing.reloadLogin': 'Recharger la page de connexion',
+    'landing.manualReloadHint': 'Revenez à la page de connexion d’Apple Music et actualisez-la.',
+    'landing.verifyingApple': 'Vérification de votre compte Apple Music…',
     'edge.subscriptionHelp': 'Si Apple vous propose un abonnement, vérifiez votre compte.',
     'edge.confirmationHint': 'Aucune confirmation reçue d’Apple',
     'edge.deniedHint': 'Autorisez l’accès à Apple Music pour créer votre bilan',
@@ -148,6 +172,10 @@ export const CONNECTION_MESSAGES = {
     'edge.popupHint': 'Autorisez les fenêtres pop-up',
   },
   es: {
+    'landing.reloadHint': 'Esperando la confirmación de Apple Music.',
+    'landing.reloadLogin': 'Recargar inicio de sesión',
+    'landing.manualReloadHint': 'Vuelve a la página de inicio de sesión de Apple Music y actualízala.',
+    'landing.verifyingApple': 'Comprobando tu cuenta de Apple Music…',
     'edge.subscriptionHelp': 'Si se te pide una suscripción, revisa tu cuenta de Apple.',
     'edge.confirmationHint': 'No se recibió la confirmación de Apple',
     'edge.deniedHint': 'Permite el acceso a Apple Music para crear tu informe',

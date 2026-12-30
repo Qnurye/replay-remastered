@@ -14,6 +14,7 @@
   import { i18n } from './lib/i18n/store.svelte';
   import LandingView from './lib/components/LandingView.svelte';
   import { AppleAuthError } from './lib/api/auth-failure';
+  import type { LoginPrompt } from './lib/api/authorization-wait';
   import { landingSession, readSession, rememberCovers, sessionKey } from './lib/api/saved-apple-session';
   import { ribbonArtwork } from './lib/landing/ribbon-artwork';
   import EdgeStateView from './lib/components/EdgeStateView.svelte';
@@ -65,8 +66,7 @@
   let launchStage = $state<LaunchStage>('opening');
   let launchHasPreviews = $state(false);
   let authorization: AbortController | undefined;
-  let waitingForApple = $state(false);
-  let openAppleLogin = $state.raw<() => void>();
+  let loginPrompt = $state.raw<LoginPrompt>();
   let { connected: appleConnected, covers: appleCovers } = $state.raw(landingSession());
   const historyForRibbon = $derived(appleConnected ? sources?.dataset : sources?.imported.dataset);
   const homeCovers = $derived(historyForRibbon
@@ -325,10 +325,7 @@
         restoreOnly, onAuthMethod: connection.onAuthMethod,
         signal,
         onTokenRetry: connection.onTokenRetry,
-        onWaiting: (waiting, openLogin) => {
-          waitingForApple = waiting;
-          openAppleLogin = openLogin;
-        },
+        onWaiting: prompt => { loginPrompt = prompt; },
       })),
       importWithRetry(() => import('./lib/api/apple-music')),
       ensureReportDeps(),
@@ -457,8 +454,7 @@
       finish(result, failure);
     } finally {
       authorization = undefined;
-      waitingForApple = false;
-      openAppleLogin = undefined;
+      loginPrompt = undefined;
       if (sources && launchMode === 'abort') {
         tierBFailure ??= forcedErrorState?.line ?? forcedErrorState?.title ?? 'edge.emptyTitle';
         activeDataset = sources.dataset;
@@ -725,8 +721,8 @@
     mode={launchMode}
     stage={launchStage}
     hasPreviews={launchHasPreviews}
-    onOpenLogin={openAppleLogin}
-    onStopWaiting={waitingForApple ? stopWaitingForApple : undefined}
+    {loginPrompt}
+    onStopWaiting={stopWaitingForApple}
   />
 {/if}
 

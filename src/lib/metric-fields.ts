@@ -21,7 +21,7 @@ export const authPageStates = ['unchanged', 'blurred', 'hidden'] as const;
 export const authStatuses = ['unavailable', 'undetermined', 'denied', 'restricted', 'authorized'] as const;
 export const authStatusSources = ['event', 'snapshot'] as const;
 export const authCredentials = ['same', 'different'] as const;
-export const authPrompts = ['activation', 'stalled', 'focus'] as const;
+export const authPrompts = ['activation', 'stalled', 'focus', 'reload'] as const;
 export const authRecoveries = ['confirmed', 'late'] as const;
 export type AuthSignals = {
   auth_activation?: boolean;
