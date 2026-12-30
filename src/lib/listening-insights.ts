@@ -78,11 +78,15 @@ export function placeClockEdge({ start, length }: ClockSpan, edge: ClockEdge, ho
 }
 
 export function clockSongUrl(song: ClockSong, tracks: readonly RankedSong[]) {
+  if (song.id) {
+    const match = tracks.find(track => track.id === song.id);
+    if (match) return match.appleMusicUrl || undefined;
+  }
   const name = nameKey(song.name);
   const artist = nameKey(song.artistName);
   const album = nameKey(song.albumName);
   if (!name || !(artist || album)) return;
-  const urls = new Set(tracks.filter(track => track.appleMusicUrl && nameKey(track.name) === name
+  const urls = new Set(tracks.filter(track => track.appleMusicUrl && nameKey(track.originalName ?? track.name) === name
     && (!artist || nameKey(track.artistName) === artist)
     && (!album || nameKey(track.albumName) === album)).map(track => track.appleMusicUrl));
   return urls.size === 1 ? [...urls][0] : undefined;

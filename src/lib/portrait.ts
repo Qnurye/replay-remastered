@@ -371,7 +371,7 @@ function pulseProfile(tracks: RankedSong[], artists: RankedArtist[], extended?: 
     const keys = new Set(prev.topSongKeys.map(canonical));
     const names = new Set(prev.topArtistNames.map(canonical));
     const returning = new Set(tracks.filter(song =>
-      ids.has(song.id) || keys.has(`${canonical(song.name)}::${canonical(song.artistName)}`),
+      ids.has(song.id) || keys.has(`${canonical(song.originalName ?? song.name)}::${canonical(song.artistName)}`),
     ).map(rankOf));
     const isReturning = (artist: RankedArtist) => names.has(canonical(artist.name));
     previousYear = {

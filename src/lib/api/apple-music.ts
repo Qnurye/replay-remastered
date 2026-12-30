@@ -1,6 +1,7 @@
-import { isCatalogId } from '../catalog-name';
+import { isCatalogId, rememberTitle } from '../catalog-name';
 import { DEFAULT_ARTWORK_ACCENT, normalizeHex, plainSleeve } from '../color';
 import { count } from '../count';
+import { getLocale } from '../i18n';
 import { apiFailure, type ApiFailure, type ApiGroup } from '../metrics';
 import { OVERVIEW_TRACKS, REPORT_YEAR } from '../season';
 import type {
@@ -26,9 +27,11 @@ import type {
 import type { MusicKitSession } from './musickit';
 import { AppleAuthError, httpReason } from './auth-failure';
 import { fetchCatalogBatch, optionalLookup } from './song-catalog';
+import { titleCatalog } from './song-titles';
 
 type Resource = NonNullable<MusicSummaryResponse['included']>[number];
 type ResourceType = Resource['type'];
+type RecoveredSong = AppleMusicSongResource & { storefront?: string };
 type Options = Pick<ReplayDataset, 'storefront' | 'expectedYear' | 'source' | 'personaId' | 'personaLabel'>;
 type ViewPage = MusicSummaryView & { included?: Resource[] };
 
@@ -335,8 +338,10 @@ export async function fetchMusicSummaries(
   }
 
   const storefront = encodeURIComponent(session.storefront || 'us');
+  const locale = getLocale();
+  const catalog = titleCatalog(storefront, locale);
   const options: Options = { storefront: session.storefront || 'us', expectedYear, source: 'apple-music' };
-  const recovered = new Map<string, AppleMusicSongResource>();
+  const recovered = new Map<string, RecoveredSong>();
 
   async function recoverSongs(ids: string[]) {
     if (!ids.length) return;
@@ -344,7 +349,7 @@ export async function fetchMusicSummaries(
       if (storefront !== 'us') {
         const exact = await fetchCatalogBatch('us', ids, session.developerToken, cancel, 'songs').catch(() => undefined);
         if (cancel.aborted || exact === null) return;
-        exact?.forEach((song, id) => recovered.set(id, { ...song, type: 'songs' }));
+        exact?.forEach((song, id) => recovered.set(id, { ...song, type: 'songs', storefront: 'us' }));
       }
       const pending = ids.filter(id => !recovered.has(id));
       if (!pending.length || cancel.aborted) return;
@@ -421,6 +426,7 @@ export async function fetchMusicSummaries(
         month,
         topSong: song && {
           id: song.id,
+          catalogTitle: song.catalogTitle,
           name: song.name,
           artistName: song.artistName,
           albumName: song.albumName,
@@ -480,16 +486,26 @@ export async function fetchMusicSummaries(
     return true;
   }
 
-  async function library(ids: string) {
+  async function library(ids: string, localized = catalog.storefront === storefront): Promise<boolean> {
     const path = `/v1/catalog/${storefront}/songs?ids=${ids}&relate=library`;
-    const { data } = await request<{ data: AppleMusicSongResource[] }>(path, 'library');
-    const resources = data?.filter(song => song.type === 'songs');
+    let page;
+    try {
+      const url = localized ? `${path}&l=${catalog.language}` : path;
+      page = await request<{ data: AppleMusicSongResource[] }>(url, 'library');
+    } catch (error) {
+      if (!localized || !(error instanceof AppleMusicHttpError) || error.status !== 400) throw error;
+      return library(ids, false);
+    }
+    const resources = page.data?.filter(song => song.type === 'songs');
     if (!resources?.length) return false;
     for (const song of resources) {
       const inLibrary = Boolean(song.relationships?.library?.data?.length);
       songSignals[song.id] = { ...songSignals[song.id], inLibrary };
       const ranked = songsById.get(song.id);
       if (ranked) ranked.previewUrl ||= previewOf(song.attributes);
+      if (localized && ranked?.catalogTitle?.id === song.id && song.attributes?.name) {
+        rememberTitle(ranked.catalogTitle, locale, song.attributes.name);
+      }
     }
     return true;
   }
@@ -572,7 +588,7 @@ export function normalizeMusicSummaryResponse(response: MusicSummaryResponse, op
 
 function normalizeSummary(
   summary: Summary | undefined, included: Resource[], options: Options, limits = annualLimits,
-  recovered?: Map<string, AppleMusicSongResource>,
+  recovered?: Map<string, RecoveredSong>,
 ): ReplayDataset {
   const resources = new Map<string, Resource>();
   const unavailableSongs: NonNullable<ReplayDataset['unavailableSongs']> = [];
@@ -589,14 +605,17 @@ function normalizeSummary(
         if (type === 'songs') unavailableSongs.push({ rank, id });
         return [];
       }
-      return [{ base: catalogBase(id, rank, attrs), attrs, resource, item }];
+      const storefront = resource === fallback ? fallback.storefront ?? options.storefront : options.storefront;
+      return [{ base: catalogBase(id, rank, attrs), attrs, resource, item, storefront }];
     });
   }
 
-  const songs = entries('songs').map(({ base, attrs, resource, item }) => ({
+  const songs = entries('songs').map(({ base, attrs, resource, item, storefront }) => ({
     ...catalogSong(base, attrs, resource.relationships?.albums?.data?.[0]?.id
       ?? resource.relationships?.album?.data?.[0]?.id ?? related(item, 'albums')?.id),
     ...(resource.id !== base.id && { catalogMatch: { id: resource.id, by: 'equivalent' as const } }),
+    ...(options.source === 'apple-music' && isCatalogId(resource.id)
+      && { catalogTitle: { id: resource.id, storefront } }),
     source: options.source,
   }));
   return {

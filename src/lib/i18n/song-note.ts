@@ -74,7 +74,7 @@ export function topSongNote(report: ReplayReport, song: RankedSong, locale: Loca
   if (report.tierB?.recordKind === 'plays' && plays && Number.isSafeInteger(plays) && plays >= 100) {
     return copy.plays(formatNumber(plays, locale));
   }
-  if (isLiveVersion(song.name)) return copy.encore;
+  if (isLiveVersion(song.originalName ?? song.name)) return copy.encore;
   const { pulse, verdict } = report.portrait;
   const previous = pulse.previousYear;
   if (previous?.year === report.year - 1 && previous.returningSongRanks.includes(song.rank)) return copy.returning;

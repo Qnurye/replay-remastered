@@ -1,7 +1,21 @@
-import type { RankedSong } from './types';
+import type { Locale } from './i18n';
+import type { CatalogTitle, RankedSong } from './types';
 
 export function isCatalogId(id?: string): id is string {
   return !!id && /^[1-9]\d{0,10}$/.test(id);
+}
+
+const catalogNames = new WeakMap<CatalogTitle, Partial<Record<Locale, string>>>();
+
+export function rememberTitle(source: CatalogTitle, locale: Locale, name: string) {
+  if (typeof name !== 'string' || !name.trim()) return;
+  const titles = catalogNames.get(source) ?? {};
+  titles[locale] = name;
+  catalogNames.set(source, titles);
+}
+
+export function cachedTitle(source: CatalogTitle, locale: Locale) {
+  return catalogNames.get(source)?.[locale];
 }
 
 const canonicalCache = new Map<string, string>();

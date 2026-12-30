@@ -5,7 +5,6 @@
   import type {
     ReplayDataset,
     ReportState,
-    TierBEnrichment,
   } from './lib/types';
   import type { historySources } from './lib/history-merge';
   import type { CatalogLookup } from './lib/tier-b';
@@ -35,8 +34,6 @@
   import { consumeAppleResume, importWithRetry, preloadModuleAssets, recoverReportAssets } from './lib/asset-recovery';
   import { consumeInterruptedMount, watchReportMount } from './lib/report-recovery';
   import { beginConnection, importContext, importReason, reportCounter, reportResult, type ConnectionTrigger } from './lib/metrics';
-
-  type BuildReportStateFn = (dataset: ReplayDataset, tierB?: TierBEnrichment) => ReportState;
 
   const availability = {
     configured: import.meta.env.VITE_ENABLE_LIVE_MUSICKIT === 'true',
@@ -102,7 +99,7 @@
   type StoryShell = typeof import('./lib/components/StoryShell.svelte').default;
   let StoryShellComponent = $state.raw<StoryShell | null>(null);
   let storyShell = $state.raw<ReturnType<StoryShell>>();
-  let buildReportStateFn = $state.raw<BuildReportStateFn | null>(null);
+  let analytics = $state.raw<typeof import('./lib/analytics')>();
   let player = $state.raw<PreviewPlayerController | null>(null);
 
   let musicKitModPromise: Promise<typeof import('./lib/components/musickit')> | null = null;
@@ -134,7 +131,7 @@
       importWithRetry(() => import('./lib/audio/preview-player')),
     ]);
     StoryShellComponent = shellMod.default;
-    buildReportStateFn = analyticsMod.buildReportState;
+    analytics = analyticsMod;
     player ??= playerMod.createPreviewPlayer();
   }
 
@@ -282,16 +279,19 @@
     history.replaceState(history.state, '', url);
   }
 
+  const reportSongs = $derived(activeDataset && analytics?.reportSongs(activeDataset, i18n.locale));
+  $effect(() => availability.configured ? reportSongs?.load(availability.tokenEndpoint) : undefined);
+
   const reportState = $derived.by<ReportState | null>(() => {
-    void i18n.locale;
+    const locale = i18n.locale;
     if (forcedErrorState) {
       const { code, title, line } = forcedErrorState;
       return { kind: 'error', code, message: i18n.t(title), detail: line ? i18n.t(line) : '' };
     }
-    if (!activeDataset || !buildReportStateFn) {
+    if (!reportSongs || !analytics) {
       return null;
     }
-    return buildReportStateFn(activeDataset, tierB ?? undefined);
+    return analytics.buildReportState(reportSongs.dataset, tierB ?? undefined, locale);
   });
 
   $effect(() => {

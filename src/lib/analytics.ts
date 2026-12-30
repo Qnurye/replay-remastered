@@ -14,6 +14,8 @@ import type {
   ReplayReport, ReportState, SlidePalette, SlideId, SongLibrary, TierBEnrichment, TreemapRect,
 } from './types';
 
+export { reportSongs } from './song-titles.svelte';
+
 const percent = (value: number) => `${Math.round(value * 1000) / 10}%`;
 const byRank = (a: { rank: number }, b: { rank: number }) => a.rank - b.rank;
 const canonical = (name: string) => name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();

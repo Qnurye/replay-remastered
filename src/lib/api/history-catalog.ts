@@ -6,10 +6,10 @@ import type { AppleMusicAlbumResource, RankedAlbum, RankedArtist, RankedSong, Re
 import { catalogAlbum, catalogBase, catalogSong, fetchMusicSummaries, isAppleMusicAuthError } from './apple-music';
 import { fetchDeveloperToken, hasSavedAppleSession, rejectAppleSession, tryRestoreAppleSession } from './musickit';
 import { rememberCovers } from './saved-apple-session';
-import { fetchCatalogBatch, optionalLookup, requestOptions, type CatalogSong, type Lookup } from './song-catalog';
+import {
+  batchSize, fetchCatalogBatch, optionalLookup, parallelRequests, requestOptions, type CatalogSong, type Lookup,
+} from './song-catalog';
 
-const batchSize = 300;
-const parallelRequests = 4;
 type Progress = (done: number, total: number) => void;
 
 const extraFields = '&extend=audioVariants&include=artists,albums'
@@ -32,7 +32,7 @@ function catalogResults() {
   const albums = new Map<string, RankedAlbum>();
   const artists = new Map<string, RankedArtist>();
 
-  function add(id: string, track: CatalogSong) {
+  function add(id: string, track: CatalogSong, storefront: string) {
     const attrs = track.attributes!;
     const album = track.relationships?.albums?.data?.[0];
     const base = catalogBase(track.id, 0, attrs);
@@ -47,8 +47,9 @@ function catalogResults() {
     for (const artist of track.relationships?.artists?.data ?? []) {
       if (artist.attributes && !artists.has(artist.id)) artists.set(artist.id, catalogBase(artist.id, 0, artist.attributes));
     }
-    const song = catalogSong(base, attrs, album?.id);
+    const song: RankedSong = catalogSong(base, attrs, album?.id);
     if (track.type === 'music-videos') song.previewUrl = undefined;
+    else song.catalogTitle = { id: track.id, storefront };
     songs.set(id, id === track.id ? song : { ...song, id, catalogMatch: { id: track.id, by: 'equivalent' } });
   }
 
@@ -61,7 +62,7 @@ function catalogResults() {
 
 async function lookup(
   region: string, ids: string[], token: string, signal: AbortSignal,
-  add: (id: string, song: CatalogSong) => void, onProgress?: Progress,
+  add: (id: string, song: CatalogSong, storefront: string) => void, onProgress?: Progress,
 ) {
   let stopped = false;
   async function collect(storefront: string, pending: string[], mode: Lookup) {
@@ -80,7 +81,7 @@ async function lookup(
           return;
         }
         if (results) {
-          results.forEach((song, id) => add(id, song));
+          results.forEach((song, id) => add(id, song, storefront));
           for (const id of batch) if (!results.has(id)) missing.push(id);
         }
         done += batch.length;
@@ -147,12 +148,15 @@ function searchAlbumId(track: CatalogSong) {
   return isCatalogId(id) ? id : undefined;
 }
 
-function candidatesFrom(items: CatalogSong[], albumId?: string) {
+function candidatesFrom(items: CatalogSong[], storefront: string, albumId?: string) {
   const tracks = new Map<string, RankedSong>();
   for (const track of items) {
     const attrs = track.attributes;
     if (track.type !== 'songs' || !isCatalogId(track.id) || !attrs?.name) continue;
-    tracks.set(track.id, catalogSong(catalogBase(track.id, 0, attrs), attrs, albumId ?? searchAlbumId(track)));
+    tracks.set(track.id, {
+      ...catalogSong(catalogBase(track.id, 0, attrs), attrs, albumId ?? searchAlbumId(track)),
+      catalogTitle: { id: track.id, storefront },
+    });
   }
   return [...tracks.values()];
 }
@@ -162,7 +166,7 @@ async function search(term: string, region: string, options: RequestInit) {
   const response = await fetch(`https://api.music.apple.com/v1/catalog/${region}/search?${params}`, options);
   if (!response.ok) throw new Error('search-unavailable');
   const body = await response.json() as { results?: { songs?: { data?: CatalogSong[] } } };
-  return candidatesFrom(body.results?.songs?.data ?? []);
+  return candidatesFrom(body.results?.songs?.data ?? [], region);
 }
 
 type AlbumTracks = Omit<AppleMusicAlbumResource, 'relationships'> & {
@@ -184,7 +188,7 @@ async function checkAlbumTracks(
       const tracks = album.relationships?.tracks;
       if (album.type !== 'albums' || !batch.includes(album.id) || !tracks?.data || tracks.next) continue;
       const songs = pending.get(album.id)!.filter(song => canonical(song.albumName) === canonical(album.attributes?.name));
-      match(songs, candidatesFrom(tracks.data, album.id));
+      match(songs, candidatesFrom(tracks.data, region, album.id));
     }
   }
 }

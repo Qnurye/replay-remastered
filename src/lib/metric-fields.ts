@@ -68,5 +68,5 @@ export const appChunks = [
   'color', 'count-label', 'counter-schema', 'coverage',
   'cover-ribbon', 'disc', 'display-text', 'dock-projection', 'facts-summary', 'genre-lettering', 'glass-list', 'history-catalog', 'history-merge',
   'history-summary', 'liquid-lens.worker', 'listening-age', 'listening-preference', 'monthly-leaders', 'print', 'reading-measure', 'records', 'render-page',
-  'ribbon.worker', 'SantaHat', 'scene', 'encode', 'sonic-blast', 'surface-material', 'transport-glyphs', 'web-vitals', 'zh', 'zh-TW', 'en', 'ja', 'ko', 'fr', 'es',
+  'ribbon.worker', 'SantaHat', 'scene', 'encode', 'song-titles', 'sonic-blast', 'surface-material', 'transport-glyphs', 'web-vitals', 'zh', 'zh-TW', 'en', 'ja', 'ko', 'fr', 'es',
 ] as const;

@@ -68,7 +68,7 @@ export function genreReading(
   if (genre === 'jazz' || genre === 'blues' || genre === 'folk' || genre === 'soul') {
     const takes = groupBy(songs, song => {
       const writer = nameKey(song.composerName);
-      const title = nameKey(shortLabel(song.name));
+      const title = nameKey(shortLabel(song.originalName ?? song.name));
       return writer && title ? JSON.stringify([writer, title]) : '';
     });
     for (const [first, ...others] of takes) {
@@ -86,7 +86,7 @@ export function genreReading(
   }
 
   for (const [trait, pattern, version] of [['remixFan', remix, 'remix'], ['liveFan', live, 'live']] as const) {
-    const versions = tracks.filter(song => pattern.test(song.name));
+    const versions = tracks.filter(song => pattern.test(song.originalName ?? song.name));
     const matching = versions.filter(song => selected.has(song.rank));
     if (matching.length < Math.max(5, songs.length / 3) || versions[0] !== matching[0]) continue;
     const title = shortLabel(versions[0].name.split(pattern)[0].trim());

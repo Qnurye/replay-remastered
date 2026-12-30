@@ -17,6 +17,8 @@ export function requestOptions(token: string, signal: AbortSignal): RequestInit 
 }
 
 export type Lookup = 'songs' | 'equivalents' | 'music-videos';
+export const batchSize = 300;
+export const parallelRequests = 4;
 
 interface CatalogResponse {
   data: CatalogSong[];
@@ -24,18 +26,20 @@ interface CatalogResponse {
 }
 
 export async function fetchCatalogBatch(
-  storefront: string, ids: string[], token: string, signal: AbortSignal, mode: Lookup, extraFields = '',
+  storefront: string, ids: string[], token: string, signal: AbortSignal, mode: Lookup | { titleLanguage: string }, extraFields = '',
 ) {
   const key = mode === 'equivalents' ? 'filter%5Bequivalents%5D' : 'ids';
   const type = mode === 'music-videos' ? mode : 'songs';
-  const url = `https://api.music.apple.com/v1/catalog/${storefront}/${type}?${key}=${ids.join(',')}`;
+  const titleFields = typeof mode === 'object' ? `&l=${encodeURIComponent(mode.titleLanguage)}&fields%5Bsongs%5D=name` : '';
+  const url = `https://api.music.apple.com/v1/catalog/${storefront}/${type}?${key}=${ids.join(',')}${titleFields}`;
   const options = requestOptions(token, signal);
   let response = await fetch(type === 'songs' ? url + extraFields : url, options);
   if (response.status === 400 && type === 'songs' && extraFields) response = await fetch(url, options);
   if (response.status === 429 || response.status === 401 || response.status === 403) return null;
   if (!response.ok) return;
   const { data, meta } = await response.json() as CatalogResponse;
-  const songs = new Map(data.filter(item => item.type === type && isCatalogId(item.id) && item.attributes?.name?.trim())
+  const songs = new Map(data.filter(item => item?.type === type && isCatalogId(item.id)
+    && typeof item.attributes?.name === 'string' && item.attributes.name.trim())
     .map(item => [item.id, item]));
   const result = new Map<string, CatalogSong>();
   for (const id of ids) {

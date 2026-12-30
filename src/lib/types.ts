@@ -142,9 +142,16 @@ export interface SongHistory {
   monthWeights?: number[];
 }
 
+export interface CatalogTitle {
+  id: string;
+  storefront: string;
+}
+
 export interface RankedSong {
   source?: ReplayDataset['source'];
   appleRank?: number;
+  catalogTitle?: CatalogTitle;
+  originalName?: string;
   earlierCredits?: Pick<RankedSong, 'composerName' | 'genreNames'>;
   catalogMatch?: { id: string; by: 'equivalent' | 'title' };
   importedArtistName?: string;
@@ -213,6 +220,7 @@ export interface MonthlyAlbum extends MonthlyArtist {
 export interface MonthlyHighlight {
   month: number;
   topSong?: {
+    catalogTitle?: CatalogTitle;
     durationInMillis?: number;
     estimatedDuration?: boolean;
     id: string;
@@ -280,6 +288,7 @@ export interface ExtendedAppleData {
 }
 
 export interface ClockSong {
+  id?: string;
   name: string;
   artistName: string;
   albumName: string;
