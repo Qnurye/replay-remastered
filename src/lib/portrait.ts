@@ -1,7 +1,7 @@
 import { hasMonthlyLeaders } from './monthly-leaders';
 import { chartedSongs } from './report-tracks';
-import { canonical, hasSongTitle, nameKey, validDuration } from './catalog-name';
-import { formatCountryName, getLocale, t, type Locale } from './i18n';
+import { canonical, hasSongTitle, nameKey, original, validDuration } from './catalog-name';
+import { formatCountryName, getLocale, isZhLocale, t, type Locale } from './i18n';
 import { albumMinimum, artistMinimum, datedMinimum, titleTrackMinimum } from './eligibility';
 import { genreNotes } from './i18n/genre-notes';
 import { genreLabels, listenerNotes } from './i18n/listener-notes';
@@ -41,7 +41,7 @@ const englishGenres: Record<string, string> = {
 };
 
 export function localizeGenres<T extends { genreNames: string[] }>(item: T, locale: Locale): T {
-  if (locale === 'zh') return item;
+  if (isZhLocale(locale) || locale === 'ja') return item;
   const genreNames = item.genreNames.map(name => {
     if (!/\p{Script=Han}/u.test(name)) return name;
     const exact = englishGenres[name.trim()];
@@ -126,16 +126,18 @@ function lightProfile(tracks: RankedSong[]): Portrait['light'] {
   };
 }
 
-function leadProfile(tracks: RankedSong[], artist: string, album?: RankedAlbum): Portrait['lead'] {
+function leadProfile(tracks: RankedSong[], artist?: RankedArtist, album?: RankedAlbum): Portrait['lead'] {
   const [a, ...rest] = tracks;
   if (a?.rank !== 1) return { shortest: false, tripleFirst: false, nextArtistRank: null };
-  const performer = nameKey(a.artistName);
-  const record = album && albumKey(album.name, album.artistName);
+  const song = original(a);
+  const performer = nameKey(song.artistName);
+  const record = album && albumKey(original(album).name, original(album).artistName);
   return {
     shortest: tracks.length >= 10 && tracks.every((song, index) => song.rank === index + 1 && validDuration(song))
       && rest.every(song => song.durationInMillis > a.durationInMillis),
-    tripleFirst: !!record && !!performer && album?.rank === 1 && performer === nameKey(artist) && record === albumKey(a.albumName, a.artistName),
-    nextArtistRank: performer ? chartedSongs(tracks).find(song => song !== a && song.rank <= 10 && nameKey(song.artistName) === performer)?.rank ?? null : null,
+    tripleFirst: !!record && !!performer && album?.rank === 1 && artist?.rank === 1
+      && performer === nameKey(original(artist).name) && record === albumKey(song.albumName, song.artistName),
+    nextArtistRank: performer ? chartedSongs(rest).find(track => track.rank <= 10 && nameKey(original(track).artistName) === performer)?.rank ?? null : null,
   };
 }
 
@@ -268,16 +270,22 @@ function composerCredits(tracks: RankedSong[]): Portrait['credits'] {
   const entries = new Map<string, CreditEntry>();
   for (const song of tracks) {
     const seen = new Set<string>();
-    for (const token of song.composerName?.split(/[、;；]/) ?? []) {
-      const name = token.replace(/^[,，\s]+|[,，\s]+$/g, '');
-      const key = nameKey(name);
+    const source = original(song);
+    const tokens = (source.composerName || song.composerName)?.split(/[、;；]/) ?? [];
+    const labels = song.composerName?.split(/[、;；]/) ?? [];
+    for (const [index, token] of tokens.entries()) {
+      const rawName = token.replace(/^[,，\s]+|[,，\s]+$/g, '');
+      const key = nameKey(rawName);
       if (!key || seen.has(key)) continue;
       seen.add(key);
+      const label = labels.length === tokens.length ? labels[index].replace(/^[,，\s]+|[,，\s]+$/g, '') : '';
+      const name = nameKey(label) ? label : rawName;
       const entry: CreditEntry = entries.get(key) ?? { name, ranks: [], artists: new Map(), albums: new Map() };
+      if (entry.name === rawName && name !== rawName) entry.name = name;
       entry.ranks.push(song.rank);
-      const artist = nameKey(song.artistName);
+      const artist = nameKey(source.artistName);
       if (artist) addRank(entry.artists, artist, song.artistName, song.rank);
-      const record = albumKey(song.albumName, song.artistName);
+      const record = albumKey(source.albumName, source.artistName);
       if (record && entry.albums.size < 5 && !entry.albums.has(record)) {
         entry.albums.set(record, {
           albumName: song.albumName, artistName: song.artistName,
@@ -287,10 +295,10 @@ function composerCredits(tracks: RankedSong[]): Portrait['credits'] {
       entries.set(key, entry);
     }
   }
-  return [...entries.values()].map(({ name, ranks, artists, albums }) => ({
-    name, ranks, artists: [...artists.values()].sort(byCount), albums: [...albums.values()],
+  return [...entries].map(([key, { name, ranks, artists, albums }]) => ({
+    key, name, ranks, artists: [...artists.values()].sort(byCount), albums: [...albums.values()],
   })).sort((a, b) => b.ranks.length - a.ranks.length || b.artists.length - a.artists.length
-    || a.ranks[0] - b.ranks[0] || canonical(a.name).localeCompare(canonical(b.name), 'en'));
+    || a.ranks[0] - b.ranks[0] || a.key.localeCompare(b.key, 'en'));
 }
 
 function genreProfile(
@@ -325,8 +333,12 @@ function genreProfile(
     }
     if (family === 'classical' || family === 'soundtrack' || /opera|歌剧|歌劇/u.test(key)) classicalAndScores++;
     const label = localizeGenres({ genreNames: [name] }, locale).genreNames[0];
-    if (label === 'Other') unknown.push(song.rank);
-    else addRank(genres, canonical(label), label, song.rank);
+    if (label === 'Other' && !song.localizedGenre) unknown.push(song.rank);
+    else {
+      const groupKey = label === 'Other' ? key : canonical(label);
+      addRank(genres, groupKey, label, song.rank);
+      if (song.localizedGenre) genres.get(groupKey)!.name = song.localizedGenre;
+    }
   }
   const classical = families.get('classical')?.ranks.length ?? 0;
   const pop = families.get('pop')?.ranks.length ?? 0;
@@ -370,10 +382,11 @@ function pulseProfile(tracks: RankedSong[], artists: RankedArtist[], extended?: 
     const ids = new Set(prev.topSongIds);
     const keys = new Set(prev.topSongKeys.map(canonical));
     const names = new Set(prev.topArtistNames.map(canonical));
-    const returning = new Set(tracks.filter(song =>
-      ids.has(song.id) || keys.has(`${canonical(song.originalName ?? song.name)}::${canonical(song.artistName)}`),
-    ).map(rankOf));
-    const isReturning = (artist: RankedArtist) => names.has(canonical(artist.name));
+    const returning = new Set(tracks.filter(song => {
+      const { name, artistName } = original(song);
+      return ids.has(song.id) || keys.has(`${canonical(name)}::${canonical(artistName)}`);
+    }).map(rankOf));
+    const isReturning = (artist: RankedArtist) => names.has(canonical(original(artist).name));
     previousYear = {
       year: prev.year,
       returningSongRanks: [...returning],
@@ -463,7 +476,7 @@ function craftProfile(tracks: RankedSong[], albums: RankedAlbum[], locale: Local
     works.set(key, work);
   }
   return {
-    labels: recordLabels(tracks, albums),
+    labels: recordLabels(tracks.map(original), albums.map(original)),
     origins: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 6)
       .map(([code, count]) => ({
         code, name: locale === 'zh' ? originNames[code] ?? code : formatCountryName(code, locale),
@@ -564,7 +577,7 @@ function verdictFor(
   const artists = new Map<string, Group>();
   let valid = 0;
   for (const song of tracks) {
-    const key = nameKey(song.artistName);
+    const key = nameKey(original(song).artistName);
     if (!key) continue;
     addRank(artists, key, song.artistName, song.rank);
     valid++;
@@ -740,11 +753,11 @@ export function buildPortrait(
   const albums = rankedAlbums.slice(0, 10);
   const artists = [...dataset.artists].sort(byRank);
   const front = chartedSongs(tracks).filter(song => song.rank <= 50);
-  const overlap = albumOverlap(front, albums);
+  const overlap = albumOverlap(front.map(original), albums.map(original));
   const portrait: Portrait = {
     ...profile, overlap,
     light: lightProfile(tracks),
-    lead: leadProfile(tracks, artists.find(artist => artist.rank === 1)?.name ?? '', albums[0]),
+    lead: leadProfile(tracks, artists[0], albums[0]),
     mix: mixProfile(tracks, dataset),
     pulse: pulseProfile(tracks, artists, dataset.extended),
     craft: craftProfile(tracks, rankedAlbums, locale, dataset.extended),

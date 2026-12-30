@@ -39,7 +39,7 @@ function groups(songs: RankedSong[], keyOf: (song: RankedSong) => string | undef
 
 function rankedDetail<T extends RankedArtist>(detail: T, song: RankedSong, rank: number) {
   const useSongCover = detail.artwork.isPlaceholder || (!catalogImage(detail.artwork.url) && catalogImage(song.artwork.url));
-  return { ...detail, rank, artwork: useSongCover ? song.artwork : detail.artwork };
+  return { ...detail, rank, catalogRef: detail.catalogRef ?? song.catalogRef, artwork: useSongCover ? song.artwork : detail.artwork };
 }
 
 export function historyCollections(songs: RankedSong[], catalog?: Collections): Collections {
@@ -51,7 +51,7 @@ export function historyCollections(songs: RankedSong[], catalog?: Collections): 
       const detail = albums.get(id);
       if (detail) return rankedDetail(detail, song, index + 1);
       return {
-        id, rank: index + 1, name: song.albumName, artistName: song.artistName,
+        id, rank: index + 1, catalogRef: song.catalogRef, name: song.albumName, artistName: song.artistName,
         releaseDate: year ? `${year}-01-01` : '', releaseYear: year, genreNames: [...genres],
         appleMusicUrl: appleSearchUrl(`${song.albumName} ${song.artistName}`), artwork: song.artwork,
       };
@@ -61,7 +61,7 @@ export function historyCollections(songs: RankedSong[], catalog?: Collections): 
       const detail = artists.get(name.toLowerCase());
       if (detail) return rankedDetail(detail, song, index + 1);
       return {
-        id: `local-artist-${index + 1}-${hashString(name)}`, rank: index + 1, name,
+        id: `local-artist-${index + 1}-${hashString(name)}`, rank: index + 1, catalogRef: song.catalogRef, name,
         genreNames: [...genres], appleMusicUrl: appleSearchUrl(name), artwork: song.artwork,
       };
     }),

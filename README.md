@@ -109,9 +109,9 @@
 
 首屏和「怎么算的」标出来源与范围。Apple 年榜没有提供截止日，拿到 12 月的月榜也不能据此认定全年完整。再次连接可以重新取榜。本机文件显示报告年内首末两次播放的日期，补齐后可以重新导入。在 Apple 年榜里导入文件时，日期只指本机记录，年榜排名保持原样。有模拟月榜的示例会标出覆盖的月份。个人海报不印数据来源，示例海报标明「示例」。
 
-**歌名会跟着界面语言切换吗？**
+**歌名、艺人名和专辑名会跟着界面语言切换吗？**
 
-Apple Music 报告和开启在线曲库的本机报告会优先显示 [Apple 提供的对应语言歌名](https://developer.apple.com/documentation/applemusicapi/storefronts-and-localization)。如果所在地区的曲库不支持该语言，浏览器会用同一首歌的 ID 到支持该语言的 Apple 曲库查询。查不到就保留原名，排名和歌曲链接不变。离线导入沿用文件中的歌名。
+Apple Music 报告和开启在线曲库的本机报告会优先显示 [Apple 提供的对应语言名称](https://developer.apple.com/documentation/applemusicapi/storefronts-and-localization)，包括歌名、艺人名、专辑名、作曲署名和流派名。切换语言后，榜单和海报会一起更新，排名、播放统计和链接不变。Apple 没有提供对应名称时保留原名。离线导入沿用文件里的名称。
 
 **为什么单曲榜会跳过几个名次？**
 
@@ -179,6 +179,8 @@ Apple Music 报告和开启在线曲库的本机报告会优先显示 [Apple 提
 **封面和曲目信息从哪里来？**
 
 开启在线曲库时，浏览器直接向 [Apple 目录](https://developer.apple.com/documentation/applemusicapi/get-multiple-catalog-songs-by-id) 查询报告年内所有歌曲的公开 ID，无需登录 Apple Music。ID 去重、排序后每批最多 300 个，同时最多 4 批。不发送文件、播放次数、日期、排名或用户令牌。逐日表使用 Track Identifier，最近播放表也可使用 Track Reference。优先查文件所在商店，缺失项再查美国商店、[唯一对应版本](https://developer.apple.com/documentation/applemusicapi/get-equivalent-ids-for-the-albums-3ce20)和[音乐视频](https://developer.apple.com/documentation/applemusicapi/get-multiple-catalog-music-videos-by-id)。仍缺失的 ID 会在美国和日本商店补查对应版本，跳过已查商店。可以在选文件前关闭查询。
+
+显示其他语言的名称时，浏览器按公开 ID 和资源类型分批查询，每批最多 300 首歌曲、[25 位艺人](https://developer.apple.com/documentation/applemusicapi/get-multiple-catalog-artists)或 [100 张专辑](https://developer.apple.com/documentation/applemusicapi/get-multiple-catalog-albums)。如果原商店不支持界面语言，会在支持该语言的商店查询同一 ID。查询只用公开曲库资料，不发送用户令牌或播放记录。
 
 按歌名补查默认关闭，可在首次选择文件前勾选，或导入后在「管理本机记录」里单独启动。仅将缺少封面的曲名及艺人或专辑名直接发给 Apple。歌名和艺人都包含汉字时，未匹配的歌曲会补查日本或台湾商店。
 

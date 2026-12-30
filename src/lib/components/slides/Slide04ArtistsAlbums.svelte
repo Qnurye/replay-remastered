@@ -1,5 +1,6 @@
 <script lang="ts">
   import { chartFront, chartScope, collectionLead } from '../../collection-lead';
+  import { canonical, original } from '../../catalog-name';
   import { catalogLabel } from '../../copy/display-text';
   import RollingNumber from '../../ui/RollingNumber.svelte';
   import { interruptDrag } from '../../motion/pointer-interruption';
@@ -104,7 +105,6 @@
 
   $effect(() => observeReducedMotion((reduced) => (reducedMotion = reduced)));
 
-  const canonical = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
   const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
   const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
   const albums = $derived(report.artistsAndAlbums.albums);
@@ -123,18 +123,18 @@
   const isArtistFocus = $derived(Boolean(selectedArtist));
   const spines = $derived.by<RankedSong[]>(() => {
     if (selectedArtist) {
-      const artistKey = canonical(selectedArtist.name);
-      return eligiblePool.filter((song) => canonical(song.artistName) === artistKey);
+      const artistKey = canonical(original(selectedArtist).name);
+      return eligiblePool.filter((song) => canonical(original(song).artistName) === artistKey);
     }
     if (!selectedAlbum) return [];
     const matched = overlap.byAlbum.find(entry => entry.albumRank === selectedAlbum.rank);
     if (matched) return eligiblePool.filter(song => matched.songRanks.includes(song.rank));
-    const albumKey = canonical(selectedAlbum.name);
-    const artistKey = canonical(selectedAlbum.artistName);
+    const albumKey = canonical(original(selectedAlbum).name);
+    const artistKey = canonical(original(selectedAlbum).artistName);
     return eligiblePool.filter(
       (song) =>
         (song.albumId && song.albumId === selectedAlbum.id) ||
-        (canonical(song.albumName) === albumKey && canonical(song.artistName) === artistKey),
+        (canonical(original(song).albumName) === albumKey && canonical(original(song).artistName) === artistKey),
     );
   });
 

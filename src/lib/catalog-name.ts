@@ -1,20 +1,38 @@
 import type { Locale } from './i18n';
-import type { CatalogTitle, RankedSong } from './types';
+import type { CatalogNames, CatalogRef, RankedSong } from './types';
 
 export function isCatalogId(id?: string): id is string {
   return !!id && /^[1-9]\d{0,10}$/.test(id);
 }
 
-const catalogNames = new WeakMap<CatalogTitle, Partial<Record<Locale, string>>>();
-
-export function rememberTitle(source: CatalogTitle, locale: Locale, name: string) {
-  if (typeof name !== 'string' || !name.trim()) return;
-  const titles = catalogNames.get(source) ?? {};
-  titles[locale] = name;
-  catalogNames.set(source, titles);
+export function original<T>(item: T & { original?: T }): T {
+  return item.original ?? item;
 }
 
-export function cachedTitle(source: CatalogTitle, locale: Locale) {
+const catalogNames = new WeakMap<CatalogRef, Partial<Record<Locale, CatalogNames>>>();
+
+function validName(value: unknown): value is string {
+  return typeof value === 'string' && !!value.trim();
+}
+
+export function rememberNames(source: CatalogRef, locale: Locale, attributes: CatalogNames) {
+  const names: CatalogNames = {};
+  if (validName(attributes.name)) names.name = attributes.name;
+  if (source.type !== 'artists' && validName(attributes.artistName)) names.artistName = attributes.artistName;
+  if (source.type === 'songs') {
+    if (validName(attributes.albumName)) names.albumName = attributes.albumName;
+    if (validName(attributes.composerName)) names.composerName = attributes.composerName;
+    const genres = attributes.genreNames;
+    if (Array.isArray(genres) && genres.length && genres.every(validName)) names.genreNames = genres;
+  }
+  if (!Object.keys(names).length) return false;
+  const known = catalogNames.get(source) ?? {};
+  known[locale] = names;
+  catalogNames.set(source, known);
+  return true;
+}
+
+export function cachedNames(source: CatalogRef, locale: Locale) {
   return catalogNames.get(source)?.[locale];
 }
 

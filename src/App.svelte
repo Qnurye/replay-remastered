@@ -279,8 +279,8 @@
     history.replaceState(history.state, '', url);
   }
 
-  const reportSongs = $derived(activeDataset && analytics?.reportSongs(activeDataset, i18n.locale));
-  $effect(() => availability.configured ? reportSongs?.load(availability.tokenEndpoint) : undefined);
+  const reportNames = $derived(activeDataset && analytics?.reportNames(activeDataset, i18n.locale));
+  $effect(() => availability.configured ? reportNames?.load(availability.tokenEndpoint) : undefined);
 
   const reportState = $derived.by<ReportState | null>(() => {
     const locale = i18n.locale;
@@ -288,10 +288,10 @@
       const { code, title, line } = forcedErrorState;
       return { kind: 'error', code, message: i18n.t(title), detail: line ? i18n.t(line) : '' };
     }
-    if (!reportSongs || !analytics) {
+    if (!reportNames || !analytics) {
       return null;
     }
-    return analytics.buildReportState(reportSongs.dataset, tierB ?? undefined, locale);
+    return analytics.buildReportState(reportNames.dataset, tierB ?? undefined, locale);
   });
 
   $effect(() => {

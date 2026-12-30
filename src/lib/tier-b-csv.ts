@@ -841,13 +841,13 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
         const month = Number(entry.month.slice(5, 7)) || 1;
         const period = months.get(entry.month)!;
         const matched = songByTrack.get(favorite(period, true).id)!;
-        const tally = new Tally<string>();
+        const tally = new Tally<RankedSong>();
         const timed = hasFullTime(period);
         for (const { info, ms, plays } of period.tracks.values()) {
-          const artist = songByTrack.get(info.id)?.artistName;
-          if (artist) tally.add(nameKey(artist), artist, timed ? ms : plays);
+          const song = songByTrack.get(info.id);
+          if (song) tally.add(nameKey(song.artistName), song, timed ? ms : plays);
         }
-        const artistName = tally.winner();
+        const artistSong = tally.winner();
         return {
           month,
           topSong: {
@@ -859,7 +859,7 @@ function history(sourceFileName: string, includeDataset: boolean, year: number, 
             artwork: matched.artwork,
             appleMusicUrl: matched.appleMusicUrl,
           },
-          topArtist: artistName ? { name: artistName } : undefined,
+          topArtist: artistSong ? { name: artistSong.artistName, songId: artistSong.id } : undefined,
         };
       });
 

@@ -1,8 +1,8 @@
-import { cachedTitle, isCatalogId, rememberTitle } from '../catalog-name';
+import { cachedNames, isCatalogId, rememberNames } from '../catalog-name';
 import type { Locale } from '../i18n';
-import type { CatalogTitle } from '../types';
+import type { CatalogNames, CatalogRef } from '../types';
 import { fetchDeveloperToken } from './musickit';
-import { batchSize, fetchCatalogBatch, optionalLookup, parallelRequests } from './song-catalog';
+import { catalogLimits, catalogRequest, optionalLookup, parallelRequests } from './song-catalog';
 
 const nonEnglishDefaults = new Map(Object.entries({
   zh: 'cn', 'zh-TW': 'tw', 'zh-HK': 'hk mo', ja: 'jp', ko: 'kr', fr: 'cm ci fr ga',
@@ -17,7 +17,7 @@ const english: Partial<Record<string, string>> = {
 const frFRStorefronts = new Set('be bf bj cd cg ch ci cm dz eg fr ga gw gy kh la lb lu ma mg ml mr mu ne rw sc sn td tn tt us vu'.split(' '));
 const esMXStorefronts = new Set('ar bo bz cl co cr do ec gt hn mx ni pa pe py sv us uy ve'.split(' '));
 
-export function titleCatalog(region: string, locale: Locale) {
+export function localizedCatalog(region: string, locale: Locale) {
   const storefront = /^[a-z]{2}$/.test(region) ? region : 'us';
   switch (locale) {
     case 'zh':
@@ -41,32 +41,46 @@ export function titleCatalog(region: string, locale: Locale) {
   }
 }
 
-function titleBatches(sources: Iterable<CatalogTitle>, locale: Locale) {
-  const groups = new Map<string, Map<string, CatalogTitle[]>>();
+const nameFields = {
+  songs: 'name,artistName,albumName,composerName,genreNames',
+  artists: 'name',
+  albums: 'name,artistName',
+};
+
+type NamesResponse = { data: { type: string; id: string; attributes?: CatalogNames }[] };
+
+function nameBatches(sources: Iterable<CatalogRef>, locale: Locale) {
+  const groups = new Map<string, { type: CatalogRef['type']; storefront: string; language: string; byId: Map<string, CatalogRef[]> }>();
   for (const source of sources) {
-    if (!isCatalogId(source.id) || cachedTitle(source, locale)) continue;
+    if (!isCatalogId(source.id) || cachedNames(source, locale)) continue;
     if ((nonEnglishDefaults.get(source.storefront) ?? 'en') === locale) continue;
-    const { storefront } = titleCatalog(source.storefront, locale);
-    const group = groups.get(storefront) ?? new Map<string, CatalogTitle[]>();
-    const matches = group.get(source.id) ?? [];
+    const { storefront, language } = localizedCatalog(source.storefront, locale);
+    const { type, id } = source;
+    const key = storefront + '/' + type;
+    const group = groups.get(key) ?? { type, storefront, language, byId: new Map<string, CatalogRef[]>() };
+    const matches = group.byId.get(id) ?? [];
     matches.push(source);
-    group.set(source.id, matches);
-    groups.set(storefront, group);
+    group.byId.set(id, matches);
+    groups.set(key, group);
   }
   const batches = [];
-  for (const [storefront, group] of groups) {
-    const { language } = titleCatalog(storefront, locale);
-    const ids = [...group.keys()].sort();
-    for (let i = 0; i < ids.length; i += batchSize) {
-      batches.push({ storefront, language, group, ids: ids.slice(i, i + batchSize) });
+  for (const { type, storefront, language, byId } of groups.values()) {
+    const limit = catalogLimits[type];
+    const ids = [...byId.keys()].sort();
+    for (let i = 0; i < ids.length; i += limit) {
+      const batch = ids.slice(i, i + limit);
+      const path = `${storefront}/${type}?ids=${batch.join(',')}&l=${language}`
+        + `&fields%5B${type}%5D=${nameFields[type]}&omit%5Bresource%3A${type}%5D=relationships`;
+      const requested = new Map(batch.map(id => [id, byId.get(id)!]));
+      batches.push({ type, path, requested });
     }
   }
   return batches;
 }
 
-export async function loadSongTitles(sources: Iterable<CatalogTitle>, locale: Locale, endpoint: string, cancel: AbortSignal) {
+export async function loadCatalogNames(sources: Iterable<CatalogRef>, locale: Locale, endpoint: string, cancel: AbortSignal) {
   if (cancel.aborted) return false;
-  const batches = titleBatches(sources, locale);
+  const batches = nameBatches(sources, locale);
   if (!batches.length) return false;
   let changed = false;
   await optionalLookup(cancel, 6000, async signal => {
@@ -75,15 +89,17 @@ export async function loadSongTitles(sources: Iterable<CatalogTitle>, locale: Lo
     let next = 0;
     async function run() {
       while (!stopped && !signal.aborted && next < batches.length) {
-        const { storefront, language, ids, group } = batches[next++];
-        const songs = await fetchCatalogBatch(storefront, ids, developerToken, signal, { titleLanguage: language })
-          .catch(() => undefined);
+        const { type, path, requested } = batches[next++];
+        const response = await catalogRequest<NamesResponse>(path, developerToken, signal).catch(() => undefined);
         if (signal.aborted) return;
-        if (songs === null) stopped = true;
-        songs?.forEach((song, id) => {
-          for (const source of group.get(id) ?? []) rememberTitle(source, locale, song.attributes!.name);
-          changed = true;
-        });
+        if (response === null) stopped = true;
+        if (!Array.isArray(response?.data)) continue;
+        for (const item of response.data) {
+          if (item?.type !== type || !item.attributes) continue;
+          for (const source of requested.get(item.id) ?? []) {
+            if (rememberNames(source, locale, item.attributes)) changed = true;
+          }
+        }
       }
     }
     await Promise.all(Array.from({ length: Math.min(parallelRequests, batches.length) }, run));

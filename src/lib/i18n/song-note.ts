@@ -1,4 +1,4 @@
-import { nameKey } from '../catalog-name';
+import { nameKey, original } from '../catalog-name';
 import { albumKey, isLiveVersion, shortLabel } from '../genre-reading';
 import type { RankedSong, ReplayReport } from '../types';
 import { formatNumber, type Locale } from './index';
@@ -74,7 +74,7 @@ export function topSongNote(report: ReplayReport, song: RankedSong, locale: Loca
   if (report.tierB?.recordKind === 'plays' && plays && Number.isSafeInteger(plays) && plays >= 100) {
     return copy.plays(formatNumber(plays, locale));
   }
-  if (isLiveVersion(song.originalName ?? song.name)) return copy.encore;
+  if (isLiveVersion(original(song).name)) return copy.encore;
   const { pulse, verdict } = report.portrait;
   const previous = pulse.previousYear;
   if (previous?.year === report.year - 1 && previous.returningSongRanks.includes(song.rank)) return copy.returning;
@@ -86,8 +86,8 @@ export function topSongNote(report: ReplayReport, song: RankedSong, locale: Loca
   if (verdict.preference === 'classical' || verdict.preference === 'soundtrack') return null;
   const top = report.artistsAndAlbums.artists[0];
   const artist = top?.rank === 1 ? shortLabel(top.name) : '';
-  const lead = nameKey(artist);
-  const credit = nameKey(song.artistName);
-  if (!lead || !credit || credit.includes(lead) || lead.includes(credit)) return null;
+  const lead = top && nameKey(original(top).name);
+  const credit = nameKey(original(song).artistName);
+  if (!artist || !lead || !credit || credit.includes(lead) || lead.includes(credit)) return null;
   return copy.guest(artist);
 }

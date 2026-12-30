@@ -1,4 +1,4 @@
-import { canonical, nameKey } from './catalog-name';
+import { canonical, nameKey, original } from './catalog-name';
 import { normalizeHex } from './color';
 import { classifyGenre, primaryGenre } from './listening-preference';
 import type { ClockSong, GenreSeason, GenreSeasons, GenreShift, ListeningInsights, RankedSong, ReplayReport, ResolvedArtwork } from './types';
@@ -10,7 +10,7 @@ export const MIN_GENRE_COVERAGE = 0.6;
 const MIN_BAND_SHARE = 0.1;
 
 type SeasonSong = Pick<RankedSong, 'rank' | 'genreNames' | 'history'>
-  & Partial<Pick<RankedSong, 'id' | 'albumId' | 'albumName' | 'artistName' | 'artwork'>>;
+  & Partial<Pick<RankedSong, 'id' | 'albumId' | 'albumName' | 'artistName' | 'artwork' | 'original' | 'localizedGenre'>>;
 
 interface Album {
   ms: number;
@@ -86,9 +86,9 @@ export function clockSongUrl(song: ClockSong, tracks: readonly RankedSong[]) {
   const artist = nameKey(song.artistName);
   const album = nameKey(song.albumName);
   if (!name || !(artist || album)) return;
-  const urls = new Set(tracks.filter(track => track.appleMusicUrl && nameKey(track.originalName ?? track.name) === name
-    && (!artist || nameKey(track.artistName) === artist)
-    && (!album || nameKey(track.albumName) === album)).map(track => track.appleMusicUrl));
+  const urls = new Set(tracks.filter(track => track.appleMusicUrl && nameKey(original(track).name) === name
+    && (!artist || nameKey(original(track).artistName) === artist)
+    && (!album || nameKey(original(track).albumName) === album)).map(track => track.appleMusicUrl));
   return urls.size === 1 ? [...urls][0] : undefined;
 }
 
@@ -171,6 +171,7 @@ function albumKey({ id, albumId, albumName, artistName }: SeasonSong) {
 
 export function genreSeasons(songs: readonly SeasonSong[]): GenreSeasons {
   const buckets = new Map<string, Bucket>();
+  const localized = new Map<string, string>();
   let heard = 0;
   let covered = 0;
   for (const song of songs) {
@@ -193,9 +194,10 @@ export function genreSeasons(songs: readonly SeasonSong[]): GenreSeasons {
     bucket.ms += ms;
     bucket.bestRank = Math.min(bucket.bestRank, rank);
     for (let month = 0; month < 12; month++) bucket.months[month] += months[month] ?? 0;
+    if (song.localizedGenre) localized.set(name, song.localizedGenre);
     bucket.names.set(name, (bucket.names.get(name) ?? 0) + ms);
     if (artwork) {
-      const album = albumKey(song);
+      const album = albumKey(song.original ?? song);
       const entry = bucket.albums.get(album);
       if (entry) entry.ms += ms;
       else bucket.albums.set(album, { ms, artwork });
@@ -214,12 +216,15 @@ export function genreSeasons(songs: readonly SeasonSong[]): GenreSeasons {
   }
   const share = (months: number[]) => months.map((ms, month) => monthCovered[month] ? ms / monthCovered[month] : 0);
   return {
-    genres: named.map(bucket => ({
-      key: bucket.key,
-      name: loudest(bucket.names, ms => ms)?.[0] ?? '',
-      share: share(bucket.months),
-      cover: loudest(bucket.albums, album => album.ms)?.[1].artwork ?? null,
-    })),
+    genres: named.map(bucket => {
+      const name = loudest(bucket.names, ms => ms)?.[0] ?? '';
+      return {
+        key: bucket.key,
+        name: localized.get(name) ?? name,
+        share: share(bucket.months),
+        cover: loudest(bucket.albums, album => album.ms)?.[1].artwork ?? null,
+      };
+    }),
     other: share(rest),
     covered: heard ? covered / heard : 0,
   };

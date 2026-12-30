@@ -1,4 +1,4 @@
-import { nameKey, validDuration } from './catalog-name';
+import { nameKey, original, validDuration } from './catalog-name';
 import { sanitizeDisplayText } from './copy/display-text';
 import { olderReleaseAge } from './listening-preference';
 import { chartedSongs } from './report-tracks';
@@ -34,7 +34,8 @@ function groupBy(tracks: RankedSong[], key: (track: RankedSong) => string) {
   return [...groups.values()].sort((a, b) => b.length - a.length || a[0].rank - b[0].rank);
 }
 
-export function albumKey(song: RankedSong) {
+export function albumKey(track: RankedSong) {
+  const song = original(track);
   const name = nameKey(song.albumName);
   if (!name || / - single$/u.test(name)) return '';
   const artist = nameKey(song.artistName);
@@ -67,13 +68,14 @@ export function genreReading(
 
   if (genre === 'jazz' || genre === 'blues' || genre === 'folk' || genre === 'soul') {
     const takes = groupBy(songs, song => {
-      const writer = nameKey(song.composerName);
-      const title = nameKey(shortLabel(song.originalName ?? song.name));
+      const writer = nameKey(original(song).composerName);
+      const title = nameKey(shortLabel(original(song).name));
       return writer && title ? JSON.stringify([writer, title]) : '';
     });
     for (const [first, ...others] of takes) {
       const a = shortLabel(first.artistName);
-      const other = others.find(song => shortLabel(song.artistName) && nameKey(song.artistName) !== nameKey(a));
+      const other = others.find(song => shortLabel(song.artistName)
+        && nameKey(original(song).artistName) !== nameKey(original(first).artistName));
       if (a && other) {
         const b = shortLabel(other.artistName);
         const title = shortLabel(first.name);
@@ -86,7 +88,7 @@ export function genreReading(
   }
 
   for (const [trait, pattern, version] of [['remixFan', remix, 'remix'], ['liveFan', live, 'live']] as const) {
-    const versions = tracks.filter(song => pattern.test(song.originalName ?? song.name));
+    const versions = tracks.filter(song => pattern.test(original(song).name));
     const matching = versions.filter(song => selected.has(song.rank));
     if (matching.length < Math.max(5, songs.length / 3) || versions[0] !== matching[0]) continue;
     const title = shortLabel(versions[0].name.split(pattern)[0].trim());
@@ -99,10 +101,10 @@ export function genreReading(
   if (genre === 'hipHop' && songs.length >= 5) {
     const a = shortLabel(songs[0].artistName);
     const b = shortLabel(songs[1].artistName);
-    if (a && b && nameKey(a) !== nameKey(b)) {
-      const pair = [nameKey(a), nameKey(b)];
+    const pair = [nameKey(original(songs[0]).artistName), nameKey(original(songs[1]).artistName)];
+    if (a && b && pair[0] !== pair[1]) {
       const end = songs.findIndex((song, index) =>
-        song.rank !== index + 1 || nameKey(song.artistName) !== pair[index % 2]);
+        song.rank !== index + 1 || nameKey(original(song).artistName) !== pair[index % 2]);
       const streak = end < 0 ? songs : songs.slice(0, end);
       if (streak.length >= 5) {
         return { aside: notes.duet(a, b, streak.length), ...examples(`${a}, ${b}`, streak) };
@@ -110,14 +112,14 @@ export function genreReading(
     }
   }
 
-  const [artistSongs] = groupBy(songs, song => nameKey(shortLabel(song.artistName)));
+  const [artistSongs] = groupBy(songs, song => nameKey(shortLabel(original(song).artistName)));
   if (artistSongs?.length >= Math.max(5, songs.length * 0.16)) {
     const artist = shortLabel(artistSongs[0].artistName);
-    const key = nameKey(artist);
-    const known = tracks.filter(song => nameKey(song.artistName) === key && albumKey(song));
+    const key = nameKey(original(artistSongs[0]).artistName);
+    const known = tracks.filter(song => nameKey(original(song).artistName) === key && albumKey(song));
     const pictured = known.filter(song => selected.has(song.rank));
     const albums = new Set(known.map(albumKey));
-    if (albums.size >= 3 && pictured.length >= 5) return {
+    if (artist && albums.size >= 3 && pictured.length >= 5) return {
       trait: 'superfan', aside: notes.discography(artist, known.length, albums.size),
       fact: notes.facts?.discography(artist, known.length, albums.size), ...examples(artist, known, pictured),
     };
@@ -154,10 +156,10 @@ export function genreReading(
     };
   }
 
-  const [hits] = groupBy(top, song => nameKey(shortLabel(song.artistName)));
+  const [hits] = groupBy(top, song => nameKey(shortLabel(original(song).artistName)));
   const artist = hits?.length >= 3 ? shortLabel(hits[0].artistName) : '';
   const sameArtistOutsideGenre = artist && chart.some(song =>
-    song.rank <= 10 && !selected.has(song.rank) && nameKey(song.artistName) === nameKey(artist));
+    song.rank <= 10 && !selected.has(song.rank) && nameKey(original(song).artistName) === nameKey(original(hits[0]).artistName));
   const hit = artist && !sameArtistOutsideGenre ? shortLabel(hits[0].name) : '';
   const [featured] = groupBy(chart.filter(song => song.rank <= 50 && selected.has(song.rank)), albumKey);
   if (featured?.length >= 3 && shortLabel(featured[0].albumName)) {

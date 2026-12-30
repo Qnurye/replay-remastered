@@ -1,4 +1,4 @@
-import { isCatalogId, rememberTitle } from '../catalog-name';
+import { isCatalogId, rememberNames } from '../catalog-name';
 import { DEFAULT_ARTWORK_ACCENT, normalizeHex, plainSleeve } from '../color';
 import { count } from '../count';
 import { getLocale } from '../i18n';
@@ -11,6 +11,7 @@ import type {
   AppleMusicResource,
   AppleMusicSongAttributes,
   AppleMusicSongResource,
+  CatalogRef,
   ExtendedAppleData,
   MonthlyHighlight,
   MultiYearSnapshot,
@@ -18,7 +19,6 @@ import type {
   MusicSummaryResponse,
   MusicSummaryView,
   PreviousYearSummary,
-  RankedArtist,
   RecentlyAddedItem,
   RecentRotationItem,
   ReplayDataset,
@@ -26,8 +26,8 @@ import type {
 } from '../types';
 import type { MusicKitSession } from './musickit';
 import { AppleAuthError, httpReason } from './auth-failure';
-import { fetchCatalogBatch, optionalLookup } from './song-catalog';
-import { titleCatalog } from './song-titles';
+import { catalogLimits, fetchCatalogBatch, optionalLookup } from './song-catalog';
+import { localizedCatalog } from './catalog-names';
 
 type Resource = NonNullable<MusicSummaryResponse['included']>[number];
 type ResourceType = Resource['type'];
@@ -339,7 +339,7 @@ export async function fetchMusicSummaries(
 
   const storefront = encodeURIComponent(session.storefront || 'us');
   const locale = getLocale();
-  const catalog = titleCatalog(storefront, locale);
+  const catalog = localizedCatalog(storefront, locale);
   const options: Options = { storefront: session.storefront || 'us', expectedYear, source: 'apple-music' };
   const recovered = new Map<string, RecoveredSong>();
 
@@ -368,7 +368,8 @@ export async function fetchMusicSummaries(
         if (id && !inline && !known.has(id)) missing.add(id);
       }
     }
-    await Promise.all(chunkIds([...missing], catalogChunkSize).map(async batch => {
+    const size = Math.min(catalogChunkSize, catalogLimits[type]);
+    await Promise.all(chunkIds([...missing], size).map(async batch => {
       const path = `/v1/catalog/${storefront}/${type}?ids=${encodedIds(batch)}`;
       const page = await request<{ data: Resource[] }>(path, 'catalog').catch(error => {
         if (signal?.aborted || isAppleMusicAuthError(error) || (error instanceof AppleMusicHttpError && error.status === 429)) return;
@@ -426,7 +427,7 @@ export async function fetchMusicSummaries(
         month,
         topSong: song && {
           id: song.id,
-          catalogTitle: song.catalogTitle,
+          catalogRef: song.catalogRef,
           name: song.name,
           artistName: song.artistName,
           albumName: song.albumName,
@@ -434,10 +435,11 @@ export async function fetchMusicSummaries(
           appleMusicUrl: song.appleMusicUrl,
         },
         topArtist: artist && {
-          id: artist.id, name: artist.name, artwork: artist.artwork, appleMusicUrl: artist.appleMusicUrl,
+          id: artist.id, catalogRef: artist.catalogRef, name: artist.name, artwork: artist.artwork, appleMusicUrl: artist.appleMusicUrl,
         },
         topAlbum: album && {
-          id: album.id, name: album.name, artistName: album.artistName, artwork: album.artwork, appleMusicUrl: album.appleMusicUrl,
+          id: album.id, catalogRef: album.catalogRef, name: album.name, artistName: album.artistName,
+          artwork: album.artwork, appleMusicUrl: album.appleMusicUrl,
         },
       };
     });
@@ -503,8 +505,8 @@ export async function fetchMusicSummaries(
       songSignals[song.id] = { ...songSignals[song.id], inLibrary };
       const ranked = songsById.get(song.id);
       if (ranked) ranked.previewUrl ||= previewOf(song.attributes);
-      if (localized && ranked?.catalogTitle?.id === song.id && song.attributes?.name) {
-        rememberTitle(ranked.catalogTitle, locale, song.attributes.name);
+      if (localized && ranked?.catalogRef?.id === song.id && song.attributes) {
+        rememberNames(ranked.catalogRef, locale, song.attributes);
       }
     }
     return true;
@@ -606,16 +608,15 @@ function normalizeSummary(
         return [];
       }
       const storefront = resource === fallback ? fallback.storefront ?? options.storefront : options.storefront;
-      return [{ base: catalogBase(id, rank, attrs), attrs, resource, item, storefront }];
+      const ref = options.source === 'apple-music' ? { type, id: resource.id, storefront } : undefined;
+      return [{ base: catalogBase(id, rank, attrs, ref), attrs, resource, item }];
     });
   }
 
-  const songs = entries('songs').map(({ base, attrs, resource, item, storefront }) => ({
+  const songs = entries('songs').map(({ base, attrs, resource, item }) => ({
     ...catalogSong(base, attrs, resource.relationships?.albums?.data?.[0]?.id
       ?? resource.relationships?.album?.data?.[0]?.id ?? related(item, 'albums')?.id),
     ...(resource.id !== base.id && { catalogMatch: { id: resource.id, by: 'equivalent' as const } }),
-    ...(options.source === 'apple-music' && isCatalogId(resource.id)
-      && { catalogTitle: { id: resource.id, storefront } }),
     source: options.source,
   }));
   return {
@@ -633,14 +634,15 @@ function previewOf(attrs?: AppleMusicSongAttributes) {
   return attrs?.previews?.[0]?.url;
 }
 
-export function catalogBase(id: string, rank: number, attrs: AppleMusicArtistAttributes) {
+export function catalogBase(id: string, rank: number, attrs: AppleMusicArtistAttributes, catalogRef?: CatalogRef) {
   return {
     id, rank, name: attrs.name, genreNames: attrs.genreNames ?? [],
+    ...(catalogRef && isCatalogId(catalogRef.id) && { catalogRef }),
     artwork: resolveArtwork(attrs.artwork), appleMusicUrl: attrs.url ?? '',
   };
 }
 
-export function catalogSong(base: RankedArtist, attrs: AppleMusicSongAttributes, albumId?: string) {
+export function catalogSong(base: ReturnType<typeof catalogBase>, attrs: AppleMusicSongAttributes, albumId?: string) {
   return {
     ...base,
     ...release(attrs.releaseDate),
@@ -662,7 +664,7 @@ export function catalogSong(base: RankedArtist, attrs: AppleMusicSongAttributes,
   };
 }
 
-export function catalogAlbum(base: RankedArtist, attrs: AppleMusicAlbumAttributes) {
+export function catalogAlbum(base: ReturnType<typeof catalogBase>, attrs: AppleMusicAlbumAttributes) {
   return {
     ...base,
     ...release(attrs.releaseDate),
