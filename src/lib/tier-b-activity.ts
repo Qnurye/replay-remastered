@@ -106,7 +106,7 @@ export class ListeningClock {
     const key = [id, title, performer, release].join('\0');
     let song = this.tracks.get(key);
     if (!song) {
-      song = { name, artistName: performer ? artist : '', albumName: release ? album : '', hourlyMs: Array(24).fill(0) };
+      song = { ...(id && { id }), name, artistName: performer ? artist : '', albumName: release ? album : '', hourlyMs: Array(24).fill(0) };
       this.tracks.set(key, song);
     }
     return song;

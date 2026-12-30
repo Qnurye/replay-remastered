@@ -142,9 +142,21 @@ export interface SongHistory {
   monthWeights?: number[];
 }
 
+export interface CatalogRef {
+  type: 'songs' | 'artists' | 'albums';
+  id: string;
+  storefront: string;
+}
+
+export type CatalogNames = Partial<Pick<AppleMusicSongAttributes,
+  'name' | 'artistName' | 'albumName' | 'composerName' | 'genreNames'>>;
+
 export interface RankedSong {
   source?: ReplayDataset['source'];
   appleRank?: number;
+  catalogRef?: CatalogRef;
+  original?: RankedSong;
+  localizedGenre?: string;
   earlierCredits?: Pick<RankedSong, 'composerName' | 'genreNames'>;
   catalogMatch?: { id: string; by: 'equivalent' | 'title' };
   importedArtistName?: string;
@@ -176,6 +188,8 @@ export interface RankedSong {
 }
 
 export interface RankedAlbum {
+  catalogRef?: CatalogRef;
+  original?: RankedAlbum;
   rank: number;
   id: string;
   name: string;
@@ -191,6 +205,8 @@ export interface RankedAlbum {
 }
 
 export interface RankedArtist {
+  catalogRef?: CatalogRef;
+  original?: RankedArtist;
   rank: number;
   id: string;
   name: string;
@@ -200,6 +216,9 @@ export interface RankedArtist {
 }
 
 export interface MonthlyArtist {
+  catalogRef?: CatalogRef;
+  original?: MonthlyArtist;
+  songId?: string;
   name: string;
   id?: string;
   artwork?: ResolvedArtwork;
@@ -207,12 +226,14 @@ export interface MonthlyArtist {
 }
 
 export interface MonthlyAlbum extends MonthlyArtist {
+  original?: MonthlyAlbum;
   artistName: string;
 }
 
 export interface MonthlyHighlight {
   month: number;
   topSong?: {
+    catalogRef?: CatalogRef;
     durationInMillis?: number;
     estimatedDuration?: boolean;
     id: string;
@@ -280,6 +301,7 @@ export interface ExtendedAppleData {
 }
 
 export interface ClockSong {
+  id?: string;
   name: string;
   artistName: string;
   albumName: string;
@@ -618,6 +640,7 @@ export interface Portrait {
     yearSpan: number | null;
   };
   credits: Array<{
+    key?: string;
     name: string;
     ranks: PortraitRank[];
     artists: Array<{ name: string; ranks: PortraitRank[] }>;

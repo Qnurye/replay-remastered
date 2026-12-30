@@ -1,4 +1,4 @@
-import { nameKey } from '../catalog-name';
+import { nameKey, original } from '../catalog-name';
 import { formatNumber, isZhLocale, t, type Locale } from '../i18n';
 import { clockRangeLabel } from '../i18n/clock';
 import { hourPhrase, monthName } from '../i18n/listening-copy';
@@ -23,7 +23,8 @@ function peakTime(hour: number, locale: Locale) {
 function chartCounts({ tracks }: ReplayReport['analysis']) {
   const artists = new Set<string>();
   const albums = new Set<string>();
-  for (const song of tracks) {
+  for (const track of tracks) {
+    const song = original(track);
     const artist = nameKey(song.artistName);
     const title = nameKey(song.albumName);
     if (artist) artists.add(artist);

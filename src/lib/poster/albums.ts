@@ -3,9 +3,10 @@ import type { RankedAlbum, RankedSong, ReplayReport, ResolvedArtwork } from '../
 
 const catalogName = (name = '') => name.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase();
 
-function titleKey(name: string, artist: string) {
-  const title = catalogName(name);
-  return title ? title + '\0' + catalogName(artist) : '';
+function titleKey(item: RankedSong | RankedAlbum) {
+  const source = item.original ?? item;
+  const title = catalogName('albumName' in source ? source.albumName : source.name);
+  return title ? title + '\0' + catalogName(source.artistName) : '';
 }
 
 function imageKey(art: ResolvedArtwork) {
@@ -17,15 +18,15 @@ function imageKey(art: ResolvedArtwork) {
 export function featuredArtwork(report: ReplayReport, song: RankedSong) {
   if (report.source === 'local' && !song.albumName?.trim() && !catalogImage(song.artwork.url)) return;
   if (song.artwork.url && !song.artwork.isPlaceholder) return song.artwork;
-  const title = titleKey(song.albumName, song.artistName);
+  const title = titleKey(song);
   const albums = report.artistsAndAlbums.albums.filter(item => item.artwork.url && !item.artwork.isPlaceholder);
   const album = albums.find(item => item.id === song.albumId)
-    ?? albums.find(item => title && titleKey(item.name, item.artistName) === title);
+    ?? albums.find(item => title && titleKey(item) === title);
   if (album) return album.artwork;
   const sibling = report.analysis.tracks.find(track =>
     track.artwork.url && !track.artwork.isPlaceholder && (
       (song.albumId && track.albumId === song.albumId)
-      || (title && titleKey(track.albumName, track.artistName) === title)
+      || (title && titleKey(track) === title)
     ),
   );
   return sibling?.artwork;
@@ -33,8 +34,8 @@ export function featuredArtwork(report: ReplayReport, song: RankedSong) {
 
 export function sameCover(report: ReplayReport, a: RankedSong, b: RankedSong) {
   if (a.albumId && b.albumId && a.albumId === b.albumId) return true;
-  const title = titleKey(a.albumName, a.artistName);
-  if (title && title === titleKey(b.albumName, b.artistName)) return true;
+  const title = titleKey(a);
+  if (title && title === titleKey(b)) return true;
   const first = featuredArtwork(report, a);
   const second = featuredArtwork(report, b);
   return !!first && !!second && imageKey(first) === imageKey(second);
@@ -46,8 +47,7 @@ export function shelfAlbums(report: ReplayReport, featured: RankedSong[]) {
   const images = new Set<string>();
   const shelf: RankedAlbum[] = [];
 
-  function remember(id: string | undefined, name: string, artist: string, art: ResolvedArtwork) {
-    const title = titleKey(name, artist);
+  function remember(id: string | undefined, title: string, art: ResolvedArtwork) {
     const image = imageKey(art);
     const duplicate = (id && ids.has(id)) || (title && titles.has(title)) || (image && images.has(image));
     if (id) ids.add(id);
@@ -57,12 +57,12 @@ export function shelfAlbums(report: ReplayReport, featured: RankedSong[]) {
   }
 
   for (const song of featured) {
-    remember(song.albumId, song.albumName, song.artistName, featuredArtwork(report, song) ?? song.artwork);
+    remember(song.albumId, titleKey(song), featuredArtwork(report, song) ?? song.artwork);
   }
   for (const album of report.artistsAndAlbums.albums) {
     if (shelf.length >= 12) break;
     if (!album.name?.trim() || !album.artwork.url || album.artwork.isPlaceholder) continue;
-    if (remember(album.id, album.name, album.artistName, album.artwork)) shelf.push(album);
+    if (remember(album.id, titleKey(album), album.artwork)) shelf.push(album);
   }
   return shelf;
 }

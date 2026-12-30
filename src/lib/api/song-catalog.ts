@@ -17,10 +17,22 @@ export function requestOptions(token: string, signal: AbortSignal): RequestInit 
 }
 
 export type Lookup = 'songs' | 'equivalents' | 'music-videos';
+export const catalogLimits = { songs: 300, artists: 25, albums: 100, 'music-videos': 100 };
+export const parallelRequests = 4;
 
 interface CatalogResponse {
   data: CatalogSong[];
   meta?: { filters?: { equivalents?: Record<string, { type: string; id: string }[]> } };
+}
+
+export async function catalogRequest<T>(path: string, token: string, signal: AbortSignal, extraFields = '') {
+  const url = `https://api.music.apple.com/v1/catalog/${path}`;
+  const options = requestOptions(token, signal);
+  let response = await fetch(url + extraFields, options);
+  if (response.status === 400 && extraFields) response = await fetch(url, options);
+  if (response.status === 429 || response.status === 401 || response.status === 403) return null;
+  if (!response.ok) return;
+  return await response.json() as T;
 }
 
 export async function fetchCatalogBatch(
@@ -28,14 +40,12 @@ export async function fetchCatalogBatch(
 ) {
   const key = mode === 'equivalents' ? 'filter%5Bequivalents%5D' : 'ids';
   const type = mode === 'music-videos' ? mode : 'songs';
-  const url = `https://api.music.apple.com/v1/catalog/${storefront}/${type}?${key}=${ids.join(',')}`;
-  const options = requestOptions(token, signal);
-  let response = await fetch(type === 'songs' ? url + extraFields : url, options);
-  if (response.status === 400 && type === 'songs' && extraFields) response = await fetch(url, options);
-  if (response.status === 429 || response.status === 401 || response.status === 403) return null;
-  if (!response.ok) return;
-  const { data, meta } = await response.json() as CatalogResponse;
-  const songs = new Map(data.filter(item => item.type === type && isCatalogId(item.id) && item.attributes?.name?.trim())
+  const path = `${storefront}/${type}?${key}=${ids.join(',')}`;
+  const response = await catalogRequest<CatalogResponse>(path, token, signal, type === 'songs' ? extraFields : '');
+  if (!response) return response;
+  const { data, meta } = response;
+  const songs = new Map(data.filter(item => item?.type === type && isCatalogId(item.id)
+    && typeof item.attributes?.name === 'string' && item.attributes.name.trim())
     .map(item => [item.id, item]));
   const result = new Map<string, CatalogSong>();
   for (const id of ids) {

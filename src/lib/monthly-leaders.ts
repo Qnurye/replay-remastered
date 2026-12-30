@@ -1,4 +1,4 @@
-import { canonical, hasSongTitle, isCatalogId, nameKey } from './catalog-name';
+import { canonical, hasSongTitle, isCatalogId, nameKey, original } from './catalog-name';
 import type { MonthlyAlbum, MonthlyArtist, MonthlyHighlight, RankedAlbum, RankedSong } from './types';
 
 export class Tally<T> {
@@ -65,8 +65,9 @@ function completeMonths<T>(
 }
 
 export function monthlyArtists(tracks: readonly RankedSong[], monthly: readonly MonthlyHighlight[]) {
-  return completeMonths(byMonth(monthly, reportedArtist), tracks,
-    song => nameKey(song.artistName), song => ({ name: song.artistName }));
+  return completeMonths(byMonth(monthly, reportedArtist), tracks, song => nameKey(original(song).artistName), song => ({
+    name: song.artistName, ...(song.original && { original: { name: song.original.artistName } }),
+  }));
 }
 
 export function monthlySongs(tracks: readonly RankedSong[], monthly: readonly MonthlyHighlight[]) {
@@ -78,7 +79,7 @@ export function albumLabel({ name, artistName }: Pick<MonthlyAlbum, 'name' | 'ar
 }
 
 export function monthlyAlbums(tracks: readonly RankedSong[], monthly: readonly MonthlyHighlight[], albums: readonly RankedAlbum[] = []) {
-  const labelOf = ({ albumName, artistName }: RankedSong) => albumLabel({ name: albumName, artistName });
+  const labelOf = (song: RankedSong) => albumLabel({ name: original(song).albumName, artistName: original(song).artistName });
   const catalogIds = new Map<string, string>();
   for (const song of tracks) {
     const label = labelOf(song);
@@ -89,9 +90,15 @@ export function monthlyAlbums(tracks: readonly RankedSong[], monthly: readonly M
     const label = labelOf(song);
     return label && (catalogId(song) ?? label);
   }, song => {
-    const { albumName, artistName, artwork } = song;
+    const { albumName, artwork } = song;
     const albumId = catalogId(song) ?? song.albumId;
     const album = albumId && albums.find(item => item.id === albumId);
-    return { id: albumId, name: albumName, artistName: album && nameKey(album.artistName) ? album.artistName : artistName, artwork };
+    const record = album && nameKey(album.artistName) ? album : song;
+    return {
+      id: albumId, name: albumName, artistName: record.artistName, artwork,
+      ...((song.original || record.original) && {
+        original: { name: original(song).albumName, artistName: (record.original ?? record).artistName },
+      }),
+    };
   });
 }

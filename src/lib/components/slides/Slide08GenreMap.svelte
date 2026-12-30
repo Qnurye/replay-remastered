@@ -53,8 +53,9 @@
     const cells = report.genreMap.genres;
     const genres = groups.map(group => {
       const songs = group.ranks.map(rank => trackAt(library, rank)!);
-      const color = cells.find(cell => cell.name === group.name)?.dominantColor ?? songs[0].artwork.bgColor;
-      return { key: group.name, name: catalogLabel(group.name), count: songs.length, songs, color };
+      const first = group.ranks[0];
+      const color = cells.find(cell => cell.songs[0].rank === first)?.dominantColor ?? songs[0].artwork.bgColor;
+      return { key: String(first), name: catalogLabel(group.name), count: songs.length, songs, color };
     });
     if (unknown.length) {
       const songs = unknown.map(rank => trackAt(library, rank)!);

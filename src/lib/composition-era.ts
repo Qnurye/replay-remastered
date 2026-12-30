@@ -199,9 +199,10 @@ function recordingYear(song: RankedSong): PortraitEffectiveYear | null {
 }
 
 export function resolveEffectiveYear(song: RankedSong, reportYear: number): PortraitEffectiveYear | null {
-  const composed = compositionYear(song);
+  const recording = song.original ?? song;
+  const composed = compositionYear(recording);
   if (composed && composed.year <= reportYear) return composed;
-  const recorded = recordingYear(song);
+  const recorded = recordingYear(recording);
   if (recorded && recorded.year <= reportYear) return recorded;
   return song.releaseYear > 1900 && song.releaseYear <= reportYear ? { year: song.releaseYear, source: 'release' } : null;
 }

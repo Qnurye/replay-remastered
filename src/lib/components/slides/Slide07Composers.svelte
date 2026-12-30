@@ -8,7 +8,7 @@
   import { alignSerifTitle } from '../../styles/align-serif-title';
   import { countLabel } from '../../i18n/count-label';
   import { creditLine, creditPhrases, type CreditDetail } from '../../i18n/credit-line';
-  import { canonical, nameKey } from '../../catalog-name';
+  import { canonical, nameKey, original } from '../../catalog-name';
   import type { PortraitComposerAlbum, RankedSong, ReplayReport, SlideTintHandler } from '../../types';
   import { observeReducedMotion } from '../../motion/transition';
   import { acquireProMotionBoost } from '../../motion/promotion';
@@ -52,9 +52,10 @@
   ];
 
   interface Credit {
+    key: string;
     name: string;
     songs: RankedSong[];
-    artists: Array<{ name: string; songs: RankedSong[] }>;
+    artists: Array<{ key: string; name: string; songs: RankedSong[] }>;
     albums: PortraitComposerAlbum[];
   }
 
@@ -91,11 +92,11 @@
   let view = $state<'performers' | 'credit'>('performers');
   let introFolded = $state(false);
   let userChose = $state(false);
-  let focusName = $state<string | null>(null);
+  let focusKey = $state<string | null>(null);
   let albumsOpen = $state(true);
   let detailTab = $state<CreditDetail | null>(null);
   let detailOpen = $state(false);
-  let performerName = $state<string | null>(null);
+  let performerKey = $state<string | null>(null);
   const opened = new SvelteSet<string>();
 
   const library = $derived(report.library);
@@ -106,7 +107,7 @@
     const seen = new Map<string, PortraitComposerAlbum>();
     const titled = songs.filter((song) => nameKey(song.albumName));
     for (const song of titled.length ? titled : songs) {
-      const key = `${canonical(song.albumName)}\u0000${canonical(song.artistName)}`;
+      const key = `${canonical(original(song).albumName)}\u0000${canonical(original(song).artistName)}`;
       if (seen.has(key)) continue;
       seen.set(key, {
         albumName: song.albumName,
@@ -123,16 +124,17 @@
     return library.credits.slice(0, ROW_LIMIT).map((credit) => {
       const songs = resolve(credit.ranks);
       return {
+        key: credit.key ?? credit.name,
         name: credit.name,
         songs,
-        artists: credit.artists.map((artist) => ({ name: artist.name, songs: resolve(artist.ranks) })),
+        artists: credit.artists.map((artist) => ({ key: String(artist.ranks[0]), name: artist.name, songs: resolve(artist.ranks) })),
         albums: albumsFrom(songs),
       };
     });
   });
 
   const lead = $derived<Credit | undefined>(credits[0]);
-  const focus = $derived<Credit | undefined>(credits.find((credit) => credit.name === focusName) ?? lead);
+  const focus = $derived<Credit | undefined>(credits.find((credit) => credit.key === focusKey) ?? lead);
   const phrases = $derived(focus ? creditPhrases(focus.songs.length, focus.artists.length, i18n.locale) : []);
   const expanded = $derived(view === 'credit' && detailOpen && phrases.some((phrase) => phrase.detail === detailTab));
   const tiles = $derived(focus ? mosaicOf(focus.songs) : []);
@@ -184,25 +186,25 @@
   const openKey = (composer: string, performer = '') => `${composer}\u0000${performer}`;
 
   function pick(credit: Credit) {
-    opened.add(openKey(credit.name));
-    const changed = credit.name !== focus?.name;
+    opened.add(openKey(credit.key));
+    const changed = credit.key !== focus?.key;
     albumsOpen = changed || !albumsOpen;
-    if (changed) performerName = null;
+    if (changed) performerKey = null;
     userChose = true;
     introFolded = true;
-    focusName = credit.name;
+    focusKey = credit.key;
   }
 
   function toggleDetail(tab: CreditDetail, event: MouseEvent) {
     event.stopPropagation();
     detailOpen = !detailOpen || detailTab !== tab;
     detailTab = tab;
-    performerName = null;
+    performerKey = null;
   }
 
   function pickPerformer(composer: string, performer: string) {
     opened.add(openKey(composer, performer));
-    performerName = performer === performerName ? null : performer;
+    performerKey = performer === performerKey ? null : performer;
   }
 
   function rankLabel({ appleRank }: RankedSong) {
@@ -226,7 +228,7 @@
   function shelvesOf(songs: RankedSong[]): Shelf[] {
     const shelves = new Map<string, Shelf & { byAlbum: Map<string, Cover> }>();
     for (const song of songs) {
-      const artistKey = canonical(song.artistName);
+      const artistKey = canonical(original(song).artistName);
       const shelf = shelves.get(artistKey) ?? {
         artist: song.artistName,
         count: 0,
@@ -236,7 +238,7 @@
       };
       shelf.count += 1;
       shelf.rank = Math.min(shelf.rank, song.rank);
-      const albumKey = canonical(song.albumName) || song.artwork.url;
+      const albumKey = canonical(original(song).albumName) || song.artwork.url;
       const cover = shelf.byAlbum.get(albumKey) ?? { url: song.artwork.url, tone: song.artwork.bgColor, count: 0, rank: song.rank };
       cover.count += 1;
       if (song.rank < cover.rank) Object.assign(cover, { url: song.artwork.url, tone: song.artwork.bgColor, rank: song.rank });
@@ -404,7 +406,7 @@
                   <GlassList
                     plain
                     items={focus.artists}
-                    key={(artist) => artist.name}
+                    key={(artist) => artist.key}
                     name={(artist) => artist.name}
                     meta={(artist) => artist.songs[0]?.name}
                     lang={(artist) => catalogLang(i18n.locale, artist.name, artist.songs[0]?.name)}
@@ -412,9 +414,9 @@
                     ordered={false}
                     scroll={listHeight(focus.artists.length + focus.songs.length)}
                     expands
-                    active={(artist) => artist.name === performerName}
+                    active={(artist) => artist.key === performerKey}
                     action="artist-select"
-                    onselect={(artist) => pickPerformer(focus.name, artist.name)}
+                    onselect={(artist) => pickPerformer(focus.key, artist.key)}
                   >
                     {#snippet lead(artist)}
                       {#if artist.songs[0]}
@@ -423,10 +425,10 @@
                     {/snippet}
                     {#snippet trail(artist)}
                       <span class="count tabular">{songCount(artist.songs.length)}</span>
-                      <span class="stat-caret" class:is-open={artist.name === performerName} aria-hidden="true"></span>
+                      <span class="stat-caret" class:is-open={artist.key === performerKey} aria-hidden="true"></span>
                     {/snippet}
                     {#snippet below(artist)}
-                      {#if opened.has(openKey(focus.name, artist.name))}
+                      {#if opened.has(openKey(focus.key, artist.key))}
                         {@render tracks(artist.songs, (song) => song.albumName, artist.name)}
                       {/if}
                     {/snippet}
@@ -454,22 +456,22 @@
     <div class="roster">
       <GlassList
         items={credits}
-        key={(credit) => credit.name}
+        key={(credit) => credit.key}
         name={(credit) => credit.name}
         lang={(credit) => catalogLang(i18n.locale, credit.name)}
         label={i18n.t('chapter.composers')}
         ordered={false}
         expands
-        active={(credit) => albumsOpen && credit.name === focus?.name}
+        active={(credit) => albumsOpen && credit.key === focus?.key}
         action="credit-select"
         onselect={pick}
       >
         {#snippet trail(credit)}
-          <span class="count tabular" class:is-folded={view === 'credit' && albumsOpen && credit.name === focus?.name}>{songCount(credit.songs.length)}</span>
-          <span class="stat-caret" class:is-open={albumsOpen && credit.name === focus?.name} aria-hidden="true"></span>
+          <span class="count tabular" class:is-folded={view === 'credit' && albumsOpen && credit.key === focus?.key}>{songCount(credit.songs.length)}</span>
+          <span class="stat-caret" class:is-open={albumsOpen && credit.key === focus?.key} aria-hidden="true"></span>
         {/snippet}
         {#snippet below(credit)}
-          {#if credit.name === focus?.name || opened.has(openKey(credit.name))}
+          {#if credit.key === focus?.key || opened.has(openKey(credit.key))}
             <ul
               class="albums"
               class:is-scroll={credit.albums.length > LIST_ROWS}

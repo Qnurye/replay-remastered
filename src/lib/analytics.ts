@@ -1,5 +1,5 @@
 import { OVERVIEW_TRACKS, RIBBON_ALBUMS } from './season';
-import { hasSongTitle } from './catalog-name';
+import { hasSongTitle, original } from './catalog-name';
 import { getLocale, t, type Locale } from './i18n';
 import { buildSlidePalette, coverSwatch, hexToRgb, normalizeHex, rgbToHsl } from './color';
 import { sanitizeDisplayText } from './copy/zh';
@@ -13,6 +13,8 @@ import type {
   ColorRibbonStop, GenreCell, GenreSeasons, IdentityAxis, ListeningInsights, Portrait, PortraitCue, RankedSong, ReplayDataset,
   ReplayReport, ReportState, SlidePalette, SlideId, SongLibrary, TierBEnrichment, TreemapRect,
 } from './types';
+
+export { reportNames } from './report-names.svelte';
 
 const percent = (value: number) => `${Math.round(value * 1000) / 10}%`;
 const byRank = (a: { rank: number }, b: { rank: number }) => a.rank - b.rank;
@@ -45,8 +47,9 @@ function similarColors(left: string, right: string) {
 export function buildColorRibbon(rankedSongs: RankedSong[]): ColorRibbonStop[] {
   const albums = new Map<string, { first: RankedSong; cover: RankedSong; color: string; ranks: number[]; weight: number }>();
   for (const song of rankedSongs) {
-    const key = song.albumId ? `id:${song.albumId}` : song.albumName.trim()
-      ? `album:${canonical(song.artistName)}\n${canonical(song.albumName)}` : `song:${song.id}`;
+    const { albumName, artistName } = original(song);
+    const key = song.albumId ? `id:${song.albumId}` : albumName.trim()
+      ? `album:${canonical(artistName)}\n${canonical(albumName)}` : `song:${song.id}`;
     let album = albums.get(key);
     if (!album) {
       if (albums.size >= RIBBON_ALBUMS) continue;
@@ -222,7 +225,7 @@ function composerRanking(
   const coveredCount = composerCoverage(credits);
   const items = credits.map(({ name, ranks, artists }, index) => {
     const songs = ranks.map(rank => bySongRank.get(rank)!);
-    const albums = new Set(songs.map(song => song.albumId || canonical(song.albumName)).filter(Boolean));
+    const albums = new Set(songs.map(song => song.albumId || canonical(original(song).albumName)).filter(Boolean));
     return {
       name, rank: index + 1, songCount: ranks.length, score: ranks.length, albumCount: albums.size,
       topSongs: songs.slice(0, 3), artwork: songs[0].artwork,
