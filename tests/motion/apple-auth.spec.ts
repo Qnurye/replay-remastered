@@ -50,6 +50,14 @@ async function openHome(page: Page) {
             instance.dispatchEvent(Object.assign(new Event('authorizationStatusDidChange'), { authorizationStatus }));
             return reject(new Error('Unauthorized'));
           }
+          if (event.data?.method === 'authorize') {
+            Object.assign(instance, { isAuthorized: true, authorizationStatus: 3, musicUserToken: 'synthetic', storefrontId: 'us' });
+            window.addEventListener('storefront-verified', () => {
+              Object.assign(instance, { storefrontId: 'tr' });
+              resolve('synthetic');
+            }, { once: true });
+            return;
+          }
           resolve(event.data);
         });
       });
@@ -69,6 +77,13 @@ async function finishApple(page: Page, popup: Page) {
   await popup.evaluate(origin => window.opener.postMessage('synthetic', origin), new URL(page.url()).origin);
   await page.waitForFunction(key => JSON.parse(localStorage.getItem(key) ?? '{}').musicUserToken === 'synthetic', sessionKey);
 }
+
+test('a finished sign-in dismisses the Apple tab even when it never closes itself', async ({ page }) => {
+  await openHome(page);
+  const popup = await openApple(page);
+  await Promise.all([popup.waitForEvent('close', { timeout: 5_000 }), finishApple(page, popup)]);
+  expect(page.context().pages()).toHaveLength(1);
+});
 
 test('the named tab Apple opened can sign in after it navigates back to Replay', async ({ page, baseURL }) => {
   await page.addInitScript(() => {
@@ -113,6 +128,58 @@ async function backFromApple(page: Page, popup: Page) {
   await expect(page.locator('.edge [role="status"]')).toContainText('登录窗口已关闭');
   await expect(action(page, 'connect-continue')).toHaveCount(0);
 }
+
+test('returning from a stuck sign-in reloads only the original Apple tab on request', async ({ page }) => {
+  await page.clock.install();
+  await page.setViewportSize({ width: 320, height: 568 });
+  await openSafari(page);
+  const original = await page.evaluateHandle(() => document);
+  const popup = await openApple(page);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await page.bringToFront();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.clock.fastForward(4_100);
+  const reload = action(page, 'connect-continue');
+  await expect(reload).toHaveAccessibleName('重新加载登录页');
+  await expect(reload).toBeInViewport({ ratio: 1 });
+  await expect(action(page, 'connect-cancel')).toBeInViewport({ ratio: 1 });
+  await Promise.all([popup.waitForEvent('domcontentloaded'), reload.click()]);
+  expect(page.context().pages()).toHaveLength(2);
+  await expect(reload).toHaveCount(0);
+  await finishApple(page, popup);
+  expect(await page.evaluate(handle => document === handle, original)).toBe(true);
+  expect(await page.evaluate(() => sessionStorage.getItem('apple-replies'))).toBe('1');
+});
+
+test('retrying during account verification waits for the correct storefront before fetching charts', async ({ page }) => {
+  await page.clock.install();
+  await openSafari(page);
+  const charts: string[] = [];
+  page.on('request', request => {
+    if (request.url().includes('music-summaries')) charts.push(request.url());
+  });
+  const popup = await openApple(page);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await popup.evaluate(origin => window.opener.postMessage({ method: 'authorize' }, origin), new URL(page.url()).origin);
+  await page.waitForFunction(() => sessionStorage.getItem('apple-replies') === '1');
+  await page.bringToFront();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.clock.fastForward(4_100);
+  const status = page.locator('.waiting [role="status"]');
+  await expect(status).toContainText('正在核对');
+  await expect(action(page, 'connect-continue')).toHaveCount(0);
+  await Promise.all([popup.waitForEvent('close'), action(page, 'connect-cancel').click()]);
+  await action(page, 'retry').click();
+  await expect(status).toContainText('正在核对');
+  expect(page.context().pages()).toHaveLength(1);
+  expect(await page.evaluate(key => localStorage.getItem(key), sessionKey)).toBeNull();
+  expect(charts).toHaveLength(0);
+  await Promise.all([
+    page.waitForRequest(request => request.url().includes('music-summaries')),
+    page.evaluate(() => window.dispatchEvent(new Event('storefront-verified'))),
+  ]);
+  expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).storefront, sessionKey)).toBe('tr');
+});
 
 test('Safari waits for a click after Back and still works after a reload', async ({ page }) => {
   await openSafari(page);

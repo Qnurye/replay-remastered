@@ -9,6 +9,7 @@
 
 <script lang="ts">
   import { untrack } from 'svelte';
+  import type { LoginPrompt } from '../api/authorization-wait';
   import { crateSlotStyle, sleeveSize } from '../cover-geometry';
   import { i18n } from '../i18n/store.svelte';
   import {
@@ -44,7 +45,7 @@
     hasPreviews?: boolean;
     onCovered?: () => void;
     onStopWaiting?: () => void;
-    onOpenLogin?: () => void;
+    loginPrompt?: LoginPrompt;
   }
 
   interface Run {
@@ -58,8 +59,16 @@
   type Exit = 'reveal' | 'abort';
 
   let {
-    active, origin = null, label, reducedMotion, mode = 'reveal', stage = 'opening', hasPreviews = false, onCovered, onStopWaiting, onOpenLogin,
+    active, origin = null, label, reducedMotion, mode = 'reveal', stage = 'opening', hasPreviews = false, onCovered, onStopWaiting, loginPrompt,
   }: Props = $props();
+
+  const loginHints = {
+    open: 'landing.continueHint',
+    reload: 'landing.reloadHint',
+    manual: 'landing.manualReloadHint',
+    pending: 'landing.awaitingApple',
+    verifying: 'landing.verifyingApple',
+  } as const;
 
   const SLEEVE_TONES = ['#1c1c1e', '#222224', '#262629', '#18181a', '#202022', '#1a1a1c', '#242426'];
   const RAIL_TONES = [
@@ -294,17 +303,17 @@
         </div>
       </div>
 
-      {#if active && onStopWaiting}
+      {#if active && loginPrompt && onStopWaiting}
         <div class="waiting">
-          <p role="status">{i18n.t(onOpenLogin ? 'landing.continueHint' : 'landing.awaitingApple')}</p>
-          {#if onOpenLogin}
-            <button type="button" data-action="connect-continue" onclick={onOpenLogin}>
+          <p role="status">{i18n.t(loginHints[loginPrompt.kind])}</p>
+          {#if loginPrompt.proceed}
+            <button type="button" data-action="connect-continue" onclick={loginPrompt.proceed}>
               <GlassLens tone="light" prominent />
-              {i18n.t('landing.openLogin')}
+              {i18n.t(loginPrompt.kind === 'reload' ? 'landing.reloadLogin' : 'landing.openLogin')}
             </button>
           {/if}
-          <button type="button" data-action="connect-cancel" class:secondary={!!onOpenLogin} onclick={onStopWaiting}>
-            {#if !onOpenLogin}<GlassLens />{/if}
+          <button type="button" data-action="connect-cancel" class:secondary={!!loginPrompt.proceed} onclick={onStopWaiting}>
+            {#if !loginPrompt.proceed}<GlassLens />{/if}
             {i18n.t('landing.stopWaiting')}
           </button>
         </div>

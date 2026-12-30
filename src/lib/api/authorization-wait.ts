@@ -5,11 +5,15 @@ import { loginWindow, retireLogin, type AuthorizationRequest } from './authoriza
 
 const foregroundLimit = 90_000;
 const hintDelay = 15_000;
-const safariWindowDelay = 4_000;
+const windowHintDelay = 4_000;
 const tokenGrace = 750;
 const confirmationGrace = 2_000;
 
-export type WaitingHandler = (waiting: boolean, openLogin?: () => void) => void;
+export type LoginPrompt =
+  | { kind: 'open' | 'reload'; proceed: () => void }
+  | { kind: 'pending' | 'verifying' | 'manual'; proceed?: never };
+
+export type WaitingHandler = (prompt: LoginPrompt | undefined) => void;
 
 interface WaitOptions {
   signal?: AbortSignal;
@@ -37,10 +41,10 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
   let foregroundMs = 0;
   let hintAt = hintDelay;
   let foregroundStart: number | undefined;
-  let waiting = false;
+  let waiting: LoginPrompt | undefined;
   let leftPage = false;
   let login: ReturnType<typeof loginWindow> | undefined;
-  let closeLogin = false;
+  let closeLogin = true;
   const initial = authorizationStatus(instance);
   const canObserve = () => !!login?.fromCurrentWindow();
   let launches = 0;
@@ -49,8 +53,14 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
   const recovery: AuthSignals = {};
   let finish: () => AuthSignals = () => ({});
 
+  function display(next?: LoginPrompt) {
+    if (waiting?.kind === next?.kind) return;
+    waiting = next;
+    options.onWaiting?.(next);
+  }
+
   try {
-    return await new Promise<string | undefined>((resolve, reject) => {
+    return await new Promise<string>((resolve, reject) => {
       function currentStatus() {
         return canObserve() ? authorizationStatus(instance, status, initial) : status;
       }
@@ -101,9 +111,9 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
       }
 
       function continueLogin() {
-        waiting = false;
-        options.onWaiting?.(false);
+        display();
         clearTimeout(hint);
+        clearTimeout(windowHint);
         hintAt = foregroundMs + (foregroundStart === undefined ? 0 : performance.now() - foregroundStart) + hintDelay;
         hint = setTimeout(prompt, hintDelay);
         launch(true);
@@ -134,11 +144,13 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
         if (!options.isCurrent()) return reject(new AppleAuthError('session', 'session-changed'));
         clearTimeout(tabCheck);
         const id = ++launches;
-        login = loginWindow(instance, signal);
+        login = loginWindow(instance, signal, () => {
+          if (id === launches && waiting) display({ kind: 'verifying' });
+        });
         activation = globalThis.navigator?.userActivation?.isActive;
         if (id === 1 && mobileSafari()) windowHint = setTimeout(() => {
           if (canOpen()) prompt();
-        }, safariWindowDelay);
+        }, windowHintDelay);
         try {
           login.start().then(token => {
             if (id !== launches || signal.aborted) return;
@@ -155,25 +167,49 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
       }
 
       function prompt() {
-        if (waiting || document.hidden || signal.aborted || pendingFailure || recover()) return;
-        waiting = true;
-        if (!canOpen()) return options.onWaiting?.(true);
-        const current = launches;
-        options.onWaiting?.(true, () => {
-          if (!waiting || current !== launches || stopped() || document.hidden || !canOpen() || recover()) return;
+        if (document.hidden || stopped() || pendingFailure || recover()) return;
+        if (login?.verifyingAccount || status === 'authorized' || status === 'restricted') return display({ kind: 'verifying' });
+        checkLoginTab();
+        if (pendingFailure) return;
+        const reload = reloadAction();
+        if (!reload && !canOpen()) return display({ kind: 'pending' });
+        function proceed() {
+          if (waiting?.proceed !== proceed || stopped() || document.hidden || recover()) return;
+          if (!options.isCurrent()) return reject(new AppleAuthError('session', 'session-changed'));
           const tab = login?.tab;
+          if (tab?.closed) return checkLoginTab();
+          if (reload) {
+            if (reload !== reloadAction()) return;
+            clearTimeout(hint);
+            clearTimeout(windowHint);
+            recovery.auth_prompt = 'reload';
+            try {
+              reload();
+              display({ kind: 'pending' });
+            } catch {
+              display({ kind: 'manual' });
+            }
+            return;
+          }
+          if (!canOpen()) return;
           if (tab) {
-            if (tab.closed) return checkLoginTab();
             recovery.auth_prompt = 'focus';
             return tab.focus();
           }
           recovery.auth_prompt = launches ? 'stalled' : 'activation';
           continueLogin();
-        });
+        }
+        display({ kind: reload ? 'reload' : 'open', proceed });
       }
 
       function canOpen() {
         return !pendingFailure && !login?.verifyingAccount && !leftPage && launches < 2 && (!status || status === 'undetermined');
+      }
+
+      function reloadAction() {
+        if (!leftPage || foregroundStart === undefined || pendingFailure) return;
+        const current = currentStatus();
+        if (!current || current === 'undetermined') return login?.reload;
       }
 
       function startClock() {
@@ -181,6 +217,7 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
         foregroundStart = performance.now();
         clearTimeout(hint);
         if (!waiting) hint = setTimeout(prompt, hintAt - foregroundMs);
+        if (canObserve() && (login?.verifyingAccount || reloadAction())) windowHint = setTimeout(prompt, windowHintDelay);
         deadline = setTimeout(() => {
           if (document.hidden) return pause();
           if (!recover()) reject(new AppleAuthError('authorize', 'timeout'));
@@ -193,9 +230,9 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
           clearTimeout(confirmation);
           confirmation = undefined;
         }
-        if (launches && !leftPage) {
+        if (launches) {
           leftPage = true;
-          if (waiting) options.onWaiting?.(true);
+          if (waiting?.proceed) display({ kind: 'pending' });
         }
         if (foregroundStart === undefined) return;
         foregroundMs += performance.now() - foregroundStart;
@@ -218,7 +255,7 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
       finish = observeAuthorization(instance, value => {
         status = value;
         if (status === 'denied' || status === 'unavailable') return reject(new AppleAuthError('authorize', status));
-        if (waiting && status !== 'undetermined') options.onWaiting?.(true);
+        if (waiting && status !== 'undetermined') display({ kind: 'verifying' });
         if (value === 'authorized' || value === 'restricted') checkToken();
         else checkLoginTab();
       }, canObserve);
@@ -240,7 +277,8 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
     const failure = error instanceof AppleAuthError
       ? error : new AppleAuthError('authorize', musicKitReason(error, finish().auth_status), error);
     const reason = failure.failure.auth_reason;
-    closeLogin = reason === 'cancelled' || reason === 'session-changed' || reason === 'timeout';
+    closeLogin = reason === 'cancelled' || reason === 'session-changed' || reason === 'timeout'
+      || (!!login?.approved && reason !== 'denied' && reason !== 'unavailable');
     throw failure;
   } finally {
     listeners.abort();
@@ -250,7 +288,7 @@ export async function waitForAuthorization(instance: AuthorizationRequest, optio
     clearTimeout(recheck);
     clearTimeout(confirmation);
     clearTimeout(tabCheck);
-    if (waiting) options.onWaiting?.(false);
+    display();
     const observed = finish();
     retireLogin(login?.tab, closeLogin);
     if (typeof activation === 'boolean') observed.auth_activation = activation;

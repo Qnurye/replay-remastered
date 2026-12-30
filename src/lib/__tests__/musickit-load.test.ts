@@ -168,9 +168,9 @@ it('waits for a new tap when the reload outlasts the original gesture', async ()
   await vi.advanceTimersByTimeAsync(10_000);
   expect(requests).toHaveLength(2);
   expect(authorize).not.toHaveBeenCalled();
-  expect(onWaiting.mock.calls).toEqual([[true, expect.any(Function)]]);
+  expect(onWaiting.mock.calls).toEqual([[{ kind: 'open', proceed: expect.any(Function) }]]);
   activation.isActive = true;
-  onWaiting.mock.calls[0][1]();
+  onWaiting.mock.calls[0][0].proceed();
   await expect(login).resolves.toMatchObject({ musicUserToken: 'user' });
   expect(authorize).toHaveBeenCalledOnce();
   expect(vi.getTimerCount()).toBe(0);

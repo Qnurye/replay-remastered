@@ -161,7 +161,7 @@
 
 | 连接结果字段 | 记录条件 |
 | --- | --- |
-| `auth_prompt` | 用户点了「打开 Apple Music 登录页」（`connect-continue`）。`activation` 表示准备就绪时点击激活已过期，`stalled` 表示本轮已尝试打开登录页，用户点击后再次调用授权。`focus` 表示请求聚焦已打开的登录页。三者都保留原连接的 `attempt_id`。 |
+| `auth_prompt` | 用户点击登录操作（`connect-continue`）。`activation` 表示准备就绪时点击激活已过期，`stalled` 表示未捕获登录窗口时再次调用授权，`focus` 表示请求聚焦已打开的登录页，`reload` 表示用户返回本站后点击「重新加载登录页」。均沿用原连接的 `attempt_id`。 |
 | `auth_status_source` | `event` 表示从状态事件本身读到该值，`snapshot` 表示从 SDK 当前状态属性读取。没有有效状态时留空。 |
 | `auth_recovery` | 从 MusicKit 已确认的会话中取得凭证。`confirmed` 表示授权回调还在等待，`late` 表示收到模糊失败或空结果后在两秒内取得确认。 |
 | `auth_token_retry` | 本站开发者令牌请求超时或遇到网络故障，在线时自动重试一次。重试时才记录 `true`。 |
@@ -180,7 +180,9 @@
 
 本站点击取消记为 `cancelled`。窗口已关闭记为 `popup-closed`，SDK 报告流程中断记为 `aborted`，只有通用拒绝信息时保留 `unauthorized` 或 `authorization-error`。这些信号无法判断 Apple 页面是否出现订阅、设备或地区提示。已停止的登录窗口不能为新连接提供确认。
 
-收到当前窗口的授权确认后，本站会等待 MusicKit 完成账户信息读取再保存登录状态。此阶段的账户信息错误记为 `account-info`，即使已有 `authorized` 状态，也不能据此判断年度榜单是否为空。
+用户切回本站后，如果原登录页还开着且未收到确认，本站会提供一次「重新加载登录页」的机会。点击时会先复查当前会话，仍未确认才在原窗口加载登录页，不会再发起一次 MusicKit 授权。`reload` 不能证明用户输入过验证码。
+
+收到当前窗口的授权确认后，本站会收起「重新加载登录页」按钮，等待 MusicKit 完成账户信息读取，再尝试关闭本次登录窗口。如果在核对账户时取消并重试，本站会继续等待已获授权的账户查询，记为 `restored`。核对成功后才保存地区并请求榜单。此阶段的账户信息错误记为 `account-info`，即使已有 `authorized` 状态，也不能据此判断年度榜单是否为空。
 
 `auth_activation` 记录最后一次调用 MusicKit 授权时浏览器是否仍有临时用户激活。`auth_page` 记录整次授权期间本站页面是否曾隐藏（`hidden`）、仅失焦（`blurred`）或未观察到变化（`unchanged`）。复用会话、未调用授权或浏览器不支持时相应字段留空。
 

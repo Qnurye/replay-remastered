@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import {
   authorizeAppleMusic,
   clearInMemoryMusicTokens,
+  hasSavedAppleSession,
   prepareMusicKit,
   rejectAppleSession,
   resetAfterConnectionFailure,
@@ -303,13 +304,13 @@ it('withdraws a stalled gesture when confirmation fails', async () => {
   const { instance, options, status, fail } = await openLogin();
   const failure = expect(authorizeAppleMusic('/token', options)).rejects.toThrow('unauthorized');
   await vi.advanceTimersByTimeAsync(15_000);
-  const stale = options.onWaiting.mock.calls[0][1];
+  const stale = options.onWaiting.mock.calls[0][0].proceed;
   status(0);
   fail(unauthorized);
   await vi.advanceTimersByTimeAsync(2_000);
   await failure;
   stale();
-  expect(options.onWaiting.mock.calls.at(-1)).toEqual([false]);
+  expect(options.onWaiting.mock.calls.at(-1)).toEqual([undefined]);
   expect(instance.authorize).toHaveBeenCalledOnce();
   expect(vi.getTimerCount()).toBe(0);
 });
@@ -320,7 +321,7 @@ it('ignores the first request failing after a manual handoff', async () => {
   await vi.advanceTimersByTimeAsync(15_000);
   let finish!: (token: string) => void;
   instance.authorize.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
-  options.onWaiting.mock.calls[0][1]();
+  options.onWaiting.mock.calls[0][0].proceed();
   status(0);
   fail(unauthorized);
   await vi.advanceTimersByTimeAsync(3_000);
@@ -335,7 +336,7 @@ it('shares the foreground deadline across a manual handoff', async () => {
   const { instance, options, visibility } = await openLogin();
   const timeout = expect(authorizeAppleMusic('/token', options)).rejects.toThrow('timeout');
   await vi.advanceTimersByTimeAsync(40_000);
-  options.onWaiting.mock.calls[0][1]();
+  options.onWaiting.mock.calls[0][0].proceed();
   visibility(true);
   await vi.advanceTimersByTimeAsync(300_000);
   visibility(false);
@@ -417,7 +418,7 @@ it('waits for a new gesture if setup consumed activation, then opens MusicKit in
   vi.stubGlobal('navigator', { userActivation });
   const login = authorizeAppleMusic('/token', options);
   expect(instance.authorize).not.toHaveBeenCalled();
-  const resume = options.onWaiting.mock.calls[0][1];
+  const resume = options.onWaiting.mock.calls[0][0].proceed;
   userActivation.isActive = true;
   resume();
   expect(instance.authorize).toHaveBeenCalledOnce();
@@ -436,7 +437,7 @@ it('offers an early Safari handoff only while the page has stayed in front', asy
   await vi.advanceTimersByTimeAsync(3_999);
   expect(options.onWaiting).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(1);
-  expect(options.onWaiting).toHaveBeenCalledWith(true, expect.any(Function));
+  expect(options.onWaiting).toHaveBeenCalledWith({ kind: 'open', proceed: expect.any(Function) });
   await vi.advanceTimersByTimeAsync(15_000);
   expect(options.onWaiting).toHaveBeenCalledOnce();
   expect(instance.authorize).toHaveBeenCalledOnce();
@@ -456,7 +457,7 @@ it('never suggests reopening while Safari is on Apple or waiting for its confirm
   await vi.advanceTimersByTimeAsync(4_000);
   expect(options.onWaiting).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(11_000);
-  expect(options.onWaiting.mock.calls).toEqual([[true]]);
+  expect(options.onWaiting.mock.calls).toEqual([[{ kind: 'pending' }]]);
   complete('fresh');
   await expect(login).resolves.toMatchObject({ musicUserToken: 'fresh' });
   expect(instance.authorize).toHaveBeenCalledOnce();
@@ -468,7 +469,7 @@ it('rejects an old gesture if the Apple session changed while waiting', async ()
   vi.stubGlobal('navigator', { userActivation: { isActive: false } });
   const changed = expect(authorizeAppleMusic('/token', options)).rejects.toThrow('session-changed');
   clearInMemoryMusicTokens();
-  options.onWaiting.mock.calls[0][1]();
+  options.onWaiting.mock.calls[0][0].proceed();
   await changed;
   expect(instance.authorize).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
@@ -481,14 +482,14 @@ it('offers a single direct retry when the page never left, ignoring the earlier 
   expect(instance.authorize).toHaveBeenCalledOnce();
   let finish!: (value: string) => void;
   instance.authorize.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
-  const resume = options.onWaiting.mock.calls[0][1];
+  const resume = options.onWaiting.mock.calls[0][0].proceed;
   resume();
   resume();
   expect(instance.authorize).toHaveBeenCalledTimes(2);
   complete('stale');
   await vi.advanceTimersByTimeAsync(15_000);
   expect(localStorage.setItem).not.toHaveBeenCalled();
-  expect(options.onWaiting.mock.calls.at(-1)).toEqual([true]);
+  expect(options.onWaiting.mock.calls.at(-1)).toEqual([{ kind: 'pending' }]);
   finish('fresh');
   await expect(login).resolves.toMatchObject({ musicUserToken: 'fresh' });
   expect(options.onAuthMethod).toHaveBeenCalledWith('interactive', expect.objectContaining({ auth_prompt: 'stalled' }));
@@ -499,11 +500,11 @@ it('withdraws the reopen action as soon as the pending login leaves the page', a
   const { instance, visibility, options, controller } = await openLogin();
   const cancelled = expect(authorizeAppleMusic('/token', options)).rejects.toThrow('cancelled');
   await vi.advanceTimersByTimeAsync(15_000);
-  const stale = options.onWaiting.mock.calls[0][1];
+  const stale = options.onWaiting.mock.calls[0][0].proceed;
   visibility(true);
   visibility(false);
   stale();
-  expect(options.onWaiting.mock.calls.at(-1)).toEqual([true]);
+  expect(options.onWaiting.mock.calls.at(-1)).toEqual([{ kind: 'pending' }]);
   controller.abort();
   await cancelled;
   stale();
@@ -526,7 +527,7 @@ it('only counts foreground time and never resets the deadline on duplicate resum
   await vi.advanceTimersByTimeAsync(4_999);
   expect(options.onWaiting).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(1);
-  expect(options.onWaiting.mock.calls).toEqual([[true]]);
+  expect(options.onWaiting.mock.calls).toEqual([[{ kind: 'pending' }]]);
   instance.musicUserToken = '  ';
   instance.isAuthorized = true;
   browser.dispatchEvent(new Event('focus'));
@@ -534,7 +535,7 @@ it('only counts foreground time and never resets the deadline on duplicate resum
   expect(options.onAuthMethod).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(1);
   await timeout;
-  expect(options.onWaiting.mock.calls).toEqual([[true], [false]]);
+  expect(options.onWaiting.mock.calls).toEqual([[{ kind: 'pending' }], [undefined]]);
   expect(localStorage.setItem).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
 });
@@ -544,7 +545,7 @@ it('keeps a way out if an embedded window blurs without a matching focus event',
   const stopped = expect(authorizeAppleMusic('/token', options)).rejects.toThrow('cancelled');
   browser.dispatchEvent(new Event('blur'));
   await vi.advanceTimersByTimeAsync(300_000);
-  expect(options.onWaiting.mock.calls).toEqual([[true]]);
+  expect(options.onWaiting.mock.calls).toEqual([[{ kind: 'pending' }]]);
   expect(options.onAuthMethod).not.toHaveBeenCalled();
   controller.abort();
   await stopped;
@@ -555,10 +556,10 @@ it('lets a slow popup finish normally after offering to stop', async () => {
   const { options, complete } = await openLogin();
   const login = authorizeAppleMusic('/token', options);
   await vi.advanceTimersByTimeAsync(16_000);
-  expect(options.onWaiting.mock.calls).toEqual([[true, expect.any(Function)]]);
+  expect(options.onWaiting.mock.calls).toEqual([[{ kind: 'open', proceed: expect.any(Function) }]]);
   complete('slow-user');
   await expect(login).resolves.toMatchObject({ musicUserToken: 'slow-user' });
-  expect(options.onWaiting.mock.calls).toEqual([[true, expect.any(Function)], [false]]);
+  expect(options.onWaiting.mock.calls).toEqual([[{ kind: 'open', proceed: expect.any(Function) }], [undefined]]);
   expect(vi.getTimerCount()).toBe(0);
 });
 
@@ -570,7 +571,7 @@ it('allows a gesture-driven retry and ignores a late callback from the stopped a
   const error = await stopped;
   expect(error).toMatchObject({ failure: { auth_stage: 'authorize', auth_reason: 'cancelled' } });
   resetAfterConnectionFailure(error);
-  expect(options.onWaiting.mock.calls).toEqual([[true, expect.any(Function)], [false]]);
+  expect(options.onWaiting.mock.calls).toEqual([[{ kind: 'open', proceed: expect.any(Function) }], [undefined]]);
   expect(vi.getTimerCount()).toBe(0);
   instance.authorize.mockResolvedValueOnce('retry');
   const retry = authorizeAppleMusic('/token');
@@ -591,7 +592,7 @@ it('ignores a cached credential on forced reauthorization', async () => {
   const login = authorizeAppleMusic('/token', { ...options, forceReauth: true });
   browser.dispatchEvent(new Event('focus'));
   await vi.advanceTimersByTimeAsync(16_000);
-  expect(options.onWaiting).toHaveBeenCalledWith(true, expect.any(Function));
+  expect(options.onWaiting).toHaveBeenCalledWith({ kind: 'open', proceed: expect.any(Function) });
   complete('fresh');
   await expect(login).resolves.toMatchObject({ musicUserToken: 'fresh' });
 });
@@ -605,7 +606,7 @@ it('never recovers a previously rejected credential on an SDK event', async () =
   authorized('rejected');
   instance.dispatchEvent(new Event('authorizationStatusDidChange'));
   await vi.advanceTimersByTimeAsync(16_000);
-  expect(options.onWaiting.mock.calls).toEqual([[true]]);
+  expect(options.onWaiting.mock.calls).toEqual([[{ kind: 'verifying' }]]);
   expect(instance.authorize).toHaveBeenCalledOnce();
   authorized();
   instance.dispatchEvent(new Event('authorizationStatusDidChange'));
@@ -636,7 +637,7 @@ async function openSafariLogin() {
   const { browser, instance, status, fail } = login;
   const userActivation = { isActive: true };
   vi.stubGlobal('navigator', { userAgent: safariAgent, userActivation });
-  const tabs: { name: string; closed: boolean; location: { href: string }; focus: () => void; close: ReturnType<typeof vi.fn> }[] = [];
+  const tabs: { name: string; closed: boolean; location: { href: string; replace: ReturnType<typeof vi.fn> }; focus: () => void; close: ReturnType<typeof vi.fn> }[] = [];
   const nativeOpen = vi.fn((url: string, target: string, _features?: string) => {
     const name = target === '_blank' ? '' : target;
     const named = name ? tabs.find(tab => tab.name === name) : undefined;
@@ -647,7 +648,7 @@ async function openSafariLogin() {
     }
     if (!userActivation.isActive || named) return null;
     userActivation.isActive = false;
-    const tab = { name, closed: false, location: { href: url }, focus: vi.fn(), close: vi.fn(() => { tab.closed = true; }) };
+    const tab = { name, closed: false, location: { href: url, replace: vi.fn() }, focus: vi.fn(), close: vi.fn(() => { tab.closed = true; }) };
     tabs.push(tab);
     return tab;
   });
@@ -698,12 +699,12 @@ it('offers another tap at once and reports a blocked popup if that tap is blocke
   const failure = expect(authorizeAppleMusic('/token', options)).rejects.toMatchObject({
     failure: { auth_stage: 'authorize', auth_reason: 'popup-blocked' },
   });
-  expect(options.onWaiting.mock.calls).toEqual([[true, expect.any(Function)]]);
-  tap(options.onWaiting.mock.calls[0][1]);
+  expect(options.onWaiting.mock.calls).toEqual([[{ kind: 'open', proceed: expect.any(Function) }]]);
+  tap(options.onWaiting.mock.calls[0][0].proceed);
   await vi.advanceTimersByTimeAsync(0);
   await failure;
   expect(instance.authorize).toHaveBeenCalledTimes(2);
-  expect(options.onWaiting.mock.calls.at(-1)).toEqual([false]);
+  expect(options.onWaiting.mock.calls.at(-1)).toEqual([undefined]);
   expect(vi.getTimerCount()).toBe(0);
 });
 
@@ -711,7 +712,7 @@ it('drops a blocked login action after cancellation', async () => {
   const { instance, options, nativeOpen, tabs, tap, controller } = await openSafariLogin();
   nativeOpen.mockReturnValueOnce(null);
   const cancelled = expect(authorizeAppleMusic('/token', options)).rejects.toThrow('cancelled');
-  const stale = options.onWaiting.mock.calls[0][1];
+  const stale = options.onWaiting.mock.calls[0][0].proceed;
   controller.abort();
   await cancelled;
   tap(stale);
@@ -721,12 +722,12 @@ it('drops a blocked login action after cancellation', async () => {
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it('focuses an active login tab and closes it only on cancellation', async () => {
+it('focuses an active login tab without interrupting it and closes it on cancellation', async () => {
   const { options, controller, instance, tabs, tap, userActivation, complete } = await openSafariLogin();
   const cancelled = expect(authorizeAppleMusic('/token', options)).rejects.toThrow('cancelled');
   await vi.advanceTimersByTimeAsync(4_000);
   tabs[0].location.href = 'https://idmsa.apple.com/';
-  tap(options.onWaiting.mock.calls[0][1]);
+  tap(options.onWaiting.mock.calls[0][0].proceed);
   expect(tabs[0].location.href).toBe('https://idmsa.apple.com/');
   expect(instance.authorize).toHaveBeenCalledOnce();
   expect(tabs[0].focus).toHaveBeenCalledOnce();
@@ -744,6 +745,192 @@ it('focuses an active login tab and closes it only on cancellation', async () =>
   await expect(retry).resolves.toMatchObject({ musicUserToken: 'fresh' });
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it('reloads the captured Apple page once without starting an overlapping authorization', async () => {
+  const { instance, options, visibility, tabs, tap, complete, localStorage } = await openSafariLogin();
+  const login = authorizeAppleMusic('/token', options);
+  const tab = tabs[0];
+  tab.location.href = 'https://idmsa.apple.com/';
+  visibility(true);
+  await vi.advanceTimersByTimeAsync(300_000);
+  visibility(false);
+  await vi.advanceTimersByTimeAsync(3_999);
+  expect(options.onWaiting).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  const reload = options.onWaiting.mock.calls[0][0];
+  expect(reload.kind).toBe('reload');
+  expect(tab.location.replace).not.toHaveBeenCalled();
+  tap(reload.proceed);
+  tap(reload.proceed);
+  expect(tab.location.replace).toHaveBeenCalledExactlyOnceWith(loginUrl);
+  expect(tab.focus).toHaveBeenCalledOnce();
+  expect(tab.close).not.toHaveBeenCalled();
+  visibility(true);
+  visibility(false);
+  await vi.advanceTimersByTimeAsync(16_000);
+  expect(options.onWaiting).toHaveBeenLastCalledWith({ kind: 'pending' });
+  expect(instance.authorize).toHaveBeenCalledOnce();
+  expect(localStorage.setItem).not.toHaveBeenCalled();
+  complete('verified');
+  await expect(login).resolves.toMatchObject({ musicUserToken: 'verified', storefront: 'tr' });
+  expect(options.onAuthMethod).toHaveBeenCalledWith('interactive', expect.objectContaining({ auth_prompt: 'reload' }));
+  expect(tab.close).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('leaves the original login usable if the browser blocks a reload', async () => {
+  const { instance, options, visibility, tabs, tap, complete } = await openSafariLogin();
+  const login = authorizeAppleMusic('/token', options);
+  visibility(true);
+  visibility(false);
+  await vi.advanceTimersByTimeAsync(4_000);
+  tabs[0].location.replace.mockImplementation(() => { throw new DOMException('Blocked', 'SecurityError'); });
+  tap(options.onWaiting.mock.calls[0][0].proceed);
+  await vi.advanceTimersByTimeAsync(16_000);
+  expect(options.onWaiting).toHaveBeenLastCalledWith({ kind: 'manual' });
+  expect(tabs[0].close).not.toHaveBeenCalled();
+  expect(instance.authorize).toHaveBeenCalledOnce();
+  complete('verified');
+  await expect(login).resolves.toMatchObject({ musicUserToken: 'verified' });
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('ignores a stale reload after the tab closes and gives a late approval time to arrive', async () => {
+  const { instance, options, visibility, tabs, tap, complete } = await openSafariLogin();
+  const login = authorizeAppleMusic('/token', options);
+  visibility(true);
+  visibility(false);
+  await vi.advanceTimersByTimeAsync(4_000);
+  const reload = options.onWaiting.mock.calls[0][0].proceed;
+  tabs[0].closed = true;
+  tap(reload);
+  await vi.advanceTimersByTimeAsync(1_900);
+  complete('late');
+  await expect(login).resolves.toMatchObject({ musicUserToken: 'late' });
+  expect(tabs[0].location.replace).not.toHaveBeenCalled();
+  expect(tabs[0].close).not.toHaveBeenCalled();
+  expect(instance.authorize).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('uses a confirmed login without reloading the tab when the user taps reload', async () => {
+  const { instance, options, visibility, tabs, tap, authorized } = await openSafariLogin();
+  const login = authorizeAppleMusic('/token', options);
+  visibility(true);
+  visibility(false);
+  await vi.advanceTimersByTimeAsync(4_000);
+  authorized('confirmed');
+  tap(options.onWaiting.mock.calls[0][0].proceed);
+  await expect(login).resolves.toMatchObject({ musicUserToken: 'confirmed' });
+  expect(tabs[0].location.replace).not.toHaveBeenCalled();
+  expect(instance.authorize).toHaveBeenCalledOnce();
+  expect(tabs[0].close).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('withdraws a reload on Apple approval and waits for account verification before closing the tab', async () => {
+  const { browser, instance, options, visibility, tabs, tap, authorized, complete, localStorage } = await openSafariLogin();
+  const login = authorizeAppleMusic('/token', options);
+  visibility(true);
+  visibility(false);
+  await vi.advanceTimersByTimeAsync(4_000);
+  const reload = options.onWaiting.mock.calls[0][0].proceed;
+  browser.dispatchEvent(Object.assign(new Event('message'), {
+    source: tabs[0], origin: 'https://authorize.music.apple.com', data: { method: 'authorize' },
+  }));
+  authorized('provisional');
+  tap(reload);
+  expect(tabs[0].location.replace).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(16_000);
+  expect(options.onWaiting).toHaveBeenLastCalledWith({ kind: 'verifying' });
+  expect(tabs[0].close).not.toHaveBeenCalled();
+  expect(instance.authorize).toHaveBeenCalledOnce();
+  expect(localStorage.setItem).not.toHaveBeenCalled();
+  complete('verified');
+  await expect(login).resolves.toMatchObject({ musicUserToken: 'verified' });
+  expect(tabs[0].close).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+async function cancelDuringAccountCheck() {
+  const state = await openSafariLogin();
+  const { browser, controller, options, instance, tabs, authorized, visibility } = state;
+  instance.storefrontId = 'us';
+  const login = authorizeAppleMusic('/token', options).catch(error => error);
+  visibility(true);
+  browser.dispatchEvent(Object.assign(new Event('message'), {
+    source: tabs[0], origin: 'https://authorize.music.apple.com', data: { method: 'authorize' },
+  }));
+  authorized('provisional');
+  visibility(false);
+  await vi.advanceTimersByTimeAsync(4_000);
+  expect(options.onWaiting).toHaveBeenLastCalledWith({ kind: 'verifying' });
+  controller.abort();
+  const error = await login;
+  expect(error).toMatchObject({ failure: { auth_reason: 'cancelled' } });
+  resetAfterConnectionFailure(error);
+  return state;
+}
+
+it('rejoins an account check on retry without restoring the provisional US storefront', async () => {
+  const { instance, localStorage, complete, options } = await cancelDuringAccountCheck();
+  expect(hasSavedAppleSession()).toBe(false);
+  await expect(tryRestoreAppleSession('/token')).resolves.toBeNull();
+  const onAuthMethod = vi.fn();
+  const retry = authorizeAppleMusic('/token', { onWaiting: options.onWaiting, onAuthMethod });
+  await vi.advanceTimersByTimeAsync(1_500);
+  expect(options.onWaiting).toHaveBeenLastCalledWith({ kind: 'verifying' });
+  expect(localStorage.setItem).not.toHaveBeenCalled();
+  expect(instance.authorize).toHaveBeenCalledOnce();
+  instance.storefrontId = 'tr';
+  complete('provisional');
+  await expect(retry).resolves.toMatchObject({ musicUserToken: 'provisional', storefront: 'tr' });
+  expect(onAuthMethod).toHaveBeenCalledExactlyOnceWith('restored');
+  expect(options.onWaiting).toHaveBeenLastCalledWith(undefined);
+  expect(localStorage.setItem).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('keeps a cancelled account check out of storage until the next explicit connection', async () => {
+  const { complete, instance, localStorage } = await cancelDuringAccountCheck();
+  instance.storefrontId = 'tr';
+  complete('provisional');
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(localStorage.setItem).not.toHaveBeenCalled();
+  await expect(authorizeAppleMusic('/token')).resolves.toMatchObject({ storefront: 'tr' });
+  expect(instance.authorize).toHaveBeenCalledOnce();
+  expect(localStorage.setItem).toHaveBeenCalledOnce();
+});
+
+it('rejects an account check for a different credential without overwriting the current session', async () => {
+  const { authorized, complete, localStorage } = await cancelDuringAccountCheck();
+  const failure = expect(authorizeAppleMusic('/token')).rejects.toThrow('session-changed');
+  authorized('new-user');
+  complete('provisional');
+  await failure;
+  expect(localStorage.setItem).not.toHaveBeenCalled();
+});
+
+it.each(['cancelled', 'account-info', 'session-changed', 'timeout'])(
+  'never saves a login when the resumed account check ends in %s', async reason => {
+    const { instance, fail, complete, localStorage } = await cancelDuringAccountCheck();
+    const controller = new AbortController();
+    const failure = expect(authorizeAppleMusic('/token', { signal: controller.signal })).rejects.toThrow(reason);
+    if (reason === 'cancelled') controller.abort();
+    if (reason === 'account-info') fail('Storefront Country Code error.');
+    if (reason === 'session-changed') {
+      clearInMemoryMusicTokens();
+      complete('provisional');
+    }
+    if (reason === 'timeout') await vi.advanceTimersByTimeAsync(15_000);
+    await failure;
+    complete('provisional');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(localStorage.setItem).not.toHaveBeenCalled();
+    expect(instance.authorize).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  },
+);
 
 it.each([
   ['another target', safariAgent, [loginUrl, '_self', popupFeatures]],
@@ -1041,12 +1228,13 @@ it.each([false, true])('waits for MusicKit to verify account details after an Ap
   }));
   authorized('provisional');
   status(3);
-  tab.closed = true;
+  tab.closed = retry;
   browser.dispatchEvent(new Event('focus'));
   await vi.advanceTimersByTimeAsync(3_000);
   expect(localStorage.setItem).not.toHaveBeenCalled();
   fail('Storefront Country Code error.');
   await expect(login).rejects.toThrow('account-info');
+  expect(tab.close).toHaveBeenCalledTimes(retry ? 0 : 1);
   expect(localStorage.setItem).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
 });
@@ -1078,7 +1266,7 @@ it.each(['event', 'property'])('waits for the token when the status %s reports a
   expect(instance.authorize).toHaveBeenCalledTimes(2);
   expect(options.onWaiting).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(10_000);
-  expect(options.onWaiting.mock.calls).toEqual([[true]]);
+  expect(options.onWaiting.mock.calls).toEqual([[{ kind: 'verifying' }]]);
   complete('approved');
   await result;
   expect(vi.getTimerCount()).toBe(0);
